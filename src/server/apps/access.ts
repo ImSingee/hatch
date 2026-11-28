@@ -95,6 +95,8 @@ export async function liveAppDeployment(
   | {
       state: 'live';
       deploymentId: string;
+      /** The App's activation counter, read with `deploymentId`. */
+      activationSeq: number;
       manifest: NormalizedManifest;
     }
   | { state: 'unsupported'; compatibility: AppCompatibility }
@@ -106,6 +108,7 @@ export async function liveAppDeployment(
       slug: true,
       status: true,
       currentDeploymentId: true,
+      activationSeq: true,
       capabilities: true,
     },
   });
@@ -131,6 +134,7 @@ export async function liveAppDeployment(
     ? {
         state: 'live',
         deploymentId: app.currentDeploymentId,
+        activationSeq: app.activationSeq,
         manifest: projectAppManifestUrls(manifest, id, app.slug),
       }
     : null;

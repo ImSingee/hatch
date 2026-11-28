@@ -302,7 +302,12 @@ frame-ancestors 'self'
 The page has no inline script. It carries `<meta name="hatch-app-runtime"
 content="native">` and its configuration as JSON in `#hatch-player`: App and
 deployment ids, the shared runtime's files, the App's module, the grant, the
-App's unary RPC methods, its Data API base and one theme per accent.
+App's unary RPC methods, its Data API base and one theme per accent. Its
+`<meta name="hatch-package-build">` is written empty; whenever the platform
+serves the page it fills in the App's activation counter, read with the live
+deployment it serves, so a rollback (a new activation of an older page) names
+its own build. The page is `no-cache` and the pinned `_deployments/` files
+never carry the value, so nothing caches a stale one.
 
 The player script loads the runtime from `/api/app-runtime/nsh/<version>/`
 (no session needed: it is NSH's open-source runtime; `cache-control: public,
@@ -373,7 +378,12 @@ the bridge to authorize what web App code can reach. The grant is exactly these 
   registers a listener for it, so one the shell sends while the App starts
   (an update notice, say) is delivered when the App subscribes; a navigation
   that arrives before the App starts becomes its start route instead.
-- Start parameters (`host.params`): `{ route, platform? }`. `platform` is
+- Start parameters (`host.params`): `{ route, platform?, packageBuild? }`.
+  `packageBuild` is the build of the package the App runs (`packageBuild()`
+  in `@hatch/app/native`): the package header's in the native shells, the
+  page's `hatch-package-build` value in the web player, so both name the same
+  number. A page deployed before the player passed it has none until the App
+  is deployed again: its `player.js` is the one built with it. `platform` is
   `ios` or `android` when the web player runs inside the Mobile app (its
   WebView opens `/app/<slug>/embed/?platform=<os>`), and `macos` inside the
   macOS app (the desk's App surfaces add `?platform=macos` when the page

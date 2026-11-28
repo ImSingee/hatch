@@ -71,11 +71,13 @@ export function initialRoute(): string {
 }
 
 /**
- * The build number of the signed package this App runs, as the phone app
- * names it: it grows with every deploy and rollback (a rolled-back version is
- * a newer build of older code). Null where the shell does not say (the web
- * player). Use it, not NSH's `appInfo().build`, which is the build the bundle
- * was compiled with and stays 1.
+ * The build number of the signed package this App runs: it grows with every
+ * deploy and rollback (a rolled-back version is a newer build of older code).
+ * The native shells pass the package's; the web player passes the build of
+ * the activation that served its page, the same number. Null where the shell
+ * does not say: a web player page deployed before the platform named it
+ * (until the App is deployed again). Use it, not NSH's `appInfo().build`,
+ * which is the build the bundle was compiled with and stays 1.
  */
 export function packageBuild(): number | null {
   const build = host.params.packageBuild;

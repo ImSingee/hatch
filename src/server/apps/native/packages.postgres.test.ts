@@ -23,12 +23,16 @@ const fixture = vi.hoisted(() => ({
   credential: undefined as PublicApiContext | undefined,
 }));
 // Before any module reads it: every path of the platform (keys, artifacts,
-// packages) is below this directory.
-// Its real path: builds compare the paths esbuild resolves with it.
+// packages) is below this directory. A parent of it is a symlink, as `/var`
+// is above a data directory in macOS's temporary directory, so builds must
+// hold their source boundary on real paths.
 const dataDir = await vi.hoisted(async () => {
-  const { mkdtempSync, realpathSync } = await import('node:fs');
+  const { mkdirSync, mkdtempSync, symlinkSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
-  const dir = realpathSync(mkdtempSync(`${tmpdir()}/hatch-packages-pg-`));
+  const base = mkdtempSync(`${tmpdir()}/hatch-packages-pg-`);
+  mkdirSync(`${base}/real/data`, { recursive: true });
+  symlinkSync(`${base}/real`, `${base}/linked`);
+  const dir = `${base}/linked/data`;
   process.env.HATCH_DATA_DIR = dir;
   return dir;
 });
@@ -92,6 +96,22 @@ async function failure(call: Promise<unknown>): Promise<string | null> {
     () => null,
     (error: unknown) => publicError(error).code,
   );
+}
+
+/**
+ * What the App reads as `packageBuild()` in the web player: the player's
+ * launch parameters from the page `/app/<slug>/embed/` serves now.
+ */
+async function webPackageBuild(appId: string): Promise<number | null> {
+  const { serveAppAppFile } = await import('../serve-app');
+  const { launchParams } =
+    await import('../../../../sdk-internal/app/src/native-player');
+  const response = await serveAppAppFile(appId, '');
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-cache');
+  const page = await response.text();
+  const meta = /<meta name="hatch-package-build" content="([^"]*)">/.exec(page);
+  return launchParams('', '', meta?.[1] ?? null).packageBuild ?? null;
 }
 
 type Verified = {
@@ -158,7 +178,10 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       await otherDb?.db.$client.end({ timeout: 1 });
       await admin?.unsafe(`drop database if exists "${database}" with (force)`);
       await admin?.end();
-      await fs.rm(dataDir, { recursive: true, force: true });
+      await fs.rm(path.dirname(path.dirname(dataDir)), {
+        recursive: true,
+        force: true,
+      });
       vi.unstubAllEnvs();
     }, 30_000);
 
@@ -190,7 +213,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       otherDb = await import('~/db');
     }, 60_000);
 
-    it('signs each activation with a new build: deploy, deploy, roll back', async () => {
+    it('signs each activation with a new build: deploy, deploy, roll back, deploy', async () => {
       const appId = ulid().toLowerCase();
       await platform.db.insert(platform.schema.apps).values({
         id: appId,
@@ -200,7 +223,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       const { buildApp } = build;
       const built: Record<string, Awaited<ReturnType<typeof buildApp>>> = {};
       const artifacts: Record<string, string> = {};
-      const deploymentIds = { A: ulid(), B: ulid() };
+      const deploymentIds = { A: ulid(), B: ulid(), C: ulid() };
       for (const [label, deploymentId] of Object.entries(deploymentIds)) {
         const sourceDir = path.join(dataDir, `src-${label}`);
         await writePackageSource(sourceDir, {
@@ -215,7 +238,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
           deploymentId,
         });
       }
-      const release = (label: 'A' | 'B') =>
+      const release = (label: 'A' | 'B' | 'C') =>
         deploy.releaseDeployment(appId, {
           deploymentId: deploymentIds[label],
           sourceCommit: 'a'.repeat(40),
@@ -238,7 +261,9 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         ['session', () => release('A')],
         ['api-key', () => release('B')],
         ['run', () => manage.rollbackAppToVersion(appId, 1)],
+        ['session', () => release('C')],
       ] as const;
+      const versions = [1, 2, 1, 3];
       for (const [credential, activate] of steps) {
         await activate();
         // Every credential type may fetch it, the Agent's Run included.
@@ -248,12 +273,15 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         expect(description).toMatchObject({
           appId,
           build: files.length + 1,
-          version: files.length === 2 ? 1 : files.length + 1,
+          version: versions[files.length],
           nshAppId: expect.stringMatching(/^dev\.hatch\.app\./),
           nshVersion: '0.7.0',
           size: bytes.length,
           bytecode: true,
         });
+        // The web player's page names the same build, so the App reads it
+        // from packageBuild() there too.
+        expect(await webPackageBuild(appId)).toBe(files.length + 1);
         const file = path.join(dataDir, `package-${files.length + 1}.nshpkg`);
         await fs.writeFile(file, bytes);
         files.push(file);
@@ -262,7 +290,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         where: { id: appId },
         columns: { activationSeq: true },
       });
-      expect(app?.activationSeq).toBe(3);
+      expect(app?.activationSeq).toBe(4);
 
       // A shell trusting the instance's root accepts all three in order.
       const trust = await client.apps.nativePackage.trust();
@@ -284,6 +312,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         [true, 1],
         [true, 2],
         [true, 3],
+        [true, 4],
       ]);
       // The rollback ships version A's code byte for byte; B's differs.
       expect(results[2].files).toEqual(results[0].files);
@@ -306,7 +335,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         files[1],
       ]);
       expect(replay.results[0]).toMatchObject({ ok: false });
-      expect(replay.results[0].error).toContain('older than build 3');
+      expect(replay.results[0].error).toContain('older than build 4');
 
       // An App that was never deployed has no package.
       const draftId = ulid().toLowerCase();

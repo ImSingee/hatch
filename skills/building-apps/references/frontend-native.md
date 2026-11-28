@@ -107,8 +107,10 @@ bridge for this yourself.
 - To open another App, call `openApp(slug, route)` from `@hatch/app/native`.
 - To show which build of the App runs (an About page), call `packageBuild()`
   from `@hatch/app/native`: the package's build number, which grows with
-  every deploy and rollback, or null in the web player. NSH's
-  `appInfo().build` is the build the bundle was compiled with and always 1.
+  every deploy and rollback. The phone, the Mac and the web player all pass
+  it; it is null only in a web player page deployed before the platform
+  passed it there, until the App is deployed again. NSH's `appInfo().build`
+  is the build the bundle was compiled with and always 1.
 
 ## Rules the deploy enforces
 
