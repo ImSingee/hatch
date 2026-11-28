@@ -3,6 +3,7 @@
  * inlined where the browser will run them. Pure string work, so the page can
  * be checked in a browser as well as composed by a build.
  */
+import { inlineScript } from '../lib/inline-script';
 
 /**
  * HTML elements whose contents the browser reads as text up to their end
@@ -625,14 +626,6 @@ function scanHtml(html: string): HtmlPlaces {
 }
 
 /**
- * `code` as the body of an inline script element: `<\/` reads as `</` in a
- * string, template or regular expression, and keeps the tag name's case.
- */
-function scriptBody(code: string): string {
-  return code.replace(/<\/(script)/gi, (_match, name: string) => `<\\/${name}`);
-}
-
-/**
  * The App page: the authored HTML with the storage installer as a classic
  * script before every page script, and the bundle as a live module script
  * in place of the authored `<script src="app.js">`, or at the end of the
@@ -664,9 +657,9 @@ export function composeAppHtml(
     ? Math.min(...candidates)
     : bundlePlace.start;
   const installerTag = installer
-    ? `<script>${scriptBody(installer)}</script>`
+    ? `<script>${inlineScript(installer)}</script>`
     : '';
-  const bundleTag = `<script type="module">${scriptBody(bundle)}</script>${
+  const bundleTag = `<script type="module">${inlineScript(bundle)}</script>${
     places.bundleScript ? '' : '\n'
   }`;
   // Either may come first (a script after `</body>`); at the same place the

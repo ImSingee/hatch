@@ -31,16 +31,8 @@ import { nativeGrant, nshAppId } from './nsh-config';
 import { NSH_VERSION } from './nsh-toolchain';
 import { nshThemesByAccent } from './nsh-theme';
 import { publishRuntimeSet } from './runtime-store';
+import { inlineJson } from '../../../lib/inline-script';
 import { randomUUID } from 'node:crypto';
-
-function scriptJson(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/&/g, '\\u0026')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
-}
 
 function htmlText(value: string): string {
   return value
@@ -308,7 +300,7 @@ export async function assembleNativePlayer(
 <link rel="stylesheet" href="./player.css">
 <link rel="stylesheet" href="./fonts.css">
 <link rel="modulepreload" href="${runtimeBase}${runtimeRel(packaged.runtime)}">
-<script type="application/json" id="hatch-player">${scriptJson(config)}</script>
+<script type="application/json" id="hatch-player">${inlineJson(config)}</script>
 <script type="module" src="./player.js"></script>
 </head>
 <body>
