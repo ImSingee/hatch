@@ -13,6 +13,7 @@ import { APP_SDK } from '../../../../sdk-internal/definitions';
 import {
   NATIVE_RUNTIME_META,
   NATIVE_SURFACE_PROTOCOL,
+  nativePackageBuildMeta,
 } from '../../../../sdk-internal/app/src/native-surface';
 import type { NativePlayerConfig } from '../../../../sdk-internal/app/src/native-player';
 import { ACCENT_NAMES, DEFAULT_ACCENT } from '../../../ui/theme/accents';
@@ -108,10 +109,9 @@ function nativePlayerScript(): Promise<string> {
     await fs.mkdir(root, { recursive: true });
     try {
       await materializeAppHatchSdk(root);
-      const realRoot = await fs.realpath(root);
       const result = await esbuild.build({
         absWorkingDir: root,
-        plugins: [hatchSdkPlugin(root), sourceBoundaryPlugin(realRoot)],
+        plugins: [hatchSdkPlugin(root), sourceBoundaryPlugin(root)],
         stdin: {
           // A platform-only SDK entry: no import map lists it, so App source
           // cannot import it; it is loaded here by its materialized path.
@@ -304,6 +304,7 @@ export async function assembleNativePlayer(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="${NATIVE_RUNTIME_META}" content="native" data-protocol="${NATIVE_SURFACE_PROTOCOL}">
+${nativePackageBuildMeta(null)}
 <title>${title}</title>
 <link rel="stylesheet" href="./player.css">
 <link rel="stylesheet" href="./fonts.css">

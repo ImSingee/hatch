@@ -109,25 +109,62 @@ function directBrowserLocalPath(
 }
 
 /**
+ * The real path of `target`: the deepest part of it that exists, resolved
+ * through every symlink, with the rest appended. An import names a file
+ * before esbuild has added its extension, so the file itself may not exist.
+ */
+async function canonicalPath(target: string): Promise<string> {
+  let existing = path.resolve(target);
+  const rest: string[] = [];
+  for (;;) {
+    try {
+      return path.join(await fs.realpath(existing), ...rest);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const parent = path.dirname(existing);
+      if ((code !== 'ENOENT' && code !== 'ENOTDIR') || parent === existing)
+        throw error;
+      rest.unshift(path.basename(existing));
+      existing = parent;
+    }
+  }
+}
+
+/**
  * Defense in depth for esbuild's separate resolver. Every browser module is
  * canonicalized before its bytes are returned to esbuild, including package
  * files reached through node_modules links. Installed dependencies and the
  * managed .hatch SDK remain valid because both live below the temporary source
  * root; platform-repository fallback modules do not.
+ *
+ * Both sides are compared as real paths: `sourceRoot` may be named through a
+ * symlink (a `HATCH_DATA_DIR` under one) or by its real path, and esbuild
+ * names files below the working directory it was given. A symlink inside the
+ * root that leads out of it resolves outside and is refused.
  */
 export function sourceBoundaryPlugin(
   sourceRoot: string,
   subject = 'Browser',
   rootLabel = 'App source root',
 ): esbuild.Plugin {
+  let canonicalRoot: Promise<string> | undefined;
+  const root = () =>
+    (canonicalRoot ??= canonicalPath(sourceRoot).catch(() =>
+      path.resolve(sourceRoot),
+    ));
   return {
     name: 'app-source-boundary',
     setup(build) {
-      build.onResolve({ filter: /.*/ }, (args) => {
+      build.onResolve({ filter: /.*/ }, async (args) => {
         const local = directBrowserLocalPath(args.path, args.resolveDir);
         if (!local) return undefined;
-        const absolute = path.resolve(local.path);
-        if (!pathIsInside(sourceRoot, absolute)) {
+        let absolute: string;
+        try {
+          absolute = await canonicalPath(local.path);
+        } catch {
+          absolute = path.resolve(local.path);
+        }
+        if (!pathIsInside(await root(), absolute)) {
           return {
             errors: [
               {
@@ -160,7 +197,7 @@ export function sourceBoundaryPlugin(
             ],
           };
         }
-        if (!pathIsInside(sourceRoot, canonical)) {
+        if (!pathIsInside(await root(), canonical)) {
           return {
             errors: [
               {
