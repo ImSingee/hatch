@@ -6,6 +6,7 @@ import { AppGlyph } from '~components/apps/app-glyph';
 import { canRunApp } from '~components/apps/app-view-policy';
 import { AppWindowToolbar } from '~components/apps/app-window-toolbar';
 import { useAppDeploymentUpdate } from '~components/apps/use-app-deployment-update';
+import { useExternalWindowFocus } from '~hooks/use-external-window-focus';
 import { useErrorText } from '~i18n';
 import { DEFAULT_BACKGROUND_APP_MINUTES } from '~/desk-preferences';
 import { appViewQueryOptions } from '~queries/apps';
@@ -289,6 +290,15 @@ function RunningAppWindow({
       setReloading(false);
     }
   };
+
+  // Returning from another application applies an available deployment to
+  // the windows the user can see; a hidden App keeps its unsaved screen.
+  useExternalWindowFocus(
+    () => {
+      void reload();
+    },
+    updateAvailable && placement !== 'hidden',
+  );
 
   return (
     <DeskWindow

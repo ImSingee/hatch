@@ -25,6 +25,7 @@ import {
   useAppSessions,
 } from '~components/desk/app-sessions';
 import { DeskWindow } from '~components/desk/window';
+import { useExternalWindowFocus } from '~hooks/use-external-window-focus';
 import { useErrorText, useI18n } from '~i18n';
 import { appViewQueryOptions } from '~queries/apps';
 import { type AppDetail, getAppDeploymentRevision } from '~server/apps';
@@ -190,6 +191,10 @@ function AppPlaceholder({ app }: { app: AppDetail }) {
       setReloading(false);
     }
   };
+
+  useExternalWindowFocus(() => {
+    void reload();
+  }, updateAvailable);
 
   return (
     <DeskWindow

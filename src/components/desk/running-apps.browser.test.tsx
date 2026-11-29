@@ -504,6 +504,53 @@ test('a new deployment marks a running App instead of replacing it', async () =>
     .toBeVisible();
 });
 
+test('returning from outside the browser applies an available update', async () => {
+  await renderDesk('/app/notes');
+  await loaded('notes');
+  const frame = frameOf('notes');
+  fixtures.revisions.set('notes', 'r2');
+  TestEventSource.current!.dispatchEvent(
+    new MessageEvent('platform', {
+      data: JSON.stringify({
+        type: 'app.deployment.activated',
+        appId: 'id-notes',
+        deploymentRevision: 'r2',
+      }),
+    }),
+  );
+  await expect
+    .element(
+      page.getByRole('button', { name: 'Update available — reload app' }),
+    )
+    .toBeVisible();
+
+  let windowHasFocus = true;
+  const hasFocus = vi
+    .spyOn(document, 'hasFocus')
+    .mockImplementation(() => windowHasFocus);
+  try {
+    // Focus only moving into the App's frame is not an external switch.
+    window.dispatchEvent(new Event('blur'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(frameOf('notes')).toBe(frame);
+
+    windowHasFocus = false;
+    window.dispatchEvent(new Event('blur'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    windowHasFocus = true;
+    window.dispatchEvent(new Event('focus'));
+
+    await vi.waitFor(() => expect(frameOf('notes')).not.toBe(frame));
+    await expect
+      .element(page.getByRole('button', { name: 'Reload app' }))
+      .toBeVisible();
+  } finally {
+    hasFocus.mockRestore();
+  }
+});
+
 test('an App sits beside another window; below tablet width only the front one shows', async () => {
   const { router } = await renderDesk('/app/native-tasks');
   const player = (await loaded('native-tasks')) as Window & {
