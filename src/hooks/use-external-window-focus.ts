@@ -1,33 +1,14 @@
 import { useEffect } from 'react';
 import { useEventCallback } from './use-latest-committed';
 
-const FOCUS_POLL_MS = 100;
-
-/**
- * Whether focus is anywhere in this document tree. While an iframe has focus,
- * the parent document's own `hasFocus()` can stay true even when the browser
- * window is inactive, so ask that frame's document instead. Apps are framed
- * same-origin; for a cross-origin frame the parent answer is the only one the
- * browser exposes here.
- */
-function documentTreeHasFocus() {
-  const active = document.activeElement;
-  if (active instanceof HTMLIFrameElement) {
-    try {
-      return active.contentDocument?.hasFocus() ?? document.hasFocus();
-    } catch {
-      return document.hasFocus();
-    }
-  }
-  return document.hasFocus();
-}
+const FRAME_SCAN_MS = 100;
 
 /**
  * Runs `action` when the browser window regains focus after focus left the
- * document tree altogether. Focus entering a same-origin iframe keeps that
- * frame focused, so it is not an external focus change. The iframe may receive
- * the later OS-level blur/focus events itself, so poll rather than relying on
- * the parent window's focus events.
+ * document altogether. Clicking into a same-origin iframe blurs the parent
+ * window without leaving the document, so it is not an external focus change.
+ * Once focus is inside the frame, later OS-level blur/focus events can be
+ * delivered to that frame alone; observe the focused frame as well.
  */
 export function useExternalWindowFocus(action: () => void, enabled = true) {
   const onExternalFocus = useEventCallback(() => {
@@ -36,15 +17,59 @@ export function useExternalWindowFocus(action: () => void, enabled = true) {
 
   useEffect(() => {
     if (!enabled) return;
-    let hadDocumentFocus = documentTreeHasFocus();
-    const checkFocus = () => {
-      const focused = documentTreeHasFocus();
-      if (focused === hadDocumentFocus) return;
-      hadDocumentFocus = focused;
-      if (focused) onExternalFocus();
+    let externallyBlurred = false;
+    let blurCheck: ReturnType<typeof setTimeout> | undefined;
+    let frameWindow: Window | null = null;
+
+    const onBlur = () => {
+      attachToFocusedFrame();
+      if (blurCheck !== undefined) clearTimeout(blurCheck);
+      // `document.hasFocus()` still answers for the old focus target during
+      // the blur event itself, and stays true when focus only entered a frame.
+      blurCheck = setTimeout(() => {
+        externallyBlurred = !document.hasFocus();
+      }, 0);
+    };
+    const onFocus = () => {
+      if (blurCheck !== undefined) clearTimeout(blurCheck);
+      const wasExternal = externallyBlurred;
+      externallyBlurred = false;
+      if (wasExternal) onExternalFocus();
     };
 
-    const interval = setInterval(checkFocus, FOCUS_POLL_MS);
-    return () => clearInterval(interval);
+    const detachFrame = () => {
+      frameWindow?.removeEventListener('blur', onBlur);
+      frameWindow?.removeEventListener('focus', onFocus);
+      frameWindow = null;
+    };
+    function attachToFocusedFrame() {
+      const active = document.activeElement;
+      const next =
+        active instanceof HTMLIFrameElement ? active.contentWindow : null;
+      if (next === frameWindow) return;
+      detachFrame();
+      if (!next) return;
+      try {
+        next.addEventListener('blur', onBlur);
+        next.addEventListener('focus', onFocus);
+        frameWindow = next;
+      } catch {
+        // A cross-origin frame does not expose its events here. Apps are
+        // currently framed same-origin.
+      }
+    }
+
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    attachToFocusedFrame();
+    const scan = setInterval(attachToFocusedFrame, FRAME_SCAN_MS);
+
+    return () => {
+      if (blurCheck !== undefined) clearTimeout(blurCheck);
+      clearInterval(scan);
+      detachFrame();
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [enabled, onExternalFocus]);
 }

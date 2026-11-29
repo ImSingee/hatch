@@ -538,24 +538,27 @@ test('returning from outside the browser applies an available update', async () 
   frame!.contentDocument!.body.focus();
   await vi.waitFor(() => expect(document.activeElement).toBe(frame));
 
-  // With focus in the frame, the parent document can keep answering true even
-  // while the browser window is inactive; only the frame document changes.
-  let frameHasFocus = true;
+  let windowHasFocus = true;
   const parentHasFocus = vi
     .spyOn(document, 'hasFocus')
-    .mockImplementation(() => true);
-  const innerHasFocus = vi
-    .spyOn(frame!.contentDocument!, 'hasFocus')
-    .mockImplementation(() => frameHasFocus);
+    .mockImplementation(() => windowHasFocus);
   try {
-    // Focus moving into the App's frame never leaves the document tree.
-    await new Promise((resolve) => setTimeout(resolve, 220));
+    // Let the hook observe that focus is now inside the frame.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    // Moving focus from the host into the frame is internal.
+    window.dispatchEvent(new Event('blur'));
+    frame!.contentWindow!.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(frameOf('notes')).toBe(frame);
 
-    frameHasFocus = false;
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    // When the frame had focus, the later OS-level blur and focus can be
+    // delivered to that frame alone rather than to the parent window.
+    windowHasFocus = false;
+    frame!.contentWindow!.dispatchEvent(new Event('blur'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(frameOf('notes')).toBe(frame);
-    frameHasFocus = true;
+    windowHasFocus = true;
+    frame!.contentWindow!.dispatchEvent(new Event('focus'));
 
     await vi.waitFor(() => expect(frameOf('notes')).not.toBe(frame));
     await expect
@@ -563,7 +566,6 @@ test('returning from outside the browser applies an available update', async () 
       .toBeVisible();
   } finally {
     parentHasFocus.mockRestore();
-    innerHasFocus.mockRestore();
   }
 });
 
@@ -601,8 +603,10 @@ test('an automatic reload that finishes hidden keeps the old frame pending', asy
   try {
     const readsBeforeReload = fixtures.detailReads.get('notes') ?? 0;
     windowHasFocus = false;
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    window.dispatchEvent(new Event('blur'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
     windowHasFocus = true;
+    window.dispatchEvent(new Event('focus'));
     await vi.waitFor(() =>
       expect(fixtures.detailReads.get('notes') ?? 0).toBeGreaterThan(
         readsBeforeReload,
