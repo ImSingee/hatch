@@ -18,22 +18,33 @@ export function useExternalWindowFocus(action: () => void, enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     let externallyBlurred = false;
+    let blurSource: EventTarget | null = null;
     let blurCheck: ReturnType<typeof setTimeout> | undefined;
     let frameWindow: Window | null = null;
 
-    const onBlur = () => {
+    const onBlur = (event: Event) => {
       attachToFocusedFrame();
+      blurSource = event.currentTarget;
       if (blurCheck !== undefined) clearTimeout(blurCheck);
       // `document.hasFocus()` still answers for the old focus target during
       // the blur event itself, and stays true when focus only entered a frame.
       blurCheck = setTimeout(() => {
+        blurCheck = undefined;
         externallyBlurred = !document.hasFocus();
       }, 0);
     };
-    const onFocus = () => {
+    const onFocus = (event: Event) => {
+      // A blur/focus pair on the same window is a top-level focus cycle even
+      // when it completes before the deferred document check. Moving focus
+      // between the host and a frame instead pairs events from different
+      // windows, so that internal move still waits for `document.hasFocus()`.
+      const fastExternalCycle =
+        blurCheck !== undefined && blurSource === event.currentTarget;
       if (blurCheck !== undefined) clearTimeout(blurCheck);
-      const wasExternal = externallyBlurred;
+      blurCheck = undefined;
+      const wasExternal = externallyBlurred || fastExternalCycle;
       externallyBlurred = false;
+      blurSource = null;
       if (wasExternal) onExternalFocus();
     };
 

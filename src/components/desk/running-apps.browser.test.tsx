@@ -604,7 +604,8 @@ test('an automatic reload that finishes hidden keeps the old frame pending', asy
     const readsBeforeReload = fixtures.detailReads.get('notes') ?? 0;
     windowHasFocus = false;
     window.dispatchEvent(new Event('blur'));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Returning before the deferred blur check still counts as an external
+    // focus cycle when the same window is focused again.
     windowHasFocus = true;
     window.dispatchEvent(new Event('focus'));
     await vi.waitFor(() =>
