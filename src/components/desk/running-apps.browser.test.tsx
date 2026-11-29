@@ -533,28 +533,37 @@ test('returning from outside the browser applies an available update', async () 
     )
     .toBeVisible();
 
-  let windowHasFocus = true;
-  const hasFocus = vi
+  frame!.contentWindow!.focus();
+  frame!.contentDocument!.body.tabIndex = 0;
+  frame!.contentDocument!.body.focus();
+  await vi.waitFor(() => expect(document.activeElement).toBe(frame));
+
+  // With focus in the frame, the parent document can keep answering true even
+  // while the browser window is inactive; only the frame document changes.
+  let frameHasFocus = true;
+  const parentHasFocus = vi
     .spyOn(document, 'hasFocus')
-    .mockImplementation(() => windowHasFocus);
+    .mockImplementation(() => true);
+  const innerHasFocus = vi
+    .spyOn(frame!.contentDocument!, 'hasFocus')
+    .mockImplementation(() => frameHasFocus);
   try {
-    // Focus moving into the App's frame never leaves the document.
+    // Focus moving into the App's frame never leaves the document tree.
     await new Promise((resolve) => setTimeout(resolve, 220));
     expect(frameOf('notes')).toBe(frame);
 
-    // When the frame had focus, the OS-level blur and focus can be delivered
-    // to that frame alone: the parent sees only this document focus change.
-    windowHasFocus = false;
+    frameHasFocus = false;
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(frameOf('notes')).toBe(frame);
-    windowHasFocus = true;
+    frameHasFocus = true;
 
     await vi.waitFor(() => expect(frameOf('notes')).not.toBe(frame));
     await expect
       .element(page.getByRole('button', { name: 'Reload app' }))
       .toBeVisible();
   } finally {
-    hasFocus.mockRestore();
+    parentHasFocus.mockRestore();
+    innerHasFocus.mockRestore();
   }
 });
 
