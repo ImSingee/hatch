@@ -10,10 +10,12 @@ import {
 } from '@tabler/icons-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import type { ComposerInputPart } from '~agent/composer-content';
 import { EmptyState, Section } from '~components/page/page';
 import { useErrorText, useI18n, type PlainTranslationKey } from '~i18n';
 import { appsQueryOptions } from '~queries/apps';
 import { sessionsQueryOptions } from '~queries/agent';
+import type { AppListItem } from '~server/apps';
 import { createDraftSendTracker, uploadDraftFiles } from './draft-send';
 import { Composer, type ComposerSubmit } from './composer';
 import { useLastSelectedModel } from './model-preference';
@@ -51,6 +53,16 @@ const EXAMPLE_PROMPTS: {
   },
 ];
 
+function appMentionSeed(
+  app: AppListItem,
+  prompt?: string,
+): ComposerInputPart[] {
+  return [
+    { type: 'app', id: app.id, name: app.name, slug: app.slug },
+    { type: 'text', text: prompt ? ` ${prompt}` : ' ' },
+  ];
+}
+
 /**
  * The prompt-first landing for the Agent: type (or pick an example) and send.
  * Sending creates a session and hands the draft up so the chat streams the
@@ -59,9 +71,11 @@ const EXAMPLE_PROMPTS: {
 export function NewChat({
   onStart,
   initialPrompt,
+  initialAppId,
 }: {
   onStart: (sessionId: string) => void;
   initialPrompt?: string;
+  initialAppId?: string;
 }) {
   const { t } = useI18n();
   const errorText = useErrorText();
@@ -74,11 +88,18 @@ export function NewChat({
   // a trail of empty "New chat" shells in the chat list.
   const createdSessionRef = useRef<string | null>(null);
   const [draftSends] = useState(createDraftSendTracker);
-  const [seed, setSeed] = useState({
+  const initialApp = initialAppId
+    ? appsQuery.data?.find((app) => app.id === initialAppId)
+    : undefined;
+  const [seed, setSeed] = useState<{
+    text: string;
+    content?: ComposerInputPart[];
+    nonce: number;
+  }>(() => ({
     text: initialPrompt ?? '',
-    nonce: initialPrompt ? 1 : 0,
-  });
-
+    content: initialApp ? appMentionSeed(initialApp, initialPrompt) : undefined,
+    nonce: initialPrompt || initialApp ? 1 : 0,
+  }));
   const effectiveModel = resolveEffectiveModel(options, picked, fallback);
 
   const start = async ({
@@ -159,6 +180,7 @@ export function NewChat({
               focusOnMount
               placeholder={t('agent.newChat.placeholder')}
               seedText={seed.text}
+              seedContent={seed.content}
               seedNonce={seed.nonce}
               modelControl={
                 <ModelPicker

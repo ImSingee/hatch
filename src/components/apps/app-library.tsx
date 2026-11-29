@@ -390,7 +390,9 @@ function EntryMenu({ entry }: { entry: Entry }) {
       <Menu.Divider />
       <Menu.Item
         leftSection={<IconSparkles size={15} stroke={1.7} />}
-        renderRoot={(props) => <Link to="/agent" {...props} />}
+        renderRoot={(props) => (
+          <Link to="/agent" search={{ appId: entry.id }} {...props} />
+        )}
       >
         {t('library.continueWithAgent')}
       </Menu.Item>
