@@ -12,30 +12,19 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
-
 jobs:
-  build:
-    name: Build
+  revision:
+    name: Read source revision
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
-    env:
-      PUSH_IMAGE: >-
-        ${{ github.event_name != 'pull_request' ||
-            (github.event.pull_request.head.repo.full_name == github.repository &&
-             github.event.pull_request.user.login != 'dependabot[bot]' &&
-             github.actor != 'dependabot[bot]') }}
-
+    outputs:
+      commit: ${{ steps.revision.outputs.commit }}
+      commit_time: ${{ steps.revision.outputs.commit_time }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Read source revision
         id: revision
@@ -45,73 +34,57 @@ jobs:
           echo "commit=$commit_sha" >> "$GITHUB_OUTPUT"
           echo "commit_time=$commit_time" >> "$GITHUB_OUTPUT"
 
-      - name: Log in to Container Registry
-        if: env.PUSH_IMAGE == 'true'
-        uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
+  # Build both image variants on native amd64 and arm64 runners. The reusable
+  # workflow publishes platform digests and assembles the multi-platform index.
+  build:
+    name: Build (${{ matrix.target }})
+    needs: revision
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [standard, full]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: docker/github-builder/.github/workflows/build.yml@v1
+    with:
+      runner: |
+        default=ubuntu-24.04
+        linux/arm64=ubuntu-24.04-arm
+      job-name-prefix: ${{ matrix.target }}
+      distribute: true
+      setup-qemu: false
+      output: image
+      target: ${{ matrix.target }}
+      platforms: linux/amd64,linux/arm64
+      push: >-
+        ${{ github.event_name != 'pull_request' ||
+            (github.event.pull_request.head.repo.full_name == github.repository &&
+             github.event.pull_request.user.login != 'dependabot[bot]' &&
+             github.actor != 'dependabot[bot]') }}
+      # Keep the existing publishing policy; signed image attestations are
+      # not required for this migration. OIDC still enables signed caches.
+      sign: 'false'
+      build-args: |
+        HATCH_BUILD_COMMIT=${{ needs.revision.outputs.commit }}
+        HATCH_BUILD_COMMIT_TIME=${{ needs.revision.outputs.commit_time }}
+      cache: true
+      cache-mode: max
+      cache-scope: ${{ matrix.target }}
+      set-meta-labels: true
+      meta-images: ghcr.io/${{ github.repository }}
+      meta-flavor: |
+        latest=${{ github.event_name == 'pull_request' && 'false' || 'auto' }}
+        ${{ matrix.target == 'full' && 'suffix=-full,onlatest=true' || '' }}
+      meta-tags: |
+        type=ref,event=branch,enable=${{ github.event_name != 'pull_request' }}
+        type=ref,event=pr
+        type=semver,pattern={{version}},enable=${{ github.event_name != 'pull_request' }}
+        type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name != 'pull_request' }}
+        type=sha,prefix=
+    secrets:
+      registry-auths: |
+        - registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          flavor: latest=${{ github.event_name == 'pull_request' && 'false' || 'auto' }}
-          tags: |
-            type=ref,event=branch,enable=${{ github.event_name != 'pull_request' }}
-            type=ref,event=pr
-            type=semver,pattern={{version}},enable=${{ github.event_name != 'pull_request' }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name != 'pull_request' }}
-            type=sha,prefix=
-
-      - name: Build
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: standard
-          build-args: |
-            HATCH_BUILD_COMMIT=${{ steps.revision.outputs.commit }}
-            HATCH_BUILD_COMMIT_TIME=${{ steps.revision.outputs.commit_time }}
-          platforms: linux/amd64
-          push: ${{ env.PUSH_IMAGE == 'true' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      # The full image extends the standard runtime with extra tools. Every tag
-      # mirrors a standard tag with a `-full` suffix (e.g. `master-full`).
-      - name: Extract full metadata
-        id: meta_full
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          flavor: |
-            latest=${{ github.event_name == 'pull_request' && 'false' || 'auto' }}
-            suffix=-full,onlatest=true
-          tags: |
-            type=ref,event=branch,enable=${{ github.event_name != 'pull_request' }}
-            type=ref,event=pr
-            type=semver,pattern={{version}},enable=${{ github.event_name != 'pull_request' }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name != 'pull_request' }}
-            type=sha,prefix=
-
-      # Reuses the shared stages built above; only the extra tool layer is new.
-      - name: Build full
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: full
-          build-args: |
-            HATCH_BUILD_COMMIT=${{ steps.revision.outputs.commit }}
-            HATCH_BUILD_COMMIT_TIME=${{ steps.revision.outputs.commit_time }}
-          platforms: linux/amd64
-          push: ${{ env.PUSH_IMAGE == 'true' }}
-          tags: ${{ steps.meta_full.outputs.tags }}
-          labels: ${{ steps.meta_full.outputs.labels }}
-          cache-from: |
-            type=gha
-            type=gha,scope=full
-          cache-to: type=gha,mode=max,scope=full
