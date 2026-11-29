@@ -7,6 +7,7 @@ import { canRunApp } from '~components/apps/app-view-policy';
 import { AppWindowToolbar } from '~components/apps/app-window-toolbar';
 import { useAppDeploymentUpdate } from '~components/apps/use-app-deployment-update';
 import { useExternalWindowFocus } from '~hooks/use-external-window-focus';
+import { useLatestCommitted } from '~hooks/use-latest-committed';
 import { useErrorText } from '~i18n';
 import { DEFAULT_BACKGROUND_APP_MINUTES } from '~/desk-preferences';
 import { appViewQueryOptions } from '~queries/apps';
@@ -191,6 +192,7 @@ function RunningAppWindow({
   const router = useRouter();
   const queryClient = useQueryClient();
   const surface = useRef<AppSurfaceHandle>(null);
+  const placementAtReload = useLatestCommitted(placement);
   const [reloading, setReloading] = useState(false);
   const [pageTitle, setPageTitle] = useState<string | null>(null);
   // How the running App's frontend runs, as it was loaded: a new deployment
@@ -271,6 +273,10 @@ function RunningAppWindow({
         store.quit(slug);
         return;
       }
+      // The user may have hidden this window while its details were loading:
+      // replacing the frame now would discard the state this shield protects.
+      // Leave the running revision alone so the update stays pending.
+      if (placementAtReload.current === 'hidden') return;
       const renamed = session.frameSlug !== slug;
       store.reloaded(slug, fresh.deploymentRevision);
       setRuntime(fresh.frontendRuntime);

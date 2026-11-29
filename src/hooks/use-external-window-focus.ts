@@ -1,10 +1,14 @@
 import { useEffect } from 'react';
 import { useEventCallback } from './use-latest-committed';
 
+const FOCUS_POLL_MS = 100;
+
 /**
  * Runs `action` when the browser window regains focus after focus left the
- * document altogether. Clicking into a same-origin iframe blurs the window
- * without leaving the document, so it is not an external focus change.
+ * document altogether. `document.hasFocus()` stays true when focus enters a
+ * same-origin iframe, so that internal move is not an external focus change.
+ * The iframe may receive the later OS-level blur/focus events itself, so poll
+ * rather than relying on the parent window's focus events.
  */
 export function useExternalWindowFocus(action: () => void, enabled = true) {
   const onExternalFocus = useEventCallback(() => {
@@ -12,30 +16,16 @@ export function useExternalWindowFocus(action: () => void, enabled = true) {
   });
 
   useEffect(() => {
-    let externallyBlurred = false;
-    let blurCheck: ReturnType<typeof setTimeout> | undefined;
-
-    const onBlur = () => {
-      if (blurCheck !== undefined) clearTimeout(blurCheck);
-      // `document.hasFocus()` still answers for the old focus target during
-      // the blur event itself, and stays true when focus only entered a frame.
-      blurCheck = setTimeout(() => {
-        externallyBlurred = !document.hasFocus();
-      }, 0);
-    };
-    const onFocus = () => {
-      if (blurCheck !== undefined) clearTimeout(blurCheck);
-      const wasExternal = externallyBlurred;
-      externallyBlurred = false;
-      if (wasExternal) onExternalFocus();
+    if (!enabled) return;
+    let hadDocumentFocus = document.hasFocus();
+    const checkFocus = () => {
+      const focused = document.hasFocus();
+      if (focused === hadDocumentFocus) return;
+      hadDocumentFocus = focused;
+      if (focused) onExternalFocus();
     };
 
-    window.addEventListener('blur', onBlur);
-    window.addEventListener('focus', onFocus);
-    return () => {
-      if (blurCheck !== undefined) clearTimeout(blurCheck);
-      window.removeEventListener('blur', onBlur);
-      window.removeEventListener('focus', onFocus);
-    };
-  }, [onExternalFocus]);
+    const interval = setInterval(checkFocus, FOCUS_POLL_MS);
+    return () => clearInterval(interval);
+  }, [enabled, onExternalFocus]);
 }
