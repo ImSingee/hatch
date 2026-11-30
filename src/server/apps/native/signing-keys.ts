@@ -62,6 +62,12 @@ const stateSchema = z.object({
   activeReleaseKeyId: z.string().regex(/^[0-9a-f]{16}$/),
   releaseKeys: z.array(releaseKeySchema).min(1),
   revocationSequence: z.number().int().min(1),
+  /**
+   * Keys a change made inactive and must revoke (`rotate --revoke-previous`),
+   * recorded with the swap so a change that stops before the revocation is
+   * finished by the next change or trust read rather than forgotten.
+   */
+  pendingRevocations: z.array(z.string().regex(/^[0-9a-f]{16}$/)).optional(),
 });
 export type SigningKeyState = z.infer<typeof stateSchema>;
 
@@ -176,6 +182,7 @@ function keysError(code: string, message: string, status = 409): AppError {
   return new AppError(message, status, { code });
 }
 
+/** The key set under the lock, with any pending revocation finished. */
 async function lockedState(): Promise<SigningKeyState> {
   const state = await readState();
   if (!state) {
@@ -185,7 +192,22 @@ async function lockedState(): Promise<SigningKeyState> {
         'the first native deployment goes live.',
     );
   }
-  return state;
+  return finishPending(state);
+}
+
+/**
+ * Revoke the keys `state` names as pending: the ones the revocation list
+ * lacks get a new list, and every one is finished (state, secret).
+ */
+async function finishPending(state: SigningKeyState): Promise<SigningKeyState> {
+  const pending = state.pendingRevocations ?? [];
+  if (!pending.length) return state;
+  const listed = await revokedKeyIds();
+  const missing = pending.filter((id) => !listed.has(id));
+  if (missing.length) await writeRevocations(missing);
+  await finishRevocation(state, pending);
+  console.log(`[apps] revoked the package release key ${pending.join(', ')}`);
+  return (await readState())!;
 }
 
 async function revokedKeyIds(): Promise<Set<string>> {
@@ -198,13 +220,10 @@ async function revokedKeyIds(): Promise<Set<string>> {
 
 /**
  * Add `keyIds` to the revocation list: the root signs the next list, which
- * keeps every earlier entry, it replaces `revocations.json`, and the
- * revoked keys' secrets are deleted. Runs under the lock.
+ * keeps every earlier entry, and it replaces `revocations.json`. Runs under
+ * the lock; `finishRevocation` completes the change.
  */
-async function revokeLocked(
-  state: SigningKeyState,
-  keyIds: string[],
-): Promise<void> {
+async function writeRevocations(keyIds: string[]): Promise<void> {
   const dir = signingKeysDir();
   const file = path.join(dir, 'revocations.json');
   const staged = `${file}.${randomUUID()}.tmp`;
@@ -223,7 +242,6 @@ async function revokeLocked(
   } finally {
     await fs.rm(staged, { force: true });
   }
-  await finishRevocation(state, keyIds);
 }
 
 /**
@@ -239,8 +257,18 @@ async function finishRevocation(
   const dir = signingKeysDir();
   const text = await fs.readFile(path.join(dir, 'revocations.json'), 'utf8');
   const { sequence } = revocationsBodySchema.parse(signedBody(text));
-  if (state.revocationSequence !== sequence) {
-    await writeState({ ...state, revocationSequence: sequence });
+  const pending = (state.pendingRevocations ?? []).filter(
+    (id) => !keyIds.includes(id),
+  );
+  if (
+    state.revocationSequence !== sequence ||
+    pending.length !== (state.pendingRevocations ?? []).length
+  ) {
+    await writeState({
+      ...state,
+      revocationSequence: sequence,
+      pendingRevocations: pending.length ? pending : undefined,
+    });
   }
   for (const id of keyIds) {
     await fs.rm(path.join(dir, 'release', `${id}.secret`), { force: true });
@@ -283,17 +311,19 @@ export async function rotateReleaseKey(options: {
       path.join(dir, 'release'),
     ]);
     const key = releaseKeySchema.parse(created);
-    // The key's files exist before the state names it, and the state names
-    // it before anything is revoked: a crash leaves a usable set, and
-    // revoking again finishes the change.
+    // The key's files exist before the state names it. The state names the
+    // new active key and the key to revoke in one write, before the
+    // revocation: a crash leaves a usable set whose pending revocation the
+    // next change or trust read finishes.
+    const previousKeyId = state.activeReleaseKeyId;
     const rotated: SigningKeyState = {
       ...state,
       activeReleaseKeyId: key.id,
       releaseKeys: [...state.releaseKeys, key],
+      pendingRevocations: options.revokePrevious ? [previousKeyId] : undefined,
     };
     await writeState(rotated);
-    const previousKeyId = state.activeReleaseKeyId;
-    if (options.revokePrevious) await revokeLocked(rotated, [previousKeyId]);
+    if (options.revokePrevious) await finishPending(rotated);
     return { keyId: key.id, previousKeyId };
   });
   console.log(
@@ -342,7 +372,8 @@ export async function revokeReleaseKey(
       await finishRevocation(state, [keyId]);
       return true;
     }
-    await revokeLocked(state, [keyId]);
+    await writeRevocations([keyId]);
+    await finishRevocation(state, [keyId]);
     return false;
   });
   if (!alreadyRevoked)
@@ -426,7 +457,12 @@ const seconds = (value: number) => new Date(value * 1000);
  * and the revocation list. Reads only public files of the key set.
  */
 export async function runtimeTrust(): Promise<RuntimeTrust> {
-  const state = await readState();
+  let state = await readState();
+  // A revocation a stopped change left pending is finished before shells
+  // read the list.
+  if (state?.pendingRevocations?.length) {
+    state = await withKeysLocked(() => lockedState());
+  }
   if (!state) {
     return {
       initialized: false,

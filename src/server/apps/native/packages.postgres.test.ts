@@ -629,5 +629,40 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         trust.revocations!.sequence,
       );
     }, 60_000);
+
+    it('revokes a leaked key whose rotation stopped before revoking it', async () => {
+      const dir = keys.signingKeysDir();
+      const rotation = await keys.rotateReleaseKey({ revokePrevious: false });
+      const leaked = rotation.previousKeyId;
+      const before = (await keys.runtimeTrust()).revocations!;
+      expect(before.keyIds).not.toContain(leaked);
+      // `rotate --revoke-previous` stopped after it made the new key active:
+      // the state names the leaked key as pending, the list does not yet.
+      const state = (await keys.readSigningKeys())!;
+      await fs.writeFile(
+        path.join(dir, 'state.json'),
+        JSON.stringify({ ...state, pendingRevocations: [leaked] }),
+      );
+      // The next read of the trust material, which shells fetch, revokes it.
+      fixture.credential = CREDENTIALS.session;
+      const trust = await client.apps.nativePackage.trust();
+      expect(trust.revocations).toMatchObject({
+        sequence: before.sequence + 1,
+      });
+      expect(trust.revocations!.keyIds).toContain(leaked);
+      expect(
+        trust.releaseKeys.find((key) => key.keyId === leaked),
+      ).toMatchObject({ revoked: true, active: false });
+      await expect(
+        fs.access(path.join(dir, 'release', `${leaked}.secret`)),
+      ).rejects.toThrow(/ENOENT/);
+      const after = (await keys.readSigningKeys())!;
+      expect(after.pendingRevocations ?? []).toEqual([]);
+      expect(after.activeReleaseKeyId).toBe(rotation.keyId);
+      // Asking again changes nothing more.
+      expect((await keys.runtimeTrust()).revocations!.sequence).toBe(
+        before.sequence + 1,
+      );
+    }, 60_000);
   },
 );

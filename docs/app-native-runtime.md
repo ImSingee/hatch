@@ -311,8 +311,11 @@ Every change to the key set runs under the advisory lock its creation takes
 (namespace 11), so changes from several platform processes apply one after
 another, and each file is replaced in one rename. The order is the new
 key's files, then `state.json`, then `revocations.json`, so a crash leaves a
-usable set: at worst a rotation whose previous key is not revoked yet, or a
-revocation whose secret is not deleted yet, which revoking again finishes. A
+usable set. `rotate --revoke-previous` records the replaced key as pending
+revocation in the same `state.json` write that makes the new key active; the
+next change to the key set, or the next trust read (what shells fetch),
+revokes a key still pending. A revocation that stopped before deleting the
+secret is finished by revoking the key again. A
 package being signed while a rotation revokes its key is signed again with
 the key active then. Any valid credential may call both RPCs (the
 platform is self-hosted, and everyone who can sign in may deploy Apps).
