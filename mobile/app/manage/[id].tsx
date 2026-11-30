@@ -21,7 +21,6 @@ import {
   PageRoot,
 } from '../../src/ui/screen';
 import { statusText } from '../../src/ui/status';
-import { byLook } from '../../src/ui/look';
 import { Text, useType } from '../../src/ui/text';
 import { useAccent, usePalette, useStatus } from '../../src/ui/theme-context';
 
@@ -161,13 +160,7 @@ function ManageApp({ id, slug }: { id: string; slug?: string }) {
           <ListRow
             title="Manage on the web"
             detail="Data, schedules, webhooks, API and deployments"
-            leading={
-              // iOS: a Settings-style tile; Material: the list icon alone.
-              <GlyphTile
-                glyph="browser"
-                tone={byLook({ ios: 'fill', android: 'muted' })}
-              />
-            }
+            leading={<GlyphTile glyph="browser" tone="lead" />}
             accessibilityHint="Opens this App’s management page in the browser"
             onPress={() => {
               setProblem(null);

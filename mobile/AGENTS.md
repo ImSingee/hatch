@@ -10,7 +10,10 @@ Material 3 on Android (top app bars, flat lists, filter chips, pill buttons,
 the navigation bar, a floating action button, 48-dp targets). These habits
 live in `src/ui/habits.ts` (pure rules: type scale, weights, control sizes,
 faces) and `src/ui/look.ts` (`look`, `byLook`, `weights`, `controls` for this
-platform); shared components branch on them, screens do not.
+platform); shared components in `src/ui` branch on them, screens and
+routes do not. A control drawn smaller than the touch target (a segment, a
+chip) sits inside a pressable of the full target height: a hit slop cannot
+reach past its parent.
 
 Every colour, radius, font and shadow comes from the instance theme: the
 platform resolves it, the app caches it per instance and draws the built-in

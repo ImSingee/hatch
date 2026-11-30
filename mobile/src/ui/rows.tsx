@@ -126,7 +126,11 @@ export function GlyphTile({
   size = byLook({ ios: 30, android: 40 }),
 }: {
   glyph: GlyphName;
-  tone?: 'muted' | 'accent' | 'ink' | 'fill';
+  /**
+   * `lead`: a list row's leading icon, a Settings-style accent tile on iOS
+   * and the plain list icon on Android.
+   */
+  tone?: 'muted' | 'accent' | 'ink' | 'fill' | 'lead';
   /** A tile fill; the glyph turns white. Overrides `tone`. */
   fill?: string;
   size?: number;
@@ -145,6 +149,10 @@ export function GlyphTile({
         accent: { bg: accent.tint, fg: accent.ink },
         ink: { bg: c.ink, fg: c.card },
         fill: { bg: accent.fill, fg: accent.onFill },
+        lead: byLook({
+          ios: { bg: accent.fill, fg: accent.onFill },
+          android: { bg: 'transparent', fg: c.inkSoft },
+        }),
       }[tone];
   return (
     <View

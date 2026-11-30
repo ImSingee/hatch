@@ -1,6 +1,6 @@
 import { AttachmentMenu, Choice } from '../ui/native-controls';
 import { NativeField, type NativeFieldRef } from '../ui/native-field';
-import { byLook } from '../ui/look';
+import { raised } from '../ui/look';
 import {
   skipToken,
   useIsMutating,
@@ -1228,7 +1228,7 @@ function ConversationBody({
             // iOS: a sheet floating on a shadow; Material: a filled
             // surface without elevation.
             borderRadius: radii.dock,
-            boxShadow: byLook({ ios: shadows.dock, android: undefined }),
+            boxShadow: raised(shadows.dock),
             gap: 8,
             flexShrink: 1,
             maxHeight: '75%',

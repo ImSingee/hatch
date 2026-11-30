@@ -93,10 +93,6 @@ export function Button({
   }[variant];
   const unavailable = Boolean(disabled || busy || readOnly);
   const height = controls.button[size];
-  const fontSize = byLook({
-    ios: size === 'large' ? 17 : size === 'small' ? 14 : 15,
-    android: 14,
-  });
   return (
     <Pressable
       accessibilityRole="button"
@@ -142,9 +138,8 @@ export function Button({
         numberOfLines={singleLine ? 1 : undefined}
         style={{
           color: tone.fg,
-          fontSize,
+          ...controls.buttonText[size],
           fontWeight: weights.label,
-          letterSpacing: byLook({ ios: 0, android: 0.1 }),
           textAlign: 'center',
           flexShrink: 1,
         }}

@@ -1,12 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import {
-  Pressable,
-  RefreshControl,
-  SectionList,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { RefreshControl, SectionList, StyleSheet, View } from 'react-native';
 import { useEffect, useRef } from 'react';
 import { useSession } from '../state/session';
 import {
@@ -19,7 +13,6 @@ import { useConversationListRefresh } from '../state/use-conversation-list-refre
 import { useLifetimeSignal } from '../state/use-lifetime-signal';
 import { usePullToRefresh } from '../state/use-pull-to-refresh';
 import { FoldContainer, useListDetail } from '../ui/columns';
-import { Glyph } from '../ui/glyph';
 import { Busy, EmptyState, Notice, errorText } from '../ui/primitives';
 import { sectionsOf, stamp } from '../ui/session-dates';
 import {
@@ -28,10 +21,8 @@ import {
   SectionLabel,
   pageScrollProps,
 } from '../ui/screen';
-import { Text, useType } from '../ui/text';
-import { pill } from '../ui/theme';
-import { byLook, controls, look } from '../ui/look';
-import { useAccent, usePalette, useTheme } from '../ui/theme-context';
+import { ConversationRow, StartCard } from '../ui/conversation-list';
+import { useAccent, usePalette } from '../ui/theme-context';
 import { Conversation } from './conversation';
 
 export function AgentScreen({ nested = false }: { nested?: boolean }) {
@@ -199,7 +190,7 @@ export function AgentScreen({ nested = false }: { nested?: boolean }) {
               </SectionLabel>
             )}
             renderItem={({ item, index, section }) => (
-              <SessionRow
+              <ConversationRow
                 title={item.title || 'New conversation'}
                 stamp={stamp(item.updatedAt)}
                 messages={item.messageCount}
@@ -241,171 +232,5 @@ export function AgentScreen({ nested = false }: { nested?: boolean }) {
         ) : null}
       </FoldContainer>
     </PageRoot>
-  );
-}
-
-function StartCard({ busy, onPress }: { busy: boolean; onPress: () => void }) {
-  const accent = useAccent();
-  const c = usePalette();
-  const { radii, shadows } = useTheme();
-  const type = useType();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="New conversation"
-      accessibilityHint="Creates a conversation and opens it"
-      accessibilityState={{ busy, disabled: busy }}
-      disabled={busy}
-      onPress={onPress}
-      android_ripple={{ color: c.pressed }}
-      style={({ pressed }) => ({
-        backgroundColor: look === 'ios' && pressed ? c.muted : c.card,
-        // iOS: a raised sheet; Material: a filled card, no elevation.
-        borderRadius: byLook({ ios: radii.window, android: radii.lg }),
-        boxShadow: byLook({ ios: shadows.dock, android: undefined }),
-        padding: byLook({ ios: 18, android: 16 }),
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 16,
-        opacity: busy ? 0.6 : 1,
-        overflow: 'hidden',
-      })}
-    >
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={type.title}>
-          {busy ? 'Starting…' : 'What should we make?'}
-        </Text>
-        <Text style={type.callout}>
-          Describe an App, a fix or a half-formed idea.
-        </Text>
-      </View>
-      <View
-        style={{
-          width: byLook({ ios: 44, android: 56 }),
-          height: byLook({ ios: 44, android: 56 }),
-          // Material: a floating action button's shape.
-          borderRadius: byLook({ ios: pill, android: radii.lg }),
-          backgroundColor: accent.fill,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Glyph
-          name="plus"
-          size={byLook({ ios: 18, android: 24 })}
-          color={accent.onFill}
-        />
-      </View>
-    </Pressable>
-  );
-}
-
-/**
- * A conversation in the list. iOS: a row of an inset grouped list, the
- * date's conversations on one card; Android: a Material list item on the
- * ground. Beside an open conversation, its row is drawn selected.
- */
-function SessionRow({
-  title,
-  stamp: updated,
-  messages,
-  current,
-  first,
-  last,
-  onPress,
-}: {
-  title: string;
-  stamp: string;
-  messages: number;
-  current: boolean;
-  first: boolean;
-  last: boolean;
-  onPress: () => void;
-}) {
-  const accent = useAccent();
-  const c = usePalette();
-  const { radii } = useTheme();
-  const type = useType();
-  const ink = current ? accent.onFill : c.ink;
-  const soft = current ? accent.onFill : c.inkSoft;
-  const text = (
-    <>
-      <Text
-        style={[
-          // A list item's headline: iOS's body row, Material's 16/500.
-          byLook({ ios: type.body, android: type.heading }),
-          { flex: 1, color: ink },
-        ]}
-        numberOfLines={2}
-      >
-        {title}
-      </Text>
-      <Text
-        maxFontSizeMultiplier={1.4}
-        numberOfLines={1}
-        style={[type.small, { color: soft }]}
-      >
-        {updated}
-      </Text>
-    </>
-  );
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${title}, ${messages} messages, updated ${updated}`}
-      accessibilityState={{ selected: current }}
-      onPress={onPress}
-      android_ripple={current ? undefined : { color: c.pressed }}
-      style={({ pressed }) =>
-        look === 'ios'
-          ? {
-              backgroundColor: current
-                ? accent.fill
-                : pressed
-                  ? c.hover
-                  : c.card,
-              borderTopLeftRadius: first ? radii.md : 0,
-              borderTopRightRadius: first ? radii.md : 0,
-              borderBottomLeftRadius: last ? radii.md : 0,
-              borderBottomRightRadius: last ? radii.md : 0,
-              paddingLeft: controls.inset,
-            }
-          : {
-              minHeight: controls.row,
-              paddingHorizontal: 16,
-              paddingVertical: 8,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 16,
-              borderRadius: radii.md,
-              backgroundColor: current ? accent.fill : 'transparent',
-              overflow: 'hidden',
-            }
-      }
-    >
-      {look === 'ios' ? (
-        <View
-          style={{
-            minHeight: controls.row,
-            paddingVertical: 11,
-            paddingRight: 14,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            borderBottomWidth: last || current ? 0 : StyleSheet.hairlineWidth,
-            borderBottomColor: c.hairline,
-          }}
-        >
-          {text}
-          <Glyph
-            name="chevron"
-            size={13}
-            color={current ? accent.onFill : c.outline}
-          />
-        </View>
-      ) : (
-        text
-      )}
-    </Pressable>
   );
 }

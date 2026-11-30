@@ -113,6 +113,12 @@ export function controlsFor(look: Look) {
     ? {
         target: 44,
         button: { small: 34, regular: 44, large: 50 },
+        /** A button's label: Subheadline, Callout-sized and Headline. */
+        buttonText: {
+          small: { fontSize: 14, letterSpacing: 0 },
+          regular: { fontSize: 15, letterSpacing: 0 },
+          large: { fontSize: 17, letterSpacing: 0 },
+        },
         /** Grouped list rows. */
         row: 44,
         /** Leading space of a row's text, where its separator starts. */
@@ -122,6 +128,12 @@ export function controlsFor(look: Look) {
     : {
         target: 48,
         button: { small: 40, regular: 48, large: 48 },
+        /** Label Large on every Material button. */
+        buttonText: {
+          small: { fontSize: 14, letterSpacing: 0.1 },
+          regular: { fontSize: 14, letterSpacing: 0.1 },
+          large: { fontSize: 14, letterSpacing: 0.1 },
+        },
         row: 56,
         inset: 20,
         bar: 64,

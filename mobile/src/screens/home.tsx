@@ -16,8 +16,8 @@ import {
   pageScrollProps,
 } from '../ui/screen';
 import { Text, useType } from '../ui/text';
-import { useAccent, useTheme } from '../ui/theme-context';
-import { byLook, look, weights } from '../ui/look';
+import { useAccent } from '../ui/theme-context';
+import { FloatingAction, floatingActionClearance } from '../ui/floating-action';
 import { useNavigationPreferences } from '../state/navigation';
 import { openSection } from '../state/open-section';
 import { TileMenu } from '../ui/tile-menu';
@@ -54,6 +54,7 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
   const accent = useAccent();
   const type = useType();
   const focused = useIsFocused();
+  const { preferences } = useNavigationPreferences();
   const tile = useShortcutGrid();
   const queryClient = useQueryClient();
   const lifetime = useLifetimeSignal();
@@ -292,8 +293,9 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
         style={{ flex: 1 }}
         onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
         contentContainerStyle={{
-          // Room for Android's floating action button at the end.
-          paddingBottom: byLook({ ios: 32, android: 96 }),
+          // Room for a floating action button at the end, where the
+          // platform has one.
+          paddingBottom: 32 + floatingActionClearance,
           paddingHorizontal: GUTTER,
         }}
         refreshControl={
@@ -325,55 +327,14 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
           </View>
         </FoldContainer>
       </ScrollView>
-      {look === 'android' && !nested ? <AskAgentFab /> : null}
+      {nested ? null : (
+        <FloatingAction
+          label="Ask the Agent"
+          hint="Opens your conversations with the Agent"
+          glyph="agent"
+          onPress={() => openSection('agent', preferences)}
+        />
+      )}
     </PageRoot>
-  );
-}
-
-/**
- * Android's floating action button: Home's primary action, a new word
- * with the Agent. iOS keeps it to the Agent tab, as its tab bar has no
- * floating actions.
- */
-function AskAgentFab() {
-  const accent = useAccent();
-  const { radii, shadows } = useTheme();
-  const { preferences } = useNavigationPreferences();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Ask the Agent"
-      accessibilityHint="Opens your conversations with the Agent"
-      onPress={() => openSection('agent', preferences)}
-      android_ripple={{ color: accent.pressed }}
-      style={{
-        position: 'absolute',
-        right: 16,
-        bottom: 16,
-        minHeight: 56,
-        paddingLeft: 16,
-        paddingRight: 20,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        borderRadius: radii.lg,
-        backgroundColor: accent.fill,
-        boxShadow: shadows.dock,
-        overflow: 'hidden',
-      }}
-    >
-      <Glyph name="agent" size={22} color={accent.onFill} />
-      <Text
-        style={{
-          fontSize: 14,
-          lineHeight: 20,
-          fontWeight: weights.label,
-          letterSpacing: 0.1,
-          color: accent.onFill,
-        }}
-      >
-        Ask the Agent
-      </Text>
-    </Pressable>
   );
 }

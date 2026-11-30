@@ -16,3 +16,11 @@ export const weights: Weights = weightsFor(look);
 
 /** Control sizes on this platform (`controlsFor`). */
 export const controls = controlsFor(look);
+
+/**
+ * A surface's shadow: iOS floats sheets and cards on it; Material 3 fills
+ * them without elevation.
+ */
+export function raised(shadow: string): string | undefined {
+  return look === 'ios' ? shadow : undefined;
+}
