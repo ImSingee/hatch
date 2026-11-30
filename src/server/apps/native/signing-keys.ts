@@ -350,7 +350,7 @@ export async function rotateReleaseKey(options: {
         'signingKeys.activeKeyChanged',
         `The active release key is ${state.activeReleaseKeyId}, not ` +
           `${options.expectedActiveKeyId}: it was rotated already (perhaps by ` +
-          'an earlier attempt of this call), so nothing was changed.',
+          'an earlier attempt of this call), so no rotation was made.',
       );
     }
     const dir = signingKeysDir();

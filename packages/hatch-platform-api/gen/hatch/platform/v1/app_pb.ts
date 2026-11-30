@@ -3889,9 +3889,11 @@ export type RotateAppReleaseKeyRequest =
 
     /**
      * Rotate only while this key is the active one; otherwise fail with
-     * RELEASE_KEY_CHANGED and change nothing. Retrying a call that failed with
-     * the same value is then safe: if its rotation took effect, the retry is
-     * refused instead of replacing (and revoking) the new key.
+     * RELEASE_KEY_CHANGED without rotating (like every change to the keys, the
+     * call may first finish a revocation an earlier change left pending).
+     * Retrying a call that failed with the same value is then safe: if its
+     * rotation took effect, the retry is refused instead of replacing (and
+     * revoking) the new key.
      *
      * @generated from field: optional string expected_active_key_id = 2;
      */

@@ -334,8 +334,9 @@ The order is the new key's files, then `state.json`, then
   became active, for example while syncing `state.json`'s directory or reading
   the trust for the response. To retry safely, name the key that should
   still be active: `expected_active_key_id` (`--expect-active`) rotates only
-  while that key is active and otherwise fails with `RELEASE_KEY_CHANGED`,
-  changing nothing. A retry after a rotation that took effect, or after a
+  while that key is active and otherwise fails with `RELEASE_KEY_CHANGED`
+  without rotating; like every change, it may first finish a revocation an
+  earlier change left pending. A retry after a rotation that took effect, or after a
   concurrent one, is refused instead of replacing the new key.
 - **A package signed during a rotation.** If a rotation revokes the key a
   package is being signed with, the package is signed again with the key

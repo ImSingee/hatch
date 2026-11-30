@@ -842,7 +842,8 @@ means the rotation took effect but revoking the previous key failed: it stays
 pending, and the next key change or trust read revokes it. Do not rotate again
 to retry, which would replace the new key. `--expect-active <key-id>` rotates only while
 that key (the active one `app runtime-trust` shows) is still active; otherwise
-it fails with `RELEASE_KEY_CHANGED` (exit 6) and changes nothing. Pass it so a
+it fails with `RELEASE_KEY_CHANGED` (exit 6) without rotating (it may still
+finish a revocation an earlier change left pending). Pass it so a
 failed `rotate` can be retried as is: if the failed call's rotation took
 effect, the retry is refused instead of replacing (and, with
 `--revoke-previous`, revoking) the new key.
