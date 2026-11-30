@@ -3,8 +3,10 @@ import { CompatibilityNotice } from '~components/deployments/compatibility-notic
 
 export function AppCompatibilityNotice({
   compatibility,
+  appId,
 }: {
   compatibility: AppCompatibility | null;
+  appId?: string;
 }) {
-  return <CompatibilityNotice compatibility={compatibility} />;
+  return <CompatibilityNotice compatibility={compatibility} appId={appId} />;
 }

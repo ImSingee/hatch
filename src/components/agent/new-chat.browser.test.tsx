@@ -2,6 +2,8 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
+import { userEvent } from 'vitest/browser';
+import type { AppListItem } from '~server/apps';
 import { NewChat } from './new-chat';
 import { LAST_SELECTED_MODEL_STORAGE_KEY } from './model-preference';
 
@@ -23,6 +25,7 @@ const fixtures = vi.hoisted(() => ({
   createSession: vi.fn<() => Promise<{ id: string }>>(async () => ({
     id: 'new-session',
   })),
+  apps: [] as AppListItem[],
   providers: [
     {
       id: 'provider-a',
@@ -70,7 +73,7 @@ vi.mock('~queries/agent', async () => {
 vi.mock('~queries/apps', () => ({
   appsQueryOptions: {
     queryKey: ['test-apps'],
-    queryFn: async () => [],
+    queryFn: async () => fixtures.apps,
   },
 }));
 
@@ -80,6 +83,7 @@ vi.mock('./new-chat-api', () => ({
 
 beforeEach(() => {
   fixtures.createSession.mockClear();
+  fixtures.apps = [];
   localStorage.removeItem(LAST_SELECTED_MODEL_STORAGE_KEY);
 });
 
@@ -148,6 +152,69 @@ test('defaults a new chat to the last selected available model', async () => {
   expect(runBody).toMatchObject({
     providerId: 'provider-b',
     modelId: 'model-b',
+  });
+});
+
+test('prefills an app mention and sends it as structured content', async () => {
+  fixtures.apps = [
+    {
+      id: 'app-1',
+      slug: 'budget-buddy',
+      name: 'Budget Buddy',
+      description: null,
+      status: 'deployed',
+      capabilities: null,
+      createdAt: '2026-11-20T08:00:00.000Z',
+      updatedAt: '2026-11-20T08:00:00.000Z',
+    },
+  ];
+  let runBody: Record<string, unknown> | undefined;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input) !== '/api/agent/runs') {
+        throw new Error(`Unexpected fetch: ${String(input)}`);
+      }
+      runBody = JSON.parse(String(init?.body));
+      return Response.json({ runId: 'new-run' });
+    }),
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  queryClient.setQueryData(['test-apps'], fixtures.apps);
+  const screen = await render(
+    <QueryClientProvider client={queryClient}>
+      <MantineProvider>
+        <NewChat
+          initialAppId="app-1"
+          onStart={vi.fn<(sessionId: string) => void>()}
+        />
+      </MantineProvider>
+    </QueryClientProvider>,
+  );
+  const composer = screen.getByPlaceholder(
+    'Describe the app you want to build…',
+  );
+  await expect.element(composer).toHaveTextContent('@Budget Buddy');
+  await expect
+    .element(screen.getByRole('button', { name: 'Model A' }))
+    .toBeVisible();
+
+  await userEvent.keyboard('Rename it');
+  await screen.getByRole('button', { name: 'Send' }).click();
+
+  await vi.waitFor(() => expect(runBody).toBeDefined());
+  expect(runBody).toMatchObject({
+    content: [
+      {
+        type: 'app',
+        id: 'app-1',
+        name: 'Budget Buddy',
+        slug: 'budget-buddy',
+      },
+      { type: 'text', text: ' Rename it' },
+    ],
   });
 });
 

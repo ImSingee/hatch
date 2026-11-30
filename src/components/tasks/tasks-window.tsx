@@ -68,8 +68,9 @@ export function TasksWindow({
             <Button
               size="md"
               variant="default"
-              component={Link}
-              to="/agent"
+              renderRoot={(props) => (
+                <Link to="/agent" search={{ appId: app.id }} {...props} />
+              )}
               leftSection={<IconSparkles size={16} stroke={1.8} />}
             >
               {t('tasks.window.editWithAgent')}

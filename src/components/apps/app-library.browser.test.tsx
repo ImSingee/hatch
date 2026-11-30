@@ -129,6 +129,9 @@ test('pointing shows the details; the actions are in the right-click menu and on
   await expect
     .element(screen.getByRole('menuitem', { name: /Pin to desk/ }))
     .not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole('menuitem', { name: 'Continue with the Agent' }))
+    .toHaveAttribute('href', '/agent?appId=app-1');
   await screen.getByRole('menuitem', { name: 'Pin to dock' }).click();
   await vi.waitFor(() =>
     expect(fixtures.pinCalls).toEqual([{ appId: 'app-1', pinned: true }]),

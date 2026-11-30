@@ -7,14 +7,23 @@ import { useI18n } from '~i18n';
 
 export function CompatibilityNotice({
   compatibility,
+  appId,
 }: {
   compatibility: DeploymentCompatibility | null;
+  appId?: string;
 }) {
   const { t } = useI18n();
   if (!compatibility || compatibility.isLatest) return null;
 
   const agentLink = {
-    agent: <Anchor component={Link} to="/agent" fw={700} />,
+    agent: (
+      <Anchor
+        fw={700}
+        renderRoot={(props) => (
+          <Link to="/agent" search={appId ? { appId } : {}} {...props} />
+        )}
+      />
+    ),
   };
 
   if (!compatibility.isSupported) {

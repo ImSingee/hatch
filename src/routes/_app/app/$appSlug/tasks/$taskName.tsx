@@ -151,7 +151,12 @@ function TaskRunPage() {
           ) : null}
           <Callout title={t('tasks.detail.calloutTitle')}>
             {t('tasks.detail.calloutBody')}
-            <Anchor component={Link} to="/agent" size="sm">
+            <Anchor
+              size="sm"
+              renderRoot={(props) => (
+                <Link to="/agent" search={{ appId: app.id }} {...props} />
+              )}
+            >
               {t('tasks.detail.editWithAgent')}
             </Anchor>
           </Callout>

@@ -24,7 +24,12 @@ export function TaskAvailabilityNotice({
     );
   }
   if (app.compatibility && !app.compatibility.isSupported) {
-    return <AppCompatibilityNotice compatibility={app.compatibility} />;
+    return (
+      <AppCompatibilityNotice
+        compatibility={app.compatibility}
+        appId={app.id}
+      />
+    );
   }
   if (!app.deploymentRevision) {
     return (
