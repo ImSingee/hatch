@@ -230,6 +230,10 @@ async function finishPending(state: SigningKeyState): Promise<SigningKeyState> {
   const listed = await revokedKeyIds();
   const missing = pending.filter((id) => !listed.has(id));
   if (missing.length) await writeRevocations(missing);
+  // A list that already names them may have been renamed into place by a
+  // change that stopped before syncing it: make it durable before the
+  // pending entries that would redo it are cleared.
+  else await syncDir(signingKeysDir());
   await finishRevocation(state, pending);
   console.log(`[apps] revoked the package release key ${pending.join(', ')}`);
   return (await readState())!;

@@ -329,7 +329,11 @@ The order is the new key's files, then `state.json`, then
 - **A rotation whose revocation fails.** If the rotation took effect but the
   revocation failed, the response says so (`previousRevocationPending`)
   instead of failing. Rotating again would replace the new key, so the
-  pending revocation is left to the next change or trust read.
+  pending revocation is left to the next change or trust read. When a
+  rotation fails outright, check the trust material (`hatch app
+  runtime-trust`) before retrying: a failure after the new key became active
+  (syncing `state.json`'s directory, reading the trust for the response)
+  leaves that key active, and only revoking the previous key may remain.
 - **A package signed during a rotation.** If a rotation revokes the key a
   package is being signed with, the package is signed again with the key
   that is active then.

@@ -840,7 +840,10 @@ previousKeyId, previousRevoked, previousRevocationPending, trust }`, with
 `trust` as `app runtime-trust` prints it. `previousRevocationPending: true`
 means the rotation took effect but revoking the previous key failed: it stays
 pending, and the next key change or trust read revokes it. Do not rotate again
-to retry, which would replace the new key.
+to retry, which would replace the new key. If `rotate` itself fails, run
+`app runtime-trust` before retrying: when a new key is already active, the
+rotation took effect, and only `app release-key revoke <previous-key-id> --yes`
+may still be needed.
 
 `app release-key revoke <key-id>` revokes a key that is not active (for one
 that leaked). The root signs the next revocation list with it added, its
