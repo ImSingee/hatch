@@ -6,6 +6,8 @@ import { AppGlyph } from '~components/apps/app-glyph';
 import { canRunApp } from '~components/apps/app-view-policy';
 import { AppWindowToolbar } from '~components/apps/app-window-toolbar';
 import { useAppDeploymentUpdate } from '~components/apps/use-app-deployment-update';
+import { useExternalWindowFocus } from '~hooks/use-external-window-focus';
+import { useLatestCommitted } from '~hooks/use-latest-committed';
 import { useErrorText } from '~i18n';
 import { DEFAULT_BACKGROUND_APP_MINUTES } from '~/desk-preferences';
 import { appViewQueryOptions } from '~queries/apps';
@@ -190,6 +192,7 @@ function RunningAppWindow({
   const router = useRouter();
   const queryClient = useQueryClient();
   const surface = useRef<AppSurfaceHandle>(null);
+  const placementAtReload = useLatestCommitted(placement);
   const [reloading, setReloading] = useState(false);
   const [pageTitle, setPageTitle] = useState<string | null>(null);
   // How the running App's frontend runs, as it was loaded: a new deployment
@@ -264,6 +267,11 @@ function RunningAppWindow({
         if (front) await router.invalidate();
         return;
       }
+      // The user may have hidden this window while its details were loading:
+      // replacing or stopping the frame now would discard the state this
+      // shield protects. Leave the running revision alone so the update
+      // stays pending.
+      if (placementAtReload.current === 'hidden') return;
       // A reload applies the live deployment: one that cannot run here stops
       // the App (in front, its page then says why).
       if (!canRunApp(fresh)) {
@@ -289,6 +297,15 @@ function RunningAppWindow({
       setReloading(false);
     }
   };
+
+  // Returning from another application applies an available deployment to
+  // the windows the user can see; a hidden App keeps its unsaved screen.
+  useExternalWindowFocus(
+    () => {
+      void reload();
+    },
+    updateAvailable && placement !== 'hidden',
+  );
 
   return (
     <DeskWindow
