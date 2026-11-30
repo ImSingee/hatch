@@ -267,16 +267,17 @@ function RunningAppWindow({
         if (front) await router.invalidate();
         return;
       }
+      // The user may have hidden this window while its details were loading:
+      // replacing or stopping the frame now would discard the state this
+      // shield protects. Leave the running revision alone so the update
+      // stays pending.
+      if (placementAtReload.current === 'hidden') return;
       // A reload applies the live deployment: one that cannot run here stops
       // the App (in front, its page then says why).
       if (!canRunApp(fresh)) {
         store.quit(slug);
         return;
       }
-      // The user may have hidden this window while its details were loading:
-      // replacing the frame now would discard the state this shield protects.
-      // Leave the running revision alone so the update stays pending.
-      if (placementAtReload.current === 'hidden') return;
       const renamed = session.frameSlug !== slug;
       store.reloaded(slug, fresh.deploymentRevision);
       setRuntime(fresh.frontendRuntime);

@@ -569,6 +569,46 @@ test('returning from outside the browser applies an available update', async () 
   }
 });
 
+test('an update that arrives while outside the browser applies on return', async () => {
+  await renderDesk('/app/notes');
+  await loaded('notes');
+  const frame = frameOf('notes');
+  let windowHasFocus = true;
+  const hasFocus = vi
+    .spyOn(document, 'hasFocus')
+    .mockImplementation(() => windowHasFocus);
+  try {
+    windowHasFocus = false;
+    fixtures.revisions.set('notes', 'r2');
+    TestEventSource.current!.dispatchEvent(
+      new MessageEvent('platform', {
+        data: JSON.stringify({
+          type: 'app.deployment.activated',
+          appId: 'id-notes',
+          deploymentRevision: 'r2',
+        }),
+      }),
+    );
+    await expect
+      .element(
+        page.getByRole('button', { name: 'Update available — reload app' }),
+      )
+      .toBeVisible();
+    // Let the newly enabled hook observe that the browser is already away.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    windowHasFocus = true;
+    window.dispatchEvent(new Event('focus'));
+
+    await vi.waitFor(() => expect(frameOf('notes')).not.toBe(frame));
+    await expect
+      .element(page.getByRole('button', { name: 'Reload app' }))
+      .toBeVisible();
+  } finally {
+    hasFocus.mockRestore();
+  }
+});
+
 test('an automatic reload that finishes hidden keeps the old frame pending', async () => {
   const { router } = await renderDesk('/app/notes');
   await loaded('notes');
@@ -620,6 +660,76 @@ test('an automatic reload that finishes hidden keeps the old frame pending', asy
     releaseDetail = undefined;
     await new Promise((resolve) => setTimeout(resolve, 250));
 
+    expect(frameOf('notes')).toBe(frame);
+    await router.navigate({
+      to: '/app/$appSlug',
+      params: { appSlug: 'notes' },
+    });
+    await vi.waitFor(() => expect(placementOf('notes')).toBe('front'));
+    await expect
+      .element(
+        page.getByRole('button', { name: 'Update available — reload app' }),
+      )
+      .toBeVisible();
+    expect(frameOf('notes')).toBe(frame);
+  } finally {
+    releaseDetail?.();
+    hasFocus.mockRestore();
+  }
+});
+
+test('an automatic reload that finishes hidden does not stop an unsupported update', async () => {
+  const { router } = await renderDesk('/app/notes');
+  await loaded('notes');
+  const frame = frameOf('notes');
+  fixtures.revisions.set('notes', 'r2');
+  fixtures.frontendless.add('notes');
+  TestEventSource.current!.dispatchEvent(
+    new MessageEvent('platform', {
+      data: JSON.stringify({
+        type: 'app.deployment.activated',
+        appId: 'id-notes',
+        deploymentRevision: 'r2',
+      }),
+    }),
+  );
+  await expect
+    .element(
+      page.getByRole('button', { name: 'Update available — reload app' }),
+    )
+    .toBeVisible();
+
+  let releaseDetail: (() => void) | undefined;
+  fixtures.detailWaits.set(
+    'notes',
+    new Promise<void>((resolve) => {
+      releaseDetail = resolve;
+    }),
+  );
+  let windowHasFocus = true;
+  const hasFocus = vi
+    .spyOn(document, 'hasFocus')
+    .mockImplementation(() => windowHasFocus);
+  try {
+    const readsBeforeReload = fixtures.detailReads.get('notes') ?? 0;
+    windowHasFocus = false;
+    window.dispatchEvent(new Event('blur'));
+    windowHasFocus = true;
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() =>
+      expect(fixtures.detailReads.get('notes') ?? 0).toBeGreaterThan(
+        readsBeforeReload,
+      ),
+    );
+
+    await router.navigate({ to: '/agent' });
+    await vi.waitFor(() => expect(placementOf('notes')).toBe('hidden'));
+    releaseDetail?.();
+    releaseDetail = undefined;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    // The unsupported deployment stays pending instead of stopping the
+    // hidden frame and discarding its unsaved screen.
     expect(frameOf('notes')).toBe(frame);
     await router.navigate({
       to: '/app/$appSlug',

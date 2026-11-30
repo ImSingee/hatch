@@ -17,7 +17,9 @@ export function useExternalWindowFocus(action: () => void, enabled = true) {
 
   useEffect(() => {
     if (!enabled) return;
-    let externallyBlurred = false;
+    // The update that enabled this hook may have arrived while the browser
+    // was already unfocused; that external absence still counts.
+    let externallyBlurred = !document.hasFocus();
     let blurSource: EventTarget | null = null;
     let blurCheck: ReturnType<typeof setTimeout> | undefined;
     let frameWindow: Window | null = null;
