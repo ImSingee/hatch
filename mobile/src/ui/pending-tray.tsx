@@ -7,7 +7,7 @@ import { useAccent, usePalette, useTheme } from './theme-context';
 import { Glyph } from './glyph';
 import { NativeField, type NativeFieldRef } from './native-field';
 import { Text, useType } from './text';
-import { weights } from './theme';
+import { weights } from './look';
 
 const MODE_LABEL = { queue: 'Queued', steer: 'Steer' } as const;
 

@@ -30,7 +30,8 @@ import {
 } from '../../../src/ui/primitives';
 import { ScrollScreen } from '../../../src/ui/screen';
 import { Text, useType } from '../../../src/ui/text';
-import { pill, weights } from '../../../src/ui/theme';
+import { pill } from '../../../src/ui/theme';
+import { weights } from '../../../src/ui/look';
 import {
   themedStyles,
   usePalette,

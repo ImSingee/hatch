@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { AppTile } from './rows';
 import { StatusTag } from './status';
 import { Tag } from './primitives';
+import { byLook } from './look';
 import { Text, useType } from './text';
 import { themedStyles, usePalette } from './theme-context';
 
@@ -30,7 +31,13 @@ export function ResourceHeader({
           accessibilityRole="header"
           maxFontSizeMultiplier={1.6}
           numberOfLines={3}
-          style={[type.title, { fontSize: 28, lineHeight: 34 }]}
+          style={[
+            type.title,
+            byLook({
+              ios: { fontSize: 28, lineHeight: 34 },
+              android: { fontSize: 24, lineHeight: 32 },
+            }),
+          ]}
         >
           {name}
         </Text>
@@ -60,10 +67,13 @@ export function Facts({ items }: { items: [label: string, value: string][] }) {
           accessibilityLabel={`${label}: ${value}`}
           style={[styles.fact, index > 0 && styles.rule]}
         >
-          <Text style={type.small}>{label}</Text>
+          <Text style={type.body}>{label}</Text>
           <Text
             selectable
-            style={[type.callout, { color: c.ink, flexShrink: 1 }]}
+            style={[
+              byLook({ ios: type.body, android: type.small }),
+              { color: c.inkSoft, flexShrink: 1 },
+            ]}
           >
             {value}
           </Text>
@@ -83,16 +93,21 @@ export function when(iso: string) {
   });
 }
 
+// iOS: an inset grouped sheet, rows divided by hairlines inset to the text.
+// Material: a flat list on the ground.
 const useStyles = themedStyles((t) =>
   StyleSheet.create({
-    sheet: {
-      backgroundColor: t.palette.card,
-      borderRadius: t.radii.lg,
-      boxShadow: t.shadows.card,
-      paddingHorizontal: 16,
-    },
+    sheet: byLook({
+      ios: {
+        backgroundColor: t.palette.card,
+        borderRadius: t.radii.md,
+        paddingLeft: 16,
+        paddingRight: 16,
+      },
+      android: { paddingHorizontal: 4 },
+    }),
     fact: {
-      minHeight: 48,
+      minHeight: byLook({ ios: 44, android: 56 }),
       flexDirection: 'row',
       flexWrap: 'wrap',
       alignItems: 'center',
@@ -100,9 +115,12 @@ const useStyles = themedStyles((t) =>
       gap: 12,
       paddingVertical: 10,
     },
-    rule: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: t.palette.hairline,
-    },
+    rule: byLook({
+      ios: {
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderTopColor: t.palette.hairline,
+      },
+      android: {},
+    }),
   }),
 );

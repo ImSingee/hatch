@@ -207,6 +207,7 @@ export function RefreshMenu({
         <IconButton
           label={label}
           glyph="refresh"
+          tone="bar"
           onPress={() => setOpen(true)}
         />
       )}

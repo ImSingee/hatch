@@ -11,6 +11,7 @@ import {
   type ResolvedTheme,
   type ThemeAppearance,
 } from '../../../packages/hatch-design-tokens/src';
+import { faceFor } from './habits';
 
 /**
  * The ramp steps DESIGN.md names ("Ramps"): the token is the fill, `tint` is
@@ -92,15 +93,17 @@ function statusOf(theme: ResolvedTheme) {
 export type Status = ReturnType<typeof statusOf>;
 
 /**
- * Nunito and JetBrains Mono ship in the binary (see `app.config.ts`). Neither
- * has CJK glyphs: iOS falls back to PingFang and Android to Noto Sans CJK.
- * A theme that picks `system` gets the platform face (no family). System
- * controls (navigation bars, tab bars, native fields and menus) keep the
- * system font.
+ * The faces text draws with (`faceFor`): a theme without a face of its own
+ * (Nunito, its default, or `system`) draws with the platform's font, SF Pro
+ * or Roboto, as Apps built with `@hatch/ui` do on a phone; a face it names
+ * stays. JetBrains Mono ships in the binary (see `app.config.ts`).
+ * `undefined` is the platform's font.
  */
 function fontsOf(theme: ResolvedTheme) {
-  const face = (name: string) => (name === 'system' ? undefined : name);
-  return { sans: face(theme.fonts.sans), mono: face(theme.fonts.mono) };
+  return {
+    sans: faceFor(theme.fonts.sans, 'sans'),
+    mono: faceFor(theme.fonts.mono, 'mono'),
+  };
 }
 
 export type MobileTheme = {
@@ -152,14 +155,6 @@ export function tileFor(seed: string): string {
 export const sizes = tokens.sizes;
 /** Fully rounded ends; geometry, not a palette value. */
 export const pill = 999;
-
-type Weight = '500' | '600' | '700' | '800';
-export const weights = {
-  body: String(tokens.fontWeights.body) as Weight,
-  strong: String(tokens.fontWeights.strong) as Weight,
-  label: String(tokens.fontWeights.label) as Weight,
-  heading: String(tokens.fontWeights.heading) as Weight,
-} as const;
 
 /**
  * Top light over a monogram tile fill, used as a React Native

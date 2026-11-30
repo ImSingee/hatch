@@ -16,7 +16,10 @@ import {
   pageScrollProps,
 } from '../ui/screen';
 import { Text, useType } from '../ui/text';
-import { useAccent } from '../ui/theme-context';
+import { useAccent, useTheme } from '../ui/theme-context';
+import { byLook, look, weights } from '../ui/look';
+import { useNavigationPreferences } from '../state/navigation';
+import { openSection } from '../state/open-section';
 import { TileMenu } from '../ui/tile-menu';
 import {
   DashboardNotices,
@@ -121,6 +124,7 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
           eyebrow={today}
           title={greeting(now.getHours())}
           nested={nested}
+          hero
           actions={<DashboardRefresh board={board} />}
         />
       </View>
@@ -199,7 +203,7 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
       {pending && !failure ? <Busy label="Gathering your pins" /> : null}
       {pinned.data ? (
         <>
-          <SectionLabel>Apps</SectionLabel>
+          <SectionLabel grid>Apps</SectionLabel>
           <TileGrid
             items={withAdd(pins)}
             keyOf={(slot) => slot.key}
@@ -287,7 +291,11 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
         {...pageScrollProps}
         style={{ flex: 1 }}
         onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
-        contentContainerStyle={{ paddingBottom: 32, paddingHorizontal: GUTTER }}
+        contentContainerStyle={{
+          // Room for Android's floating action button at the end.
+          paddingBottom: byLook({ ios: 32, android: 96 }),
+          paddingHorizontal: GUTTER,
+        }}
         refreshControl={
           <RefreshControl
             refreshing={pull.refreshing}
@@ -317,6 +325,55 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
           </View>
         </FoldContainer>
       </ScrollView>
+      {look === 'android' && !nested ? <AskAgentFab /> : null}
     </PageRoot>
+  );
+}
+
+/**
+ * Android's floating action button: Home's primary action, a new word
+ * with the Agent. iOS keeps it to the Agent tab, as its tab bar has no
+ * floating actions.
+ */
+function AskAgentFab() {
+  const accent = useAccent();
+  const { radii, shadows } = useTheme();
+  const { preferences } = useNavigationPreferences();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Ask the Agent"
+      accessibilityHint="Opens your conversations with the Agent"
+      onPress={() => openSection('agent', preferences)}
+      android_ripple={{ color: accent.pressed }}
+      style={{
+        position: 'absolute',
+        right: 16,
+        bottom: 16,
+        minHeight: 56,
+        paddingLeft: 16,
+        paddingRight: 20,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        borderRadius: radii.lg,
+        backgroundColor: accent.fill,
+        boxShadow: shadows.dock,
+        overflow: 'hidden',
+      }}
+    >
+      <Glyph name="agent" size={22} color={accent.onFill} />
+      <Text
+        style={{
+          fontSize: 14,
+          lineHeight: 20,
+          fontWeight: weights.label,
+          letterSpacing: 0.1,
+          color: accent.onFill,
+        }}
+      >
+        Ask the Agent
+      </Text>
+    </Pressable>
   );
 }

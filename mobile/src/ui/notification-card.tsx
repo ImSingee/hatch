@@ -63,7 +63,8 @@ import {
   type StackedButton,
 } from './reply-card';
 import { Text, useType } from './text';
-import { pill, weights, type Palette, type Status } from './theme';
+import { pill, type Palette, type Status } from './theme';
+import { weights } from './look';
 import {
   themedStyles,
   useAccent,

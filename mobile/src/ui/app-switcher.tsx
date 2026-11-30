@@ -52,7 +52,7 @@ export function AppSwitcher({
       style={{ flex: 1 }}
       contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 24 }}
     >
-      <SectionLabel count={apps.data ? items.length : undefined}>
+      <SectionLabel grid count={apps.data ? items.length : undefined}>
         Apps
       </SectionLabel>
       {apps.error && !apps.data ? (

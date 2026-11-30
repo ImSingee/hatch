@@ -3,6 +3,7 @@ import { Image, View } from 'react-native';
 import type { JsonValue, RunStatus, StreamBlock, StreamState } from '../core';
 import { Button } from './button';
 import { Glyph } from './glyph';
+import { byLook } from './look';
 import { Text, useType } from './text';
 import { messageBlocks } from './transcript-content';
 import { useAccent, usePalette, useStatus, useTheme } from './theme-context';
@@ -54,8 +55,8 @@ function Bubble({ children }: PropsWithChildren) {
         backgroundColor: c.card,
         borderRadius: radii.xl,
         borderBottomLeftRadius: radii.xs,
-        paddingHorizontal: 16,
-        paddingVertical: 12,
+        paddingHorizontal: byLook({ ios: 14, android: 16 }),
+        paddingVertical: byLook({ ios: 10, android: 12 }),
       }}
     >
       {children}
@@ -263,11 +264,7 @@ export function TranscriptMessage({
           : block.text;
       if (!text.trim()) return null;
       const words = (
-        <Text
-          key={index}
-          selectable
-          style={[type.body, { color: ink, lineHeight: 24 }]}
-        >
+        <Text key={index} selectable style={[type.body, { color: ink }]}>
           {text}
         </Text>
       );
@@ -363,8 +360,8 @@ export function TranscriptMessage({
           backgroundColor: accent.fill,
           borderRadius: radii.xl,
           borderBottomRightRadius: radii.xs,
-          paddingHorizontal: 16,
-          paddingVertical: 12,
+          paddingHorizontal: byLook({ ios: 14, android: 16 }),
+          paddingVertical: byLook({ ios: 10, android: 12 }),
           gap: 8,
         }}
       >

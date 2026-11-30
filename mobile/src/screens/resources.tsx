@@ -81,7 +81,7 @@ export function ResourcesScreen({ nested = false }: { nested?: boolean }) {
         <IconButton
           label="New App"
           glyph="plus"
-          tone="clear"
+          tone="bar"
           onPress={() => openSection('agent', preferences)}
         />
       }
@@ -93,7 +93,7 @@ export function ResourcesScreen({ nested = false }: { nested?: boolean }) {
         />
       }
     >
-      <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+      <View style={{ paddingHorizontal: 20, paddingBottom: 12 }}>
         <NativeField
           variant="search"
           label="Search apps"
@@ -111,7 +111,7 @@ export function ResourcesScreen({ nested = false }: { nested?: boolean }) {
           { value: 'recent', label: 'Recent' },
         ]}
       />
-      <View style={{ paddingHorizontal: 16 }}>
+      <View style={{ paddingHorizontal: 20 }}>
         {failure ? (
           <View style={{ marginTop: 16 }}>
             <Notice
@@ -137,7 +137,9 @@ export function ResourcesScreen({ nested = false }: { nested?: boolean }) {
         ) : null}
         {!pending && items.length ? (
           <>
-            <SectionLabel count={items.length}>Apps</SectionLabel>
+            <SectionLabel grid count={items.length}>
+              Apps
+            </SectionLabel>
             <TileGrid
               items={items}
               keyOf={(item) => item.id}
