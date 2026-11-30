@@ -827,7 +827,7 @@ with `package_incomplete`.
 ### Rotating and revoking the release key
 
 ```sh
-hatch app release-key rotate --json
+hatch app release-key rotate --expect-active 0123456789abcdef --json
 hatch app release-key revoke 0123456789abcdef --yes --json
 hatch app release-key rotate --revoke-previous --yes --json
 ```
@@ -840,10 +840,12 @@ previousKeyId, previousRevoked, previousRevocationPending, trust }`, with
 `trust` as `app runtime-trust` prints it. `previousRevocationPending: true`
 means the rotation took effect but revoking the previous key failed: it stays
 pending, and the next key change or trust read revokes it. Do not rotate again
-to retry, which would replace the new key. If `rotate` itself fails, run
-`app runtime-trust` before retrying: when a new key is already active, the
-rotation took effect, and only `app release-key revoke <previous-key-id> --yes`
-may still be needed.
+to retry, which would replace the new key. `--expect-active <key-id>` rotates only while
+that key (the active one `app runtime-trust` shows) is still active; otherwise
+it fails with `RELEASE_KEY_CHANGED` (exit 6) and changes nothing. Pass it so a
+failed `rotate` can be retried as is: if the failed call's rotation took
+effect, the retry is refused instead of replacing (and, with
+`--revoke-previous`, revoking) the new key.
 
 `app release-key revoke <key-id>` revokes a key that is not active (for one
 that leaked). The root signs the next revocation list with it added, its
@@ -860,8 +862,10 @@ Errors:
   - revoking without `--yes`;
   - `--revoke-previous` without `--yes`, or `--yes` without it;
   - a key id that is not 16 lowercase hex digits;
-  - a key id passed to `rotate`.
-- `RELEASE_KEY_ACTIVE` (the active key: rotate first) and
+  - a key id passed to `rotate`, or an `--expect-active` value that is not a
+    key id.
+- `RELEASE_KEY_CHANGED` (`--expect-active` names a key that is no longer
+  active), `RELEASE_KEY_ACTIVE` (the active key: rotate first) and
   `SIGNING_KEYS_UNINITIALIZED` (no native deployment has created the keys
   yet) exit 6.
 - `RELEASE_KEY_NOT_FOUND` exits 5.

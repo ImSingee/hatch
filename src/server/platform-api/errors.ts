@@ -83,6 +83,11 @@ const definitions = {
     404,
     'This instance has no such release key.',
   ],
+  RELEASE_KEY_CHANGED: [
+    Code.FailedPrecondition,
+    409,
+    'The active release key is not the expected one.',
+  ],
   RELEASE_KEY_ACTIVE: [
     Code.FailedPrecondition,
     409,
@@ -105,6 +110,7 @@ const DOMAIN_CODES = {
   'signingKeys.uninitialized': 'SIGNING_KEYS_UNINITIALIZED',
   'signingKeys.releaseKeyNotFound': 'RELEASE_KEY_NOT_FOUND',
   'signingKeys.releaseKeyActive': 'RELEASE_KEY_ACTIVE',
+  'signingKeys.activeKeyChanged': 'RELEASE_KEY_CHANGED',
 } as const satisfies Record<string, PublicErrorCode>;
 
 export function publicApiError(code: PublicErrorCode, message?: string) {

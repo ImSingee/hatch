@@ -109,10 +109,23 @@ describe('hatch app release-key arguments', () => {
     expect(parse('release-key', 'rotate')).toEqual({
       kind: 'release-key-rotate',
       revokePrevious: false,
+      expectActive: undefined,
     });
     expect(
-      parse('release-key', 'rotate', '--revoke-previous', '--yes', '--json'),
-    ).toEqual({ kind: 'release-key-rotate', revokePrevious: true });
+      parse(
+        'release-key',
+        'rotate',
+        '--revoke-previous',
+        '--yes',
+        '--expect-active',
+        '0123456789abcdef',
+        '--json',
+      ),
+    ).toEqual({
+      kind: 'release-key-rotate',
+      revokePrevious: true,
+      expectActive: '0123456789abcdef',
+    });
   });
 
   it('maps revoke to the key id once confirmed', () => {
@@ -128,6 +141,8 @@ describe('hatch app release-key arguments', () => {
     [['release-key', 'rotate', '--yes']],
     [['release-key', 'rotate', '0123456789abcdef']],
     [['release-key', 'rotate', '--key', '0123456789abcdef']],
+    [['release-key', 'rotate', '--expect-active', 'ABCDEF0123456789']],
+    [['release-key', 'rotate', '--expect-active', '']],
     [['release-key', 'revoke', '0123456789abcdef']],
     [['release-key', 'revoke', '--yes']],
     [['release-key', 'revoke', '0123456789ABCDEF', '--yes']],

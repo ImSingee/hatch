@@ -93,6 +93,7 @@ export function registerAppPackageApi(router: ConnectRouter): void {
     try {
       const rotation = await rotateReleaseKey({
         revokePrevious: input.revokePrevious,
+        expectedActiveKeyId: input.expectedActiveKeyId || undefined,
       });
       return { ...rotation, trust: trustMessage(rotation.trust) };
     } catch (error) {

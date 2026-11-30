@@ -334,9 +334,25 @@ export type ReleaseKeyRotation = {
  */
 export async function rotateReleaseKey(options: {
   revokePrevious: boolean;
+  /**
+   * Rotate only while this key is active (compare and swap), so a caller can
+   * retry a failed call without replacing a key its rotation already made.
+   */
+  expectedActiveKeyId?: string;
 }): Promise<ReleaseKeyRotation> {
   const rotation = await withKeysLocked(async () => {
     const state = await lockedState();
+    if (
+      options.expectedActiveKeyId &&
+      options.expectedActiveKeyId !== state.activeReleaseKeyId
+    ) {
+      throw keysError(
+        'signingKeys.activeKeyChanged',
+        `The active release key is ${state.activeReleaseKeyId}, not ` +
+          `${options.expectedActiveKeyId}: it was rotated already (perhaps by ` +
+          'an earlier attempt of this call), so nothing was changed.',
+      );
+    }
     const dir = signingKeysDir();
     const created = await runNshpkg<z.infer<typeof releaseKeySchema>>([
       'certify',

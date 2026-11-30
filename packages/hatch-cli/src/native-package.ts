@@ -20,7 +20,11 @@ import { CliError } from './error';
 export type NativePackageCommand =
   | { kind: 'package'; app: string; out: string; force: boolean }
   | { kind: 'runtime-trust'; outDir: string | undefined }
-  | { kind: 'release-key-rotate'; revokePrevious: boolean }
+  | {
+      kind: 'release-key-rotate';
+      revokePrevious: boolean;
+      expectActive: string | undefined;
+    }
   | { kind: 'release-key-revoke'; keyId: string };
 
 /** `hatch app <operation>` words this module handles. */
@@ -92,6 +96,7 @@ export function parseNativePackageCommand(
       const { flags, positionals } = checked(
         parseCommandArgs(args, offset, 3, {
           'revoke-previous': { type: 'boolean' },
+          'expect-active': { type: 'string' },
           yes: { type: 'boolean' },
         }),
       );
@@ -108,7 +113,15 @@ export function parseNativePackageCommand(
         throw invalid(
           '--yes confirms --revoke-previous; a rotation alone needs no confirmation.',
         );
-      return { command: { kind: 'release-key-rotate', revokePrevious }, flags };
+      const expectActive = textFlag(flags, 'expect-active');
+      if (expectActive !== undefined && !RELEASE_KEY_ID.test(expectActive))
+        throw invalid(
+          `--expect-active ${expectActive} is not a release key id (16 lowercase hex digits, as hatch app runtime-trust prints them).`,
+        );
+      return {
+        command: { kind: 'release-key-rotate', revokePrevious, expectActive },
+        flags,
+      };
     }
     if (action === 'revoke') {
       const { flags, positionals } = checked(
@@ -249,6 +262,7 @@ export async function runNativePackage(
     const client = await openClient(flags, signal);
     const result = await client.apps.nativePackage.rotateKey({
       revokePrevious: command.revokePrevious,
+      expectedActiveKeyId: command.expectActive,
     });
     process.stdout.write(
       flags.json

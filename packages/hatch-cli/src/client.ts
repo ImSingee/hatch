@@ -1448,7 +1448,10 @@ export function cliClient(transport: Transport) {
         trust: async () =>
           runtimeTrustView(required((await apps.getAppRuntimeTrust({})).trust)),
         /** Certify a new release key; optionally revoke the one it replaces. */
-        rotateKey: async (input: { revokePrevious: boolean }) => {
+        rotateKey: async (input: {
+          revokePrevious: boolean;
+          expectedActiveKeyId?: string;
+        }) => {
           const result = await apps.rotateAppReleaseKey(input);
           return {
             keyId: result.keyId,

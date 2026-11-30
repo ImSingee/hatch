@@ -676,6 +676,74 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       );
     }, 120_000);
 
+    it('finishes a pending revocation whose list was already written', async () => {
+      const dir = keys.signingKeysDir();
+      const rotation = await keys.rotateReleaseKey({ revokePrevious: false });
+      const revoked = await keys.revokeReleaseKey(rotation.previousKeyId);
+      const sequence = revoked.trust.revocations!.sequence;
+      // The list names the key and the state still lists it as pending: the
+      // change stopped after the list's rename, before its cleanup.
+      const state = (await keys.readSigningKeys())!;
+      const secret = path.join(
+        dir,
+        'release',
+        `${rotation.previousKeyId}.secret`,
+      );
+      await fs.writeFile(secret, 'left behind', { mode: 0o600 });
+      await fs.writeFile(
+        path.join(dir, 'state.json'),
+        JSON.stringify({
+          ...state,
+          pendingRevocations: [rotation.previousKeyId],
+        }),
+      );
+      const trust = await keys.runtimeTrust();
+      // No new list: the one written is kept and the cleanup finished.
+      expect(trust.revocations!.sequence).toBe(sequence);
+      expect(trust.revocations!.keyIds).toContain(rotation.previousKeyId);
+      await expect(fs.access(secret)).rejects.toThrow(/ENOENT/);
+      expect((await keys.readSigningKeys())!.pendingRevocations).toBe(
+        undefined,
+      );
+    }, 60_000);
+
+    it('rotates only while the expected key is active, so a retry is safe', async () => {
+      fixture.credential = CREDENTIALS['api-key'];
+      const active = (await keys.readSigningKeys())!.activeReleaseKeyId;
+      expect(
+        await failure(
+          client.apps.nativePackage.rotateKey({
+            revokePrevious: false,
+            expectedActiveKeyId: 'ffffffffffffffff',
+          }),
+        ),
+      ).toBe('RELEASE_KEY_CHANGED');
+      expect((await keys.readSigningKeys())!.activeReleaseKeyId).toBe(active);
+      const rotation = await client.apps.nativePackage.rotateKey({
+        revokePrevious: true,
+        expectedActiveKeyId: active,
+      });
+      expect(rotation).toMatchObject({
+        previousKeyId: active,
+        previousRevoked: true,
+      });
+      // The same command again, as after a failure whose rotation took
+      // effect: refused, so the new key is neither replaced nor revoked.
+      expect(
+        await failure(
+          client.apps.nativePackage.rotateKey({
+            revokePrevious: true,
+            expectedActiveKeyId: active,
+          }),
+        ),
+      ).toBe('RELEASE_KEY_CHANGED');
+      const after = (await keys.readSigningKeys())!;
+      expect(after.activeReleaseKeyId).toBe(rotation.keyId);
+      expect((await keys.runtimeTrust()).revocations!.keyIds).not.toContain(
+        rotation.keyId,
+      );
+    }, 60_000);
+
     it('keeps packages it does not know to be older when it prunes', async () => {
       const { appId } = packaged;
       fixture.credential = CREDENTIALS.session;
