@@ -496,7 +496,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       ).toBe('RELEASE_KEY_NOT_FOUND');
       expect(
         await failure(client.apps.nativePackage.revokeKey({ keyId: 'nope' })),
-      ).toBe(null === null ? 'rpc_error' : '');
+      ).toBe('BAD_REQUEST');
       const revoked = await client.apps.nativePackage.revokeKey({
         keyId: oldKey,
       });
@@ -510,7 +510,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       ).toMatchObject({ revoked: true, active: false });
       await expect(
         fs.access(path.join(dir, 'release', `${oldKey}.secret`)),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/ENOENT/);
       await fs.access(path.join(dir, 'release', `${oldKey}.cert`));
       fixture.credential = CREDENTIALS.session;
       const again = await client.apps.nativePackage.revokeKey({
@@ -558,4 +558,3 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
     }, 300_000);
   },
 );
-

@@ -276,11 +276,50 @@ one. It keeps working on the web; `GetAppPackage` answers
 a version deployed since). Deploying is safe to repeat and needs nothing
 else.
 
-**Key rotation.** The key set and the trust response hold several release
-keys and a sequenced revocation list, so a release key can be replaced under
-the same root: certify a new one, make it active (live packages are then
-made with it on request), and revoke the old one in a newer list. There is no
-command for it yet.
+**Rotating the release key.** `RotateAppReleaseKey` (`hatch app release-key
+rotate`) has the root certify a new release key for `dev.hatch.app.*`, for
+ten years of signing, and makes it the active key. It is meant to run well
+before the active key's ten years end, or whenever an operator wants a fresh
+key. The key it replaces stays certified and unrevoked, so every package it
+signed keeps verifying. Shells see the new key in the next
+`GetAppRuntimeTrust`.
+
+Packages are re-signed on demand, never in bulk. A live package is derived
+data named by its build, deployment and release key. Only
+`GetAppPackage`/activation reads that directory. After a rotation, the next
+request (or the next activation) for an App packs its live input again with
+the new key, at the same build number, and removes the copy the old key
+signed. Shells accept a build equal to the one they hold, so the re-signed
+package replaces the old one without looking like a rollback. A bulk pass
+would sign packages for Apps nobody opens, and would race activations that
+the on-demand path already handles. Nothing is lost by waiting: the old key's
+packages stay valid until that key is revoked.
+
+**Revoking a release key.** `RevokeAppReleaseKey` (`hatch app release-key
+revoke <key-id> --yes`) is for a key that leaked. It takes a key that is not
+active. The root signs the next revocation list, one sequence higher, which
+adds the key and keeps every earlier entry; a shell keeps only the newest
+list, so a dropped entry would load again. The key's secret is deleted, and
+its public key and certificate stay listed (`revoked: true`). Shells that
+apply the list refuse every package the key signed, cached ones included,
+and fetch the re-signed package. The active key cannot be revoked
+(`RELEASE_KEY_ACTIVE`). For a leaked active key, `hatch app release-key
+rotate --revoke-previous --yes` rotates and revokes it in one change.
+Revoking a key twice changes nothing. Revocation cannot be undone.
+
+Every change to the key set runs under the advisory lock its creation takes
+(namespace 11), so changes from several platform processes apply one after
+another, and each file is replaced in one rename. The order is the new
+key's files, then `state.json`, then `revocations.json`, so a crash leaves a
+usable set: at worst a rotation whose previous key is not revoked yet, which
+revoking again finishes. Any valid credential may call both RPCs (the
+platform is self-hosted, and everyone who can sign in may deploy Apps).
+There is no Web UI for them.
+
+**Not covered: the root key.** The root key does not rotate. Shells pin the
+roots they were given, so a new root needs every shell to trust it before
+anything is signed under it. That is a separate, deliberate migration with
+no command. A leaked root key means resetting every shell's trust.
 
 `hatch-nshpkg` (`packages/hatch-nshpkg`) is built on the `nsh-package` crate
 of the pinned release (`=0.7.0`) from the repository's source and

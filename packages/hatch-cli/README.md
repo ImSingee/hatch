@@ -824,6 +824,41 @@ before the platform signed packages: deploy the App again) exit 6. A download
 that does not match its announced size and SHA-256 writes nothing and exits 7
 with `package_incomplete`.
 
+### Rotating and revoking the release key
+
+```sh
+hatch app release-key rotate --json
+hatch app release-key revoke 0123456789abcdef --yes --json
+hatch app release-key rotate --revoke-previous --yes --json
+```
+
+`app release-key rotate` certifies a new release key under the instance's
+root and makes it the key every native package is signed with. Live packages
+are re-signed with it when next asked for, at the same build number. The key
+it replaces keeps verifying the packages it signed. It prints `{ keyId,
+previousKeyId, previousRevoked, trust }`, with `trust` as `app runtime-trust`
+prints it.
+
+`app release-key revoke <key-id>` revokes a key that is not active (for one
+that leaked). The root signs the next revocation list with it added, its
+secret key is deleted, and shells that apply the list refuse every package it
+signed. It prints `{ keyId, alreadyRevoked, trust }`. Revoking a revoked key
+changes nothing and prints `alreadyRevoked: true`. `rotate --revoke-previous`
+replaces and revokes the active key in one step. The root key itself does not
+rotate.
+
+Errors:
+
+- Exit 2 with `invalid_arguments`, before any request:
+  - revoking without `--yes`;
+  - `--revoke-previous` without `--yes`, or `--yes` without it;
+  - a key id that is not 16 lowercase hex digits;
+  - a key id passed to `rotate`.
+- `RELEASE_KEY_ACTIVE` (the active key: rotate first) and
+  `SIGNING_KEYS_UNINITIALIZED` (no native deployment has created the keys
+  yet) exit 6.
+- `RELEASE_KEY_NOT_FOUND` exits 5.
+
 ## App icons and image generation
 
 ```sh

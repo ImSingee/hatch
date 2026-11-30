@@ -416,8 +416,17 @@ yet). There is no Web UI for either: the web player runs the deployment's
 own linked module, not the package. Sessions, API keys and Run JWTs have the
 same authority, and no operation is bound to a device or browser. `app get`
 shows the live frontend's `frontend.runtime`, `frontend.nshVersion` and
-`frontend.packageBuild`. Rotating the release key has neither a Web UI nor a
-command yet. No Agent Tool is added.
+`frontend.packageBuild`.
+
+`hatch app release-key rotate [--revoke-previous --yes]` calls
+`AppService/RotateAppReleaseKey`, and `hatch app release-key revoke <key-id>
+--yes` calls `AppService/RevokeAppReleaseKey`. Both run the
+`rotateReleaseKey` / `revokeReleaseKey` services in
+`src/server/apps/native/signing-keys.ts` and print the new trust material with
+the result. The destructive step (revoking) needs `--yes`. Rotation is an
+operator task done rarely and on purpose, so it has no Web UI; the CLI is its
+only interface, and it works with any credential, a Run's included. No Agent
+Tool is added.
 
 ## Reserved keyboard shortcuts: manifest only
 
