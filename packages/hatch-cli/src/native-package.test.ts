@@ -144,7 +144,14 @@ describe('hatch app release-key arguments', () => {
       expect.objectContaining({ code: 'invalid_timeout' }),
     );
     expect(() =>
-      parse('release-key', 'revoke', '0123456789abcdef', '--yes', '--timeout', 'x'),
+      parse(
+        'release-key',
+        'revoke',
+        '0123456789abcdef',
+        '--yes',
+        '--timeout',
+        'x',
+      ),
     ).toThrow(expect.objectContaining({ code: 'invalid_timeout' }));
   });
 });

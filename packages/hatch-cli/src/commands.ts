@@ -79,7 +79,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['app', 'release-key', 'revoke'],
     usage: 'app release-key revoke <key-id> --yes [--json]',
     description:
-      "Revoke a release key that is not active (a key id from app runtime-trust): the root signs the next revocation list with it added, its secret key is deleted, and shells that apply the list (app runtime-trust, GetAppRuntimeTrust) refuse every package it signed. Cannot be undone, so --yes is required. Revoking a key that is already revoked changes nothing and prints alreadyRevoked: true. Prints {keyId, alreadyRevoked, trust}. RELEASE_KEY_ACTIVE (exit 6) for the active key: rotate first, or rotate with --revoke-previous. RELEASE_KEY_NOT_FOUND (exit 5) for a key this instance never had; SIGNING_KEYS_UNINITIALIZED (exit 6) before any key exists.",
+      'Revoke a release key that is not active (a key id from app runtime-trust): the root signs the next revocation list with it added, its secret key is deleted, and shells that apply the list (app runtime-trust, GetAppRuntimeTrust) refuse every package it signed. Cannot be undone, so --yes is required. Revoking a key that is already revoked changes nothing and prints alreadyRevoked: true. Prints {keyId, alreadyRevoked, trust}. RELEASE_KEY_ACTIVE (exit 6) for the active key: rotate first, or rotate with --revoke-previous. RELEASE_KEY_NOT_FOUND (exit 5) for a key this instance never had; SIGNING_KEYS_UNINITIALIZED (exit 6) before any key exists.',
   },
   {
     path: ['app', 'create'],
