@@ -359,8 +359,9 @@ function AppDetailPage() {
                 <Button
                   fullWidth
                   variant="default"
-                  component={Link}
-                  to="/agent"
+                  renderRoot={(props) => (
+                    <Link to="/agent" search={{ appId: app.id }} {...props} />
+                  )}
                   leftSection={<IconSparkles size={16} stroke={1.8} />}
                 >
                   {t('appManage.editWithAgent')}
@@ -371,7 +372,10 @@ function AppDetailPage() {
         }
       >
         <WindowBody>
-          <AppCompatibilityNotice compatibility={app.compatibility} />
+          <AppCompatibilityNotice
+            compatibility={app.compatibility}
+            appId={app.id}
+          />
           {app.description ? (
             <PageHeading description={app.description} />
           ) : null}
@@ -403,7 +407,16 @@ function AppDetailPage() {
                         i18nKey="appManage.continueWithAgent"
                         components={{
                           agent: (
-                            <Anchor component={Link} to="/agent" size="sm" />
+                            <Anchor
+                              size="sm"
+                              renderRoot={(props) => (
+                                <Link
+                                  to="/agent"
+                                  search={{ appId: app.id }}
+                                  {...props}
+                                />
+                              )}
+                            />
                           ),
                         }}
                       />

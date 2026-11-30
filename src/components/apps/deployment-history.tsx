@@ -216,6 +216,7 @@ export function DeploymentHistory({ appId }: { appId: string }) {
                 <Link
                   to="/agent"
                   search={{
+                    appId,
                     prompt: t(
                       requiresNewerPlatform
                         ? 'deployments.agentRestore.promptNewerPlatform'
