@@ -2,6 +2,7 @@ import { requireNativeView } from 'expo';
 import { useState } from 'react';
 import { StyleSheet, View, type NativeSyntheticEvent } from 'react-native';
 import { appRuntime } from '../native/app-runtime';
+import { ClearOfAppBar } from './app-chrome';
 import { Busy, Notice } from './primitives';
 import { usePalette } from './theme-context';
 
@@ -72,25 +73,24 @@ export function NativeAppSurface({
           <Busy label="Opening the App" />
         </View>
       ) : state.state === 'failed' ? (
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            { padding: 16, backgroundColor: c.ground },
-          ]}
+        <ClearOfAppBar
+          style={[StyleSheet.absoluteFill, { backgroundColor: c.ground }]}
         >
-          <Notice
-            tone="danger"
-            title="Couldn’t open this app"
-            detail={failureText(state.code, state.message)}
-            action={{
-              label: 'Try again',
-              onPress: () => {
-                setState({ state: 'loading' });
-                appRuntime.reload(appId);
-              },
-            }}
-          />
-        </View>
+          <View style={{ padding: 16 }}>
+            <Notice
+              tone="danger"
+              title="Couldn’t open this app"
+              detail={failureText(state.code, state.message)}
+              action={{
+                label: 'Try again',
+                onPress: () => {
+                  setState({ state: 'loading' });
+                  appRuntime.reload(appId);
+                },
+              }}
+            />
+          </View>
+        </ClearOfAppBar>
       ) : state.state === 'updateAvailable' ? (
         <View style={{ position: 'absolute', left: 16, right: 16, bottom: 16 }}>
           <Notice

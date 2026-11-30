@@ -13,7 +13,7 @@ import { useNativeAppRuntime } from '../state/native-apps';
 import { useSession } from '../state/session';
 import { useLinkedId } from '../state/use-linked-id';
 import { useWebHistoryBack } from '../state/use-web-history-back';
-import { AppControls } from '../ui/app-chrome';
+import { AppControls, ClearOfAppBar } from '../ui/app-chrome';
 import { NativeAppSurface } from '../ui/native-app-surface';
 import { Busy, Notice, errorText } from '../ui/primitives';
 import { SecureSurface, type SurfaceHandle } from '../ui/secure-surface';
@@ -137,19 +137,21 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
       (native && runtime.error) ||
       // Which runtime the App needs comes from its description.
       (app.error && !app.data) ? (
-        <View style={{ flex: 1, padding: 16, backgroundColor: c.ground }}>
-          <Notice
-            tone="danger"
-            title="Couldn’t open this app"
-            detail={errorText(
-              invalid ??
-                linked.error ??
-                (native ? runtime.error : handoff.error) ??
-                app.error,
-            )}
-            action={{ label: 'Try again', onPress: retry }}
-          />
-        </View>
+        <ClearOfAppBar style={{ flex: 1, backgroundColor: c.ground }}>
+          <View style={{ padding: 16 }}>
+            <Notice
+              tone="danger"
+              title="Couldn’t open this app"
+              detail={errorText(
+                invalid ??
+                  linked.error ??
+                  (native ? runtime.error : handoff.error) ??
+                  app.error,
+              )}
+              action={{ label: 'Try again', onPress: retry }}
+            />
+          </View>
+        </ClearOfAppBar>
       ) : native && !runtime.ready ? (
         <Busy label={`Opening ${name}`} />
       ) : native ? (

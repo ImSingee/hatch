@@ -20,6 +20,7 @@ import {
   type SurfaceDecision,
 } from '../core';
 import { useExternalLink } from '../state/use-external-link';
+import { ClearOfAppBar } from './app-chrome';
 import { Busy, Notice } from './primitives';
 import { usePalette } from './theme-context';
 
@@ -153,14 +154,16 @@ export function SecureSurface({
   const openOutside = useExternalLink(origin, handoff);
   if (problem)
     return (
-      <View style={{ padding: 12 }}>
-        <Notice
-          tone="danger"
-          title="Couldn’t open this view"
-          detail={problem}
-          action={{ label: 'Try again', onPress: retry }}
-        />
-      </View>
+      <ClearOfAppBar>
+        <View style={{ padding: 12 }}>
+          <Notice
+            tone="danger"
+            title="Couldn’t open this view"
+            detail={problem}
+            action={{ label: 'Try again', onPress: retry }}
+          />
+        </View>
+      </ClearOfAppBar>
     );
   const target = destination.path;
   const inTarget = (url: URL) =>

@@ -1,6 +1,7 @@
 import { Stack, router, useCanGoBack } from 'expo-router';
-import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { HeaderHeightContext } from 'expo-router/react-navigation';
+import { useContext, type ReactNode } from 'react';
+import { View, type StyleProp, type ViewStyle } from 'react-native';
 import type { Edge } from 'react-native-safe-area-context';
 import { IconButton } from './button';
 import { glyphs } from './glyph.types';
@@ -36,6 +37,25 @@ export const appScreenEdges: Edge[] = byLook<Edge[]>({
   ios: ['left', 'right'],
   android: ['top', 'left', 'right'],
 });
+
+/**
+ * What the shell draws in an App's place (an error, a failure notice) clear
+ * of the App screen's bar. UIKit lays the App itself out below the
+ * transparent iOS bar, but not the shell's own views: this one starts below
+ * the bar's measured height. That height is nothing where the screen has no
+ * bar (Android, an App beside the screen in front) and only the status bar
+ * where the bar's items moved to the iPhone Duo's vertical bar.
+ */
+export function ClearOfAppBar({
+  style,
+  children,
+}: {
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const bar = useContext(HeaderHeightContext) ?? 0;
+  return <View style={[style, { paddingTop: bar }]}>{children}</View>;
+}
 
 /** Padding around a row of floating controls. */
 const rowPadding = byLook({ ios: 8, android: 4 });
