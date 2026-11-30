@@ -418,7 +418,8 @@ same authority, and no operation is bound to a device or browser. `app get`
 shows the live frontend's `frontend.runtime`, `frontend.nshVersion` and
 `frontend.packageBuild`.
 
-`hatch app release-key rotate [--revoke-previous --yes]` calls
+`hatch app release-key rotate [--revoke-previous --yes] [--expect-active
+<key-id>]` calls
 `AppService/RotateAppReleaseKey`, and `hatch app release-key revoke <key-id>
 --yes` calls `AppService/RevokeAppReleaseKey`. Both run the
 `rotateReleaseKey` / `revokeReleaseKey` services in
