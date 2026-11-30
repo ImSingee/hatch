@@ -43,6 +43,8 @@ export function typeScale(t: MobileTheme) {
     /** A top-level page's title: iOS's Large Title, Material's headline. */
     display: { ...role.display, ...ink },
     title: { ...role.title, ...ink },
+    /** A page's subject below its bar, such as an App's name. */
+    headline: { ...role.headline, ...ink },
     heading: { ...role.heading, ...ink },
     body: { ...role.body, ...ink },
     callout: { ...role.callout, ...soft },

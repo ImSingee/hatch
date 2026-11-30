@@ -68,7 +68,8 @@ export function typeFor(
   | 'meta'
   | 'mono'
   | 'bar'
-  | 'label',
+  | 'label'
+  | 'headline',
   Role
 > {
   const w = weightsFor(look);
@@ -87,6 +88,8 @@ export function typeFor(
         mono: { fontSize: 12, lineHeight: 18, fontWeight: w.body },
         /** A navigation bar's title. */
         bar: { fontSize: 17, lineHeight: 22, fontWeight: w.label },
+        /** Title 1: a page's subject below its navigation bar (an App's name). */
+        headline: { fontSize: 28, lineHeight: 34, fontWeight: w.heading },
         /** A control's label (Subheadline, semibold). */
         label: { fontSize: 15, lineHeight: 20, fontWeight: w.label },
       }
@@ -104,6 +107,8 @@ export function typeFor(
         mono: { fontSize: 13, lineHeight: 20, fontWeight: w.body },
         /** Title Large: the top app bar's title. */
         bar: { fontSize: 22, lineHeight: 28, fontWeight: w.strong },
+        /** Headline Small: a page's subject below its top app bar. */
+        headline: { fontSize: 24, lineHeight: 32, fontWeight: w.body },
         /** Label Large: chips, buttons and floating action buttons. */
         label: {
           fontSize: 14,

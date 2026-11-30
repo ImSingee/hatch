@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { AppTile } from './rows';
 import { StatusTag } from './status';
 import { Tag } from './primitives';
-import { byLook } from './look';
+import { byLook, controls } from './look';
 import { Text, useType } from './text';
 import { themedStyles, usePalette } from './theme-context';
 
@@ -31,13 +31,7 @@ export function ResourceHeader({
           accessibilityRole="header"
           maxFontSizeMultiplier={1.6}
           numberOfLines={3}
-          style={[
-            type.title,
-            byLook({
-              ios: { fontSize: 28, lineHeight: 34 },
-              android: { fontSize: 24, lineHeight: 32 },
-            }),
-          ]}
+          style={type.headline}
         >
           {name}
         </Text>
@@ -107,7 +101,7 @@ const useStyles = themedStyles((t) =>
       android: { paddingHorizontal: 4 },
     }),
     fact: {
-      minHeight: byLook({ ios: 44, android: 56 }),
+      minHeight: controls.row,
       flexDirection: 'row',
       flexWrap: 'wrap',
       alignItems: 'center',
