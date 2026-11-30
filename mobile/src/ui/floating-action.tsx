@@ -1,8 +1,8 @@
 import { Pressable } from 'react-native';
 import { Glyph } from './glyph';
 import type { GlyphName } from './glyph.types';
-import { byLook, look, weights } from './look';
-import { Text } from './text';
+import { byLook, look } from './look';
+import { Text, useType } from './text';
 import { useAccent, useTheme } from './theme-context';
 
 /**
@@ -29,6 +29,7 @@ export function FloatingAction({
 }) {
   const accent = useAccent();
   const { radii, shadows } = useTheme();
+  const type = useType();
   if (look !== 'android') return null;
   return (
     <Pressable
@@ -55,17 +56,7 @@ export function FloatingAction({
       }}
     >
       <Glyph name={glyph} size={22} color={accent.onFill} />
-      <Text
-        style={{
-          fontSize: 14,
-          lineHeight: 20,
-          fontWeight: weights.label,
-          letterSpacing: 0.1,
-          color: accent.onFill,
-        }}
-      >
-        {label}
-      </Text>
+      <Text style={[type.label, { color: accent.onFill }]}>{label}</Text>
     </Pressable>
   );
 }

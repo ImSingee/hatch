@@ -105,54 +105,65 @@ export function Button({
       }}
       disabled={unavailable}
       onPress={onPress}
-      hitSlop={Math.max(0, (controls.target - height) / 2)}
-      style={({ pressed }) => ({
-        minHeight: height,
-        paddingHorizontal:
-          variant === 'quiet'
-            ? byLook({ ios: 10, android: 12 })
-            : size === 'small'
-              ? 14
-              : byLook({ ios: 20, android: 24 }),
-        paddingVertical: 6,
-        borderRadius: look === 'ios' && size === 'large' ? radii.md : pill,
-        borderWidth: 1,
-        borderColor: tone.border,
-        backgroundColor: pressed ? tone.down : tone.bg,
-        flexDirection: 'row',
-        alignItems: 'center',
+      // The pressable keeps the platform's full touch target (44pt, 48dp);
+      // a smaller button draws its shape inside it, since a hit slop cannot
+      // reach past a tight parent row.
+      style={{
+        minHeight: Math.max(height, controls.target),
         justifyContent: 'center',
-        gap: 8,
         alignSelf: fullWidth ? 'stretch' : 'flex-start',
         opacity: unavailable && !readOnly ? 0.5 : 1,
-      })}
+      }}
     >
-      {glyph ? (
-        <Glyph
-          name={glyph}
-          size={byLook({ ios: size === 'small' ? 12 : 15, android: 18 })}
-          color={tone.fg}
-        />
-      ) : null}
-      <Text
-        numberOfLines={singleLine ? 1 : undefined}
-        style={{
-          color: tone.fg,
-          ...controls.buttonText[size],
-          fontWeight: weights.label,
-          textAlign: 'center',
-          flexShrink: 1,
-        }}
-      >
-        {label}
-      </Text>
-      {trailingGlyph ? (
-        <Glyph
-          name={trailingGlyph}
-          size={size === 'small' ? 11 : 13}
-          color={tone.fg}
-        />
-      ) : null}
+      {({ pressed }) => (
+        <View
+          style={{
+            minHeight: height,
+            paddingHorizontal:
+              variant === 'quiet'
+                ? byLook({ ios: 10, android: 12 })
+                : size === 'small'
+                  ? 14
+                  : byLook({ ios: 20, android: 24 }),
+            paddingVertical: 6,
+            borderRadius: look === 'ios' && size === 'large' ? radii.md : pill,
+            borderWidth: 1,
+            borderColor: tone.border,
+            backgroundColor: pressed ? tone.down : tone.bg,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+          }}
+        >
+          {glyph ? (
+            <Glyph
+              name={glyph}
+              size={byLook({ ios: size === 'small' ? 12 : 15, android: 18 })}
+              color={tone.fg}
+            />
+          ) : null}
+          <Text
+            numberOfLines={singleLine ? 1 : undefined}
+            style={{
+              color: tone.fg,
+              ...controls.buttonText[size],
+              fontWeight: weights.label,
+              textAlign: 'center',
+              flexShrink: 1,
+            }}
+          >
+            {label}
+          </Text>
+          {trailingGlyph ? (
+            <Glyph
+              name={trailingGlyph}
+              size={size === 'small' ? 11 : 13}
+              color={tone.fg}
+            />
+          ) : null}
+        </View>
+      )}
     </Pressable>
   );
 }

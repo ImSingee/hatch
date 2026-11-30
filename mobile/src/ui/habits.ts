@@ -46,6 +46,7 @@ type Role = {
   fontSize: number;
   lineHeight: number;
   fontWeight: Weight;
+  letterSpacing?: number;
 };
 
 /**
@@ -66,7 +67,8 @@ export function typeFor(
   | 'caption'
   | 'meta'
   | 'mono'
-  | 'bar',
+  | 'bar'
+  | 'label',
   Role
 > {
   const w = weightsFor(look);
@@ -85,6 +87,8 @@ export function typeFor(
         mono: { fontSize: 12, lineHeight: 18, fontWeight: w.body },
         /** A navigation bar's title. */
         bar: { fontSize: 17, lineHeight: 22, fontWeight: w.label },
+        /** A control's label (Subheadline, semibold). */
+        label: { fontSize: 15, lineHeight: 20, fontWeight: w.label },
       }
     : {
         /** Headline Medium: Home's greeting. */
@@ -100,6 +104,13 @@ export function typeFor(
         mono: { fontSize: 13, lineHeight: 20, fontWeight: w.body },
         /** Title Large: the top app bar's title. */
         bar: { fontSize: 22, lineHeight: 28, fontWeight: w.strong },
+        /** Label Large: chips, buttons and floating action buttons. */
+        label: {
+          fontSize: 14,
+          lineHeight: 20,
+          fontWeight: w.label,
+          letterSpacing: 0.1,
+        },
       };
 }
 

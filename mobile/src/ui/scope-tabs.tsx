@@ -195,10 +195,7 @@ function Chips<T extends string>({
                 <Text
                   maxFontSizeMultiplier={1.4}
                   numberOfLines={1}
-                  style={[
-                    type.caption,
-                    { fontSize: 14, lineHeight: 20, color: c.ink },
-                  ]}
+                  style={[type.label, { color: c.ink }]}
                 >
                   {option.label}
                 </Text>

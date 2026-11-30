@@ -55,6 +55,8 @@ export function typeScale(t: MobileTheme) {
     mono: { ...role.mono, fontFamily: t.fonts.mono, ...soft },
     /** A bar's title: iOS's navigation bar, Material's top app bar. */
     bar: { ...role.bar, ...ink },
+    /** A control's label: chips, floating action buttons. */
+    label: { ...role.label, ...ink },
   });
 }
 
