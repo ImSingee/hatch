@@ -948,6 +948,8 @@ export const commandGroups: Readonly<Record<string, string>> = {
   'app data-table': 'Inspect and change App data tables.',
   'app db': 'Query App databases.',
   'app icon': 'Show, set or clear an App icon.',
+  'app release-key':
+    'Rotate or revoke the release key that signs native App packages.',
   provider: 'Manage AI providers, their API keys and connection tests.',
   model: 'Manage provider models and browse the built-in model catalog.',
   'model catalog': 'Search the built-in model catalog and control its updates.',
