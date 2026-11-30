@@ -103,3 +103,48 @@ describe('hatch app package and runtime-trust arguments', () => {
     });
   });
 });
+
+describe('hatch app release-key arguments', () => {
+  it('maps rotate, with --revoke-previous only when confirmed', () => {
+    expect(parse('release-key', 'rotate')).toEqual({
+      kind: 'release-key-rotate',
+      revokePrevious: false,
+    });
+    expect(
+      parse('release-key', 'rotate', '--revoke-previous', '--yes', '--json'),
+    ).toEqual({ kind: 'release-key-rotate', revokePrevious: true });
+  });
+
+  it('maps revoke to the key id once confirmed', () => {
+    expect(
+      parse('release-key', 'revoke', '0123456789abcdef', '--yes', '--json'),
+    ).toEqual({ kind: 'release-key-revoke', keyId: '0123456789abcdef' });
+  });
+
+  it.each([
+    [['release-key']],
+    [['release-key', 'list']],
+    [['release-key', 'rotate', '--revoke-previous']],
+    [['release-key', 'rotate', '--yes']],
+    [['release-key', 'rotate', '0123456789abcdef']],
+    [['release-key', 'rotate', '--key', '0123456789abcdef']],
+    [['release-key', 'revoke', '0123456789abcdef']],
+    [['release-key', 'revoke', '--yes']],
+    [['release-key', 'revoke', '0123456789ABCDEF', '--yes']],
+    [['release-key', 'revoke', '0123456789abcde', '--yes']],
+    [['release-key', 'revoke', 'a', 'b', '--yes']],
+  ])('rejects %j before any request', (args) => {
+    expect(() => parse(...args)).toThrow(
+      expect.objectContaining({ code: 'invalid_arguments' }),
+    );
+  });
+
+  it('rejects a bad --timeout before refreshing a Run credential', () => {
+    expect(() => parse('release-key', 'rotate', '--timeout', '0')).toThrow(
+      expect.objectContaining({ code: 'invalid_timeout' }),
+    );
+    expect(() =>
+      parse('release-key', 'revoke', '0123456789abcdef', '--yes', '--timeout', 'x'),
+    ).toThrow(expect.objectContaining({ code: 'invalid_timeout' }));
+  });
+});

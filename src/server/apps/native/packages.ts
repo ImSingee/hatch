@@ -13,7 +13,10 @@
  * commits and again on request whenever it is missing (a crash, another
  * platform process, a new release key). It is keyed by build, deployment and
  * key, and the first one written for a key wins, so every process serves the
- * same bytes for it.
+ * same bytes for it. Nothing else reads these files, so after a release key
+ * rotation every package is signed with the new key when it is next asked
+ * for, at the same build number (shells accept a build equal to the one they
+ * have); none is re-signed in bulk.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -165,14 +168,23 @@ async function ensurePackage(
   await pending;
 }
 
-/** Remove the packages of builds older than `build` (best effort). */
-async function pruneOlder(dir: string, build: number): Promise<void> {
+/**
+ * Remove the packages of builds older than `build` and the other packages of
+ * `build`, which a previous release key signed (best effort). A newer build
+ * is another process's newer activation and stays.
+ */
+async function pruneOthers(
+  dir: string,
+  build: number,
+  current: string,
+): Promise<void> {
   const names = await fs.readdir(dir).catch(() => [] as string[]);
   await Promise.all(
     names
       .filter((name) => {
-        const older = /^(\d+)-/.exec(name);
-        return older && Number(older[1]) < build;
+        const match = /^(\d+)-/.exec(name);
+        if (!match || name === current) return false;
+        return Number(match[1]) <= build;
       })
       .map((name) => fs.rm(path.join(dir, name), { force: true })),
   );
@@ -204,7 +216,7 @@ export async function liveNativePackage(
         continue;
       throw error;
     }
-    await pruneOlder(dir, live.build);
+    await pruneOthers(dir, live.build, path.basename(file));
     return {
       appId,
       deploymentId: live.deploymentId,

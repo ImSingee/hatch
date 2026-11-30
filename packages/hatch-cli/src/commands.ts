@@ -70,6 +70,18 @@ const definitions: readonly CliCommandDefinition[] = [
       "Read-only. Print what native shells verify App packages with: the instance's root public keys, its release keys with their certificates (validity, app ids, active, revoked) and the signed revocation list. Public material only; no private key is ever returned. initialized is false (and the lists empty) until the first native deployment created the keys. --out-dir writes root-<keyId>.pub, release-<keyId>.cert and revocations.json there (replacing files of the same name), the files `nsh verify --root <file> --revocations <file> <package>` reads, and adds their paths as files.",
   },
   {
+    path: ['app', 'release-key', 'rotate'],
+    usage: 'app release-key rotate [--revoke-previous --yes] [--json]',
+    description:
+      "Certify a new release key under the instance's root and make it the key every native App package is signed with from now on; live packages are signed with it the next time they are asked for, at the same build number. The key it replaces stays certified, so the packages it signed keep verifying, unless --revoke-previous also revokes it (for a key that leaked; cannot be undone, so --yes is required): the root signs the next revocation list with it added, its secret key is deleted, and shells that apply the list refuse its packages. Prints {keyId, previousKeyId, previousRevoked, trust} with trust as app runtime-trust prints it. The root key itself does not rotate. SIGNING_KEYS_UNINITIALIZED (exit 6) before the first native deployment created the keys.",
+  },
+  {
+    path: ['app', 'release-key', 'revoke'],
+    usage: 'app release-key revoke <key-id> --yes [--json]',
+    description:
+      "Revoke a release key that is not active (a key id from app runtime-trust): the root signs the next revocation list with it added, its secret key is deleted, and shells that apply the list (app runtime-trust, GetAppRuntimeTrust) refuse every package it signed. Cannot be undone, so --yes is required. Revoking a key that is already revoked changes nothing and prints alreadyRevoked: true. Prints {keyId, alreadyRevoked, trust}. RELEASE_KEY_ACTIVE (exit 6) for the active key: rotate first, or rotate with --revoke-previous. RELEASE_KEY_NOT_FOUND (exit 5) for a key this instance never had; SIGNING_KEYS_UNINITIALIZED (exit 6) before any key exists.",
+  },
+  {
     path: ['app', 'create'],
     usage: 'app create --file <path|-> [--directory <path>]',
     description: 'Create an App and its local checkout.',

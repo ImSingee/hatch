@@ -73,6 +73,21 @@ const definitions = {
     409,
     'The live deployment has no native package. Deploy the App again.',
   ],
+  SIGNING_KEYS_UNINITIALIZED: [
+    Code.FailedPrecondition,
+    409,
+    'This instance has no package signing keys yet.',
+  ],
+  RELEASE_KEY_NOT_FOUND: [
+    Code.NotFound,
+    404,
+    'This instance has no such release key.',
+  ],
+  RELEASE_KEY_ACTIVE: [
+    Code.FailedPrecondition,
+    409,
+    'The active release key cannot be revoked. Rotate it first.',
+  ],
   GATEWAY_TIMEOUT: [
     Code.DeadlineExceeded,
     504,
@@ -87,6 +102,9 @@ const DOMAIN_CODES = {
   'nativePackages.appNotDeployed': 'APP_NOT_DEPLOYED',
   'nativePackages.appNotNative': 'APP_NOT_NATIVE',
   'nativePackages.unavailable': 'APP_PACKAGE_UNAVAILABLE',
+  'signingKeys.uninitialized': 'SIGNING_KEYS_UNINITIALIZED',
+  'signingKeys.releaseKeyNotFound': 'RELEASE_KEY_NOT_FOUND',
+  'signingKeys.releaseKeyActive': 'RELEASE_KEY_ACTIVE',
 } as const satisfies Record<string, PublicErrorCode>;
 
 export function publicApiError(code: PublicErrorCode, message?: string) {

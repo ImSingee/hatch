@@ -135,8 +135,11 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
     let build: typeof import('../build');
     let packages: typeof import('./packages');
     let nshConfig: typeof import('./nsh-config');
-    /** The second "process" of the key race; closed at the end. */
+    /** The second "process" of the key races; closed at the end. */
     let otherDb: typeof import('~/db') | undefined;
+    let otherKeys: typeof import('./signing-keys');
+    /** The App the deploy test made live, and its last package. */
+    let packaged: { appId: string; file: string; trustState: string };
     let client: ReturnType<
       typeof import('../../../../packages/hatch-cli/src/client').cliClient
     >;
@@ -189,12 +192,12 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       // Separate module instances stand for separate platform processes:
       // each has its own pool and no shared in-process state.
       vi.resetModules();
-      const other = await import('./signing-keys');
+      otherKeys = await import('./signing-keys');
       const states = await Promise.all([
         keys.ensureSigningKeys(),
-        other.ensureSigningKeys(),
+        otherKeys.ensureSigningKeys(),
         keys.ensureSigningKeys(),
-        other.ensureSigningKeys(),
+        otherKeys.ensureSigningKeys(),
       ]);
       expect(new Set(states.map((state) => state.rootKeyId)).size).toBe(1);
       expect(
@@ -336,6 +339,11 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       ]);
       expect(replay.results[0]).toMatchObject({ ok: false });
       expect(replay.results[0].error).toContain('older than build 4');
+      packaged = {
+        appId,
+        file: files[3],
+        trustState: path.join(dataDir, 'shell-trust'),
+      };
 
       // An App that was never deployed has no package.
       const draftId = ulid().toLowerCase();
@@ -383,5 +391,171 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         'UNAUTHORIZED',
       );
     }, 60_000);
+
+    it('rotates the release key, also concurrently, and revokes old keys', async () => {
+      const { appId, file: oldPackage, trustState } = packaged;
+      const verify = async (revocations: string, ...files: string[]) => {
+        const trusted = await client.apps.nativePackage.trust();
+        const root = path.join(dataDir, 'rotation-root.pub');
+        await fs.writeFile(root, trusted.roots[0].publicKey);
+        const list = path.join(dataDir, `rotation-${ulid()}.json`);
+        await fs.writeFile(list, revocations);
+        const { results } = await nshpkg.runNshpkg<{ results: Verified[] }>([
+          'verify',
+          '--root',
+          root,
+          '--revocations',
+          list,
+          '--state',
+          trustState,
+          ...files,
+        ]);
+        return results;
+      };
+      const download = async (name: string) => {
+        const { package: description, bytes } =
+          await client.apps.nativePackage.get({ id: appId });
+        const file = path.join(dataDir, name);
+        await fs.writeFile(file, bytes);
+        return { description, file };
+      };
+      fixture.credential = CREDENTIALS.session;
+      const before = (await keys.readSigningKeys())!;
+      const oldKey = before.activeReleaseKeyId;
+
+      // Rotations racing on two platform processes and through the RPC
+      // (each credential type) end with every new key recorded, one chain
+      // of replacements and one active key.
+      fixture.credential = CREDENTIALS.run;
+      const rotations = await Promise.all([
+        keys.rotateReleaseKey({ revokePrevious: false }),
+        otherKeys.rotateReleaseKey({ revokePrevious: false }),
+        client.apps.nativePackage.rotateKey({ revokePrevious: false }),
+        keys.rotateReleaseKey({ revokePrevious: false }),
+      ]);
+      const created = rotations.map((rotation) => rotation.keyId);
+      expect(new Set(created).size).toBe(4);
+      const state = (await keys.readSigningKeys())!;
+      expect(state.releaseKeys.map((key) => key.id).sort()).toEqual(
+        [oldKey, ...created].sort(),
+      );
+      const previous = rotations.map((rotation) => rotation.previousKeyId);
+      expect(new Set(previous).size).toBe(4);
+      expect(previous).toContain(oldKey);
+      expect(created.filter((id) => !previous.includes(id))).toEqual([
+        state.activeReleaseKeyId,
+      ]);
+      const dir = keys.signingKeysDir();
+      for (const id of created) {
+        expect(
+          (await fs.stat(path.join(dir, 'release', `${id}.secret`))).mode &
+            0o777,
+        ).toBe(0o600);
+      }
+      const trust = await client.apps.nativePackage.trust();
+      expect(trust.releaseKeys.filter((key) => key.active)).toEqual([
+        expect.objectContaining({ keyId: state.activeReleaseKeyId }),
+      ]);
+      expect(trust.revocations?.sequence).toBe(1);
+
+      // The live package is signed again with the new key at the same
+      // build, which a shell that accepted the old one takes; the old key's
+      // package still verifies until the key is revoked.
+      fixture.credential = CREDENTIALS['api-key'];
+      const rotated = await download('rotated.nshpkg');
+      expect(rotated.description).toMatchObject({
+        build: 4,
+        keyId: state.activeReleaseKeyId,
+      });
+      expect(
+        (await verify(trust.revocations!.signed, oldPackage, rotated.file)).map(
+          (result) => [result.ok, result.app?.build],
+        ),
+      ).toEqual([
+        [true, 4],
+        [true, 4],
+      ]);
+      expect(await fs.readdir(packages.appNativePackagesDir(appId))).toEqual([
+        `4-${rotated.description.deploymentId}-${state.activeReleaseKeyId}.nshpkg`,
+      ]);
+
+      // Revoking: never the active key, never one this instance lacks, and
+      // once per key (any credential).
+      fixture.credential = CREDENTIALS.run;
+      expect(
+        await failure(
+          client.apps.nativePackage.revokeKey({
+            keyId: state.activeReleaseKeyId,
+          }),
+        ),
+      ).toBe('RELEASE_KEY_ACTIVE');
+      expect(
+        await failure(
+          client.apps.nativePackage.revokeKey({ keyId: 'ffffffffffffffff' }),
+        ),
+      ).toBe('RELEASE_KEY_NOT_FOUND');
+      expect(
+        await failure(client.apps.nativePackage.revokeKey({ keyId: 'nope' })),
+      ).toBe(null === null ? 'rpc_error' : '');
+      const revoked = await client.apps.nativePackage.revokeKey({
+        keyId: oldKey,
+      });
+      expect(revoked).toMatchObject({ keyId: oldKey, alreadyRevoked: false });
+      expect(revoked.trust.revocations).toMatchObject({
+        sequence: 2,
+        keyIds: [oldKey],
+      });
+      expect(
+        revoked.trust.releaseKeys.find((key) => key.keyId === oldKey),
+      ).toMatchObject({ revoked: true, active: false });
+      await expect(
+        fs.access(path.join(dir, 'release', `${oldKey}.secret`)),
+      ).rejects.toThrow();
+      await fs.access(path.join(dir, 'release', `${oldKey}.cert`));
+      fixture.credential = CREDENTIALS.session;
+      const again = await client.apps.nativePackage.revokeKey({
+        keyId: oldKey,
+      });
+      expect(again).toMatchObject({ alreadyRevoked: true });
+      expect(again.trust.revocations?.sequence).toBe(2);
+
+      // A shell that applies the list refuses the old key's package and
+      // keeps the new one.
+      const afterRevoke = await verify(
+        revoked.trust.revocations!.signed,
+        oldPackage,
+        rotated.file,
+      );
+      expect(afterRevoke[0]).toMatchObject({ ok: false });
+      expect(afterRevoke[0].error).toMatch(/revoked/i);
+      expect(afterRevoke[1]).toMatchObject({ ok: true, app: { build: 4 } });
+
+      // A leaked active key: rotate and revoke it in one step. The next
+      // list keeps every earlier entry.
+      const leaked = state.activeReleaseKeyId;
+      const replaced = await client.apps.nativePackage.rotateKey({
+        revokePrevious: true,
+      });
+      expect(replaced).toMatchObject({
+        previousKeyId: leaked,
+        previousRevoked: true,
+      });
+      expect(replaced.trust.revocations?.sequence).toBe(3);
+      expect(replaced.trust.revocations?.keyIds.sort()).toEqual(
+        [oldKey, leaked].sort(),
+      );
+      const resigned = await download('resigned.nshpkg');
+      expect(resigned.description).toMatchObject({
+        build: 4,
+        keyId: replaced.keyId,
+      });
+      const afterLeak = await verify(
+        replaced.trust.revocations!.signed,
+        rotated.file,
+        resigned.file,
+      );
+      expect(afterLeak.map((result) => result.ok)).toEqual([false, true]);
+    }, 300_000);
   },
 );
+

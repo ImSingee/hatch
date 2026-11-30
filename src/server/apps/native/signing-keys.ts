@@ -14,6 +14,15 @@
  *   root.secret, root.pub
  *   release/<id>.secret, release/<id>.pub, release/<id>.cert
  *   revocations.json      the newest revocation list the root signed
+ *
+ * The release key rotates under the same root (`rotateReleaseKey`): the root
+ * certifies a new one, which signs every package from then on, while the
+ * packages the old one signed keep verifying. A release key that leaked is
+ * revoked (`revokeReleaseKey`): the root signs the next revocation list with
+ * it added, its secret is deleted, and shells that apply the list refuse its
+ * packages. Every change runs under the creation's advisory lock and replaces
+ * each file in one rename, so readers always see a whole set. The root key
+ * itself does not rotate.
  */
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -22,6 +31,7 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '~/db';
 import { WORKSPACE_ROOT } from '~agent/paths';
+import { AppError } from '~server/errors';
 import { runNshpkg } from './nshpkg';
 
 export function signingKeysDir(): string {
@@ -35,7 +45,7 @@ export const NATIVE_APP_ID_PATTERN = 'dev.hatch.app.*';
  * check the signing time); a release key is rotated before it.
  */
 const RELEASE_KEY_DAYS = 3650;
-/** Advisory-lock namespace of the key set's creation. */
+/** Advisory-lock namespace of the key set's creation and every change. */
 const SIGNING_KEYS_LOCK_NS = 11;
 
 const releaseKeySchema = z.object({
@@ -132,6 +142,192 @@ export async function ensureSigningKeys(): Promise<SigningKeyState> {
     }
   })();
   return creating;
+}
+
+/** Run `change` holding the key set's lock (every platform process). */
+function withKeysLocked<T>(change: () => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(${SIGNING_KEYS_LOCK_NS}, 0)`,
+    );
+    return change();
+  });
+}
+
+/** Replace `file` in one rename, so a reader sees the old or the new file. */
+async function replaceFile(file: string, text: string): Promise<void> {
+  const staged = `${file}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(staged, text, { flag: 'wx', mode: 0o644 });
+    await fs.rename(staged, file);
+  } finally {
+    await fs.rm(staged, { force: true });
+  }
+}
+
+function writeState(state: SigningKeyState): Promise<void> {
+  return replaceFile(
+    path.join(signingKeysDir(), 'state.json'),
+    `${JSON.stringify(stateSchema.parse(state), null, 2)}\n`,
+  );
+}
+
+function keysError(code: string, message: string, status = 409): AppError {
+  return new AppError(message, status, { code });
+}
+
+async function lockedState(): Promise<SigningKeyState> {
+  const state = await readState();
+  if (!state) {
+    throw keysError(
+      'signingKeys.uninitialized',
+      'This instance has no package signing keys yet; they are created when ' +
+        'the first native deployment goes live.',
+    );
+  }
+  return state;
+}
+
+async function revokedKeyIds(): Promise<Set<string>> {
+  const text = await fs.readFile(
+    path.join(signingKeysDir(), 'revocations.json'),
+    'utf8',
+  );
+  return new Set(revocationsBodySchema.parse(signedBody(text)).keys);
+}
+
+/**
+ * Add `keyIds` to the revocation list: the root signs the next list, which
+ * keeps every earlier entry, it replaces `revocations.json`, and the
+ * revoked keys' secrets are deleted. Runs under the lock.
+ */
+async function revokeLocked(
+  state: SigningKeyState,
+  keyIds: string[],
+): Promise<void> {
+  const dir = signingKeysDir();
+  const file = path.join(dir, 'revocations.json');
+  const staged = `${file}.${randomUUID()}.tmp`;
+  try {
+    const list = await runNshpkg<{ sequence: number }>([
+      'revoke',
+      '--root-key',
+      path.join(dir, 'root.secret'),
+      '--previous',
+      file,
+      '--out',
+      staged,
+      ...keyIds,
+    ]);
+    await fs.rename(staged, file);
+    await writeState({ ...state, revocationSequence: list.sequence });
+  } finally {
+    await fs.rm(staged, { force: true });
+  }
+  // A revoked key never signs again; its secret is no longer kept.
+  for (const id of keyIds) {
+    await fs.rm(path.join(dir, 'release', `${id}.secret`), { force: true });
+  }
+}
+
+export type ReleaseKeyRotation = {
+  /** The new active release key. */
+  keyId: string;
+  /** The key it replaced, which still verifies unless it was revoked. */
+  previousKeyId: string;
+  /** Whether `previousKeyId` was revoked with the rotation. */
+  previousRevoked: boolean;
+  trust: RuntimeTrust;
+};
+
+/**
+ * Certify a new release key under the instance's root and make it the one
+ * every package is signed with from now on. Live packages are signed with it
+ * when they are next asked for or activated (they are derived data keyed by
+ * release key). The previous key stays certified, so the packages it signed
+ * keep verifying, unless `revokePrevious` revokes it in the same change (a
+ * key that leaked).
+ */
+export async function rotateReleaseKey(options: {
+  revokePrevious: boolean;
+}): Promise<ReleaseKeyRotation> {
+  const rotation = await withKeysLocked(async () => {
+    const state = await lockedState();
+    const dir = signingKeysDir();
+    const created = await runNshpkg<z.infer<typeof releaseKeySchema>>([
+      'certify',
+      '--root-key',
+      path.join(dir, 'root.secret'),
+      '--apps',
+      NATIVE_APP_ID_PATTERN,
+      '--days',
+      String(RELEASE_KEY_DAYS),
+      '--out-dir',
+      path.join(dir, 'release'),
+    ]);
+    const key = releaseKeySchema.parse(created);
+    // The key's files exist before the state names it, and the state names
+    // it before anything is revoked: a crash leaves a usable set, and
+    // revoking again finishes the change.
+    const rotated: SigningKeyState = {
+      ...state,
+      activeReleaseKeyId: key.id,
+      releaseKeys: [...state.releaseKeys, key],
+    };
+    await writeState(rotated);
+    const previousKeyId = state.activeReleaseKeyId;
+    if (options.revokePrevious) await revokeLocked(rotated, [previousKeyId]);
+    return { keyId: key.id, previousKeyId };
+  });
+  console.log(
+    `[apps] rotated the package release key to ${rotation.keyId}` +
+      (options.revokePrevious ? ` and revoked ${rotation.previousKeyId}` : ''),
+  );
+  return {
+    ...rotation,
+    previousRevoked: options.revokePrevious,
+    trust: await runtimeTrust(),
+  };
+}
+
+export type ReleaseKeyRevocation = {
+  keyId: string;
+  /** True when an earlier list had revoked it already; nothing changed. */
+  alreadyRevoked: boolean;
+  trust: RuntimeTrust;
+};
+
+/**
+ * Revoke a release key that is no longer active: shells that apply the new
+ * revocation list refuse every package it signed. The active key cannot be
+ * revoked; rotate first (or rotate with `revokePrevious`).
+ */
+export async function revokeReleaseKey(
+  keyId: string,
+): Promise<ReleaseKeyRevocation> {
+  const alreadyRevoked = await withKeysLocked(async () => {
+    const state = await lockedState();
+    if (!state.releaseKeys.some((key) => key.id === keyId)) {
+      throw keysError(
+        'signingKeys.releaseKeyNotFound',
+        `This instance has no release key ${keyId}.`,
+        404,
+      );
+    }
+    if (keyId === state.activeReleaseKeyId) {
+      throw keysError(
+        'signingKeys.releaseKeyActive',
+        `Release key ${keyId} is the active key. Rotate to a new key first; ` +
+          'rotating with the previous key revoked does both in one step.',
+      );
+    }
+    if ((await revokedKeyIds()).has(keyId)) return true;
+    await revokeLocked(state, [keyId]);
+    return false;
+  });
+  if (!alreadyRevoked)
+    console.log(`[apps] revoked the package release key ${keyId}`);
+  return { keyId, alreadyRevoked, trust: await runtimeTrust() };
 }
 
 /** Paths of the active release key's files, for `hatch-nshpkg pack`. */
