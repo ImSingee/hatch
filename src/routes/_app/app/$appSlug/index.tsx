@@ -258,7 +258,7 @@ function AppPlaceholder({ app }: { app: AppDetail }) {
             }
             renderRoot={(props) =>
               isCompatibilityBlocked && !platformUpdateRequired ? (
-                <Link to="/agent" {...props} />
+                <Link to="/agent" search={{ appId: app.id }} {...props} />
               ) : (
                 <Link
                   to="/app/$appSlug/manage"

@@ -150,6 +150,7 @@ export function Composer({
   focusOnMount = false,
   placeholder,
   seedText,
+  seedContent,
   seedNonce,
   modelControl,
   messageMode,
@@ -177,6 +178,8 @@ export function Composer({
   placeholder?: string;
   /** Prefill the input; re-applied whenever seedNonce changes (e.g. chips). */
   seedText?: string;
+  /** Initial structured content with resource mentions; wins over `seedText`. */
+  seedContent?: ComposerInputPart[];
   seedNonce?: number;
   /** Control rendered in the action bar, left of Send (e.g. ModelPicker). */
   modelControl?: ReactNode;
@@ -191,8 +194,8 @@ export function Composer({
   appsError?: boolean;
 }) {
   const { t } = useI18n();
-  const [content, setContent] = useState<ComposerInputPart[]>(() =>
-    seedText ? [{ type: 'text', text: seedText }] : [],
+  const [content, setContent] = useState<ComposerInputPart[]>(
+    () => seedContent ?? (seedText ? [{ type: 'text', text: seedText }] : []),
   );
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -393,6 +396,7 @@ export function Composer({
         focusOnMount={focusOnMount}
         placeholder={placeholder ?? t('agent.composer.placeholder')}
         seedText={seedText}
+        seedContent={seedContent}
         seedNonce={seedNonce}
         onChange={setContent}
         onMentionLookupPendingChange={setMentionLookupPending}
