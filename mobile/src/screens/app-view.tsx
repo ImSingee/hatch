@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Stack, router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useId, useRef, useState } from 'react';
 import { BackHandler, Platform, View } from 'react-native';
 import {
@@ -13,13 +13,10 @@ import { useNativeAppRuntime } from '../state/native-apps';
 import { useSession } from '../state/session';
 import { useLinkedId } from '../state/use-linked-id';
 import { useWebHistoryBack } from '../state/use-web-history-back';
-import { IconButton } from '../ui/button';
-import { VerticalBarProbe } from '../ui/fold-probe';
-import { glyphs } from '../ui/glyph.types';
+import { AppControls } from '../ui/app-chrome';
 import { NativeAppSurface } from '../ui/native-app-surface';
 import { Busy, Notice, errorText } from '../ui/primitives';
 import { SecureSurface, type SurfaceHandle } from '../ui/secure-surface';
-import { Text, useType } from '../ui/text';
 import { usePalette } from '../ui/theme-context';
 
 /** The platform this app names to the Apps it opens. */
@@ -32,16 +29,17 @@ export type AppViewProps = {
   entryHash?: string;
   label?: string;
   /**
-   * Beside the screen in front, the App brings its own small bar (hide,
-   * close) instead of the screen's navigation bar and back gesture.
+   * Beside the screen in front, the App brings its own controls (reload,
+   * hide, close) instead of the screen's navigation bar and back gesture.
    */
   beside?: { onHide: () => void; onClose: () => void };
 };
 
 /**
  * An App: a `native` one on the phone's runtime, any other in a WebView.
- * On its own screen it sets the screen's bar; beside the screen in front
- * (`BesideLayout`) it has a bar of its own.
+ * The App names itself: the shell shows only its controls (`AppControls`),
+ * back and reload on its own screen, reload, hide and close beside the
+ * screen in front (`BesideLayout`).
  */
 export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
   const c = usePalette();
@@ -52,10 +50,6 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
   // Back steps through the App's own pages first, then leaves the screen.
   const surface = useRef<SurfaceHandle>(null);
   const [inPageBack, setInPageBack] = useState(false);
-  // Where the system moves the navigation bar's items to a vertical bar (an
-  // iPhone Duo), back and reload live there and a top bar would hold only
-  // the title: the App takes the whole height instead.
-  const [verticalBar, setVerticalBar] = useState(false);
   useWebHistoryBack(!beside && inPageBack, () => surface.current?.goBack());
   const linked = useLinkedId(id, slug);
   const app = useQuery({
@@ -136,40 +130,7 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
   const name = nativeTitle || label || app.data?.name || 'App';
   return (
     <View style={{ flex: 1, backgroundColor: c.card }}>
-      {beside ? (
-        <BesideBar
-          name={name}
-          onReload={retry}
-          onHide={beside.onHide}
-          onClose={beside.onClose}
-        />
-      ) : (
-        <>
-          <Stack.Screen
-            options={{
-              title: verticalBar ? '' : name,
-              gestureEnabled: !inPageBack,
-              headerTransparent: verticalBar,
-              // A transparent bar still paints its own background, which would
-              // leave a band the bar's height above the App.
-              headerStyle: {
-                backgroundColor: verticalBar ? 'transparent' : c.card,
-              },
-              headerShadowVisible: !verticalBar,
-            }}
-          />
-          {/* A native bar item, not a custom view, so the system can move it to
-            the vertical bar on iPhone Duo or into the overflow menu. */}
-          <Stack.Toolbar placement="right">
-            <Stack.Toolbar.Button icon={glyphs.refresh} onPress={retry}>
-              Reload app
-            </Stack.Toolbar.Button>
-          </Stack.Toolbar>
-          <VerticalBarProbe
-            onChange={(edge) => setVerticalBar(edge !== 'none')}
-          />
-        </>
-      )}
+      <AppControls onReload={retry} inPageBack={inPageBack} beside={beside} />
       {invalid ||
       linked.error ||
       (handoff.error && !native) ||
@@ -211,61 +172,6 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
           onRoute={route}
         />
       )}
-    </View>
-  );
-}
-
-/** The bar of an App beside the screen in front. */
-function BesideBar({
-  name,
-  onReload,
-  onHide,
-  onClose,
-}: {
-  name: string;
-  onReload: () => void;
-  onHide: () => void;
-  onClose: () => void;
-}) {
-  const c = usePalette();
-  const type = useType();
-  return (
-    <View
-      style={{
-        minHeight: 52,
-        paddingHorizontal: 8,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-        borderBottomWidth: 1,
-        borderBottomColor: c.hairline,
-      }}
-    >
-      <Text
-        accessibilityRole="header"
-        numberOfLines={1}
-        style={[type.heading, { flex: 1, paddingHorizontal: 8 }]}
-      >
-        {name}
-      </Text>
-      <IconButton
-        label="Reload app"
-        glyph="refresh"
-        tone="clear"
-        onPress={onReload}
-      />
-      <IconButton
-        label="Hide app"
-        glyph="minus"
-        tone="clear"
-        onPress={onHide}
-      />
-      <IconButton
-        label="Close app"
-        glyph="close"
-        tone="clear"
-        onPress={onClose}
-      />
     </View>
   );
 }

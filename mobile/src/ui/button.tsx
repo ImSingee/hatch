@@ -4,7 +4,7 @@ import { Glyph } from './glyph';
 import type { GlyphName } from './glyph.types';
 import { Text } from './text';
 import { pill } from './theme';
-import { byLook, controls, look, weights } from './look';
+import { byLook, controls, look, raised, weights } from './look';
 
 type Variant = 'primary' | 'secondary' | 'quiet' | 'danger' | 'muted';
 
@@ -187,7 +187,20 @@ export function IconButton({
    * `bar`: an action in a page's title row, like a bar button (iOS: the
    * accent glyph; Android: a standard icon button).
    */
-  tone?: 'card' | 'accent' | 'ink' | 'clear' | 'tint' | 'sunken' | 'bar';
+  /**
+   * `float`: a control that floats on its own surface over content it does
+   * not own, such as an App (iOS: a raised card circle; Android: a tonal
+   * icon button).
+   */
+  tone?:
+    | 'card'
+    | 'accent'
+    | 'ink'
+    | 'clear'
+    | 'tint'
+    | 'sunken'
+    | 'bar'
+    | 'float';
   disabled?: boolean;
   size?: number;
 }) {
@@ -204,7 +217,12 @@ export function IconButton({
       ios: { bg: 'transparent', fg: accent.ink },
       android: { bg: 'transparent', fg: c.ink },
     }),
+    float: byLook({
+      ios: { bg: c.card, fg: c.ink },
+      android: { bg: c.muted, fg: c.ink },
+    }),
   }[tone];
+  const { shadows } = useTheme();
   const target = Math.max(size, controls.target);
   return (
     <Pressable
@@ -228,6 +246,7 @@ export function IconButton({
           height: size,
           borderRadius: pill,
           backgroundColor: colors.bg,
+          boxShadow: tone === 'float' ? raised(shadows.card) : undefined,
           alignItems: 'center',
           justifyContent: 'center',
         }}
@@ -235,8 +254,8 @@ export function IconButton({
         <Glyph
           name={glyph}
           size={
-            tone === 'bar'
-              ? byLook({ ios: 20, android: 24 })
+            tone === 'bar' || tone === 'float'
+              ? byLook({ ios: tone === 'bar' ? 20 : 17, android: 24 })
               : Math.round(size * 0.38)
           }
           color={colors.fg}

@@ -16,6 +16,7 @@ const symbols: Record<GlyphName, AndroidSymbol> = {
   refresh: 'refresh',
   plus: 'add',
   chevron: 'chevron_right',
+  back: 'arrow_back',
   search: 'search',
   clear: 'cancel',
   close: 'close',

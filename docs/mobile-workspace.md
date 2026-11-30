@@ -59,10 +59,12 @@ With room for two columns (an unfolded iPhone Duo, landscape), Home puts the
 widgets in the leading column and the pins in the trailing one, and Agent shows
 the list beside the conversation. Columns split on the fold when there is one.
 
-On an iPhone Duo, folded or open, the system moves navigation bar items to a
-vertical bar on the side. An open App then shows no top bar: back and reload
-sit on the vertical bar and the App takes the full height. The app reads this
-from UIKit's `verticalBarEdge` trait (iOS 27.1 SDK and later).
+An open App names itself: the app shows no title above it. On iPhone, back and
+reload float over the App, which takes the full height and lays out its own
+title below them; on an iPhone Duo, folded or open, the system moves them to
+the vertical bar on the side. On Android, a back button sits in a row above
+the App. An App beside the screen in front has reload, hide and close above
+it, without a title.
 
 The app runs natively on iPad. Wide screens (iPad, an unfolded Duo) get the
 same two-column layouts; pages that stay one column (sign-in, an App page,

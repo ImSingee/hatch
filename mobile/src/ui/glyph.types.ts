@@ -9,6 +9,7 @@ export const glyphs = {
   refresh: 'arrow.clockwise',
   plus: 'plus',
   chevron: 'chevron.right',
+  back: 'chevron.backward',
   search: 'magnifyingglass',
   clear: 'xmark.circle.fill',
   close: 'xmark',
