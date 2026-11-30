@@ -173,24 +173,30 @@ async function ensurePackage(
 }
 
 /**
- * Remove the packages of builds older than `build` and the other packages of
- * `build`, which a previous release key signed (best effort). A newer build
- * is another process's newer activation and stays.
+ * Remove the packages of builds older than `build`, and the packages of
+ * `build` signed by `olderKeys`, the release keys this one replaced (best
+ * effort). A newer build is another process's newer activation, and `build`
+ * signed by a key this request does not know as older may be another
+ * process's package for a newer key: both stay.
  */
 async function pruneOthers(
   dir: string,
   build: number,
   current: string,
+  olderKeys: ReadonlySet<string>,
 ): Promise<void> {
   const names = await fs.readdir(dir).catch(() => [] as string[]);
   await Promise.all(
     names
       .filter((name) => {
-        const match = /^(\d+)-/.exec(name);
+        const match = /^(\d+)-.*-([0-9a-f]{16})\.nshpkg$/.exec(name);
         if (!match || name === current) return false;
-        return Number(match[1]) <= build;
+        const named = Number(match[1]);
+        return named < build || (named === build && olderKeys.has(match[2]));
       })
-      .map((name) => fs.rm(path.join(dir, name), { force: true })),
+      .map((name) =>
+        fs.rm(path.join(dir, name), { force: true }).catch(() => {}),
+      ),
   );
 }
 
@@ -203,7 +209,8 @@ export async function liveNativePackage(
 ): Promise<LiveNativePackage> {
   for (let attempt = 1; ; attempt++) {
     const live = await liveInput(appId);
-    const key = activeReleaseKeyFiles(await ensureSigningKeys());
+    const state = await ensureSigningKeys();
+    const key = activeReleaseKeyFiles(state);
     const dir = appNativePackagesDir(appId);
     const file = path.join(
       dir,
@@ -213,8 +220,9 @@ export async function liveNativePackage(
       await ensurePackage(appId, file, live, key);
     } catch (error) {
       // A rotation that revoked this key deleted its secret while the
-      // package was being signed with it: sign with the key active now.
-      const now = await readSigningKeys();
+      // package was being signed with it: sign with the key active now. A
+      // state that cannot be read confirms nothing; the pack error stands.
+      const now = await readSigningKeys().catch(() => null);
       if (now && now.activeReleaseKeyId !== key.id && attempt < 5) continue;
       throw error;
     }
@@ -228,7 +236,13 @@ export async function liveNativePackage(
         continue;
       throw error;
     }
-    await pruneOthers(dir, live.build, path.basename(file));
+    const keys = state.releaseKeys.map((release) => release.id);
+    await pruneOthers(
+      dir,
+      live.build,
+      path.basename(file),
+      new Set(keys.slice(0, keys.indexOf(key.id))),
+    );
     return {
       appId,
       deploymentId: live.deploymentId,

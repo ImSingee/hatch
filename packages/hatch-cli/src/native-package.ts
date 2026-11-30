@@ -256,7 +256,9 @@ export async function runNativePackage(
         : `Release key ${result.keyId} is active; it replaces ${result.previousKeyId}, which ${
             result.previousRevoked
               ? 'is revoked'
-              : 'still verifies the packages it signed'
+              : result.previousRevocationPending
+                ? 'could not be revoked yet: the revocation is pending and the next change or trust read finishes it (do not rotate again to retry)'
+                : 'still verifies the packages it signed'
           }.\n${trustText(result.trust)}\n`,
     );
     return;
@@ -271,7 +273,7 @@ export async function runNativePackage(
         ? `${JSON.stringify(result)}\n`
         : `${
             result.alreadyRevoked
-              ? `Release key ${result.keyId} was already revoked; nothing changed.`
+              ? `Release key ${result.keyId} was already revoked; no new list was signed.`
               : `Revoked release key ${result.keyId} (revocation list ${result.trust.revocations?.sequence}).`
           }\n${trustText(result.trust)}\n`,
     );

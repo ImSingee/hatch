@@ -96,11 +96,13 @@ export function nshpkgBinary(): string {
     }
     seen.push(
       `${file} (${
-        version === NSH_VERSION && probe.status === 0
-          ? `built before ${missing.join(', ')}`
-          : version
+        version !== NSH_VERSION || probe.status !== 0
+          ? version
             ? `nsh-package ${version}`
             : 'unusable'
+          : Array.isArray(commands)
+            ? `built before ${missing.join(', ')}`
+            : 'lists no commands: built before this platform'
       })`,
     );
   }

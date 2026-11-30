@@ -1454,6 +1454,7 @@ export function cliClient(transport: Transport) {
             keyId: result.keyId,
             previousKeyId: result.previousKeyId,
             previousRevoked: result.previousRevoked,
+            previousRevocationPending: result.previousRevocationPending,
             trust: runtimeTrustView(required(result.trust)),
           };
         },

@@ -557,54 +557,153 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       expect(afterLeak.map((result) => result.ok)).toEqual([false, true]);
     }, 300_000);
 
-    it('serves a package being signed while a rotation revokes its key', async () => {
-      const { appId } = packaged;
-      // The real tool behind a gate that holds the first `pack` until the
-      // test lets it go, so the rotation lands between choosing the key and
-      // reading its secret.
-      const gate = path.join(dataDir, 'pack-gate');
+    /**
+     * Run `body` with the platform using the real `hatch-nshpkg` behind a
+     * shell wrapper: `when` is shell code run before the real tool, with
+     * `$GATE` naming a private directory the test uses to steer it.
+     */
+    const withWrappedNshpkg = async (
+      name: string,
+      when: string,
+      body: (gate: string) => Promise<void>,
+    ) => {
+      const gate = path.join(dataDir, name);
       await fs.mkdir(gate);
       const real = nshpkg.nshpkgBinary();
       const wrapper = path.join(gate, 'hatch-nshpkg');
       await fs.writeFile(
         wrapper,
-        [
-          '#!/bin/sh',
-          `if [ "$1" = pack ] && [ -f '${gate}/armed' ]; then`,
-          `  rm -f '${gate}/armed'; : > '${gate}/waiting'`,
-          `  while [ ! -f '${gate}/go' ]; do sleep 0.05; done`,
-          'fi',
-          `exec '${real}' "$@"`,
-          '',
-        ].join('\n'),
+        ['#!/bin/sh', `GATE='${gate}'`, when, `exec '${real}' "$@"`, ''].join(
+          '\n',
+        ),
         { mode: 0o755 },
       );
       vi.stubEnv('HATCH_NSHPKG_BIN', wrapper);
       nshpkg.resetNshpkgBinary();
       try {
-        await fs.rm(packages.appNativePackagesDir(appId), {
-          recursive: true,
-          force: true,
-        });
-        await fs.writeFile(path.join(gate, 'armed'), '');
-        fixture.credential = CREDENTIALS.session;
-        const download = client.apps.nativePackage.get({ id: appId });
-        await vi.waitFor(() => fs.access(path.join(gate, 'waiting')), {
-          timeout: 30_000,
-          interval: 50,
-        });
-        const rotation = await keys.rotateReleaseKey({ revokePrevious: true });
-        await fs.writeFile(path.join(gate, 'go'), '');
-        const { package: description } = await download;
-        expect(description).toMatchObject({
-          build: 4,
-          keyId: rotation.keyId,
-        });
+        await body(gate);
       } finally {
         vi.stubEnv('HATCH_NSHPKG_BIN', real);
         nshpkg.resetNshpkgBinary();
       }
+    };
+
+    it('serves a package being signed while a rotation revokes its key', async () => {
+      const { appId } = packaged;
+      // The first `pack` waits at a gate until the test lets it go, so the
+      // rotation lands between choosing the key and reading its secret.
+      await withWrappedNshpkg(
+        'pack-gate',
+        [
+          'if [ "$1" = pack ] && [ -f "$GATE/armed" ]; then',
+          '  rm -f "$GATE/armed"; : > "$GATE/waiting"',
+          '  while [ ! -f "$GATE/go" ]; do sleep 0.05; done',
+          'fi',
+        ].join('\n'),
+        async (gate) => {
+          await fs.rm(packages.appNativePackagesDir(appId), {
+            recursive: true,
+            force: true,
+          });
+          await fs.writeFile(path.join(gate, 'armed'), '');
+          fixture.credential = CREDENTIALS.session;
+          // Observed from the start, so a failure below cannot leave it
+          // rejecting unobserved or the pack waiting at the gate.
+          const download = client.apps.nativePackage.get({ id: appId }).then(
+            (value) => ({ value }),
+            (error: unknown) => ({ error }),
+          );
+          let rotation;
+          try {
+            await vi.waitFor(() => fs.access(path.join(gate, 'waiting')), {
+              timeout: 30_000,
+              interval: 50,
+            });
+            rotation = await keys.rotateReleaseKey({ revokePrevious: true });
+          } finally {
+            await fs.writeFile(path.join(gate, 'go'), '');
+            await download;
+          }
+          const outcome = await download;
+          if ('error' in outcome) throw outcome.error;
+          expect(outcome.value.package).toMatchObject({
+            build: 4,
+            keyId: rotation.keyId,
+          });
+        },
+      );
     }, 120_000);
+
+    it('reports a rotation whose revocation failed as pending, then finishes it', async () => {
+      const dir = keys.signingKeysDir();
+      await withWrappedNshpkg(
+        'revoke-fails',
+        [
+          'if [ "$1" = revoke ]; then',
+          '  echo \'{"error":{"code":"internal","message":"no space left"}}\'',
+          '  exit 1',
+          'fi',
+        ].join('\n'),
+        async () => {
+          const before = (await keys.readSigningKeys())!;
+          const rotation = await keys.rotateReleaseKey({
+            revokePrevious: true,
+          });
+          // The new key took effect; only the revocation is outstanding.
+          expect(rotation).toMatchObject({
+            previousKeyId: before.activeReleaseKeyId,
+            previousRevoked: false,
+            previousRevocationPending: true,
+          });
+          const state = (await keys.readSigningKeys())!;
+          expect(state.activeReleaseKeyId).toBe(rotation.keyId);
+          expect(state.pendingRevocations).toEqual([rotation.previousKeyId]);
+          expect(rotation.trust.revocations!.keyIds).not.toContain(
+            rotation.previousKeyId,
+          );
+        },
+      );
+      // With the tool working again, the next trust read revokes it.
+      const state = (await keys.readSigningKeys())!;
+      const leaked = state.pendingRevocations![0];
+      const trust = await keys.runtimeTrust();
+      expect(trust.revocations!.keyIds).toContain(leaked);
+      await expect(
+        fs.access(path.join(dir, 'release', `${leaked}.secret`)),
+      ).rejects.toThrow(/ENOENT/);
+      expect((await keys.readSigningKeys())!.pendingRevocations).toBe(
+        undefined,
+      );
+    }, 120_000);
+
+    it('keeps packages it does not know to be older when it prunes', async () => {
+      const { appId } = packaged;
+      fixture.credential = CREDENTIALS.session;
+      const { package: live } = await client.apps.nativePackage.get({
+        id: appId,
+      });
+      const state = (await keys.readSigningKeys())!;
+      const older = state.releaseKeys[0].id;
+      const dir = packages.appNativePackagesDir(appId);
+      const name = (build: number, key: string) =>
+        `${build}-${live.deploymentId}-${key}.nshpkg`;
+      // Another process's package for a key this one has not seen yet, and
+      // its newer activation, stay; the replaced key's copy goes.
+      for (const file of [
+        name(4, older),
+        name(4, 'ffffffffffffffff'),
+        name(5, live.keyId),
+      ])
+        await fs.writeFile(path.join(dir, file), 'other process');
+      await client.apps.nativePackage.get({ id: appId });
+      expect((await fs.readdir(dir)).sort()).toEqual(
+        [
+          name(4, live.keyId),
+          name(4, 'ffffffffffffffff'),
+          name(5, live.keyId),
+        ].sort(),
+      );
+    }, 60_000);
 
     it('finishes an interrupted revocation when it is asked again', async () => {
       const dir = keys.signingKeysDir();

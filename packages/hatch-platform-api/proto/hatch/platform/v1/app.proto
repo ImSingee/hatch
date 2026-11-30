@@ -1206,6 +1206,10 @@ message RotateAppReleaseKeyResponse {
   bool previous_revoked = 3;
   // The trust material after the change.
   AppRuntimeTrust trust = 4;
+  // The rotation took effect but revoking `previous_key_id` failed: it stays
+  // pending, and the next change to the keys or trust read revokes it. Do
+  // not rotate again to retry, which would replace the new key.
+  bool previous_revocation_pending = 5;
 }
 
 message RevokeAppReleaseKeyRequest {
@@ -1214,7 +1218,9 @@ message RevokeAppReleaseKeyRequest {
 
 message RevokeAppReleaseKeyResponse {
   string key_id = 1;
-  // An earlier revocation list revoked it already; nothing changed.
+  // The signed revocation list already named the key: no new list was
+  // signed. The call still finishes what an interrupted revocation of it
+  // left undone (deleting its secret, recording the list's sequence).
   bool already_revoked = 2;
   // The trust material after the change.
   AppRuntimeTrust trust = 3;

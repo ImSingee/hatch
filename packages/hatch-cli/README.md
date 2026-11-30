@@ -836,14 +836,18 @@ hatch app release-key rotate --revoke-previous --yes --json
 root and makes it the key every native package is signed with. Live packages
 are re-signed with it when next asked for, at the same build number. The key
 it replaces keeps verifying the packages it signed. It prints `{ keyId,
-previousKeyId, previousRevoked, trust }`, with `trust` as `app runtime-trust`
-prints it.
+previousKeyId, previousRevoked, previousRevocationPending, trust }`, with
+`trust` as `app runtime-trust` prints it. `previousRevocationPending: true`
+means the rotation took effect but revoking the previous key failed: it stays
+pending, and the next key change or trust read revokes it. Do not rotate again
+to retry, which would replace the new key.
 
 `app release-key revoke <key-id>` revokes a key that is not active (for one
 that leaked). The root signs the next revocation list with it added, its
 secret key is deleted, and shells that apply the list refuse every package it
 signed. It prints `{ keyId, alreadyRevoked, trust }`. Revoking a revoked key
-changes nothing and prints `alreadyRevoked: true`. `rotate --revoke-previous`
+signs no new list, finishes what an interrupted revocation of it left undone,
+and prints `alreadyRevoked: true`. `rotate --revoke-previous`
 replaces and revokes the active key in one step. The root key itself does not
 rotate.
 
