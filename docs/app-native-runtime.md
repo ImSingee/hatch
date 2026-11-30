@@ -309,17 +309,33 @@ Revoking a key twice changes nothing. Revocation cannot be undone.
 
 Every change to the key set runs under the advisory lock its creation takes
 (namespace 11), so changes from several platform processes apply one after
-another, and each file is replaced in one rename. The order is the new
-key's files, then `state.json`, then `revocations.json`, so a crash leaves a
-usable set. `rotate --revoke-previous` records the replaced key as pending
-revocation in the same `state.json` write that makes the new key active; the
-next change to the key set, or the next trust read (what shells fetch),
-revokes a key still pending. A revocation that stopped before deleting the
-secret is finished by revoking the key again. A
-package being signed while a rotation revokes its key is signed again with
-the key active then. Any valid credential may call both RPCs (the
-platform is self-hosted, and everyone who can sign in may deploy Apps).
-There is no Web UI for them.
+another. Each file is replaced in one rename and synced with its directory
+before the change is acknowledged. Trust reads take the same lock shared, so
+a response always describes one key set.
+
+The order is the new key's files, then `state.json`, then
+`revocations.json`, so a crash leaves a usable set:
+
+- **Every revocation is recorded first.** The key is added to
+  `pendingRevocations` in `state.json` before the list changes. For
+  `rotate --revoke-previous` this is the same write that makes the new key
+  active.
+- **Then the list, then cleanup.** The root signs the next list, the key's
+  secret is deleted, and only then is the pending entry cleared.
+- **Recovery.** The next change to the key set, or the next trust read (what
+  shells fetch), finishes a revocation still pending. Revoking a key the
+  list already names also finishes what was left undone, without signing a
+  new list.
+- **A rotation whose revocation fails.** If the rotation took effect but the
+  revocation failed, the response says so (`previousRevocationPending`)
+  instead of failing. Rotating again would replace the new key, so the
+  pending revocation is left to the next change or trust read.
+- **A package signed during a rotation.** If a rotation revokes the key a
+  package is being signed with, the package is signed again with the key
+  that is active then.
+
+Any valid credential may call both RPCs (the platform is self-hosted, and
+everyone who can sign in may deploy Apps). There is no Web UI for them.
 
 **Not covered: the root key.** The root key does not rotate. Shells pin the
 roots they were given, so a new root needs every shell to trust it before
