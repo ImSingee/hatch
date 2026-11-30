@@ -209,7 +209,7 @@ async function revokeLocked(
   const file = path.join(dir, 'revocations.json');
   const staged = `${file}.${randomUUID()}.tmp`;
   try {
-    const list = await runNshpkg<{ sequence: number }>([
+    await runNshpkg([
       'revoke',
       '--root-key',
       path.join(dir, 'root.secret'),
@@ -220,11 +220,28 @@ async function revokeLocked(
       ...keyIds,
     ]);
     await fs.rename(staged, file);
-    await writeState({ ...state, revocationSequence: list.sequence });
   } finally {
     await fs.rm(staged, { force: true });
   }
-  // A revoked key never signs again; its secret is no longer kept.
+  await finishRevocation(state, keyIds);
+}
+
+/**
+ * What follows a new revocation list: the state records its sequence and the
+ * revoked keys' secrets are deleted (a revoked key never signs again). Run
+ * again for a key the list already names, it finishes a revocation that
+ * stopped after the list was written.
+ */
+async function finishRevocation(
+  state: SigningKeyState,
+  keyIds: string[],
+): Promise<void> {
+  const dir = signingKeysDir();
+  const text = await fs.readFile(path.join(dir, 'revocations.json'), 'utf8');
+  const { sequence } = revocationsBodySchema.parse(signedBody(text));
+  if (state.revocationSequence !== sequence) {
+    await writeState({ ...state, revocationSequence: sequence });
+  }
   for (const id of keyIds) {
     await fs.rm(path.join(dir, 'release', `${id}.secret`), { force: true });
   }
@@ -321,7 +338,10 @@ export async function revokeReleaseKey(
           'rotating with the previous key revoked does both in one step.',
       );
     }
-    if ((await revokedKeyIds()).has(keyId)) return true;
+    if ((await revokedKeyIds()).has(keyId)) {
+      await finishRevocation(state, [keyId]);
+      return true;
+    }
     await revokeLocked(state, [keyId]);
     return false;
   });

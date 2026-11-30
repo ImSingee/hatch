@@ -556,5 +556,78 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       );
       expect(afterLeak.map((result) => result.ok)).toEqual([false, true]);
     }, 300_000);
+
+    it('serves a package being signed while a rotation revokes its key', async () => {
+      const { appId } = packaged;
+      // The real tool behind a gate that holds the first `pack` until the
+      // test lets it go, so the rotation lands between choosing the key and
+      // reading its secret.
+      const gate = path.join(dataDir, 'pack-gate');
+      await fs.mkdir(gate);
+      const real = nshpkg.nshpkgBinary();
+      const wrapper = path.join(gate, 'hatch-nshpkg');
+      await fs.writeFile(
+        wrapper,
+        [
+          '#!/bin/sh',
+          `if [ "$1" = pack ] && [ -f '${gate}/armed' ]; then`,
+          `  rm -f '${gate}/armed'; : > '${gate}/waiting'`,
+          `  while [ ! -f '${gate}/go' ]; do sleep 0.05; done`,
+          'fi',
+          `exec '${real}' "$@"`,
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+      vi.stubEnv('HATCH_NSHPKG_BIN', wrapper);
+      nshpkg.resetNshpkgBinary();
+      try {
+        await fs.rm(packages.appNativePackagesDir(appId), {
+          recursive: true,
+          force: true,
+        });
+        await fs.writeFile(path.join(gate, 'armed'), '');
+        fixture.credential = CREDENTIALS.session;
+        const download = client.apps.nativePackage.get({ id: appId });
+        await vi.waitFor(() => fs.access(path.join(gate, 'waiting')), {
+          timeout: 30_000,
+          interval: 50,
+        });
+        const rotation = await keys.rotateReleaseKey({ revokePrevious: true });
+        await fs.writeFile(path.join(gate, 'go'), '');
+        const { package: description } = await download;
+        expect(description).toMatchObject({
+          build: 4,
+          keyId: rotation.keyId,
+        });
+      } finally {
+        vi.stubEnv('HATCH_NSHPKG_BIN', real);
+        nshpkg.resetNshpkgBinary();
+      }
+    }, 120_000);
+
+    it('finishes an interrupted revocation when it is asked again', async () => {
+      const dir = keys.signingKeysDir();
+      const state = (await keys.readSigningKeys())!;
+      const trust = await keys.runtimeTrust();
+      const revoked = trust.revocations!.keyIds[0];
+      // The list names the key, but the process stopped before it deleted
+      // the secret and recorded the sequence.
+      const secret = path.join(dir, 'release', `${revoked}.secret`);
+      await fs.writeFile(secret, 'left behind', { mode: 0o600 });
+      await fs.writeFile(
+        path.join(dir, 'state.json'),
+        JSON.stringify({ ...state, revocationSequence: 1 }),
+      );
+      const again = await keys.revokeReleaseKey(revoked);
+      expect(again).toMatchObject({ keyId: revoked, alreadyRevoked: true });
+      expect(again.trust.revocations?.sequence).toBe(
+        trust.revocations!.sequence,
+      );
+      await expect(fs.access(secret)).rejects.toThrow(/ENOENT/);
+      expect((await keys.readSigningKeys())!.revocationSequence).toBe(
+        trust.revocations!.sequence,
+      );
+    }, 60_000);
   },
 );

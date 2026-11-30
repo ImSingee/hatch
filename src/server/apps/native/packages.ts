@@ -27,7 +27,11 @@ import { AppError } from '~server/errors';
 import { NATIVE_PACKAGE_APP_VERSION } from '../../../app-build/format';
 import { nshAppId } from './nsh-config';
 import { NATIVE_PACKAGE_INPUT_DIR, runNshpkg } from './nshpkg';
-import { activeReleaseKeyFiles, ensureSigningKeys } from './signing-keys';
+import {
+  activeReleaseKeyFiles,
+  ensureSigningKeys,
+  readSigningKeys,
+} from './signing-keys';
 
 const INPUT_FILE = 'package-input.json';
 
@@ -205,7 +209,15 @@ export async function liveNativePackage(
       dir,
       `${live.build}-${live.deploymentId}-${key.id}.nshpkg`,
     );
-    await ensurePackage(appId, file, live, key);
+    try {
+      await ensurePackage(appId, file, live, key);
+    } catch (error) {
+      // A rotation that revoked this key deleted its secret while the
+      // package was being signed with it: sign with the key active now.
+      const now = await readSigningKeys();
+      if (now && now.activeReleaseKeyId !== key.id && attempt < 5) continue;
+      throw error;
+    }
     let bytes: Buffer;
     try {
       bytes = await fs.readFile(file);
