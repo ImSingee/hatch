@@ -61,7 +61,6 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
   // A `native` App runs on the phone's runtime; every other in a WebView.
   const native =
     appRuntime.available && app.data?.runtime === 'native' ? app.data : null;
-  const [nativeTitle, setNativeTitle] = useState<string | null>(null);
   const runtime = useNativeAppRuntime();
   // Android's back gesture goes back in the App first, then leaves the screen.
   useFocusEffect(
@@ -127,7 +126,7 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
     } else openSurfaceLink(link);
   };
   const data = handoff.data;
-  const name = nativeTitle || label || app.data?.name || 'App';
+  const name = label || app.data?.name || 'App';
   return (
     <View style={{ flex: 1, backgroundColor: c.card }}>
       <AppControls onReload={retry} inPageBack={inPageBack} beside={beside} />
@@ -155,11 +154,7 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
       ) : native && !runtime.ready ? (
         <Busy label={`Opening ${name}`} />
       ) : native ? (
-        <NativeAppSurface
-          appId={native.id}
-          route={entryHash}
-          onTitle={setNativeTitle}
-        />
+        <NativeAppSurface appId={native.id} route={entryHash} />
       ) : !data || !destination ? (
         <Busy label={`Opening ${name}`} />
       ) : (

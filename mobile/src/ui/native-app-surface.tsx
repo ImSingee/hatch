@@ -17,9 +17,6 @@ const HatchAppView = requireNativeView<{
   route?: string;
   style?: object;
   onEngineState?: (event: NativeSyntheticEvent<EngineState>) => void;
-  onEngineTitle?: (
-    event: NativeSyntheticEvent<{ title: string | null }>,
-  ) => void;
   onEngineRoute?: (event: NativeSyntheticEvent<{ route: string }>) => void;
 }>('HatchAppView');
 
@@ -50,12 +47,10 @@ function failureText(code: string, message: string) {
 export function NativeAppSurface({
   appId,
   route,
-  onTitle,
 }: {
   appId: string;
   /** The route to open the App at, when it does not run yet. */
   route?: string;
-  onTitle?: (title: string | null) => void;
 }) {
   const c = usePalette();
   const [state, setState] = useState<EngineState>({ state: 'loading' });
@@ -66,7 +61,6 @@ export function NativeAppSurface({
         route={route}
         style={StyleSheet.absoluteFill}
         onEngineState={(event) => setState(event.nativeEvent)}
-        onEngineTitle={(event) => onTitle?.(event.nativeEvent.title)}
       />
       {state.state === 'loading' ? (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: c.card }]}>

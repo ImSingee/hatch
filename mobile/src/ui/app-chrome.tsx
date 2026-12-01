@@ -1,8 +1,9 @@
 import { Stack, router, useCanGoBack } from 'expo-router';
 import { HeaderHeightContext } from 'expo-router/react-navigation';
-import { useContext, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 import type { Edge } from 'react-native-safe-area-context';
+import { appBarClearance } from './app-bar';
 import { IconButton } from './button';
 import { glyphs } from './glyph.types';
 import { byLook, controls, look } from './look';
@@ -38,13 +39,26 @@ export const appScreenEdges: Edge[] = byLook<Edge[]>({
   android: ['top', 'left', 'right'],
 });
 
+/** The App screen's bar is drawn over its content (`appScreenOptions`). */
+const overlaid = look === 'ios';
+
+/** Set by the App screen, whose content extends under its bar. */
+const UnderAppBar = createContext(false);
+
 /**
- * What the shell draws in an App's place (an error, a failure notice) clear
- * of the App screen's bar. UIKit lays the App itself out below the
- * transparent iOS bar, but not the shell's own views: this one starts below
- * the bar's measured height. That height is nothing where the screen has no
- * bar (Android, an App beside the screen in front) and only the status bar
- * where the bar's items moved to the iPhone Duo's vertical bar.
+ * The App screen's content, under its bar. Only here does `ClearOfAppBar`
+ * clear the bar: other screens that show the same surfaces (a dashboard in
+ * Library) lay their content out below an opaque bar.
+ */
+export function AppScreenContent({ children }: { children: ReactNode }) {
+  return (
+    <UnderAppBar.Provider value={overlaid}>{children}</UnderAppBar.Provider>
+  );
+}
+
+/**
+ * What the shell draws in an App's place (an error, a failure notice), clear
+ * of the bar on the App screen (`appBarClearance`).
  */
 export function ClearOfAppBar({
   style,
@@ -53,8 +67,11 @@ export function ClearOfAppBar({
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
-  const bar = useContext(HeaderHeightContext) ?? 0;
-  return <View style={[style, { paddingTop: bar }]}>{children}</View>;
+  const clearance = appBarClearance({
+    overlaid: useContext(UnderAppBar),
+    height: useContext(HeaderHeightContext),
+  });
+  return <View style={[style, { paddingTop: clearance }]}>{children}</View>;
 }
 
 /** Padding around a row of floating controls. */

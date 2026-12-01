@@ -185,12 +185,9 @@ export function IconButton({
   onPress: () => void;
   /**
    * `bar`: an action in a page's title row, like a bar button (iOS: the
-   * accent glyph; Android: a standard icon button).
-   */
-  /**
-   * `float`: a control that floats on its own surface over content it does
-   * not own, such as an App (iOS: a raised card circle; Android: a tonal
-   * icon button).
+   * accent glyph; Android: a standard icon button). `float`: a control that
+   * floats on its own surface over content it does not own, such as an App
+   * (iOS: a raised card circle; Android: a tonal icon button).
    */
   tone?:
     | 'card'

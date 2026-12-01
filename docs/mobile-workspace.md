@@ -62,8 +62,8 @@ the list beside the conversation. Columns split on the fold when there is one.
 An open App names itself: the app shows no title above it. On iPhone, back and
 reload float over the App, which takes the full height and lays out its own
 title below them; on an iPhone Duo, folded or open, the system moves them to
-the vertical bar on the side. On Android, a back button sits in a row above
-the App. An App beside the screen in front has reload, hide and close above
+the vertical bar on the side. On Android, a row above the App holds back and
+reload; back shows only when there is a screen to return to. An App beside the screen in front has reload, hide and close above
 it, without a title.
 
 The app runs natively on iPad. Wide screens (iPad, an unfolded Duo) get the

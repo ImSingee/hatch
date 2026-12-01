@@ -5,7 +5,7 @@ import type { AppSummary } from '../../src/core';
 import { AppView } from '../../src/screens/app-view';
 import { useBesideApp, useShowsApp } from '../../src/state/beside';
 import { useLinkedId } from '../../src/state/use-linked-id';
-import { appScreenEdges } from '../../src/ui/app-chrome';
+import { AppScreenContent, appScreenEdges } from '../../src/ui/app-chrome';
 import { AppSwitcher } from '../../src/ui/app-switcher';
 import { useBesideRoom } from '../../src/ui/beside-layout';
 import { ListDetail } from '../../src/ui/columns';
@@ -20,10 +20,9 @@ type AppParams = {
 
 /**
  * An App, full screen, with only back and reload above it: the App names
- * itself (`appScreenOptions`). Where the window has
- * room, the instance's Apps sit beside it (`ListDetail`) and a row shows
- * another App here, in place, so back still leaves the screen rather than
- * stepping through Apps.
+ * itself (`appScreenOptions`). Where the window has room, the instance's
+ * Apps sit beside it (`ListDetail`) and a row shows another App here, in
+ * place, so back still leaves the screen rather than stepping through Apps.
  */
 export default function AppScreen() {
   const c = usePalette();
@@ -60,12 +59,14 @@ export default function AppScreen() {
       edges={appScreenEdges}
     >
       <ListDetail list={<AppSwitcher current={shown} onSelect={show} />}>
-        {/* Another App starts over: its own title, attempts and history. */}
-        {yielded ? (
-          <View style={{ flex: 1, backgroundColor: c.ground }} />
-        ) : (
-          <AppView key={params.id} {...params} />
-        )}
+        <AppScreenContent>
+          {/* Another App starts over: its own attempts and history. */}
+          {yielded ? (
+            <View style={{ flex: 1, backgroundColor: c.ground }} />
+          ) : (
+            <AppView key={params.id} {...params} />
+          )}
+        </AppScreenContent>
       </ListDetail>
     </SafeAreaView>
   );
