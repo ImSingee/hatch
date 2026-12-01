@@ -63,29 +63,32 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
   const native =
     appRuntime.available && app.data?.runtime === 'native' ? app.data : null;
   const runtime = useNativeAppRuntime();
-  // The App answers a back later: by then this screen may have gone.
-  const focused = useRef(false);
+  // The App answers a back later: by then this screen may have gone, or
+  // gone and come back. Each time the screen is focused is a new visit, and
+  // an answer counts only on the visit its back started in.
+  const visits = useRef(0);
+  const visit = useRef<number | null>(null);
   useFocusEffect(
     useCallback(() => {
-      focused.current = true;
+      visits.current += 1;
+      visit.current = visits.current;
       return () => {
-        focused.current = false;
+        visit.current = null;
       };
     }, []),
   );
   const nativeId = native?.id ?? null;
   // Back on Android, from the back gesture or the row's back button.
-  const back = useCallback(
-    () =>
-      void appBack({
-        nativeId,
-        askApp: (appId) => appRuntime.handleBack(appId),
-        isFocused: () => focused.current,
-        canLeave: () => router.canGoBack(),
-        leave: () => router.back(),
-      }),
-    [nativeId],
-  );
+  const back = useCallback(() => {
+    const started = visit.current;
+    void appBack({
+      nativeId,
+      askApp: (appId) => appRuntime.handleBack(appId),
+      isFocused: () => started !== null && visit.current === started,
+      canLeave: () => router.canGoBack(),
+      leave: () => router.back(),
+    });
+  }, [nativeId]);
   useFocusEffect(
     useCallback(() => {
       if (beside || !nativeId || Platform.OS !== 'android') return;

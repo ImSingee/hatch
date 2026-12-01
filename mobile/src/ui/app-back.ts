@@ -7,7 +7,10 @@ export type AppBack = {
   nativeId: string | null;
   /** Asks the native App to go back a page; true when it did. */
   askApp: (appId: string) => Promise<boolean>;
-  /** The App answers later: by then the screen may have gone. */
+  /**
+   * The App answers later: whether the screen is still on the visit (focus)
+   * the back started in, not gone or gone and back again.
+   */
   isFocused: () => boolean;
   canLeave: () => boolean;
   leave: () => void;

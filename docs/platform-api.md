@@ -320,8 +320,9 @@ type. `GetAppPackage` answers `APP_NOT_DEPLOYED`, `APP_NOT_NATIVE` or
 `APP_PACKAGE_UNAVAILABLE` (a native deployment released before packages were
 signed; deploy again), all `failed_precondition` with logical status 409.
 `GetAppRuntimeTrust` first finishes a release key revocation an earlier change
-left pending; if that fails again, it returns the current trust material and
-the key stays pending for the next attempt, so shells can still open packages.
+left pending; if that fails again, it returns the trust material as it stands
+(the key shows revoked only if the new list was already written), so shells
+can still open packages, and the next change or trust read finishes the rest.
 
 `RotateAppReleaseKey` certifies a new release key under the instance's root
 and signs every package with it from now on; live packages are signed with it

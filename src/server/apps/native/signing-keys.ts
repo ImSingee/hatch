@@ -537,8 +537,8 @@ const seconds = (value: number) => new Date(value * 1000);
  * What a native shell needs to verify packages: public keys, certificates
  * and the revocation list. Reads only public files of the key set. A
  * revocation a stopped or failed change left pending is finished first;
- * when that fails again, the current key set is served and the revocation
- * stays pending for the next attempt, because shells read this before they
+ * when that fails again, the key set is served as it stands (the next change
+ * or trust read finishes the rest), because shells read this before they
  * open any package.
  */
 export async function runtimeTrust(): Promise<RuntimeTrust> {
@@ -548,8 +548,8 @@ export async function runtimeTrust(): Promise<RuntimeTrust> {
       await withKeysLocked(() => lockedState());
     } catch (error) {
       console.error(
-        `[apps] could not revoke the package release key ${pending.join(', ')}; ` +
-          'it stays pending and the next change or trust read revokes it:',
+        `[apps] could not finish revoking the package release key ${pending.join(', ')}; ` +
+          'the next change or trust read finishes it:',
         error,
       );
     }

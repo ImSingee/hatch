@@ -4381,7 +4381,8 @@ export const AppService: GenService<{
    * What native shells verify packages with: the root public keys, the
    * release key certificates and the revocation list. Public material only.
    * It first finishes a revocation an earlier change left pending; if that
-   * fails again, it returns the current trust and the key stays pending.
+   * fails again, it returns the trust as it stands and the next change or
+   * trust read finishes the rest.
    *
    * @generated from rpc hatch.platform.v1.AppService.GetAppRuntimeTrust
    */
