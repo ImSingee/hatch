@@ -87,11 +87,9 @@ bar on the side; that bar, like any safe area, may sit on one edge only, so
 read each edge's inset from the view that lays out (a nested
 `SafeAreaProvider` or `SafeAreaView`), never the window's. Put header actions
 in `Stack.Toolbar` items with both an SF Symbol and a title; custom
-`headerLeft`/`headerRight` views cannot join the vertical bar. Where the
-system uses a vertical bar (`VerticalBarProbe`, from the trait's
-`verticalBarEdge`), an App screen drops its title and makes its navigation bar
-transparent, so the App takes the full height while back and reload stay on
-that bar; the WebView is never remounted for it. The Agent list
+`headerLeft`/`headerRight` views cannot join the vertical bar. On Android a
+`Stack.Toolbar` turns a hidden toolbar back on (`headerShown: true`), so a
+screen that hides it, such as the App screen, renders its toolbar on iOS only. The Agent list
 shows the open conversation beside itself when both fit and pushes it on a
 compact width; folding or unfolding keeps that conversation open. Production
 builds need the iOS 27.1 SDK or later for the full-display Duo layout.
@@ -125,6 +123,23 @@ the app, and a `hatch:` link never leaves for the system. Any other scheme is
 allowed to leave: web pages open in the browser and other schemes (`mailto:`,
 `someapp://…`) in the app that owns them; document schemes (`javascript:`,
 `data:`, …) open nothing.
+
+An App names itself: the shell never shows an App's title, on its screen or
+beside another. `src/ui/app-chrome.tsx` owns that chrome. On iOS the App screen
+keeps the native navigation bar, transparent and untitled, so back and reload
+float over the App as bar buttons; UIKit adds the bar to the safe area of the
+WebView and the native App view, so the App's own title sits below them, and
+on an iPhone Duo the items move to the vertical bar. Android's toolbar adds
+nothing to their insets, so there the screen hides it and draws a row above
+the App with tonal back and reload buttons; as with the native bar, back shows
+only when the screen has one to return to (`useCanGoBack()`). An App beside
+the screen in front gets a row of reload, hide and close. Floating controls
+never cover the App: anything the App cannot inset itself for gets a row of
+its own above it. A view the shell draws in the App's place (an error, a
+failed engine) is not inset by UIKit, so it goes in `ClearOfAppBar`, which
+clears the transparent bar only inside the App screen's `AppScreenContent`;
+the same surfaces on other screens (a dashboard in Library) sit below an
+opaque bar and get no extra space.
 
 An App screen's back steps through WebKit's own `canGoBack` before leaving.
 While the page has history the screen turns off its native swipe

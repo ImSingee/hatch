@@ -7,6 +7,7 @@ import { useDeepLinkLifecycle } from '../src/state/deep-links';
 import { useUnreadBadge } from '../src/state/notification-read-state';
 import { usePushLifecycle } from '../src/state/push';
 import { Busy } from '../src/ui/primitives';
+import { appScreenOptions } from '../src/ui/app-chrome';
 import { BesideLayout } from '../src/ui/beside-layout';
 import {
   NavigationProvider,
@@ -49,7 +50,7 @@ function Navigation() {
           <Stack.Screen name="library" options={{ title: '' }} />
           <Stack.Screen name="navigation" options={{ title: '' }} />
           <Stack.Screen name="chat/[id]" options={{ title: 'Conversation' }} />
-          <Stack.Screen name="apps/[id]" options={{ title: 'App' }} />
+          <Stack.Screen name="apps/[id]" options={appScreenOptions} />
           <Stack.Screen name="manage/[id]" options={{ title: '' }} />
           <Stack.Screen name="pin" options={{ title: '' }} />
           <Stack.Screen name="notifications/index" options={{ title: '' }} />

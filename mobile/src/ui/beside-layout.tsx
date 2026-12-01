@@ -82,7 +82,8 @@ export function BesideLayout({ children }: PropsWithChildren) {
                 ? {
                     width: split.trailing,
                     marginStart: split.gutter,
-                    backgroundColor: c.card,
+                    // The ground under the App's controls (`AppControls`).
+                    backgroundColor: c.ground,
                   }
                 : {
                     position: 'absolute',
