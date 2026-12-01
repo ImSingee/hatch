@@ -86,6 +86,16 @@ service AppService {
   // What native shells verify packages with: the root public keys, the
   // release key certificates and the revocation list. Public material only.
   rpc GetAppRuntimeTrust(GetAppRuntimeTrustRequest) returns (GetAppRuntimeTrustResponse);
+  // Certify a new release key under the instance's root and sign every
+  // package with it from now on (live packages are signed with it when next
+  // asked for). The previous key keeps verifying the packages it signed
+  // unless `revoke_previous` revokes it in the same change. The root key
+  // does not rotate.
+  rpc RotateAppReleaseKey(RotateAppReleaseKeyRequest) returns (RotateAppReleaseKeyResponse);
+  // Revoke a release key that is not active: the root signs the next
+  // revocation list with it added and its secret is deleted; shells that
+  // apply the list refuse every package it signed. Cannot be undone.
+  rpc RevokeAppReleaseKey(RevokeAppReleaseKeyRequest) returns (RevokeAppReleaseKeyResponse);
 }
 
 message ListAppsRequest {}
@@ -1180,4 +1190,45 @@ message AppRuntimeTrust {
 
 message GetAppRuntimeTrustResponse {
   AppRuntimeTrust trust = 1;
+}
+
+message RotateAppReleaseKeyRequest {
+  // Also revoke the key being replaced (one that leaked). Cannot be undone.
+  bool revoke_previous = 1;
+  // Rotate only while this key is the active one; otherwise fail with
+  // RELEASE_KEY_CHANGED without rotating (like every change to the keys, the
+  // call may first finish a revocation an earlier change left pending).
+  // Retrying a call that failed with the same value is then safe: if its
+  // rotation took effect, the retry is refused instead of replacing (and
+  // revoking) the new key.
+  optional string expected_active_key_id = 2 [(buf.validate.field).string.pattern = "^[0-9a-f]{16}$"];
+}
+
+message RotateAppReleaseKeyResponse {
+  // The new active release key.
+  string key_id = 1;
+  // The key it replaced.
+  string previous_key_id = 2;
+  // Whether `previous_key_id` was revoked with the rotation.
+  bool previous_revoked = 3;
+  // The trust material after the change.
+  AppRuntimeTrust trust = 4;
+  // The rotation took effect but revoking `previous_key_id` failed: it stays
+  // pending, and the next change to the keys or trust read revokes it. Do
+  // not rotate again to retry, which would replace the new key.
+  bool previous_revocation_pending = 5;
+}
+
+message RevokeAppReleaseKeyRequest {
+  string key_id = 1 [(buf.validate.field).string.pattern = "^[0-9a-f]{16}$"];
+}
+
+message RevokeAppReleaseKeyResponse {
+  string key_id = 1;
+  // The signed revocation list already named the key: no new list was
+  // signed. The call still finishes what an interrupted revocation of it
+  // left undone (deleting its secret, recording the list's sequence).
+  bool already_revoked = 2;
+  // The trust material after the change.
+  AppRuntimeTrust trust = 3;
 }

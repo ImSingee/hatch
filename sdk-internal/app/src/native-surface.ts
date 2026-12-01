@@ -15,6 +15,20 @@ export const NATIVE_SURFACE_PROTOCOL = 'hatch.app-surface/1';
 export const NATIVE_RUNTIME_META = 'hatch-app-runtime';
 
 /**
+ * The player page's `<meta name="hatch-package-build">`: the build number
+ * of the activation that serves the page, the one native shells see in the
+ * signed package header. A deployment's page is written once with it empty;
+ * the platform fills it in whenever it serves the page, so a rollback (a new
+ * activation of the same page) names its own build.
+ */
+export const NATIVE_PACKAGE_BUILD_META = 'hatch-package-build';
+
+/** The package build `<meta>` element, empty for `null`. */
+export function nativePackageBuildMeta(build: number | null): string {
+  return `<meta name="${NATIVE_PACKAGE_BUILD_META}" content="${build ?? ''}">`;
+}
+
+/**
  * Which theme the surface draws (the viewing user's). A player that knows these reads
  * that theme from the platform (`/api/theme/native`) and refetches when the
  * key changes; an older player follows `accent` alone.

@@ -48,7 +48,7 @@ final class GrantTests: XCTestCase {
 
     private func setup(_ directory: URL) -> EngineSetup {
         EngineSetup(
-            platform: "ios", route: "", packageBuild: 1, appId: "grant-probe", instanceDirectory: directory,
+            platform: "ios", route: "", packageBuild: 1, appId: "grant-probe", accountDirectory: directory,
             cacheRoot: directory)
     }
 

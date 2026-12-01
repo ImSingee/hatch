@@ -11,7 +11,11 @@ import { parseTaskCommand, runTask } from './task';
 import { parseAiCommand, runAi } from './ai';
 import { parseDeploymentsCommand, runDeployments } from './deployments';
 import { parseDocsCommand, runDocs } from './docs';
-import { parseNativePackageCommand, runNativePackage } from './native-package';
+import {
+  NATIVE_PACKAGE_OPERATIONS,
+  parseNativePackageCommand,
+  runNativePackage,
+} from './native-package';
 import { runBackendInvocation, BackendInvocationError } from './invoke';
 import { runWebhook } from './webhook';
 import { parsePreferencesCommand, runPreferences } from './preferences';
@@ -94,7 +98,7 @@ try {
   if (
     !showHelp &&
     name === 'app' &&
-    ['package', 'runtime-trust'].includes(args[offset + 1])
+    NATIVE_PACKAGE_OPERATIONS.includes(args[offset + 1])
   )
     parseNativePackageCommand(args, offset);
   if (!showHelp && !offline)
@@ -150,7 +154,7 @@ try {
     (name === 'app' && operation === 'icon')
   )
     await runImage(args, offset, controller.signal);
-  else if (name === 'app' && ['package', 'runtime-trust'].includes(operation))
+  else if (name === 'app' && NATIVE_PACKAGE_OPERATIONS.includes(operation))
     await runNativePackage(args, offset, controller.signal);
   else if (name === 'app' && ['kv', 'data-table', 'db'].includes(operation))
     await runData(args, offset, controller.signal);

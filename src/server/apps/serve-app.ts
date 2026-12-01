@@ -2,6 +2,7 @@ import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { appCompatibilityRuntimeMessage } from '~/app-compatibility';
 import { appBuildDir, deploymentArtifactDir } from '~agent/paths';
+import { nativePackageBuildMeta } from '../../../sdk-internal/app/src/native-surface';
 import { liveAppDeployment } from './access';
 import { readLiveBuildFile } from './build-identity';
 
@@ -151,5 +152,28 @@ export async function serveAppAppFile(
     headers['content-security-policy'] = NATIVE_PLAYER_CSP;
     headers['x-content-type-options'] = 'nosniff';
   }
-  return new Response(new Uint8Array(result.data), { headers });
+  const data =
+    native && rel === 'index.html'
+      ? withPackageBuild(result.data, live.activationSeq)
+      : result.data;
+  return new Response(new Uint8Array(data), { headers });
+}
+
+/**
+ * The player page with the build number of the activation serving it, the
+ * build its signed package carries (as `hatch app get` names it). The page
+ * is written once per deployment with the value empty and is served
+ * `no-cache`, so a rollback, a new activation of the same page, names its
+ * own build. Pages written before the value existed are left as they are.
+ */
+function withPackageBuild(page: Buffer, activationSeq: number): Buffer {
+  if (activationSeq < 1) return page;
+  const html = page.toString('utf8');
+  const empty = nativePackageBuildMeta(null);
+  return html.includes(empty)
+    ? Buffer.from(
+        html.replace(empty, nativePackageBuildMeta(activationSeq)),
+        'utf8',
+      )
+    : page;
 }

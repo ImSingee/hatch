@@ -21,6 +21,10 @@ React Native or Expo in here: the Expo app reaches it through the thin module
 - Its App's package from `GetAppPackage` (the session's bearer), checked for
   size and SHA-256, verified by a trust store per instance with the roots and
   revocation list of `GetAppRuntimeTrust`. The store refuses older builds.
+  The live build is cached; a cached package the store refuses (its release
+  key was revoked since, say) is deleted and the live package is downloaded
+  and opened at once, once (`PackageLoad` in both cores). Only a package
+  just downloaded that is refused fails the open.
 - A 96 MB heap and exactly the grant `{ "host": [the nine hatch.* calls] }`.
   The grant is always set: without one NSH lets a package do whatever it
   declares (the engine tests show both).

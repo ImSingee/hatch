@@ -276,11 +276,79 @@ one. It keeps working on the web; `GetAppPackage` answers
 a version deployed since). Deploying is safe to repeat and needs nothing
 else.
 
-**Key rotation.** The key set and the trust response hold several release
-keys and a sequenced revocation list, so a release key can be replaced under
-the same root: certify a new one, make it active (live packages are then
-made with it on request), and revoke the old one in a newer list. There is no
-command for it yet.
+**Rotating the release key.** `RotateAppReleaseKey` (`hatch app release-key
+rotate`) has the root certify a new release key for `dev.hatch.app.*`, for
+ten years of signing, and makes it the active key. It is meant to run well
+before the active key's ten years end, or whenever an operator wants a fresh
+key. The key it replaces stays certified and unrevoked, so every package it
+signed keeps verifying. Shells see the new key in the next
+`GetAppRuntimeTrust`.
+
+Packages are re-signed on demand, never in bulk. A live package is derived
+data named by its build, deployment and release key. Only
+`GetAppPackage`/activation reads that directory. After a rotation, the next
+request (or the next activation) for an App packs its live input again with
+the new key, at the same build number, and removes the copy the old key
+signed. Shells accept a build equal to the one they hold, so the re-signed
+package replaces the old one without looking like a rollback. A bulk pass
+would sign packages for Apps nobody opens, and would race activations that
+the on-demand path already handles. Nothing is lost by waiting: the old key's
+packages stay valid until that key is revoked.
+
+**Revoking a release key.** `RevokeAppReleaseKey` (`hatch app release-key
+revoke <key-id> --yes`) is for a key that leaked. It takes a key that is not
+active. The root signs the next revocation list, one sequence higher, which
+adds the key and keeps every earlier entry; a shell keeps only the newest
+list, so a dropped entry would load again. The key's secret is deleted, and
+its public key and certificate stay listed (`revoked: true`). Shells that
+apply the list refuse every package the key signed, cached ones included,
+and fetch the re-signed package. The active key cannot be revoked
+(`RELEASE_KEY_ACTIVE`). For a leaked active key, `hatch app release-key
+rotate --revoke-previous --yes` rotates and revokes it in one change.
+Revoking a key twice changes nothing. Revocation cannot be undone.
+
+Every change to the key set runs under the advisory lock its creation takes
+(namespace 11), so changes from several platform processes apply one after
+another. Each file is replaced in one rename and synced with its directory
+before the change is acknowledged. Trust reads take the same lock shared, so
+a response always describes one key set.
+
+The order is the new key's files, then `state.json`, then
+`revocations.json`, so a crash leaves a usable set:
+
+- **Every revocation is recorded first.** The key is added to
+  `pendingRevocations` in `state.json` before the list changes. For
+  `rotate --revoke-previous` this is the same write that makes the new key
+  active.
+- **Then the list, then cleanup.** The root signs the next list, the key's
+  secret is deleted, and only then is the pending entry cleared.
+- **Recovery.** The next change to the key set, or the next trust read (what
+  shells fetch), finishes a revocation still pending. Revoking a key the
+  list already names also finishes what was left undone, without signing a
+  new list.
+- **A rotation whose revocation fails.** If the rotation took effect but the
+  revocation failed, the response says so (`previousRevocationPending`)
+  instead of failing. Rotating again would replace the new key, so the
+  pending revocation is left to the next change or trust read.
+- **Safe retries.** A rotation can also fail outright after the new key
+  became active, for example while syncing `state.json`'s directory or reading
+  the trust for the response. To retry safely, name the key that should
+  still be active: `expected_active_key_id` (`--expect-active`) rotates only
+  while that key is active and otherwise fails with `RELEASE_KEY_CHANGED`
+  without rotating; like every change, it may first finish a revocation an
+  earlier change left pending. A retry after a rotation that took effect, or after a
+  concurrent one, is refused instead of replacing the new key.
+- **A package signed during a rotation.** If a rotation revokes the key a
+  package is being signed with, the package is signed again with the key
+  that is active then.
+
+Any valid credential may call both RPCs (the platform is self-hosted, and
+everyone who can sign in may deploy Apps). There is no Web UI for them.
+
+**Not covered: the root key.** The root key does not rotate. Shells pin the
+roots they were given, so a new root needs every shell to trust it before
+anything is signed under it. That is a separate, deliberate migration with
+no command. A leaked root key means resetting every shell's trust.
 
 `hatch-nshpkg` (`packages/hatch-nshpkg`) is built on the `nsh-package` crate
 of the pinned release (`=0.7.0`) from the repository's source and
@@ -302,7 +370,12 @@ frame-ancestors 'self'
 The page has no inline script. It carries `<meta name="hatch-app-runtime"
 content="native">` and its configuration as JSON in `#hatch-player`: App and
 deployment ids, the shared runtime's files, the App's module, the grant, the
-App's unary RPC methods, its Data API base and one theme per accent.
+App's unary RPC methods, its Data API base and one theme per accent. Its
+`<meta name="hatch-package-build">` is written empty; whenever the platform
+serves the page it fills in the App's activation counter, read with the live
+deployment it serves, so a rollback (a new activation of an older page) names
+its own build. The page is `no-cache` and the pinned `_deployments/` files
+never carry the value, so nothing caches a stale one.
 
 The player script loads the runtime from `/api/app-runtime/nsh/<version>/`
 (no session needed: it is NSH's open-source runtime; `cache-control: public,
@@ -373,7 +446,12 @@ the bridge to authorize what web App code can reach. The grant is exactly these 
   registers a listener for it, so one the shell sends while the App starts
   (an update notice, say) is delivered when the App subscribes; a navigation
   that arrives before the App starts becomes its start route instead.
-- Start parameters (`host.params`): `{ route, platform? }`. `platform` is
+- Start parameters (`host.params`): `{ route, platform?, packageBuild? }`.
+  `packageBuild` is the build of the package the App runs (`packageBuild()`
+  in `@hatch/app/native`): the package header's in the native shells, the
+  page's `hatch-package-build` value in the web player, so both name the same
+  number. A page deployed before the player passed it has none until the App
+  is deployed again: its `player.js` is the one built with it. `platform` is
   `ios` or `android` when the web player runs inside the Mobile app (its
   WebView opens `/app/<slug>/embed/?platform=<os>`), and `macos` inside the
   macOS app (the desk's App surfaces add `?platform=macos` when the page

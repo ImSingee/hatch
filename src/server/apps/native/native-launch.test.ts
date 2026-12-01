@@ -33,4 +33,19 @@ describe('the native player launch parameters', () => {
     ])
       expect(launchParams('/a', search)).toEqual({ route: '/a' });
   });
+
+  it('passes the package build the platform names in the page', () => {
+    expect(launchParams('/a', '?platform=ios', '7')).toEqual({
+      route: '/a',
+      platform: 'ios',
+      packageBuild: 7,
+    });
+    expect(launchParams('', '', '1')).toEqual({ route: '', packageBuild: 1 });
+    // A page made before the platform named it, or for no activation yet.
+    for (const build of [null, '', '0', '-1', '1.5', '07', 'x', '1e3'])
+      expect(launchParams('/a', '', build)).toEqual({ route: '/a' });
+    expect(launchParams('/a', '', '9007199254740993')).toEqual({
+      route: '/a',
+    });
+  });
 });

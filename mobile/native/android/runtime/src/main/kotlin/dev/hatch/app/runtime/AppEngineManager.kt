@@ -24,6 +24,8 @@ import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.InstanceKey
 import dev.hatch.app.core.Json
 import dev.hatch.app.core.PackageHasher
+import dev.hatch.app.core.PackageLoad
+import dev.hatch.app.core.PackageRefusedException
 import dev.hatch.app.core.PlatformClient
 import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.RunLedger
@@ -404,43 +406,63 @@ object AppEngineManager {
             val (pkg, deploymentId) =
                 synchronized(lock) {
                     val packages = File(cacheRoot, "packages/${engine.appId}")
-                    var file = app.packageBuild?.let { File(packages, "$it.nshpkg") }
+                    val cached = app.packageBuild?.let { File(packages, "$it.nshpkg") }?.takeIf { it.exists() }
+                    val described = app
+                    // A cached package the store refuses (its release key was
+                    // revoked, or it is older than one the store accepted) is
+                    // replaced by the live package at once, once.
+                    val loaded =
+                        try {
+                            PackageLoad.open(
+                                cached = cached,
+                                download = {
+                                    val target = File(packages, "download-${UUID.randomUUID()}.nshpkg")
+                                    val downloaded =
+                                        try {
+                                            client.downloadPackage(engine.appId, target, Sha256Hasher())
+                                        } catch (error: Exception) {
+                                            target.delete()
+                                            throw error
+                                        }
+                                    val named = File(packages, "${downloaded.build}.nshpkg")
+                                    Files.move(
+                                        target.toPath(),
+                                        named.toPath(),
+                                        StandardCopyOption.REPLACE_EXISTING,
+                                        StandardCopyOption.ATOMIC_MOVE,
+                                    )
+                                    // Only the live build is kept.
+                                    packages.listFiles()?.filter { it != named }?.forEach { it.delete() }
+                                    // The package is the live one now: describe that deployment.
+                                    var live = described
+                                    if (downloaded.deploymentId != described.deploymentId) {
+                                        live = client.describeApp(engine.appId)
+                                        if (live.deploymentId != downloaded.deploymentId) {
+                                            throw PlatformException("unavailable", message = "The App changed while it opened. Try again.")
+                                        }
+                                    }
+                                    named to (downloaded.deploymentId to live)
+                                },
+                                open = { file ->
+                                    session.withTrust(client) { trust ->
+                                        try {
+                                            trust.openPackage(file)
+                                        } catch (error: NshPackage.RefusedException) {
+                                            throw PackageRefusedException(error.message ?: "The package was refused.")
+                                        }
+                                    }
+                                },
+                                discard = { it.delete() },
+                            )
+                        } catch (error: PackageRefusedException) {
+                            throw PlatformException("failed_precondition", message = error.message ?: "The package was refused.")
+                        }
+                    val opened = loaded.pkg
                     var deploymentId = app.deploymentId ?: ""
-                    if (file == null || !file.exists()) {
-                        val target = File(packages, "download-${UUID.randomUUID()}.nshpkg")
-                        val downloaded =
-                            try {
-                                client.downloadPackage(engine.appId, target, Sha256Hasher())
-                            } catch (error: Exception) {
-                                target.delete()
-                                throw error
-                            }
-                        val named = File(packages, "${downloaded.build}.nshpkg")
-                        Files.move(target.toPath(), named.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                        // Only the live build is kept.
-                        packages.listFiles()?.filter { it != named }?.forEach { it.delete() }
-                        file = named
-                        deploymentId = downloaded.deploymentId
-                        // The package is the live one now: describe that deployment.
-                        if (deploymentId != app.deploymentId) {
-                            app = client.describeApp(engine.appId)
-                            if (app.deploymentId != deploymentId) {
-                                throw PlatformException("unavailable", message = "The App changed while it opened. Try again.")
-                            }
-                        }
+                    loaded.downloaded?.let { (downloadedDeployment, live) ->
+                        deploymentId = downloadedDeployment
+                        app = live
                     }
-                    val opened =
-                        session.withTrust(client) { trust ->
-                            try {
-                                trust.openPackage(file)
-                            } catch (error: NshPackage.RefusedException) {
-                                // A cached package the store refuses (revoked, or
-                                // older than one it accepted) is fetched again when
-                                // the App next opens.
-                                file.delete()
-                                throw PlatformException("failed_precondition", message = error.message ?: "The package was refused.")
-                            }
-                        }
                     opened to deploymentId
                 }
             val scope = AppScope.of(engine.appId, deploymentId, app.rpcMethods, app.hasData)!!
