@@ -13,7 +13,10 @@
  * commits and again on request whenever it is missing (a crash, another
  * platform process, a new release key). It is keyed by build, deployment and
  * key, and the first one written for a key wins, so every process serves the
- * same bytes for it.
+ * same bytes for it. Nothing else reads these files, so after a release key
+ * rotation every package is signed with the new key when it is next asked
+ * for, at the same build number (shells accept a build equal to the one they
+ * have); none is re-signed in bulk.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -24,7 +27,11 @@ import { AppError } from '~server/errors';
 import { NATIVE_PACKAGE_APP_VERSION } from '../../../app-build/format';
 import { nshAppId } from './nsh-config';
 import { NATIVE_PACKAGE_INPUT_DIR, runNshpkg } from './nshpkg';
-import { activeReleaseKeyFiles, ensureSigningKeys } from './signing-keys';
+import {
+  activeReleaseKeyFiles,
+  ensureSigningKeys,
+  readSigningKeys,
+} from './signing-keys';
 
 const INPUT_FILE = 'package-input.json';
 
@@ -165,16 +172,31 @@ async function ensurePackage(
   await pending;
 }
 
-/** Remove the packages of builds older than `build` (best effort). */
-async function pruneOlder(dir: string, build: number): Promise<void> {
+/**
+ * Remove the packages of builds older than `build`, and the packages of
+ * `build` signed by `olderKeys`, the release keys this one replaced (best
+ * effort). A newer build is another process's newer activation, and `build`
+ * signed by a key this request does not know as older may be another
+ * process's package for a newer key: both stay.
+ */
+async function pruneOthers(
+  dir: string,
+  build: number,
+  current: string,
+  olderKeys: ReadonlySet<string>,
+): Promise<void> {
   const names = await fs.readdir(dir).catch(() => [] as string[]);
   await Promise.all(
     names
       .filter((name) => {
-        const older = /^(\d+)-/.exec(name);
-        return older && Number(older[1]) < build;
+        const match = /^(\d+)-.*-([0-9a-f]{16})\.nshpkg$/.exec(name);
+        if (!match || name === current) return false;
+        const named = Number(match[1]);
+        return named < build || (named === build && olderKeys.has(match[2]));
       })
-      .map((name) => fs.rm(path.join(dir, name), { force: true })),
+      .map((name) =>
+        fs.rm(path.join(dir, name), { force: true }).catch(() => {}),
+      ),
   );
 }
 
@@ -187,13 +209,23 @@ export async function liveNativePackage(
 ): Promise<LiveNativePackage> {
   for (let attempt = 1; ; attempt++) {
     const live = await liveInput(appId);
-    const key = activeReleaseKeyFiles(await ensureSigningKeys());
+    const state = await ensureSigningKeys();
+    const key = activeReleaseKeyFiles(state);
     const dir = appNativePackagesDir(appId);
     const file = path.join(
       dir,
       `${live.build}-${live.deploymentId}-${key.id}.nshpkg`,
     );
-    await ensurePackage(appId, file, live, key);
+    try {
+      await ensurePackage(appId, file, live, key);
+    } catch (error) {
+      // A rotation that revoked this key deleted its secret while the
+      // package was being signed with it: sign with the key active now. A
+      // state that cannot be read confirms nothing; the pack error stands.
+      const now = await readSigningKeys().catch(() => null);
+      if (now && now.activeReleaseKeyId !== key.id && attempt < 5) continue;
+      throw error;
+    }
     let bytes: Buffer;
     try {
       bytes = await fs.readFile(file);
@@ -204,7 +236,13 @@ export async function liveNativePackage(
         continue;
       throw error;
     }
-    await pruneOlder(dir, live.build);
+    const keys = state.releaseKeys.map((release) => release.id);
+    await pruneOthers(
+      dir,
+      live.build,
+      path.basename(file),
+      new Set(keys.slice(0, keys.indexOf(key.id))),
+    );
     return {
       appId,
       deploymentId: live.deploymentId,

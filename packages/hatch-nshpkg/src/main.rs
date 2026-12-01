@@ -9,6 +9,10 @@
 //! it with its release key (`pack`). The code is the same bytes every time:
 //! a rollback ships the older code under a newer build, which shells accept.
 //!
+//! The root key certifies release keys (`keygen` for the first one,
+//! `certify` for each one that replaces it) and signs revocation lists
+//! (`revoke`), which shells apply in sequence order.
+//!
 //! Every command prints one JSON object to stdout. A refused input exits 3
 //! with `{"error":{"code","message"}}`, a usage error exits 2, anything else
 //! exits 1. Secret keys are read from files and never printed.
@@ -35,6 +39,8 @@ const NSH_PACKAGE_VERSION: &str = nsh_package::RUNTIME_VERSION;
 const INPUT_FORMAT: &str = "hatch-nsh-package-input-v1";
 const INPUT_FILE: &str = "package-input.json";
 const FILES_DIR: &str = "files";
+/// Every command, so the platform can tell a binary built before one.
+const COMMANDS: [&str; 6] = ["keygen", "certify", "revoke", "extract", "pack", "verify"];
 
 enum Failure {
     /// Bad command line.
@@ -62,13 +68,17 @@ fn main() -> ExitCode {
             "nshPackage": NSH_PACKAGE_VERSION,
             "bytecodeVersion": BYTECODE_VERSION,
             "inputFormat": INPUT_FORMAT,
+            "commands": COMMANDS,
         })),
         Some("keygen") => Flags::parse(&args[1..]).and_then(|f| keygen(&f)),
+        Some("certify") => Flags::parse(&args[1..]).and_then(|f| certify_release(&f)),
+        Some("revoke") => Flags::parse(&args[1..]).and_then(|f| revoke_keys(&f)),
         Some("extract") => Flags::parse(&args[1..]).and_then(|f| extract(&f)),
         Some("pack") => Flags::parse(&args[1..]).and_then(|f| pack(&f)),
         Some("verify") => Flags::parse(&args[1..]).and_then(|f| verify(&f)),
         _ => Err(Failure::Usage(
-            "usage: hatch-nshpkg version | keygen | extract | pack | verify".into(),
+            "usage: hatch-nshpkg version | keygen | certify | revoke | extract | pack | verify"
+                .into(),
         )),
     };
     match result {
@@ -199,13 +209,7 @@ fn now() -> u64 {
 fn keygen(flags: &Flags) -> Result<Value> {
     let out = flags.path("out")?;
     let apps = flags.required("apps")?.to_owned();
-    let days: u64 = flags
-        .required("days")?
-        .parse()
-        .map_err(|_| Failure::Usage("--days must be a number".into()))?;
-    if days == 0 || days > 36_500 {
-        return Err(Failure::Usage("--days must be 1 to 36500".into()));
-    }
+    let days = signing_days(flags)?;
     let root = SecretKey::generate().map_err(internal)?;
     let release = SecretKey::generate().map_err(internal)?;
     let not_before = now().saturating_sub(300);
@@ -268,6 +272,127 @@ fn keygen(flags: &Flags) -> Result<Value> {
         0o644,
     )?;
     Ok(state)
+}
+
+/// `--days`: how long a release key may sign.
+fn signing_days(flags: &Flags) -> Result<u64> {
+    let days: u64 = flags
+        .required("days")?
+        .parse()
+        .map_err(|_| Failure::Usage("--days must be a number".into()))?;
+    if days == 0 || days > 36_500 {
+        return Err(Failure::Usage("--days must be 1 to 36500".into()));
+    }
+    Ok(days)
+}
+
+fn read_secret(path: &Path, what: &str) -> Result<SecretKey> {
+    SecretKey::from_base64(read_text(path)?.trim()).map_err(|e| internal(format!("{what}: {e}")))
+}
+
+/// A release key id: 16 lowercase hex digits.
+fn key_id(value: &str) -> bool {
+    value.len() == 16
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+// ---------------------------------------------------------------- certify
+
+/// Creates a release key in `--out-dir` (an existing directory, the key
+/// set's `release/`): `<id>.secret`, `<id>.pub` and the certificate the root
+/// key `--root-key` signs for `--apps` for `--days`, `<id>.cert`. No file is
+/// ever replaced. Prints the key's id, apps and validity; the caller records
+/// it in the key set's state.
+fn certify_release(flags: &Flags) -> Result<Value> {
+    let root = read_secret(&flags.path("root-key")?, "root key")?;
+    let apps = flags.required("apps")?.to_owned();
+    let days = signing_days(flags)?;
+    let out = flags.path("out-dir")?;
+    if !out.is_dir() {
+        return Err(Failure::Usage(format!(
+            "--out-dir {} is not a directory",
+            out.display()
+        )));
+    }
+    let release = SecretKey::generate().map_err(internal)?;
+    let not_before = now().saturating_sub(300);
+    let not_after = now() + days * 86_400;
+    let certificate = certify(
+        &root,
+        &release.public(),
+        std::slice::from_ref(&apps),
+        not_before,
+        not_after,
+    );
+    let id = release.public().id();
+    // The public files first: a key whose secret exists is complete.
+    write_new(
+        &out.join(format!("{id}.pub")),
+        release.public().to_base64().as_bytes(),
+        0o644,
+    )?;
+    write_new(
+        &out.join(format!("{id}.cert")),
+        certificate.to_json().as_bytes(),
+        0o644,
+    )?;
+    write_new(
+        &out.join(format!("{id}.secret")),
+        release.to_base64().as_bytes(),
+        0o600,
+    )?;
+    Ok(json!({
+        "id": id,
+        "apps": [apps],
+        "notBefore": not_before,
+        "notAfter": not_after,
+        "createdAt": now(),
+    }))
+}
+
+// ---------------------------------------------------------------- revoke
+
+/// Signs the revocation list that follows `--previous` (the newest list,
+/// which the root key `--root-key` must have signed): its sequence is one
+/// higher and it revokes everything the previous one did plus the release
+/// key ids given as arguments. A shell keeps only the newest list, so an
+/// entry left out would load again. Writes it to `--out` (a new file).
+fn revoke_keys(flags: &Flags) -> Result<Value> {
+    let root = read_secret(&flags.path("root-key")?, "root key")?;
+    let previous = Revocations::from_json(&read_text(&flags.path("previous")?)?)
+        .map_err(|e| refused("invalid_revocations", e.to_string()))?;
+    let out = flags.path("out")?;
+    if flags.positional.is_empty() {
+        return Err(Failure::Usage("name at least one release key id".into()));
+    }
+    if let Some(bad) = flags.positional.iter().find(|id| !key_id(id)) {
+        return Err(Failure::Usage(format!("`{bad}` is not a release key id")));
+    }
+    // The previous list must be this root's: its entries are carried over.
+    let mut store = TrustStore::new();
+    store.add_root(root.public());
+    store.update_revocations(previous.clone()).map_err(|e| {
+        refused(
+            "invalid_revocations",
+            format!("the previous list is not this root's: {e}"),
+        )
+    })?;
+    let (sequence, mut keys, packages) = previous
+        .contents()
+        .map_err(|e| refused("invalid_revocations", e.to_string()))?;
+    keys.extend(flags.positional.iter().cloned());
+    keys.sort();
+    keys.dedup();
+    let sequence = sequence + 1;
+    let list = revoke(&root, sequence, &keys, &packages);
+    write_new(&out, list.to_json().as_bytes(), 0o644)?;
+    Ok(json!({
+        "sequence": sequence,
+        "keys": keys,
+        "packages": packages,
+    }))
 }
 
 // ---------------------------------------------------------------- extract
@@ -774,4 +899,196 @@ fn verify(flags: &Flags) -> Result<Value> {
         }
     }
     Ok(json!({ "results": results }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "hatch-nshpkg-{name}-{}-{}",
+            std::process::id(),
+            now()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn flags(args: &[&str]) -> Flags {
+        Flags::parse(&args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>())
+            .unwrap_or_else(|_| panic!("flags"))
+    }
+
+    fn ok(result: Result<Value>) -> Value {
+        match result {
+            Ok(value) => value,
+            Err(Failure::Usage(m) | Failure::Refused(_, m) | Failure::Internal(m)) => panic!("{m}"),
+        }
+    }
+
+    fn package(dir: &Path, key: &str, build_number: u64) -> Vec<u8> {
+        let key = SecretKey::from_base64(
+            fs::read_to_string(dir.join(format!("release/{key}.secret")))
+                .unwrap()
+                .trim(),
+        )
+        .unwrap();
+        let certificate = Certificate::from_json(
+            &fs::read_to_string(dir.join(format!("release/{}.cert", key.public().id()))).unwrap(),
+        )
+        .unwrap();
+        let contents = Contents {
+            app: App {
+                id: "dev.hatch.app.sample".into(),
+                name: "Sample".into(),
+                version: "1.0.0".into(),
+                build: build_number,
+            },
+            capabilities: Some(json!({})),
+            source: "export default 1;\n".into(),
+            bytecode: None,
+            source_map: None,
+            assets: Vec::new(),
+            min_runtime: Some(NSH_PACKAGE_VERSION.into()),
+        };
+        build(&contents, &key, &certificate).unwrap()
+    }
+
+    /// A rotated-in key signs packages shells accept, at the same build the
+    /// old key signed; revoking the old key refuses its packages and every
+    /// later list keeps what the earlier ones revoked.
+    #[test]
+    fn certifies_a_new_release_key_and_revokes_the_old_one() {
+        let base = temp_dir("rotate");
+        fs::create_dir_all(&base).unwrap();
+        let keys = base.join("keys");
+        let dir = keys.to_str().unwrap();
+        let state = ok(keygen(&flags(&[
+            "--out",
+            dir,
+            "--apps",
+            "dev.hatch.app.*",
+            "--days",
+            "3650",
+        ])));
+        let old = state["activeReleaseKeyId"].as_str().unwrap().to_owned();
+        let root_key = format!("{dir}/root.secret");
+        let release_dir = format!("{dir}/release");
+        let new = ok(certify_release(&flags(&[
+            "--root-key",
+            &root_key,
+            "--apps",
+            "dev.hatch.app.*",
+            "--days",
+            "3650",
+            "--out-dir",
+            &release_dir,
+        ])))["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_ne!(new, old);
+        assert_eq!(
+            fs::metadata(keys.join(format!("release/{new}.secret")))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+
+        let root =
+            PublicKey::from_base64(fs::read_to_string(keys.join("root.pub")).unwrap().trim())
+                .unwrap();
+        let mut store = TrustStore::new();
+        store.add_root(root);
+        store
+            .update_revocations(
+                Revocations::from_json(&fs::read_to_string(keys.join("revocations.json")).unwrap())
+                    .unwrap(),
+            )
+            .unwrap();
+        let signed_old = package(&keys, &old, 4);
+        let accepted = store.verify(&signed_old, BYTECODE_VERSION).unwrap();
+        store.accept(&accepted).unwrap();
+        // Re-signed with the new key at the same build: accepted.
+        let signed_new = package(&keys, &new, 4);
+        store.verify(&signed_new, BYTECODE_VERSION).unwrap();
+
+        let second = base.join("revocations-2.json");
+        let listed = ok(revoke_keys(&flags(&[
+            "--root-key",
+            &root_key,
+            "--previous",
+            keys.join("revocations.json").to_str().unwrap(),
+            "--out",
+            second.to_str().unwrap(),
+            &old,
+        ])));
+        assert_eq!(listed["sequence"], 2);
+        store
+            .update_revocations(
+                Revocations::from_json(&fs::read_to_string(&second).unwrap()).unwrap(),
+            )
+            .unwrap();
+        assert!(matches!(
+            store.verify(&signed_old, BYTECODE_VERSION),
+            Err(nsh_package::Error::Revoked(_))
+        ));
+        store.verify(&signed_new, BYTECODE_VERSION).unwrap();
+
+        // The next list keeps the old key revoked.
+        let third = base.join("revocations-3.json");
+        let next = ok(revoke_keys(&flags(&[
+            "--root-key",
+            &root_key,
+            "--previous",
+            second.to_str().unwrap(),
+            "--out",
+            third.to_str().unwrap(),
+            &new,
+        ])));
+        assert_eq!(next["sequence"], 3);
+        let mut expected = vec![old.clone(), new.clone()];
+        expected.sort();
+        assert_eq!(next["keys"], json!(expected));
+
+        // A list another root signed is not extended.
+        let other = base.join("other");
+        ok(keygen(&flags(&[
+            "--out",
+            other.to_str().unwrap(),
+            "--apps",
+            "dev.hatch.app.*",
+            "--days",
+            "1",
+        ])));
+        let foreign = revoke_keys(&flags(&[
+            "--root-key",
+            &root_key,
+            "--previous",
+            other.join("revocations.json").to_str().unwrap(),
+            "--out",
+            base.join("revocations-x.json").to_str().unwrap(),
+            &old,
+        ]));
+        assert!(matches!(
+            foreign,
+            Err(Failure::Refused("invalid_revocations", _))
+        ));
+        assert!(matches!(
+            revoke_keys(&flags(&[
+                "--root-key",
+                &root_key,
+                "--previous",
+                third.to_str().unwrap(),
+                "--out",
+                base.join("revocations-y.json").to_str().unwrap(),
+                "not-a-key",
+            ])),
+            Err(Failure::Usage(_))
+        ));
+        fs::remove_dir_all(&base).unwrap();
+    }
 }

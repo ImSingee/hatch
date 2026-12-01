@@ -1,4 +1,7 @@
-/** Download a native App's signed package and print the runtime trust. */
+/**
+ * Download a native App's signed package, print the runtime trust, and rotate
+ * or revoke the instance's release key.
+ */
 import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -16,7 +19,22 @@ import { CliError } from './error';
 
 export type NativePackageCommand =
   | { kind: 'package'; app: string; out: string; force: boolean }
-  | { kind: 'runtime-trust'; outDir: string | undefined };
+  | { kind: 'runtime-trust'; outDir: string | undefined }
+  | {
+      kind: 'release-key-rotate';
+      revokePrevious: boolean;
+      expectActive: string | undefined;
+    }
+  | { kind: 'release-key-revoke'; keyId: string };
+
+/** `hatch app <operation>` words this module handles. */
+export const NATIVE_PACKAGE_OPERATIONS = [
+  'package',
+  'runtime-trust',
+  'release-key',
+];
+
+const RELEASE_KEY_ID = /^[0-9a-f]{16}$/;
 
 /** Relative paths are read against `--workdir` (default: the cwd). */
 function local(flags: Flags, file: string): string {
@@ -72,7 +90,61 @@ export function parseNativePackageCommand(
       flags,
     };
   }
-  throw invalid('Use hatch app package or hatch app runtime-trust.');
+  if (operation === 'release-key') {
+    const action = args[offset + 2];
+    if (action === 'rotate') {
+      const { flags, positionals } = checked(
+        parseCommandArgs(args, offset, 3, {
+          'revoke-previous': { type: 'boolean' },
+          'expect-active': { type: 'string' },
+          yes: { type: 'boolean' },
+        }),
+      );
+      if (positionals.length)
+        throw invalid(
+          'app release-key rotate takes no key id: it replaces the active key.',
+        );
+      const revokePrevious = flags['revoke-previous'] === true;
+      if (revokePrevious && flags.yes !== true)
+        throw invalid(
+          'Revoking the previous key cannot be undone: shells refuse every package it signed. Pass --yes with --revoke-previous.',
+        );
+      if (!revokePrevious && flags.yes === true)
+        throw invalid(
+          '--yes confirms --revoke-previous; a rotation alone needs no confirmation.',
+        );
+      const expectActive = textFlag(flags, 'expect-active');
+      if (expectActive !== undefined && !RELEASE_KEY_ID.test(expectActive))
+        throw invalid(
+          `--expect-active ${expectActive} is not a release key id (16 lowercase hex digits, as hatch app runtime-trust prints them).`,
+        );
+      return {
+        command: { kind: 'release-key-rotate', revokePrevious, expectActive },
+        flags,
+      };
+    }
+    if (action === 'revoke') {
+      const { flags, positionals } = checked(
+        parseCommandArgs(args, offset, 3, { yes: { type: 'boolean' } }),
+      );
+      const keyId = onePositional(positionals, 'release key id to revoke');
+      if (!RELEASE_KEY_ID.test(keyId))
+        throw invalid(
+          `${keyId} is not a release key id (16 lowercase hex digits, as hatch app runtime-trust prints them).`,
+        );
+      if (flags.yes !== true)
+        throw invalid(
+          'Revoking a release key cannot be undone: shells refuse every package it signed. Pass --yes.',
+        );
+      return { command: { kind: 'release-key-revoke', keyId }, flags };
+    }
+    throw invalid(
+      'Use hatch app release-key rotate or hatch app release-key revoke.',
+    );
+  }
+  throw invalid(
+    'Use hatch app package, hatch app runtime-trust or hatch app release-key.',
+  );
 }
 
 async function exists(file: string): Promise<boolean> {
@@ -183,6 +255,41 @@ export async function runNativePackage(
       flags.json
         ? `${JSON.stringify(view)}\n`
         : `Wrote ${target}\n${view.nshAppId} build ${view.build} (version ${view.version}, deployment ${view.deploymentId}), ${view.size} bytes, sha256 ${view.sha256}, signed by release key ${view.keyId}${view.bytecode ? ', with bytecode' : ', source only'}\n`,
+    );
+    return;
+  }
+  if (command.kind === 'release-key-rotate') {
+    const client = await openClient(flags, signal);
+    const result = await client.apps.nativePackage.rotateKey({
+      revokePrevious: command.revokePrevious,
+      expectedActiveKeyId: command.expectActive,
+    });
+    process.stdout.write(
+      flags.json
+        ? `${JSON.stringify(result)}\n`
+        : `Release key ${result.keyId} is active; it replaces ${result.previousKeyId}, which ${
+            result.previousRevoked
+              ? 'is revoked'
+              : result.previousRevocationPending
+                ? 'could not be revoked yet: the revocation is pending and the next change or trust read finishes it (do not rotate again to retry)'
+                : 'still verifies the packages it signed'
+          }.\n${trustText(result.trust)}\n`,
+    );
+    return;
+  }
+  if (command.kind === 'release-key-revoke') {
+    const client = await openClient(flags, signal);
+    const result = await client.apps.nativePackage.revokeKey({
+      keyId: command.keyId,
+    });
+    process.stdout.write(
+      flags.json
+        ? `${JSON.stringify(result)}\n`
+        : `${
+            result.alreadyRevoked
+              ? `Release key ${result.keyId} was already revoked; no new list was signed.`
+              : `Revoked release key ${result.keyId} (revocation list ${result.trust.revocations?.sequence}).`
+          }\n${trustText(result.trust)}\n`,
     );
     return;
   }

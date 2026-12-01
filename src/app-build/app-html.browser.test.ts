@@ -64,3 +64,55 @@ test('SVG and MathML content is read as the browser reads it', async () => {
 
   expect(ran).toEqual(['installer', 'svg', 'bundle', 'body parsed']);
 });
+
+test('a bundle holding script-like text runs with every string intact', async () => {
+  // `<!--` then `<script` puts the HTML tokenizer in the double-escaped
+  // state, where `</script>` no longer ends the element. The bundle's
+  // strings, templates and regular expressions must reach the module as
+  // written, and the page after the bundle must still be parsed.
+  const crafted = String.raw`export {};
+const comment = '<!--<script>';
+const upper = '</SCRIPT>';
+const template = ${'`'}<script ${'${'}1}>${'`'};
+const raw = String.raw${'`'}<!--<script>${'`'};
+const html = /<!--<script\s/i;
+const unicode = /<!--/u;
+window.values = [
+  comment, upper, template, raw, html.source,
+  html.test('<!--<SCRIPT '), html.test('<!--<scriptx'), unicode.test('a<!--'),
+];
+`;
+  const authored =
+    '<!doctype html><html><head></head><body>' +
+    '<script type="module" src="./app.js"></script>' +
+    `<script>${record('after')}</script><p id="last">x</p></body></html>`;
+
+  const frame = document.createElement('iframe');
+  const loaded = new Promise((resolve) =>
+    frame.addEventListener('load', resolve, { once: true }),
+  );
+  frame.srcdoc = composeAppHtml(
+    authored,
+    record('installer'),
+    crafted + bundle,
+    'app/index.html',
+  );
+  document.body.append(frame);
+  await loaded;
+  const page = frame.contentWindow as Window & {
+    ran?: string[];
+    values?: unknown[];
+  };
+
+  expect(page.ran).toEqual(['installer', 'after', 'bundle', 'body parsed']);
+  expect(page.values).toEqual([
+    '<!--<script>',
+    '</SCRIPT>',
+    '<script 1>',
+    '<!--<script>',
+    String.raw`<!--<script\s`,
+    true,
+    false,
+    true,
+  ]);
+});

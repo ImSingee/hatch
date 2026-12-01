@@ -1447,6 +1447,29 @@ export function cliClient(transport: Transport) {
         },
         trust: async () =>
           runtimeTrustView(required((await apps.getAppRuntimeTrust({})).trust)),
+        /** Certify a new release key; optionally revoke the one it replaces. */
+        rotateKey: async (input: {
+          revokePrevious: boolean;
+          expectedActiveKeyId?: string;
+        }) => {
+          const result = await apps.rotateAppReleaseKey(input);
+          return {
+            keyId: result.keyId,
+            previousKeyId: result.previousKeyId,
+            previousRevoked: result.previousRevoked,
+            previousRevocationPending: result.previousRevocationPending,
+            trust: runtimeTrustView(required(result.trust)),
+          };
+        },
+        /** Revoke a release key that is not active. */
+        revokeKey: async (input: { keyId: string }) => {
+          const result = await apps.revokeAppReleaseKey(input);
+          return {
+            keyId: result.keyId,
+            alreadyRevoked: result.alreadyRevoked,
+            trust: runtimeTrustView(required(result.trust)),
+          };
+        },
       },
       docs: {
         list: async (input: {

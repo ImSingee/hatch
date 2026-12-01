@@ -20,6 +20,19 @@ const INSTALL_HINT =
   'Build it with `pnpm nshpkg:build` (needs Rust 1.97 or newer), or set ' +
   'HATCH_NSHPKG_BIN to its path. The published Docker image ships it.';
 
+/**
+ * Commands the platform runs. A binary built before one of them answers
+ * `version` without it and is refused, rather than failing on first use.
+ */
+const REQUIRED_COMMANDS = [
+  'keygen',
+  'certify',
+  'revoke',
+  'extract',
+  'pack',
+  'verify',
+];
+
 /** How long one call may run (a package is at most a few hundred MB). */
 const CALL_TIMEOUT_MS = 120_000;
 
@@ -65,17 +78,33 @@ export function nshpkgBinary(): string {
       timeout: 10_000,
     });
     let version: string | undefined;
+    let commands: unknown;
     try {
-      version = (JSON.parse(probe.stdout ?? '') as { nshPackage?: string })
-        .nshPackage;
+      ({ nshPackage: version, commands } = JSON.parse(probe.stdout ?? '') as {
+        nshPackage?: string;
+        commands?: unknown;
+      });
     } catch {
       version = undefined;
     }
-    if (probe.status === 0 && version === NSH_VERSION) {
+    const missing = REQUIRED_COMMANDS.filter(
+      (command) => !Array.isArray(commands) || !commands.includes(command),
+    );
+    if (probe.status === 0 && version === NSH_VERSION && !missing.length) {
       resolved = file;
       return file;
     }
-    seen.push(`${file} (${version ? `nsh-package ${version}` : 'unusable'})`);
+    seen.push(
+      `${file} (${
+        version !== NSH_VERSION || probe.status !== 0
+          ? version
+            ? `nsh-package ${version}`
+            : 'unusable'
+          : Array.isArray(commands)
+            ? `built before ${missing.join(', ')}`
+            : 'lists no commands: built before this platform'
+      })`,
+    );
   }
   throw new NshpkgUnavailableError(
     `Native App packages need hatch-nshpkg for nsh ${NSH_VERSION}; found ` +

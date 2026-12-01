@@ -325,6 +325,42 @@ pub(crate) mod tests {
         assert!(error.contains("revoked"), "{error}");
     }
 
+    /// After the platform rotates its release key and revokes the old one,
+    /// the app (which downloads the live package on every open) takes the
+    /// live package re-signed with the new key at the build it accepted,
+    /// while the old key's copy of that build is refused.
+    #[test]
+    fn takes_the_live_package_re_signed_after_a_revocation() {
+        let keys = Keys::new();
+        let dirs = dirs();
+        let old = keys.package(APP, 4, platform_capabilities());
+        let mut store = open_store(&dirs.trust, &keys.trust(None)).unwrap();
+        load(&mut store, APP, &old, &dirs.assets).unwrap();
+
+        // The root certifies a new release key and revokes the old one.
+        let old_key = keys.release.public().id();
+        let release = SecretKey::generate().unwrap();
+        let certificate = certify(
+            &keys.root,
+            &release.public(),
+            &["dev.hatch.app.*".to_owned()],
+            0,
+            u64::MAX / 2,
+        );
+        let rotated = Keys {
+            root: keys.root,
+            release,
+            certificate,
+        };
+        let list = revoke(&rotated.root, 2, &[old_key], &[]);
+        let mut store = open_store(&dirs.trust, &rotated.trust(Some(list))).unwrap();
+        let error = load(&mut store, APP, &old, &dirs.assets).expect_err("revoked key");
+        assert!(error.contains("revoked"), "{error}");
+        let resigned = rotated.package(APP, 4, platform_capabilities());
+        let loaded = load(&mut store, APP, &resigned, &dirs.assets).unwrap();
+        assert_eq!(loaded.app.build, 4);
+    }
+
     #[test]
     fn a_revocation_list_signed_elsewhere_is_refused() {
         let keys = Keys::new();

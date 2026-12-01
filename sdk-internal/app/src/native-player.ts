@@ -10,6 +10,7 @@
  * page's CSP (set by the platform) and this App-scoped host are the boundary.
  */
 import {
+  NATIVE_PACKAGE_BUILD_META,
   NATIVE_SURFACE_PROTOCOL,
   parseSurfaceMessage,
   type PlayerMessage,
@@ -459,15 +460,35 @@ function storedAccent(): string | null {
  */
 const SHELL_PLATFORMS = ['ios', 'android', 'macos', 'windows'];
 
-/** What the App reads as `host.params` when it starts. */
+/**
+ * What the App reads as `host.params` when it starts. `packageBuild` is the
+ * content of the page's package build `<meta>` (`NATIVE_PACKAGE_BUILD_META`),
+ * passed on as a number when it is a build number (`packageBuild()`).
+ */
 export function launchParams(
   route: string,
   search: string,
-): { route: string; platform?: string } {
+  packageBuild?: string | null,
+): { route: string; platform?: string; packageBuild?: number } {
+  const params: { route: string; platform?: string; packageBuild?: number } = {
+    route,
+  };
   const platform = new URLSearchParams(search).get('platform');
-  return platform !== null && SHELL_PLATFORMS.includes(platform)
-    ? { route, platform }
-    : { route };
+  if (platform !== null && SHELL_PLATFORMS.includes(platform))
+    params.platform = platform;
+  const build = /^[1-9]\d*$/.test(packageBuild ?? '')
+    ? Number(packageBuild)
+    : NaN;
+  if (Number.isSafeInteger(build)) params.packageBuild = build;
+  return params;
+}
+
+function pagePackageBuild(): string | null {
+  return (
+    document
+      .querySelector(`meta[name="${NATIVE_PACKAGE_BUILD_META}"]`)
+      ?.getAttribute('content') ?? null
+  );
 }
 
 function rawHash(): string {
@@ -837,7 +858,7 @@ export async function startNativePlayer(): Promise<void> {
       chunks: mapValues(config.app.chunks, appUrl),
       nativeExports: config.app.nativeExports,
       linked: true,
-      params: launchParams(route, location.search),
+      params: launchParams(route, location.search, pagePackageBuild()),
     });
     created.preloadSides(sides);
   } catch (error) {
