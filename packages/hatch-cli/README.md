@@ -807,7 +807,12 @@ with its `keyId` and base64 `publicKey`, release keys with their
 `certificate` (the JSON nsh-package writes), `apps`, `notBefore`, `notAfter`,
 `active` and `revoked`, and the revocation list's `sequence`, `issuedAt`,
 `keyIds`, `packageSha256s` and `signed` JSON. It is public material; no
-private key is returned. `initialized` is false and the lists are empty until
+private key is returned. It does not change the keys, with one exception: a
+revocation an earlier `app release-key` change left pending is finished
+first, so the root signs the next revocation list with that key added and its
+secret key is deleted. If finishing it fails again, the command prints the
+current trust material (the key not yet `revoked`) and the key stays pending
+for the next change or trust read. `initialized` is false and the lists are empty until
 the first native deployment created the instance's keys. `--out-dir` writes
 `root-<keyId>.pub`, `release-<keyId>.cert` and `revocations.json` there,
 replacing files of those names, and adds their paths as `files`. Relative

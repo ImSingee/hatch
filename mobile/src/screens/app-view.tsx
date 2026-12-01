@@ -62,27 +62,42 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
   const native =
     appRuntime.available && app.data?.runtime === 'native' ? app.data : null;
   const runtime = useNativeAppRuntime();
-  // Android's back gesture goes back in the App first, then leaves the screen.
+  // The App answers a back later: by then this screen may have gone.
+  const focused = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (beside || !native || Platform.OS !== 'android') return;
-      const appId = native.id;
-      // The App answers later: by then this screen may have gone.
-      let focused = true;
+      focused.current = true;
+      return () => {
+        focused.current = false;
+      };
+    }, []),
+  );
+  const nativeId = native?.id;
+  // Back on Android, from the back gesture or the row's back button: a
+  // native App steps back through its own pages first, and the screen is
+  // left only when it has none. A web App's pages are stepped through by
+  // `useWebHistoryBack`, which intercepts `router.back()`.
+  const back = useCallback(() => {
+    if (!nativeId) {
+      router.back();
+      return;
+    }
+    void appRuntime.handleBack(nativeId).then((handled) => {
+      if (focused.current && !handled && router.canGoBack()) router.back();
+    });
+  }, [nativeId]);
+  useFocusEffect(
+    useCallback(() => {
+      if (beside || !nativeId || Platform.OS !== 'android') return;
       const subscription = BackHandler.addEventListener(
         'hardwareBackPress',
         () => {
-          void appRuntime.handleBack(appId).then((handled) => {
-            if (focused && !handled && router.canGoBack()) router.back();
-          });
+          back();
           return true;
         },
       );
-      return () => {
-        focused = false;
-        subscription.remove();
-      };
-    }, [beside, native]),
+      return () => subscription.remove();
+    }, [beside, nativeId, back]),
   );
   let destination: BrowserDestination | null = null;
   let invalid: unknown = null;
@@ -129,7 +144,12 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
   const name = label || app.data?.name || 'App';
   return (
     <View style={{ flex: 1, backgroundColor: c.card }}>
-      <AppControls onReload={retry} inPageBack={inPageBack} beside={beside} />
+      <AppControls
+        onReload={retry}
+        onBack={back}
+        inPageBack={inPageBack}
+        beside={beside}
+      />
       {invalid ||
       linked.error ||
       (handoff.error && !native) ||

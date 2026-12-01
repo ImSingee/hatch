@@ -1,4 +1,4 @@
-import { Stack, router, useCanGoBack } from 'expo-router';
+import { Stack, useCanGoBack } from 'expo-router';
 import { HeaderHeightContext } from 'expo-router/react-navigation';
 import { createContext, useContext, type ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
@@ -89,10 +89,17 @@ const floatSize = byLook({ ios: 36, android: 40 });
  */
 export function AppControls({
   onReload,
+  onBack,
   inPageBack,
   beside,
 }: {
   onReload: () => void;
+  /**
+   * Android's back button: what the back gesture does on the App's screen
+   * (the App's own pages first, then the screen). iOS uses the bar's own
+   * back button.
+   */
+  onBack: () => void;
   /**
    * The App's page has history of its own: the native edge swipe yields to
    * WKWebView's (`useWebHistoryBack`).
@@ -149,9 +156,7 @@ export function AppControls({
             glyph="back"
             tone="float"
             size={floatSize}
-            // The native back button's action: a page of a web App's own
-            // history first (`useWebHistoryBack`), then the screen.
-            onPress={() => router.back()}
+            onPress={onBack}
           />
         ) : null}
         <View style={{ flex: 1 }} />

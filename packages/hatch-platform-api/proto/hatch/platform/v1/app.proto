@@ -85,6 +85,8 @@ service AppService {
   rpc GetAppPackage(GetAppPackageRequest) returns (stream GetAppPackageResponse);
   // What native shells verify packages with: the root public keys, the
   // release key certificates and the revocation list. Public material only.
+  // It first finishes a revocation an earlier change left pending; if that
+  // fails again, it returns the current trust and the key stays pending.
   rpc GetAppRuntimeTrust(GetAppRuntimeTrustRequest) returns (GetAppRuntimeTrustResponse);
   // Certify a new release key under the instance's root and sign every
   // package with it from now on (live packages are signed with it when next

@@ -9,7 +9,7 @@ import {
 import type { TextInputProps, TextInputRef } from '@expo/ui';
 import { Pressable, View } from 'react-native';
 import { useImperativeHandle, useRef, type Ref } from 'react';
-import { IconButton } from './button';
+import { IconButton, iconButtonTarget } from './button';
 import { Glyph } from './glyph';
 import { themedStyles, useAccent, usePalette, useTheme } from './theme-context';
 import { byLook } from './look';
@@ -17,6 +17,9 @@ import { pill } from './theme';
 import { useFieldState } from './use-field-state';
 
 export type NativeFieldRef = { getText: () => string };
+
+/** The search field's clear button. */
+const CLEAR_SIZE = 36;
 
 const useChrome = themedStyles(
   (t) =>
@@ -151,11 +154,18 @@ export function NativeField({
           label="Clear search"
           glyph="clear"
           tone="clear"
-          size={36}
+          size={CLEAR_SIZE}
           onPress={() => onChange('')}
         />
       ) : search ? (
-        <View style={{ width: 44, height: 44 }} />
+        // Holds the clear button's place, so typing does not change the
+        // field's height.
+        <View
+          style={{
+            width: iconButtonTarget(CLEAR_SIZE),
+            height: iconButtonTarget(CLEAR_SIZE),
+          }}
+        />
       ) : null}
     </Pressable>
   );

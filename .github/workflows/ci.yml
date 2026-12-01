@@ -86,6 +86,9 @@ jobs:
           cargo build --locked --release --manifest-path packages/hatch-nshpkg/Cargo.toml
           echo "HATCH_NSHPKG_BIN=$PWD/packages/hatch-nshpkg/target/release/hatch-nshpkg" >> "$GITHUB_ENV"
 
+      - name: Test the package signing tool
+        run: cargo test --locked --manifest-path packages/hatch-nshpkg/Cargo.toml
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

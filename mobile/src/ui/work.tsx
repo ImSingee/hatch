@@ -17,7 +17,7 @@ import type { GlyphName } from './glyph.types';
 import { useReducedMotion } from './primitives';
 import { Text, useType } from './text';
 import { type Palette, type Status } from './theme';
-import { weights } from './look';
+import { controls, weights } from './look';
 import { useAccent, usePalette, useStatus, useTheme } from './theme-context';
 import { type WorkPhase, workWords } from './work-layout';
 
@@ -201,7 +201,7 @@ export function WorkLine({
     </>
   );
   const style = {
-    minHeight: 44,
+    minHeight: controls.target,
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
@@ -314,7 +314,7 @@ export function StepRow({
     </>
   );
   const rowStyle = {
-    minHeight: 44,
+    minHeight: controls.target,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

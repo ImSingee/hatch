@@ -67,7 +67,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['app', 'runtime-trust'],
     usage: 'app runtime-trust [--out-dir <dir>] [--json]',
     description:
-      "Read-only. Print what native shells verify App packages with: the instance's root public keys, its release keys with their certificates (validity, app ids, active, revoked) and the signed revocation list. Public material only; no private key is ever returned. initialized is false (and the lists empty) until the first native deployment created the keys. --out-dir writes root-<keyId>.pub, release-<keyId>.cert and revocations.json there (replacing files of the same name), the files `nsh verify --root <file> --revocations <file> <package>` reads, and adds their paths as files.",
+      "Print what native shells verify App packages with: the instance's root public keys, its release keys with their certificates (validity, app ids, active, revoked) and the signed revocation list. Public material only; no private key is ever returned. Reads the keys without changing them, except that it first finishes a revocation an earlier release-key change left pending: the root signs the next revocation list with that key added and its secret key is deleted. If finishing it fails, the current trust material is printed and the key stays pending for the next change or trust read. initialized is false (and the lists empty) until the first native deployment created the keys. --out-dir writes root-<keyId>.pub, release-<keyId>.cert and revocations.json there (replacing files of the same name), the files `nsh verify --root <file> --revocations <file> <package>` reads, and adds their paths as files.",
   },
   {
     path: ['app', 'release-key', 'rotate'],
