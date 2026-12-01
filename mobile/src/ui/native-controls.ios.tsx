@@ -218,7 +218,9 @@ export function RefreshMenu({
             modifiers={[
               padding({ horizontal: auto ? 14 : 0 }),
               frame({ minWidth: 44, minHeight: 44 }),
-              background(c.card, shapes.capsule()),
+              // A bar button: the accent glyph alone, or a grey capsule
+              // while it names the auto-refresh interval.
+              background(auto ? c.muted : 'transparent', shapes.capsule()),
               contentShape(shapes.capsule()),
               accessibilityElement('combine'),
               accessibilityLabel(
@@ -229,15 +231,15 @@ export function RefreshMenu({
             <Image
               systemName={glyphs.refresh}
               modifiers={[
-                font({ textStyle: 'body', weight: 'semibold' }),
-                foregroundStyle(c.ink),
+                font({ textStyle: 'title3', weight: 'regular' }),
+                foregroundStyle(accent.ink),
               ]}
             />
             {auto && intervalLabel ? (
               <Text
                 modifiers={[
                   font({ textStyle: 'subheadline', weight: 'semibold' }),
-                  foregroundStyle(c.ink),
+                  foregroundStyle(accent.ink),
                   lineLimit(1),
                 ]}
               >

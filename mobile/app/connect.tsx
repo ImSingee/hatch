@@ -14,7 +14,8 @@ import { Busy, Card, Wordmark, errorText } from '../src/ui/primitives';
 import { GlyphTile, Group, ListRow } from '../src/ui/rows';
 import { SectionLabel, readable } from '../src/ui/screen';
 import { Text, useType } from '../src/ui/text';
-import { pill, weights } from '../src/ui/theme';
+import { pill } from '../src/ui/theme';
+import { weights } from '../src/ui/look';
 import { useAccent, usePalette } from '../src/ui/theme-context';
 
 type Approval = {

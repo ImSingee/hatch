@@ -160,7 +160,7 @@ function ManageApp({ id, slug }: { id: string; slug?: string }) {
           <ListRow
             title="Manage on the web"
             detail="Data, schedules, webhooks, API and deployments"
-            leading={<GlyphTile glyph="browser" tone="fill" />}
+            leading={<GlyphTile glyph="browser" tone="lead" />}
             accessibilityHint="Opens this App’s management page in the browser"
             onPress={() => {
               setProblem(null);

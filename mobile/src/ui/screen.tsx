@@ -1,7 +1,14 @@
 import type { ComponentRef, PropsWithChildren, ReactNode, Ref } from 'react';
-import { Platform, ScrollView, View, type ScrollViewProps } from 'react-native';
+import {
+  Platform,
+  ScrollView,
+  View,
+  type ScrollViewProps,
+  type TextStyle,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ground } from './ground';
+import { byLook, controls, look } from './look';
 import { Text, useType } from './text';
 import { usePalette } from './theme-context';
 
@@ -137,56 +144,127 @@ export function ScrollScreen({
   );
 }
 
+/**
+ * A page's own title, at the top of its content.
+ *
+ * iOS: a Large Title, its actions and the eyebrow on the 44-point row above
+ * it, where a navigation bar keeps them. Android: a top-level page names
+ * itself in a Material top app bar row (Title Large, actions at the end);
+ * a pushed page, or a page that greets (`hero`), takes a headline instead.
+ */
 export function Masthead({
   eyebrow,
   title,
   actions,
   nested = false,
+  hero = false,
 }: {
   eyebrow?: string;
   title: string;
   actions?: ReactNode;
   nested?: boolean;
+  /** A headline rather than a bar title on Android (Home's greeting). */
+  hero?: boolean;
 }) {
   const type = useType();
-  return (
-    <View
-      style={{
-        paddingHorizontal: 20,
-        paddingTop: nested ? 4 : 14,
-        paddingBottom: 14,
-        flexDirection: 'row',
-        alignItems: 'flex-end',
-        gap: 12,
-      }}
+  const heading = (style: TextStyle, lines = 3) => (
+    <Text
+      accessibilityRole="header"
+      maxFontSizeMultiplier={1.6}
+      numberOfLines={lines}
+      style={style}
     >
-      <View style={{ flex: 1, gap: 4 }}>
+      {title}
+    </Text>
+  );
+  const actionRow = actions ? (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+      {actions}
+    </View>
+  ) : null;
+  if (look === 'android' && !nested && !hero)
+    return (
+      <View style={{ paddingLeft: 20, paddingRight: 8, paddingBottom: 8 }}>
+        <View
+          style={{
+            minHeight: controls.bar,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <View style={{ flex: 1 }}>{heading(type.bar, 2)}</View>
+          {actionRow}
+        </View>
         {eyebrow ? (
           <Text style={type.small} numberOfLines={2}>
             {eyebrow}
           </Text>
         ) : null}
-        <Text
-          accessibilityRole="header"
-          maxFontSizeMultiplier={1.6}
-          numberOfLines={3}
-          style={type.display}
-        >
-          {title}
-        </Text>
       </View>
-      {actions ? (
-        <View style={{ flexDirection: 'row', gap: 4 }}>{actions}</View>
+    );
+  if (look === 'android')
+    return (
+      <View
+        style={{
+          paddingHorizontal: 20,
+          paddingTop: nested ? 4 : 16,
+          paddingBottom: 16,
+          flexDirection: 'row',
+          alignItems: 'flex-end',
+          gap: 12,
+        }}
+      >
+        <View style={{ flex: 1, gap: 4 }}>
+          {heading(type.display)}
+          {eyebrow ? (
+            <Text style={type.small} numberOfLines={2}>
+              {eyebrow}
+            </Text>
+          ) : null}
+        </View>
+        {actionRow}
+      </View>
+    );
+  return (
+    <View
+      style={{
+        paddingHorizontal: 20,
+        paddingTop: nested ? 0 : 4,
+        paddingBottom: 12,
+      }}
+    >
+      {actions || eyebrow ? (
+        <View
+          style={{
+            minHeight: actions ? controls.bar : undefined,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            marginRight: actions ? -10 : 0,
+          }}
+        >
+          <Text style={[type.small, { flex: 1 }]} numberOfLines={2}>
+            {eyebrow ?? ''}
+          </Text>
+          {actionRow}
+        </View>
       ) : null}
+      {heading(type.display)}
     </View>
   );
 }
 
-/** Group label above a list or grid, with an optional count. */
+/**
+ * Group label above a list or grid, with an optional count. Over a list,
+ * iOS's grouped header sits over the rows' text; over a grid (`grid`) it
+ * lines up with the tiles.
+ */
 export function SectionLabel({
   children,
   count,
-}: PropsWithChildren<{ count?: number }>) {
+  grid = false,
+}: PropsWithChildren<{ count?: number; grid?: boolean }>) {
   const type = useType();
   return (
     <View
@@ -196,9 +274,11 @@ export function SectionLabel({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 10,
-        marginTop: 24,
-        marginBottom: 10,
-        paddingHorizontal: 4,
+        paddingHorizontal: look === 'ios' && !grid ? 16 : 4,
+        ...byLook({
+          ios: { marginTop: 22, marginBottom: 7 },
+          android: { marginTop: 20, marginBottom: 6 },
+        }),
       }}
     >
       <Text style={[type.meta, { flex: 1 }]}>{children}</Text>

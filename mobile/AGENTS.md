@@ -1,31 +1,45 @@
 # Mobile UI conventions
 
 The native app follows Desk, the visual system specified in the repository's
-`DESIGN.md`: a warm ground, white sheets on a soft ink-tinted shadow, heavy
-rounded type and one accent. Every colour, radius, font and shadow comes from
-the instance theme: the platform resolves it, the app caches it per instance
-and draws the built-in desk theme until then. Components read it with
-`useTheme()`, `usePalette()`, `useAccent()` or styles built with
-`themedStyles` (`src/ui/theme-context.tsx`) while rendering, never at module
-scope, so the provider in `app/_layout.tsx` restyles the whole app. Values that
-do not change with the theme (weights, sizes, tiles, motion) still come from
-`packages/hatch-design-tokens/tokens.json` through `src/ui/theme.ts`. Write no
-hex, `rgb()`, radius, font-family or font-weight literal anywhere else (pills
-use `pill`, circles `'50%'`; the ground shapes' sizes, positions and corner
-radii in `src/ui/ground.tsx` are drawing geometry, as `DESIGN.md` says). Text
-is Nunito, code and identifiers JetBrains Mono; both are linked into
-the binary by `expo-font` in `app.config.ts`, and neither has CJK glyphs (iOS
-falls back to PingFang, Android to Noto Sans CJK). Use weight 700 or heavier
-for names and titles that may hold CJK text, so the two faces sit level.
-System controls (tab bar, navigation bar, native fields and menus) keep the
-system font. A sheet on the ground floats on `shadows.card`; a group inside a
-sheet is divided by hairlines; never nest a shadowed sheet in another. App
-tiles go through `AppTile`, which shows the App's stored icon and falls back
-to the monogram. A tile's touch-and-hold actions
-go through `TileMenu` (the system context menu on iOS, an anchored Material
-menu on Android), never an alert. Keep every text/surface pair at
-4.5:1 or better; `theme.test.ts` guards the pairings. Respect Reduce Motion
-for the egg loader.
+`DESIGN.md`, with each phone platform's habits on top. The brand is the same
+on every platform: colours and the accent, App icons and monograms, the
+radius scale, content and copy. Type, navigation, controls, sheets, touch
+targets and materials follow the platform: iOS's Human Interface Guidelines
+(large titles, inset grouped lists, the system tab bar, 44-point targets) or
+Material 3 on Android (top app bars, flat lists, filter chips, pill buttons,
+the navigation bar, a floating action button, 48-dp targets). These habits
+live in `src/ui/habits.ts` (pure rules: type scale, weights, control sizes,
+faces) and `src/ui/look.ts` (`look`, `byLook`, `weights`, `controls` for this
+platform); shared components in `src/ui` branch on them, screens and
+routes do not. A control drawn smaller than the touch target (a segment, a
+chip) sits inside a pressable of the full target height: a hit slop cannot
+reach past its parent.
+
+Every colour, radius, font and shadow comes from the instance theme: the
+platform resolves it, the app caches it per instance and draws the built-in
+desk theme until then. Components read it with `useTheme()`, `usePalette()`,
+`useAccent()` or styles built with `themedStyles` (`src/ui/theme-context.tsx`)
+while rendering, never at module scope, so the provider in `app/_layout.tsx`
+restyles the whole app. Values that do not change with the theme (sizes,
+tiles, motion) still come from `packages/hatch-design-tokens/tokens.json`
+through `src/ui/theme.ts`; weights and type sizes come from `look.ts`. Write
+no hex, `rgb()`, radius, font-family or font-weight literal anywhere else
+(pills use `pill`, circles `'50%'`; the ground shapes' sizes, positions and
+corner radii in `src/ui/ground.tsx` are drawing geometry, as `DESIGN.md`
+says). Text draws with the platform font (SF Pro, Roboto) when the theme
+keeps the default sans face (Nunito) or `system`, as Apps built with
+`@hatch/ui` do on a phone; a face the theme names stays. Code and
+identifiers are JetBrains Mono, linked into the binary by `expo-font` in
+`app.config.ts`. System controls (tab bar, navigation bar, native fields and
+menus) keep the system font. On iOS a sheet on the ground floats on
+`shadows.card` and a group is an inset grouped list divided by hairlines; on
+Android cards are filled without elevation and lists sit on the ground
+without dividers. Never nest a shadowed sheet in another. App tiles go
+through `AppTile`, which shows the App's stored icon and falls back to the
+monogram. A tile's touch-and-hold actions go through `TileMenu` (the system
+context menu on iOS, an anchored Material menu on Android), never an alert.
+Keep every text/surface pair at 4.5:1 or better; `theme.test.ts` guards the
+pairings. Respect Reduce Motion for the egg loader.
 
 Web surfaces are opaque white by default. Only pages that leave their
 background to the app, the `/mobile/` pages, pass `transparent` to

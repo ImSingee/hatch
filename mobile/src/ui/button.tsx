@@ -3,7 +3,8 @@ import { useAccent, usePalette, useStatus, useTheme } from './theme-context';
 import { Glyph } from './glyph';
 import type { GlyphName } from './glyph.types';
 import { Text } from './text';
-import { pill, weights } from './theme';
+import { pill } from './theme';
+import { byLook, controls, look, weights } from './look';
 
 type Variant = 'primary' | 'secondary' | 'quiet' | 'danger' | 'muted';
 
@@ -27,8 +28,13 @@ export type ButtonProps = {
   accessibilityHint?: string;
 };
 
-// Desk buttons: the accent fill for the one primary action of a view, a card
-// sheet with a hairline for the rest, a wash for subtle ones.
+/**
+ * Buttons follow the platform. iOS: the accent fill for the one prominent
+ * action of a view (50 points with the theme's corners when large, a
+ * capsule otherwise), grey capsules with accent text for the rest, plain
+ * accent text for quiet ones. Android: Material 3 pills, 48 dp (40 small):
+ * filled, outlined, text and tonal.
+ */
 export function Button({
   label,
   onPress,
@@ -55,7 +61,21 @@ export function Button({
       fg: accent.onFill,
       border: 'transparent',
     },
-    secondary: { bg: c.card, down: c.muted, fg: c.ink, border: c.hairline },
+    secondary: byLook({
+      ios: {
+        bg: c.muted,
+        down: c.pressed,
+        fg: accent.ink,
+        border: 'transparent',
+      },
+      // Outlined.
+      android: {
+        bg: 'transparent',
+        down: c.pressed,
+        fg: accent.ink,
+        border: c.outline,
+      },
+    }),
     quiet: {
       bg: 'transparent',
       down: c.pressed,
@@ -72,6 +92,7 @@ export function Button({
     muted: { bg: c.muted, down: c.pressed, fg: c.ink, border: 'transparent' },
   }[variant];
   const unavailable = Boolean(disabled || busy || readOnly);
+  const height = controls.button[size];
   return (
     <Pressable
       accessibilityRole="button"
@@ -84,51 +105,73 @@ export function Button({
       }}
       disabled={unavailable}
       onPress={onPress}
-      hitSlop={size === 'small' ? 5 : 4}
-      style={({ pressed }) => ({
-        minHeight: size === 'large' ? 50 : size === 'small' ? 36 : 44,
-        paddingHorizontal:
-          variant === 'quiet' ? 10 : size === 'small' ? 14 : 20,
-        paddingVertical: size === 'small' ? 6 : 10,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: tone.border,
-        backgroundColor: pressed ? tone.down : tone.bg,
-        flexDirection: 'row',
-        alignItems: 'center',
+      // The pressable keeps the platform's full touch target (44pt, 48dp);
+      // a smaller button draws its shape inside it, since a hit slop cannot
+      // reach past a tight parent row.
+      style={{
+        minHeight: Math.max(height, controls.target),
         justifyContent: 'center',
-        gap: 8,
         alignSelf: fullWidth ? 'stretch' : 'flex-start',
         opacity: unavailable && !readOnly ? 0.5 : 1,
-      })}
+      }}
     >
-      {glyph ? (
-        <Glyph name={glyph} size={size === 'small' ? 12 : 15} color={tone.fg} />
-      ) : null}
-      <Text
-        numberOfLines={singleLine ? 1 : undefined}
-        style={{
-          color: tone.fg,
-          fontSize: size === 'large' ? 17 : size === 'small' ? 14 : 16,
-          fontWeight: size === 'large' ? weights.heading : weights.label,
-          textAlign: 'center',
-          flexShrink: 1,
-        }}
-      >
-        {label}
-      </Text>
-      {trailingGlyph ? (
-        <Glyph
-          name={trailingGlyph}
-          size={size === 'small' ? 11 : 13}
-          color={tone.fg}
-        />
-      ) : null}
+      {({ pressed }) => (
+        <View
+          style={{
+            minHeight: height,
+            paddingHorizontal:
+              variant === 'quiet'
+                ? byLook({ ios: 10, android: 12 })
+                : size === 'small'
+                  ? 14
+                  : byLook({ ios: 20, android: 24 }),
+            paddingVertical: 6,
+            borderRadius: look === 'ios' && size === 'large' ? radii.md : pill,
+            borderWidth: 1,
+            borderColor: tone.border,
+            backgroundColor: pressed ? tone.down : tone.bg,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+          }}
+        >
+          {glyph ? (
+            <Glyph
+              name={glyph}
+              size={byLook({ ios: size === 'small' ? 12 : 15, android: 18 })}
+              color={tone.fg}
+            />
+          ) : null}
+          <Text
+            numberOfLines={singleLine ? 1 : undefined}
+            style={{
+              color: tone.fg,
+              ...controls.buttonText[size],
+              fontWeight: weights.label,
+              textAlign: 'center',
+              flexShrink: 1,
+            }}
+          >
+            {label}
+          </Text>
+          {trailingGlyph ? (
+            <Glyph
+              name={trailingGlyph}
+              size={size === 'small' ? 11 : 13}
+              color={tone.fg}
+            />
+          ) : null}
+        </View>
+      )}
     </Pressable>
   );
 }
 
-/** A round control for toolbar-style actions, at least 44 points to touch. */
+/**
+ * A round control for toolbar-style actions, at least the platform's touch
+ * target (44 points, 48 dp).
+ */
 export function IconButton({
   label,
   glyph,
@@ -140,7 +183,11 @@ export function IconButton({
   label: string;
   glyph: GlyphName;
   onPress: () => void;
-  tone?: 'card' | 'accent' | 'ink' | 'clear' | 'tint' | 'sunken';
+  /**
+   * `bar`: an action in a page's title row, like a bar button (iOS: the
+   * accent glyph; Android: a standard icon button).
+   */
+  tone?: 'card' | 'accent' | 'ink' | 'clear' | 'tint' | 'sunken' | 'bar';
   disabled?: boolean;
   size?: number;
 }) {
@@ -153,7 +200,12 @@ export function IconButton({
     clear: { bg: 'transparent', fg: c.inkSoft },
     tint: { bg: accent.tint, fg: accent.ink },
     sunken: { bg: c.sunken, fg: c.inkSoft },
+    bar: byLook({
+      ios: { bg: 'transparent', fg: accent.ink },
+      android: { bg: 'transparent', fg: c.ink },
+    }),
   }[tone];
+  const target = Math.max(size, controls.target);
   return (
     <Pressable
       accessibilityRole="button"
@@ -163,8 +215,8 @@ export function IconButton({
       onPress={onPress}
       hitSlop={6}
       style={({ pressed }) => ({
-        width: Math.max(size, 44),
-        height: Math.max(size, 44),
+        width: target,
+        height: target,
         alignItems: 'center',
         justifyContent: 'center',
         opacity: disabled ? 0.5 : pressed ? 0.7 : 1,
@@ -180,7 +232,15 @@ export function IconButton({
           justifyContent: 'center',
         }}
       >
-        <Glyph name={glyph} size={Math.round(size * 0.38)} color={colors.fg} />
+        <Glyph
+          name={glyph}
+          size={
+            tone === 'bar'
+              ? byLook({ ios: 20, android: 24 })
+              : Math.round(size * 0.38)
+          }
+          color={colors.fg}
+        />
       </View>
     </Pressable>
   );

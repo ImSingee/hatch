@@ -51,7 +51,8 @@ import {
 import { AnswerLine } from '../../src/ui/reply-card';
 import { ScrollScreen } from '../../src/ui/screen';
 import { Text, useType } from '../../src/ui/text';
-import { pill, tileFor, weights } from '../../src/ui/theme';
+import { pill, tileFor } from '../../src/ui/theme';
+import { weights } from '../../src/ui/look';
 import {
   themedStyles,
   useAccent,

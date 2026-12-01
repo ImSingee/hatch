@@ -1,5 +1,6 @@
 import { AttachmentMenu, Choice } from '../ui/native-controls';
 import { NativeField, type NativeFieldRef } from '../ui/native-field';
+import { raised } from '../ui/look';
 import {
   skipToken,
   useIsMutating,
@@ -1224,8 +1225,10 @@ function ConversationBody({
             marginBottom: keyboardShown ? 10 : Math.max(insets.bottom, 12),
             padding: 12,
             backgroundColor: c.card,
+            // iOS: a sheet floating on a shadow; Material: a filled
+            // surface without elevation.
             borderRadius: radii.dock,
-            boxShadow: shadows.dock,
+            boxShadow: raised(shadows.dock),
             gap: 8,
             flexShrink: 1,
             maxHeight: '75%',

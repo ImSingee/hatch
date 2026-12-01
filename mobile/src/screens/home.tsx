@@ -17,6 +17,9 @@ import {
 } from '../ui/screen';
 import { Text, useType } from '../ui/text';
 import { useAccent } from '../ui/theme-context';
+import { FloatingAction, floatingActionClearance } from '../ui/floating-action';
+import { useNavigationPreferences } from '../state/navigation';
+import { openSection } from '../state/open-section';
 import { TileMenu } from '../ui/tile-menu';
 import {
   DashboardNotices,
@@ -51,6 +54,7 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
   const accent = useAccent();
   const type = useType();
   const focused = useIsFocused();
+  const { preferences } = useNavigationPreferences();
   const tile = useShortcutGrid();
   const queryClient = useQueryClient();
   const lifetime = useLifetimeSignal();
@@ -121,6 +125,7 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
           eyebrow={today}
           title={greeting(now.getHours())}
           nested={nested}
+          hero
           actions={<DashboardRefresh board={board} />}
         />
       </View>
@@ -199,7 +204,7 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
       {pending && !failure ? <Busy label="Gathering your pins" /> : null}
       {pinned.data ? (
         <>
-          <SectionLabel>Apps</SectionLabel>
+          <SectionLabel grid>Apps</SectionLabel>
           <TileGrid
             items={withAdd(pins)}
             keyOf={(slot) => slot.key}
@@ -287,7 +292,12 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
         {...pageScrollProps}
         style={{ flex: 1 }}
         onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
-        contentContainerStyle={{ paddingBottom: 32, paddingHorizontal: GUTTER }}
+        contentContainerStyle={{
+          // Room for a floating action button at the end, where the
+          // platform has one.
+          paddingBottom: 32 + floatingActionClearance,
+          paddingHorizontal: GUTTER,
+        }}
         refreshControl={
           <RefreshControl
             refreshing={pull.refreshing}
@@ -317,6 +327,14 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
           </View>
         </FoldContainer>
       </ScrollView>
+      {nested ? null : (
+        <FloatingAction
+          label="Ask the Agent"
+          hint="Opens your conversations with the Agent"
+          glyph="agent"
+          onPress={() => openSection('agent', preferences)}
+        />
+      )}
     </PageRoot>
   );
 }

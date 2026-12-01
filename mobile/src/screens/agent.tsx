@@ -1,12 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import {
-  Pressable,
-  RefreshControl,
-  SectionList,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { RefreshControl, SectionList, StyleSheet, View } from 'react-native';
 import { useEffect, useRef } from 'react';
 import { useSession } from '../state/session';
 import {
@@ -19,7 +13,6 @@ import { useConversationListRefresh } from '../state/use-conversation-list-refre
 import { useLifetimeSignal } from '../state/use-lifetime-signal';
 import { usePullToRefresh } from '../state/use-pull-to-refresh';
 import { FoldContainer, useListDetail } from '../ui/columns';
-import { Glyph } from '../ui/glyph';
 import { Busy, EmptyState, Notice, errorText } from '../ui/primitives';
 import { sectionsOf, stamp } from '../ui/session-dates';
 import {
@@ -28,17 +21,14 @@ import {
   SectionLabel,
   pageScrollProps,
 } from '../ui/screen';
-import { Text, useType } from '../ui/text';
-import { pill, weights } from '../ui/theme';
-import { useAccent, usePalette, useTheme } from '../ui/theme-context';
+import { ConversationRow, StartCard } from '../ui/conversation-list';
+import { useAccent, usePalette } from '../ui/theme-context';
 import { Conversation } from './conversation';
 
 export function AgentScreen({ nested = false }: { nested?: boolean }) {
   const { api, origin } = useSession();
   const accent = useAccent();
   const c = usePalette();
-  const { radii } = useTheme();
-  const type = useType();
   const focused = useIsFocused();
   const queryClient = useQueryClient();
   const signal = useLifetimeSignal();
@@ -129,7 +119,7 @@ export function AgentScreen({ nested = false }: { nested?: boolean }) {
             sections={sectionsOf(list)}
             keyExtractor={(item) => item.id}
             stickySectionHeadersEnabled={false}
-            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
+            contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 32 }}
             refreshControl={
               <RefreshControl
                 refreshing={pull.refreshing}
@@ -139,7 +129,7 @@ export function AgentScreen({ nested = false }: { nested?: boolean }) {
             }
             ListHeaderComponent={
               <View style={{ gap: 12 }}>
-                <View style={{ marginHorizontal: -16 }}>
+                <View style={{ marginHorizontal: -20 }}>
                   <Masthead
                     eyebrow={
                       sessions.data
@@ -199,64 +189,16 @@ export function AgentScreen({ nested = false }: { nested?: boolean }) {
                 {section.title}
               </SectionLabel>
             )}
-            renderItem={({ item }) => (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${item.title || 'New conversation'}, ${item.messageCount} messages, updated ${stamp(item.updatedAt)}`}
-                accessibilityState={{
-                  selected: Boolean(split) && item.id === selected,
-                }}
+            renderItem={({ item, index, section }) => (
+              <ConversationRow
+                title={item.title || 'New conversation'}
+                stamp={stamp(item.updatedAt)}
+                messages={item.messageCount}
+                current={Boolean(split) && item.id === selected}
+                first={index === 0}
+                last={index === section.data.length - 1}
                 onPress={() => open(item.id)}
-                style={({ pressed }) => {
-                  const current = Boolean(split) && item.id === selected;
-                  return {
-                    minHeight: 48,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 12,
-                    paddingVertical: 10,
-                    paddingHorizontal: 12,
-                    borderRadius: radii.md,
-                    backgroundColor: current
-                      ? accent.fill
-                      : pressed
-                        ? c.hover
-                        : 'transparent',
-                  };
-                }}
-              >
-                {(() => {
-                  const current = Boolean(split) && item.id === selected;
-                  return (
-                    <>
-                      <Text
-                        style={[
-                          type.callout,
-                          {
-                            flex: 1,
-                            // Heavy enough to sit level with the system CJK face.
-                            fontWeight: weights.label,
-                            color: current ? accent.onFill : c.ink,
-                          },
-                        ]}
-                        numberOfLines={2}
-                      >
-                        {item.title || 'New conversation'}
-                      </Text>
-                      <Text
-                        maxFontSizeMultiplier={1.4}
-                        numberOfLines={1}
-                        style={[
-                          type.caption,
-                          current && { color: accent.onFill },
-                        ]}
-                      >
-                        {stamp(item.updatedAt)}
-                      </Text>
-                    </>
-                  );
-                })()}
-              </Pressable>
+              />
             )}
           />
         </View>
@@ -290,53 +232,5 @@ export function AgentScreen({ nested = false }: { nested?: boolean }) {
         ) : null}
       </FoldContainer>
     </PageRoot>
-  );
-}
-
-function StartCard({ busy, onPress }: { busy: boolean; onPress: () => void }) {
-  const accent = useAccent();
-  const c = usePalette();
-  const { radii, shadows } = useTheme();
-  const type = useType();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="New conversation"
-      accessibilityHint="Creates a conversation and opens it"
-      accessibilityState={{ busy, disabled: busy }}
-      disabled={busy}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        backgroundColor: pressed ? c.muted : c.card,
-        borderRadius: radii.window,
-        boxShadow: shadows.dock,
-        padding: 18,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 16,
-        opacity: busy ? 0.6 : 1,
-      })}
-    >
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={type.title}>
-          {busy ? 'Starting…' : 'What should we make?'}
-        </Text>
-        <Text style={type.callout}>
-          Describe an App, a fix or a half-formed idea.
-        </Text>
-      </View>
-      <View
-        style={{
-          width: 44,
-          height: 44,
-          borderRadius: pill,
-          backgroundColor: accent.fill,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Glyph name="plus" size={18} color={accent.onFill} />
-      </View>
-    </Pressable>
   );
 }

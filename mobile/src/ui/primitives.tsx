@@ -18,7 +18,8 @@ import {
   usePalette,
   useStatus,
 } from './theme-context';
-import { pill, weights } from './theme';
+import { pill } from './theme';
+import { byLook, weights } from './look';
 
 export { Text } from './text';
 
@@ -352,12 +353,14 @@ const useStyles = themedStyles((t) =>
     grow: { flex: 1 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     ...typeScale(t),
+    // iOS: a sheet on a soft shadow; Material: a filled card, no
+    // elevation.
     card: {
       backgroundColor: t.palette.card,
-      borderRadius: t.radii.xl,
-      padding: 18,
+      borderRadius: byLook({ ios: t.radii.xl, android: t.radii.lg }),
+      padding: byLook({ ios: 18, android: 16 }),
       gap: 12,
-      boxShadow: t.shadows.card,
+      boxShadow: byLook({ ios: t.shadows.card, android: undefined }),
     },
     noticeMark: {
       width: 34,

@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import {
   Children,
-  Fragment,
+  createContext,
+  useContext,
   useState,
   type PropsWithChildren,
   type ReactNode,
@@ -13,7 +14,8 @@ import { themedStyles, useAccent, usePalette, useTheme } from './theme-context';
 import { Glyph } from './glyph';
 import type { GlyphName } from './glyph.types';
 import { Text, useType } from './text';
-import { sizes, tileFor, tileLight, weights, type MobileTheme } from './theme';
+import { pill, sizes, tileFor, tileLight, type MobileTheme } from './theme';
+import { byLook, controls, look, weights } from './look';
 
 /** Tile radius by rendered size, on the token scale. */
 function tileRadius(size: number, radii: MobileTheme['radii']) {
@@ -121,10 +123,14 @@ export function GlyphTile({
   glyph,
   tone = 'muted',
   fill,
-  size = 34,
+  size = byLook({ ios: 30, android: 40 }),
 }: {
   glyph: GlyphName;
-  tone?: 'muted' | 'accent' | 'ink' | 'fill';
+  /**
+   * `lead`: a list row's leading icon, a Settings-style accent tile on iOS
+   * and the plain list icon on Android.
+   */
+  tone?: 'muted' | 'accent' | 'ink' | 'fill' | 'lead';
   /** A tile fill; the glyph turns white. Overrides `tone`. */
   fill?: string;
   size?: number;
@@ -135,10 +141,18 @@ export function GlyphTile({
   const colors = fill
     ? { bg: fill, fg: c.onTile }
     : {
-        muted: { bg: c.muted, fg: c.ink },
+        muted: byLook({
+          ios: { bg: c.muted, fg: c.ink },
+          // Material's list icon: the glyph alone, in the secondary ink.
+          android: { bg: 'transparent', fg: c.inkSoft },
+        }),
         accent: { bg: accent.tint, fg: accent.ink },
         ink: { bg: c.ink, fg: c.card },
         fill: { bg: accent.fill, fg: accent.onFill },
+        lead: byLook({
+          ios: { bg: accent.fill, fg: accent.onFill },
+          android: { bg: 'transparent', fg: c.inkSoft },
+        }),
       }[tone];
   return (
     <View
@@ -146,18 +160,30 @@ export function GlyphTile({
       style={{
         width: size,
         height: size,
-        borderRadius: tileRadius(size, radii),
+        // iOS: a Settings-style squircle; Material: a round avatar.
+        borderRadius: byLook({ ios: tileRadius(size, radii), android: pill }),
         backgroundColor: colors.bg,
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
-      <Glyph name={glyph} size={size * 0.48} color={colors.fg} />
+      <Glyph
+        name={glyph}
+        size={byLook({ ios: size * 0.56, android: 22 })}
+        color={colors.fg}
+      />
     </View>
   );
 }
 
-/** A card sheet of rows separated by hairlines. */
+/** Whether a row is the last of its group, for its separator. */
+const LastInGroup = createContext(true);
+
+/**
+ * A group of rows. iOS: an inset grouped list, rows on one card sheet,
+ * separators inset to the text. Android: a Material list, rows on the
+ * ground without dividers.
+ */
 export function Group({ children }: PropsWithChildren) {
   const groupStyles = useGroupStyles();
   const items = Children.toArray(children).filter(Boolean);
@@ -165,10 +191,9 @@ export function Group({ children }: PropsWithChildren) {
     <View style={groupStyles.sheet}>
       <View style={groupStyles.clip}>
         {items.map((child, index) => (
-          <Fragment key={index}>
-            {index ? <View style={groupStyles.rule} /> : null}
+          <LastInGroup.Provider key={index} value={index === items.length - 1}>
             {child}
-          </Fragment>
+          </LastInGroup.Provider>
         ))}
       </View>
     </View>
@@ -199,6 +224,29 @@ export function ListRow({
 }) {
   const c = usePalette();
   const type = useType();
+  const last = useContext(LastInGroup);
+  const text = (
+    <View style={rowStyles.text}>
+      <View style={rowStyles.title}>
+        <Text
+          style={[
+            // A list item's headline: iOS's body row, Material's 16/500.
+            byLook({ ios: type.body, android: type.heading }),
+            { flexShrink: 1 },
+          ]}
+          numberOfLines={2}
+        >
+          {title}
+        </Text>
+        {mark ? <Glyph name={mark.glyph} size={11} color={c.inkSoft} /> : null}
+      </View>
+      {detail ? (
+        <Text style={type.small} numberOfLines={2}>
+          {detail}
+        </Text>
+      ) : null}
+    </View>
+  );
   return (
     <Pressable
       accessibilityRole="button"
@@ -210,29 +258,34 @@ export function ListRow({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
+      android_ripple={{ color: c.pressed }}
       style={({ pressed }) => [
         rowStyles.row,
-        pressed && { backgroundColor: c.hover },
+        look === 'ios' && pressed && { backgroundColor: c.hover },
       ]}
     >
       {leading}
-      <View style={rowStyles.text}>
-        <View style={rowStyles.title}>
-          <Text style={[type.heading, { flexShrink: 1 }]} numberOfLines={2}>
-            {title}
-          </Text>
-          {mark ? (
-            <Glyph name={mark.glyph} size={11} color={c.inkSoft} />
-          ) : null}
+      {look === 'ios' ? (
+        // The separator runs under the text to the trailing edge.
+        <View
+          style={[
+            rowStyles.body,
+            !last && {
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: c.hairline,
+            },
+          ]}
+        >
+          {text}
+          {trailing}
+          <Glyph name="chevron" size={13} color={c.outline} />
         </View>
-        {detail ? (
-          <Text style={type.small} numberOfLines={2}>
-            {detail}
-          </Text>
-        ) : null}
-      </View>
-      {trailing}
-      <Glyph name="chevron" size={12} color={c.inkSoft} />
+      ) : (
+        <>
+          {text}
+          {trailing}
+        </>
+      )}
     </Pressable>
   );
 }
@@ -297,7 +350,11 @@ export function ShortcutTile({
         maxFontSizeMultiplier={1.3}
         style={[
           type.caption,
-          { color: muted ? c.inkSoft : c.ink, maxWidth: width },
+          {
+            fontWeight: weights.strong,
+            color: muted ? c.inkSoft : c.ink,
+            maxWidth: width,
+          },
         ]}
       >
         {label}
@@ -330,30 +387,55 @@ export function AddTile({ size = 44 }: { size?: number }) {
 }
 
 const useGroupStyles = themedStyles((t) =>
-  StyleSheet.create({
-    sheet: {
-      backgroundColor: t.palette.card,
-      borderRadius: t.radii.lg,
-      boxShadow: t.shadows.card,
+  StyleSheet.create(
+    byLook({
+      ios: {
+        sheet: { backgroundColor: t.palette.card, borderRadius: t.radii.md },
+        clip: { borderRadius: t.radii.md, overflow: 'hidden' },
+      },
+      android: {
+        sheet: {},
+        clip: { borderRadius: t.radii.md, overflow: 'hidden' },
+      },
+    }),
+  ),
+);
+
+const rowStyles = StyleSheet.create(
+  byLook({
+    ios: {
+      row: {
+        minHeight: controls.row,
+        paddingLeft: controls.inset,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+      },
+      body: {
+        flex: 1,
+        alignSelf: 'stretch',
+        minHeight: controls.row,
+        paddingVertical: 10,
+        paddingRight: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+      },
+      text: { flex: 1, gap: 1 },
+      title: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     },
-    clip: { borderRadius: t.radii.lg, overflow: 'hidden' },
-    rule: {
-      height: StyleSheet.hairlineWidth,
-      backgroundColor: t.palette.hairline,
-      marginLeft: 16,
+    android: {
+      row: {
+        minHeight: controls.row,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 16,
+      },
+      body: {},
+      text: { flex: 1, gap: 0 },
+      title: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     },
   }),
 );
-
-const rowStyles = StyleSheet.create({
-  row: {
-    minHeight: 60,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  text: { flex: 1, gap: 2 },
-  title: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-});

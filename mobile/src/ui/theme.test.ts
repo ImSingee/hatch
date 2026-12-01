@@ -6,6 +6,7 @@ import {
   contrast,
   resolvePreset,
 } from '../../../packages/hatch-design-tokens/src';
+import { faceFor } from './habits';
 import { mobileThemeOf, tileLight, tiles } from './theme';
 
 const ACCENTS = Object.entries(tokens.accents);
@@ -26,7 +27,8 @@ describe('the desk theme on mobile', () => {
     expect(theme.status).toEqual(old.status);
     expect(theme.shadows).toEqual(old.shadows);
     expect(theme.radii).toEqual(old.radii);
-    expect(theme.fonts).toEqual(old.fonts);
+    // The default sans face draws with the phone's own font (`faceFor`).
+    expect(theme.fonts).toEqual({ ...old.fonts, sans: undefined });
     expect(tileLight).toBe(old.tileLight);
   });
 });
@@ -41,6 +43,13 @@ describe.each(THEME_PRESET_NAMES)(
       theme: mobileThemeOf(resolvePreset(preset, color)),
     }));
     const { palette: c, status } = themes[0].theme;
+
+    // Android's navigation bar is the sunken surface; its labels and icons
+    // are ink and secondary ink.
+    it('keeps navigation bar labels readable', () => {
+      for (const ink of [c.ink, c.inkSoft])
+        expect(contrast(ink, c.sunken)).toBeGreaterThanOrEqual(4.5);
+    });
 
     it.each([c.ground, c.card, c.muted, c.sunken])(
       'keeps body, secondary and error text readable on %s',
@@ -60,6 +69,11 @@ describe.each(THEME_PRESET_NAMES)(
       // Links and quiet buttons on every surface, and labels on the tint.
       for (const surface of [c.ground, c.card, c.muted, accent.tint])
         expect(contrast(accent.ink, surface)).toBeGreaterThanOrEqual(4.5);
+      // Android: a selected filter chip and the navigation bar's open tab
+      // draw ink on the accent tint; iOS's grey buttons draw the accent ink
+      // on the muted fill.
+      expect(contrast(c.ink, accent.tint)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(accent.ink, c.muted)).toBeGreaterThanOrEqual(4.5);
     });
 
     it.each(themes)(
@@ -82,3 +96,18 @@ describe.each(THEME_PRESET_NAMES)(
     });
   },
 );
+
+// A theme without a face of its own draws with the phone's font, as Apps
+// built with `@hatch/ui` do; a face the theme names stays.
+describe('platform faces', () => {
+  it('draws the default and system sans faces with the platform font', () => {
+    expect(faceFor('Nunito', 'sans')).toBeUndefined();
+    expect(faceFor('system', 'sans')).toBeUndefined();
+    expect(faceFor('Fraunces', 'sans')).toBe('Fraunces');
+  });
+
+  it('keeps the bundled mono face', () => {
+    expect(faceFor('JetBrains Mono', 'mono')).toBe('JetBrains Mono');
+    expect(faceFor('system', 'mono')).toBeUndefined();
+  });
+});

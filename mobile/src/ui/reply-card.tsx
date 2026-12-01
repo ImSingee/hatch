@@ -20,7 +20,7 @@ import { shownAnswers } from './notification-content-model';
 import { notificationTime } from './notification-status';
 import { Card, Tag } from './primitives';
 import { Text, useType } from './text';
-import { weights } from './theme';
+import { weights } from './look';
 import { usePalette, useStatus, useTheme } from './theme-context';
 
 const viaLabels: Record<string, string> = {
