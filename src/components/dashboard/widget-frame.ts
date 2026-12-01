@@ -4,6 +4,7 @@
  * module (no React/DOM-host imports) so the protocol can be unit-tested against
  * a real iframe without rendering the whole dashboard.
  */
+import { inlineJson } from '~lib/inline-script';
 
 /** postMessage tag for every host<->widget-frame message. */
 export const WIDGET_CHANNEL = '__hatchWidget';
@@ -46,20 +47,20 @@ export function toModuleDataUrl(code: string): string {
  * - `generation` binds both directions of the postMessage protocol to this
  *   exact document load, so delayed messages from an older load are ignored.
  *
- * `moduleUrl` is a base64 `data:` URL (no quotes / `</script`), so inlining it
- * is safe.
+ * Every value goes into the bootstrap script as {@link inlineJson}, so none
+ * can end the script or change meaning.
  */
 export function widgetFrameHtml(
   moduleUrl: string,
   initialUnits: { w: number; h: number },
   generation: string,
 ): string {
-  const units = JSON.stringify({
+  const units = inlineJson({
     w: Math.round(initialUnits.w),
     h: Math.round(initialUnits.h),
   });
-  const channel = JSON.stringify(WIDGET_CHANNEL);
-  const frameGeneration = JSON.stringify(generation);
+  const channel = inlineJson(WIDGET_CHANNEL);
+  const frameGeneration = inlineJson(generation);
   // Run the widget in its own iframe document/realm instead of the dashboard
   // page: a crashing or DOM-mutating widget can no longer corrupt the dashboard,
   // and top-navigation/popups stay blocked (sandbox omits those tokens). The
@@ -157,7 +158,7 @@ body{font:14px/1.5 system-ui,-apple-system,sans-serif}
         };
       },
     };
-    const m = await import(${JSON.stringify(moduleUrl)});
+    const m = await import(${inlineJson(moduleUrl)});
     if (typeof m.mount !== 'function') throw new Error('widget does not export mount()');
     m.mount(el, context);
     parent.postMessage({ [channel]: 'ready', generation }, '*');

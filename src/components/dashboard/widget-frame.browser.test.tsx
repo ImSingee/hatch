@@ -183,6 +183,29 @@ test('widget mount receives inlined grid units and measured pixel size', async (
   }
 });
 
+test('the frame generation reaches the frame exactly as given', async () => {
+  // Inlined as JSON into the bootstrap module script; markup-like text and
+  // line separators must neither end the script nor change the value.
+  const generation = '</script><!--<script>\u2028\u2029&>';
+  const { messages, cleanup } = mountReporter(
+    300,
+    200,
+    4,
+    3,
+    REPORTER_WIDGET,
+    generation,
+  );
+  try {
+    await vi.waitFor(() =>
+      expect(protocolMessages(messages, 'ready')).toContainEqual(
+        expect.objectContaining({ generation }),
+      ),
+    );
+  } finally {
+    cleanup();
+  }
+});
+
 test('full-height widget padding does not create vertical overflow', async () => {
   const { iframe, messages, cleanup } = mountReporter(
     300,
