@@ -13,6 +13,7 @@ import { useNativeAppRuntime } from '../state/native-apps';
 import { useSession } from '../state/session';
 import { useLinkedId } from '../state/use-linked-id';
 import { useWebHistoryBack } from '../state/use-web-history-back';
+import { appBack } from '../ui/app-back';
 import { AppControls, ClearOfAppBar } from '../ui/app-chrome';
 import { NativeAppSurface } from '../ui/native-app-surface';
 import { Busy, Notice, errorText } from '../ui/primitives';
@@ -72,20 +73,19 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
       };
     }, []),
   );
-  const nativeId = native?.id;
-  // Back on Android, from the back gesture or the row's back button: a
-  // native App steps back through its own pages first, and the screen is
-  // left only when it has none. A web App's pages are stepped through by
-  // `useWebHistoryBack`, which intercepts `router.back()`.
-  const back = useCallback(() => {
-    if (!nativeId) {
-      router.back();
-      return;
-    }
-    void appRuntime.handleBack(nativeId).then((handled) => {
-      if (focused.current && !handled && router.canGoBack()) router.back();
-    });
-  }, [nativeId]);
+  const nativeId = native?.id ?? null;
+  // Back on Android, from the back gesture or the row's back button.
+  const back = useCallback(
+    () =>
+      void appBack({
+        nativeId,
+        askApp: (appId) => appRuntime.handleBack(appId),
+        isFocused: () => focused.current,
+        canLeave: () => router.canGoBack(),
+        leave: () => router.back(),
+      }),
+    [nativeId],
+  );
   useFocusEffect(
     useCallback(() => {
       if (beside || !nativeId || Platform.OS !== 'android') return;

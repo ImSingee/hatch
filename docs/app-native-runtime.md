@@ -323,9 +323,11 @@ The order is the new key's files, then `state.json`, then
 - **Then the list, then cleanup.** The root signs the next list, the key's
   secret is deleted, and only then is the pending entry cleared.
 - **Recovery.** The next change to the key set, or the next trust read (what
-  shells fetch), finishes a revocation still pending. Revoking a key the
-  list already names also finishes what was left undone, without signing a
-  new list.
+  shells fetch), finishes a revocation still pending. When finishing it
+  fails again, the trust read still answers with the current trust material
+  and the revocation stays pending, because shells read the trust before they
+  open any package. Revoking a key the list already names also finishes what
+  was left undone, without signing a new list.
 - **A rotation whose revocation fails.** If the rotation took effect but the
   revocation failed, the response says so (`previousRevocationPending`)
   instead of failing. Rotating again would replace the new key, so the

@@ -64,7 +64,7 @@ import {
 } from './reply-card';
 import { Text, useType } from './text';
 import { pill, type Palette, type Status } from './theme';
-import { controls, weights } from './look';
+import { weights } from './look';
 import {
   themedStyles,
   useAccent,
@@ -1293,7 +1293,7 @@ const useStyles = themedStyles(({ palette: c, radii, status }) =>
       alignItems: 'center',
       alignSelf: 'flex-start',
       gap: 6,
-      minHeight: controls.target,
+      minHeight: 44,
       paddingHorizontal: 8,
       marginHorizontal: -8,
       borderRadius: radii.sm,

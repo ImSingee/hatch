@@ -1,6 +1,6 @@
 import { AttachmentMenu, Choice } from '../ui/native-controls';
 import { NativeField, type NativeFieldRef } from '../ui/native-field';
-import { controls, raised } from '../ui/look';
+import { raised } from '../ui/look';
 import {
   skipToken,
   useIsMutating,
@@ -1021,7 +1021,7 @@ function ConversationBody({
                           disabled={busy}
                           onPress={() => setDraft(text)}
                           style={({ pressed }) => ({
-                            minHeight: controls.target,
+                            minHeight: 44,
                             flexDirection: 'row',
                             alignItems: 'center',
                             gap: 10,

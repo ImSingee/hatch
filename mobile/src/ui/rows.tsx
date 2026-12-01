@@ -338,7 +338,7 @@ export function ShortcutTile({
       onLongPress={onLongPress}
       style={({ pressed }) => ({
         width,
-        minHeight: controls.target,
+        minHeight: 44,
         alignItems: 'center',
         gap: 7,
         opacity: pressed ? 0.7 : 1,
