@@ -661,6 +661,24 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
           expect(rotation.trust.revocations!.keyIds).not.toContain(
             rotation.previousKeyId,
           );
+          // While the revocation keeps failing, shells still read the trust
+          // material (they need it to open any package): the read serves
+          // the current key set and leaves the revocation pending.
+          fixture.credential = CREDENTIALS.session;
+          const served = await client.apps.nativePackage.trust();
+          expect(served.releaseKeys).toContainEqual(
+            expect.objectContaining({
+              keyId: rotation.previousKeyId,
+              active: false,
+              revoked: false,
+            }),
+          );
+          expect(served.releaseKeys).toContainEqual(
+            expect.objectContaining({ keyId: rotation.keyId, active: true }),
+          );
+          expect((await keys.readSigningKeys())!.pendingRevocations).toEqual([
+            rotation.previousKeyId,
+          ]);
         },
       );
       // With the tool working again, the next trust read revokes it.

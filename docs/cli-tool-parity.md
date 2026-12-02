@@ -411,8 +411,11 @@ shells load; `hatch app runtime-trust [--out-dir <dir>]` calls
 `AppService/GetAppRuntimeTrust` and prints (or writes, for `nsh verify`) the
 instance's root public keys, release key certificates and revocation list.
 Both use the same `src/server/apps/native/` services the native shells will
-call, and are read-only (getting a package signs it if it was not signed
-yet). There is no Web UI for either: the web player runs the deployment's
+call, and are read-only except for two steps they finish on the way:
+getting a package signs it if it was not signed yet, and reading the trust
+finishes a release key revocation an earlier change left pending (a new
+signed revocation list, the key's secret deleted), serving the current trust
+if that fails again. There is no Web UI for either: the web player runs the deployment's
 own linked module, not the package. Sessions, API keys and Run JWTs have the
 same authority, and no operation is bound to a device or browser. `app get`
 shows the live frontend's `frontend.runtime`, `frontend.nshVersion` and

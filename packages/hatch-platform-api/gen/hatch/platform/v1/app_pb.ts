@@ -3943,7 +3943,7 @@ export type RotateAppReleaseKeyResponse =
 
     /**
      * The rotation took effect but revoking `previous_key_id` failed: it stays
-     * pending, and the next change to the keys or trust read revokes it. Do
+     * pending, and the next change to the keys or trust read retries it. Do
      * not rotate again to retry, which would replace the new key.
      *
      * @generated from field: bool previous_revocation_pending = 5;
@@ -4380,6 +4380,9 @@ export const AppService: GenService<{
   /**
    * What native shells verify packages with: the root public keys, the
    * release key certificates and the revocation list. Public material only.
+   * It first finishes a revocation an earlier change left pending; if that
+   * fails again, it returns the trust as it stands and the next change or
+   * trust read retries what is left.
    *
    * @generated from rpc hatch.platform.v1.AppService.GetAppRuntimeTrust
    */

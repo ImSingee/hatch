@@ -85,6 +85,9 @@ service AppService {
   rpc GetAppPackage(GetAppPackageRequest) returns (stream GetAppPackageResponse);
   // What native shells verify packages with: the root public keys, the
   // release key certificates and the revocation list. Public material only.
+  // It first finishes a revocation an earlier change left pending; if that
+  // fails again, it returns the trust as it stands and the next change or
+  // trust read retries what is left.
   rpc GetAppRuntimeTrust(GetAppRuntimeTrustRequest) returns (GetAppRuntimeTrustResponse);
   // Certify a new release key under the instance's root and sign every
   // package with it from now on (live packages are signed with it when next
@@ -1214,7 +1217,7 @@ message RotateAppReleaseKeyResponse {
   // The trust material after the change.
   AppRuntimeTrust trust = 4;
   // The rotation took effect but revoking `previous_key_id` failed: it stays
-  // pending, and the next change to the keys or trust read revokes it. Do
+  // pending, and the next change to the keys or trust read retries it. Do
   // not rotate again to retry, which would replace the new key.
   bool previous_revocation_pending = 5;
 }

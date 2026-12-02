@@ -15,10 +15,13 @@ const apnsEnvironment =
 // Without it a recall replaces the notification with a silent placeholder.
 const notificationFiltering = process.env.HATCH_NOTIFICATION_FILTERING === '1';
 
-// Nunito and JetBrains Mono are linked into the native projects, so text is
-// set in them from the first frame. The family names match
-// `packages/hatch-design-tokens/tokens.json`. iOS reads the family from each
-// file; Android needs every weight declared.
+// Nunito and JetBrains Mono are linked into the native projects, so a face
+// is ready from the first frame. Code and identifiers draw in JetBrains Mono.
+// Text in the default sans face (Nunito) or `system` does not draw in
+// Nunito: it uses the platform's font, SF Pro or Roboto (`faceFor` in
+// src/ui/habits.ts); a sans face a theme names draws as named. The family
+// names match `packages/hatch-design-tokens/tokens.json`. iOS reads the
+// family from each file; Android needs every weight declared.
 const fontFile = (family: string, face: string) =>
   `./node_modules/@expo-google-fonts/${family}/${face}/${face.replace(/^\d+/, (weight) => `${family === 'nunito' ? 'Nunito' : 'JetBrainsMono'}_${weight}`)}.ttf`;
 const nunito = ['500Medium', '600SemiBold', '700Bold', '800ExtraBold'];

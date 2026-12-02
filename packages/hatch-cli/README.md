@@ -807,8 +807,14 @@ with its `keyId` and base64 `publicKey`, release keys with their
 `certificate` (the JSON nsh-package writes), `apps`, `notBefore`, `notAfter`,
 `active` and `revoked`, and the revocation list's `sequence`, `issuedAt`,
 `keyIds`, `packageSha256s` and `signed` JSON. It is public material; no
-private key is returned. `initialized` is false and the lists are empty until
-the first native deployment created the instance's keys. `--out-dir` writes
+private key is returned. It does not change the keys, with one exception: a
+revocation an earlier `app release-key` change left pending is finished
+first, so the root signs the next revocation list with that key added and its
+secret key is deleted. If finishing it fails again, the command prints the
+trust material as it stands (the key shows `revoked` only if the new list was
+already written), and the next change or trust read retries what is left.
+`initialized` is false and the lists are empty until the first native
+deployment created the instance's keys. `--out-dir` writes
 `root-<keyId>.pub`, `release-<keyId>.cert` and `revocations.json` there,
 replacing files of those names, and adds their paths as `files`. Relative
 `--out` and `--out-dir` paths are read against `--workdir` (default: the
@@ -839,13 +845,13 @@ it replaces keeps verifying the packages it signed. It prints `{ keyId,
 previousKeyId, previousRevoked, previousRevocationPending, trust }`, with
 `trust` as `app runtime-trust` prints it. `previousRevocationPending: true`
 means the rotation took effect but revoking the previous key failed: it stays
-pending, and the next key change or trust read revokes it. Do not rotate again
-to retry, which would replace the new key. `--expect-active <key-id>` rotates only while
-that key (the active one `app runtime-trust` shows) is still active; otherwise
-it fails with `RELEASE_KEY_CHANGED` (exit 6) without rotating (it may still
-finish a revocation an earlier change left pending). Pass it so a
-failed `rotate` can be retried as is: if the failed call's rotation took
-effect, the retry is refused instead of replacing (and, with
+pending, and the next key change or trust read retries it. Do not rotate again
+to retry, which would replace the new key. `--expect-active <key-id>` rotates
+only while that key (the active one `app runtime-trust` shows) is still
+active; otherwise it fails with `RELEASE_KEY_CHANGED` (exit 6) without
+rotating (it may still finish a revocation an earlier change left pending).
+Pass it so a failed `rotate` can be retried as is: if the failed call's
+rotation took effect, the retry is refused instead of replacing (and, with
 `--revoke-previous`, revoking) the new key.
 
 `app release-key revoke <key-id>` revokes a key that is not active (for one

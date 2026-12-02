@@ -169,6 +169,14 @@ export function Button({
 }
 
 /**
+ * The square an `IconButton` of `size` takes: the circle, grown to the
+ * platform's touch target (44 points, 48 dp) when it is smaller.
+ */
+export function iconButtonTarget(size: number): number {
+  return Math.max(size, controls.target);
+}
+
+/**
  * A round control for toolbar-style actions, at least the platform's touch
  * target (44 points, 48 dp).
  */
@@ -220,7 +228,7 @@ export function IconButton({
     }),
   }[tone];
   const { shadows } = useTheme();
-  const target = Math.max(size, controls.target);
+  const target = iconButtonTarget(size);
   return (
     <Pressable
       accessibilityRole="button"

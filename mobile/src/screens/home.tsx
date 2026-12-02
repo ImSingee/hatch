@@ -7,6 +7,7 @@ import { useLifetimeSignal } from '../state/use-lifetime-signal';
 import { usePullToRefresh } from '../state/use-pull-to-refresh';
 import { FoldContainer, TileGrid, useFoldSplit } from '../ui/columns';
 import { Glyph } from '../ui/glyph';
+import { controls } from '../ui/look';
 import { Busy, Notice, errorText } from '../ui/primitives';
 import { AddTile, AppTile, ShortcutTile, useShortcutGrid } from '../ui/rows';
 import {
@@ -158,7 +159,7 @@ export function HomeScreen({ nested = false }: { nested?: boolean }) {
                 })
               }
               style={({ pressed }) => ({
-                minHeight: 44,
+                minHeight: controls.target,
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 4,

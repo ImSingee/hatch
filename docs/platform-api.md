@@ -318,9 +318,39 @@ which returns only public material: root public keys, release key
 certificates and the signed revocation list. Both accept every credential
 type. `GetAppPackage` answers `APP_NOT_DEPLOYED`, `APP_NOT_NATIVE` or
 `APP_PACKAGE_UNAVAILABLE` (a native deployment released before packages were
-signed; deploy again), all `failed_precondition` with logical status 409. See
-[Signed packages](app-native-runtime.md#signed-packages) and `hatch app
-package` in the [CLI README](../packages/hatch-cli/README.md).
+signed; deploy again), all `failed_precondition` with logical status 409.
+`GetAppRuntimeTrust` first finishes a release key revocation an earlier change
+left pending; if that fails again, it returns the trust material as it stands
+(the key shows revoked only if the new list was already written), so shells
+can still open packages, and the next change or trust read retries what is left.
+
+`RotateAppReleaseKey` certifies a new release key under the instance's root
+and signs every package with it from now on; live packages are signed with it
+when next asked for, at the same build number. The key it replaces keeps
+verifying the packages it signed unless `revoke_previous` revokes it in the
+same change. `expected_active_key_id` makes the call a compare and swap: it
+rotates only while that key is active and otherwise answers
+`RELEASE_KEY_CHANGED` without rotating, so a failed call can be retried as is.
+The response carries the new `key_id`, `previous_key_id`, `previous_revoked`,
+`previous_revocation_pending` and the trust after the change.
+`previous_revocation_pending` is true when the rotation took effect but
+revoking the previous key failed: it stays pending, the next change or trust
+read retries it, and the caller must not rotate again to retry.
+`RevokeAppReleaseKey` revokes a release key that is not active: the root signs
+the next revocation list with it added and its secret is deleted. Revoking a
+key the list already names signs no new list, finishes what an interrupted
+revocation left undone and returns `already_revoked: true`. Both return the
+trust after the change and accept every credential type; the root key does
+not rotate.
+
+Their public error codes are `SIGNING_KEYS_UNINITIALIZED` (no native
+deployment has created the keys yet), `RELEASE_KEY_CHANGED`
+(`expected_active_key_id` is no longer active) and `RELEASE_KEY_ACTIVE`
+(revoking the active key: rotate first), all `failed_precondition` with
+logical status 409, and `RELEASE_KEY_NOT_FOUND` (`not_found`, 404) for a key
+the instance never had. See [Signed packages](app-native-runtime.md#signed-packages),
+`hatch app package`, `hatch app runtime-trust` and `hatch app release-key` in
+the [CLI README](../packages/hatch-cli/README.md).
 
 ## Errors and recovery
 

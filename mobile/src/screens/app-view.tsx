@@ -13,6 +13,7 @@ import { useNativeAppRuntime } from '../state/native-apps';
 import { useSession } from '../state/session';
 import { useLinkedId } from '../state/use-linked-id';
 import { useWebHistoryBack } from '../state/use-web-history-back';
+import { appBack } from '../ui/app-back';
 import { AppControls, ClearOfAppBar } from '../ui/app-chrome';
 import { NativeAppSurface } from '../ui/native-app-surface';
 import { Busy, Notice, errorText } from '../ui/primitives';
@@ -62,27 +63,44 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
   const native =
     appRuntime.available && app.data?.runtime === 'native' ? app.data : null;
   const runtime = useNativeAppRuntime();
-  // Android's back gesture goes back in the App first, then leaves the screen.
+  // The App answers a back later: by then this screen may have gone, or
+  // gone and come back. Each time the screen is focused is a new visit, and
+  // an answer counts only on the visit its back started in.
+  const visits = useRef(0);
+  const visit = useRef<number | null>(null);
   useFocusEffect(
     useCallback(() => {
-      if (beside || !native || Platform.OS !== 'android') return;
-      const appId = native.id;
-      // The App answers later: by then this screen may have gone.
-      let focused = true;
+      visits.current += 1;
+      visit.current = visits.current;
+      return () => {
+        visit.current = null;
+      };
+    }, []),
+  );
+  const nativeId = native?.id ?? null;
+  // Back on Android, from the back gesture or the row's back button.
+  const back = useCallback(() => {
+    const started = visit.current;
+    void appBack({
+      nativeId,
+      askApp: (appId) => appRuntime.handleBack(appId),
+      isFocused: () => started !== null && visit.current === started,
+      canLeave: () => router.canGoBack(),
+      leave: () => router.back(),
+    });
+  }, [nativeId]);
+  useFocusEffect(
+    useCallback(() => {
+      if (beside || !nativeId || Platform.OS !== 'android') return;
       const subscription = BackHandler.addEventListener(
         'hardwareBackPress',
         () => {
-          void appRuntime.handleBack(appId).then((handled) => {
-            if (focused && !handled && router.canGoBack()) router.back();
-          });
+          back();
           return true;
         },
       );
-      return () => {
-        focused = false;
-        subscription.remove();
-      };
-    }, [beside, native]),
+      return () => subscription.remove();
+    }, [beside, nativeId, back]),
   );
   let destination: BrowserDestination | null = null;
   let invalid: unknown = null;
@@ -129,7 +147,12 @@ export function AppView({ id, slug, entryHash, label, beside }: AppViewProps) {
   const name = label || app.data?.name || 'App';
   return (
     <View style={{ flex: 1, backgroundColor: c.card }}>
-      <AppControls onReload={retry} inPageBack={inPageBack} beside={beside} />
+      <AppControls
+        onReload={retry}
+        onBack={back}
+        inPageBack={inPageBack}
+        beside={beside}
+      />
       {invalid ||
       linked.error ||
       (handoff.error && !native) ||
