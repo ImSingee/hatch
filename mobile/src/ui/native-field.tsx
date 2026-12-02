@@ -12,7 +12,7 @@ import { useImperativeHandle, useRef, type Ref } from 'react';
 import { IconButton, iconButtonTarget } from './button';
 import { Glyph } from './glyph';
 import { themedStyles, useAccent, usePalette, useTheme } from './theme-context';
-import { byLook } from './look';
+import { byLook, controls } from './look';
 import { pill } from './theme';
 import { useFieldState } from './use-field-state';
 
@@ -97,7 +97,7 @@ export function NativeField({
       onPress={() => input.current?.focus()}
       style={[
         {
-          minHeight: 44,
+          minHeight: controls.target,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 10,

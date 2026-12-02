@@ -19,7 +19,7 @@ import {
 import { Text, useType } from '../src/ui/text';
 import { meTab, tabDetails } from '../src/ui/navigation';
 import { pill } from '../src/ui/theme';
-import { weights } from '../src/ui/look';
+import { controls, weights } from '../src/ui/look';
 import { useAccent, usePalette, useTheme } from '../src/ui/theme-context';
 
 type Start = TabId | 'more';
@@ -130,7 +130,7 @@ export default function NavigationSettings() {
                   disabled={saving}
                   onPress={() => void save({ ...p, defaultTab: item.id })}
                   style={({ pressed }) => ({
-                    minHeight: 44,
+                    minHeight: controls.target,
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 8,

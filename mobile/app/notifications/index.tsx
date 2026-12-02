@@ -52,7 +52,7 @@ import { AnswerLine } from '../../src/ui/reply-card';
 import { ScrollScreen } from '../../src/ui/screen';
 import { Text, useType } from '../../src/ui/text';
 import { pill, tileFor } from '../../src/ui/theme';
-import { weights } from '../../src/ui/look';
+import { controls, weights } from '../../src/ui/look';
 import {
   themedStyles,
   useAccent,
@@ -709,7 +709,7 @@ const useStyles = themedStyles((t) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
-      minHeight: 44,
+      minHeight: controls.target,
       marginLeft: 26,
       paddingHorizontal: 12,
       borderRadius: t.radii.md,
@@ -719,7 +719,7 @@ const useStyles = themedStyles((t) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      minHeight: 44,
+      minHeight: controls.target,
       paddingHorizontal: 10,
       marginLeft: -10,
       borderRadius: t.radii.md,
@@ -735,14 +735,14 @@ const useStyles = themedStyles((t) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
-      minHeight: 44,
+      minHeight: controls.target,
       paddingHorizontal: 14,
     },
     quietLine: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
-      minHeight: 44,
+      minHeight: controls.target,
       paddingHorizontal: 14,
       paddingVertical: 8,
       borderTopWidth: StyleSheet.hairlineWidth,
@@ -793,7 +793,7 @@ const useStyles = themedStyles((t) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      minHeight: 44,
+      minHeight: controls.target,
       paddingHorizontal: 14,
       borderRadius: pill,
       backgroundColor: t.palette.card,
