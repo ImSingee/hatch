@@ -877,6 +877,47 @@ Errors:
   yet) exit 6.
 - `RELEASE_KEY_NOT_FOUND` exits 5.
 
+## Native capabilities
+
+```sh
+hatch app native list <id-or-slug> --json
+hatch app native grant <id-or-slug> health --param types=steps,sleep --json
+hatch app native grant <id-or-slug> media --no-params
+hatch app native revoke <id-or-slug> health
+```
+
+A native App declares the device features it uses in `app.native` (catalog
+ids such as `health`, `widget` or `media`, some with static params such as
+`health` `types`). Declaring only asks: native shells give the App a
+capability once it is granted here or on the App's manage page, and apply a
+change the next time they open the App.
+
+`app native list` prints `{ appId, catalogVersion, native, capabilities }`.
+Each capability has `capability`, `state` (`granted`: declared and granted;
+`ungranted`: declared, not granted; `undeclared`: a grant kept from a
+deployment that declared it, not in effect until a deployment declares it
+again), `declared`, `declaredParams`, `sensitive` (each device also asks its
+user before the App uses it) and `grant`: `{ params, effectiveParams,
+grantedAt, grantedBy, grantedByName }` or null. `effectiveParams` are the
+granted values the live deployment also declares; `grantedBy` is a user id,
+or `agent` for a grant made inside an Agent Run. `native` is false when the
+live deployment has no native frontend.
+
+`app native grant` grants every declared param value unless `--param
+<name>=<value>[,<value>...]` (repeat it per param) names the exact values or
+`--no-params` grants none. Granting again replaces the grant and records the
+new grantor. `app native revoke` removes a grant; revoking a capability
+without one changes nothing. Both print the same view as `list`.
+
+Errors: a missing App or capability, an unknown capability id, `--param`
+values outside the catalog, `--param` twice for one name, `--param` with
+`--no-params`, and either flag outside `grant` exit 2 with
+`invalid_arguments` before any request. An unknown App exits 5 with
+`NOT_FOUND`. `NATIVE_CAPABILITY_NOT_DECLARED` (the live deployment does not
+declare it), `APP_NOT_DEPLOYED` and `APP_NOT_NATIVE` exit 6;
+`NATIVE_CAPABILITY_PARAMS_NOT_DECLARED` (params beyond the declared ones) and
+`NATIVE_CAPABILITY_UNKNOWN` exit 2.
+
 ## App icons and image generation
 
 ```sh

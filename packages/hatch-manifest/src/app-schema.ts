@@ -19,6 +19,12 @@ import {
   APP_TASK_NAME_RE,
 } from './identifiers.js';
 import { appAccessSchema } from './app-access.js';
+import {
+  NATIVE_CAPABILITY_IDS,
+  isNativeCapabilityId,
+  normalizeNativeCapabilityParams,
+  type NativeCapabilityEntry,
+} from './native-capabilities.js';
 
 export {
   APP_ID_RE,
@@ -150,6 +156,59 @@ const appRoutesSchema = z
       }
       seen.add(route.path);
     }
+  });
+
+/**
+ * `app.native`: the native capabilities a `native` App uses, each an id from
+ * the catalog (`native-capabilities.ts`) or `{ id, params }` with its static
+ * params. Declaring only asks: the App gets a capability once it is granted
+ * on the platform. Normalized to `{ id, params }` in declaration order.
+ */
+export const appNativeCapabilitiesSchema = z
+  .array(
+    z.union([
+      z.string(),
+      z
+        .object({
+          id: z.string(),
+          params: z.record(z.string(), z.array(z.string())).optional(),
+        })
+        .strict(),
+    ]),
+  )
+  .transform((entries, ctx): NativeCapabilityEntry[] => {
+    const out: NativeCapabilityEntry[] = [];
+    const seen = new Set<string>();
+    for (const [index, entry] of entries.entries()) {
+      const { id, params } =
+        typeof entry === 'string' ? { id: entry, params: undefined } : entry;
+      if (!isNativeCapabilityId(id)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `unknown native capability "${id}"; use one of: ${NATIVE_CAPABILITY_IDS.join(', ')}`,
+          path: [index],
+        });
+        continue;
+      }
+      if (seen.has(id)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `native capability "${id}" is declared twice`,
+          path: [index],
+        });
+        continue;
+      }
+      seen.add(id);
+      const normalized = normalizeNativeCapabilityParams(id, params);
+      if (!normalized.ok) {
+        for (const message of normalized.errors) {
+          ctx.addIssue({ code: 'custom', message, path: [index, 'params'] });
+        }
+        continue;
+      }
+      out.push({ id, params: normalized.params });
+    }
+    return out;
   });
 
 export const widgetSizeSchema = z.object({
@@ -642,6 +701,8 @@ export const sourceManifestSchema = z
         html: sourceRelativePath.optional(),
         /** Discoverability metadata only; the platform does not register routes. */
         routes: appRoutesSchema,
+        /** Native capabilities a `native` frontend asks for. */
+        native: appNativeCapabilitiesSchema.optional(),
       })
       .optional(),
     widgets: z.array(widgetSchema).default([]),
@@ -703,6 +764,18 @@ export const sourceManifestSchema = z
         message:
           'app.html applies only to the web runtime; a native App has no HTML page',
         path: ['app', 'html'],
+      });
+    }
+    if (
+      manifest.app?.native !== undefined &&
+      manifest.app.native.length > 0 &&
+      manifest.app.runtime !== 'native'
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'app.native applies only to the native runtime; set app.runtime to "native"',
+        path: ['app', 'native'],
       });
     }
     if (

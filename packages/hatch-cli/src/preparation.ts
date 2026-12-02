@@ -12,6 +12,7 @@ import {
 import { isAbsolute, join, relative, delimiter, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sourceManifestSchema } from '../../hatch-manifest/src/app-schema.js';
+import type { NativeCapabilityId } from '../../hatch-manifest/src/native-capabilities.js';
 import { isAppManagedPathSegment } from '../../../src/app-managed-path';
 import {
   NATIVE_ENTRY_TSCONFIG_FILE,
@@ -313,7 +314,12 @@ const NATIVE_EXCLUDES = ['/nsh.json', '/app/tsconfig.json', '.nsh/'];
  */
 export async function writeNativeConfig(
   root: string,
-  app: { id: string; name: string; entry: string },
+  app: {
+    id: string;
+    name: string;
+    entry: string;
+    native?: readonly { id: NativeCapabilityId }[];
+  },
 ) {
   const delivered = async (file: string) => {
     try {
@@ -390,7 +396,11 @@ export async function prepareApp(
     const source = manifest as {
       id: string;
       name?: string;
-      app?: { entry: string; runtime?: string };
+      app?: {
+        entry: string;
+        runtime?: string;
+        native?: { id: NativeCapabilityId }[];
+      };
     };
     if (source.app?.runtime === 'native') {
       stage = 'native configuration';
@@ -398,6 +408,7 @@ export async function prepareApp(
         id: source.id,
         name: source.name ?? source.id,
         entry: source.app.entry,
+        native: source.app.native,
       });
     }
     stage = 'Connect codegen';

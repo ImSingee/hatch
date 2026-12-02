@@ -13,6 +13,10 @@ import {
 } from '~/extra-permissions';
 import { listDeployments } from './manage';
 import {
+  effectiveNativeGrants,
+  type EffectiveNativeGrant,
+} from './native/grants';
+import {
   type NormalizedManifest,
   type WebhookAuth,
   capabilitiesSchema,
@@ -179,6 +183,12 @@ export type AppDetail = {
     runtime: 'web' | 'native';
     nshVersion: string | null;
     packageBuild: number | null;
+    /**
+     * Native capabilities granted to a `native` frontend and declared by the
+     * live deployment, with the params in effect: what a shell grants NSH
+     * when it opens the App. Empty for `web`.
+     */
+    nativeGrants: EffectiveNativeGrant[];
   } | null;
   ops: AppRuntimeOps;
   /** Deployment history, newest first (build logs omitted to stay compact). */
@@ -250,6 +260,7 @@ export async function getAppDetailForAgent(
             manifest.app.runtime === 'native' && app.activationSeq > 0
               ? app.activationSeq
               : null,
+          nativeGrants: await effectiveNativeGrants(app.id, storedManifest),
         }
       : null,
     ops: {

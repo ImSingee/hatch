@@ -31,6 +31,8 @@ import { DatabaseSection } from './database-section';
 import { KvSection } from './kv-section';
 import { NotificationsSection } from './notifications-section';
 import { AiSection } from './ai-section';
+import { NativeSection } from './native-section';
+import { appNativeGrantsQueryOptions } from '~queries/app-native-grants';
 import { RetainedDataTableSection } from './retained-data-table-section';
 import { SectionHeader } from './section-header';
 import { TasksSection } from './tasks-section';
@@ -180,6 +182,11 @@ export function OperationsPanel({
   const manifestQuery = useQuery(normalizedManifestQueryOptions(appId));
   const notifications = manifestQuery.data?.notifications;
   const hasAi = Boolean(manifestQuery.data?.ai?.roles.length);
+  const { data: nativeGrants } = useQuery({
+    ...appNativeGrantsQueryOptions(appId),
+    enabled: manifestQuery.data?.app?.runtime === 'native',
+  });
+  const hasNative = Boolean(nativeGrants?.capabilities.length);
   const { data: tasks } = useQuery({
     ...appTasksQueryOptions(appId),
     enabled: Boolean(manifestQuery.data?.tasks),
@@ -239,6 +246,7 @@ export function OperationsPanel({
     dataTableVisible ||
     Boolean(notifications) ||
     hasAi ||
+    hasNative ||
     Boolean(tasks) ||
     hasAppAccess;
 
@@ -323,6 +331,11 @@ export function OperationsPanel({
           {hasAi ? (
             <GroupCard padded id="ai">
               <AiSection appId={appId} />
+            </GroupCard>
+          ) : null}
+          {hasNative && nativeGrants ? (
+            <GroupCard padded id="native-capabilities">
+              <NativeSection appId={appId} view={nativeGrants} />
             </GroupCard>
           ) : null}
           {hasAppAccess ? (

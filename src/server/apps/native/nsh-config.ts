@@ -9,7 +9,11 @@ import {
   NATIVE_APP_SDK_DEFINITIONS,
   sdkImports,
 } from '../../../../sdk-internal/definitions';
-import { composeNativeNshJson } from '../../../app-native-config';
+import {
+  composeNativeNshJson,
+  nativePackageHostCalls,
+} from '../../../app-native-config';
+import type { NativeCapabilityId } from '../../../../packages/hatch-manifest/src/native-capabilities';
 import { NATIVE_PACKAGE_APP_VERSION } from '../../../app-build/format';
 import { DEFAULT_ACCENT } from '../../../ui/theme/accents';
 import { nshTailwind, nshTheme } from './nsh-theme';
@@ -18,8 +22,9 @@ export { nshAppId } from '../../../app-native-config';
 
 /**
  * Host calls a native App is granted on every shell, and nothing else: no
- * network, files, clipboard or URL access. Granted native capabilities add
- * their `hatch.native.<id>.*` names (a later phase).
+ * network, files, clipboard or URL access. A native capability the App
+ * declares adds its prefix (`hatch.native.<id>.*`) to the package, and a
+ * shell grants that prefix only while the capability is granted.
  */
 export const NATIVE_HOST_CALLS = [
   'hatch.rpc',
@@ -33,9 +38,16 @@ export const NATIVE_HOST_CALLS = [
   'hatch.native.supports',
 ] as const;
 
-/** The grant a shell hands NSH for an App, as the JSON text NSH reads. */
-export function nativeGrant(): string {
-  return JSON.stringify({ host: [...NATIVE_HOST_CALLS] });
+/**
+ * The grant a shell hands NSH for an App, as the JSON text NSH reads: the
+ * host calls, plus the prefix of each native capability granted to it.
+ */
+export function nativeGrant(
+  granted: readonly { id: NativeCapabilityId }[] = [],
+): string {
+  return JSON.stringify({
+    host: nativePackageHostCalls(NATIVE_HOST_CALLS, granted),
+  });
 }
 
 /**
@@ -43,11 +55,14 @@ export function nativeGrant(): string {
  * writes them into a package (`nsh.json` `capabilities` with every other
  * capability denied). The platform derives them from the manifest it
  * evaluated from the committed source, never from a build: a build whose
- * package declares anything else is refused. Every native App gets the
- * same host calls today; granted native capabilities add theirs later.
+ * package declares anything else is refused. Every native App declares the
+ * same host calls, plus the prefix of each native capability it declares.
  */
 export function nativePackageCapabilities(manifest: {
-  app?: { runtime?: 'native' | 'web' };
+  app?: {
+    runtime?: 'native' | 'web';
+    native?: readonly { id: NativeCapabilityId }[];
+  };
 }): Record<string, unknown> {
   if (manifest.app?.runtime !== 'native') {
     throw new Error('Only a native frontend has package capabilities.');
@@ -59,7 +74,7 @@ export function nativePackageCapabilities(manifest: {
     statusBar: false,
     clipboard: false,
     picker: false,
-    host: [...NATIVE_HOST_CALLS],
+    host: nativePackageHostCalls(NATIVE_HOST_CALLS, manifest.app.native),
     openUrl: false,
   };
 }
@@ -93,6 +108,7 @@ export function nativeNshJson(app: {
   id: string;
   name: string;
   entry: string;
+  native?: readonly { id: NativeCapabilityId }[];
 }): string {
   return composeNativeNshJson(app, nativeNshBase());
 }

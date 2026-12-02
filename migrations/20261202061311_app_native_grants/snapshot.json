@@ -1,0 +1,159 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ca5039dc-8e05-400e-ae2b-3e0b3a241d42",
+  "prevIds": ["35e9130d-2132-417f-8a1e-b95e061095a8"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "app_native_grants"],
+      "writes": [
+        "s|tbl|public.app_native_grants",
+        "n|tbl|public.app_native_grants",
+        "e|tbl|public.app_native_grants",
+        "n|rel|public.app_native_grants",
+        "n|type|public.app_native_grants",
+        "n|rel|public.app_native_grants_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "app_native_grants"],
+      "writes": [
+        "s|fk|public.app_native_grants.app_native_grants_app_id_apps_id_fkey",
+        "n|fk|public.app_native_grants.app_native_grants_app_id_apps_id_fkey",
+        "e|fk|public.app_native_grants.app_native_grants_app_id_apps_id_fkey",
+        "n|con|public.app_native_grants.app_native_grants_app_id_apps_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.app_native_grants",
+        "n|sch|public",
+        "n|tbl|public.apps",
+        "n|sch|public",
+        "n|col|public.app_native_grants.app_id",
+        "n|col|public.apps.id",
+        "e|uniqueness|public.apps.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "app_native_grants",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_native_grants",
+        "name": "app_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_native_grants",
+        "name": "capability",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_native_grants",
+        "name": "params",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_native_grants",
+        "name": "granted_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_native_grants",
+        "name": "granted_by",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_native_grants",
+        "name": "app_native_grants_app_id_apps_id_fkey",
+        "nameExplicit": false,
+        "columns": ["app_id"],
+        "schemaTo": "public",
+        "tableTo": "apps",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_native_grants",
+        "name": "app_native_grants_pkey",
+        "columns": ["app_id", "capability"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

@@ -93,6 +93,21 @@ const definitions = {
     409,
     'The active release key cannot be revoked. Rotate it first.',
   ],
+  NATIVE_CAPABILITY_UNKNOWN: [
+    Code.InvalidArgument,
+    400,
+    'No native capability has this id.',
+  ],
+  NATIVE_CAPABILITY_NOT_DECLARED: [
+    Code.FailedPrecondition,
+    409,
+    "The App's live deployment does not declare this native capability.",
+  ],
+  NATIVE_CAPABILITY_PARAMS_NOT_DECLARED: [
+    Code.InvalidArgument,
+    400,
+    'The params go beyond what the live deployment declares.',
+  ],
   GATEWAY_TIMEOUT: [
     Code.DeadlineExceeded,
     504,
@@ -111,6 +126,9 @@ const DOMAIN_CODES = {
   'signingKeys.releaseKeyNotFound': 'RELEASE_KEY_NOT_FOUND',
   'signingKeys.releaseKeyActive': 'RELEASE_KEY_ACTIVE',
   'signingKeys.activeKeyChanged': 'RELEASE_KEY_CHANGED',
+  'nativeGrants.unknownCapability': 'NATIVE_CAPABILITY_UNKNOWN',
+  'nativeGrants.notDeclared': 'NATIVE_CAPABILITY_NOT_DECLARED',
+  'nativeGrants.paramsNotDeclared': 'NATIVE_CAPABILITY_PARAMS_NOT_DECLARED',
 } as const satisfies Record<string, PublicErrorCode>;
 
 export function publicApiError(code: PublicErrorCode, message?: string) {

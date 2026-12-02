@@ -1,0 +1,174 @@
+/**
+ * The catalog of native capabilities a `native` App may declare
+ * (`app.native`): device features a shell provides once, generically, and
+ * an App uses only after its declaration is granted on the platform.
+ *
+ * This is the one definition. The manifest validates declarations against
+ * it, the platform checks grants against it, and the shells carry its
+ * version (`NATIVE_CAPABILITY_CATALOG_VERSION`) and ids. Shells grant NSH
+ * the host calls of a capability by its prefix, `hatch.native.<id>.*`, so a
+ * shell never needs a list of each capability's calls.
+ *
+ * Changing the catalog: add ids and param values, never rename or remove
+ * them (stored grants and deployed manifests name them), and increment the
+ * version with every change. Keep the shells' copies equal (a repository
+ * test compares them).
+ */
+
+export const NATIVE_CAPABILITY_CATALOG_VERSION = 1;
+
+/** One capability: what it may declare and whether it is sensitive. */
+export type NativeCapabilityDefinition = {
+  /**
+   * Its static params: each a list of values from a fixed set (the App
+   * declares the subset it uses). An undeclared param is an empty list.
+   */
+  params: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Sensitive capabilities also need the device user's consent on each
+   * device (a second gate the shell keeps). `true` for the whole
+   * capability; a param name when only declaring a value of that param makes
+   * it sensitive (`media` capturing the camera or microphone).
+   */
+  sensitive: boolean | { param: string };
+};
+
+/** Health data types (`health` `types`), catalog version 1. */
+export const HEALTH_DATA_TYPES = [
+  'steps',
+  'distance',
+  'active-energy',
+  'heart-rate',
+  'resting-heart-rate',
+  'blood-oxygen',
+  'respiratory-rate',
+  'sleep',
+  'mindfulness',
+  'workouts',
+  'weight',
+  'height',
+  'body-fat',
+] as const;
+
+export const NATIVE_CAPABILITIES = {
+  /** Work the device runs while the App is not open. */
+  'background-task': { params: {}, sensitive: false },
+  /** An item in the macOS menu bar. */
+  'menu-bar': { params: {}, sensitive: false },
+  /** A Live Activity on the lock screen and Dynamic Island. */
+  'live-activity': { params: {}, sensitive: false },
+  /** Native audio and video playback; `capture` records from the device. */
+  media: {
+    params: { capture: ['camera', 'microphone'] },
+    sensitive: { param: 'capture' },
+  },
+  /** The App fills the screen without the shell's chrome. */
+  fullscreen: { params: {}, sensitive: false },
+  /** Home-screen and desktop widgets. */
+  widget: { params: {}, sensitive: false },
+  /** A home-screen shortcut that opens the App. */
+  shortcut: { params: {}, sensitive: false },
+  /** HTTP requests other devices on the network make to this device. */
+  'device-http': { params: {}, sensitive: true },
+  /** Siri and Shortcuts actions. */
+  siri: { params: {}, sensitive: false },
+  /** Alarms that ring even when the device is silenced. */
+  alarm: { params: {}, sensitive: true },
+  /** Health data, of the declared `types`. */
+  health: { params: { types: HEALTH_DATA_TYPES }, sensitive: true },
+} as const satisfies Record<string, NativeCapabilityDefinition>;
+
+export type NativeCapabilityId = keyof typeof NATIVE_CAPABILITIES;
+
+export const NATIVE_CAPABILITY_IDS = Object.keys(
+  NATIVE_CAPABILITIES,
+) as NativeCapabilityId[];
+
+/** Static params: param name to a sorted list of distinct values. */
+export type NativeCapabilityParams = Record<string, string[]>;
+
+/** A declared or granted capability, normalized. */
+export type NativeCapabilityEntry = {
+  id: NativeCapabilityId;
+  params: NativeCapabilityParams;
+};
+
+export function isNativeCapabilityId(id: string): id is NativeCapabilityId {
+  return Object.hasOwn(NATIVE_CAPABILITIES, id);
+}
+
+/** The host-call pattern that grants every call of capability `id`. */
+export function nativeCapabilityHostPattern(id: NativeCapabilityId): string {
+  return `hatch.native.${id}.*`;
+}
+
+/**
+ * Check `params` against capability `id`: every name a param of it, every
+ * value one of that param's values. Returns the normalized params (sorted
+ * distinct values, empty lists dropped) or the reasons they are wrong.
+ */
+export function normalizeNativeCapabilityParams(
+  id: NativeCapabilityId,
+  params: Record<string, readonly string[]> | undefined,
+):
+  | { ok: true; params: NativeCapabilityParams }
+  | { ok: false; errors: string[] } {
+  const definition: NativeCapabilityDefinition = NATIVE_CAPABILITIES[id];
+  const errors: string[] = [];
+  const out: NativeCapabilityParams = {};
+  for (const [name, values] of Object.entries(params ?? {})) {
+    const allowed = definition.params[name];
+    if (!allowed) {
+      const names = Object.keys(definition.params);
+      errors.push(
+        names.length > 0
+          ? `${id} has no param "${name}"; its params are: ${names.join(', ')}`
+          : `${id} takes no params`,
+      );
+      continue;
+    }
+    for (const value of values) {
+      if (!allowed.includes(value)) {
+        errors.push(
+          `${id} ${name} has no value "${value}"; use: ${allowed.join(', ')}`,
+        );
+      }
+    }
+    const distinct = [...new Set(values)].sort();
+    if (distinct.length > 0) out[name] = distinct;
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, params: out };
+}
+
+/** Whether `params` names only values `declared` names too. */
+export function nativeParamsWithin(
+  params: NativeCapabilityParams,
+  declared: NativeCapabilityParams,
+): boolean {
+  return Object.entries(params).every(([name, values]) =>
+    values.every((value) => declared[name]?.includes(value)),
+  );
+}
+
+/** The values both `a` and `b` name, per param. */
+export function intersectNativeParams(
+  a: NativeCapabilityParams,
+  b: NativeCapabilityParams,
+): NativeCapabilityParams {
+  const out: NativeCapabilityParams = {};
+  for (const [name, values] of Object.entries(a)) {
+    const shared = values.filter((value) => b[name]?.includes(value));
+    if (shared.length > 0) out[name] = shared;
+  }
+  return out;
+}
+
+/** Whether capability `id` with `params` needs the device user's consent. */
+export function isNativeCapabilitySensitive(
+  id: NativeCapabilityId,
+  params: NativeCapabilityParams,
+): boolean {
+  const { sensitive } = NATIVE_CAPABILITIES[id] as NativeCapabilityDefinition;
+  if (typeof sensitive === 'boolean') return sensitive;
+  return (params[sensitive.param]?.length ?? 0) > 0;
+}
