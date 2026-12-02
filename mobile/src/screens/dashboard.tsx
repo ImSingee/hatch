@@ -20,6 +20,7 @@ import { useLifetimeSignal } from '../state/use-lifetime-signal';
 import { useSurfaceHandoff } from '../state/use-surface-handoff';
 import { RefreshMenu } from '../ui/native-controls';
 import { Busy, EmptyState, Notice, errorText } from '../ui/primitives';
+import { controls } from '../ui/look';
 import { Screen } from '../ui/screen';
 import { SecureSurface } from '../ui/secure-surface';
 import { pill } from '../ui/theme';
@@ -180,10 +181,10 @@ export function DashboardRefresh({ board }: { board: Dashboards }) {
  * dot is a tab named after its dashboard.
  */
 /** Each dashboard's dot is a full touch target. */
-const PAGER_TARGET = 44;
+const PAGER_TARGET = controls.target;
 
 /**
- * One dot per dashboard. Every dot keeps a 44-point target, so a long list
+ * One dot per dashboard. Every dot keeps a full touch target, so a long list
  * scrolls sideways within `visible` targets instead of leaving the screen,
  * and the selected one is scrolled into view.
  */

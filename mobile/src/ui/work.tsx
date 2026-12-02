@@ -17,7 +17,7 @@ import type { GlyphName } from './glyph.types';
 import { useReducedMotion } from './primitives';
 import { Text, useType } from './text';
 import { type Palette, type Status } from './theme';
-import { weights } from './look';
+import { controls, weights } from './look';
 import { useAccent, usePalette, useStatus, useTheme } from './theme-context';
 import { type WorkPhase, workWords } from './work-layout';
 
@@ -31,6 +31,11 @@ import { type WorkPhase, workWords } from './work-layout';
 const GUTTER = 16;
 const MARK = 12;
 const RAIL = MARK / 2;
+/**
+ * A log line's height. A line that opens something grows to the platform's
+ * touch target (`controls.target`); a line that only reads keeps this.
+ */
+const LINE = 44;
 
 /** The current server-clock time, ticking each second while `live`. */
 function useServerNow(live: boolean, offset: number): number {
@@ -201,7 +206,6 @@ export function WorkLine({
     </>
   );
   const style = {
-    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
@@ -213,12 +217,16 @@ export function WorkLine({
       accessibilityState={{ expanded }}
       accessibilityLabel={words.lead + words.rest}
       onPress={onToggle}
-      style={style}
+      style={[style, { minHeight: controls.target }]}
     >
       {({ pressed }) => line(pressed)}
     </Pressable>
   ) : (
-    <View style={style} accessible accessibilityLabel={words.lead + words.rest}>
+    <View
+      style={[style, { minHeight: LINE }]}
+      accessible
+      accessibilityLabel={words.lead + words.rest}
+    >
       {line(false)}
     </View>
   );
@@ -234,7 +242,7 @@ export function WorkRail({ children }: PropsWithChildren) {
         paddingLeft: GUTTER - RAIL - 0.5,
         borderLeftWidth: 1,
         borderLeftColor: c.hairline,
-        // Each step is a full 44-point target; they stack without a gap.
+        // A step that opens is a full touch target; they stack without a gap.
         paddingVertical: 2,
       }}
     >
@@ -314,7 +322,6 @@ export function StepRow({
     </>
   );
   const rowStyle = {
-    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -331,6 +338,7 @@ export function StepRow({
           style={({ pressed }) => [
             rowStyle,
             {
+              minHeight: controls.target,
               borderRadius: radii.sm,
               backgroundColor: pressed ? c.hover : 'transparent',
             },
@@ -340,7 +348,7 @@ export function StepRow({
         </Pressable>
       ) : (
         <View
-          style={rowStyle}
+          style={[rowStyle, { minHeight: LINE }]}
           accessible
           accessibilityLabel={detail ? `${label}, ${detail}` : label}
           accessibilityValue={status ? { text: status } : undefined}

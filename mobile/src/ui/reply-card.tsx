@@ -227,8 +227,8 @@ export type StackedButton = {
 };
 
 /**
- * Buttons on the phone: one full-width button per line, at least 44 points,
- * in the order given (the caller puts the main action first and links last).
+ * Buttons on the phone: one full-width button per line, each at least the
+ * platform's touch target, in the order given (the caller puts the main action first and links last).
  */
 export function ButtonStack({ buttons }: { buttons: StackedButton[] }) {
   return (
