@@ -392,33 +392,33 @@ export default function NotificationsScreen() {
               );
             case 'recalled':
               return (
-                <Link
+                // Not a `Link asChild`: its slot spreads the child's style,
+                // which drops a style function.
+                <Pressable
                   key={row.key}
-                  href={`/notifications/history/${row.item.id}`}
-                  asChild
+                  accessibilityRole="button"
+                  accessibilityHint="Shows what it said before it was recalled"
+                  onPress={() =>
+                    router.push(`/notifications/history/${row.item.id}`)
+                  }
+                  style={({ pressed }) => [
+                    styles.recalled,
+                    pressed && { backgroundColor: c.hover },
+                  ]}
                 >
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityHint="Shows what it said before it was recalled"
-                    style={({ pressed }) => [
-                      styles.recalled,
-                      pressed && { backgroundColor: c.hover },
+                  <Text style={[type.small, { flex: 1 }]}>
+                    {row.item.sourceName} recalled “
+                    {notificationHeadline(row.item)}”
+                  </Text>
+                  <Text
+                    style={[
+                      type.caption,
+                      { color: accent.ink, fontWeight: weights.heading },
                     ]}
                   >
-                    <Text style={[type.small, { flex: 1 }]}>
-                      {row.item.sourceName} recalled “
-                      {notificationHeadline(row.item)}”
-                    </Text>
-                    <Text
-                      style={[
-                        type.caption,
-                        { color: accent.ink, fontWeight: weights.heading },
-                      ]}
-                    >
-                      View original
-                    </Text>
-                  </Pressable>
-                </Link>
+                    View original
+                  </Text>
+                </Pressable>
               );
             case 'quiet': {
               const open = Boolean(openQuiet[row.key]);
@@ -656,27 +656,27 @@ function TimelineEntry({
           </Link.Menu>
         </Link>
         {item.earlierVersions > 0 ? (
-          <Link href={`/notifications/history/${item.id}`} asChild>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityHint="Shows every version of this notification"
-              style={({ pressed }) => [
-                styles.historyOpen,
-                pressed && { backgroundColor: accent.ground },
+          // Not a `Link asChild`, for the reason the recalled row gives.
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint="Shows every version of this notification"
+            onPress={() => router.push(`/notifications/history/${item.id}`)}
+            style={({ pressed }) => [
+              styles.historyOpen,
+              pressed && { backgroundColor: accent.ground },
+            ]}
+          >
+            <Glyph name="edit" size={13} color={accent.ink} />
+            <Text
+              style={[
+                type.caption,
+                { color: accent.ink, fontWeight: weights.heading },
               ]}
             >
-              <Glyph name="edit" size={13} color={accent.ink} />
-              <Text
-                style={[
-                  type.caption,
-                  { color: accent.ink, fontWeight: weights.heading },
-                ]}
-              >
-                Edited {item.earlierVersions}{' '}
-                {item.earlierVersions === 1 ? 'time' : 'times'} · View history
-              </Text>
-            </Pressable>
-          </Link>
+              Edited {item.earlierVersions}{' '}
+              {item.earlierVersions === 1 ? 'time' : 'times'} · View history
+            </Text>
+          </Pressable>
         ) : null}
       </View>
     </View>
