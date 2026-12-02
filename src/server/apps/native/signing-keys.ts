@@ -538,7 +538,7 @@ const seconds = (value: number) => new Date(value * 1000);
  * and the revocation list. Reads only public files of the key set. A
  * revocation a stopped or failed change left pending is finished first;
  * when that fails again, the key set is served as it stands (the next change
- * or trust read finishes the rest), because shells read this before they
+ * or trust read retries what is left), because shells read this before they
  * open any package.
  */
 export async function runtimeTrust(): Promise<RuntimeTrust> {
@@ -549,7 +549,7 @@ export async function runtimeTrust(): Promise<RuntimeTrust> {
     } catch (error) {
       console.error(
         `[apps] could not finish revoking the package release key ${pending.join(', ')}; ` +
-          'the next change or trust read finishes it:',
+          'the next change or trust read retries it:',
         error,
       );
     }

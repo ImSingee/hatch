@@ -4382,7 +4382,7 @@ export const AppService: GenService<{
    * release key certificates and the revocation list. Public material only.
    * It first finishes a revocation an earlier change left pending; if that
    * fails again, it returns the trust as it stands and the next change or
-   * trust read finishes the rest.
+   * trust read retries what is left.
    *
    * @generated from rpc hatch.platform.v1.AppService.GetAppRuntimeTrust
    */

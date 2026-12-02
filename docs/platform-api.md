@@ -322,7 +322,7 @@ signed; deploy again), all `failed_precondition` with logical status 409.
 `GetAppRuntimeTrust` first finishes a release key revocation an earlier change
 left pending; if that fails again, it returns the trust material as it stands
 (the key shows revoked only if the new list was already written), so shells
-can still open packages, and the next change or trust read finishes the rest.
+can still open packages, and the next change or trust read retries what is left.
 
 `RotateAppReleaseKey` certifies a new release key under the instance's root
 and signs every package with it from now on; live packages are signed with it

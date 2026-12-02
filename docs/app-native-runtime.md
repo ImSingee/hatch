@@ -326,8 +326,9 @@ The order is the new key's files, then `state.json`, then
   shells fetch), finishes a revocation still pending. When finishing it
   fails again, the trust read still answers with the trust material as it
   stands, because shells read the trust before they open any package, and
-  the next change or trust read finishes the rest. Revoking a key the list already names also finishes what
-  was left undone, without signing a new list.
+  the next change or trust read retries what is left. Revoking a key the
+  list already names also finishes what was left undone, without signing a
+  new list.
 - **A rotation whose revocation fails.** If the rotation took effect but the
   revocation failed, the response says so (`previousRevocationPending`)
   instead of failing. Rotating again would replace the new key, so the

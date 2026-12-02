@@ -812,8 +812,9 @@ revocation an earlier `app release-key` change left pending is finished
 first, so the root signs the next revocation list with that key added and its
 secret key is deleted. If finishing it fails again, the command prints the
 trust material as it stands (the key shows `revoked` only if the new list was
-already written) and the next change or trust read finishes the rest. `initialized` is false and the lists are empty until
-the first native deployment created the instance's keys. `--out-dir` writes
+already written), and the next change or trust read retries what is left.
+`initialized` is false and the lists are empty until the first native
+deployment created the instance's keys. `--out-dir` writes
 `root-<keyId>.pub`, `release-<keyId>.cert` and `revocations.json` there,
 replacing files of those names, and adds their paths as `files`. Relative
 `--out` and `--out-dir` paths are read against `--workdir` (default: the
