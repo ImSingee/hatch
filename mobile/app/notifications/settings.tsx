@@ -1,18 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Alert, Linking, Switch, View } from 'react-native';
+import { Alert, Linking, View } from 'react-native';
 import { pushRegistrar, pushSupported } from '../../src/state/push-registrar';
 import { useSession } from '../../src/state/session';
-import { Card, Notice, errorText } from '../../src/ui/primitives';
+import { Card, Notice, Toggle, errorText } from '../../src/ui/primitives';
 import { GlyphTile, Group, ListRow } from '../../src/ui/rows';
 import { ScrollScreen, SectionLabel } from '../../src/ui/screen';
 import { Text, useType } from '../../src/ui/text';
-import { useAccent, usePalette } from '../../src/ui/theme-context';
+import { usePalette } from '../../src/ui/theme-context';
 
 /** Push switch and this phone's name on the connected instance. */
 export default function NotificationSettingsScreen() {
   const { origin, api } = useSession();
-  const accent = useAccent();
   const c = usePalette();
   const type = useType();
   const queryClient = useQueryClient();
@@ -130,14 +129,11 @@ export default function NotificationSettingsScreen() {
                     something arrived.
                   </Text>
                 </View>
-                <Switch
-                  accessibilityLabel="Push notifications from this instance"
+                <Toggle
+                  label="Push notifications from this instance"
                   value={on}
                   disabled={saving || !known}
-                  trackColor={{ true: accent.fill, false: c.idle }}
-                  thumbColor={c.card}
-                  ios_backgroundColor={c.idle}
-                  onValueChange={toggle}
+                  onChange={toggle}
                 />
               </View>
               {problem ? (

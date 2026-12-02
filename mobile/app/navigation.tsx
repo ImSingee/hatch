@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigationPreferences } from '../src/state/navigation';
 import {
   defaultNavigation,
@@ -7,7 +7,7 @@ import {
 import { Button } from '../src/ui/button';
 import { Glyph } from '../src/ui/glyph';
 import type { GlyphName } from '../src/ui/glyph.types';
-import { Card, Notice } from '../src/ui/primitives';
+import { Card, Notice, Toggle } from '../src/ui/primitives';
 import { GlyphTile } from '../src/ui/rows';
 import {
   Masthead,
@@ -196,14 +196,11 @@ export default function NavigationSettings() {
                           : `Hidden · still in ${meTab.label}`}
                       </Text>
                     </View>
-                    <Switch
-                      accessibilityLabel={`Show ${label} in the tab bar`}
+                    <Toggle
+                      label={`Show ${label} in the tab bar`}
                       value={visible}
                       disabled={saving}
-                      trackColor={{ true: accent.fill, false: c.idle }}
-                      thumbColor={c.card}
-                      ios_backgroundColor={c.idle}
-                      onValueChange={() =>
+                      onChange={() =>
                         void save({
                           ...p,
                           visible: visible

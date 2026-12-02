@@ -736,6 +736,8 @@ function Steps({ node }: { node: ContentNode }) {
           <View
             style={[
               styles.step,
+              // A step that opens its link is a full touch target.
+              href && { minHeight: controls.target },
               mono && index > 0 && styles.checkDivider,
               mono && { paddingHorizontal: 12 },
             ]}

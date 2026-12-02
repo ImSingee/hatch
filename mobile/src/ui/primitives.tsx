@@ -3,7 +3,9 @@ import {
   AccessibilityInfo,
   Animated,
   Easing,
+  Pressable,
   StyleSheet,
+  Switch,
   type StyleProp,
   type ViewStyle,
   View,
@@ -19,7 +21,7 @@ import {
   useStatus,
 } from './theme-context';
 import { pill } from './theme';
-import { byLook, weights } from './look';
+import { byLook, controls, weights } from './look';
 
 export { Text } from './text';
 
@@ -224,6 +226,52 @@ export function Tag({
         {label}
       </Text>
     </View>
+  );
+}
+
+/**
+ * An on/off switch with the platform's full touch target. The native switch
+ * is smaller than the target (46×27 on Android), so the area around it toggles
+ * it too. The switch keeps the accessible role, label and state; the area is
+ * not a second focus stop, and a press on the switch itself reaches only the
+ * switch, which claims the touch.
+ */
+export function Toggle({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  /** The switch's accessible name. */
+  label: string;
+  value: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  const accent = useAccent();
+  const c = usePalette();
+  return (
+    <Pressable
+      accessible={false}
+      disabled={disabled}
+      onPress={() => onChange(!value)}
+      style={{
+        minWidth: controls.target,
+        minHeight: controls.target,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Switch
+        accessibilityLabel={label}
+        value={value}
+        disabled={disabled}
+        trackColor={{ true: accent.fill, false: c.idle }}
+        thumbColor={c.card}
+        ios_backgroundColor={c.idle}
+        onValueChange={onChange}
+      />
+    </Pressable>
   );
 }
 
