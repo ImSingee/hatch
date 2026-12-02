@@ -3,7 +3,7 @@
  * capabilities in its manifest (`app.native`); a user or the platform Agent
  * grants them here. The Web UI Server Functions and the public AppService
  * RPCs both call these, and the shells read the effective grants with the
- * App (`frontend.nativeGrants` of `GetApp`) when they open it.
+ * App (`frontend.nativeGrants` of `GetApp`) whenever they start it.
  *
  * A grant applies while the live deployment declares its capability, and
  * only to the params that deployment declares too. Rows are never changed

@@ -186,7 +186,7 @@ export type AppDetail = {
     /**
      * Native capabilities granted to a `native` frontend and declared by the
      * live deployment, with the params in effect: what a shell grants NSH
-     * when it opens the App. Empty for `web`.
+     * when it starts the App. Empty for `web`.
      */
     nativeGrants: EffectiveNativeGrant[];
   } | null;

@@ -4747,8 +4747,8 @@ export const AppService: GenService<{
   /**
    * Grant a native capability the live deployment declares, with params
    * within the declared ones (all of them when `params` is unset). Granting
-   * again replaces the grant's params. Shells apply it when they next open
-   * the App.
+   * again replaces the grant's params. Shells apply it when they next start
+   * the App (open it while it is not running, or reload it).
    *
    * @generated from rpc hatch.platform.v1.AppService.GrantNativeCapability
    */
@@ -4759,7 +4759,7 @@ export const AppService: GenService<{
   };
   /**
    * Revoke a native capability's grant; revoking one without a grant
-   * changes nothing. Shells apply it when they next open the App.
+   * changes nothing. Shells apply it when they next start the App.
    *
    * @generated from rpc hatch.platform.v1.AppService.RevokeNativeCapability
    */

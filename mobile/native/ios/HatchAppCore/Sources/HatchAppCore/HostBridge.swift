@@ -70,8 +70,8 @@ public final class HostBridge: @unchecked Sendable {
     private let eventsWait: TimeInterval
     /// Native capabilities this shell implements.
     public let offered: Set<String>
-    /// Each offered capability's calls (`hatch.native.<id>.<method>`), by id.
-    private let capabilityHandlers: [String: @Sendable (String, [String: Any]) async -> [String: Any]]
+    /// The implementation of each offered capability, by id.
+    private let capabilityHandlers: [String: NativeCapabilityHandler]
 
     public var scope: AppScope {
         get { lock.withLock { _scope } }
@@ -82,7 +82,7 @@ public final class HostBridge: @unchecked Sendable {
         origin: URL, scope: AppScope, credential: @escaping @Sendable () -> String?, transport: HTTPTransport,
         shell: BridgeShell?, eventsWait: TimeInterval = HostBridge.eventsWait,
         offered: Set<String> = NativeCapabilities.offered,
-        capabilityHandlers: [String: @Sendable (String, [String: Any]) async -> [String: Any]] = [:]
+        capabilityHandlers: [String: NativeCapabilityHandler] = [:]
     ) {
         self.origin = origin
         self._scope = scope
@@ -197,6 +197,15 @@ public final class HostBridge: @unchecked Sendable {
 
     static let nativePrefix = "hatch.native."
 
+    /// The host calls a runtime registers with NSH for this App: the base
+    /// names, then each method of the offered capabilities it implements.
+    public var hostCalls: [String] {
+        HostCalls.names
+            + NativeCapabilities.ordered(offered).flatMap { id in
+                (capabilityHandlers[id]?.methods.sorted() ?? []).map { "\(Self.nativePrefix)\(id).\($0)" }
+            }
+    }
+
     /// What the App can use here: the capabilities this shell offers and
     /// the App holds (`capabilities`), and each set alone.
     func supports() -> [String: Any] {
@@ -223,7 +232,11 @@ public final class HostBridge: @unchecked Sendable {
         guard offered.contains(id), let handler = capabilityHandlers[id] else {
             return Self.refuse("ERR_FEATURE_UNAVAILABLE_ON_PLATFORM", "\(id) is not available in this app.")
         }
-        return await handler(String(rest[rest.index(after: dot)...]), input)
+        let method = String(rest[rest.index(after: dot)...])
+        guard handler.methods.contains(method) else {
+            return Self.refuse("unimplemented", "\(name) is not a host function.")
+        }
+        return await handler.call(method, input, scope: scope)
     }
 
     // MARK: - Requests

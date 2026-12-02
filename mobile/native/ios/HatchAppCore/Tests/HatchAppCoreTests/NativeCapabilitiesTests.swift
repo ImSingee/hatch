@@ -9,7 +9,14 @@ import XCTest
 final class NativeCapabilitiesTests: XCTestCase {
     let origin = URL(string: "https://hatch.example.test")!
 
-    private func bridge(_ grants: NativeGrants, offered: Set<String> = [], handlers: [String: @Sendable (String, [String: Any]) async -> [String: Any]] = [:]) -> HostBridge {
+    struct Health: NativeCapabilityHandler {
+        let methods: Set<String> = ["read"]
+        func call(_ method: String, _ args: [String: Any], scope: AppScope) async -> [String: Any] {
+            ["ok": true, "method": method, "app": scope.appId]
+        }
+    }
+
+    private func bridge(_ grants: NativeGrants, offered: Set<String> = [], handlers: [String: NativeCapabilityHandler] = [:]) -> HostBridge {
         HostBridge(
             origin: origin,
             scope: AppScope(appId: "app1", deploymentId: "d", rpcMethods: [:], hasData: false, nativeGrants: grants)!,
@@ -77,12 +84,13 @@ final class NativeCapabilitiesTests: XCTestCase {
         XCTAssertEqual(refused["code"] as? String, "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM")
         let ungranted = await bridge(grants, offered: ["widget"]).call("hatch.native.widget.reload", [:])
         XCTAssertEqual(ungranted["code"] as? String, "ERR_ACCESS_DENIED")
-        let offered = bridge(
-            grants, offered: ["health"],
-            handlers: ["health": { method, _ in ["ok": true, "method": method] }])
+        let offered = bridge(grants, offered: ["health"], handlers: ["health": Health()])
+        XCTAssertEqual(offered.hostCalls, HostCalls.names + ["hatch.native.health.read"])
+        XCTAssertEqual(bridge(grants).hostCalls, HostCalls.names)
         let answer = await offered.call("hatch.native.health.read", [:])
         XCTAssertEqual(answer["method"] as? String, "read")
-        for name in ["hatch.native.health", "hatch.native.health.", "hatch.native."] {
+        XCTAssertEqual(answer["app"] as? String, "app1")
+        for name in ["hatch.native.health", "hatch.native.health.", "hatch.native.", "hatch.native.health.write"] {
             let bad = await offered.call(name, [:])
             XCTAssertEqual(bad["code"] as? String, "unimplemented", name)
         }

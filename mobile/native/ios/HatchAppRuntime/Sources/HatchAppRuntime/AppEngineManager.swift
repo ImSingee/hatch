@@ -412,7 +412,7 @@ public final class AppEngineManager {
             let build = Int(package.info.build)
             // The grants of the description the package came with: NSH's
             // grant is fixed for the engine's life, so a change applies on
-            // the next open.
+            // its next start.
             engine.bridge.scope = AppScope(
                 appId: engine.appId, deploymentId: deploymentId, rpcMethods: app.rpcMethods, hasData: app.hasData,
                 nativeGrants: app.nativeGrants)!
@@ -447,7 +447,7 @@ public final class AppEngineManager {
             engine.setState(.failed(code: "app_error", message: message))
         }
         let bridge = engine.bridge
-        for name in HostCalls.names {
+        for name in bridge.hostCalls {
             view.handle(name) { data in await bridge.call(name, data) }
         }
     }

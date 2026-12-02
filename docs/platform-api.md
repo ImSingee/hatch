@@ -382,7 +382,7 @@ catalog, `NATIVE_CAPABILITY_NOT_DECLARED` (`failed_precondition`, 409) when
 the live deployment does not declare the capability, and `APP_NOT_DEPLOYED` or
 `APP_NOT_NATIVE` without a live native frontend.
 
-Shells read the grants in effect with the App: `GetApp`'s
+Shells read the grants in effect when they start the App: `GetApp`'s
 `frontend.nativeGrants` lists `{ capability, params }` for every capability
 the live deployment declares and the App holds, with the params in effect.
 See [Native capabilities](app-native-runtime.md#native-capabilities) and

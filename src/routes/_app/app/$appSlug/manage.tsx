@@ -43,6 +43,7 @@ import {
   IconPinnedOff,
   IconServerBolt,
   IconSparkles,
+  IconDeviceMobileCog,
   IconTable,
   IconTrash,
   IconWebhook,
@@ -82,6 +83,7 @@ import {
   appsQueryOptions,
   normalizedManifestQueryOptions,
 } from '~queries/apps';
+import { appNativeGrantsQueryOptions } from '~queries/app-native-grants';
 import { sidebarItemsQueryOptions } from '~queries/sidebar';
 import {
   archiveAppFn,
@@ -467,6 +469,10 @@ function useManageSections(
   const { t } = useI18n();
   const { data: ops } = useQuery(appOpsQueryOptions(appId));
   const { data: manifest } = useQuery(normalizedManifestQueryOptions(appId));
+  const { data: nativeGrants } = useQuery({
+    ...appNativeGrantsQueryOptions(appId),
+    enabled: manifest?.app?.runtime === 'native',
+  });
   const icon = (Icon: typeof IconLayoutDashboard) => (
     <Icon size={15} stroke={2} />
   );
@@ -536,6 +542,12 @@ function useManageSections(
       label: t('appManage.section.ai'),
       icon: icon(IconSparkles),
       color: 'grape',
+    },
+    Boolean(nativeGrants?.capabilities.length) && {
+      key: 'native-capabilities',
+      label: t('appManage.section.native'),
+      icon: icon(IconDeviceMobileCog),
+      color: 'orange',
     },
     Boolean(
       ops?.appAccess.outgoing.length || ops?.appAccess.incoming.length,

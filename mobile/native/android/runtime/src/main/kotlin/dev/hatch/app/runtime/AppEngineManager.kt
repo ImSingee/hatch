@@ -466,7 +466,7 @@ object AppEngineManager {
                     opened to deploymentId
                 }
             // The grants of the description the package came with: NSH's grant
-            // is fixed for the engine's life, so a change applies on the next open.
+            // is fixed for the engine's life, so a change applies on its next start.
             val grants = app.nativeGrants
             val scope = AppScope.of(engine.appId, deploymentId, app.rpcMethods, app.hasData, grants)!!
             val build = pkg.build.toInt()

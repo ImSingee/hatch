@@ -9,7 +9,7 @@
 //! with a [`HEAP_BYTES`] JavaScript heap, running a package verified for
 //! its App, with the bridge scoped to that App and NSH granted the native
 //! capabilities the App holds as it opens (a grant change applies on the
-//! next open).
+//! next start of the App's engine).
 
 use nsh_engine::{HostCall, HostChannel, Limits};
 use nsh_platform_macos::{AppOptions, AppView, Appearance, AssetBase, ComponentFactory};

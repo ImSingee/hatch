@@ -66,7 +66,8 @@ public struct NativeGrant: Sendable, Equatable {
 
 /// The native capabilities an App holds, as `GetApp` reports them
 /// (`frontend.nativeGrants`): what the shell grants NSH when it opens the
-/// App. Read again on every open, so a grant change applies on the next one.
+/// App. Read again whenever an engine starts (an open while the App is not
+/// running, or a reload), so a grant change applies from the next start.
 public struct NativeGrants: Sendable, Equatable {
     public let grants: [NativeGrant]
 
@@ -119,6 +120,14 @@ public struct NativeGrants: Sendable, Equatable {
 
     /// The host-call patterns of the granted capabilities, in grant order.
     public var hostPatterns: [String] { ids.map(NativeCapabilities.hostPattern) }
+}
+
+/// A capability the shell implements: the methods it answers
+/// (`hatch.native.<id>.<method>`, registered with NSH by exact name) and how.
+public protocol NativeCapabilityHandler: Sendable {
+    var methods: Set<String> { get }
+    /// Answers `method` with an envelope, for the App `scope` describes.
+    func call(_ method: String, _ args: [String: Any], scope: AppScope) async -> [String: Any]
 }
 
 /// Native components of a capability render only for an App that holds it,

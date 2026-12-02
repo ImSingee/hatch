@@ -366,6 +366,20 @@ async function extractNativePackageInput(options: {
     };
   } catch (error) {
     if (error instanceof NshpkgRefusedError) {
+      // A CLI or Builder from before native capabilities builds a package
+      // without their host calls: say to upgrade it, not that the source
+      // is wrong.
+      if (
+        options.manifest.app?.native?.length &&
+        error.message.includes('declares capabilities')
+      ) {
+        throw new BuildPackageError(
+          'The native package does not declare the native capabilities in ' +
+            'app.native: it was built by an older hatch CLI or Builder. ' +
+            `Upgrade it and build again. (${error.message})`,
+          'toolchain_mismatch',
+        );
+      }
       throw new BuildPackageError(
         `The native package is not the one the platform expects: ${error.message}`,
         'app_build_invalid',

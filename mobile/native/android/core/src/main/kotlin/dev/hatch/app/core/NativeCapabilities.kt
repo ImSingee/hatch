@@ -64,7 +64,8 @@ data class NativeGrant(val capability: String, val params: Map<String, List<Stri
 /**
  * The native capabilities an App holds, as `GetApp` reports them
  * (`frontend.nativeGrants`): what the shell grants NSH when it opens the
- * App. Read again on every open, so a grant change applies on the next one.
+ * App. Read again whenever an engine starts (an open while the App is not
+ * running, or a reload), so a grant change applies from the next start.
  * Only catalog ids, each once (the first entry wins), in grant order.
  */
 class NativeGrants(grants: List<NativeGrant>) {

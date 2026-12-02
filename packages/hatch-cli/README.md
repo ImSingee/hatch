@@ -889,8 +889,10 @@ hatch app native revoke <id-or-slug> health
 A native App declares the device features it uses in `app.native` (catalog
 ids such as `health`, `widget` or `media`, some with static params such as
 `health` `types`). Declaring only asks: native shells give the App a
-capability once it is granted here or on the App's manage page, and apply a
-change the next time they open the App.
+capability once it is granted here or on the App's manage page. A shell
+applies a change when it next starts the App: when it opens the App while it
+is not running, or reloads it. An App already running keeps the grant it
+started with until then.
 
 `app native list` prints `{ appId, catalogVersion, native, capabilities }`.
 Each capability has `capability`, `state` (`granted`: declared and granted;

@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  BUILD_PACKAGE_MANIFEST,
   BUILD_PACKAGE_NATIVE_PACKAGE,
   BUILD_PACKAGE_NATIVE_PACKAGE_ROOT,
 } from '../../../app-build/format';
@@ -210,5 +211,23 @@ describe.skipIf(!packageToolsAvailable())('a native package input', () => {
     expect(refusal).toBeInstanceOf(BuildPackageError);
     expect(refusal).toMatchObject({ code: 'app_build_invalid' });
     expect(refusal.message).toContain('"clipboard":true');
+  }, 120_000);
+
+  it('asks to upgrade a toolchain whose package lacks the native capabilities the manifest declares', async () => {
+    // What a CLI or Builder from before native capabilities builds: the
+    // manifest declares one, the package's host calls do not name it.
+    const older = path.join(root, 'older-toolchain');
+    await fs.cp(packageDir, older, { recursive: true });
+    const file = path.join(older, BUILD_PACKAGE_MANIFEST);
+    const build = JSON.parse(await fs.readFile(file, 'utf8')) as {
+      manifest: { app: Record<string, unknown> };
+    };
+    build.manifest.app.native = ['widget'];
+    await fs.writeFile(file, JSON.stringify(build));
+
+    const refusal = await finalize(older).catch((error) => error);
+    expect(refusal).toBeInstanceOf(BuildPackageError);
+    expect(refusal).toMatchObject({ code: 'toolchain_mismatch' });
+    expect(refusal.message).toContain('older hatch CLI or Builder');
   }, 120_000);
 });

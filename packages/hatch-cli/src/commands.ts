@@ -288,13 +288,13 @@ const definitions: readonly CliCommandDefinition[] = [
     usage:
       'app native grant <id-or-slug> <capability> [--param <name>=<value>[,<value>...]]... [--no-params] [--json]',
     description:
-      "Grant a native capability the App's live deployment declares. Without --param it grants every declared param value; --param replaces the granted params with exactly the given ones (repeat it per param, list all of a param's values in one), --no-params grants none (media without capture). Granting again replaces the previous grant and records you, or the platform Agent inside an Agent Run, as the grantor. Side effect: native shells give the App the capability the next time they open it. Refused with NATIVE_CAPABILITY_NOT_DECLARED when the live deployment does not declare it, NATIVE_CAPABILITY_PARAMS_NOT_DECLARED for params beyond the declared ones, APP_NOT_DEPLOYED or APP_NOT_NATIVE without a live native frontend. Prints the App's capabilities.",
+      "Grant a native capability the App's live deployment declares. Without --param it grants every declared param value; --param replaces the granted params with exactly the given ones (repeat it per param, list all of a param's values in one), --no-params grants none (media without capture). Granting again replaces the previous grant and records you, or the platform Agent inside an Agent Run, as the grantor. Side effect: native shells give the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps its old grant until then. Refused with NATIVE_CAPABILITY_NOT_DECLARED when the live deployment does not declare it, NATIVE_CAPABILITY_PARAMS_NOT_DECLARED for params beyond the declared ones, APP_NOT_DEPLOYED or APP_NOT_NATIVE without a live native frontend. Prints the App's capabilities.",
   },
   {
     path: ['app', 'native', 'revoke'],
     usage: 'app native revoke <id-or-slug> <capability> [--json]',
     description:
-      "Revoke a native capability's grant; a capability without one is left as it is. Side effect: native shells stop giving the App the capability the next time they open it. Prints the App's capabilities.",
+      "Revoke a native capability's grant; a capability without one is left as it is. Side effect: native shells stop giving the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps it until then. Prints the App's capabilities.",
   },
   {
     path: ['app', 'kv', 'list'],

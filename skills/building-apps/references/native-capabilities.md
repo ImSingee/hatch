@@ -71,7 +71,9 @@ hatch app native revoke <app> health --json
   subset. A grant you make is recorded as the platform Agent's.
 - Grant a sensitive capability only when the user asked for it in this
   conversation. Never grant to get past an error.
-- Shells apply a grant or revoke the next time they open the App.
+- A shell applies a grant or revoke when it next starts the App: when the
+  user opens it while it is not running, or reloads it. An App already
+  running keeps the grant it started with.
 
 ## Using a capability
 

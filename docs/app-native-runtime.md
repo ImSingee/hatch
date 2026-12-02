@@ -511,9 +511,13 @@ generic feature; no App ever needs a shell build of its own.
   granted capability; NSH allows only what both the package and the grant
   name, so an ungranted capability's calls fail in NSH with
   `ERR_ACCESS_DENIED` before reaching the shell. NSH fixes a grant when an
-  engine starts: a grant change applies the next time a shell opens the App
-  (there is no pushed event). A shell that cannot read the field grants no
-  capability.
+  engine starts, and engines outlive the views that show them: a grant change
+  applies when a shell next starts the App's engine (an open while the App is
+  not running, a reload, or a start after the shell stopped it), and an App
+  already running keeps its grant until then. There is no pushed event. A
+  missing or malformed field is no grant; the open fails only when `GetApp`
+  itself fails, as it already did on iOS and Android (the macOS shell now
+  reads `GetApp` too).
 - **Offering.** Each shell has the set of capabilities it implements (none
   yet). `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
@@ -529,8 +533,9 @@ generic feature; no App ever needs a shell build of its own.
   `alarm`, and `media` when it declares `capture`) also need the consent of
   the device's user, per App and device: the shell asks before the App first
   uses the sensitive part, naming the App, and keeps the answer in
-  `native-consent.json` in the instance account's directory (a no is not
-  kept); the shell's settings can revoke it. The consent scope is the
+  `native-consent.json` in a directory the shell passes (a no is not kept);
+  the shell's settings can revoke it. Which directory, and so whether consent
+  survives signing out, is decided with the first sensitive capability. The consent scope is the
   capability's params (`media`: its `capture` values); a wider scope asks
   again. The shared libraries implement the store and the gate
   (`NativeConsentStore`, `NativeConsentGate`); the prompt and the settings

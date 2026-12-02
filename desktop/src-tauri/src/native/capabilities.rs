@@ -80,8 +80,9 @@ pub struct NativeGrant {
 
 /// The native capabilities an App holds, as `GetApp` reports them
 /// (`frontend.nativeGrants`), in the platform's order: what the shell grants
-/// NSH when it opens the App. Read again on every open, so a grant change
-/// applies on the next one.
+/// NSH when it opens the App. Read again whenever an engine starts (an open
+/// while the App is not running, or a reload), so a grant change applies
+/// from the next start.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NativeGrants {
     grants: Vec<NativeGrant>,
