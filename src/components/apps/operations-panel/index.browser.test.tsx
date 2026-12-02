@@ -40,6 +40,18 @@ vi.mock('~queries/app-ai', () => ({
   }),
 }));
 
+vi.mock('~queries/app-native-grants', () => ({
+  appNativeGrantsQueryOptions: (id: string) => ({
+    queryKey: ['test-app-native-grants', id],
+    queryFn: async () => null,
+  }),
+}));
+
+vi.mock('~server/app-native-grants', () => ({
+  grantNativeCapabilityFn: vi.fn<() => Promise<null>>(),
+  revokeNativeCapabilityFn: vi.fn<() => Promise<null>>(),
+}));
+
 vi.mock('~server/app-ai', () => ({
   setAppAiRoleModelFn: vi.fn<() => Promise<null>>(),
 }));

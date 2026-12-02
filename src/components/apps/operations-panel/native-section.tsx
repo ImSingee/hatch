@@ -40,18 +40,11 @@ const STATE_COLORS: Record<NativeGrantView['state'], string> = {
   undeclared: 'orange',
 };
 
-function ParamList({ params }: { params: Record<string, string[]> }) {
-  const entries = Object.entries(params);
-  if (!entries.length) return null;
-  return (
-    <>
-      {entries.map(([name, values]) => (
-        <Text key={name} size="xs" c="dimmed" ff="monospace">
-          {name}: {values.join(', ')}
-        </Text>
-      ))}
-    </>
-  );
+/** Params as one line: `types: sleep, steps; capture: camera`. */
+function paramText(params: Record<string, string[]>): string {
+  return Object.entries(params)
+    .map(([name, values]) => `${name}: ${values.join(', ')}`)
+    .join('; ');
 }
 
 /** Whether the grant covers less than the live deployment declares. */
@@ -100,38 +93,35 @@ function CapabilityRow({
       : (entry.grant.grantedByName ?? t('ops.native.grantedByDeletedUser'))
     : null;
 
+  const params = paramText(
+    entry.declared ? entry.declaredParams : (entry.grant?.params ?? {}),
+  );
+
   return (
     <Table.Tr>
       <Table.Td style={{ verticalAlign: 'top' }}>
-        <Group gap={6} wrap="nowrap">
-          <Text size="sm" fw={600}>
-            {name}
-          </Text>
-          <Text size="xs" c="dimmed" ff="monospace">
-            {entry.capability}
-          </Text>
-          {entry.sensitive ? (
-            <Badge size="xs" variant="light" color="red" radius="sm">
-              {t('ops.native.sensitive')}
-            </Badge>
-          ) : null}
-        </Group>
-        <ParamList
-          params={
-            entry.declared ? entry.declaredParams : (entry.grant?.params ?? {})
-          }
-        />
-      </Table.Td>
-      <Table.Td style={{ verticalAlign: 'top' }}>
         <Stack gap={2}>
-          <Badge
-            size="xs"
-            variant="light"
-            radius="sm"
-            color={STATE_COLORS[entry.state]}
-          >
-            {t(STATE_LABELS[entry.state])}
-          </Badge>
+          <Group gap={6}>
+            <Text size="sm" fw={600}>
+              {name}
+            </Text>
+            <Badge
+              size="xs"
+              variant="light"
+              radius="sm"
+              color={STATE_COLORS[entry.state]}
+            >
+              {t(STATE_LABELS[entry.state])}
+            </Badge>
+            {entry.sensitive ? (
+              <Badge size="xs" variant="light" color="red" radius="sm">
+                {t('ops.native.sensitive')}
+              </Badge>
+            ) : null}
+          </Group>
+          <Text size="xs" c="dimmed" ff="monospace">
+            {params ? `${entry.capability} · ${params}` : entry.capability}
+          </Text>
           {entry.grant && grantedBy ? (
             <Text size="xs" c="dimmed">
               {t('ops.native.grantedBy', {
@@ -141,16 +131,16 @@ function CapabilityRow({
             </Text>
           ) : null}
           {grantsLess(entry) ? (
-            <>
-              <Text size="xs" c="orange">
-                {t('ops.native.partialGrant')}
+            <Text size="xs" c="orange">
+              {t('ops.native.partialGrant')}{' '}
+              <Text span ff="monospace" inherit>
+                {paramText(entry.grant?.effectiveParams ?? {}) || '—'}
               </Text>
-              <ParamList params={entry.grant?.effectiveParams ?? {}} />
-            </>
+            </Text>
           ) : null}
         </Stack>
       </Table.Td>
-      <Table.Td style={{ verticalAlign: 'top', textAlign: 'right' }}>
+      <Table.Td style={{ verticalAlign: 'top', width: 1 }}>
         <Group gap={6} justify="flex-end" wrap="nowrap">
           {entry.declared && (!entry.grant || grantsLess(entry)) ? (
             <Button

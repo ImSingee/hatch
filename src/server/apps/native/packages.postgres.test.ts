@@ -413,10 +413,10 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       // Shells get only what is granted, for the params in effect.
       const shellGrants = async () =>
         (
-          (await client.apps.get({ id: appId })) as {
-            frontend: { nativeGrants: unknown[] };
+          (await client.apps.get({ id: appId })).frontend as {
+            nativeGrants: unknown[];
           }
-        ).frontend.nativeGrants;
+        ).nativeGrants;
       expect(await shellGrants()).toEqual([]);
       fixture.credential = CREDENTIALS.run;
       await client.apps.native.grant({
