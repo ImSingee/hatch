@@ -184,7 +184,9 @@ export function OperationsPanel({
   const hasAi = Boolean(manifestQuery.data?.ai?.roles.length);
   const { data: nativeGrants } = useQuery({
     ...appNativeGrantsQueryOptions(appId, manifestQuery.data?.app?.native),
-    enabled: manifestQuery.data?.app?.runtime === 'native',
+    // Also for a web or undeployed App: grants it keeps from a native
+    // deployment stay listed and revocable.
+    enabled: manifestQuery.isSuccess,
   });
   const hasNative = Boolean(nativeGrants?.capabilities.length);
   const { data: tasks } = useQuery({

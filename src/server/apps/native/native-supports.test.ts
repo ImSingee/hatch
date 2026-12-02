@@ -64,6 +64,9 @@ describe('native capabilities in @hatch/app', () => {
     shell(Object.assign(new Error('no host'), { code: 'ERR_NSH_HOST_ERROR' }));
     loaded = await load();
     expect(await loaded.native.supports('health')).toBe(false);
+    // A failed answer is not kept: the next check asks the shell again.
+    shell({ capabilities: ['health'] });
+    expect(await loaded.native.supports('health')).toBe(true);
   });
 
   it('refuses an unsupported capability without calling the shell', async () => {

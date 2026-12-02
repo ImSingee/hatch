@@ -107,10 +107,13 @@ impl NativeConsentStore {
                 .into_iter()
                 .filter_map(|(capability, entry)| {
                     entry.as_object()?;
+                    // A record whose params are not a map of string lists
+                    // is no consent, never an empty scope.
+                    let params = read_params(entry.get("params"))?;
                     Some((
                         capability,
                         Stored {
-                            params: read_params(entry.get("params")),
+                            params,
                             at: entry
                                 .get("at")
                                 .and_then(Value::as_str)
@@ -225,12 +228,13 @@ impl NativeConsentStore {
 }
 
 /// Params as stored; values that are not lists of strings are dropped.
-fn read_params(value: Option<&Value>) -> Params {
+/// A stored scope: a map of string lists, or None for anything else.
+fn read_params(value: Option<&Value>) -> Option<Params> {
     let Some(Value::Object(map)) = value else {
-        return Params::new();
+        return None;
     };
     map.iter()
-        .filter_map(|(name, values)| {
+        .map(|(name, values)| {
             let values = values
                 .as_array()?
                 .iter()
@@ -461,6 +465,10 @@ mod tests {
             "\"x\"",
             r#"{ "app-a": [] }"#,
             r#"{ "app-a": { "alarm": 3 } }"#,
+            r#"{ "app-a": { "alarm": {} } }"#,
+            r#"{ "app-a": { "alarm": { "params": 3 } } }"#,
+            r#"{ "app-a": { "alarm": { "params": { "types": "steps" } } } }"#,
+            r#"{ "app-a": { "alarm": { "params": { "types": [1] } } } }"#,
         ] {
             std::fs::write(&file, corrupt).unwrap();
             assert!(

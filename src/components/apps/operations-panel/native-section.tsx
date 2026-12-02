@@ -77,8 +77,12 @@ function CapabilityRow({
         : revokeNativeCapabilityFn({
             data: { id: appId, capability: entry.capability },
           }),
-    onSuccess: (view: NativeGrantsView, action) => {
-      qc.setQueriesData({ queryKey: appNativeGrantsQueryPrefix(appId) }, view);
+    onSuccess: (_view: NativeGrantsView, action) => {
+      // Refetch rather than write this answer: changes to other rows can
+      // finish out of order, and an older list would undo theirs.
+      void qc.invalidateQueries({
+        queryKey: appNativeGrantsQueryPrefix(appId),
+      });
       toast.success(
         action === 'grant'
           ? t('ops.native.granted', { capability: name })

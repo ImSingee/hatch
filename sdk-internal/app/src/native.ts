@@ -162,13 +162,17 @@ export function nativeSupport(): Promise<NativeSupport> {
           ? answer.catalogVersion
           : null,
     }),
-    // A shell that cannot answer offers nothing.
-    () => ({
-      capabilities: [],
-      offered: [],
-      granted: [],
-      catalogVersion: null,
-    }),
+    // A shell that cannot answer offers nothing for now; the next check
+    // asks again.
+    () => {
+      supportAnswer = undefined;
+      return {
+        capabilities: [],
+        offered: [],
+        granted: [],
+        catalogVersion: null,
+      };
+    },
   );
   return supportAnswer;
 }

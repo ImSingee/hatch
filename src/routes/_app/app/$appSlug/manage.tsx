@@ -471,7 +471,7 @@ function useManageSections(
   const { data: manifest } = useQuery(normalizedManifestQueryOptions(appId));
   const { data: nativeGrants } = useQuery({
     ...appNativeGrantsQueryOptions(appId, manifest?.app?.native),
-    enabled: manifest?.app?.runtime === 'native',
+    enabled: manifest !== undefined,
   });
   const icon = (Icon: typeof IconLayoutDashboard) => (
     <Icon size={15} stroke={2} />

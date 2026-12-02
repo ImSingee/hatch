@@ -237,7 +237,19 @@ class NativeConsentTest {
 
     @Test
     fun aCorruptFileReadsAsNoConsent() {
-        for (text in listOf("{", "[]", """{"a1":[]}""", """{"a1":{"alarm":"yes"}}""")) {
+        for (
+            text in
+                listOf(
+                    "{",
+                    "[]",
+                    """{"a1":[]}""",
+                    """{"a1":{"alarm":"yes"}}""",
+                    """{"a1":{"alarm":{}}}""",
+                    """{"a1":{"alarm":{"params":3}}}""",
+                    """{"a1":{"alarm":{"params":{"types":"steps"}}}}""",
+                    """{"a1":{"alarm":{"params":{"types":[1]}}}}""",
+                )
+        ) {
             File(directory, NativeConsentStore.FILE_NAME).writeText(text)
             assertFalse(store.isConsented("a1", "alarm", emptyMap()), text)
             assertEquals(emptyList(), store.entries(), text)

@@ -48,6 +48,10 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
     companion object {
         const val FILE_NAME = "native-consent.json"
 
+        private fun isScope(value: Any?): Boolean =
+            value is Map<*, *> &&
+                value.all { (name, values) -> name is String && values is List<*> && values.all { it is String } }
+
         private fun params(value: Any?): Map<String, List<String>> {
             val out = linkedMapOf<String, List<String>>()
             for ((name, values) in value as? Map<*, *> ?: emptyMap<Any?, Any?>()) {
@@ -70,7 +74,9 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
             val capabilities = value as? Map<*, *> ?: continue
             val entries = linkedMapOf<String, Map<*, *>>()
             for ((capability, entry) in capabilities) {
-                if (capability is String && entry is Map<*, *>) entries[capability] = entry
+                // A record whose params are not a map of string lists is no
+                // consent, never an empty scope.
+                if (capability is String && entry is Map<*, *> && isScope(entry["params"])) entries[capability] = entry
             }
             out[appId] = entries
         }

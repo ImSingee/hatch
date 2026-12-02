@@ -200,6 +200,13 @@ final class NativeCapabilitiesTests: XCTestCase {
         try Data("{not json".utf8).write(to: dir.appendingPathComponent(NativeConsentStore.fileName))
         let store = NativeConsentStore(directory: dir)
         XCTAssertFalse(store.isConsented(appId: "a1", capability: "alarm", scope: [:]))
+        for record in [
+            #"{"a1":{"alarm":{}}}"#, #"{"a1":{"alarm":{"params":3}}}"#,
+            #"{"a1":{"alarm":{"params":{"types":"steps"}}}}"#, #"{"a1":{"alarm":{"params":{"types":[1]}}}}"#,
+        ] {
+            try Data(record.utf8).write(to: dir.appendingPathComponent(NativeConsentStore.fileName))
+            XCTAssertFalse(store.isConsented(appId: "a1", capability: "alarm", scope: [:]), record)
+        }
         try store.record(appId: "a1", capability: "alarm", scope: [:])
         XCTAssertTrue(store.isConsented(appId: "a1", capability: "alarm", scope: [:]))
     }

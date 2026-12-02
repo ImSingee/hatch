@@ -117,7 +117,10 @@ export function normalizeNativeCapabilityParams(
   const errors: string[] = [];
   const out: NativeCapabilityParams = {};
   for (const [name, values] of Object.entries(params ?? {})) {
-    const allowed = definition.params[name];
+    // Own names only: `toString` and the like are not params.
+    const allowed = Object.hasOwn(definition.params, name)
+      ? definition.params[name]
+      : undefined;
     if (!allowed) {
       const names = Object.keys(definition.params);
       errors.push(

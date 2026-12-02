@@ -56,7 +56,11 @@ public final class NativeConsentStore: @unchecked Sendable {
             guard let capabilities = value as? [String: Any] else { continue }
             var entries: [String: [String: Any]] = [:]
             for (capability, entry) in capabilities {
-                if let entry = entry as? [String: Any] { entries[capability] = entry }
+                // A record whose params are not a map of string lists is no
+                // consent, never an empty scope.
+                if let entry = entry as? [String: Any], Self.isScope(entry["params"]) {
+                    entries[capability] = entry
+                }
             }
             out[appId] = entries
         }
@@ -68,6 +72,11 @@ public final class NativeConsentStore: @unchecked Sendable {
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let data = try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys])
         try data.write(to: file, options: .atomic)
+    }
+
+    private static func isScope(_ value: Any?) -> Bool {
+        guard let map = value as? [String: Any] else { return false }
+        return map.values.allSatisfy { $0 is [String] }
     }
 
     private static func params(_ value: Any?) -> [String: [String]] {
