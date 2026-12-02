@@ -317,7 +317,7 @@ export type ReleaseKeyRotation = {
   previousRevoked: boolean;
   /**
    * The rotation took effect but revoking `previousKeyId` failed: it stays
-   * pending, and the next change or trust read revokes it. Do not rotate
+   * pending, and the next change or trust read retries it. Do not rotate
    * again to retry (that would replace the new key).
    */
   previousRevocationPending: boolean;
@@ -388,7 +388,7 @@ export async function rotateReleaseKey(options: {
       } catch (error) {
         console.error(
           `[apps] could not revoke the package release key ${previousKeyId}; ` +
-            'it stays pending and the next change or trust read revokes it:',
+            'it stays pending and the next change or trust read retries it:',
           error,
         );
         previousRevocationPending = true;

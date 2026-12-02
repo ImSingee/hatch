@@ -3943,7 +3943,7 @@ export type RotateAppReleaseKeyResponse =
 
     /**
      * The rotation took effect but revoking `previous_key_id` failed: it stays
-     * pending, and the next change to the keys or trust read revokes it. Do
+     * pending, and the next change to the keys or trust read retries it. Do
      * not rotate again to retry, which would replace the new key.
      *
      * @generated from field: bool previous_revocation_pending = 5;

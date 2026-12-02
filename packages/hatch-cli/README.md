@@ -845,13 +845,13 @@ it replaces keeps verifying the packages it signed. It prints `{ keyId,
 previousKeyId, previousRevoked, previousRevocationPending, trust }`, with
 `trust` as `app runtime-trust` prints it. `previousRevocationPending: true`
 means the rotation took effect but revoking the previous key failed: it stays
-pending, and the next key change or trust read revokes it. Do not rotate again
-to retry, which would replace the new key. `--expect-active <key-id>` rotates only while
-that key (the active one `app runtime-trust` shows) is still active; otherwise
-it fails with `RELEASE_KEY_CHANGED` (exit 6) without rotating (it may still
-finish a revocation an earlier change left pending). Pass it so a
-failed `rotate` can be retried as is: if the failed call's rotation took
-effect, the retry is refused instead of replacing (and, with
+pending, and the next key change or trust read retries it. Do not rotate again
+to retry, which would replace the new key. `--expect-active <key-id>` rotates
+only while that key (the active one `app runtime-trust` shows) is still
+active; otherwise it fails with `RELEASE_KEY_CHANGED` (exit 6) without
+rotating (it may still finish a revocation an earlier change left pending).
+Pass it so a failed `rotate` can be retried as is: if the failed call's
+rotation took effect, the retry is refused instead of replacing (and, with
 `--revoke-previous`, revoking) the new key.
 
 `app release-key revoke <key-id>` revokes a key that is not active (for one

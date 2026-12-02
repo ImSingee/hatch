@@ -335,7 +335,7 @@ The response carries the new `key_id`, `previous_key_id`, `previous_revoked`,
 `previous_revocation_pending` and the trust after the change.
 `previous_revocation_pending` is true when the rotation took effect but
 revoking the previous key failed: it stays pending, the next change or trust
-read revokes it, and the caller must not rotate again to retry.
+read retries it, and the caller must not rotate again to retry.
 `RevokeAppReleaseKey` revokes a release key that is not active: the root signs
 the next revocation list with it added and its secret is deleted. Revoking a
 key the list already names signs no new list, finishes what an interrupted
