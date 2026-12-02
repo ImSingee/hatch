@@ -60,8 +60,9 @@ supported bridge.
 
 Keep Expo Router's native stack, system browser authorization, native alerts,
 and Photos/Files pickers. Preserve native disabled, selected, and destructive
-states. Keep touch targets at least 44 points, let text wrap/scale, and avoid
-competing safe-area or keyboard insets. Use platform files for platform-specific
+states. Keep every touch target at least `controls.target` (44 points on iOS,
+48 dp on Android), let text wrap/scale, and avoid competing safe-area or
+keyboard insets. Use platform files for platform-specific
 APIs; keep the other platform buildable without claiming unperformed acceptance.
 
 A scrolling page's main scroll view is its first view (`ScrollScreen`, or

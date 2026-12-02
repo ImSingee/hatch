@@ -396,7 +396,7 @@ export default function NotificationsScreen() {
                 // which drops a style function.
                 <Pressable
                   key={row.key}
-                  accessibilityRole="button"
+                  accessibilityRole="link"
                   accessibilityHint="Shows what it said before it was recalled"
                   onPress={() =>
                     router.push(`/notifications/history/${row.item.id}`)
@@ -658,7 +658,7 @@ function TimelineEntry({
         {item.earlierVersions > 0 ? (
           // Not a `Link asChild`, for the reason the recalled row gives.
           <Pressable
-            accessibilityRole="button"
+            accessibilityRole="link"
             accessibilityHint="Shows every version of this notification"
             onPress={() => router.push(`/notifications/history/${item.id}`)}
             style={({ pressed }) => [

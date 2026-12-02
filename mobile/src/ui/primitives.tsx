@@ -253,6 +253,7 @@ export function Toggle({
   return (
     <Pressable
       accessible={false}
+      focusable={false}
       disabled={disabled}
       onPress={() => onChange(!value)}
       style={{
