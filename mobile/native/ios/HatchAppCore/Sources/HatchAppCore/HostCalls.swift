@@ -5,9 +5,10 @@ import Foundation
 ///
 /// The list is the platform's `NATIVE_HOST_CALLS`
 /// (`src/server/apps/native/nsh-config.ts`); a repository test keeps them
-/// equal. The grant is exactly `{ "host": [...] }`: nothing else (no network,
-/// clipboard, files or URLs). It must always be set: without a grant NSH lets
-/// a package do whatever it declares.
+/// equal. The grant is exactly `{ "host": [...] }`: these names, then the
+/// prefix (`hatch.native.<id>.*`) of each native capability the App holds,
+/// and nothing else (no network, clipboard, files or URLs). It must always
+/// be set: without a grant NSH lets a package do whatever it declares.
 public enum HostCalls {
     public static let names: [String] = [
         "hatch.rpc",
@@ -21,9 +22,10 @@ public enum HostCalls {
         "hatch.native.supports",
     ]
 
-    /// The capabilities document NSH reads (`grantCapabilities`).
-    public static var grant: String {
-        let quoted = names.map { "\"\($0)\"" }.joined(separator: ",")
+    /// The capabilities document NSH reads (`grantCapabilities`) for an App
+    /// holding `grants`.
+    public static func grant(_ grants: NativeGrants = .none) -> String {
+        let quoted = (names + grants.hostPatterns).map { "\"\($0)\"" }.joined(separator: ",")
         return "{\"host\":[\(quoted)]}"
     }
 }

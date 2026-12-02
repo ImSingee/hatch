@@ -148,6 +148,8 @@ data class AppDescription(
     val hasData: Boolean,
     /** Archived Apps keep their deployment but no longer open. */
     val archived: Boolean = false,
+    /** Native capabilities the App holds (`frontend.nativeGrants`). */
+    val nativeGrants: NativeGrants = NativeGrants.NONE,
 )
 
 /** `AppPackage`, the first message of `GetAppPackage`. */
@@ -338,6 +340,7 @@ class PlatformClient(
             rpcMethods = methods,
             hasData = (view["capabilities"] as? List<*>)?.contains("dataTable") == true,
             archived = view["status"] == "archived",
+            nativeGrants = NativeGrants.parse(frontend?.get("nativeGrants")),
         )
     }
 

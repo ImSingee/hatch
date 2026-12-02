@@ -10,14 +10,20 @@ public struct AppScope: Sendable, Equatable {
     /// Unary methods by fully-qualified service name.
     public var rpcMethods: [String: Set<String>]
     public var hasData: Bool
+    /// Native capabilities the App holds: what its engine was granted.
+    public var nativeGrants: NativeGrants
 
     /// Nil for an id that is not a plain App id (it becomes a URL segment).
-    public init?(appId: String, deploymentId: String, rpcMethods: [String: Set<String>], hasData: Bool) {
+    public init?(
+        appId: String, deploymentId: String, rpcMethods: [String: Set<String>], hasData: Bool,
+        nativeGrants: NativeGrants = .none
+    ) {
         guard AppScope.isAppId(appId) else { return nil }
         self.appId = appId
         self.deploymentId = deploymentId
         self.rpcMethods = rpcMethods
         self.hasData = hasData
+        self.nativeGrants = nativeGrants
     }
 
     public static func isAppId(_ value: String) -> Bool {
@@ -62,6 +68,10 @@ public final class HostBridge: @unchecked Sendable {
     private let lock = NSLock()
     private var _scope: AppScope
     private let eventsWait: TimeInterval
+    /// Native capabilities this shell implements.
+    public let offered: Set<String>
+    /// Each offered capability's calls (`hatch.native.<id>.<method>`), by id.
+    private let capabilityHandlers: [String: @Sendable (String, [String: Any]) async -> [String: Any]]
 
     public var scope: AppScope {
         get { lock.withLock { _scope } }
@@ -70,7 +80,9 @@ public final class HostBridge: @unchecked Sendable {
 
     public init(
         origin: URL, scope: AppScope, credential: @escaping @Sendable () -> String?, transport: HTTPTransport,
-        shell: BridgeShell?, eventsWait: TimeInterval = HostBridge.eventsWait
+        shell: BridgeShell?, eventsWait: TimeInterval = HostBridge.eventsWait,
+        offered: Set<String> = NativeCapabilities.offered,
+        capabilityHandlers: [String: @Sendable (String, [String: Any]) async -> [String: Any]] = [:]
     ) {
         self.origin = origin
         self._scope = scope
@@ -78,6 +90,8 @@ public final class HostBridge: @unchecked Sendable {
         self.transport = transport
         self.shell = shell
         self.eventsWait = eventsWait
+        self.offered = offered.filter(NativeCapabilities.isCatalogId)
+        self.capabilityHandlers = capabilityHandlers
     }
 
     // MARK: - Envelopes
@@ -172,10 +186,44 @@ public final class HostBridge: @unchecked Sendable {
             return await shell?.openApp(slug: slug, route: route) == true
                 ? ["ok": true] : Self.refuse("unavailable", "No shell is showing this App.")
         case "hatch.native.supports":
-            return ["ok": true, "capabilities": [String]()]
+            return supports()
         default:
+            if name.hasPrefix(Self.nativePrefix) { return await native(name, input) }
             return Self.refuse("unimplemented", "\(name) is not a host function.")
         }
+    }
+
+    // MARK: - Native capabilities
+
+    static let nativePrefix = "hatch.native."
+
+    /// What the App can use here: the capabilities this shell offers and
+    /// the App holds (`capabilities`), and each set alone.
+    func supports() -> [String: Any] {
+        let granted = Set(scope.nativeGrants.ids)
+        return [
+            "ok": true,
+            "capabilities": NativeCapabilities.ordered(granted.intersection(offered)),
+            "offered": NativeCapabilities.ordered(offered),
+            "granted": NativeCapabilities.ordered(granted),
+            "catalogVersion": NativeCapabilities.catalogVersion,
+        ]
+    }
+
+    /// A capability's call, `hatch.native.<id>.<method>`.
+    private func native(_ name: String, _ input: [String: Any]) async -> [String: Any] {
+        let rest = name.dropFirst(Self.nativePrefix.count)
+        guard let dot = rest.firstIndex(of: "."), !rest[rest.index(after: dot)...].isEmpty else {
+            return Self.refuse("unimplemented", "\(name) is not a host function.")
+        }
+        let id = String(rest[..<dot])
+        guard scope.nativeGrants.holds(id) else {
+            return Self.refuse("ERR_ACCESS_DENIED", "This App does not hold the native capability \(id).")
+        }
+        guard offered.contains(id), let handler = capabilityHandlers[id] else {
+            return Self.refuse("ERR_FEATURE_UNAVAILABLE_ON_PLATFORM", "\(id) is not available in this app.")
+        }
+        return await handler(String(rest[rest.index(after: dot)...]), input)
     }
 
     // MARK: - Requests

@@ -357,6 +357,89 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       });
     }, 600_000);
 
+    it('declares the native capabilities the manifest declares; shells get the granted ones', async () => {
+      const appId = ulid().toLowerCase();
+      await platform.db.insert(platform.schema.apps).values({
+        id: appId,
+        slug: 'native-demo',
+        name: 'Native demo',
+      });
+      const native = [
+        { id: 'health', params: { types: ['steps', 'sleep'] } },
+        'widget',
+      ];
+      const sourceDir = path.join(dataDir, 'src-native');
+      await writePackageSource(sourceDir, {
+        id: appId,
+        name: 'Native demo',
+        title: 'Native',
+        native,
+      });
+      const deploymentId = ulid();
+      const artifact = path.join(dataDir, 'artifact-native');
+      const built = await build.buildApp(appId, {
+        sourceDir,
+        outputDir: artifact,
+        deploymentId,
+      });
+      await deploy.releaseDeployment(appId, {
+        deploymentId,
+        sourceCommit: 'b'.repeat(40),
+        message: 'Native',
+        buildOrigin: 'builder',
+        produce: async (outputDir) => {
+          await fs.cp(artifact, outputDir, { recursive: true });
+          return built;
+        },
+      });
+      fixture.credential = CREDENTIALS.session;
+      const { bytes } = await client.apps.nativePackage.get({ id: appId });
+      const file = path.join(dataDir, 'package-native.nshpkg');
+      await fs.writeFile(file, bytes);
+      const trust = await client.apps.nativePackage.trust();
+      const root = path.join(dataDir, 'native-root.pub');
+      await fs.writeFile(root, trust.roots[0].publicKey);
+      const { results } = await nshpkg.runNshpkg<{ results: Verified[] }>([
+        'verify',
+        '--root',
+        root,
+        file,
+      ]);
+      expect(results[0].ok).toBe(true);
+      expect(
+        (results[0].capabilities as { host: string[] }).host.slice(-2),
+      ).toEqual(['hatch.native.health.*', 'hatch.native.widget.*']);
+
+      // Shells get only what is granted, for the params in effect.
+      const shellGrants = async () =>
+        (
+          (await client.apps.get({ id: appId })) as {
+            frontend: { nativeGrants: unknown[] };
+          }
+        ).frontend.nativeGrants;
+      expect(await shellGrants()).toEqual([]);
+      fixture.credential = CREDENTIALS.run;
+      await client.apps.native.grant({
+        id: appId,
+        capability: 'health',
+        params: { types: ['steps'] },
+      });
+      expect(await shellGrants()).toEqual([
+        { capability: 'health', params: { types: ['steps'] } },
+      ]);
+      const listed = await client.apps.native.list({ id: appId });
+      expect(listed.capabilities).toMatchObject([
+        {
+          capability: 'health',
+          state: 'granted',
+          sensitive: true,
+          declaredParams: { types: ['sleep', 'steps'] },
+          grant: { grantedBy: 'agent' },
+        },
+        { capability: 'widget', state: 'ungranted', sensitive: false },
+      ]);
+    }, 600_000);
+
     it('returns only public trust material to every credential', async () => {
       const dir = keys.signingKeysDir();
       const state = (await keys.readSigningKeys())!;

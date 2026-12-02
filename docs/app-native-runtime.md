@@ -413,20 +413,21 @@ reach the platform is `host.call(name, args)`, answered by the shell with its
 own session. On the web this is not an isolation boundary: the NSH grant
 governs NSH-managed requests, but the App runs in a page that is same-origin
 with the platform (see the trust model above), so shells must not rely on
-the bridge to authorize what web App code can reach. The grant is exactly these names (plus, later, the
-`hatch.native.*` names of granted capabilities):
+the bridge to authorize what web App code can reach. The grant is exactly these names, plus the
+prefix `hatch.native.<id>.*` of each native capability the App holds (see
+[Native capabilities](#native-capabilities)):
 
-| Name                    | Arguments                                                                                                         | Answer (`ok: true`)                                               |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `hatch.rpc`             | `{ service, method, message }`: a unary method of the App's own proto; `message` is Connect JSON (any JSON value) | `{ message, header }`                                             |
-| `hatch.data.query`      | `{ body }`: a Data API query                                                                                      | `{ result }`                                                      |
-| `hatch.data.mutate`     | `{ body }`: `{ operations }`                                                                                      | `{ result }`                                                      |
-| `hatch.data.events`     | `{ table, since }`                                                                                                | `{ events: [{ revision?, reset }] }`, possibly empty after a wait |
-| `hatch.theme.get`       | `{}`                                                                                                              | `{ theme }` (NSH `cssVars`)                                       |
-| `hatch.nav.setTitle`    | `{ title }` (string up to 256, or null)                                                                           | `{}`                                                              |
-| `hatch.nav.setRoute`    | `{ route }`: raw fragment without `#`                                                                             | `{}`                                                              |
-| `hatch.nav.open`        | `{ slug, route? }`                                                                                                | `{}`                                                              |
-| `hatch.native.supports` | `{}`                                                                                                              | `{ capabilities }` (`[]` on the web)                              |
+| Name                    | Arguments                                                                                                         | Answer (`ok: true`)                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `hatch.rpc`             | `{ service, method, message }`: a unary method of the App's own proto; `message` is Connect JSON (any JSON value) | `{ message, header }`                                                   |
+| `hatch.data.query`      | `{ body }`: a Data API query                                                                                      | `{ result }`                                                            |
+| `hatch.data.mutate`     | `{ body }`: `{ operations }`                                                                                      | `{ result }`                                                            |
+| `hatch.data.events`     | `{ table, since }`                                                                                                | `{ events: [{ revision?, reset }] }`, possibly empty after a wait       |
+| `hatch.theme.get`       | `{}`                                                                                                              | `{ theme }` (NSH `cssVars`)                                             |
+| `hatch.nav.setTitle`    | `{ title }` (string up to 256, or null)                                                                           | `{}`                                                                    |
+| `hatch.nav.setRoute`    | `{ route }`: raw fragment without `#`                                                                             | `{}`                                                                    |
+| `hatch.nav.open`        | `{ slug, route? }`                                                                                                | `{}`                                                                    |
+| `hatch.native.supports` | `{}`                                                                                                              | `{ capabilities, offered, granted, catalogVersion }` (empty on the web) |
 
 - Every handler answers with an envelope, `{ ok: true, ... }` or
   `{ ok: false, code, message }` with a Connect code name
@@ -466,11 +467,75 @@ the bridge to authorize what web App code can reach. The grant is exactly these 
 
 Apps do not call these names directly. `@hatch/app/native` wraps them:
 `followShellTheme`, `initialRoute`, `setRoute`, `onNavigate`, `setTitle`,
-`onVisibilityChange`, `onUpdateAvailable`, `openApp`, `nativeSupports` and
+`onVisibilityChange`, `onUpdateAvailable`, `openApp`, `native`
+(`supports`, `call`), `nativeSupport`, `nativeSupports` and
 `createAppDataClient` (the Data Table client over the bridge).
 `@hatch/app/native/rpc` provides `createAppTransport()`, a Connect transport
 using the JSON codec over `hatch.rpc`; its `stream` method fails with
 `unimplemented`.
+
+## Native capabilities
+
+Device features (background tasks, a menu bar item, Live Activities, native
+media, full screen, widgets, shortcuts, inbound device HTTP, Siri, alarms,
+health data) are native capabilities. Each is built once in the shells as a
+generic feature; no App ever needs a shell build of its own.
+
+- **Catalog.** `packages/hatch-manifest/src/native-capabilities.ts` defines
+  the ids, their static params, which are sensitive, and the catalog version
+  (`NATIVE_CAPABILITY_CATALOG_VERSION`, 1). The shells keep copies of the ids
+  and version (`NativeCapabilities` in `HatchAppCore` and the Android core,
+  `native/capabilities.rs` on macOS); `native-shell-host-calls.test.ts`
+  keeps them equal. Ids and values are only ever added, with a new version.
+- **Declaring.** `app.native` lists ids, or `{ id, params }`; a deploy
+  rejects unknown ids, repeated ids, params outside the catalog and
+  `app.native` in a `web` App. The normalized manifest keeps the list as
+  `app.native` (`{ id, params }` entries); deployments get no new column and
+  the compatibility version does not change. The signed package declares the
+  base host calls plus `hatch.native.<id>.*` for each declared id, in that
+  order: `nsh.json` (written by the build and by the CLI in a checkout) and
+  `nativePackageCapabilities` both add them, and `hatch-nshpkg extract`
+  refuses a package whose declaration differs. A CLI or Builder from before
+  this change builds a package without them, which the platform refuses.
+- **Granting.** `app_native_grants` holds one row per App and capability
+  (`params`, `granted_at`, `granted_by`: a user id or `agent`), deleted with
+  the App. The App manage page, `hatch app native` and the
+  `ListNativeGrants` / `GrantNativeCapability` / `RevokeNativeCapability`
+  RPCs use one service (`src/server/apps/native/grants.ts`). A grant is in
+  effect while the live deployment declares its capability, for the params
+  both name; deploys never change rows, so a rollback that declares a
+  capability again restores its grant.
+- **Delivery.** `GetApp` reports the grants in effect as
+  `frontend.nativeGrants` (`[{ capability, params }]`). Shells read it when
+  they open the App and grant NSH the base calls plus the prefix of each
+  granted capability; NSH allows only what both the package and the grant
+  name, so an ungranted capability's calls fail in NSH with
+  `ERR_ACCESS_DENIED` before reaching the shell. NSH fixes a grant when an
+  engine starts: a grant change applies the next time a shell opens the App
+  (there is no pushed event). A shell that cannot read the field grants no
+  capability.
+- **Offering.** Each shell has the set of capabilities it implements (none
+  yet). `hatch.native.supports` answers `capabilities` (offered and
+  granted), `offered`, `granted` and `catalogVersion`; the web player offers
+  none and answers no version. A capability call the shell does not offer
+  answers `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. A capability's native
+  components register through a gate that renders an empty view in an App
+  without the grant or a shell without the capability.
+- **In the App.** `native.supports(id)` in `@hatch/app/native` is true only
+  when both hold; `native.call(id, method, args)` fails with
+  `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` without calling the shell when it is
+  false, and reports a call NSH refused the same way.
+- **Device consent.** Sensitive capabilities (`health`, `device-http`,
+  `alarm`, and `media` when it declares `capture`) also need the consent of
+  the device's user, per App and device: the shell asks before the App first
+  uses the sensitive part, naming the App, and keeps the answer in
+  `native-consent.json` in the instance account's directory (a no is not
+  kept); the shell's settings can revoke it. The consent scope is the
+  capability's params (`media`: its `capture` values); a wider scope asks
+  again. The shared libraries implement the store and the gate
+  (`NativeConsentStore`, `NativeConsentGate`); the prompt and the settings
+  list come with the first sensitive capability, since nothing reaches the
+  gate before then.
 
 ## Surface channel
 

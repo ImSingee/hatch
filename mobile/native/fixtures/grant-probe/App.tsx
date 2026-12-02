@@ -22,6 +22,13 @@ async function probe() {
     clipboard: await attempt(() => Clipboard.writeText('grant-probe')),
     openUrl: await attempt(() => openUrl('hatch-grant-probe://x')),
     host: await attempt(() => host.call('probe.reach', {})),
+    // Native capability calls: the engine tests grant `health` only.
+    nativeGranted: await attempt(() =>
+      host.call('hatch.native.health.read', {}),
+    ),
+    nativeUngranted: await attempt(() =>
+      host.call('hatch.native.widget.reload', {}),
+    ),
   };
   await host.call('hatch.nav.setTitle', { title: JSON.stringify(results) });
 }

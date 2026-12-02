@@ -1,0 +1,174 @@
+package dev.hatch.app.core
+
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.time.Instant
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
+
+/**
+ * The second gate of a sensitive native capability: besides the platform's
+ * grant, the device's user consents, per App, on this device. The shell
+ * asks before the App first uses the sensitive part (its prompt names the
+ * App), keeps the answer on the device, and its settings can revoke it.
+ */
+object NativeConsent {
+    /**
+     * What consent covers for `capability` granted with `params`: null when
+     * it needs none; for a capability sensitive as a whole, all its params;
+     * for one sensitive through a param (`media` capturing), that param.
+     */
+    fun scope(capability: String, params: Map<String, List<String>>): Map<String, List<String>>? {
+        if (!NativeCapabilities.isSensitive(capability, params)) return null
+        val param = NativeCapabilities.sensitiveParam[capability] ?: return params
+        return mapOf(param to params[param].orEmpty())
+    }
+
+    /** Whether `consented` names every value `scope` does. */
+    internal fun covers(consented: Map<String, List<String>>, scope: Map<String, List<String>>): Boolean =
+        scope.all { (name, values) -> values.all { it in consented[name].orEmpty() } }
+}
+
+/** One App's consent to one capability; `at` is null when the file does not say when. */
+data class NativeConsentEntry(
+    val appId: String,
+    val capability: String,
+    val params: Map<String, List<String>>,
+    val at: Instant?,
+)
+
+/**
+ * Consents, in one JSON file of a directory the shell owns (per instance
+ * and account): `{ "<appId>": { "<capability>": { "params": {...}, "at":
+ * "<ISO 8601>" } } }`. A file that does not parse reads as no consent;
+ * every write replaces the file whole (a temporary file, then a rename).
+ */
+class NativeConsentStore(directory: File, private val now: () -> Instant = Instant::now) {
+    companion object {
+        const val FILE_NAME = "native-consent.json"
+
+        private fun params(value: Any?): Map<String, List<String>> {
+            val out = linkedMapOf<String, List<String>>()
+            for ((name, values) in value as? Map<*, *> ?: emptyMap<Any?, Any?>()) {
+                val list = values as? List<*> ?: continue
+                if (name is String && list.all { it is String }) out[name] = list.map { it as String }
+            }
+            return out
+        }
+    }
+
+    private val file = File(directory, FILE_NAME)
+    private val lock = Any()
+
+    /** App id -> capability -> entry (`params`, `at`). */
+    private fun read(): MutableMap<String, MutableMap<String, Map<*, *>>> {
+        val out = linkedMapOf<String, MutableMap<String, Map<*, *>>>()
+        val document = runCatching { Json.parse(file.readText()) as? Map<*, *> }.getOrNull() ?: return out
+        for ((appId, value) in document) {
+            if (appId !is String) continue
+            val capabilities = value as? Map<*, *> ?: continue
+            val entries = linkedMapOf<String, Map<*, *>>()
+            for ((capability, entry) in capabilities) {
+                if (capability is String && entry is Map<*, *>) entries[capability] = entry
+            }
+            out[appId] = entries
+        }
+        return out
+    }
+
+    private fun write(document: Map<String, Map<String, Map<*, *>>>) {
+        val directory = file.parentFile
+        directory.mkdirs()
+        val temporary = File.createTempFile("native-consent", ".tmp", directory)
+        try {
+            temporary.writeText(Json.stringify(document))
+            Files.move(
+                temporary.toPath(),
+                file.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    fun isConsented(appId: String, capability: String, scope: Map<String, List<String>>): Boolean =
+        synchronized(lock) {
+            val entry = read()[appId]?.get(capability) ?: return false
+            NativeConsent.covers(params(entry["params"]), scope)
+        }
+
+    /** Adds `scope` to what the App's consent to `capability` covers. */
+    fun record(appId: String, capability: String, scope: Map<String, List<String>>) {
+        synchronized(lock) {
+            val document = read()
+            val merged = params(document[appId]?.get(capability)?.get("params")).toMutableMap()
+            for ((name, values) in scope) merged[name] = (merged[name].orEmpty() + values).distinct().sorted()
+            document.getOrPut(appId) { linkedMapOf() }[capability] = mapOf("params" to merged, "at" to now().toString())
+            write(document)
+        }
+    }
+
+    fun revoke(appId: String, capability: String) {
+        synchronized(lock) {
+            val document = read()
+            val capabilities = document[appId] ?: return
+            if (capabilities.remove(capability) == null) return
+            if (capabilities.isEmpty()) document.remove(appId)
+            write(document)
+        }
+    }
+
+    fun revokeApp(appId: String) {
+        synchronized(lock) {
+            val document = read()
+            if (document.remove(appId) != null) write(document)
+        }
+    }
+
+    /** Every consent, for the shell's settings, by App and capability. */
+    fun entries(): List<NativeConsentEntry> =
+        synchronized(lock) {
+            read()
+                .flatMap { (appId, capabilities) ->
+                    capabilities.map { (capability, entry) ->
+                        NativeConsentEntry(
+                            appId,
+                            capability,
+                            params(entry["params"]),
+                            (entry["at"] as? String)?.let { runCatching { Instant.parse(it) }.getOrNull() },
+                        )
+                    }
+                }
+                .sortedWith(compareBy({ it.appId }, { it.capability }))
+        }
+}
+
+/** Asks the device's user; the shell's prompt names the App. Answers true for a yes. */
+fun interface NativeConsentPrompt {
+    fun ask(appName: String, capability: String, scope: Map<String, List<String>>): CompletionStage<Boolean>
+}
+
+/**
+ * Decides whether an App may use a capability's sensitive part now: yes
+ * when it has none or the user consented before; otherwise the user is
+ * asked, and only a yes is kept (a no, or a prompt that fails, asks again
+ * next time).
+ */
+class NativeConsentGate(val store: NativeConsentStore, val prompt: NativeConsentPrompt) {
+    fun allow(appId: String, appName: String, capability: String, params: Map<String, List<String>>): CompletableFuture<Boolean> {
+        val scope = NativeConsent.scope(capability, params) ?: return CompletableFuture.completedFuture(true)
+        if (store.isConsented(appId, capability, scope)) return CompletableFuture.completedFuture(true)
+        return prompt
+            .ask(appName, capability, scope)
+            .handle { yes, error ->
+                val allowed = error == null && yes == true
+                // Not kept when the file cannot be written: asked again next time.
+                if (allowed) runCatching { store.record(appId, capability, scope) }
+                allowed
+            }
+            .toCompletableFuture()
+    }
+}

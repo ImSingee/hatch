@@ -707,6 +707,10 @@ Read only the reference relevant to the requested capability:
   [Design system](references/design-system.md): rules, screen patterns and
   every `@hatch/ui` component, including the notification cards of
   `@hatch/ui/card`.
+- [Native capabilities](references/native-capabilities.md): device features
+  a native App declares in `app.native` (background work, widgets, media,
+  health data, alarms, Siri and more), granting them with `hatch app native`,
+  `native.supports(id)`, and the device consent sensitive ones need.
 - [Web frontend and widgets](references/frontend-web.md): React SPA (web
   runtime) with Router/Query, Connect clients and App-scoped browser storage;
   keyboard shortcuts; and widgets, which are React in every App: responsive

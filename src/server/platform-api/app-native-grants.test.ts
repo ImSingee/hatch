@@ -78,7 +78,6 @@ async function call(method: string, body: unknown = {}) {
 /** The public error code of a failed call. */
 async function failure(method: string, body: unknown) {
   const { status, data } = await call(method, body);
-  expect({ status, data }).toMatchObject({ status: expect.any(Number) });
   expect(status).toBeGreaterThanOrEqual(400);
   return (data.details as { debug?: { code?: string } }[] | undefined)?.[0]
     ?.debug?.code;

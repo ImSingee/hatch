@@ -426,8 +426,13 @@ export function createNativeHost(
           }
           case 'hatch.native.supports':
             // The web player provides no native capabilities.
-            return { ok: true, capabilities: [] };
+            return { ok: true, capabilities: [], offered: [], granted: [] };
           default:
+            if (name.startsWith('hatch.native.'))
+              return refuse(
+                'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
+                'Native capabilities are not available on the web.',
+              );
             return refuse('unimplemented', `${name} is not a host function.`);
         }
       } catch (error) {

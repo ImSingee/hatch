@@ -31,6 +31,10 @@ final class GrantTests: XCTestCase {
             reached = true
             return ["ok": true]
         }
+        // Answered only if the grant lets the call through.
+        for name in ["hatch.native.health.read", "hatch.native.widget.reload"] {
+            view.handle(name) { _ in ["ok": true] }
+        }
         let reported = expectation(description: "the probe reports")
         var results: [String: String] = [:]
         view.handle("hatch.nav.setTitle") { data in
@@ -46,10 +50,10 @@ final class GrantTests: XCTestCase {
         return results
     }
 
-    private func setup(_ directory: URL) -> EngineSetup {
+    private func setup(_ directory: URL, grants: NativeGrants = .none) -> EngineSetup {
         EngineSetup(
             platform: "ios", route: "", packageBuild: 1, appId: "grant-probe", accountDirectory: directory,
-            cacheRoot: directory)
+            cacheRoot: directory, grants: grants)
     }
 
     func testEveryEngineGetsOnlyTheHostCalls() async throws {
@@ -59,7 +63,20 @@ final class GrantTests: XCTestCase {
         XCTAssertEqual(results["clipboard"], "ERR_ACCESS_DENIED")
         XCTAssertEqual(results["openUrl"], "ERR_ACCESS_DENIED")
         XCTAssertEqual(results["host"], "ERR_ACCESS_DENIED")
+        XCTAssertEqual(results["nativeGranted"], "ERR_ACCESS_DENIED")
+        XCTAssertEqual(results["nativeUngranted"], "ERR_ACCESS_DENIED")
         XCTAssertEqual(results["reached"], "no")
+    }
+
+    /// A granted native capability adds its calls, and only its calls.
+    func testOnlyGrantedCapabilitiesReachTheShell() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let grants = NativeGrants(grants: [NativeGrant(capability: "health", params: ["types": ["steps"]])])
+        let results = try await probe { try $0.apply(setup(directory, grants: grants)) }
+        XCTAssertEqual(results["nativeGranted"], "OK")
+        XCTAssertEqual(results["nativeUngranted"], "ERR_ACCESS_DENIED")
+        XCTAssertEqual(results["host"], "ERR_ACCESS_DENIED")
+        XCTAssertEqual(results["clipboard"], "ERR_ACCESS_DENIED")
     }
 
     /// Why the grant must always be set: without one NSH lets a package do
@@ -74,7 +91,7 @@ final class GrantTests: XCTestCase {
     func testTheSetupIsTheFixedGrantAndHeap() {
         let directory = URL(fileURLWithPath: "/tmp/instance")
         let setup = setup(directory)
-        XCTAssertEqual(setup.grant, HostCalls.grant)
+        XCTAssertEqual(setup.grant, HostCalls.grant())
         XCTAssertEqual(setup.heapMegabytes, 96)
         XCTAssertEqual(setup.params["platform"], "ios")
         XCTAssertEqual(setup.params["packageBuild"], 1)

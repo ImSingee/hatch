@@ -7,10 +7,12 @@
 //! a new deployment is available, as on the web Desk. This module keeps
 //! what only the native side can: at most [`MAX_RUNNING`] engines, each
 //! with a [`HEAP_BYTES`] JavaScript heap, running a package verified for
-//! its App, with the bridge scoped to that App.
+//! its App, with the bridge scoped to that App and NSH granted the native
+//! capabilities the App holds as it opens (a grant change applies on the
+//! next open).
 
 use nsh_engine::{HostCall, HostChannel, Limits};
-use nsh_platform_macos::{AppOptions, AppView, Appearance, AssetBase};
+use nsh_platform_macos::{AppOptions, AppView, Appearance, AssetBase, ComponentFactory};
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSWindow;
 use serde::{Deserialize, Serialize};
@@ -23,7 +25,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
-use super::bridge::{self, AppScope, Endpoint, InstanceRequest, Planned, ShellRequest};
+use super::bridge::{
+    self, AppScope, Endpoint, InstanceRequest, NativeCall, Planned, Refusal, ShellRequest,
+};
+use super::capabilities::{self, NativeGrants};
 use super::view::{self, CssRect};
 use super::{fetch, grant, package};
 
@@ -361,6 +366,8 @@ struct Prepared {
     loaded: nsh_engine::LoadedPackage,
     info: fetch::PackageInfo,
     theme: Option<(String, Value, bool)>,
+    /// What the App holds in the package's deployment.
+    grants: NativeGrants,
 }
 
 async fn prepare(
@@ -372,6 +379,15 @@ async fn prepare(
         message,
     };
     let trust = fetch::runtime_trust(&instance.http, &instance.origin, &instance.token).await?;
+    let describe = || {
+        fetch::describe_app(
+            &instance.http,
+            &instance.origin,
+            &instance.token,
+            &request.app_id,
+        )
+    };
+    let described = describe().await?;
     let (info, bytes) = fetch::app_package(
         &instance.http,
         &instance.origin,
@@ -379,13 +395,34 @@ async fn prepare(
         &request.app_id,
     )
     .await?;
+    // The package is the live one now: its grants are that deployment's.
+    let described = if described.deployment_id.as_deref() == Some(&*info.deployment_id) {
+        described
+    } else {
+        let live = describe().await?;
+        if live.deployment_id.as_deref() != Some(&*info.deployment_id) {
+            return Err(failure(
+                "unavailable",
+                "The App changed while it opened. Try again.".into(),
+            ));
+        }
+        live
+    };
+    let grants = described.native_grants;
     let theme = fetch_theme(instance).await;
     let _turn = TRUST.lock().await;
     let dir = instance.dir.clone();
     let app_id = request.app_id.clone();
+    let package_grants = grants.clone();
     let loaded = tauri::async_runtime::spawn_blocking(move || {
         let mut store = package::open_store(&dir.join("trust"), &trust)?;
-        package::load(&mut store, &app_id, &bytes, &dir.join("assets"))
+        package::load(
+            &mut store,
+            &app_id,
+            &bytes,
+            &dir.join("assets"),
+            &package_grants,
+        )
     })
     .await
     .map_err(|e| failure("internal", e.to_string()))?
@@ -399,6 +436,7 @@ async fn prepare(
         loaded,
         info,
         theme,
+        grants,
     })
 }
 
@@ -412,7 +450,9 @@ fn start(app: &AppHandle, instance: Instance, request: OpenRequest, prepared: Pr
         release(&key);
         return;
     };
-    let Some(scope) = AppScope::new(&request.app_id, &prepared.info.deployment_id) else {
+    let Some(scope) = AppScope::new(&request.app_id, &prepared.info.deployment_id)
+        .map(|scope| scope.with_native(prepared.grants.clone(), &capabilities::OFFERED))
+    else {
         release(&key);
         notify(
             app,
@@ -464,6 +504,17 @@ fn start(app: &AppHandle, instance: Instance, request: OpenRequest, prepared: Pr
         release(&key);
         return;
     }
+    for component in native_components(mtm) {
+        view::register_component(
+            &view,
+            mtm,
+            component.capability,
+            component.name,
+            &prepared.grants,
+            &capabilities::OFFERED,
+            component.factory,
+        );
+    }
     let current = theme.lock().unwrap().theme.clone();
     if !current.is_null() {
         let _ = channel.send("hatch.theme", json!({ "theme": current }));
@@ -492,8 +543,41 @@ fn start(app: &AppHandle, instance: Instance, request: OpenRequest, prepared: Pr
     );
 }
 
+/// A native component of a capability this shell offers.
+struct CapabilityComponent {
+    capability: &'static str,
+    /// Its name in JS (`nativeComponent(name, ...)`).
+    name: &'static str,
+    factory: ComponentFactory,
+}
+
+/// The native components of the capabilities this shell offers. None yet:
+/// each capability adds its components when its implementation lands.
+fn native_components(_mtm: MainThreadMarker) -> Vec<CapabilityComponent> {
+    Vec::new()
+}
+
+/// Answers a capability's calls (`hatch.native.<capability>.<method>`).
+type CapabilityHandle = Arc<dyn Fn(NativeCall, HostCall) + Send + Sync>;
+
+/// The calls of a capability this shell offers.
+struct CapabilityHandler {
+    capability: &'static str,
+    /// Its methods: NSH hands the bridge only calls it has a handler for.
+    methods: &'static [&'static str],
+    handle: CapabilityHandle,
+}
+
+/// The handlers of the capabilities this shell offers. None yet: each
+/// capability adds its handler when its implementation lands.
+fn native_handlers() -> Vec<CapabilityHandler> {
+    Vec::new()
+}
+
 /// Answers the App's host calls: each checked by [`AppScope::plan`] and
-/// scoped to the App the session opened.
+/// scoped to the App the session opened. NSH hands the bridge the base calls
+/// and the calls of the capabilities this shell offers, each only when the
+/// package declared it and the App holds it.
 fn bind_bridge(
     app: &AppHandle,
     instance: &Instance,
@@ -502,12 +586,32 @@ fn bind_bridge(
     channel: &HostChannel,
     theme: &Arc<Mutex<ThemeState>>,
 ) {
-    for name in grant::HOST_CALLS {
+    let handlers: Vec<CapabilityHandler> = native_handlers()
+        .into_iter()
+        .filter(|handler| scope.offered.contains(&handler.capability))
+        .collect();
+    let mut names: Vec<String> = grant::HOST_CALLS.iter().map(|n| (*n).to_owned()).collect();
+    for handler in &handlers {
+        names.extend(
+            handler
+                .methods
+                .iter()
+                .map(|method| format!("hatch.native.{}.{method}", handler.capability)),
+        );
+    }
+    let handles: Arc<HashMap<&'static str, CapabilityHandle>> = Arc::new(
+        handlers
+            .into_iter()
+            .map(|handler| (handler.capability, handler.handle))
+            .collect(),
+    );
+    for name in names {
         let app = app.clone();
         let instance = instance.clone();
         let key = key.to_owned();
         let scope = scope.clone();
         let theme = theme.clone();
+        let handles = handles.clone();
         channel.handle(name, move |call: HostCall| {
             match scope.plan(call.name(), call.data()) {
                 Err(refusal) => call.resolve(refusal.envelope()),
@@ -542,6 +646,10 @@ fn bind_bridge(
                         call.resolve(send(&instance, request).await);
                     });
                 }
+                Ok(Planned::Native(native)) => match handles.get(native.capability) {
+                    Some(handle) => handle(native, call),
+                    None => call.resolve(Refusal::unavailable(native.capability).envelope()),
+                },
             }
         });
     }
