@@ -183,7 +183,7 @@ export function OperationsPanel({
   const notifications = manifestQuery.data?.notifications;
   const hasAi = Boolean(manifestQuery.data?.ai?.roles.length);
   const { data: nativeGrants } = useQuery({
-    ...appNativeGrantsQueryOptions(appId),
+    ...appNativeGrantsQueryOptions(appId, manifestQuery.data?.app?.native),
     enabled: manifestQuery.data?.app?.runtime === 'native',
   });
   const hasNative = Boolean(nativeGrants?.capabilities.length);

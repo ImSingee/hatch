@@ -4,7 +4,7 @@ import { IconDeviceMobileCog } from '@tabler/icons-react';
 import { toast } from 'sonner';
 import { useI18n, type PlainTranslationKey } from '~i18n';
 import { formatRelativeTime } from '~lib/format';
-import { appNativeGrantsQueryOptions } from '~queries/app-native-grants';
+import { appNativeGrantsQueryPrefix } from '~queries/app-native-grants';
 import {
   grantNativeCapabilityFn,
   revokeNativeCapabilityFn,
@@ -78,7 +78,7 @@ function CapabilityRow({
             data: { id: appId, capability: entry.capability },
           }),
     onSuccess: (view: NativeGrantsView, action) => {
-      qc.setQueryData(appNativeGrantsQueryOptions(appId).queryKey, view);
+      qc.setQueriesData({ queryKey: appNativeGrantsQueryPrefix(appId) }, view);
       toast.success(
         action === 'grant'
           ? t('ops.native.granted', { capability: name })

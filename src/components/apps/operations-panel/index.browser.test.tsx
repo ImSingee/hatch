@@ -41,6 +41,7 @@ vi.mock('~queries/app-ai', () => ({
 }));
 
 vi.mock('~queries/app-native-grants', () => ({
+  appNativeGrantsQueryPrefix: (id: string) => ['test-app-native-grants', id],
   appNativeGrantsQueryOptions: (id: string) => ({
     queryKey: ['test-app-native-grants', id],
     queryFn: async () => null,
