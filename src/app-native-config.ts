@@ -6,6 +6,11 @@
  * against the same bytes; the CLI only adds the App's name, id and entry.
  */
 
+import {
+  nativeCapabilityHostPattern,
+  type NativeCapabilityId,
+} from '../packages/hatch-manifest/src/native-capabilities';
+
 /** Where the SDK delivers the generated configuration, below `.hatch/`. */
 export const NATIVE_NSH_BASE_FILE = 'native/nsh.json';
 export const NATIVE_ENTRY_TSCONFIG_FILE = 'native/app-tsconfig.json';
@@ -27,11 +32,38 @@ export function nshAppId(appId: string): string {
   return `dev.hatch.app.${encoded}`;
 }
 
-/** The root `nsh.json` of an App: its name, entry and id, then `base`. */
+/**
+ * The host calls a native App's package declares: the platform's host calls
+ * every App gets (`base`), then the prefix of each native capability the
+ * App declares (`hatch.native.<id>.*`), in declaration order. The signed
+ * package declares exactly these; a shell grants the base calls and only
+ * the prefixes of granted capabilities, and NSH allows what both name.
+ */
+export function nativePackageHostCalls(
+  base: readonly string[],
+  native: readonly { id: NativeCapabilityId }[] | undefined,
+): string[] {
+  return [
+    ...base,
+    ...(native ?? []).map((entry) => nativeCapabilityHostPattern(entry.id)),
+  ];
+}
+
+/**
+ * The root `nsh.json` of an App: its name, entry and id, then `base`, with
+ * the host calls of the native capabilities it declares added to `base`'s
+ * `capabilities.host`.
+ */
 export function composeNativeNshJson(
-  app: { id: string; name: string; entry: string },
+  app: {
+    id: string;
+    name: string;
+    entry: string;
+    native?: readonly { id: NativeCapabilityId }[];
+  },
   base: Record<string, unknown>,
 ): string {
+  const capabilities = base.capabilities as { host?: string[] } | undefined;
   return `${JSON.stringify(
     {
       name: app.name,
@@ -41,6 +73,17 @@ export function composeNativeNshJson(
       entry: app.entry,
       id: nshAppId(app.id),
       ...base,
+      ...(app.native?.length
+        ? {
+            capabilities: {
+              ...capabilities,
+              host: nativePackageHostCalls(
+                capabilities?.host ?? [],
+                app.native,
+              ),
+            },
+          }
+        : {}),
     },
     null,
     2,

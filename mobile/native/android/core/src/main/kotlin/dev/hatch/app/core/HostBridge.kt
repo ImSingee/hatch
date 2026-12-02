@@ -10,9 +10,10 @@ import org.json.JSONObject
  *
  * The list is the platform's `NATIVE_HOST_CALLS`
  * (`src/server/apps/native/nsh-config.ts`); a repository test keeps them
- * equal. The grant is exactly `{ "host": [...] }`: nothing else (no network,
- * clipboard, files or URLs). It must always be set: without a grant NSH lets
- * a package do whatever it declares.
+ * equal. The grant is exactly `{ "host": [...] }`: these names, then the
+ * prefix (`hatch.native.<id>.*`) of each native capability the App holds,
+ * and nothing else (no network, clipboard, files or URLs). It must always be
+ * set: without a grant NSH lets a package do whatever it declares.
  */
 object HostCalls {
     val names: List<String> =
@@ -28,8 +29,9 @@ object HostCalls {
             "hatch.native.supports",
         )
 
-    /** The capabilities document NSH reads (`setGrantedCapabilities`). */
-    val grant: String = "{\"host\":[" + names.joinToString(",") { "\"$it\"" } + "]}"
+    /** The capabilities document NSH reads (`setGrantedCapabilities`) for an App holding `grants`. */
+    fun grant(grants: NativeGrants): String =
+        "{\"host\":[" + (names + grants.hostPatterns).joinToString(",") { "\"$it\"" } + "]}"
 }
 
 /** Events a shell sends to a running App (`host.on` in the App). */
@@ -42,7 +44,8 @@ object HostEvents {
 
 /**
  * What one running App may reach: its own id, its live deployment, the
- * unary methods its backend serves and whether it has Data Tables. Every
+ * unary methods its backend serves, whether it has Data Tables and the
+ * native capabilities it holds (what its engine was granted). Every
  * request the bridge makes is built from this scope alone, never from the
  * App's arguments, so an App reaches only `/api/app/<its id>/...`.
  */
@@ -53,6 +56,7 @@ private constructor(
     /** Unary methods by fully-qualified service name. */
     val rpcMethods: Map<String, Set<String>>,
     val hasData: Boolean,
+    val nativeGrants: NativeGrants,
 ) {
     fun withDeployment(deploymentId: String) = copy(deploymentId = deploymentId)
 
@@ -63,8 +67,9 @@ private constructor(
             deploymentId: String,
             rpcMethods: Map<String, Set<String>>,
             hasData: Boolean,
+            nativeGrants: NativeGrants = NativeGrants.NONE,
         ): AppScope? =
-            if (isAppId(appId)) AppScope(appId, deploymentId, rpcMethods, hasData) else null
+            if (isAppId(appId)) AppScope(appId, deploymentId, rpcMethods, hasData, nativeGrants) else null
 
         fun isAppId(value: String): Boolean =
             value.isNotEmpty() &&
@@ -98,6 +103,10 @@ interface BridgeShell {
  * every answer is an envelope (`{ ok: true, ... }` or `{ ok: false, code,
  * message }`), never a rejection, which would lose its code. Calls block:
  * run them off the UI thread.
+ *
+ * A native capability's call (`hatch.native.<id>.<method>`) reaches its
+ * handler only when the App holds the capability and this shell offers it
+ * (`offered`: only catalog ids count).
  */
 class HostBridge(
     val origin: String,
@@ -106,8 +115,26 @@ class HostBridge(
     private val transport: HttpTransport,
     private val shell: BridgeShell?,
     private val eventsWaitMillis: Long = EVENTS_WAIT_MILLIS,
+    offered: Set<String> = NativeCapabilities.offered,
+    /** Each offered capability's calls, by id. */
+    private val capabilityHandlers: Map<String, NativeCapabilityHandler> = emptyMap(),
 ) {
+    /** Native capabilities this shell implements. */
+    val offered: Set<String> = offered.filter(NativeCapabilities::isCatalogId).toSet()
+
+    /**
+     * Every host call the runtime registers with NSH: the base names, then
+     * each method of every offered capability with a handler.
+     */
+    val hostCalls: List<String> =
+        HostCalls.names +
+            NativeCapabilities.ordered(this.offered).flatMap { id ->
+                capabilityHandlers[id]?.methods.orEmpty().sorted().map { "$NATIVE_PREFIX$id.$it" }
+            }
+
     companion object {
+        const val NATIVE_PREFIX = "hatch.native."
+
         const val MAX_TITLE_LENGTH = 256
         const val MAX_ROUTE_LENGTH = 4096
         /** How long one `hatch.data.events` call waits before answering "none". */
@@ -190,9 +217,45 @@ class HostBridge(
                     refuse("unavailable", "No shell is showing this App.")
                 }
             }
-            "hatch.native.supports" -> mapOf("ok" to true, "capabilities" to emptyList<String>())
-            else -> refuse("unimplemented", "$name is not a host function.")
+            "hatch.native.supports" -> supports()
+            else ->
+                if (name.startsWith(NATIVE_PREFIX)) native(name, input)
+                else refuse("unimplemented", "$name is not a host function.")
         }
+    }
+
+    /**
+     * What the App can use here: the capabilities this shell offers and the
+     * App holds (`capabilities`, all an older App reads), and each set alone.
+     */
+    private fun supports(): Map<String, Any?> {
+        val granted = scope.nativeGrants.ids
+        return mapOf(
+            "ok" to true,
+            "capabilities" to NativeCapabilities.ordered(granted.filter { it in offered }),
+            "offered" to NativeCapabilities.ordered(offered),
+            "granted" to NativeCapabilities.ordered(granted),
+            "catalogVersion" to NativeCapabilities.catalogVersion,
+        )
+    }
+
+    /** A capability's call, `hatch.native.<id>.<method>`. */
+    private fun native(name: String, input: Map<*, *>): Map<String, Any?> {
+        val rest = name.substring(NATIVE_PREFIX.length)
+        val dot = rest.indexOf('.')
+        if (dot <= 0 || dot == rest.length - 1) return refuse("unimplemented", "$name is not a host function.")
+        val id = rest.substring(0, dot)
+        val method = rest.substring(dot + 1)
+        val scope = this.scope
+        if (!scope.nativeGrants.holds(id)) {
+            return refuse("ERR_ACCESS_DENIED", "This App does not hold the native capability $id.")
+        }
+        val handler = capabilityHandlers[id]
+        if (id !in offered || handler == null) {
+            return refuse("ERR_FEATURE_UNAVAILABLE_ON_PLATFORM", "$id is not available in this app.")
+        }
+        if (method !in handler.methods) return refuse("unimplemented", "$name is not a host function.")
+        return handler.call(method, input, scope)
     }
 
     /** `/api/app/<scope's App id>/<rest>` on the instance. */

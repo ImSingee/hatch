@@ -1,5 +1,5 @@
 // The runtime on Android: one NSH engine per App, owned here (not by a
-// view), verified packages, the fixed grant and the host bridge. Depends on
+// view), verified packages, the grant and the host bridge. Depends on
 // Android and NSH only (no React Native, no Expo).
 plugins {
     id 'com.android.library'

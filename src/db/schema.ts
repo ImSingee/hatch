@@ -627,6 +627,31 @@ export const appAiRoleBindings = snakeCase.table(
   (table) => [primaryKey({ columns: [table.appId, table.role] })],
 );
 
+/** ================== app native capabilities ================== */
+
+/**
+ * A native capability granted to an App (`app.native` in its manifest).
+ * The grant applies while the live deployment declares the capability, and
+ * only to the params it declares too; a row outlives deployments that stop
+ * declaring it, so a rollback restores it.
+ */
+export const appNativeGrants = snakeCase.table(
+  'app_native_grants',
+  {
+    appId: text()
+      .notNull()
+      .references(() => apps.id, { onDelete: 'cascade' }),
+    /** A catalog id (`packages/hatch-manifest/src/native-capabilities.ts`). */
+    capability: text().notNull(),
+    /** Granted static params: param name to a sorted list of values. */
+    params: jsonb().$type<Record<string, string[]>>().notNull().default({}),
+    grantedAt: timestamp('granted_at').notNull().defaultNow(),
+    /** Who granted it: a user id, or `agent` for an Agent Run. */
+    grantedBy: text('granted_by').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.appId, table.capability] })],
+);
+
 export type AppAiCallKind = 'chat' | 'image';
 export type AppAiCallStatus = 'ok' | 'error' | 'aborted';
 

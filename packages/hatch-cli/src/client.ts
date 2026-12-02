@@ -24,6 +24,8 @@ import { createConnectTransport } from '@connectrpc/connect-web';
 import { refreshRunEnvironment } from './run-credential';
 import {
   type AppAi,
+  type AppNativeGrants,
+  type NativeCapabilityParam,
   type AppAiDefault,
   type AppAiDefaults,
   type AppAiModel,
@@ -687,6 +689,35 @@ function appAiView(value: AppAi | undefined) {
   };
 }
 export type AppAiView = ReturnType<typeof appAiView>;
+
+const nativeParamsView = (params: NativeCapabilityParam[]) =>
+  Object.fromEntries(params.map((param) => [param.name, [...param.values]]));
+
+function nativeGrantsView(value: AppNativeGrants | undefined) {
+  const grants = required(value);
+  return {
+    appId: grants.appId,
+    catalogVersion: grants.catalogVersion,
+    native: grants.native,
+    capabilities: grants.capabilities.map((entry) => ({
+      capability: entry.capability,
+      state: entry.state,
+      declared: entry.declared,
+      declaredParams: nativeParamsView(entry.declaredParams),
+      sensitive: entry.sensitive,
+      grant: entry.grant
+        ? {
+            params: nativeParamsView(entry.grant.params),
+            effectiveParams: nativeParamsView(entry.grant.effectiveParams),
+            grantedAt: entry.grant.grantedAt,
+            grantedBy: entry.grant.grantedBy,
+            grantedByName: entry.grant.grantedByName ?? null,
+          }
+        : null,
+    })),
+  };
+}
+export type AppNativeGrantsView = ReturnType<typeof nativeGrantsView>;
 
 function appAiDefaultView(value: AppAiDefault | undefined) {
   const entry = required(value);
@@ -1710,6 +1741,34 @@ export function cliClient(transport: Transport) {
           const result = await apps.rotateAppWebhookSecret(input);
           return { appId: result.appId, secret: result.secret };
         },
+      },
+      native: {
+        list: async (input: { id: string }) =>
+          nativeGrantsView((await apps.listNativeGrants(input)).grants),
+        grant: async (input: {
+          id: string;
+          capability: string;
+          params?: Record<string, string[]>;
+        }) =>
+          nativeGrantsView(
+            (
+              await apps.grantNativeCapability({
+                id: input.id,
+                capability: input.capability,
+                ...(input.params
+                  ? {
+                      params: {
+                        params: Object.entries(input.params).map(
+                          ([name, values]) => ({ name, values }),
+                        ),
+                      },
+                    }
+                  : {}),
+              })
+            ).grants,
+          ),
+        revoke: async (input: { id: string; capability: string }) =>
+          nativeGrantsView((await apps.revokeNativeCapability(input)).grants),
       },
       ai: {
         show: async (input: { id: string }) =>

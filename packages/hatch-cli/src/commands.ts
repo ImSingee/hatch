@@ -278,6 +278,25 @@ const definitions: readonly CliCommandDefinition[] = [
       "Show or set the default chat and image models for Apps: every App's AI role without its own pick (app ai set-model) calls the default of its kind. Without flags it prints both defaults, each with source setting (chosen) or order (not set: the first usable model of that kind), unavailable when the chosen model is disabled, and the models each may be set to. A model flag sets that default by model id or <provider>/<model> ref; a --clear flag removes it so the first usable model applies; a kind without a flag stays unchanged. Side effect: unpicked roles of every App switch to the new default on their next call.",
   },
   {
+    path: ['app', 'native', 'list'],
+    usage: 'app native list <id-or-slug> [--json]',
+    description:
+      "List the native capabilities (device features such as health, widget or media) the App's live deployment declares in app.native, with the platform's catalog version. Each carries state granted (declared and granted: native shells let the App use it), ungranted (declared, not granted) or undeclared (a grant kept from a deployment that declared it; not in effect), sensitive (each device also asks its user before the App uses it), the declared params, and for a grant its params, the params in effect (granted and declared), grantedAt and grantedBy (a user id, or agent for the platform Agent). native is false when the live deployment has no native frontend.",
+  },
+  {
+    path: ['app', 'native', 'grant'],
+    usage:
+      'app native grant <id-or-slug> <capability> [--param <name>=<value>[,<value>...]]... [--no-params] [--json]',
+    description:
+      "Grant a native capability the App's live deployment declares. Without --param it grants every declared param value; --param replaces the granted params with exactly the given ones (repeat it per param, list all of a param's values in one), --no-params grants none (media without capture). Granting again replaces the previous grant and records you, or the platform Agent inside an Agent Run, as the grantor. Side effect: native shells give the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps its old grant until then. Refused with NATIVE_CAPABILITY_NOT_DECLARED when the live deployment does not declare it, NATIVE_CAPABILITY_PARAMS_NOT_DECLARED for params beyond the declared ones, APP_NOT_DEPLOYED or APP_NOT_NATIVE without a live native frontend. Prints the App's capabilities.",
+  },
+  {
+    path: ['app', 'native', 'revoke'],
+    usage: 'app native revoke <id-or-slug> <capability> [--json]',
+    description:
+      "Revoke a native capability's grant; a capability without one is left as it is. Side effect: native shells stop giving the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps it until then. Prints the App's capabilities.",
+  },
+  {
     path: ['app', 'kv', 'list'],
     usage:
       'app kv list <app-id> [--cursor <key>] [--limit <count>] [--reveal-secrets]',
@@ -945,6 +964,8 @@ export const commandGroups: Readonly<Record<string, string>> = {
   'app docs':
     'Read the docs an App publishes for the services that call it, and the reference generated from its RPC proto.',
   'app ai': "Choose the models Apps' AI roles use and read an App's AI calls.",
+  'app native':
+    'List, grant and revoke the native capabilities an App declares.',
   'app kv': 'Read and write App key-value data.',
   'app data-table': 'Inspect and change App data tables.',
   'app db': 'Query App databases.',

@@ -27,7 +27,7 @@ export function packageToolsAvailable(): boolean {
 /** Write a native App whose page says `title` into `dir` (a new directory). */
 export async function writePackageSource(
   dir: string,
-  app: { id: string; name: string; title: string },
+  app: { id: string; name: string; title: string; native?: unknown[] },
 ): Promise<void> {
   await fs.cp(templateDir, dir, { recursive: true });
   for (const unused of ['app', 'backend', 'widgets', 'proto', 'data']) {
@@ -46,7 +46,9 @@ export default defineAppManifest({
   app: {
     entry: 'app/main.tsx',
     runtime: 'native',
-    routes: [{ path: '/', description: 'One page' }],
+    routes: [{ path: '/', description: 'One page' }],${
+      app.native ? `\n    native: ${JSON.stringify(app.native)},` : ''
+    }
   },
 });
 `,

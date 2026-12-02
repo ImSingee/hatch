@@ -6,6 +6,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.longbridge.nsh.NshView
 import dev.hatch.app.core.EngineSetup
+import dev.hatch.app.core.NativeGrant
+import dev.hatch.app.core.NativeGrants
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -43,6 +45,10 @@ class GrantTest {
                     reached = true
                     reply.resolve(mapOf("ok" to true))
                 }
+                // Answered only if the grant lets the call through.
+                for (name in listOf("hatch.native.health.read", "hatch.native.widget.reload")) {
+                    view.handle(name) { _, reply -> reply.resolve(mapOf("ok" to true)) }
+                }
                 view.handle("hatch.nav.setTitle") { data, reply ->
                     val title = (data as? Map<*, *>)?.get("title") as? String ?: "{}"
                     val json = JSONObject(title)
@@ -63,18 +69,30 @@ class GrantTest {
         return results
     }
 
+    private fun setup(activity: Activity, grants: NativeGrants = NativeGrants.NONE) =
+        EngineSetup.of("android", "", 1, "grant-probe", File(activity.filesDir, "grant-test"), activity.cacheDir, grants)
+
     @Test
     fun everyEngineGetsOnlyTheHostCalls() {
-        val results = probe { view, activity ->
-            view.apply(
-                EngineSetup.of("android", "", 1, "grant-probe", File(activity.filesDir, "grant-test"), activity.cacheDir)
-            )
-        }
+        val results = probe { view, activity -> view.apply(setup(activity)) }
         assertEquals("ERR_ACCESS_DENIED", results["fetch"])
         assertEquals("ERR_ACCESS_DENIED", results["clipboard"])
         assertEquals("ERR_ACCESS_DENIED", results["openUrl"])
         assertEquals("ERR_ACCESS_DENIED", results["host"])
+        assertEquals("ERR_ACCESS_DENIED", results["nativeGranted"])
+        assertEquals("ERR_ACCESS_DENIED", results["nativeUngranted"])
         assertEquals("no", results["reached"])
+    }
+
+    /** A granted native capability adds its calls, and only its calls. */
+    @Test
+    fun onlyGrantedCapabilitiesReachTheShell() {
+        val grants = NativeGrants(listOf(NativeGrant("health", mapOf("types" to listOf("steps")))))
+        val results = probe { view, activity -> view.apply(setup(activity, grants)) }
+        assertEquals("OK", results["nativeGranted"])
+        assertEquals("ERR_ACCESS_DENIED", results["nativeUngranted"])
+        assertEquals("ERR_ACCESS_DENIED", results["host"])
+        assertEquals("ERR_ACCESS_DENIED", results["clipboard"])
     }
 
     /** Why the grant must always be set: without one NSH lets a package do whatever it declares. */

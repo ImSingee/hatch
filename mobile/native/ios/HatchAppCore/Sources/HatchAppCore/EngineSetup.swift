@@ -19,10 +19,10 @@ public struct EngineSetup: Equatable {
 
     public init(
         platform: String, route: String, packageBuild: Int, appId: String, accountDirectory: URL,
-        cacheRoot: URL
+        cacheRoot: URL, grants: NativeGrants = .none
     ) {
         heapMegabytes = Self.heapMegabytes
-        grant = HostCalls.grant
+        grant = HostCalls.grant(grants)
         params = ["platform": platform, "route": route, "packageBuild": packageBuild]
         storageDirectory = accountDirectory.appendingPathComponent("storage/\(appId)", isDirectory: true)
         cacheDirectory = cacheRoot.appendingPathComponent("nsh", isDirectory: true)

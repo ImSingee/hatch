@@ -1,8 +1,9 @@
 //! What a native App needs from the instance, over its public Connect API
 //! with the app's session: the trust material
-//! (`AppService.GetAppRuntimeTrust`) and the live signed package
-//! (`AppService.GetAppPackage`, a server stream: a description, then the
-//! bytes in chunks).
+//! (`AppService.GetAppRuntimeTrust`), the App's live deployment and the
+//! native capabilities it holds (`AppService.GetApp`), and the live signed
+//! package (`AppService.GetAppPackage`, a server stream: a description,
+//! then the bytes in chunks).
 
 use base64::Engine as _;
 use serde::Deserialize;
@@ -10,6 +11,7 @@ use serde_json::{json, Value};
 use sha2::Digest;
 use std::time::Duration;
 
+use super::capabilities::NativeGrants;
 use super::package::RuntimeTrust;
 
 /// Packages are small; a stalled download ends here.
@@ -80,17 +82,20 @@ fn endpoint(origin: &str, method: &str) -> String {
     format!("{origin}/api/rpc/hatch.platform.v1.{method}")
 }
 
-pub async fn runtime_trust(
+/// A unary Connect call (JSON) and its answer.
+async fn unary(
     http: &reqwest::Client,
     origin: &str,
     token: &str,
-) -> Result<RuntimeTrust, FetchError> {
+    method: &str,
+    request: &Value,
+) -> Result<Value, FetchError> {
     let response = http
-        .post(endpoint(origin, "AppService/GetAppRuntimeTrust"))
+        .post(endpoint(origin, method))
         .header("content-type", "application/json")
         .header("connect-protocol-version", "1")
         .bearer_auth(token)
-        .body("{}")
+        .body(request.to_string())
         .send()
         .await
         .map_err(network)?;
@@ -99,8 +104,83 @@ pub async fn runtime_trust(
     if !(200..300).contains(&status) {
         return Err(connect_error(status, &body));
     }
+    Ok(body)
+}
+
+pub async fn runtime_trust(
+    http: &reqwest::Client,
+    origin: &str,
+    token: &str,
+) -> Result<RuntimeTrust, FetchError> {
+    let body = unary(
+        http,
+        origin,
+        token,
+        "AppService/GetAppRuntimeTrust",
+        &json!({}),
+    )
+    .await?;
     serde_json::from_value(body.get("trust").cloned().unwrap_or(Value::Null))
         .map_err(|e| FetchError::new("internal", format!("Unreadable trust answer: {e}")))
+}
+
+/// The live deployment of an App, as `GetApp` describes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppDescription {
+    pub app_id: String,
+    /// None without a live deployment.
+    pub deployment_id: Option<String>,
+    /// What the App holds (`frontend.nativeGrants`); a missing or malformed
+    /// field is no grant.
+    pub native_grants: NativeGrants,
+}
+
+/// Reads `GetApp`'s answer: `{ resource: { view: { id, currentDeploymentId,
+/// frontend: { nativeGrants } } } }`.
+pub fn read_description(body: &Value) -> Result<AppDescription, FetchError> {
+    let wrong = || FetchError::new("internal", "The instance described the App wrongly.");
+    let view = body
+        .get("resource")
+        .and_then(|resource| resource.get("view"))
+        .filter(|view| view.is_object())
+        .ok_or_else(wrong)?;
+    let app_id = view.get("id").and_then(Value::as_str).ok_or_else(wrong)?;
+    Ok(AppDescription {
+        app_id: app_id.to_owned(),
+        deployment_id: view
+            .get("currentDeploymentId")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        native_grants: NativeGrants::parse(
+            view.get("frontend")
+                .and_then(|frontend| frontend.get("nativeGrants"))
+                .unwrap_or(&Value::Null),
+        ),
+    })
+}
+
+pub async fn describe_app(
+    http: &reqwest::Client,
+    origin: &str,
+    token: &str,
+    app_id: &str,
+) -> Result<AppDescription, FetchError> {
+    let body = unary(
+        http,
+        origin,
+        token,
+        "AppService/GetApp",
+        &json!({ "id": app_id }),
+    )
+    .await?;
+    let description = read_description(&body)?;
+    if description.app_id != app_id {
+        return Err(FetchError::new(
+            "internal",
+            "The instance described another App.",
+        ));
+    }
+    Ok(description)
 }
 
 /// One Connect envelope: flags and its JSON.
@@ -278,6 +358,46 @@ mod tests {
         let mut cut = stream(package, &sha(package), package.len());
         cut.truncate(cut.len() - 3);
         assert!(read_stream(&cut).is_err());
+    }
+
+    #[test]
+    fn reads_the_grants_of_the_live_deployment() {
+        let description = read_description(&json!({
+            "resource": { "view": {
+                "id": "app-tracker",
+                "currentDeploymentId": "dep-2",
+                "frontend": {
+                    "runtime": "native",
+                    "nativeGrants": [
+                        { "capability": "health", "params": { "types": ["steps"] } },
+                        { "capability": "teleport", "params": {} },
+                    ],
+                },
+            } },
+        }))
+        .unwrap();
+        assert_eq!(description.app_id, "app-tracker");
+        assert_eq!(description.deployment_id.as_deref(), Some("dep-2"));
+        assert_eq!(
+            description.native_grants.ids().collect::<Vec<_>>(),
+            ["health"]
+        );
+        // No frontend, or grants that are not a list: no grant.
+        for view in [
+            json!({ "id": "a", "frontend": null }),
+            json!({ "id": "a" }),
+            json!({ "id": "a", "frontend": { "nativeGrants": { "capability": "health" } } }),
+        ] {
+            let description = read_description(&json!({ "resource": { "view": view } })).unwrap();
+            assert_eq!(description.native_grants, NativeGrants::default());
+            assert_eq!(description.deployment_id, None);
+        }
+        assert_eq!(
+            read_description(&json!({ "resource": {} }))
+                .unwrap_err()
+                .code,
+            "internal"
+        );
     }
 
     #[test]

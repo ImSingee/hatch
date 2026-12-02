@@ -82,7 +82,13 @@ class HostBridgeTest {
 
     @Test
     fun grantIsExactlyTheHostCalls() {
-        val grant = JSONObject(HostCalls.grant)
+        // The document every engine got before native capabilities, unchanged.
+        assertEquals(
+            """{"host":["hatch.rpc","hatch.data.query","hatch.data.mutate","hatch.data.events","hatch.theme.get",""" +
+                """"hatch.nav.setTitle","hatch.nav.setRoute","hatch.nav.open","hatch.native.supports"]}""",
+            HostCalls.grant(NativeGrants.NONE),
+        )
+        val grant = JSONObject(HostCalls.grant(NativeGrants.NONE))
         assertEquals(setOf("host"), grant.keySet())
         assertEquals(HostCalls.names, Json.toJava(grant.getJSONArray("host")))
     }
@@ -241,7 +247,10 @@ class HostBridgeTest {
         assertNull(bridge.call("hatch.theme.get", null)["theme"])
         shell.theme = """{"cssVars":{"light":{"primary":"#123456"}}}"""
         assertNotNull((bridge.call("hatch.theme.get", emptyMap<String, Any>())["theme"] as Map<*, *>)["cssVars"])
-        assertEquals(emptyList<String>(), bridge.call("hatch.native.supports", emptyMap<String, Any>())["capabilities"])
+        val supports = bridge.call("hatch.native.supports", emptyMap<String, Any>())
+        assertEquals(emptyList<String>(), supports["capabilities"])
+        assertEquals(emptyList<String>(), supports["granted"])
+        assertEquals(1, supports["catalogVersion"])
     }
 
     @Test
@@ -351,7 +360,8 @@ class PlatformClientTest {
                 200,
                 body =
                     """{"resource":{"view":{"id":"app1","slug":"notes","name":"Notes","currentDeploymentId":"dep9",
-                    "capabilities":["frontend","backend","dataTable"],"frontend":{"runtime":"native","packageBuild":4},
+                    "capabilities":["frontend","backend","dataTable"],"frontend":{"runtime":"native","packageBuild":4,
+                    "nativeGrants":[{"capability":"health","params":{"types":["steps"]}},{"capability":"teleport","params":{}}]},
                     "manifest":{"api":{"services":[{"name":"app.v1.Notes","methods":[
                     {"name":"List","clientStreaming":false,"serverStreaming":false},
                     {"name":"Watch","clientStreaming":false,"serverStreaming":true}]}]}}}}}"""
@@ -364,6 +374,7 @@ class PlatformClientTest {
         assertEquals("dep9", app.deploymentId)
         assertEquals(mapOf("app.v1.Notes" to setOf("List")), app.rpcMethods)
         assertTrue(app.hasData)
+        assertEquals(NativeGrants(listOf(NativeGrant("health", mapOf("types" to listOf("steps"))))), app.nativeGrants)
         assertEquals("https://hatch.example.test/api/rpc/hatch.platform.v1.AppService/GetApp", transport.requests.single().url)
         assertEquals("Bearer t", transport.requests.single().headers["authorization"])
     }
@@ -425,9 +436,15 @@ class RunLedgerTest {
     }
 
     @Test
-    fun theSetupIsTheFixedGrantAndHeap() {
-        val setup = EngineSetup.of("android", "", 3, "app1", java.io.File("/data/i"), java.io.File("/cache/i"))
-        assertEquals(HostCalls.grant, setup.grant)
+    fun theSetupIsTheGrantAndHeap() {
+        val setup =
+            EngineSetup.of("android", "", 3, "app1", java.io.File("/data/i"), java.io.File("/cache/i"), NativeGrants.NONE)
+        assertEquals(HostCalls.grant(NativeGrants.NONE), setup.grant)
+        val health = NativeGrants(listOf(NativeGrant("health")))
+        assertEquals(
+            HostCalls.grant(health),
+            EngineSetup.of("android", "", 3, "app1", java.io.File("/data/i"), java.io.File("/cache/i"), health).grant,
+        )
         assertEquals(96, setup.heapMegabytes)
         assertEquals(mapOf<String, Any>("platform" to "android", "route" to "", "packageBuild" to 3), setup.params)
         assertEquals("/data/i/storage/app1", setup.storageDirectory.path)

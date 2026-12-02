@@ -516,6 +516,21 @@ Apps, this month's totals, and the call history (the CLI pages through all of it
 the signed App runtime endpoints `/api/app/<id>/ai/chat` and `/ai/image`
 (`@hatch/app/ai`), not the public API. No Agent Tool is added.
 
+## Native capability grants: CLI only, no Agent Tool
+
+`hatch app native list|grant|revoke` calls `AppService/ListNativeGrants`,
+`GrantNativeCapability` and `RevokeNativeCapability`, which use the same
+`src/server/apps/native/grants.ts` service as the Native capabilities section
+of the App manage page. Sessions, API keys and Run JWTs have the same
+authority; a Run's grant is recorded under the platform Agent (`agent`). No
+operation is bound to a device or browser. The CLI covers every Web UI read
+and action: declared capabilities with their params and sensitivity, grant
+state, grantor and time, granting (the UI grants every declared param value;
+the CLI can also grant a subset with `--param` or none with `--no-params`) and
+revoking. The second gate of sensitive capabilities, each device user's
+consent, is kept on the device and changed only in the shell's settings: it is
+bound to the device, so it has no CLI command. No Agent Tool is added.
+
 ## Known gaps
 
 `AgentService` (model catalog, Agent sessions) and `WorkspaceService`

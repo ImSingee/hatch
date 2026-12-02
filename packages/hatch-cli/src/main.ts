@@ -9,6 +9,7 @@ import { runData } from './data';
 import { runBackend } from './backend';
 import { parseTaskCommand, runTask } from './task';
 import { parseAiCommand, runAi } from './ai';
+import { parseNativeGrantsCommand, runNativeGrants } from './native-grants';
 import { parseDeploymentsCommand, runDeployments } from './deployments';
 import { parseDocsCommand, runDocs } from './docs';
 import {
@@ -93,6 +94,8 @@ try {
     parseDocsCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'ai')
     parseAiCommand(args, offset);
+  if (!showHelp && name === 'app' && args[offset + 1] === 'native')
+    parseNativeGrantsCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'deployments')
     parseDeploymentsCommand(args, offset);
   if (
@@ -146,6 +149,8 @@ try {
     await runDocs(args, offset, controller.signal);
   else if (name === 'app' && operation === 'ai')
     await runAi(args, offset, controller.signal);
+  else if (name === 'app' && operation === 'native')
+    await runNativeGrants(args, offset, controller.signal);
   else if (name === 'app' && operation === 'deployments')
     await runDeployments(args, offset, controller.signal);
   else if (

@@ -117,7 +117,8 @@ class RunLedger(limit: Int, backgroundMinutes: Int = DEFAULT_BACKGROUND_MINUTES)
 
 /**
  * Everything a runtime sets on an NSH view before it runs an App's package.
- * Built in one place, so every engine gets the same grant and limits.
+ * Built in one place, so every engine gets the same limits and a grant made
+ * the same way: the host calls plus the App's native capabilities.
  */
 data class EngineSetup(
     val heapMegabytes: Int,
@@ -140,10 +141,12 @@ data class EngineSetup(
             /** The signed-in account's directory on this instance (`AppStorage`). */
             accountDirectory: File,
             cacheRoot: File,
+            /** The native capabilities the App holds, from the description its package came with. */
+            grants: NativeGrants,
         ) =
             EngineSetup(
                 heapMegabytes = HEAP_MEGABYTES,
-                grant = HostCalls.grant,
+                grant = HostCalls.grant(grants),
                 params = mapOf("platform" to platform, "route" to route, "packageBuild" to packageBuild),
                 storageDirectory = File(accountDirectory, "storage/$appId"),
                 cacheDirectory = File(cacheRoot, "nsh"),

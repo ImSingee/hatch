@@ -99,6 +99,18 @@ service AppService {
   // revocation list with it added and its secret is deleted; shells that
   // apply the list refuse every package it signed. Cannot be undone.
   rpc RevokeAppReleaseKey(RevokeAppReleaseKeyRequest) returns (RevokeAppReleaseKeyResponse);
+  // The native capabilities the live deployment declares (`app.native`),
+  // which of them are granted, by whom and when, and grants the live
+  // deployment no longer declares (kept, not in effect). Read-only.
+  rpc ListNativeGrants(ListNativeGrantsRequest) returns (ListNativeGrantsResponse);
+  // Grant a native capability the live deployment declares, with params
+  // within the declared ones (all of them when `params` is unset). Granting
+  // again replaces the grant's params. Shells apply it when they next start
+  // the App (open it while it is not running, or reload it).
+  rpc GrantNativeCapability(GrantNativeCapabilityRequest) returns (GrantNativeCapabilityResponse);
+  // Revoke a native capability's grant; revoking one without a grant
+  // changes nothing. Shells apply it when they next start the App.
+  rpc RevokeNativeCapability(RevokeNativeCapabilityRequest) returns (RevokeNativeCapabilityResponse);
 }
 
 message ListAppsRequest {}
@@ -1234,4 +1246,94 @@ message RevokeAppReleaseKeyResponse {
   bool already_revoked = 2;
   // The trust material after the change.
   AppRuntimeTrust trust = 3;
+}
+
+// One static param of a native capability and its values.
+message NativeCapabilityParam {
+  string name = 1;
+  repeated string values = 2;
+}
+
+message NativeCapabilityParams {
+  repeated NativeCapabilityParam params = 1 [(buf.validate.field).repeated.max_items = 16];
+}
+
+message NativeCapabilityGrant {
+  // Params the grant names.
+  repeated NativeCapabilityParam params = 1;
+  // Params in effect: granted and declared by the live deployment.
+  repeated NativeCapabilityParam effective_params = 2;
+  // RFC 3339.
+  string granted_at = 3;
+  // A user id, or "agent" for the platform Agent (an Agent Run).
+  string granted_by = 4;
+  // The user's name; unset for the Agent or a deleted user.
+  optional string granted_by_name = 5;
+}
+
+message NativeCapability {
+  // A catalog id, such as "health".
+  string capability = 1;
+  // "granted" (declared and granted), "ungranted" (declared, not granted)
+  // or "undeclared" (granted, but the live deployment no longer declares
+  // it, so the grant is not in effect).
+  string state = 2;
+  bool declared = 3;
+  repeated NativeCapabilityParam declared_params = 4;
+  // Sensitive capabilities also need each device user's consent.
+  bool sensitive = 5;
+  optional NativeCapabilityGrant grant = 6;
+}
+
+message AppNativeGrants {
+  string app_id = 1;
+  // The platform's capability catalog version.
+  uint32 catalog_version = 2;
+  // Whether the live deployment has a native frontend.
+  bool native = 3;
+  // Declared capabilities in declaration order, then undeclared grants.
+  repeated NativeCapability capabilities = 4;
+}
+
+message ListNativeGrantsRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message ListNativeGrantsResponse {
+  AppNativeGrants grants = 1;
+}
+
+message GrantNativeCapabilityRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  string capability = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // The params to grant; unset grants every declared param value.
+  optional NativeCapabilityParams params = 3;
+}
+
+message GrantNativeCapabilityResponse {
+  AppNativeGrants grants = 1;
+}
+
+message RevokeNativeCapabilityRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  string capability = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message RevokeNativeCapabilityResponse {
+  AppNativeGrants grants = 1;
 }

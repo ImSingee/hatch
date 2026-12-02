@@ -1,0 +1,104 @@
+# Native capabilities
+
+Read this reference when a native App (`app.runtime: 'native'`) needs a
+device feature the web cannot give it: work in the background, a menu bar
+item, a Live Activity, audio and video or recording, full screen, home
+widgets, a home-screen shortcut, HTTP from other devices, Siri and
+Shortcuts, alarms, or health data.
+
+Hatch's Mobile and Desktop apps (the shells) implement each capability once,
+for every App. An App asks for a capability by declaring it; it can use the
+capability only after the platform grants it, and only in a shell that
+offers it. The web Desk offers none.
+
+## Declaring
+
+List the capabilities in `app.native`, by id, with static params where the
+capability takes them:
+
+```ts
+app: {
+  entry: 'app/main.tsx',
+  runtime: 'native',
+  native: [
+    'widget',
+    'background-task',
+    { id: 'health', params: { types: ['steps', 'sleep'] } },
+    { id: 'media', params: { capture: ['camera'] } },
+  ],
+},
+```
+
+| Id                | What it is                                          | Params                                                                                                                                                                                    | Sensitive         |
+| ----------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `background-task` | Work the device runs while the App is not open      |                                                                                                                                                                                           | no                |
+| `menu-bar`        | An item in the macOS menu bar                       |                                                                                                                                                                                           | no                |
+| `live-activity`   | A Live Activity on the lock screen                  |                                                                                                                                                                                           | no                |
+| `media`           | Native audio and video; `capture` records           | `capture`: `camera`, `microphone`                                                                                                                                                         | only with capture |
+| `fullscreen`      | The App fills the screen without the shell's chrome |                                                                                                                                                                                           | no                |
+| `widget`          | Home-screen and desktop widgets                     |                                                                                                                                                                                           | no                |
+| `shortcut`        | A home-screen shortcut that opens the App           |                                                                                                                                                                                           | no                |
+| `device-http`     | HTTP requests other devices make to this device     |                                                                                                                                                                                           | yes               |
+| `siri`            | Siri and Shortcuts actions                          |                                                                                                                                                                                           | no                |
+| `alarm`           | Alarms that ring when the device is silenced        |                                                                                                                                                                                           | yes               |
+| `health`          | Health data of the declared `types`                 | `types`: `steps`, `distance`, `active-energy`, `heart-rate`, `resting-heart-rate`, `blood-oxygen`, `respiratory-rate`, `sleep`, `mindfulness`, `workouts`, `weight`, `height`, `body-fat` | yes               |
+
+- Declare only what the App uses, and the fewest param values. A deploy
+  rejects an unknown id, a repeated id, a param or value outside this table,
+  and `app.native` in a web App.
+- Declaring never blocks a deploy and needs no compatibility change. It only
+  asks: the declaration does nothing until the capability is granted.
+- No capability is implemented in the shells yet. Declare one only when the
+  user asks for it, and build the App so it works without it (below).
+
+## Granting
+
+The user grants a capability on the App's manage page (Native capabilities),
+or you do with the CLI when the user asks you to:
+
+```sh
+hatch app native list <app> --json
+hatch app native grant <app> health --json
+hatch app native grant <app> health --param types=steps --json
+hatch app native revoke <app> health --json
+```
+
+- `list` shows each declared capability with its state: `granted`,
+  `ungranted`, or `undeclared` (a grant kept from a deployment that declared
+  it; not in effect). A grant applies only to what the live deployment
+  declares, so deploy the declaration first, then grant.
+- `grant` without `--param` grants every declared value; `--param` grants a
+  subset. A grant you make is recorded as the platform Agent's.
+- Grant a sensitive capability only when the user asked for it in this
+  conversation. Never grant to get past an error.
+- A shell applies a grant or revoke when it next starts the App: when the
+  user opens it while it is not running, or reloads it. An App already
+  running keeps the grant it started with.
+
+## Using a capability
+
+```tsx
+import { native } from '@hatch/app/native';
+
+if (await native.supports('health')) {
+  // offer the feature
+}
+```
+
+- `native.supports(id)` is true only where the shell offers the capability
+  and the App holds the grant. It is always false on the web, so every screen
+  must work without it: hide or replace the feature, never show an error.
+- `native.call(id, method, args)` calls a capability (each capability
+  documents its methods when it lands). It fails with code
+  `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` when `supports(id)` is false.
+- A capability's native components render nothing in an App that does not
+  hold it.
+
+## Consent on the device
+
+Sensitive capabilities (see the table) have a second gate: the first time the
+App uses one on a device, the shell asks that device's user, naming the App.
+The answer stays on the device, per App, and the user can revoke it in the
+shell's settings. A refusal makes the call fail; ask again only when the user
+acts again. The platform grant and the device consent are separate: neither
+replaces the other, and you cannot grant consent from the CLI.

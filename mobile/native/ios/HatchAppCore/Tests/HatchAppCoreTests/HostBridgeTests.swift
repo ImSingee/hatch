@@ -93,7 +93,7 @@ final class HostBridgeTests: XCTestCase {
     }
 
     func testGrantIsExactlyTheHostCalls() throws {
-        let grant = try JSONSerialization.jsonObject(with: Data(HostCalls.grant.utf8)) as? [String: Any]
+        let grant = try JSONSerialization.jsonObject(with: Data(HostCalls.grant().utf8)) as? [String: Any]
         XCTAssertEqual(Array(grant!.keys), ["host"])
         XCTAssertEqual(grant!["host"] as? [String], HostCalls.names)
     }
