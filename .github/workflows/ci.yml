@@ -179,7 +179,7 @@ jobs:
       - name: Swift core
         working-directory: mobile/native/ios/HatchAppCore
         run: swift test
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
