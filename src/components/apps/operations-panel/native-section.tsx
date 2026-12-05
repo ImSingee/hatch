@@ -91,7 +91,7 @@ function CapabilityRow({
           : t('ops.native.revoked', { capability: name }),
       );
     },
-    onError: (error) => toast.error(error.message),
+    // A failure is toasted, translated, by the app-wide mutation handler.
   });
   const grantedBy = entry.grant
     ? entry.grant.grantedBy === 'agent'

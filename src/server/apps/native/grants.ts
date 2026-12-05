@@ -88,8 +88,17 @@ export type EffectiveNativeGrant = {
   params: NativeCapabilityParams;
 };
 
-function grantError(code: string, message: string, status = 409): AppError {
-  return new AppError(message, status, { code });
+/**
+ * A refusal with a stable code; the Web UI translates `error.<code>` with
+ * `params`, the CLI and RPCs show the English message.
+ */
+function grantError(
+  code: string,
+  message: string,
+  status = 409,
+  params?: Record<string, string>,
+): AppError {
+  return new AppError(message, status, { code, params });
 }
 
 /** What the live deployment declares, or why it declares nothing. */
@@ -271,6 +280,7 @@ function parseCapability(capability: string): NativeCapabilityId {
       'nativeGrants.unknownCapability',
       `"${capability}" is not a native capability; use one of: ${NATIVE_CAPABILITY_IDS.join(', ')}.`,
       400,
+      { capability },
     );
   }
   return capability;
@@ -306,6 +316,8 @@ export async function grantNativeCapability(
     throw grantError(
       'nativeGrants.notDeclared',
       `The live deployment of App "${appId}" does not declare "${id}" in app.native.`,
+      409,
+      { capability: id },
     );
   }
   let granted = declared.params;
@@ -316,6 +328,7 @@ export async function grantNativeCapability(
         'nativeGrants.paramsNotDeclared',
         `${normalized.errors.join('; ')}.`,
         400,
+        { capability: id },
       );
     }
     if (!nativeParamsWithin(normalized.params, declared.params)) {
@@ -323,6 +336,7 @@ export async function grantNativeCapability(
         'nativeGrants.paramsNotDeclared',
         `The params ${JSON.stringify(normalized.params)} go beyond what the live deployment declares for "${id}": ${JSON.stringify(declared.params)}.`,
         400,
+        { capability: id },
       );
     }
     granted = normalized.params;
