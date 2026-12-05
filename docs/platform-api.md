@@ -362,8 +362,9 @@ params); a grant lets native shells give the App that capability. All three
 return the App's `AppNativeGrants`: the catalog version, whether the live
 deployment has a native frontend, and each capability the live deployment
 declares (in declaration order) or a grant names, with its `state`
-(`granted`, `ungranted`, or `undeclared` for a grant kept from a deployment
-that declared it, not in effect), declared params, `sensitive`, and the grant
+(`granted`, `ungranted`, `lapsed` for a grant whose param values the live
+deployment declares none of, or `undeclared` for a grant kept from a
+deployment that declared it; neither of the last two is in effect), declared params, `sensitive`, and the grant
 (params, params in effect, time, `granted_by`: a user id or `agent`).
 
 `GrantNativeCapability` grants a capability the live deployment declares,

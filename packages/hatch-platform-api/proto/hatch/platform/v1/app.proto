@@ -1274,9 +1274,11 @@ message NativeCapabilityGrant {
 message NativeCapability {
   // A catalog id, such as "health".
   string capability = 1;
-  // "granted" (declared and granted), "ungranted" (declared, not granted)
-  // or "undeclared" (granted, but the live deployment no longer declares
-  // it, so the grant is not in effect).
+  // "granted" (declared and granted), "ungranted" (declared, not granted),
+  // "lapsed" (declared and granted, but the deployment declares none of the
+  // param values the grant names, so the grant is not in effect) or
+  // "undeclared" (granted, but the live deployment no longer declares it,
+  // so the grant is not in effect).
   string state = 2;
   bool declared = 3;
   repeated NativeCapabilityParam declared_params = 4;

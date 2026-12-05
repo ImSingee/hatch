@@ -290,6 +290,47 @@ describe('native capability grants', () => {
     expect(await shellGrants()).toEqual([{ capability: 'media', params: {} }]);
   });
 
+  it('takes a grant out of effect when none of its param values are declared', async () => {
+    await call('GrantNativeCapability', {
+      id: 'tracker',
+      capability: 'health',
+      params: { params: [{ name: 'types', values: ['steps'] }] },
+    });
+    // The next deployment still declares health, with other data types:
+    // the shell must not get health with none.
+    await deployment(
+      'd2',
+      nativeManifest([{ id: 'health', params: { types: ['sleep'] } }]),
+    );
+    await makeLive('d2');
+    expect(await shellGrants()).toEqual([]);
+    expect(
+      (await capabilities()).find((entry) => entry.capability === 'health'),
+    ).toMatchObject({
+      state: 'lapsed',
+      grant: { params: [{ name: 'types', values: ['steps'] }] },
+    });
+    // A grant that names no values is a grant without them, still in effect.
+    await call('GrantNativeCapability', {
+      id: 'tracker',
+      capability: 'health',
+      params: { params: [] },
+    });
+    expect(await shellGrants()).toEqual([{ capability: 'health', params: {} }]);
+  });
+
+  it('refuses a param named like an object prototype key', async () => {
+    for (const name of ['__proto__', 'constructor'])
+      expect(
+        await failure('GrantNativeCapability', {
+          id: 'tracker',
+          capability: 'health',
+          params: { params: [{ name, values: ['steps'] }] },
+        }),
+      ).toBe('NATIVE_CAPABILITY_PARAMS_NOT_DECLARED');
+    expect(await db.query.appNativeGrants.findMany()).toEqual([]);
+  });
+
   it('refuses a web frontend and deletes grants with the App', async () => {
     await call('GrantNativeCapability', {
       id: 'tracker',

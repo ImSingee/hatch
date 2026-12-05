@@ -17,6 +17,7 @@ import {
 import { buildAppSource } from '../../../app-build/produce';
 import { platformBuildHost } from '../build-host';
 import { BuildPackageError, finalizeBuild } from '../finalize';
+import { parseSourceManifest, type SourceManifest } from '../manifest';
 import { nativePackageCapabilities, nshAppId } from './nsh-config';
 import { NATIVE_PACKAGE_INPUT_DIR, runNshpkg } from './nshpkg';
 import {
@@ -62,7 +63,10 @@ describe.skipIf(!packageToolsAvailable())('a native package input', () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
-  async function finalize(dir: string) {
+  async function finalize(
+    dir: string,
+    committedManifest?: () => Promise<SourceManifest>,
+  ) {
     const outDir = path.join(root, `out-${++counter}`);
     await finalizeBuild({
       packageDir: dir,
@@ -71,6 +75,7 @@ describe.skipIf(!packageToolsAvailable())('a native package input', () => {
       deploymentId: 'dep-1',
       commit: null,
       tooling: host().tooling,
+      committedManifest,
     });
     return {
       outDir,
@@ -213,19 +218,24 @@ describe.skipIf(!packageToolsAvailable())('a native package input', () => {
     expect(refusal.message).toContain('"clipboard":true');
   }, 120_000);
 
-  it('asks to upgrade a toolchain whose package lacks the native capabilities the manifest declares', async () => {
-    // What a CLI or Builder from before native capabilities builds: the
-    // manifest declares one, the package's host calls do not name it.
-    const older = path.join(root, 'older-toolchain');
-    await fs.cp(packageDir, older, { recursive: true });
-    const file = path.join(older, BUILD_PACKAGE_MANIFEST);
-    const build = JSON.parse(await fs.readFile(file, 'utf8')) as {
-      manifest: { app: Record<string, unknown> };
-    };
-    build.manifest.app.native = ['widget'];
-    await fs.writeFile(file, JSON.stringify(build));
+  it('asks to upgrade a toolchain that dropped app.native from the manifest', async () => {
+    // A CLI or Builder from before native capabilities reads the source
+    // with a schema that strips app.native, so its package is the one this
+    // source builds without the declaration; the platform's own evaluation
+    // of the commit keeps it.
+    const build = JSON.parse(
+      await fs.readFile(path.join(packageDir, BUILD_PACKAGE_MANIFEST), 'utf8'),
+    ) as { manifest: unknown };
+    const packaged = parseSourceManifest(build.manifest);
+    expect(packaged.app?.native).toBeUndefined();
+    const committed = parseSourceManifest({
+      ...packaged,
+      app: { ...packaged.app, native: ['widget'] },
+    });
 
-    const refusal = await finalize(older).catch((error) => error);
+    const refusal = await finalize(packageDir, async () => committed).catch(
+      (error) => error,
+    );
     expect(refusal).toBeInstanceOf(BuildPackageError);
     expect(refusal).toMatchObject({ code: 'toolchain_mismatch' });
     expect(refusal.message).toContain('older hatch CLI or Builder');

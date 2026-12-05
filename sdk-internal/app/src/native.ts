@@ -188,13 +188,13 @@ export async function nativeSupports(): Promise<string[]> {
 /** NSH's code for a feature this platform does not provide. */
 export const FEATURE_UNAVAILABLE = 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM';
 
-/** Codes a capability call fails with when it never reached its handler. */
-const UNREACHED = new Set([
-  'ERR_ACCESS_DENIED',
-  'ERR_NSH_HOST_ERROR',
-  FEATURE_UNAVAILABLE,
-  'unimplemented',
-]);
+/**
+ * Codes of a capability call refused because the App does not hold the
+ * capability (NSH or the shell: `ERR_ACCESS_DENIED`) or the shell does not
+ * offer it. Anything else, such as `unimplemented` for an unknown method or
+ * a handler's own error, is the App's to see.
+ */
+const UNAVAILABLE = new Set(['ERR_ACCESS_DENIED', FEATURE_UNAVAILABLE]);
 
 /**
  * Native capabilities (`app.native` in the manifest). A capability works
@@ -211,7 +211,10 @@ export const native = {
   /**
    * Calls `method` of capability `id` (`hatch.native.<id>.<method>`).
    * Rejects with a `HostCallError` whose code is
-   * `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` when `supports(id)` is false.
+   * `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` when `supports(id)` is false or
+   * the shell refused the call as not held or not offered; other failures
+   * (`unimplemented` for an unknown method, the handler's own error) keep
+   * their code.
    */
   async call<T extends object>(
     id: string,
@@ -229,7 +232,8 @@ export const native = {
       return await callHost<T>(`hatch.native.${id}.${method}`, args, timeout);
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
-      if (typeof code === 'string' && UNREACHED.has(code)) throw unavailable();
+      if (typeof code === 'string' && UNAVAILABLE.has(code))
+        throw unavailable();
       throw error;
     }
   },

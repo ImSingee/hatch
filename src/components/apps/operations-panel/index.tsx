@@ -31,7 +31,7 @@ import { DatabaseSection } from './database-section';
 import { KvSection } from './kv-section';
 import { NotificationsSection } from './notifications-section';
 import { AiSection } from './ai-section';
-import { NativeSection } from './native-section';
+import { NativeSection, NativeSectionError } from './native-section';
 import { appNativeGrantsQueryOptions } from '~queries/app-native-grants';
 import { RetainedDataTableSection } from './retained-data-table-section';
 import { SectionHeader } from './section-header';
@@ -182,13 +182,16 @@ export function OperationsPanel({
   const manifestQuery = useQuery(normalizedManifestQueryOptions(appId));
   const notifications = manifestQuery.data?.notifications;
   const hasAi = Boolean(manifestQuery.data?.ai?.roles.length);
-  const { data: nativeGrants } = useQuery({
+  const nativeQuery = useQuery({
     ...appNativeGrantsQueryOptions(appId, manifestQuery.data?.app?.native),
     // Also for a web or undeployed App: grants it keeps from a native
     // deployment stay listed and revocable.
     enabled: manifestQuery.isSuccess,
   });
-  const hasNative = Boolean(nativeGrants?.capabilities.length);
+  const nativeGrants = nativeQuery.data;
+  // A failed read shows the section with its error, never hides it.
+  const hasNative =
+    Boolean(nativeGrants?.capabilities.length) || nativeQuery.isError;
   const { data: tasks } = useQuery({
     ...appTasksQueryOptions(appId),
     enabled: Boolean(manifestQuery.data?.tasks),
@@ -335,9 +338,17 @@ export function OperationsPanel({
               <AiSection appId={appId} />
             </GroupCard>
           ) : null}
-          {hasNative && nativeGrants ? (
+          {hasNative ? (
             <GroupCard padded id="native-capabilities">
-              <NativeSection appId={appId} view={nativeGrants} />
+              {nativeGrants?.capabilities.length ? (
+                <NativeSection appId={appId} view={nativeGrants} />
+              ) : nativeQuery.error ? (
+                <NativeSectionError
+                  error={nativeQuery.error}
+                  retrying={nativeQuery.isFetching}
+                  onRetry={() => void nativeQuery.refetch()}
+                />
+              ) : null}
             </GroupCard>
           ) : null}
           {hasAppAccess ? (

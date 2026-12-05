@@ -25,8 +25,10 @@ public enum HostCalls {
     /// The capabilities document NSH reads (`grantCapabilities`) for an App
     /// holding `grants`.
     public static func grant(_ grants: NativeGrants = .none) -> String {
-        let quoted = (names + grants.hostPatterns).map { "\"\($0)\"" }.joined(separator: ",")
-        return "{\"host\":[\(quoted)]}"
+        let document = ["host": names + grants.hostPatterns]
+        // Strings only: serializing them cannot fail.
+        let data = try! JSONSerialization.data(withJSONObject: document, options: [.withoutEscapingSlashes])
+        return String(decoding: data, as: UTF8.self)
     }
 }
 

@@ -84,7 +84,7 @@ describe('native capabilities in @hatch/app', () => {
     });
   });
 
-  it('reports a call NSH or the shell refused as unavailable', async () => {
+  it('reports only a call NSH or the shell refused as unavailable', async () => {
     const { native } = await load();
     for (const code of [
       'ERR_ACCESS_DENIED',
@@ -97,6 +97,17 @@ describe('native capabilities in @hatch/app', () => {
       });
       await expect(native.call('health', 'read')).rejects.toMatchObject({
         code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
+      });
+    }
+    // A mistyped method or the handler's own failure is the App's to see.
+    for (const code of ['unimplemented', 'ERR_NSH_HOST_ERROR']) {
+      call.mockImplementation(async (name) => {
+        if (name === 'hatch.native.supports')
+          return { ok: true, capabilities: ['health'] };
+        throw Object.assign(new Error('failed'), { code });
+      });
+      await expect(native.call('health', 'raed')).rejects.toMatchObject({
+        code,
       });
     }
     call.mockImplementation(async (name) =>

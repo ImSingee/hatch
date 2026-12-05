@@ -64,8 +64,10 @@ hatch app native revoke <app> health --json
 ```
 
 - `list` shows each declared capability with its state: `granted`,
-  `ungranted`, or `undeclared` (a grant kept from a deployment that declared
-  it; not in effect). A grant applies only to what the live deployment
+  `ungranted`, `lapsed` (granted, but the live deployment declares none of
+  the param values the grant names; not in effect, so grant again) or
+  `undeclared` (a grant kept from a deployment that declared it; not in
+  effect). A grant applies only to what the live deployment
   declares, so deploy the declaration first, then grant.
 - `grant` without `--param` grants every declared value; `--param` grants a
   subset. A grant you make is recorded as the platform Agent's.
@@ -90,7 +92,9 @@ if (await native.supports('health')) {
   must work without it: hide or replace the feature, never show an error.
 - `native.call(id, method, args)` calls a capability (each capability
   documents its methods when it lands). It fails with code
-  `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` when `supports(id)` is false.
+  `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` when `supports(id)` is false; an
+  unknown method fails with `unimplemented`, and a capability's own errors
+  keep their codes.
 - A capability's native components render nothing in an App that does not
   hold it.
 
@@ -98,7 +102,7 @@ if (await native.supports('health')) {
 
 Sensitive capabilities (see the table) have a second gate: the first time the
 App uses one on a device, the shell asks that device's user, naming the App.
-The answer stays on the device, per App, and the user can revoke it in the
-shell's settings. A refusal makes the call fail; ask again only when the user
+The answer stays on the device, per App and signed-in account (signing out
+removes it), and the user can revoke it in the shell's settings. A refusal makes the call fail; ask again only when the user
 acts again. The platform grant and the device consent are separate: neither
 replaces the other, and you cannot grant consent from the CLI.

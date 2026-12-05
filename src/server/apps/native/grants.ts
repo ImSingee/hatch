@@ -6,7 +6,9 @@
  * App (`frontend.nativeGrants` of `GetApp`) whenever they start it.
  *
  * A grant applies while the live deployment declares its capability, and
- * only to the params that deployment declares too. Rows are never changed
+ * only to the params that deployment declares too; a grant that names param
+ * values of which the deployment declares none is not in effect at all
+ * (`lapsed`), never a grant of the capability without them. Rows are never changed
  * by deploys: a deployment that stops declaring a capability leaves its
  * grant in place, out of effect, and a rollback that declares it again
  * brings it back.
@@ -40,6 +42,11 @@ export type NativeCapabilityState =
   | 'granted'
   /** Declared, not granted. */
   | 'ungranted'
+  /**
+   * Declared and granted, but the deployment declares none of the param
+   * values the grant names: not in effect.
+   */
+  | 'lapsed'
   /** Granted, but the live deployment no longer declares it: not in effect. */
   | 'undeclared';
 
@@ -134,6 +141,21 @@ export function nativeDeclaration(manifest: unknown): {
   return { native: true, declared };
 }
 
+/**
+ * The params of a grant in effect under a declaration: those both name.
+ * Null when the grant names param values and none of them are declared:
+ * it is then not in effect, so a shell never gets the capability with
+ * fewer params than the grant meant (health with no data types).
+ */
+export function grantParamsInEffect(
+  granted: NativeCapabilityParams,
+  declared: NativeCapabilityParams,
+): NativeCapabilityParams | null {
+  const params = intersectNativeParams(granted, declared);
+  const named = Object.values(granted).some((values) => values.length > 0);
+  return named && Object.keys(params).length === 0 ? null : params;
+}
+
 /** The grants in effect for a manifest's declaration. */
 export function effectiveGrants(
   declared: NativeCapabilityEntry[],
@@ -141,15 +163,9 @@ export function effectiveGrants(
 ): EffectiveNativeGrant[] {
   const granted = new Map(rows.map((row) => [row.capability, row.params]));
   return declared.flatMap((entry) => {
-    const params = granted.get(entry.id);
-    return params
-      ? [
-          {
-            capability: entry.id,
-            params: intersectNativeParams(params, entry.params),
-          },
-        ]
-      : [];
+    const stored = granted.get(entry.id);
+    const params = stored && grantParamsInEffect(stored, entry.params);
+    return params ? [{ capability: entry.id, params }] : [];
   });
 }
 
@@ -197,9 +213,19 @@ export async function listNativeGrants(
   ): NativeGrantView => {
     const row = byId.get(capability);
     const declaredParams = declaredEntry?.params ?? {};
+    const inEffect =
+      row && declaredEntry
+        ? grantParamsInEffect(row.params, declaredParams)
+        : null;
     return {
       capability,
-      state: !declaredEntry ? 'undeclared' : row ? 'granted' : 'ungranted',
+      state: !declaredEntry
+        ? 'undeclared'
+        : !row
+          ? 'ungranted'
+          : inEffect
+            ? 'granted'
+            : 'lapsed',
       declared: Boolean(declaredEntry),
       declaredParams,
       sensitive: isNativeCapabilitySensitive(
@@ -209,9 +235,7 @@ export async function listNativeGrants(
       grant: row
         ? {
             params: row.params,
-            effectiveParams: declaredEntry
-              ? intersectNativeParams(row.params, declaredParams)
-              : {},
+            effectiveParams: inEffect ?? {},
             grantedAt: row.grantedAt.toISOString(),
             grantedBy: row.grantedBy,
             grantedByName:

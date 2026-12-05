@@ -469,7 +469,7 @@ function useManageSections(
   const { t } = useI18n();
   const { data: ops } = useQuery(appOpsQueryOptions(appId));
   const { data: manifest } = useQuery(normalizedManifestQueryOptions(appId));
-  const { data: nativeGrants } = useQuery({
+  const nativeQuery = useQuery({
     ...appNativeGrantsQueryOptions(appId, manifest?.app?.native),
     enabled: manifest !== undefined,
   });
@@ -543,7 +543,8 @@ function useManageSections(
       icon: icon(IconSparkles),
       color: 'grape',
     },
-    Boolean(nativeGrants?.capabilities.length) && {
+    // Listed while its read failed too: the section shows the error.
+    (Boolean(nativeQuery.data?.capabilities.length) || nativeQuery.isError) && {
       key: 'native-capabilities',
       label: t('appManage.section.native'),
       icon: icon(IconDeviceMobileCog),

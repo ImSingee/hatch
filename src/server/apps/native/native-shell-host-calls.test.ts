@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  NATIVE_CAPABILITIES,
   NATIVE_CAPABILITY_CATALOG_VERSION,
   NATIVE_CAPABILITY_IDS,
 } from '../../../../packages/hatch-manifest/src/native-capabilities';
@@ -39,6 +40,47 @@ function namesIn(
   ).toBe('');
   return [...list.matchAll(literal)].map((match) => match[1]);
 }
+
+/**
+ * Every `"key" <sep> "value"` pair from `start` to the first `end` after it
+ * (Swift `"a": "b"`, Kotlin `"a" to "b"`, Rust `("a", "b")`), which must be
+ * all the list holds.
+ */
+function pairsIn(
+  file: string,
+  start: string,
+  end: string,
+  base = native,
+): [string, string][] {
+  const source = readFileSync(new URL(file, base), 'utf8');
+  const from = source.indexOf(start);
+  expect(from, `${file} has ${start}`).toBeGreaterThan(-1);
+  const list = source.slice(
+    from + start.length,
+    source.indexOf(end, from + start.length),
+  );
+  const pair = /\(?\s*"([^"\\]*)"\s*(?::|to|,)\s*"([^"\\]*)"\s*\)?/g;
+  expect(
+    list.replace(pair, '').replace(/[\s,]/g, ''),
+    `${file} lists only string pairs`,
+  ).toBe('');
+  return [...list.matchAll(pair)].map((match) => [match[1], match[2]]);
+}
+
+/** Order for comparing lists whose order the shells do not fix. */
+const byText = (a: unknown, b: unknown) =>
+  String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
+
+/** The platform's sensitive capabilities: always, and through a param. */
+const ALWAYS_SENSITIVE = NATIVE_CAPABILITY_IDS.filter(
+  (id) => NATIVE_CAPABILITIES[id].sensitive === true,
+).sort(byText);
+const SENSITIVE_PARAMS = NATIVE_CAPABILITY_IDS.flatMap((id) => {
+  const { sensitive } = NATIVE_CAPABILITIES[id] as {
+    sensitive: boolean | { param: string };
+  };
+  return typeof sensitive === 'object' ? [[id, sensitive.param]] : [];
+}).sort(byText);
 
 describe('phone runtime host calls', () => {
   it('iOS grants exactly the platform list', () => {
@@ -88,6 +130,19 @@ describe('shell native capability catalogs', () => {
     expect(version(file, /static let catalogVersion = (\d+)/)).toBe(
       NATIVE_CAPABILITY_CATALOG_VERSION,
     );
+    // A drifted list would skip the device consent of a sensitive one.
+    expect(
+      namesIn(file, 'static let alwaysSensitive: Set<String> = [', ']').sort(
+        byText,
+      ),
+    ).toEqual(ALWAYS_SENSITIVE);
+    expect(
+      pairsIn(
+        file,
+        'static let sensitiveParam: [String: String] = [',
+        ']',
+      ).sort(byText),
+    ).toEqual(SENSITIVE_PARAMS);
   });
 
   it('Android has the platform catalog', () => {
@@ -99,6 +154,12 @@ describe('shell native capability catalogs', () => {
     expect(version(file, /const val catalogVersion = (\d+)/)).toBe(
       NATIVE_CAPABILITY_CATALOG_VERSION,
     );
+    expect(
+      namesIn(file, 'private val alwaysSensitive = setOf(', ')').sort(byText),
+    ).toEqual(ALWAYS_SENSITIVE);
+    expect(
+      pairsIn(file, 'internal val sensitiveParam = mapOf(', ')\n').sort(byText),
+    ).toEqual(SENSITIVE_PARAMS);
   });
 
   it('macOS has the platform catalog', () => {
@@ -109,5 +170,21 @@ describe('shell native capability catalogs', () => {
     expect(
       version(file, /pub const CATALOG_VERSION: u32 = (\d+)/, desktop),
     ).toBe(NATIVE_CAPABILITY_CATALOG_VERSION);
+    expect(
+      namesIn(
+        file,
+        `const ALWAYS_SENSITIVE: [&str; ${ALWAYS_SENSITIVE.length}] = [`,
+        '];',
+        desktop,
+      ).sort(byText),
+    ).toEqual(ALWAYS_SENSITIVE);
+    expect(
+      pairsIn(
+        file,
+        `const SENSITIVE_PARAMS: [(&str, &str); ${SENSITIVE_PARAMS.length}] = [`,
+        '];',
+        desktop,
+      ).sort(byText),
+    ).toEqual(SENSITIVE_PARAMS);
   });
 });

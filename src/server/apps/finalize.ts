@@ -366,20 +366,6 @@ async function extractNativePackageInput(options: {
     };
   } catch (error) {
     if (error instanceof NshpkgRefusedError) {
-      // A CLI or Builder from before native capabilities builds a package
-      // without their host calls: say to upgrade it, not that the source
-      // is wrong.
-      if (
-        options.manifest.app?.native?.length &&
-        error.message.includes('declares capabilities')
-      ) {
-        throw new BuildPackageError(
-          'The native package does not declare the native capabilities in ' +
-            'app.native: it was built by an older hatch CLI or Builder. ' +
-            `Upgrade it and build again. (${error.message})`,
-          'toolchain_mismatch',
-        );
-      }
       throw new BuildPackageError(
         `The native package is not the one the platform expects: ${error.message}`,
         'app_build_invalid',
@@ -426,6 +412,17 @@ export async function finalizeBuild(
         'app_build_invalid',
       );
     });
+    // A CLI or Builder from before native capabilities reads the source
+    // with a schema that drops app.native, so its package never declares
+    // them: say to upgrade it, not that the package is not the commit's.
+    if (committed.app?.native?.length && manifest.app?.native === undefined) {
+      throw new BuildPackageError(
+        `The build package's ${manifestFile} has no app.native, which ` +
+          `commit ${options.commit ?? ''} declares: it was built by an ` +
+          'older hatch CLI or Builder. Upgrade it and build again.',
+        'toolchain_mismatch',
+      );
+    }
     if (canonicalJson(committed) !== canonicalJson(manifest)) {
       throw new BuildPackageError(
         `The build package's ${manifestFile} is not the one commit ` +

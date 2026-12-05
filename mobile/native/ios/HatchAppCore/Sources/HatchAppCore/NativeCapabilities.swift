@@ -73,8 +73,13 @@ public struct NativeGrants: Sendable, Equatable {
 
     public static let none = NativeGrants(grants: [])
 
+    /// Keeps catalog ids only, the first grant of each: whoever builds the
+    /// grants, nothing else reaches NSH.
     public init(grants: [NativeGrant]) {
-        self.grants = grants
+        var seen = Set<String>()
+        self.grants = grants.filter {
+            NativeCapabilities.isCatalogId($0.capability) && seen.insert($0.capability).inserted
+        }
     }
 
     /// Parses `nativeGrants`: only catalog ids, the first entry of an id,

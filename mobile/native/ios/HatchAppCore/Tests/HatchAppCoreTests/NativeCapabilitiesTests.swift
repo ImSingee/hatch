@@ -30,6 +30,16 @@ final class NativeCapabilitiesTests: XCTestCase {
         return object?["host"] as? [String] ?? []
     }
 
+    func testGrantsHoldOnlyCatalogIdsHoweverTheyAreBuilt() throws {
+        // A quote or wildcard in an id must never reach NSH's grant.
+        let grants = NativeGrants(grants: [
+            NativeGrant(capability: "health\",\"hatch.*"), NativeGrant(capability: "widget.*"),
+            NativeGrant(capability: "widget"), NativeGrant(capability: "widget", params: ["x": ["y"]]),
+        ])
+        XCTAssertEqual(grants.grants, [NativeGrant(capability: "widget")])
+        XCTAssertEqual(try host(HostCalls.grant(grants)), HostCalls.names + ["hatch.native.widget.*"])
+    }
+
     func testTheGrantAddsOnlyTheGrantedPrefixes() throws {
         XCTAssertEqual(try host(HostCalls.grant()), HostCalls.names)
         let grants = NativeGrants(grants: [

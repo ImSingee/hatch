@@ -496,14 +496,19 @@ generic feature; no App ever needs a shell build of its own.
   order: `nsh.json` (written by the build and by the CLI in a checkout) and
   `nativePackageCapabilities` both add them, and `hatch-nshpkg extract`
   refuses a package whose declaration differs. A CLI or Builder from before
-  this change builds a package without them, which the platform refuses.
+  this change reads the manifest without `app.native`, so for an App that
+  declares capabilities the platform refuses its package with
+  `toolchain_mismatch` and asks to upgrade it.
 - **Granting.** `app_native_grants` holds one row per App and capability
   (`params`, `granted_at`, `granted_by`: a user id or `agent`), deleted with
   the App. The App manage page, `hatch app native` and the
   `ListNativeGrants` / `GrantNativeCapability` / `RevokeNativeCapability`
   RPCs use one service (`src/server/apps/native/grants.ts`). A grant is in
   effect while the live deployment declares its capability, for the params
-  both name; deploys never change rows, so a rollback that declares a
+  both name; a grant that names param values none of which are declared
+  (health granted `steps`, a deployment declaring only `sleep`) is `lapsed`
+  and not in effect, so a shell never gets a capability with less than the
+  grant meant. Deploys never change rows, so a rollback that declares a
   capability again restores its grant.
 - **Delivery.** `GetApp` reports the grants in effect as
   `frontend.nativeGrants` (`[{ capability, params }]`). Shells read it when
@@ -517,7 +522,8 @@ generic feature; no App ever needs a shell build of its own.
   already running keeps its grant until then. There is no pushed event. A
   missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails, as it already did on iOS and Android (the macOS shell now
-  reads `GetApp` too).
+  reads `GetApp` too, with a 30-second limit, so a stalled instance fails
+  the open instead of hanging it).
 - **Offering.** Each shell has the set of capabilities it implements (none
   yet). `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
@@ -528,14 +534,18 @@ generic feature; no App ever needs a shell build of its own.
 - **In the App.** `native.supports(id)` in `@hatch/app/native` is true only
   when both hold; `native.call(id, method, args)` fails with
   `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` without calling the shell when it is
-  false, and reports a call NSH refused the same way.
+  false, and reports a call NSH or the shell refused as not held or not
+  offered the same way. Other failures (an unknown method answers
+  `unimplemented`, a handler's own error) reach the App as they are.
 - **Device consent.** Sensitive capabilities (`health`, `device-http`,
   `alarm`, and `media` when it declares `capture`) also need the consent of
   the device's user, per App and device: the shell asks before the App first
   uses the sensitive part, naming the App, and keeps the answer in
-  `native-consent.json` in a directory the shell passes (a no is not kept);
-  the shell's settings can revoke it. Which directory, and so whether consent
-  survives signing out, is decided with the first sensitive capability. The consent scope is the
+  `native-consent.json` in the signed-in account's directory (a no is not
+  kept); the shell's settings can revoke it. Consent belongs to the device
+  user of that account: signing out deletes it with the account's data, and
+  after another account signs in the shell asks again. Capability handlers
+  receive the App's identity on every shell, so the gate is keyed by App. The consent scope is the
   capability's params (`media`: its `capture` values); a wider scope asks
   again. The shared libraries implement the store and the gate
   (`NativeConsentStore`, `NativeConsentGate`); the prompt and the settings

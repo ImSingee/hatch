@@ -4119,9 +4119,11 @@ export type NativeCapability = Message<'hatch.platform.v1.NativeCapability'> & {
   capability: string;
 
   /**
-   * "granted" (declared and granted), "ungranted" (declared, not granted)
-   * or "undeclared" (granted, but the live deployment no longer declares
-   * it, so the grant is not in effect).
+   * "granted" (declared and granted), "ungranted" (declared, not granted),
+   * "lapsed" (declared and granted, but the deployment declares none of the
+   * param values the grant names, so the grant is not in effect) or
+   * "undeclared" (granted, but the live deployment no longer declares it,
+   * so the grant is not in effect).
    *
    * @generated from field: string state = 2;
    */

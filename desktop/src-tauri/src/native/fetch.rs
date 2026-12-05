@@ -16,6 +16,9 @@ use super::package::RuntimeTrust;
 
 /// Packages are small; a stalled download ends here.
 const PACKAGE_TIMEOUT: Duration = Duration::from_secs(120);
+/// A unary call (trust, `GetApp`) to a stalled instance ends here, so it
+/// fails the open instead of hanging it.
+const UNARY_TIMEOUT: Duration = Duration::from_secs(30);
 /// The largest package accepted (the platform's are a few MB).
 const MAX_PACKAGE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -90,8 +93,20 @@ async fn unary(
     method: &str,
     request: &Value,
 ) -> Result<Value, FetchError> {
+    unary_within(http, origin, token, method, request, UNARY_TIMEOUT).await
+}
+
+async fn unary_within(
+    http: &reqwest::Client,
+    origin: &str,
+    token: &str,
+    method: &str,
+    request: &Value,
+    timeout: Duration,
+) -> Result<Value, FetchError> {
     let response = http
         .post(endpoint(origin, method))
+        .timeout(timeout)
         .header("content-type", "application/json")
         .header("connect-protocol-version", "1")
         .bearer_auth(token)
@@ -304,6 +319,31 @@ pub async fn app_package(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stalled_instance_ends_a_unary_call() {
+        // Accepts the connection and never answers.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            std::thread::sleep(Duration::from_secs(5));
+            drop(stream);
+        });
+        let http = reqwest::Client::new();
+        let started = std::time::Instant::now();
+        let error = tauri::async_runtime::block_on(unary_within(
+            &http,
+            &origin,
+            "token",
+            "AppService/GetApp",
+            &json!({ "id": "app" }),
+            Duration::from_millis(300),
+        ))
+        .unwrap_err();
+        assert_eq!(error.code, "unavailable");
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
 
     fn end(error: Option<Value>) -> Vec<u8> {
         let body = match error {

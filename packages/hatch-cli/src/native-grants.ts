@@ -161,8 +161,12 @@ export function nativeGrantsText(view: AppNativeGrantsView): string {
     const declared = paramsText(entry.declaredParams);
     if (declared) parts.push(`declared: ${declared}`);
     if (entry.grant) {
-      const granted = paramsText(entry.grant.effectiveParams);
-      if (granted) parts.push(`in effect: ${granted}`);
+      // The stored params too: an undeclared or lapsed grant has none in
+      // effect, and they are what a deployment would bring back.
+      const granted = paramsText(entry.grant.params);
+      if (granted) parts.push(`granted: ${granted}`);
+      const inEffect = paramsText(entry.grant.effectiveParams);
+      if (inEffect) parts.push(`in effect: ${inEffect}`);
       const by =
         entry.grant.grantedBy === 'agent'
           ? 'the Agent'

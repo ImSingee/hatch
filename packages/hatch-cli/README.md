@@ -896,9 +896,11 @@ started with until then.
 
 `app native list` prints `{ appId, catalogVersion, native, capabilities }`.
 Each capability has `capability`, `state` (`granted`: declared and granted;
-`ungranted`: declared, not granted; `undeclared`: a grant kept from a
-deployment that declared it, not in effect until a deployment declares it
-again), `declared`, `declaredParams`, `sensitive` (each device also asks its
+`ungranted`: declared, not granted; `lapsed`: declared and granted, but the
+live deployment declares none of the param values the grant names, so it is
+not in effect until it is granted again or a deployment declares them;
+`undeclared`: a grant kept from a deployment that declared it, not in effect
+until a deployment declares it again), `declared`, `declaredParams`, `sensitive` (each device also asks its
 user before the App uses it) and `grant`: `{ params, effectiveParams,
 grantedAt, grantedBy, grantedByName }` or null. `effectiveParams` are the
 granted values the live deployment also declares; `grantedBy` is a user id,

@@ -65,7 +65,9 @@ export function nativeGrantsMessage(view: NativeGrantsView) {
 function requestParams(
   params: { name: string; values: string[] }[],
 ): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
+  // No prototype: a param named `__proto__` is a key like any other, which
+  // the domain then refuses as undeclared.
+  const out: Record<string, string[]> = Object.create(null);
   for (const { name, values } of params) {
     if (Object.hasOwn(out, name)) {
       throw publicApiError('BAD_REQUEST', `The param "${name}" is repeated.`);

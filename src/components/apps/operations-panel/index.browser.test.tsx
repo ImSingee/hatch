@@ -8,6 +8,7 @@ import { OperationsPanel } from './index';
 
 const fixtures = vi.hoisted(() => ({
   ops: null as AppOps | null,
+  nativeGrants: vi.fn<() => Promise<unknown>>(),
   deleteDatabase:
     vi.fn<
       (input: {
@@ -44,7 +45,7 @@ vi.mock('~queries/app-native-grants', () => ({
   appNativeGrantsQueryPrefix: (id: string) => ['test-app-native-grants', id],
   appNativeGrantsQueryOptions: (id: string) => ({
     queryKey: ['test-app-native-grants', id],
-    queryFn: async () => null,
+    queryFn: () => fixtures.nativeGrants(),
   }),
 }));
 
@@ -160,6 +161,7 @@ async function renderPanel(ops: AppOps) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fixtures.nativeGrants.mockResolvedValue(null);
   fixtures.deleteDatabase.mockImplementation(async () => {
     if (fixtures.ops) {
       fixtures.ops = {
@@ -431,5 +433,36 @@ test('keeps a failed Data Table deletion open for retry', async () => {
     .toHaveTextContent('Data Table cleanup failed');
   await expect
     .element(screen.getByText('Data Tables', { exact: true }))
+    .toBeVisible();
+});
+
+test('shows a failed native capabilities read with a retry', async () => {
+  fixtures.nativeGrants
+    .mockRejectedValueOnce(new Error('instance unreachable'))
+    .mockResolvedValue({
+      appId: 'app-1',
+      catalogVersion: 1,
+      native: true,
+      capabilities: [
+        {
+          capability: 'widget',
+          state: 'ungranted',
+          declared: true,
+          declaredParams: {},
+          sensitive: false,
+          grant: null,
+        },
+      ],
+    });
+  const screen = await renderPanel(appOps(false));
+
+  await expect
+    .element(screen.getByRole('alert'))
+    .toHaveTextContent(
+      'Native capabilities could not be loaded: instance unreachable',
+    );
+  await screen.getByRole('button', { name: 'Retry' }).click();
+  await expect
+    .element(screen.getByRole('button', { name: 'Grant Home widgets' }))
     .toBeVisible();
 });

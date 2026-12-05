@@ -30,8 +30,10 @@ public struct NativeConsentEntry: Sendable, Equatable {
     public let at: Date
 }
 
-/// Consents, in one JSON file of a directory the shell owns (per instance
-/// and account): `{ "<appId>": { "<capability>": { "params": {...}, "at":
+/// Consents, in one JSON file of the signed-in account's directory (per
+/// instance and account), so signing out deletes them and another account
+/// is asked again; consent belongs to the device user of that account:
+/// `{ "<appId>": { "<capability>": { "params": {...}, "at":
 /// "<ISO 8601>" } } }`. A file that does not parse reads as no consent.
 public final class NativeConsentStore: @unchecked Sendable {
     public static let fileName = "native-consent.json"

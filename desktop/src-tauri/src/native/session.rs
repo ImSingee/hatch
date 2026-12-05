@@ -557,8 +557,11 @@ fn native_components(_mtm: MainThreadMarker) -> Vec<CapabilityComponent> {
     Vec::new()
 }
 
-/// Answers a capability's calls (`hatch.native.<capability>.<method>`).
-type CapabilityHandle = Arc<dyn Fn(NativeCall, HostCall) + Send + Sync>;
+/// Answers a capability's calls (`hatch.native.<capability>.<method>`) for
+/// the App `scope` names: its id keys the device consent of a sensitive
+/// capability ([`super::consent::NativeConsentGate`]), as the App scope does
+/// for the iOS and Android handlers.
+type CapabilityHandle = Arc<dyn Fn(&AppScope, NativeCall, HostCall) + Send + Sync>;
 
 /// The calls of a capability this shell offers.
 struct CapabilityHandler {
@@ -647,7 +650,7 @@ fn bind_bridge(
                     });
                 }
                 Ok(Planned::Native(native)) => match handles.get(native.capability) {
-                    Some(handle) => handle(native, call),
+                    Some(handle) => handle(&scope, native, call),
                     None => call.resolve(Refusal::unavailable(native.capability).envelope()),
                 },
             }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CliError } from './error';
-import { parseNativeGrantsCommand } from './native-grants';
+import type { AppNativeGrantsView } from './client';
+import { nativeGrantsText, parseNativeGrantsCommand } from './native-grants';
 
 const parse = (...args: string[]) =>
   parseNativeGrantsCommand(['app', 'native', ...args], 0);
@@ -97,5 +98,32 @@ describe('hatch app native arguments', () => {
         message: expect.stringMatching(message),
       });
     }
+  });
+
+  it('prints the params a grant names even when none are in effect', () => {
+    const grant = {
+      params: { types: ['steps'] },
+      effectiveParams: {},
+      grantedAt: '2026-12-01T00:00:00.000Z',
+      grantedBy: 'agent',
+      grantedByName: null,
+    };
+    const text = nativeGrantsText({
+      appId: 'app-1',
+      catalogVersion: 1,
+      native: true,
+      capabilities: [
+        {
+          capability: 'health',
+          state: 'undeclared',
+          declared: false,
+          declaredParams: {},
+          sensitive: true,
+          grant,
+        },
+      ],
+    } as AppNativeGrantsView);
+    expect(text).toContain('health  undeclared');
+    expect(text).toContain('types=steps');
   });
 });

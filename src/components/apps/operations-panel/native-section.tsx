@@ -31,12 +31,14 @@ const CAPABILITY_LABELS: Record<string, PlainTranslationKey> = {
 const STATE_LABELS: Record<NativeGrantView['state'], PlainTranslationKey> = {
   granted: 'ops.native.state.granted',
   ungranted: 'ops.native.state.ungranted',
+  lapsed: 'ops.native.state.lapsed',
   undeclared: 'ops.native.state.undeclared',
 };
 
 const STATE_COLORS: Record<NativeGrantView['state'], string> = {
   granted: 'green',
   ungranted: 'gray',
+  lapsed: 'orange',
   undeclared: 'orange',
 };
 
@@ -134,7 +136,14 @@ function CapabilityRow({
               })}
             </Text>
           ) : null}
-          {grantsLess(entry) ? (
+          {entry.state === 'lapsed' ? (
+            <Text size="xs" c="orange">
+              {t('ops.native.lapsedGrant')}{' '}
+              <Text span ff="monospace" inherit>
+                {paramText(entry.grant?.params ?? {})}
+              </Text>
+            </Text>
+          ) : grantsLess(entry) ? (
             <Text size="xs" c="orange">
               {t('ops.native.partialGrant')}{' '}
               <Text span ff="monospace" inherit>
@@ -146,7 +155,8 @@ function CapabilityRow({
       </Table.Td>
       <Table.Td style={{ verticalAlign: 'top', width: 1 }}>
         <Group gap={6} justify="flex-end" wrap="nowrap">
-          {entry.declared && (!entry.grant || grantsLess(entry)) ? (
+          {entry.declared &&
+          (!entry.grant || entry.state === 'lapsed' || grantsLess(entry)) ? (
             <Button
               size="compact-xs"
               variant="light"
@@ -213,6 +223,40 @@ export function NativeSection({
           ))}
         </Table.Tbody>
       </Table>
+    </Stack>
+  );
+}
+
+/** The section when the grants could not be read, with a way to retry. */
+export function NativeSectionError({
+  error,
+  retrying,
+  onRetry,
+}: {
+  error: Error;
+  retrying: boolean;
+  onRetry: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Stack gap="sm">
+      <SectionHeader
+        icon={<IconDeviceMobileCog size={16} stroke={1.8} />}
+        title={t('ops.native.title')}
+      />
+      <Group gap="sm" justify="space-between" wrap="nowrap">
+        <Text size="sm" c="red" role="alert">
+          {t('ops.native.loadFailed', { message: error.message })}
+        </Text>
+        <Button
+          size="compact-xs"
+          variant="light"
+          loading={retrying}
+          onClick={onRetry}
+        >
+          {t('common.retry')}
+        </Button>
+      </Group>
     </Stack>
   );
 }
