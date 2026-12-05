@@ -19,7 +19,6 @@ import dev.hatch.app.core.BridgeShell
 import dev.hatch.app.core.EngineSetup
 import dev.hatch.app.core.HandOff
 import dev.hatch.app.core.HostBridge
-import dev.hatch.app.core.HostCalls
 import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.InstanceKey
 import dev.hatch.app.core.Json
@@ -109,8 +108,9 @@ fun NshView.apply(setup: EngineSetup) {
  * Every engine runs its App's signed package from the instance
  * (`GetAppPackage`), verified against the instance's roots
  * (`GetAppRuntimeTrust`) in a trust store of its own per instance, with a
- * 96 MB heap and exactly the `{ host: [...] }` grant. Use it on the main
- * thread.
+ * 96 MB heap and exactly the `{ host: [...] }` grant: the host calls and
+ * the prefixes of the native capabilities the App holds when it opens. Use
+ * it on the main thread.
  */
 object AppEngineManager {
     private class Engine(
@@ -465,7 +465,10 @@ object AppEngineManager {
                     }
                     opened to deploymentId
                 }
-            val scope = AppScope.of(engine.appId, deploymentId, app.rpcMethods, app.hasData)!!
+            // The grants of the description the package came with: NSH's grant
+            // is fixed for the engine's life, so a change applies on its next start.
+            val grants = app.nativeGrants
+            val scope = AppScope.of(engine.appId, deploymentId, app.rpcMethods, app.hasData, grants)!!
             val build = pkg.build.toInt()
             main.post {
                 if (engines[engine.appId] !== engine) {
@@ -477,7 +480,7 @@ object AppEngineManager {
                     // The route asked for last: a link that came while the package
                     // loaded moved it, and the App reads it only at launch.
                     val start = ledger().route(engine.appId) ?: route
-                    val setup = EngineSetup.of("android", start, build, engine.appId, accountDirectory, cacheRoot)
+                    val setup = EngineSetup.of("android", start, build, engine.appId, accountDirectory, cacheRoot, grants)
                     install(engine, setup)
                     engine.build = build
                     engine.view.runPackage(pkg)
@@ -506,7 +509,7 @@ object AppEngineManager {
             main.post { if (engines[engine.appId] === engine) engine.moveTo(AppEngineState.Failed("app_error", message)) }
         }
         val bridge = engine.bridge
-        for (name in HostCalls.names) {
+        for (name in bridge.hostCalls) {
             val pool = if (name == "hatch.data.events") polls else calls
             view.handle(name) { data, reply ->
                 try {

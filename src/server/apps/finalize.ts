@@ -412,6 +412,17 @@ export async function finalizeBuild(
         'app_build_invalid',
       );
     });
+    // A CLI or Builder from before native capabilities reads the source
+    // with a schema that drops app.native, so its package never declares
+    // them: say to upgrade it, not that the package is not the commit's.
+    if (committed.app?.native?.length && manifest.app?.native === undefined) {
+      throw new BuildPackageError(
+        `The build package's ${manifestFile} has no app.native, which ` +
+          `commit ${options.commit ?? ''} declares: it was built by an ` +
+          'older hatch CLI or Builder. Upgrade it and build again.',
+        'toolchain_mismatch',
+      );
+    }
     if (canonicalJson(committed) !== canonicalJson(manifest)) {
       throw new BuildPackageError(
         `The build package's ${manifestFile} is not the one commit ` +

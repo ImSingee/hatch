@@ -16,6 +16,7 @@ use nsh_package::{PublicKey, Revocations, TrustStore};
 use serde::Deserialize;
 use std::path::Path;
 
+use super::capabilities::NativeGrants;
 use super::grant;
 
 /// The NSH app id of a Hatch App (`nshAppId` in `src/app-native-config.ts`):
@@ -84,12 +85,14 @@ pub fn open_store(dir: &Path, trust: &RuntimeTrust) -> Result<TrustStore, String
 /// Verifies `bytes` as the package of Hatch App `app_id`, writes its assets
 /// under `assets_root` and records its build: older builds of the App are
 /// refused from now on (a rollback is a newer build of older code). The
-/// bundle runs under the bridge's grant ([`grant::policy`]).
+/// bundle runs under the bridge's grant for the native capabilities the App
+/// holds, `grants` ([`grant::policy`]).
 pub fn load(
     store: &mut TrustStore,
     app_id: &str,
     bytes: &[u8],
     assets_root: &Path,
+    grants: &NativeGrants,
 ) -> Result<LoadedPackage, String> {
     let mut loaded = nsh_engine::verify_package(store, bytes, assets_root)?;
     let expected = nsh_app_id(app_id);
@@ -100,7 +103,7 @@ pub fn load(
         ));
     }
     nsh_engine::accept_package(store, &loaded)?;
-    loaded.bundle.policy = grant::policy(loaded.bundle.policy.clone());
+    loaded.bundle.policy = grant::policy(loaded.bundle.policy.clone(), grants);
     Ok(loaded)
 }
 
@@ -187,6 +190,10 @@ pub(crate) mod tests {
 
     const APP: &str = "01m8f6110hdf7rm7hbgrh239ae";
 
+    fn none() -> NativeGrants {
+        NativeGrants::default()
+    }
+
     struct Dirs {
         _tmp: tempfile::TempDir,
         trust: std::path::PathBuf,
@@ -219,6 +226,7 @@ pub(crate) mod tests {
             APP,
             &keys.package(APP, 3, platform_capabilities()),
             &dirs.assets,
+            &none(),
         )
         .unwrap();
         assert_eq!(loaded.app.build, 3);
@@ -246,13 +254,47 @@ pub(crate) mod tests {
             "fs": { "read": ["*"], "write": ["*"] },
             "host": ["*"],
         });
-        let loaded = load(&mut store, APP, &keys.package(APP, 1, greedy), &dirs.assets).unwrap();
+        let loaded = load(
+            &mut store,
+            APP,
+            &keys.package(APP, 1, greedy),
+            &dirs.assets,
+            &none(),
+        )
+        .unwrap();
         let access = loaded.bundle.policy.access();
         assert!(!access.allows_http("GET", "https://example.com/"));
         assert!(!access.allows_clipboard());
         assert!(!access.allows_open_url("https://example.com/"));
         assert!(!access.allows_host("hatch.native.camera.take"));
         assert!(access.allows_host("hatch.data.query"));
+    }
+
+    #[test]
+    fn the_apps_grants_reach_the_loaded_policy() {
+        let keys = Keys::new();
+        let dirs = dirs();
+        let mut store = open_store(&dirs.trust, &keys.trust(None)).unwrap();
+        let mut host: Vec<String> = grant::HOST_CALLS.iter().map(|n| (*n).to_owned()).collect();
+        host.extend([
+            "hatch.native.health.*".into(),
+            "hatch.native.widget.*".into(),
+        ]);
+        let declared = serde_json::json!({ "host": host });
+        let grants =
+            NativeGrants::parse(&serde_json::json!([{ "capability": "health", "params": {} }]));
+        let loaded = load(
+            &mut store,
+            APP,
+            &keys.package(APP, 1, declared),
+            &dirs.assets,
+            &grants,
+        )
+        .unwrap();
+        let access = loaded.bundle.policy.access();
+        assert!(access.allows_host("hatch.native.health.read"));
+        assert!(!access.allows_host("hatch.native.widget.reload"));
+        assert!(access.allows_host("hatch.rpc"));
     }
 
     #[test]
@@ -267,6 +309,7 @@ pub(crate) mod tests {
             APP,
             &forger.package(APP, 9, platform_capabilities()),
             &dirs.assets,
+            &none(),
         )
         .expect_err("forged package");
         assert!(error.contains("not trusted"), "{error}");
@@ -298,7 +341,7 @@ pub(crate) mod tests {
             &forged_certificate,
         )
         .unwrap();
-        assert!(load(&mut store, APP, &forged, &dirs.assets).is_err());
+        assert!(load(&mut store, APP, &forged, &dirs.assets, &none()).is_err());
         assert_eq!(store.accepted_build(&nsh_app_id(APP)), None);
     }
 
@@ -309,7 +352,8 @@ pub(crate) mod tests {
         let package = keys.package(APP, 2, platform_capabilities());
         let revoked_key = revoke(&keys.root, 2, &[keys.release.public().id()], &[]);
         let mut store = open_store(&dirs.trust, &keys.trust(Some(revoked_key))).unwrap();
-        let error = load(&mut store, APP, &package, &dirs.assets).expect_err("revoked key");
+        let error =
+            load(&mut store, APP, &package, &dirs.assets, &none()).expect_err("revoked key");
         assert!(error.contains("revoked"), "{error}");
 
         let other = Keys::new();
@@ -321,7 +365,8 @@ pub(crate) mod tests {
         };
         let revoked_package = revoke(&other.root, 2, &[], &[sha]);
         let mut store = open_store(&dirs.trust, &other.trust(Some(revoked_package))).unwrap();
-        let error = load(&mut store, APP, &package, &dirs.assets).expect_err("revoked package");
+        let error =
+            load(&mut store, APP, &package, &dirs.assets, &none()).expect_err("revoked package");
         assert!(error.contains("revoked"), "{error}");
     }
 
@@ -335,7 +380,7 @@ pub(crate) mod tests {
         let dirs = dirs();
         let old = keys.package(APP, 4, platform_capabilities());
         let mut store = open_store(&dirs.trust, &keys.trust(None)).unwrap();
-        load(&mut store, APP, &old, &dirs.assets).unwrap();
+        load(&mut store, APP, &old, &dirs.assets, &none()).unwrap();
 
         // The root certifies a new release key and revokes the old one.
         let old_key = keys.release.public().id();
@@ -354,10 +399,10 @@ pub(crate) mod tests {
         };
         let list = revoke(&rotated.root, 2, &[old_key], &[]);
         let mut store = open_store(&dirs.trust, &rotated.trust(Some(list))).unwrap();
-        let error = load(&mut store, APP, &old, &dirs.assets).expect_err("revoked key");
+        let error = load(&mut store, APP, &old, &dirs.assets, &none()).expect_err("revoked key");
         assert!(error.contains("revoked"), "{error}");
         let resigned = rotated.package(APP, 4, platform_capabilities());
-        let loaded = load(&mut store, APP, &resigned, &dirs.assets).unwrap();
+        let loaded = load(&mut store, APP, &resigned, &dirs.assets, &none()).unwrap();
         assert_eq!(loaded.app.build, 4);
     }
 
@@ -380,6 +425,7 @@ pub(crate) mod tests {
             APP,
             &keys.package(APP, 5, platform_capabilities()),
             &dirs.assets,
+            &none(),
         )
         .unwrap();
         let error = load(
@@ -387,6 +433,7 @@ pub(crate) mod tests {
             APP,
             &keys.package(APP, 4, platform_capabilities()),
             &dirs.assets,
+            &none(),
         )
         .expect_err("older build");
         assert!(error.contains("older"), "{error}");
@@ -396,6 +443,7 @@ pub(crate) mod tests {
             APP,
             &keys.package("trail-log", 9, platform_capabilities()),
             &dirs.assets,
+            &none(),
         )
         .expect_err("other app");
         assert!(error.contains("not for this App"), "{error}");
@@ -410,7 +458,7 @@ pub(crate) mod tests {
         let mut package = keys.package(APP, 1, platform_capabilities());
         let last = package.len() - 1;
         package[last] ^= 0xff;
-        assert!(load(&mut store, APP, &package, &dirs.assets).is_err());
+        assert!(load(&mut store, APP, &package, &dirs.assets, &none()).is_err());
     }
 
     #[test]

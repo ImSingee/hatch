@@ -825,7 +825,12 @@ export async function buildAppSource(
           src,
           out,
           workDir: host.workDir,
-          app: { id, name: manifest.name, entry: manifest.app.entry },
+          app: {
+            id,
+            name: manifest.name,
+            entry: manifest.app.entry,
+            native: manifest.app.native,
+          },
           api,
           nsh: host.nsh(),
           logs,

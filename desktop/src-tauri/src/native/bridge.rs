@@ -14,6 +14,8 @@
 use serde_json::{json, Map, Value};
 use std::time::Duration;
 
+use super::capabilities::{self, NativeGrants, Params};
+
 /// How long one `hatch.data.events` call waits before answering "none".
 pub const DATA_EVENTS_WAIT: Duration = Duration::from_secs(25);
 const MAX_ROUTE_LENGTH: usize = 4_096;
@@ -22,11 +24,16 @@ const MAX_TITLE_LENGTH: usize = 256;
 const MAX_SLUG_LENGTH: usize = 64;
 const DATA_DEPLOYMENT_HEADER: &str = "x-hatch-data-deployment";
 
-/// The App a session runs: what every request of its bridge is scoped to.
+/// The App a session runs: what every request of its bridge is scoped to,
+/// and the native capabilities it holds and this shell offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppScope {
     pub app_id: String,
     pub deployment_id: String,
+    /// What the App holds, as its description named when it opened.
+    pub native_grants: NativeGrants,
+    /// The catalog capabilities this shell implements, in catalog order.
+    pub offered: Vec<&'static str>,
 }
 
 /// An answer that never reached the network.
@@ -37,6 +44,14 @@ pub struct Refusal {
 }
 
 impl Refusal {
+    /// A capability the App holds that this shell does not implement.
+    pub fn unavailable(capability: &str) -> Self {
+        Self::new(
+            "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+            format!("{capability} is not available in this app."),
+        )
+    }
+
     fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -78,6 +93,19 @@ pub struct InstanceRequest {
     pub body: Option<String>,
 }
 
+/// A call of a native capability the App holds and this shell offers,
+/// `hatch.native.<capability>.<method>`: the capability's handler answers it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NativeCall {
+    pub capability: &'static str,
+    pub method: String,
+    pub args: Value,
+    /// The params the App holds the capability with.
+    pub params: Params,
+}
+
+const NATIVE_PREFIX: &str = "hatch.native.";
+
 /// What a call needs.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Planned {
@@ -89,6 +117,8 @@ pub enum Planned {
     Shell(ShellRequest),
     /// A request to the instance.
     Instance(InstanceRequest),
+    /// The capability's handler (none means it is unavailable here).
+    Native(NativeCall),
 }
 
 fn is_identifier(value: &str) -> bool {
@@ -140,11 +170,73 @@ fn encode_component(value: &str) -> String {
 
 impl AppScope {
     /// Hatch ids are `[a-z0-9-]`; anything else could leave the App's path.
+    /// No native capability is held or offered until [`Self::with_native`].
     pub fn new(app_id: &str, deployment_id: &str) -> Option<Self> {
         (is_id(app_id) && is_id(deployment_id)).then(|| Self {
             app_id: app_id.to_owned(),
             deployment_id: deployment_id.to_owned(),
+            native_grants: NativeGrants::default(),
+            offered: Vec::new(),
         })
+    }
+
+    /// The App's `grants` and the capabilities the shell `offered` (only
+    /// catalog ids count).
+    pub fn with_native(mut self, grants: NativeGrants, offered: &[&str]) -> Self {
+        self.native_grants = grants;
+        self.offered = capabilities::ordered(offered.iter().copied());
+        self
+    }
+
+    /// What the App can use here: the capabilities this shell offers and the
+    /// App holds (`capabilities`, which older Apps read alone), and each set
+    /// alone, all in catalog order.
+    fn supports(&self) -> Value {
+        let granted = capabilities::ordered(self.native_grants.ids());
+        let usable: Vec<&str> = granted
+            .iter()
+            .copied()
+            .filter(|id| self.offered.contains(id))
+            .collect();
+        json!({
+            "ok": true,
+            "capabilities": usable,
+            "offered": self.offered,
+            "granted": granted,
+            "catalogVersion": capabilities::CATALOG_VERSION,
+        })
+    }
+
+    /// A capability's call, `hatch.native.<id>.<method>`: only for a
+    /// capability the App holds, and answered only where the shell offers
+    /// it.
+    fn native(&self, name: &str, args: &Value) -> Result<Planned, Refusal> {
+        let rest = &name[NATIVE_PREFIX.len()..];
+        let Some((id, method)) = rest.split_once('.').filter(|(_, m)| !m.is_empty()) else {
+            return Err(Refusal::new(
+                "unimplemented",
+                format!("{name} is not a host function."),
+            ));
+        };
+        if !self.native_grants.holds(id) {
+            return Err(Refusal::new(
+                "ERR_ACCESS_DENIED",
+                format!("This App does not hold the native capability {id}."),
+            ));
+        }
+        match self.offered.iter().copied().find(|offered| *offered == id) {
+            Some(capability) => Ok(Planned::Native(NativeCall {
+                capability,
+                method: method.to_owned(),
+                args: args.clone(),
+                params: self
+                    .native_grants
+                    .params(capability)
+                    .cloned()
+                    .unwrap_or_default(),
+            })),
+            None => Err(Refusal::unavailable(id)),
+        }
     }
 
     fn base(&self) -> String {
@@ -217,8 +309,8 @@ impl AppScope {
                     )),
                 }
             }
-            // No native capability is granted on this shell yet.
-            "hatch.native.supports" => Ok(Planned::Answer(json!({ "ok": true, "capabilities": [] }))),
+            "hatch.native.supports" => Ok(Planned::Answer(self.supports())),
+            _ if name.starts_with(NATIVE_PREFIX) => self.native(name, args),
             _ => Err(Refusal::new(
                 "unimplemented",
                 format!("{name} is not a host function."),
@@ -591,12 +683,113 @@ mod tests {
     fn unknown_names_are_not_host_functions() {
         for name in [
             "hatch.fetch",
-            "hatch.native.camera.take",
             "hatch.rpc.stream",
             "fetch",
+            "hatch.native.health",
+            "hatch.native.health.",
         ] {
             assert_eq!(refused(name, json!({})).code, "unimplemented", "{name}");
         }
+    }
+
+    fn holding(ids: &[&str]) -> NativeGrants {
+        NativeGrants::parse(&Value::Array(
+            ids.iter().map(|id| json!({ "capability": id })).collect(),
+        ))
+    }
+
+    #[test]
+    fn supports_names_what_is_offered_and_granted() {
+        // Nothing is offered by default, whatever the App holds.
+        let held = scope().with_native(holding(&["health", "widget"]), &capabilities::OFFERED);
+        assert_eq!(
+            held.plan("hatch.native.supports", &Value::Null),
+            Ok(Planned::Answer(json!({
+                "ok": true,
+                "capabilities": [],
+                "offered": [],
+                "granted": ["widget", "health"],
+                "catalogVersion": 1,
+            })))
+        );
+        let offering = scope().with_native(
+            holding(&["health", "widget", "alarm"]),
+            &["health", "camera", "media", "widget"],
+        );
+        assert_eq!(
+            offering.plan("hatch.native.supports", &json!({})),
+            Ok(Planned::Answer(json!({
+                "ok": true,
+                "capabilities": ["widget", "health"],
+                "offered": ["media", "widget", "health"],
+                "granted": ["widget", "alarm", "health"],
+                "catalogVersion": 1,
+            })))
+        );
+        assert_eq!(
+            scope().plan("hatch.native.supports", &json!({})),
+            Ok(Planned::Answer(json!({
+                "ok": true,
+                "capabilities": [],
+                "offered": [],
+                "granted": [],
+                "catalogVersion": 1,
+            })))
+        );
+    }
+
+    #[test]
+    fn capability_calls_need_the_grant_then_the_offer() {
+        let app = scope().with_native(
+            NativeGrants::parse(&json!([
+                { "capability": "health" },
+                { "capability": "widget", "params": { "kinds": ["small"] } },
+            ])),
+            &["widget"],
+        );
+        assert_eq!(
+            app.plan("hatch.native.widget.reload", &json!({ "kind": "all" })),
+            Ok(Planned::Native(NativeCall {
+                capability: "widget",
+                method: "reload".into(),
+                args: json!({ "kind": "all" }),
+                params: Params::from([("kinds".into(), vec!["small".into()])]),
+            }))
+        );
+        let unavailable = app
+            .plan("hatch.native.health.read", &json!({}))
+            .unwrap_err();
+        assert_eq!(unavailable.code, "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM");
+        assert_eq!(unavailable.message, "health is not available in this app.");
+        assert_eq!(
+            unavailable.envelope(),
+            json!({
+                "ok": false,
+                "code": "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+                "message": "health is not available in this app.",
+            })
+        );
+        for name in [
+            "hatch.native.alarm.set",
+            "hatch.native.camera.take",
+            "hatch.native.healthx.read",
+            "hatch.native..read",
+        ] {
+            assert_eq!(
+                app.plan(name, &json!({})).unwrap_err().code,
+                "ERR_ACCESS_DENIED",
+                "{name}"
+            );
+        }
+        // Offered but not held is still denied.
+        let offered_only = scope().with_native(NativeGrants::default(), &["widget"]);
+        assert_eq!(
+            offered_only
+                .plan("hatch.native.widget.reload", &json!({}))
+                .unwrap_err()
+                .code,
+            "ERR_ACCESS_DENIED"
+        );
     }
 
     #[test]

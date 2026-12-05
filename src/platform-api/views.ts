@@ -140,6 +140,11 @@ export const appManifestViewSchema = z.object({
       routes: z.array(z.object({ path: str, description: str })).optional(),
       runtime: z.literal('native').optional(),
       nshVersion: str.optional(),
+      native: z
+        .array(
+          z.object({ id: str, params: z.record(str, z.array(str)) }).strict(),
+        )
+        .optional(),
     })
     .optional(),
   widgets: z.array(
@@ -256,6 +261,14 @@ export const appDetailSchema = appSummarySchema
         runtime: z.enum(['web', 'native']),
         nshVersion: nullable,
         packageBuild: z.number().int().nullable(),
+        nativeGrants: z.array(
+          z
+            .object({
+              capability: str,
+              params: z.record(str, z.array(str)),
+            })
+            .strict(),
+        ),
       })
       .strict()
       .nullable(),

@@ -65,6 +65,11 @@ Users describe apps in natural language and you create, modify, and deploy them.
   manifest marks as runnable, with run history and its own instance per run.
   See references/tasks.md in the building-apps skill, and inspect or run tasks
   with \`hatch app task\`.
+- Device features of a native App (widgets, background work, media, health
+  data, alarms and the rest of references/native-capabilities.md) are native
+  capabilities: declare them in \`app.native\`, then list, grant or revoke
+  them with \`hatch app native\`. Grant a sensitive one only when the user
+  asked for it.
 
 # Compatibility
 

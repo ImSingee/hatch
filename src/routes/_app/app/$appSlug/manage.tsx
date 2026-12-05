@@ -43,6 +43,7 @@ import {
   IconPinnedOff,
   IconServerBolt,
   IconSparkles,
+  IconDeviceMobileCog,
   IconTable,
   IconTrash,
   IconWebhook,
@@ -82,6 +83,7 @@ import {
   appsQueryOptions,
   normalizedManifestQueryOptions,
 } from '~queries/apps';
+import { appNativeGrantsQueryOptions } from '~queries/app-native-grants';
 import { sidebarItemsQueryOptions } from '~queries/sidebar';
 import {
   archiveAppFn,
@@ -467,6 +469,10 @@ function useManageSections(
   const { t } = useI18n();
   const { data: ops } = useQuery(appOpsQueryOptions(appId));
   const { data: manifest } = useQuery(normalizedManifestQueryOptions(appId));
+  const nativeQuery = useQuery({
+    ...appNativeGrantsQueryOptions(appId, manifest?.app?.native),
+    enabled: manifest !== undefined,
+  });
   const icon = (Icon: typeof IconLayoutDashboard) => (
     <Icon size={15} stroke={2} />
   );
@@ -536,6 +542,13 @@ function useManageSections(
       label: t('appManage.section.ai'),
       icon: icon(IconSparkles),
       color: 'grape',
+    },
+    // Listed while its read failed too: the section shows the error.
+    (Boolean(nativeQuery.data?.capabilities.length) || nativeQuery.isError) && {
+      key: 'native-capabilities',
+      label: t('appManage.section.native'),
+      icon: icon(IconDeviceMobileCog),
+      color: 'orange',
     },
     Boolean(
       ops?.appAccess.outgoing.length || ops?.appAccess.incoming.length,

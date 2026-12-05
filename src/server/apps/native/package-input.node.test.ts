@@ -10,12 +10,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  BUILD_PACKAGE_MANIFEST,
   BUILD_PACKAGE_NATIVE_PACKAGE,
   BUILD_PACKAGE_NATIVE_PACKAGE_ROOT,
 } from '../../../app-build/format';
 import { buildAppSource } from '../../../app-build/produce';
 import { platformBuildHost } from '../build-host';
 import { BuildPackageError, finalizeBuild } from '../finalize';
+import { parseSourceManifest, type SourceManifest } from '../manifest';
 import { nativePackageCapabilities, nshAppId } from './nsh-config';
 import { NATIVE_PACKAGE_INPUT_DIR, runNshpkg } from './nshpkg';
 import {
@@ -61,7 +63,10 @@ describe.skipIf(!packageToolsAvailable())('a native package input', () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
-  async function finalize(dir: string) {
+  async function finalize(
+    dir: string,
+    committedManifest?: () => Promise<SourceManifest>,
+  ) {
     const outDir = path.join(root, `out-${++counter}`);
     await finalizeBuild({
       packageDir: dir,
@@ -70,6 +75,7 @@ describe.skipIf(!packageToolsAvailable())('a native package input', () => {
       deploymentId: 'dep-1',
       commit: null,
       tooling: host().tooling,
+      committedManifest,
     });
     return {
       outDir,
@@ -210,5 +216,28 @@ describe.skipIf(!packageToolsAvailable())('a native package input', () => {
     expect(refusal).toBeInstanceOf(BuildPackageError);
     expect(refusal).toMatchObject({ code: 'app_build_invalid' });
     expect(refusal.message).toContain('"clipboard":true');
+  }, 120_000);
+
+  it('asks to upgrade a toolchain that dropped app.native from the manifest', async () => {
+    // A CLI or Builder from before native capabilities reads the source
+    // with a schema that strips app.native, so its package is the one this
+    // source builds without the declaration; the platform's own evaluation
+    // of the commit keeps it.
+    const build = JSON.parse(
+      await fs.readFile(path.join(packageDir, BUILD_PACKAGE_MANIFEST), 'utf8'),
+    ) as { manifest: unknown };
+    const packaged = parseSourceManifest(build.manifest);
+    expect(packaged.app?.native).toBeUndefined();
+    const committed = parseSourceManifest({
+      ...packaged,
+      app: { ...packaged.app, native: ['widget'] },
+    });
+
+    const refusal = await finalize(packageDir, async () => committed).catch(
+      (error) => error,
+    );
+    expect(refusal).toBeInstanceOf(BuildPackageError);
+    expect(refusal).toMatchObject({ code: 'toolchain_mismatch' });
+    expect(refusal.message).toContain('older hatch CLI or Builder');
   }, 120_000);
 });

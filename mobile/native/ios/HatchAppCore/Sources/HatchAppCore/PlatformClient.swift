@@ -30,6 +30,8 @@ public struct AppDescription: Sendable, Equatable {
     public let hasData: Bool
     /// Archived Apps keep their deployment but no longer open.
     public var archived = false
+    /// Native capabilities the App holds (`frontend.nativeGrants`).
+    public var nativeGrants = NativeGrants.none
 }
 
 /// `AppPackage`, the first message of `GetAppPackage`.
@@ -131,7 +133,8 @@ public final class PlatformClient: @unchecked Sendable {
             packageBuild: (frontend?["packageBuild"] as? NSNumber)?.intValue,
             deploymentId: view["currentDeploymentId"] as? String, rpcMethods: methods,
             hasData: (view["capabilities"] as? [String] ?? []).contains("dataTable"),
-            archived: view["status"] as? String == "archived")
+            archived: view["status"] as? String == "archived",
+            nativeGrants: NativeGrants.parse(frontend?["nativeGrants"]))
     }
 
     public func runtimeTrust() async throws -> RuntimeTrust {

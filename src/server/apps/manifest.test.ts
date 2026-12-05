@@ -881,3 +881,46 @@ describe('tasks manifest', () => {
     expect(() => parseSourceManifest(manifest(overrides))).toThrow(message);
   });
 });
+
+describe('Native capability declarations (app.native)', () => {
+  const manifest = (native: unknown, runtime = 'native') => ({
+    id: 'demo',
+    name: 'Demo',
+    capabilities: { frontend: true },
+    app: { entry: 'app/main.tsx', runtime, native },
+  });
+
+  it('normalizes ids and params and keeps them in the deployed manifest', () => {
+    const source = parseSourceManifest(
+      manifest([
+        'widget',
+        { id: 'health', params: { types: ['steps', 'sleep', 'steps'] } },
+        { id: 'media' },
+      ]),
+    );
+    const native = [
+      { id: 'widget', params: {} },
+      { id: 'health', params: { types: ['sleep', 'steps'] } },
+      { id: 'media', params: {} },
+    ];
+    expect(source.app?.native).toEqual(native);
+    expect(normalizeManifest(source).app?.native).toEqual(native);
+    // Parsing the normalized form again changes nothing.
+    expect(parseSourceManifest(manifest(native)).app?.native).toEqual(native);
+  });
+
+  it('rejects ids and params outside the catalog, repeats and web Apps', () => {
+    for (const [native, message] of [
+      [['camera'], /unknown native capability "camera"/],
+      [['widget', 'widget'], /declared twice/],
+      [[{ id: 'health', params: { types: ['blood-type'] } }], /no value/],
+      [[{ id: 'widget', params: { toString: ['x'] } }], /takes no params/],
+      [[{ id: 'media', params: { constructor: [] } }], /no param/],
+    ] as const) {
+      expect(() => parseSourceManifest(manifest(native))).toThrow(message);
+    }
+    expect(() => parseSourceManifest(manifest(['widget'], 'web'))).toThrow(
+      /app.native applies only to the native runtime/,
+    );
+  });
+});

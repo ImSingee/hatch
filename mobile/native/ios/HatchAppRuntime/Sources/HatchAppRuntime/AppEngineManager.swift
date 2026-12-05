@@ -410,14 +410,18 @@ public final class AppEngineManager {
             }
             guard engines[engine.appId] === engine else { return }
             let build = Int(package.info.build)
+            // The grants of the description the package came with: NSH's
+            // grant is fixed for the engine's life, so a change applies on
+            // its next start.
             engine.bridge.scope = AppScope(
-                appId: engine.appId, deploymentId: deploymentId, rpcMethods: app.rpcMethods, hasData: app.hasData)!
+                appId: engine.appId, deploymentId: deploymentId, rpcMethods: app.rpcMethods, hasData: app.hasData,
+                nativeGrants: app.nativeGrants)!
             // The route asked for last: a link that came while the package
             // loaded moved it, and the App reads it only at launch.
             let setup = EngineSetup(
                 platform: "ios", route: ledger.route(of: engine.appId) ?? route, packageBuild: build,
                 appId: engine.appId,
-                accountDirectory: accountDirectory, cacheRoot: cacheRoot)
+                accountDirectory: accountDirectory, cacheRoot: cacheRoot, grants: app.nativeGrants)
             try apply(setup, to: engine)
             engine.build = build
             engine.view.run(package)
@@ -443,7 +447,7 @@ public final class AppEngineManager {
             engine.setState(.failed(code: "app_error", message: message))
         }
         let bridge = engine.bridge
-        for name in HostCalls.names {
+        for name in bridge.hostCalls {
             view.handle(name) { data in await bridge.call(name, data) }
         }
     }

@@ -6,12 +6,19 @@
 //! superview's edges while the window resizes (the container's autoresizing
 //! mask), so a live resize moves it at once and the page's next report
 //! corrects what the margins cannot express.
+//!
+//! The native components of a capability register on each App's view
+//! through the capability gate ([`register_component`]).
 
+use nsh_platform_macos::{AppView, ComponentFactory, NativeComponent};
 use objc2::rc::Retained;
-use objc2::AnyThread;
+use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::{NSView, NSWindow, NSWindowOrderingMode};
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize};
 use serde::Deserialize;
+use std::rc::Rc;
+
+use super::capabilities::{NativeComponentGate, NativeGrants};
 
 /// A rectangle in the page's CSS pixels.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
@@ -55,6 +62,45 @@ fn webview_of(content: &NSView) -> Option<Retained<NSView>> {
         .subviews()
         .iter()
         .find(|view| view.class().name().to_string_lossy().contains("WebView"))
+}
+
+/// Registers native component `name` of `capability` on `view`: `factory`
+/// makes it when the App holds the capability (`grants`, the engine's
+/// current grants) and this shell offers it; otherwise every element of it
+/// renders an empty view.
+pub fn register_component(
+    view: &AppView,
+    mtm: MainThreadMarker,
+    capability: &str,
+    name: &str,
+    grants: &NativeGrants,
+    offered: &[&str],
+    factory: ComponentFactory,
+) {
+    let factory = NativeComponentGate::make(
+        capability,
+        grants,
+        offered,
+        || factory,
+        || empty_component(mtm),
+    );
+    view.register_component(name, factory);
+}
+
+/// Makes an empty view for every element.
+fn empty_component(mtm: MainThreadMarker) -> ComponentFactory {
+    Rc::new(move |_| Box::new(EmptyComponent(NSView::new(mtm))))
+}
+
+/// What a component of a capability the App may not use renders.
+struct EmptyComponent(Retained<NSView>);
+
+impl NativeComponent for EmptyComponent {
+    fn view(&self) -> Retained<NSView> {
+        self.0.clone()
+    }
+
+    fn set_prop(&mut self, _name: &str, _value: Option<&serde_json::Value>) {}
 }
 
 /// Adds `container` above the web view, hidden until it is placed.

@@ -352,6 +352,43 @@ the instance never had. See [Signed packages](app-native-runtime.md#signed-packa
 `hatch app package`, `hatch app runtime-trust` and `hatch app release-key` in
 the [CLI README](../packages/hatch-cli/README.md).
 
+### Native capability grants
+
+`AppService` adds `ListNativeGrants`, `GrantNativeCapability` and
+`RevokeNativeCapability`. A native App declares the native capabilities it
+uses in `app.native` (ids from the catalog in
+`packages/hatch-manifest/src/native-capabilities.ts`, some with static
+params); a grant lets native shells give the App that capability. All three
+return the App's `AppNativeGrants`: the catalog version, whether the live
+deployment has a native frontend, and each capability the live deployment
+declares (in declaration order) or a grant names, with its `state`
+(`granted`, `ungranted`, `lapsed` for a grant whose param values the live
+deployment declares none of, or `undeclared` for a grant kept from a
+deployment that declared it; neither of the last two is in effect), declared params, `sensitive`, and the grant
+(params, params in effect, time, `granted_by`: a user id or `agent`).
+
+`GrantNativeCapability` grants a capability the live deployment declares,
+with `params` within the declared ones; unset `params` grants every declared
+value and an empty `params` grants none. Granting again replaces the grant.
+`RevokeNativeCapability` deletes the grant and changes nothing without one.
+Every credential type may call them; a grant an Agent Run makes is recorded
+as `agent`. Grants are deleted with the App and never changed by deploys: a
+deployment that stops declaring a capability leaves its grant out of effect,
+and a rollback that declares it again restores it.
+
+Errors: `NATIVE_CAPABILITY_UNKNOWN` (`invalid_argument`, 400) for an id the
+catalog does not have, `NATIVE_CAPABILITY_PARAMS_NOT_DECLARED`
+(`invalid_argument`, 400) for params beyond the declared ones or outside the
+catalog, `NATIVE_CAPABILITY_NOT_DECLARED` (`failed_precondition`, 409) when
+the live deployment does not declare the capability, and `APP_NOT_DEPLOYED` or
+`APP_NOT_NATIVE` without a live native frontend.
+
+Shells read the grants in effect when they start the App: `GetApp`'s
+`frontend.nativeGrants` lists `{ capability, params }` for every capability
+the live deployment declares and the App holds, with the params in effect.
+See [Native capabilities](app-native-runtime.md#native-capabilities) and
+`hatch app native` in the [CLI README](../packages/hatch-cli/README.md).
+
 ## Errors and recovery
 
 Errors use the standard Connect envelope and canonical codes. Protovalidate

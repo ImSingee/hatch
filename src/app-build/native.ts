@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { AppApi } from '../server/apps/manifest';
+import type { NativeCapabilityId } from '../../packages/hatch-manifest/src/native-capabilities';
 import {
   nativeEntryTsconfig,
   nativeNshJson,
@@ -210,7 +211,13 @@ export type NativeBuildOptions = {
   out: string;
   /** Scratch directory for NSH's intermediate output. */
   workDir: string;
-  app: { id: string; name: string; entry: string };
+  app: {
+    id: string;
+    name: string;
+    entry: string;
+    /** Native capabilities it declares: their host calls join the package's. */
+    native?: readonly { id: NativeCapabilityId }[];
+  };
   api?: AppApi;
   nsh: BuildNshHost;
   logs: string[];

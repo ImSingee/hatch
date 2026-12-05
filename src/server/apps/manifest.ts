@@ -12,6 +12,7 @@ import {
   type NotificationsConfig,
   type AiConfig,
 } from '../../../packages/hatch-manifest/src/app-schema.js';
+import type { NativeCapabilityEntry } from '../../../packages/hatch-manifest/src/native-capabilities.js';
 import type { JsonObject } from '~/db/schema';
 import {
   AppManifestValidationError,
@@ -257,6 +258,11 @@ export type NormalizedManifest = {
     runtime?: 'native';
     /** The pinned NSH version a `native` frontend was built with. */
     nshVersion?: string;
+    /**
+     * Native capabilities a `native` frontend declares (`app.native`).
+     * Absent when it declares none and on historical deployments.
+     */
+    native?: NativeCapabilityEntry[];
   };
   widgets: NormalizedWidget[];
   /** Connect RPC base URL + fully-qualified service name, when a backend is present. */
@@ -500,6 +506,9 @@ export function normalizeManifest(src: SourceManifest): NormalizedManifest {
       url: appAssetUrl(src.id),
       routes: src.app.routes,
       ...(src.app.runtime === 'native' ? { runtime: 'native' as const } : {}),
+      ...(src.app.runtime === 'native' && src.app.native?.length
+        ? { native: src.app.native }
+        : {}),
     };
   }
   if (

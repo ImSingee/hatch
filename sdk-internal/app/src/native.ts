@@ -124,14 +124,120 @@ export async function openApp(slug: string, route = ''): Promise<void> {
   await callHost('hatch.nav.open', { slug, route });
 }
 
-/** Native capabilities this shell provides (none on the web player). */
-export async function nativeSupports(): Promise<string[]> {
-  const answer = await callHost<{ capabilities: string[] }>(
+/**
+ * What the running shell says about native capabilities: those the App can
+ * use here (`capabilities`: offered by the shell and granted to the App),
+ * each set alone, and the shell's capability catalog version. The web
+ * player offers none; a shell from before grants answers `capabilities`
+ * only.
+ */
+export type NativeSupport = {
+  capabilities: string[];
+  offered: string[];
+  granted: string[];
+  catalogVersion: number | null;
+};
+
+/** The shell's answer is fixed while the App runs (its grant is). */
+let supportAnswer: Promise<NativeSupport> | undefined;
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : [];
+}
+
+/** The shell's native capability answer (`hatch.native.supports`). */
+export function nativeSupport(): Promise<NativeSupport> {
+  supportAnswer ??= callHost<Record<string, unknown>>(
     'hatch.native.supports',
     {},
+  ).then(
+    (answer) => ({
+      capabilities: strings(answer.capabilities),
+      offered: strings(answer.offered),
+      granted: strings(answer.granted),
+      catalogVersion:
+        typeof answer.catalogVersion === 'number'
+          ? answer.catalogVersion
+          : null,
+    }),
+    // A shell that cannot answer offers nothing for now; the next check
+    // asks again.
+    () => {
+      supportAnswer = undefined;
+      return {
+        capabilities: [],
+        offered: [],
+        granted: [],
+        catalogVersion: null,
+      };
+    },
   );
-  return answer.capabilities;
+  return supportAnswer;
 }
+
+/**
+ * Native capabilities the App can use in this shell: offered by the shell
+ * and granted to the App (none on the web player).
+ */
+export async function nativeSupports(): Promise<string[]> {
+  return (await nativeSupport()).capabilities;
+}
+
+/** NSH's code for a feature this platform does not provide. */
+export const FEATURE_UNAVAILABLE = 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM';
+
+/**
+ * Codes of a capability call refused because the App does not hold the
+ * capability (NSH or the shell: `ERR_ACCESS_DENIED`) or the shell does not
+ * offer it. Anything else, such as `unimplemented` for an unknown method or
+ * a handler's own error, is the App's to see.
+ */
+const UNAVAILABLE = new Set(['ERR_ACCESS_DENIED', FEATURE_UNAVAILABLE]);
+
+/**
+ * Native capabilities (`app.native` in the manifest). A capability works
+ * where the running shell offers it and the App holds the platform's grant;
+ * `supports` says whether both hold. Sensitive capabilities also ask the
+ * device's user the first time.
+ */
+export const native = {
+  /** Whether capability `id` can be used here. Always false on the web. */
+  async supports(id: string): Promise<boolean> {
+    return (await nativeSupport()).capabilities.includes(id);
+  },
+
+  /**
+   * Calls `method` of capability `id` (`hatch.native.<id>.<method>`).
+   * Rejects with a `HostCallError` whose code is
+   * `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` when `supports(id)` is false or
+   * the shell refused the call as not held or not offered; other failures
+   * (`unimplemented` for an unknown method, the handler's own error) keep
+   * their code.
+   */
+  async call<T extends object>(
+    id: string,
+    method: string,
+    args: unknown = {},
+    timeout?: number,
+  ): Promise<T> {
+    const unavailable = () =>
+      new HostCallError(
+        `The native capability ${id} is not available here.`,
+        FEATURE_UNAVAILABLE,
+      );
+    if (!(await native.supports(id))) throw unavailable();
+    try {
+      return await callHost<T>(`hatch.native.${id}.${method}`, args, timeout);
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (typeof code === 'string' && UNAVAILABLE.has(code))
+        throw unavailable();
+      throw error;
+    }
+  },
+};
 
 /** Map a refused bridge call to the HTTP-style status the data client uses. */
 function dataError(error: unknown): unknown {

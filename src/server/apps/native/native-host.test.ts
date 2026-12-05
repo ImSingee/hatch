@@ -214,10 +214,21 @@ describe('native App host', () => {
     await expect(
       host.call('hatch.nav.open', { slug: 'a'.repeat(64) }),
     ).resolves.toEqual({ ok: true });
-    await expect(host.call('hatch.native.camera.open', {})).resolves.toEqual({
+    await expect(host.call('hatch.native.media.play', {})).resolves.toEqual({
+      ok: false,
+      code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
+      message: 'Native capabilities are not available on the web.',
+    });
+    await expect(host.call('hatch.native.supports', {})).resolves.toEqual({
+      ok: true,
+      capabilities: [],
+      offered: [],
+      granted: [],
+    });
+    await expect(host.call('hatch.other', {})).resolves.toEqual({
       ok: false,
       code: 'unimplemented',
-      message: 'hatch.native.camera.open is not a host function.',
+      message: 'hatch.other is not a host function.',
     });
     await expect(host.call('hatch.theme.get', {})).resolves.toEqual({
       ok: true,
