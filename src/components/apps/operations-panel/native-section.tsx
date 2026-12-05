@@ -2,7 +2,7 @@ import { Badge, Button, Group, Stack, Table, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { IconDeviceMobileCog } from '@tabler/icons-react';
 import { toast } from 'sonner';
-import { useI18n, type PlainTranslationKey } from '~i18n';
+import { useErrorText, useI18n, type PlainTranslationKey } from '~i18n';
 import { formatRelativeTime } from '~lib/format';
 import { appNativeGrantsQueryPrefix } from '~queries/app-native-grants';
 import {
@@ -227,26 +227,36 @@ export function NativeSection({
   );
 }
 
-/** The section when the grants could not be read, with a way to retry. */
+/**
+ * The grants could not be read, with a way to retry: the whole section, or
+ * (`withTitle` false) a line under a list kept from an earlier read.
+ */
 export function NativeSectionError({
   error,
   retrying,
   onRetry,
+  withTitle = true,
 }: {
   error: Error;
   retrying: boolean;
   onRetry: () => void;
+  withTitle?: boolean;
 }) {
   const { t } = useI18n();
+  const errorText = useErrorText();
   return (
-    <Stack gap="sm">
-      <SectionHeader
-        icon={<IconDeviceMobileCog size={16} stroke={1.8} />}
-        title={t('ops.native.title')}
-      />
+    <Stack gap="sm" mt={withTitle ? 0 : 'sm'}>
+      {withTitle ? (
+        <SectionHeader
+          icon={<IconDeviceMobileCog size={16} stroke={1.8} />}
+          title={t('ops.native.title')}
+        />
+      ) : null}
       <Group gap="sm" justify="space-between" wrap="nowrap">
         <Text size="sm" c="red" role="alert">
-          {t('ops.native.loadFailed', { message: error.message })}
+          {t('ops.native.loadFailed', {
+            message: errorText(error, 'error.generic'),
+          })}
         </Text>
         <Button
           size="compact-xs"

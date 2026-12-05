@@ -342,11 +342,14 @@ export function OperationsPanel({
             <GroupCard padded id="native-capabilities">
               {nativeGrants?.capabilities.length ? (
                 <NativeSection appId={appId} view={nativeGrants} />
-              ) : nativeQuery.error ? (
+              ) : null}
+              {/* Also under a list kept from an earlier read: it may be stale. */}
+              {nativeQuery.error ? (
                 <NativeSectionError
                   error={nativeQuery.error}
                   retrying={nativeQuery.isFetching}
                   onRetry={() => void nativeQuery.refetch()}
+                  withTitle={!nativeGrants?.capabilities.length}
                 />
               ) : null}
             </GroupCard>

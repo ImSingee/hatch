@@ -505,10 +505,11 @@ generic feature; no App ever needs a shell build of its own.
   `ListNativeGrants` / `GrantNativeCapability` / `RevokeNativeCapability`
   RPCs use one service (`src/server/apps/native/grants.ts`). A grant is in
   effect while the live deployment declares its capability, for the params
-  both name; a grant that names param values none of which are declared
-  (health granted `steps`, a deployment declaring only `sleep`) is `lapsed`
-  and not in effect, so a shell never gets a capability with less than the
-  grant meant. Deploys never change rows, so a rollback that declares a
+  both name: a partial overlap gives the shell only the overlapping values,
+  and a grant that names param values none of which are declared (health
+  granted `steps`, a deployment declaring only `sleep`) is `lapsed` and not
+  in effect, so a shell never gets the capability with none of the values
+  the grant named. Deploys never change rows, so a rollback that declares a
   capability again restores its grant.
 - **Delivery.** `GetApp` reports the grants in effect as
   `frontend.nativeGrants` (`[{ capability, params }]`). Shells read it when

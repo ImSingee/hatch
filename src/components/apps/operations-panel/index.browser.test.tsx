@@ -466,3 +466,37 @@ test('shows a failed native capabilities read with a retry', async () => {
     .element(screen.getByRole('button', { name: 'Grant Home widgets' }))
     .toBeVisible();
 });
+
+test('keeps the native capabilities list when a later read fails', async () => {
+  fixtures.nativeGrants
+    .mockResolvedValueOnce({
+      appId: 'app-1',
+      catalogVersion: 1,
+      native: true,
+      capabilities: [
+        {
+          capability: 'widget',
+          state: 'ungranted',
+          declared: true,
+          declaredParams: {},
+          sensitive: false,
+          grant: null,
+        },
+      ],
+    })
+    .mockRejectedValue(new Error('instance unreachable'));
+  const screen = await renderPanel(appOps(false));
+
+  // Granting refetches the list; that read fails.
+  await screen.getByRole('button', { name: 'Grant Home widgets' }).click();
+  await expect
+    .element(
+      screen.getByText(
+        'Native capabilities could not be loaded: instance unreachable',
+      ),
+    )
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole('button', { name: 'Grant Home widgets' }))
+    .toBeVisible();
+});
