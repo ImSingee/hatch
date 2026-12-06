@@ -116,7 +116,7 @@ the platform and their apps separately, so an upgrade goes in two steps:
 
    ```bash
    rg -l -P 'import\{[^}]*\bShare\b[^}]*\}from"nsh"|import\{[^}]*\b(Switch|SegmentedControl|DateTimePicker)\b[^}]*\}from"nsh/mobile"' \
-     "$HATCH_DATA_DIR"/artifacts/*/*/native-package/bundle.js
+     "$HATCH_DATA_DIR"/artifacts/*/*/native-package/files/bundle.js
    ```
 
    The path names the App id and the deployment id; an older deployment
