@@ -26,11 +26,7 @@ import { WORKSPACE_ROOT, deploymentArtifactDir } from '~agent/paths';
 import { AppError } from '~server/errors';
 import { NATIVE_PACKAGE_APP_VERSION } from '../../../app-build/format';
 import { nshAppId } from './nsh-config';
-import {
-  NATIVE_PACKAGE_INPUT_DIR,
-  nshpkgBytecodeVersion,
-  runNshpkg,
-} from './nshpkg';
+import { NATIVE_PACKAGE_INPUT_DIR, runNshpkg } from './nshpkg';
 import {
   activeReleaseKeyFiles,
   ensureSigningKeys,
@@ -98,7 +94,7 @@ async function liveInput(appId: string) {
   );
   const input = await fs
     .readFile(path.join(inputDir, INPUT_FILE), 'utf8')
-    .then((text) => JSON.parse(text) as { bytecodeVersion?: string | null })
+    .then((text) => JSON.parse(text) as unknown)
     .catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
       return null;
@@ -118,11 +114,33 @@ async function liveInput(appId: string) {
     version: deployment.version,
     build: app.activationSeq,
     nshVersion: manifest.app.nshVersion ?? null,
-    // An input extracted before an NSH upgrade keeps its bytecode only
-    // while the runtime still runs that format (`hatch-nshpkg pack`).
-    bytecode: input.bytecodeVersion === nshpkgBytecodeVersion(),
     inputDir,
   };
+}
+
+/**
+ * Whether a signed package carries bytecode, from its header (`NSHP`, a
+ * version, the header's length and the header as JSON). `hatch-nshpkg pack`
+ * keeps an input's bytecode only for the runtime it signs for, and the header
+ * names no bytecode format otherwise; reading it means a package already
+ * signed is served without the tool.
+ */
+function carriesBytecode(bytes: Buffer): boolean {
+  if (bytes.length < 12 || bytes.toString('latin1', 0, 4) !== 'NSHP') {
+    return false;
+  }
+  const length = bytes.readUInt32LE(8);
+  try {
+    const header = JSON.parse(bytes.toString('utf8', 12, 12 + length)) as {
+      bytecodeVersion?: unknown;
+    };
+    return (
+      typeof header.bytecodeVersion === 'string' &&
+      header.bytecodeVersion !== ''
+    );
+  } catch {
+    return false;
+  }
 }
 
 const packing = new Map<string, Promise<void>>();
@@ -258,7 +276,7 @@ export async function liveNativePackage(
       sha256: createHash('sha256').update(bytes).digest('hex'),
       size: bytes.length,
       keyId: key.id,
-      bytecode: live.bytecode,
+      bytecode: carriesBytecode(bytes),
       bytes,
     };
   }
