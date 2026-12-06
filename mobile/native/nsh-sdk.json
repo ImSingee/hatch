@@ -1,11 +1,11 @@
 {
-  "version": "0.7.0",
+  "version": "0.8.1",
   "ios": {
-    "url": "https://github.com/longbridge/nsh/releases/download/v0.7.0/nsh-embed-ios.zip",
-    "sha256": "71a952b23b8ac0d0a8a40176acd76149bd1a6e3007eca8bc8c4c66ca7f26124a"
+    "url": "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-embed-ios.zip",
+    "sha256": "c47a5af5240faca31dd94ddfb9c000bd3f7bdedd1152f32fb4109225c3ab0744"
   },
   "android": {
-    "url": "https://github.com/longbridge/nsh/releases/download/v0.7.0/nsh-embed-android.zip",
-    "sha256": "89d0c979d1a457b57118b32b5f8312e45c856377501816b37069ad9d36c77033"
+    "url": "https://github.com/longbridge/nsh/releases/download/v0.8.1/nsh-embed-android.zip",
+    "sha256": "f507c3695f00cbfbdecf0341a8e6212648d0097722378b37841d59dfcf40e93e"
   }
 }

@@ -1,6 +1,7 @@
 import { requireNativeView } from 'expo';
 import { useState } from 'react';
 import { StyleSheet, View, type NativeSyntheticEvent } from 'react-native';
+import { runtimeOutdated } from '../core/runtime-outdated';
 import { appRuntime } from '../native/app-runtime';
 import { ClearOfAppBar } from './app-chrome';
 import { Busy, Notice } from './primitives';
@@ -33,8 +34,12 @@ function failureText(code: string, message: string) {
       return 'Your session expired. Sign in again to continue.';
     case 'stopped':
       return 'The App was stopped. Open it again to continue where you left off.';
-    default:
-      return message;
+    default: {
+      const outdated = runtimeOutdated(message);
+      return outdated
+        ? `This App needs a newer version of the Hatch app (NSH runtime ${outdated.needs}; this app has ${outdated.runtime}). Update Hatch to open it.`
+        : message;
+    }
   }
 }
 
@@ -75,13 +80,18 @@ export function NativeAppSurface({
               tone="danger"
               title="Couldn’t open this app"
               detail={failureText(state.code, state.message)}
-              action={{
-                label: 'Try again',
-                onPress: () => {
-                  setState({ state: 'loading' });
-                  appRuntime.reload(appId);
-                },
-              }}
+              // Built for a newer runtime: only updating the app helps.
+              action={
+                runtimeOutdated(state.message)
+                  ? undefined
+                  : {
+                      label: 'Try again',
+                      onPress: () => {
+                        setState({ state: 'loading' });
+                        appRuntime.reload(appId);
+                      },
+                    }
+              }
             />
           </View>
         </ClearOfAppBar>

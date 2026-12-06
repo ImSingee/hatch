@@ -37,20 +37,21 @@ objc2-foundation = "0.3"
 block2 = "0.6"
 objc2-app-kit = "0.3"
 objc2-web-kit = "0.3"
-# NSH, exactly the release the platform pins (src/server/apps/native/nsh-toolchain.ts).
-# Every nsh crate is named so that `^0.7.0` requirements inside NSH cannot
-# resolve to a newer patch release.
-nsh-platform-macos = "=0.7.0"
-nsh-engine = { version = "=0.7.0", default-features = false, features = [
+# NSH, at exactly one release: the platform's (src/server/apps/native/nsh-toolchain.ts)
+# or a newer one, which runs the packages older releases built. Every nsh
+# crate is named so that `^0.8.1` requirements inside NSH cannot resolve to a
+# newer patch release.
+nsh-platform-macos = "=0.8.1"
+nsh-engine = { version = "=0.8.1", default-features = false, features = [
   "js-core",
 ] }
-nsh-core = "=0.7.0"
-nsh-base = { version = "=0.7.0", default-features = false }
-nsh-js = "=0.7.0"
-nsh-i18n = "=0.7.0"
-nsh-macros = "=0.7.0"
-nsh-updater = "=0.7.0"
-nsh-package = "=0.7.0"
+nsh-core = "=0.8.1"
+nsh-base = { version = "=0.8.1", default-features = false }
+nsh-js = "=0.8.1"
+nsh-i18n = "=0.8.1"
+nsh-macros = "=0.8.1"
+nsh-updater = "=0.8.1"
+nsh-package = "=0.8.1"
 objc2-quartz-core = { version = "0.3", features = [
   "CALayer",
   "objc2-core-graphics",
@@ -81,8 +82,3 @@ strip = true
 [profile.release.build-override]
 strip = false
 
-
-# NSH's macOS backend with one line changed so an embedded AppView draws a JS
-# App inside itself: see vendor/nsh-platform-macos/HATCH-VENDOR.md.
-[patch.crates-io]
-nsh-platform-macos = { path = "vendor/nsh-platform-macos" }

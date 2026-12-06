@@ -2306,5 +2306,6 @@ export type TranslationResource = {
   'notifications.versions.sectionTitle': 'Version history';
   'notifications.versions.loadFailed': 'Couldn’t load earlier versions.';
   'desktop.nativeApp.failed': 'This App could not start: {{message}}';
+  'desktop.nativeApp.runtimeOutdated': 'This App needs a newer version of the Hatch app (NSH runtime {{needs}}; this app has {{runtime}}). Update Hatch to open it.';
   'desktop.pinApp': 'Pin to sidebar';
 };

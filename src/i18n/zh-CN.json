@@ -2304,5 +2304,6 @@
   "notifications.versions.sectionTitle": "版本历史",
   "notifications.versions.loadFailed": "无法加载历史版本。",
   "desktop.nativeApp.failed": "这个 App 无法启动：{{message}}",
+  "desktop.nativeApp.runtimeOutdated": "这个 App 需要更新版本的 Hatch 应用（NSH 运行时 {{needs}}，当前是 {{runtime}}）。请更新 Hatch 后再打开。",
   "desktop.pinApp": "固定到侧栏"
 }

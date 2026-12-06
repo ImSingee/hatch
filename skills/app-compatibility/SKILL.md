@@ -134,6 +134,27 @@ render tree) plus a `summary`, for example
 with `summary: title`, following `notification-content`. Receivers read
 `format`, `summary` and `content` from envelopes.
 
+## NSH 0.8 removed APIs from native Apps
+
+The Mobile and macOS apps run NSH 0.8, which removed `Share` from `nsh` and
+`Switch`, `SegmentedControl` and `DateTimePicker` from `nsh/mobile` (they
+moved to NSH modules Hatch Apps cannot use). This is an NSH runtime change,
+not a compatibility version: `compatibilityVersion` stays as it is, and
+nothing else in the App changes. Packages built with the earlier NSH release
+keep running in the apps unless their own code imports one of these names.
+
+- Only `app/custom/` may import `nsh`, so only those files can be affected.
+  Search the App's source for imports of these names from `nsh` or
+  `nsh/mobile`.
+- An affected native App still runs on the web, but fails to load in the
+  Mobile and macOS apps with an error that names the missing export (for
+  example `Could not find export 'Share' in module 'nsh'`).
+- Repair: replace each use with the `@hatch/ui` component (`Switch`;
+  `RadioGroup` or `Tabs` for a segmented choice; `DatePicker`) or remove the
+  share action, run the checks in `building-apps`, and deploy again. Earlier
+  deployments keep their code, so rolling back to one brings the failure
+  back in the apps.
+
 ## Moving from deno.lock to pnpm-lock.yaml
 
 The lockfile committed with an App selects its build toolchain, as

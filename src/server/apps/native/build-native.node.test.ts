@@ -118,6 +118,26 @@ describe('the pinned NSH release', () => {
     );
     expect(arg('NSH_WEB_SHA256')).toBe(NSH_RELEASE_SHA256['nsh-web.tar.gz']);
   });
+
+  // A package needs the runtime that built it or a newer one, and people
+  // update the platform and their apps separately: the apps move to a new
+  // NSH release before the platform builds packages with it.
+  it('runs on the runtime the Mobile and macOS apps embed', async () => {
+    const parts = (version: string) => version.split('.').map(Number);
+    const atLeast = (have: string, needs: string) => {
+      const [a, b] = [parts(have), parts(needs)];
+      const diff = a.map((n, i) => n - b[i]).find((d) => d !== 0) ?? 0;
+      return diff >= 0;
+    };
+    const mobile = JSON.parse(
+      await fs.readFile('mobile/native/nsh-sdk.json', 'utf8'),
+    ) as { version: string };
+    const desktop = /^nsh-engine = \{ version = "=(\d+\.\d+\.\d+)"/m.exec(
+      await fs.readFile('desktop/src-tauri/Cargo.toml', 'utf8'),
+    )?.[1];
+    expect(atLeast(mobile.version, NSH_VERSION)).toBe(true);
+    expect(desktop && atLeast(desktop, NSH_VERSION)).toBe(true);
+  });
 });
 
 describe('the NSH app id', () => {

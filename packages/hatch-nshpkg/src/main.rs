@@ -960,6 +960,25 @@ mod tests {
         build(&contents, &key, &certificate).unwrap()
     }
 
+    /// The shells' pages tell a person to update the app when a package needs
+    /// a newer runtime by reading this refusal (`runtimeOutdated` in
+    /// `src/components/desktop-host/native-apps.ts` and
+    /// `mobile/src/core/runtime-outdated.ts`): its wording must not change
+    /// unnoticed with an NSH upgrade.
+    #[test]
+    fn a_package_for_a_newer_runtime_is_refused_in_the_words_shells_read() {
+        let refusal = nsh_package::Error::RuntimeTooOld {
+            needs: "0.9.0".into(),
+            runtime: NSH_PACKAGE_VERSION.into(),
+        };
+        assert_eq!(
+            refusal.to_string(),
+            format!(
+                "the package needs runtime 0.9.0 or newer; this runtime is {NSH_PACKAGE_VERSION}"
+            )
+        );
+    }
+
     /// Writes a package input as `extract` would, as an `nsh_package`
     /// release extracted it, with bytecode compiled for `bytecode_version`.
     fn input_dir(dir: &Path, nsh_package: &str, min_runtime: &str, bytecode_version: &str) {

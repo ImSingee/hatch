@@ -15,7 +15,6 @@
     ".nitro",
     ".output",
     ".tanstack",
-    ".turbo",
-    "desktop/src-tauri/vendor"
+    ".turbo"
   ]
 }

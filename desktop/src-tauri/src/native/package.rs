@@ -242,6 +242,38 @@ pub(crate) mod tests {
         assert_eq!(store.accepted_build(&nsh_app_id(APP)), Some(3));
     }
 
+    /// A package NSH 0.7.0 built and signed (`fixtures/README.md`) keeps
+    /// running after the app moves to a newer runtime: its signature, its
+    /// minimum runtime and its bytecode are accepted as they are, so
+    /// deployments made before an NSH upgrade need no new build.
+    #[test]
+    fn loads_a_package_an_earlier_nsh_release_built() {
+        let dirs = dirs();
+        let trust = RuntimeTrust {
+            initialized: true,
+            roots: vec![TrustRoot {
+                key_id: "2996295b6e41bf73".into(),
+                public_key: include_str!("fixtures/nsh-0.7.0-root.pub").trim().into(),
+            }],
+            revocations: None,
+        };
+        let mut store = open_store(&dirs.trust, &trust).unwrap();
+        let loaded = load(
+            &mut store,
+            "legacy",
+            include_bytes!("fixtures/nsh-0.7.0.nshpkg"),
+            &dirs.assets,
+            &none(),
+        )
+        .unwrap();
+        assert_eq!(loaded.app.id, "dev.hatch.app.legacy");
+        assert_eq!(loaded.app.build, 1);
+        assert!(matches!(
+            loaded.bundle.code,
+            nsh_engine::BundleCode::Bytecode(_)
+        ));
+    }
+
     #[test]
     fn a_greedy_package_gets_only_the_grant() {
         let keys = Keys::new();
