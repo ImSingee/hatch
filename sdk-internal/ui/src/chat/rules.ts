@@ -78,27 +78,84 @@ export function canSend(state: SendState): boolean {
 }
 
 /**
- * Whether a composition under way holds the send button back.
+ * Whether a composition under way holds the send button back, on the
+ * platform the App runs on (`hostPlatform`: NSH's OS, or the one the shell
+ * of the web player names).
  *
  * Android's keyboards compose the word being typed, in every script: the
  * underlined word is in the field as the user sees it, and stays composing
  * until a space or a punctuation mark. Waiting for its end would leave the
- * button dead after "ok", so on touch screens other than iOS the button
- * ends the composition, keeping the text as shown, and sends. A pinyin
+ * button dead after "ok", so on Android the button ends the composition,
+ * keeping the text as shown, and sends (`sendAfterComposition`). A pinyin
  * keyboard that composes in the field (Gboard's inline composing) sends
  * its letters then, as Android commits them whenever the field loses its
  * focus; one that composes in its own strip leaves the field as it was.
  *
  * iOS and the desktops compose only for an input method's marked text
  * (pinyin, kana): ending it would keep the letters typed rather than the
- * characters meant, so the button waits until the user picks them. A
+ * characters meant, so the button waits until the user picks them. So does
+ * a plain browser (`"web"`): the web player does not tell an Android phone
+ * from an iPhone, and only the Mobile app's WebView names its platform. A
  * Return never sends while composing anywhere (`compositionGate`).
  */
 export function compositionHoldsSend(
   composing: boolean,
-  device: { touch: boolean; os: string },
+  host: string,
 ): boolean {
-  return composing && !(device.touch && device.os !== 'ios');
+  return composing && host !== 'android';
+}
+
+/** How long the send button waits for a composition it ended to report
+ * its end, in milliseconds, before it sends what the field holds. */
+export const COMMIT_WAIT_MS = 1000;
+
+/** What `sendAfterComposition` works with: the field, the send, and a
+ * timer (injected, so a test runs it on its own clock). */
+export type CommitIo = {
+  /** Takes the focus off the field, which ends its composition. */
+  blur: () => void;
+  /** Gives the field the focus back. */
+  focus: () => void;
+  /** Sends what the field holds, if it can be sent. */
+  send: () => void;
+  /** The software keyboard shows: some field has the focus. */
+  keyboardShown: () => boolean;
+  /** Runs `run` after `ms` milliseconds; returns what cancels it. */
+  after: (ms: number, run: () => void) => () => void;
+};
+
+/**
+ * A send the button asked for while the keyboard composed (Android): the
+ * field loses its focus, which ends the composition keeping the text as
+ * shown, and the send waits for the end, then gives the focus back so the
+ * keyboard stays. When no end comes within `COMMIT_WAIT_MS`, it sends what
+ * the field holds (Android's composed word is in it already), and gives
+ * the focus back only if no field took it meanwhile (the keyboard is
+ * down): a field the user moved to keeps it.
+ */
+export function sendAfterComposition(io: CommitIo) {
+  let cancel: (() => void) | null = null;
+  return {
+    /** The button was pressed while composing. */
+    start() {
+      if (cancel) return;
+      cancel = io.after(COMMIT_WAIT_MS, () => {
+        cancel = null;
+        io.send();
+        if (!io.keyboardShown()) io.focus();
+      });
+      io.blur();
+    },
+    /** The field's composition ended. */
+    compositionEnded() {
+      if (!cancel) return;
+      cancel();
+      cancel = null;
+      // The committed text reached the field before the end.
+      io.send();
+      io.focus();
+    },
+  };
 }
 
 /**

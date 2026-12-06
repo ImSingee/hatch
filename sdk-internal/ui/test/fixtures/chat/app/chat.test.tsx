@@ -100,15 +100,43 @@ test('android: the send button ends a composition, then sends', async () => {
   await app.type('label:Message', 'Plan ');
   await app.compose('label:Message', 'ok');
   expect(app.enabled(send)).toBe(true);
-  await app.submit('label:Message');
-  expect(log(app)).toBe('log:');
+  // The press reaches the button while the field still composes: the
+  // button takes the focus off the field to end the composition and waits
+  // for the end. Headless, that blur reports no end (the wait for one is
+  // unit-tested), so this drives the other way out: after a second the
+  // button sends what the field holds.
   await app.press(send);
   await app.wait(50);
-  // Headless, ending a composition commits nothing of it; Android's
-  // keyboards have the composed word in the value already.
+  expect(log(app)).toBe('log:');
+  await app.wait(1000);
+  // A headless composition is not in the value; on Android the composed
+  // word is.
   expect(log(app)).toBe('log:plain:Plan');
   expect(app.value('label:Message')).toBe('');
 });
+
+for (const [shell, enabled] of [
+  ['android', true],
+  ['ios', false],
+] as const) {
+  test(`the web player follows the platform its shell names: ${shell}`, async () => {
+    // The Mobile app's WebView runs the web player and names its platform
+    // (`?platform=`): on Android the send button ends a composition, on iOS
+    // it waits. (A touch browser that names none waits too: unit-tested,
+    // as headless web is a desktop.)
+    const app = await open('./main.tsx', {
+      platform: 'web',
+      // A host that handles a call is one the app sees (`host.available()`).
+      host: {
+        params: { platform: shell },
+        handlers: { 'hatch.native.supports': false },
+      },
+    });
+    await app.type('label:Message', 'Plan ');
+    await app.compose('label:Message', 'ni');
+    expect(app.enabled('label:Send >> nth=0')).toBe(enabled);
+  });
+}
 
 test('a disabled composer neither stops nor removes attachments', async () => {
   const app = await open('./main.tsx');

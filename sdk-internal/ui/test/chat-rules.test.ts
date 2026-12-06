@@ -3,14 +3,18 @@
  * card's answers are complete.
  */
 import { describe, expect, it } from 'vitest';
+import { resolvePlatform } from '../src/core/platform.ts';
 import {
+  COMMIT_WAIT_MS,
   COMPOSITION_SETTLE_MS,
   askAnswers,
   askComplete,
   canSend,
   compositionGate,
+  compositionHoldsSend,
   pickOption,
   pickOther,
+  sendAfterComposition,
   writeOther,
 } from '../src/chat/rules.ts';
 import type { AskQuestion, SendState } from '../src/chat/rules.ts';
@@ -88,6 +92,94 @@ const multiple: AskQuestion = {
   ],
   allowMultiple: true,
 };
+
+describe('the send button while composing', () => {
+  const holds = (os: string, params: Record<string, unknown>) =>
+    compositionHoldsSend(true, resolvePlatform(os, params));
+
+  it('waits on iOS, the desktops, the Mobile app on iOS and a browser', () => {
+    expect(holds('ios', {})).toBe(true);
+    // The Mobile app's WebView opens the web player with ?platform=ios.
+    expect(holds('web', { platform: 'ios' })).toBe(true);
+    // A browser does not say whether it runs on an Android phone.
+    expect(holds('web', {})).toBe(true);
+    expect(holds('macos', {})).toBe(true);
+  });
+
+  it('ends the composition on Android, native or in the Mobile app', () => {
+    expect(holds('android', {})).toBe(false);
+    expect(holds('web', { platform: 'android' })).toBe(false);
+    expect(compositionHoldsSend(false, 'ios')).toBe(false);
+  });
+});
+
+describe('sendAfterComposition', () => {
+  function harness(keyboard = false) {
+    const log: string[] = [];
+    let pending: { at: number; run: () => void } | null = null;
+    let now = 0;
+    const flow = sendAfterComposition({
+      blur: () => log.push('blur'),
+      focus: () => log.push('focus'),
+      send: () => log.push('send'),
+      keyboardShown: () => keyboard,
+      after: (ms, run) => {
+        const timer = { at: now + ms, run };
+        pending = timer;
+        return () => {
+          if (pending === timer) pending = null;
+        };
+      },
+    });
+    const advance = (ms: number) => {
+      now += ms;
+      const timer = pending;
+      if (timer && timer.at <= now) {
+        pending = null;
+        timer.run();
+      }
+    };
+    return { log, flow, advance };
+  }
+
+  it('sends once the composition ends and gives the focus back', () => {
+    const { log, flow, advance } = harness();
+    flow.start();
+    expect(log).toEqual(['blur']);
+    flow.compositionEnded();
+    expect(log).toEqual(['blur', 'send', 'focus']);
+    advance(COMMIT_WAIT_MS);
+    expect(log).toEqual(['blur', 'send', 'focus']);
+  });
+
+  it('sends what the field holds when no end comes', () => {
+    const { log, flow, advance } = harness();
+    flow.start();
+    advance(COMMIT_WAIT_MS - 1);
+    expect(log).toEqual(['blur']);
+    advance(1);
+    expect(log).toEqual(['blur', 'send', 'focus']);
+    // An end that comes later sends nothing more.
+    flow.compositionEnded();
+    expect(log).toEqual(['blur', 'send', 'focus']);
+  });
+
+  it('leaves the focus with a field the user moved to', () => {
+    const { log, flow, advance } = harness(true);
+    flow.start();
+    advance(COMMIT_WAIT_MS);
+    expect(log).toEqual(['blur', 'send']);
+  });
+
+  it('starts once while it waits, and not at all for a plain end', () => {
+    const { log, flow } = harness();
+    flow.compositionEnded();
+    expect(log).toEqual([]);
+    flow.start();
+    flow.start();
+    expect(log).toEqual(['blur']);
+  });
+});
 
 describe('ask answers', () => {
   it('is complete once every question has an answer', () => {
