@@ -105,8 +105,10 @@ whole bundle on the widget's surface. So:
   view or hiding the page stops its engine after a moment, and showing it
   again starts it anew, so it keeps no state in memory between showings.
   Keep anything that should last in the backend, Data Tables or KV.
-- The widget fills its card, inside a 12-point inset, with the Desk's theme
-  and accent. Lay it out with `@hatch/ui` (`Stack`, `Row`, `Stat`, `List`,
+- The widget fills the content area of its Desk card, under the card's
+  title, with the Desk's theme and accent. The card draws the background
+  and padding, so give the widget's root no background or outer padding.
+  Lay it out with `@hatch/ui` (`Stack`, `Row`, `Stat`, `List`,
   `Button`, `Text`), not with `Page` or `AppShell`: a widget has no title,
   navigation or page padding of its own. Dialogs and toasts work as in the
   App.

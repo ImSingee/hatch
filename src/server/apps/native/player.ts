@@ -44,6 +44,9 @@ function htmlText(value: string): string {
 
 const PLAYER_CSS = `html, body { margin: 0; height: 100%; overflow: hidden; }
 html, body { background: var(--hatch-player-background, #ffffff); }
+/* A widget surface draws on its host's card (see startNativePlayer). */
+html[data-hatch-surface="widget"],
+html[data-hatch-surface="widget"] body { background: transparent; }
 #app { position: fixed; inset: 0; }
 #status { position: fixed; inset: 0; display: flex; align-items: center;
   justify-content: center; padding: 24px; box-sizing: border-box;

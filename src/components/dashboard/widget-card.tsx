@@ -527,6 +527,7 @@ function WidgetCardView({
           // boundary.
           sandbox="allow-scripts allow-same-origin"
           className={classes.frame}
+          data-native={item.runtime === 'native' || undefined}
           data-editing={editing || undefined}
           style={{
             visibility: effectiveStatus === 'ready' ? 'visible' : 'hidden',

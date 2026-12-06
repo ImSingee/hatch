@@ -717,6 +717,10 @@ export async function fetchInstanceTheme(
 /** Start the player page. */
 export async function startNativePlayer(): Promise<void> {
   const config = readConfig();
+  // A widget shows on its host's card: the page stays transparent (the
+  // player page's CSS), so only the widget's own content draws.
+  if (surfaceParam(location.search)?.startsWith('widget:'))
+    document.documentElement.dataset.hatchSurface = 'widget';
   let accent = storedAccent() ?? config.defaultAccent;
   let player: Player | null = null;
   let port: MessagePort | null = null;

@@ -149,7 +149,9 @@ export function surfaceOf(
 
 /**
  * A widget's engine: the widget alone, filling the host's view, with no
- * shell title; its root's size goes to the widget hooks.
+ * shell title; its root's size goes to the widget hooks. The host draws the
+ * card around it (background, padding, title), so the root draws nothing
+ * of its own.
  */
 function WidgetRoot(props: { id: string }): JSX.Element {
   const found = registry?.widgets[props.id];
@@ -158,9 +160,8 @@ function WidgetRoot(props: { id: string }): JSX.Element {
   const host = registry.host;
   host.start();
   return (
-    <View class="flex-1 bg-card p-3 text-foreground font-sans">
-      {/* The widget's content box, inside the surface's 12-point inset:
-          the size `useWidgetSize` reports. */}
+    <View class="flex-1 text-foreground font-sans">
+      {/* The widget's content box: the size `useWidgetSize` reports. */}
       <View
         class="flex-1"
         onLayout={(event) => {
@@ -179,7 +180,7 @@ function WidgetRoot(props: { id: string }): JSX.Element {
 /** A host asked for a widget this version of the App does not have. */
 function MissingWidget(props: { id: string }): JSX.Element {
   return (
-    <View class="flex-1 items-center justify-center p-4 bg-card">
+    <View class="flex-1 items-center justify-center p-4">
       <Text tone="muted" align="center">
         {`This App has no widget "${props.id}" any more.`}
       </Text>
