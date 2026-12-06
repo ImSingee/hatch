@@ -102,6 +102,29 @@ test('ios: a press on a swiped row closes it, a second opens it', async () => {
   expect(log(app)).toBe('log:open:Row 1');
 });
 
+test('ios: the swipe actions follow the row as the App changes it', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  await app.press('label:Archive all');
+  await app.wait(300);
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  expect(app.shows('label:Archive')).toBe(false);
+  await app.press('label:Restore');
+  expect(log(app)).toBe('log:restore:Row 1');
+});
+
+test('ios: a disabled row runs none of its swipe actions', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  expect(app.enabled('label:Archive')).toBe(true);
+  await app.press('label:Lock rows');
+  expect(app.enabled('label:Archive')).toBe(false);
+  expect(app.enabled('label:Delete')).toBe(false);
+});
+
 test('ios: a vertical drag scrolls instead of swiping', async () => {
   const app = await open('./rows.tsx', { platform: 'ios' });
   await app.drag('label:Row 1, A row', { y: -200 });

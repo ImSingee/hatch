@@ -299,9 +299,11 @@ export function ListItem(props: ListItemProps): JSX.Element {
       </RowMenu>
     );
   };
-  const swipeActions = props.swipeActions ?? [];
-  return mobileLook && swipeActions.length > 0 ? (
-    <SwipeRow actions={swipeActions} disabled={props.disabled}>
+  // On touch screens the row sits in a `SwipeRow` whether or not it has
+  // actions yet: they follow the props, so an App may add, remove or
+  // replace them while the row shows, and the row is never remade.
+  return mobileLook ? (
+    <SwipeRow actions={props.swipeActions ?? []} disabled={props.disabled}>
       {row}
     </SwipeRow>
   ) : (

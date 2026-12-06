@@ -1,8 +1,9 @@
 /**
  * A paged list of rows with swipe actions and a context menu, in a page
- * that scrolls; what the rows do is written to a log line.
+ * that scrolls; what the rows do is written to a log line. Two buttons
+ * disable the rows and replace their first action while they show.
  */
-import { List, ListItem, Page, Text, mount, signal } from '@hatch/ui';
+import { Button, List, ListItem, Page, Text, mount, signal } from '@hatch/ui';
 
 const PAGE = 6;
 
@@ -12,12 +13,16 @@ function App() {
   const count = signal(PAGE);
   const loading = signal(false);
   const calls = signal(0);
+  const locked = signal(false);
+  const archived = signal(false);
   const items = () =>
     Array.from({ length: count() }, (_, index) => `Row ${index}`);
   return (
     <Page title="Rows">
       <Text>{`log:${log().join('|')}`}</Text>
       <Text>{`loaded:${count()} calls:${calls()}`}</Text>
+      <Button label="Lock rows" onPress={() => locked.set(true)} />
+      <Button label="Archive all" onPress={() => archived.set(true)} />
       <List
         items={items()}
         getKey={(item) => item}
@@ -41,8 +46,11 @@ function App() {
                 : undefined
             }
             onPress={() => add(`open:${item()}`)}
+            disabled={locked()}
             swipeActions={[
-              { label: 'Archive', onPress: () => add(`archive:${item()}`) },
+              archived()
+                ? { label: 'Restore', onPress: () => add(`restore:${item()}`) }
+                : { label: 'Archive', onPress: () => add(`archive:${item()}`) },
               {
                 label: 'Delete',
                 destructive: true,

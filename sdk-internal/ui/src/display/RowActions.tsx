@@ -73,11 +73,11 @@ export type SwipeState = { open: () => boolean; close: () => void };
 let openRow: (() => void) | null = null;
 
 /**
- * The motion of a swiped row whose actions are `width` points wide: where
- * it rests (0 closed, `-width` open), whether its actions show, and the
+ * The motion of a swiped row whose actions are `width()` points wide:
+ * where it rests (0 closed, `-width()` open), whether its actions show, and the
  * end of a swipe, which springs it open or closed.
  */
-function createSwipe(width: number) {
+function createSwipe(width: () => number) {
   const x = new AnimatedValue(0);
   const shown = signal(false);
   const open = signal(false);
@@ -106,11 +106,11 @@ function createSwipe(width: number) {
     const moved = rest + translation;
     settle(
       velocity < -SWIPE_FLING_VELOCITY
-        ? -width
+        ? -width()
         : velocity > SWIPE_FLING_VELOCITY
           ? 0
-          : moved < -width / 2
-            ? -width
+          : moved < -width() / 2
+            ? -width()
             : 0,
     );
   };
@@ -131,7 +131,7 @@ const ACTION_TEXT = byLook({
  * A row that a finger swipes toward the start to reveal its actions at the
  * end; a fling or a swipe past half of them leaves them open, a press on
  * one runs it and closes the row. Screen readers offer the actions as the
- * row's own actions instead.
+ * row's own actions instead. Without actions it does not swipe.
  */
 export function SwipeRow(props: {
   actions: readonly RowAction[];
@@ -140,20 +140,24 @@ export function SwipeRow(props: {
 }): JSX.Element {
   // The content covers the actions with the fill the row sits on.
   const surface = SurfaceContext();
-  const count = untracked(() => props.actions.length);
-  const width = count * SWIPE_ACTION_WIDTH;
+  // The App may replace the actions, or disable the row, while it shows.
+  const width = () => props.actions.length * SWIPE_ACTION_WIDTH;
   const { x, shown, open, close, end } = createSwipe(width);
   const run = (action: RowAction) => {
-    if (action.disabled) return;
+    if (props.disabled || action.disabled) return;
     close();
     action.onPress();
   };
   return (
     <View
       class="self-stretch overflow-hidden"
-      accessibilityActions={props.actions
-        .filter((action) => !action.disabled)
-        .map((action) => ({ name: action.label, label: action.label }))}
+      accessibilityActions={
+        props.disabled
+          ? []
+          : props.actions
+              .filter((action) => !action.disabled)
+              .map((action) => ({ name: action.label, label: action.label }))
+      }
       onAccessibilityAction={(event) => {
         const action = props.actions.find(
           (item) => item.label === event.actionName,
@@ -170,7 +174,7 @@ export function SwipeRow(props: {
             {(action) => (
               <BaseButton
                 onPress={() => run(action())}
-                disabled={action().disabled}
+                disabled={props.disabled === true || action().disabled === true}
                 accessibilityLabel={action().label}
                 class={`w-19 items-center justify-center gap-1 px-1 disabled:opacity-50 ${action().destructive ? 'bg-danger' : 'bg-primary'} ${FOCUS_RING_INSET}`}
               >
@@ -199,13 +203,13 @@ export function SwipeRow(props: {
           transform: [
             {
               translateX: x.interpolate({
-                inputRange: [-width, 0],
-                outputRange: [-width, 0],
+                inputRange: [-width(), 0],
+                outputRange: [-width(), 0],
               }),
             },
           ],
         }}
-        pan={props.disabled ? undefined : { x }}
+        pan={props.disabled || props.actions.length === 0 ? undefined : { x }}
         panActivation={{ activeOffsetX: 12, failOffsetY: 10 }}
         onPanStart={() => shown.set(true)}
         onPanEnd={(event) => end(event.translation.x, event.velocity.x)}
