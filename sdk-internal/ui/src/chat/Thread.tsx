@@ -15,7 +15,9 @@ export type ChatThreadProps<T> = {
    * as messages arrive and older ones load. */
   getKey: (item: T) => string;
   /** One `ChatMessage` (or anything else, such as an `AskCard`) per
-   * message; `item()` follows the message as it changes. */
+   * message; `item()` follows the message as it changes. A row that
+   * scrolls far away is made again when it returns: keep what the user
+   * entered in it, such as an `AskCard`'s `draft`, in the App's data. */
   renderItem: (item: () => T) => JSX.Element;
   /** The reader scrolled near the oldest message: load older ones and put
    * them before `items`. The messages on screen stay where they are. */

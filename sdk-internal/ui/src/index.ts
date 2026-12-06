@@ -119,6 +119,7 @@ export type {
   AskAnswer,
   AskCardLabels,
   AskCardProps,
+  AskDraft,
   AskOption,
   AskQuestion,
 } from './chat/AskCard';

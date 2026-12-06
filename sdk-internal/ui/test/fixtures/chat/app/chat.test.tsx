@@ -181,3 +181,23 @@ for (const platform of ['ios', 'android', 'macos', 'web'] as const) {
       expect(composer.y + composer.height).toBeLessThan(bar.y + 1);
   });
 }
+
+for (const entry of ['./first.tsx', './first-page.tsx']) {
+  test(`${entry}: an empty paged list loads its first page`, async () => {
+    const app = await open(entry, { platform: 'ios' });
+    await app.waitFor('text:Bed 0');
+    expect(app.shows('text:Bed 5')).toBe(true);
+  });
+}
+
+test('an ask card keeps the draft the App holds when it is made again', async () => {
+  const app = await open('./ask.tsx');
+  await app.press('label:South bed');
+  await app.press('label:Other');
+  await app.type('label:Your answer', 'Patio pots');
+  await app.press('label:Hide card');
+  await app.press('label:Show card');
+  expect(app.accessibility('label:South bed')?.checked).toBe('true');
+  expect(app.accessibility('label:North bed')?.checked).toBe('false');
+  expect(app.value('label:Your answer')).toBe('Patio pots');
+});

@@ -898,15 +898,15 @@ Actions behind a button: a popup on desktops, a sheet on phones. Use it for seco
 
 The messages of a conversation, filling the space it is given and scrolling on its own: put it in a `Page` with `scroll={false}`, above a `Composer`. It opens at the newest message and rests at the bottom while the messages are short. A reader at the bottom stays there as messages arrive and a reply streams in; one scrolled up keeps their place.
 
-| Prop                    | Type                             | Description                                                                                                                           |
-| ----------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `label` (required)      | `string`                         | What screen readers call the conversation: "Conversation".                                                                            |
-| `items` (required)      | `readonly T[]`                   | The messages, oldest first.                                                                                                           |
-| `getKey` (required)     | `(item: T) => string`            | The id of each message: a message keeps its row, and what it holds, as messages arrive and older ones load.                           |
-| `renderItem` (required) | `(item: () => T) => JSX.Element` | One `ChatMessage` (or anything else, such as an `AskCard`) per message; `item()` follows the message as it changes.                   |
-| `onLoadOlder`           | `() => void`                     | The reader scrolled near the oldest message: load older ones and put them before `items`. The messages on screen stay where they are. |
-| `loadingOlder`          | `boolean`                        | Older messages are loading: a spinner above the first message, and `onLoadOlder` waits.                                               |
-| `empty`                 | `JSX.Element`                    | Shown in place of the messages while there are none: an `EmptyState`, suggestions.                                                    |
+| Prop                    | Type                             | Description                                                                                                                                                                                                                                                         |
+| ----------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label` (required)      | `string`                         | What screen readers call the conversation: "Conversation".                                                                                                                                                                                                          |
+| `items` (required)      | `readonly T[]`                   | The messages, oldest first.                                                                                                                                                                                                                                         |
+| `getKey` (required)     | `(item: T) => string`            | The id of each message: a message keeps its row, and what it holds, as messages arrive and older ones load.                                                                                                                                                         |
+| `renderItem` (required) | `(item: () => T) => JSX.Element` | One `ChatMessage` (or anything else, such as an `AskCard`) per message; `item()` follows the message as it changes. A row that scrolls far away is made again when it returns: keep what the user entered in it, such as an `AskCard`'s `draft`, in the App's data. |
+| `onLoadOlder`           | `() => void`                     | The reader scrolled near the oldest message: load older ones and put them before `items`. The messages on screen stay where they are.                                                                                                                               |
+| `loadingOlder`          | `boolean`                        | Older messages are loading: a spinner above the first message, and `onLoadOlder` waits.                                                                                                                                                                             |
+| `empty`                 | `JSX.Element`                    | Shown in place of the messages while there are none: an `EmptyState`, suggestions.                                                                                                                                                                                  |
 
 #### ChatMessage
 
@@ -956,16 +956,18 @@ The attachments of a message being written, as a row of chips that scrolls sidew
 
 Questions an Agent asks in a conversation: each with options to pick, one or several, and an answer of the user's own. The answers go once every question has one; then the card shows them.
 
-| Prop                   | Type                             | Description                                                 |
-| ---------------------- | -------------------------------- | ----------------------------------------------------------- |
-| `title`                | `string`                         | A line above the questions: "The Agent has a question".     |
-| `questions` (required) | `readonly AskQuestion[]`         | The questions, each with its options; all show at once.     |
-| `answers`              | `readonly AskAnswer[]`           | The answers given: the card shows them and takes no more.   |
-| `onSubmit` (required)  | `(answers: AskAnswer[]) => void` | The user answered every question.                           |
-| `onSkip`               | `() => void`                     | Adds a skip button: the user declines to answer.            |
-| `submitting`           | `boolean`                        | The answers are being sent: the submit button is busy.      |
-| `disabled`             | `boolean`                        | Turns it off: it shows dimmed and takes no input.           |
-| `labels`               | `AskCardLabels`                  | The built-in button and field names, in the App's language. |
+| Prop                   | Type                             | Description                                                                                                                                                                                                                                     |
+| ---------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`                | `string`                         | A line above the questions: "The Agent has a question".                                                                                                                                                                                         |
+| `questions` (required) | `readonly AskQuestion[]`         | The questions, each with its options; all show at once.                                                                                                                                                                                         |
+| `answers`              | `readonly AskAnswer[]`           | The answers given: the card shows them and takes no more.                                                                                                                                                                                       |
+| `draft`                | `AskDraft`                       | What the user has picked and written so far. Keep it in the App's data, with `onDraftChange`, where the card can be made again: a `ChatThread` remakes a row that scrolled far away. Without it the card keeps the draft itself while it shows. |
+| `onDraftChange`        | `(draft: AskDraft) => void`      | The user picked an option or wrote: the whole new draft.                                                                                                                                                                                        |
+| `onSubmit` (required)  | `(answers: AskAnswer[]) => void` | The user answered every question.                                                                                                                                                                                                               |
+| `onSkip`               | `() => void`                     | Adds a skip button: the user declines to answer.                                                                                                                                                                                                |
+| `submitting`           | `boolean`                        | The answers are being sent: the submit button is busy.                                                                                                                                                                                          |
+| `disabled`             | `boolean`                        | Turns it off: it shows dimmed and takes no input.                                                                                                                                                                                               |
+| `labels`               | `AskCardLabels`                  | The built-in button and field names, in the App's language.                                                                                                                                                                                     |
 
 ### Page patterns
 

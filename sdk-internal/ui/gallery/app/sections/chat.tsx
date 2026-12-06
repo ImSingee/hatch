@@ -17,7 +17,13 @@ import {
   Toast,
   signal,
 } from '@hatch/ui';
-import type { AskAnswer, AskQuestion, Attachment, Tone } from '@hatch/ui';
+import type {
+  AskAnswer,
+  AskDraft,
+  AskQuestion,
+  Attachment,
+  Tone,
+} from '@hatch/ui';
 
 type Session = {
   id: string;
@@ -152,6 +158,9 @@ function createAgent() {
 function Conversation(props: { conversation: () => Session }) {
   const { messages, running, stop, stream } = createAgent();
   const answers = signal<AskAnswer[] | undefined>(undefined);
+  // Kept here, not in the card: the thread remakes a row that scrolled far
+  // away.
+  const draft = signal<AskDraft>({});
   const attachments = signal<Attachment[]>([
     { id: 'a1', name: 'allotment-map.png', detail: '1.2 MB', kind: 'image' },
     { id: 'a2', name: 'seed-list.pdf', progress: 0.4 },
@@ -172,6 +181,8 @@ function Conversation(props: { conversation: () => Session }) {
                 title="The Agent has a question"
                 questions={QUESTIONS}
                 answers={answers()}
+                draft={draft()}
+                onDraftChange={(next) => draft.set(next)}
                 onSubmit={(given) => {
                   answers.set(given);
                   stream();

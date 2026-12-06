@@ -19,7 +19,7 @@ import {
 } from './rules';
 import type { AskAnswer, AskDraft, AskQuestion } from './rules';
 
-export type { AskAnswer, AskQuestion };
+export type { AskAnswer, AskDraft, AskQuestion };
 export type { AskOption } from './rules';
 
 /** The ask card's built-in words, for an App in another language. */
@@ -41,6 +41,13 @@ export type AskCardProps = {
   questions: readonly AskQuestion[];
   /** The answers given: the card shows them and takes no more. */
   answers?: readonly AskAnswer[];
+  /** What the user has picked and written so far. Keep it in the App's
+   * data, with `onDraftChange`, where the card can be made again: a
+   * `ChatThread` remakes a row that scrolled far away. Without it the card
+   * keeps the draft itself while it shows. */
+  draft?: AskDraft;
+  /** The user picked an option or wrote: the whole new draft. */
+  onDraftChange?: (draft: AskDraft) => void;
   /** The user answered every question. */
   onSubmit: (answers: AskAnswer[]) => void;
   /** Adds a skip button: the user declines to answer. */
@@ -77,7 +84,12 @@ const ANSWER = byLook({
  * every question has one; then the card shows them.
  */
 export function AskCard(props: AskCardProps): JSX.Element {
-  const draft = signal<AskDraft>({});
+  const own = signal<AskDraft>({});
+  const draft = () => props.draft ?? own();
+  const setDraft = (next: AskDraft) => {
+    own.set(next);
+    props.onDraftChange?.(next);
+  };
   const complete = () => askComplete(draft(), props.questions);
   const submit = () => {
     if (!untracked(complete) || props.submitting) return;
@@ -94,7 +106,7 @@ export function AskCard(props: AskCardProps): JSX.Element {
                 <QuestionField
                   question={question()}
                   draft={draft()}
-                  onChange={(next) => draft.set(next)}
+                  onChange={setDraft}
                   disabled={
                     props.disabled === true || props.submitting === true
                   }

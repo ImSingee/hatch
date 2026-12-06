@@ -1,4 +1,4 @@
-import { List as BaseList, Text, View, untracked } from 'nsh';
+import { List as BaseList, Text, View, effect, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
@@ -137,10 +137,40 @@ function PagedRows<T>(props: ListProps<T>): JSX.Element {
   );
 }
 
+/**
+ * An empty paged list asks for its first page: no row is there to come
+ * near the end. It asks again when the list is empty once more and not
+ * loading; an App with nothing more to load returns without loading.
+ */
+export function loadFirstPage(props: {
+  items?: readonly unknown[];
+  loading?: boolean;
+  loadingMore?: boolean;
+  onEndReached?: () => void;
+}): void {
+  effect(() => {
+    if (
+      props.onEndReached !== undefined &&
+      props.loading !== true &&
+      props.loadingMore !== true &&
+      props.items !== undefined &&
+      props.items.length === 0
+    ) {
+      untracked(() => props.onEndReached?.());
+    }
+  });
+}
+
 /** Rows of related items on one sheet, divided by hairlines. */
 export function List<T>(props: ListProps<T>): JSX.Element {
+  loadFirstPage(props);
+  // While the first page loads, the spinner shows in place of the empty
+  // line.
   const empty = () =>
-    !props.loading && props.items !== undefined && props.items.length === 0;
+    !props.loading &&
+    props.loadingMore !== true &&
+    props.items !== undefined &&
+    props.items.length === 0;
   // `If` on booleans, not ternaries over `items`: a ternary would rebuild
   // every row (losing focus and row state) whenever the App passes a new
   // array; `Each` keeps the rows by key instead.
