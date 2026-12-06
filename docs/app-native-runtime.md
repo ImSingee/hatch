@@ -98,9 +98,51 @@ upgrade: a deployment's page, its bundled `player.js` and the runtime
 directory its page names (`/api/app-runtime/nsh/<its version>/`) are fixed
 when it is built, rollback and activation never rebuild, and the runtime
 store below keeps every version's files. The image carries only the pinned
-`nsh`; it does not need older releases to serve older deployments. Rolling
-an upgrade back is pinning the old version again; deployments built in
-between keep the newer runtime the same way.
+`nsh`; it does not need older releases to serve older deployments.
+
+The native shells are released apart from the platform, and people update
+the platform and their apps separately, so an upgrade goes in two steps:
+
+1. **The apps first.** The Mobile app (`mobile/native/nsh-sdk.json`) and the
+   macOS app (`desktop/src-tauri/Cargo.toml`) move to the new runtime and are
+   released while the platform still builds with the old one. A newer runtime
+   runs the packages older releases built, their bytecode too while its
+   format is unchanged (`hatch-nshpkg version` prints it). An App whose own
+   code (`app/custom/`) uses an NSH API the new release removed stops loading
+   on the new apps (it still runs on the web); its source must change first
+   (`skills/app-compatibility`). A package keeps its imports of NSH modules
+   as written, so searching every deployment's package input finds these
+   Apps before the apps are released. For the APIs NSH 0.8 removed:
+
+   ```bash
+   rg -l -P 'import\{[^}]*\bShare\b[^}]*\}from"nsh"|import\{[^}]*\b(Switch|SegmentedControl|DateTimePicker)\b[^}]*\}from"nsh/mobile"' \
+     "$HATCH_DATA_DIR"/artifacts/*/*/native-package/files/bundle.js
+   ```
+
+   The path names the App id and the deployment id; an older deployment
+   matters too, since a rollback makes it live again.
+
+2. **Then the platform.** A package needs the runtime it was built with or a
+   newer one, so once the platform builds with the new release, its new
+   deployments open only in apps that have it. An older app refuses such a
+   package. The macOS app shows the App page the platform serves, so even an
+   old one asks the person to update the app (the page reads the refusal,
+   `runtimeOutdated`); the Mobile app does the same from the release that
+   moved it to NSH 0.8.1, and an earlier Mobile build shows NSH's own
+   sentence ("the package needs runtime … or newer"). A test keeps the
+   platform's pin at or below the apps' runtimes. The Builder moves with the
+   platform: a build from the other release is refused, and retrying it on
+   the upgraded Builder works. A `--local` deploy needs the new `nsh` on
+   that machine.
+
+Rollbacks and re-signing keep working across an upgrade: `hatch-nshpkg`
+packs a package input whatever NSH release extracted it (the input format is
+the same), keeping the input's minimum runtime, and keeps its bytecode only
+when it is in the tool's format. Rolling an upgrade back is pinning the old
+version again; deployments built in between keep the newer runtime on the
+web, but the older `hatch-nshpkg` refuses their inputs (`input_too_new`), so
+they have no native package until the platform is upgraded again or they are
+deployed again.
 
 ## Build and deploy check
 

@@ -15,7 +15,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
   s.source_files     = 'HatchAppCore/Sources/HatchAppCore/**/*.swift', 'HatchAppRuntime/Sources/HatchAppRuntime/**/*.swift'
   s.vendored_frameworks = 'vendor/NativeShell.xcframework'
-  # NSH 0.7.0's static framework does not auto-link Network.
+  # NSH's static framework (0.7.0 and 0.8.1) does not auto-link Network.
   s.frameworks       = 'Network', 'CryptoKit'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
 end

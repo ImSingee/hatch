@@ -26,7 +26,11 @@ import { WORKSPACE_ROOT, deploymentArtifactDir } from '~agent/paths';
 import { AppError } from '~server/errors';
 import { NATIVE_PACKAGE_APP_VERSION } from '../../../app-build/format';
 import { nshAppId } from './nsh-config';
-import { NATIVE_PACKAGE_INPUT_DIR, runNshpkg } from './nshpkg';
+import {
+  NATIVE_PACKAGE_INPUT_DIR,
+  nshpkgBytecodeVersion,
+  runNshpkg,
+} from './nshpkg';
 import {
   activeReleaseKeyFiles,
   ensureSigningKeys,
@@ -114,7 +118,9 @@ async function liveInput(appId: string) {
     version: deployment.version,
     build: app.activationSeq,
     nshVersion: manifest.app.nshVersion ?? null,
-    bytecode: Boolean(input.bytecodeVersion),
+    // An input extracted before an NSH upgrade keeps its bytecode only
+    // while the runtime still runs that format (`hatch-nshpkg pack`).
+    bytecode: input.bytecodeVersion === nshpkgBytecodeVersion(),
     inputDir,
   };
 }

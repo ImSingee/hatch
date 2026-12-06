@@ -192,6 +192,25 @@ test('shows why an App could not start and starts it again on request', async ()
   );
 });
 
+test('asks to update the app when a package needs a newer NSH runtime', async () => {
+  const { screen, key } = await renderNative();
+  // What a macOS app on an older NSH runtime reports for a package the
+  // platform built with a newer one.
+  emit({
+    type: 'failed',
+    key,
+    code: 'permission_denied',
+    message:
+      "The App's package was refused: the package needs runtime 0.8.1 or newer; this runtime is 0.7.0",
+  });
+  await vi.waitFor(() =>
+    expect(screen.container.textContent).toContain(
+      'This App needs a newer version of the Hatch app (NSH runtime 0.8.1; this app has 0.7.0). Update Hatch to open it.',
+    ),
+  );
+  expect(screen.container.querySelector('button')).toBeNull();
+});
+
 test('a web App keeps running in its frame inside the macOS app', async () => {
   const screen = await render(
     <MantineProvider>

@@ -11,6 +11,7 @@ import { createConnectTransport } from '@connectrpc/connect-web';
 import postgres from 'postgres';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { deploymentArtifactDir } from '~agent/paths';
 import type { PublicApiContext } from '../../platform-api/auth';
 import {
   packageToolsAvailable,
@@ -263,7 +264,25 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       const steps = [
         ['session', () => release('A')],
         ['api-key', () => release('B')],
-        ['run', () => manage.rollbackAppToVersion(appId, 1)],
+        [
+          'run',
+          async () => {
+            // Version 1 was deployed before an NSH upgrade: another
+            // nsh-package release extracted its input. Rolling back to it
+            // still packs that input, bytecode included.
+            const input = path.join(
+              deploymentArtifactDir(appId, deploymentIds.A),
+              nshpkg.NATIVE_PACKAGE_INPUT_DIR,
+              'package-input.json',
+            );
+            const description = JSON.parse(await fs.readFile(input, 'utf8'));
+            await fs.writeFile(
+              input,
+              JSON.stringify({ ...description, nshPackage: '0.6.1' }),
+            );
+            return manage.rollbackAppToVersion(appId, 1);
+          },
+        ],
         ['session', () => release('C')],
       ] as const;
       const versions = [1, 2, 1, 3];

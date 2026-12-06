@@ -98,12 +98,10 @@ web view (`src-tauri/src/native/`):
   app hands the page's platform shortcuts the App did not reserve (`⌘K`) back
   to it.
 
-The app uses NSH's crates at exactly the platform's release (`=0.7.0`), with
-an upstream fix merged after 0.7.2 applied to the macOS backend, so an
-embedded view draws a JS App inside itself instead of opening a window of its
-own: `src-tauri/vendor/nsh-platform-macos/HATCH-VENDOR.md` says what and why,
-and `pnpm nsh:vendor:check` proves the copy is the published crate plus
-exactly that upstream change. They need Rust 1.97 or later.
+The app uses NSH's crates at exactly one release (`=0.8.1`): the platform's
+or a newer one, which also runs the packages older releases built. A package
+built for a newer runtime than the app's is refused, and the page asks the
+person to update the app. The crates need Rust 1.97 or later.
 
 ## What the window may load
 

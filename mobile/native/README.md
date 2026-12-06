@@ -7,7 +7,7 @@ React Native or Expo in here: the Expo app reaches it through the thin module
 
 | Path                          | What                                                                                                                                                                    |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nsh-sdk.json`                | The NSH embedding SDK: release URL and SHA-256 per platform (NSH 0.7.0).                                                                                                |
+| `nsh-sdk.json`                | The NSH embedding SDK: release URL and SHA-256 per platform (NSH 0.8.1).                                                                                                |
 | `scripts/fetch-nsh-sdk.mjs`   | Downloads and checks the SDK into `ios/vendor` and `android/vendor` (gitignored). The config plugin `mobile/plugins/with-hatch-native-runtime.cjs` runs it at prebuild. |
 | `ios/HatchAppCore`            | Swift package, Foundation only: the host bridge, the platform client, the run rules.                                                                                    |
 | `ios/HatchAppRuntime`         | Swift package: the engine manager (UIKit, NSH).                                                                                                                         |
@@ -25,6 +25,10 @@ React Native or Expo in here: the Expo app reaches it through the thin module
   key was revoked since, say) is deleted and the live package is downloaded
   and opened at once, once (`PackageLoad` in both cores). Only a package
   just downloaded that is refused fails the open.
+- Packages built with an older NSH release run on the newer runtime, their
+  bytecode included while its version is unchanged. A package built for a
+  newer runtime than the app's is refused; the App page then asks the person
+  to update the app (`runtimeOutdated` in `mobile/src/core`).
 - A 96 MB heap and exactly the grant `{ "host": [the nine hatch.* calls] }`.
   The grant is always set: without one NSH lets a package do whatever it
   declares (the engine tests show both).

@@ -13,6 +13,7 @@ import {
   type CssRect,
   nativeApps,
   onNativeAppEvent,
+  runtimeOutdated,
 } from '~components/desktop-host/native-apps';
 import type { AppSurfaceProps } from './app-surface';
 import {
@@ -248,6 +249,10 @@ export function NativeAppSurface({
     [key],
   );
 
+  // Built for a newer runtime than this app's: only updating the app helps.
+  const outdated =
+    status.state === 'failed' ? runtimeOutdated(status.message) : null;
+
   return (
     <div className={classes.surface} hidden={!visible}>
       <div
@@ -270,11 +275,20 @@ export function NativeAppSurface({
         <div className={classes.overlay}>
           <div className={classes.failure}>
             <Text size="sm">
-              {t('desktop.nativeApp.failed', { message: status.message })}
+              {outdated
+                ? t('desktop.nativeApp.runtimeOutdated', outdated)
+                : t('desktop.nativeApp.failed', { message: status.message })}
             </Text>
-            <Button type="button" variant="default" size="xs" onClick={restart}>
-              {t('common.tryAgain')}
-            </Button>
+            {outdated ? null : (
+              <Button
+                type="button"
+                variant="default"
+                size="xs"
+                onClick={restart}
+              >
+                {t('common.tryAgain')}
+              </Button>
+            )}
           </div>
         </div>
       ) : null}

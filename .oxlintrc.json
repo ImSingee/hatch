@@ -74,7 +74,6 @@
     "dist",
     "node_modules",
     "src/routeTree.gen.ts",
-    "workspace",
-    "desktop/src-tauri/vendor"
+    "workspace"
   ]
 }

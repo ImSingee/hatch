@@ -15,7 +15,7 @@ let package = Package(
         .target(
             name: "HatchAppRuntime",
             dependencies: ["NativeShell", .product(name: "HatchAppCore", package: "HatchAppCore")],
-            // NSH 0.7.0's static framework does not auto-link Network.
+            // NSH's static framework (0.7.0 and 0.8.1) does not auto-link Network.
             linkerSettings: [.linkedFramework("Network")]
         ),
     ],
