@@ -341,14 +341,27 @@ async function checkAppSource(
   manifest: SourceManifest,
   toolchain: SourceToolchain,
 ): Promise<void> {
-  if (
-    manifest.capabilities.frontend &&
-    manifest.app?.runtime === 'native' &&
-    !(await pathExists(path.join(src, manifest.app.entry)))
-  ) {
-    throw new Error(
-      `Source validation failed: app entry not found: ${manifest.app.entry}`,
-    );
+  // Native entries are type-checked by `nsh check`; report a missing one
+  // here, by its manifest field, rather than from the generated entry.
+  const nativeEntries: SourceCheckEntry[] = [];
+  if (manifest.capabilities.frontend && manifest.app?.runtime === 'native') {
+    nativeEntries.push({
+      path: manifest.app.entry,
+      missingMessage: `app entry not found: ${manifest.app.entry}`,
+    });
+  }
+  if (manifest.capabilities.widgets) {
+    for (const widget of nativeWidgets(manifest)) {
+      nativeEntries.push({
+        path: widget.entry,
+        missingMessage: `widget entry not found: ${widget.entry}`,
+      });
+    }
+  }
+  for (const entry of nativeEntries) {
+    if (!(await pathExists(path.join(src, entry.path)))) {
+      throw new Error(`Source validation failed: ${entry.missingMessage}`);
+    }
   }
   const entries = sourceCheckEntries(manifest);
   if (entries.length === 0) return;

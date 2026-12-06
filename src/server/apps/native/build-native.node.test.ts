@@ -379,6 +379,20 @@ describe.skipIf(!nshAvailable())(
       expect(message).toContain('✓ .hatch-build/surfaces.test.ts › starts app');
     });
 
+    it('names a native widget whose component file is missing', async () => {
+      const manifest = (
+        await fs.readFile(path.join(templateDir, 'manifest.ts'), 'utf8')
+      )
+        .replaceAll('__APP_ID__', JSON.stringify('demo'))
+        .replaceAll('__APP_NAME__', JSON.stringify('Demo'))
+        .replaceAll('__APP_DESCRIPTION__', JSON.stringify('Demo app'))
+        .replace("'app/widgets/counter.tsx'", "'app/widgets/missing.tsx'");
+      const message = await templateBuildError({ 'manifest.ts': manifest });
+      expect(message).toContain(
+        'widget entry not found: app/widgets/missing.tsx',
+      );
+    });
+
     it('builds an App that also has an App.tsx beside its entry', async () => {
       // NSH takes a directory holding `App.tsx` as the app directory unless
       // the root nsh.json names the entry; then `.hatch/` is outside it and
