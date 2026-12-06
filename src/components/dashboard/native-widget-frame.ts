@@ -49,25 +49,30 @@ export function nativeWidgetSource(
 }
 
 /**
- * Whether `target` is on screen in a shown page: it intersects the viewport
- * and the document is visible. Leaving the screen reports false only after
- * `stopDelayMs`, and coming back cancels that.
+ * While `target` is on screen in a shown page (it intersects the viewport
+ * and the document is visible), the number of this stay on screen: each
+ * time it comes back after leaving, a new one. `null` while it is off
+ * screen. Leaving reports `null` only after `stopDelayMs`, and coming back
+ * before then keeps the stay going.
  */
 export function useOnScreen(
   target: RefObject<Element | null>,
   stopDelayMs = OFF_SCREEN_STOP_MS,
-): boolean {
-  const [onScreen, setOnScreen] = useState(false);
+): number | null {
+  const [stay, setStay] = useState<number | null>(null);
   useEffect(() => {
     const element = target.current;
     if (!element) return;
     let intersecting = false;
+    let stays = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const update = () => {
       const shown = intersecting && document.visibilityState === 'visible';
       clearTimeout(timer);
-      if (shown) setOnScreen(true);
-      else timer = setTimeout(() => setOnScreen(false), stopDelayMs);
+      if (shown) {
+        const next = ++stays;
+        setStay((current) => current ?? next);
+      } else timer = setTimeout(() => setStay(null), stopDelayMs);
     };
     const observer = new IntersectionObserver((entries) => {
       const entry = entries.at(-1);
@@ -83,7 +88,7 @@ export function useOnScreen(
       document.removeEventListener('visibilitychange', update);
     };
   }, [target, stopDelayMs]);
-  return onScreen;
+  return stay;
 }
 
 /** Whether a loaded frame document is a native App's player page. */
@@ -130,7 +135,7 @@ export function useNativeWidgetFrame({
 }): WidgetFrameState {
   const router = useRouter({ warn: false });
   const surfaceTheme = useSurfaceTheme();
-  const onScreen = useOnScreen(cardRef);
+  const stay = useOnScreen(cardRef);
   // Bumped by "Try again": a fresh frame starts the widget anew.
   const [attempt, setAttempt] = useState(0);
   const channelRef = useRef<{
@@ -140,10 +145,10 @@ export function useNativeWidgetFrame({
   const refreshSequenceRef = useRef(0);
   const refreshSupportedRef = useRef(false);
 
-  const src = onScreen
-    ? nativeWidgetSource(item.appSlug, item.widgetId)
-    : undefined;
-  const frameKey = `${attempt}:${src ?? 'stopped'}`;
+  const src =
+    stay === null ? undefined : nativeWidgetSource(item.appSlug, item.widgetId);
+  // Each stay on screen starts a new frame, which reports from scratch.
+  const frameKey = `${attempt}:${stay ?? 'stopped'}`;
   const [storedRun, setRun] = useState(() => freshRun(frameKey));
   // A run reported by an earlier frame does not describe the current one.
   const run = storedRun.frameKey === frameKey ? storedRun : freshRun(frameKey);

@@ -166,8 +166,17 @@ test('runs the widget on the App player page and talks to it over the surface ch
 });
 
 test('stops the widget off screen and starts it again when it comes back', async () => {
-  const { screen, frame, received } = await renderNativeWidget();
+  const { screen, frame, player, received } = await renderNativeWidget();
   await vi.waitFor(() => expect(received('init')).toHaveLength(1));
+  // A refresh is running when the card leaves the screen.
+  player().surfacePort!.postMessage({ type: 'started' });
+  player().surfacePort!.postMessage({
+    type: 'widget-refreshable',
+    supported: true,
+  });
+  const refresh = screen.getByRole('button', { name: 'Refresh widget' });
+  await refresh.click();
+  await expect.element(refresh).toHaveAttribute('aria-busy', 'true');
 
   const scroller = screen.getByTestId('scroller').element();
   scroller.scrollTop = 1500;
@@ -186,6 +195,15 @@ test('stops the widget off screen and starts it again when it comes back', async
   );
   // A fresh engine: the new frame's player gets its own init.
   await vi.waitFor(() => expect(received('init')).toHaveLength(1));
+  // The stopped engine's refresh is over; the new one starts idle.
+  player().surfacePort!.postMessage({ type: 'started' });
+  player().surfacePort!.postMessage({
+    type: 'widget-refreshable',
+    supported: true,
+  });
+  await expect
+    .element(screen.getByRole('button', { name: 'Refresh widget' }))
+    .toHaveAttribute('aria-busy', 'false');
 });
 
 test('shows the error state when the widget fails to start, and tries again', async () => {

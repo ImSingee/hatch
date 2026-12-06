@@ -553,6 +553,40 @@ export function launchParams(
   return params;
 }
 
+/**
+ * A widget surface's grid units on their way to the App. A change before
+ * the App runs becomes its launch units; a change while it starts is sent
+ * once it has started, when its widget listens; later ones go at once.
+ */
+export function createUnitsRelay(
+  initial: WidgetUnits | undefined,
+  send: (units: WidgetUnits) => void,
+): {
+  update: (units: WidgetUnits) => void;
+  launch: () => WidgetUnits | undefined;
+  started: () => void;
+} {
+  let current = initial;
+  let launched: WidgetUnits | undefined;
+  let state: 'waiting' | 'starting' | 'running' = 'waiting';
+  return {
+    update(units) {
+      current = { w: units.w, h: units.h };
+      if (state === 'running') send(current);
+    },
+    launch() {
+      state = 'starting';
+      launched = current;
+      return current;
+    },
+    started() {
+      state = 'running';
+      if (current && (current.w !== launched?.w || current.h !== launched?.h))
+        send(current);
+    },
+  };
+}
+
 function pagePackageBuild(): string | null {
   return (
     document
@@ -725,6 +759,7 @@ export async function startNativePlayer(): Promise<void> {
   let player: Player | null = null;
   let port: MessagePort | null = null;
   const pending: SurfaceMessage[] = [];
+  let unitsRelay: ReturnType<typeof createUnitsRelay> | undefined;
 
   const post = (message: PlayerMessage) => {
     if (!port) return false;
@@ -786,7 +821,7 @@ export async function startNativePlayer(): Promise<void> {
         player.hostEvent('hatch.update', {});
         break;
       case 'widget-units':
-        player.hostEvent('hatch.widget.units', { w: message.w, h: message.h });
+        unitsRelay?.update({ w: message.w, h: message.h });
         break;
       case 'widget-refresh':
         player.hostEvent('hatch.widget.refresh', {
@@ -812,6 +847,9 @@ export async function startNativePlayer(): Promise<void> {
       history.replaceState(history.state, '', `#${route}`);
     }
   }
+  unitsRelay = createUnitsRelay(units, (next) =>
+    player?.hostEvent('hatch.widget.units', next),
+  );
   post({
     type: 'hello',
     appId: config.appId,
@@ -948,8 +986,14 @@ export async function startNativePlayer(): Promise<void> {
       chunks: mapValues(config.app.chunks, appUrl),
       nativeExports: config.app.nativeExports,
       linked: true,
-      params: launchParams(route, location.search, pagePackageBuild(), units),
+      params: launchParams(
+        route,
+        location.search,
+        pagePackageBuild(),
+        unitsRelay?.launch(),
+      ),
     });
+    unitsRelay?.started();
     post({ type: 'started' });
     created.preloadSides(sides);
   } catch (error) {

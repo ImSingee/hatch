@@ -1,6 +1,9 @@
 /** What the native App player passes the App at launch (`host.params`). */
 import { describe, expect, it } from 'vitest';
-import { launchParams } from '../../../../sdk-internal/app/src/native-player';
+import {
+  createUnitsRelay,
+  launchParams,
+} from '../../../../sdk-internal/app/src/native-player';
 
 describe('the native player launch parameters', () => {
   it('passes the platform the Mobile app or the macOS app names in the address', () => {
@@ -79,5 +82,34 @@ describe('the native player launch parameters', () => {
       expect(launchParams('/a', search, null, { w: 1, h: 1 })).toEqual({
         route: '/a',
       });
+  });
+});
+
+describe('the grid units of a widget surface', () => {
+  it('starts the App with units that changed before it ran, and sends changes made while it started once it has', () => {
+    const sent: { w: number; h: number }[] = [];
+    const relay = createUnitsRelay({ w: 4, h: 3 }, (units) => sent.push(units));
+    // A resize while the player loads: the App starts at the new size.
+    relay.update({ w: 6, h: 3 });
+    expect(relay.launch()).toEqual({ w: 6, h: 3 });
+    // A resize while the App starts, before its widget listens.
+    relay.update({ w: 6, h: 4 });
+    expect(sent).toEqual([]);
+    relay.started();
+    expect(sent).toEqual([{ w: 6, h: 4 }]);
+    // Running: each change goes at once.
+    relay.update({ w: 8, h: 4 });
+    expect(sent).toEqual([
+      { w: 6, h: 4 },
+      { w: 8, h: 4 },
+    ]);
+  });
+
+  it('sends nothing on start when the units did not change while the App started', () => {
+    const sent: unknown[] = [];
+    const relay = createUnitsRelay({ w: 4, h: 3 }, (units) => sent.push(units));
+    relay.launch();
+    relay.started();
+    expect(sent).toEqual([]);
   });
 });
