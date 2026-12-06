@@ -9,7 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppBuildError, buildApp } from '../build';
+import { NATIVE_GENERATED_ENTRY } from '../../../../packages/hatch-manifest/src/app-schema';
 import { NATIVE_HOST_CALLS, nshAppId } from '../../../app-build/native';
+import { NATIVE_WIDGET_HOST_CALLS } from '../../../app-native-config';
 import {
   nshBinary,
   NSH_RELEASE_SHA256,
@@ -76,6 +78,51 @@ async function nativeSource(
     await fs.writeFile(target, contents, 'utf8');
   }
   return { sourceDir, outputDir: path.join(root, 'out') };
+}
+
+/**
+ * The default template as `hatch app create` makes it, with the id `demo`.
+ * `edit` maps App-relative paths to new contents.
+ */
+async function templateSource(
+  edit: Record<string, string> = {},
+): Promise<{ sourceDir: string; outputDir: string }> {
+  const root = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'hatch-native-template-'),
+  );
+  tempDirs.push(root);
+  const sourceDir = path.join(root, 'src');
+  await fs.cp(templateDir, sourceDir, { recursive: true });
+  for (const file of ['manifest.ts', 'package.json', 'app/main.tsx']) {
+    const target = path.join(sourceDir, file);
+    await fs.writeFile(
+      target,
+      (await fs.readFile(target, 'utf8'))
+        .replaceAll(
+          '__APP_ID__',
+          file === 'package.json' ? 'demo' : JSON.stringify('demo'),
+        )
+        .replaceAll('__APP_NAME__', JSON.stringify('Demo'))
+        .replaceAll('__APP_DESCRIPTION__', JSON.stringify('Demo app')),
+    );
+  }
+  for (const [file, contents] of Object.entries(edit)) {
+    const target = path.join(sourceDir, file);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, contents, 'utf8');
+  }
+  return { sourceDir, outputDir: path.join(root, 'out') };
+}
+
+async function templateBuildError(edit: Record<string, string>) {
+  const { sourceDir, outputDir } = await templateSource(edit);
+  const error = await buildApp('demo', { sourceDir, outputDir }).then(
+    () => null,
+    (cause: unknown) => cause,
+  );
+  expect(error).toBeInstanceOf(AppBuildError);
+  expect((error as AppBuildError).status).toBe(400);
+  return (error as AppBuildError).message;
 }
 
 async function fixtureFile(file: string): Promise<string> {
@@ -276,26 +323,7 @@ describe.skipIf(!nshAvailable())(
     });
 
     it('builds the default template, which uses @hatch/ui, with no custom files', async () => {
-      const root = await fs.mkdtemp(
-        path.join(os.tmpdir(), 'hatch-native-template-'),
-      );
-      tempDirs.push(root);
-      const sourceDir = path.join(root, 'src');
-      const outputDir = path.join(root, 'out');
-      await fs.cp(templateDir, sourceDir, { recursive: true });
-      for (const file of ['manifest.ts', 'package.json', 'app/main.tsx']) {
-        const target = path.join(sourceDir, file);
-        await fs.writeFile(
-          target,
-          (await fs.readFile(target, 'utf8'))
-            .replaceAll(
-              '__APP_ID__',
-              file === 'package.json' ? 'demo' : JSON.stringify('demo'),
-            )
-            .replaceAll('__APP_NAME__', JSON.stringify('Demo'))
-            .replaceAll('__APP_DESCRIPTION__', JSON.stringify('Demo app')),
-        );
-      }
+      const { sourceDir, outputDir } = await templateSource();
       const result = await buildApp('demo', { sourceDir, outputDir });
       expect(result.normalized.app).toMatchObject({
         runtime: 'native',
@@ -305,7 +333,50 @@ describe.skipIf(!nshAvailable())(
       expect(result.log).not.toMatch(/unknown class/);
       expect(result.log).toContain('native custom files: none');
       await fs.access(path.join(outputDir, 'app', 'index.html'));
-      await fs.access(path.join(outputDir, 'widgets', 'counter.js'));
+      // Its engine may report refresh support and completion to the host.
+      const page = await fs.readFile(
+        path.join(outputDir, 'app', 'index.html'),
+        'utf8',
+      );
+      const { grant } = JSON.parse(
+        /<script type="application\/json" id="hatch-player">([\s\S]*?)<\/script>/.exec(
+          page,
+        )![1],
+      ) as { grant: string };
+      expect((JSON.parse(grant) as { host: string[] }).host).toEqual(
+        expect.arrayContaining([...NATIVE_WIDGET_HOST_CALLS]),
+      );
+      // The counter widget is native: it ships in the App's own bundle, and
+      // the start-up check ran the App and the widget on their surfaces.
+      expect(result.normalized.widgets).toEqual([
+        expect.objectContaining({ id: 'counter', runtime: 'native' }),
+      ]);
+      await expect(
+        fs.access(path.join(outputDir, 'widgets', 'counter.js')),
+      ).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(result.log).toContain(`$ nsh check ${NATIVE_GENERATED_ENTRY}`);
+      expect(result.log).toContain('$ nsh test .hatch-build/surfaces.test.ts');
+      expect(result.log).toContain('starts widget:counter');
+    });
+
+    it('fails the deploy when a native widget throws while starting', async () => {
+      const widget = [
+        "import { Text } from '@hatch/ui';",
+        '',
+        'export default function CounterWidget() {',
+        "  throw new Error('fixture widget failure');",
+        '  return <Text>never</Text>;',
+        '}',
+        '',
+      ].join('\n');
+      const message = await templateBuildError({
+        'app/widgets/counter.tsx': widget,
+      });
+      expect(message).toContain('Start-up check (nsh test) failed');
+      expect(message).toContain('starts widget:counter');
+      expect(message).toContain('fixture widget failure');
+      // The App's own surface still started.
+      expect(message).toContain('✓ .hatch-build/surfaces.test.ts › starts app');
     });
 
     it('builds an App that also has an App.tsx beside its entry', async () => {
@@ -637,7 +708,9 @@ describe.skipIf(!nshAvailable())(
           'app/main.tsx': main,
         });
         const result = await buildApp('demo', { sourceDir, outputDir });
-        expect(result.log).toContain('$ nsh test app/main.tsx');
+        expect(result.log).toContain(
+          '$ nsh test .hatch-build/surfaces.test.ts',
+        );
         // The App saw its request refused (a pending one would not count).
         expect(result.log).toMatch(/request denied:.*is not granted/);
         expect(requests).toEqual([]);

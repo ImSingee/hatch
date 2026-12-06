@@ -58,7 +58,11 @@ import {
   AppManifestValidationError,
   manifestInvalid,
 } from './manifest-validation';
-import { nativePackageCapabilities, nshAppId } from './native/nsh-config';
+import {
+  hasNativeWidgets,
+  nativePackageCapabilities,
+  nshAppId,
+} from './native/nsh-config';
 import { NSH_VERSION } from './native/nsh-toolchain';
 import {
   NATIVE_PACKAGE_INPUT_DIR,
@@ -522,7 +526,11 @@ export async function finalizeBuild(
       const { nshVersion } = await assembleNativePlayer({
         packageDir: root,
         out,
-        app: { id, name: manifest.name },
+        app: {
+          id,
+          name: manifest.name,
+          widgets: hasNativeWidgets(manifest),
+        },
         api,
         dataTable: manifest.capabilities.dataTable,
         deploymentId: options.deploymentId,
@@ -556,6 +564,8 @@ export async function finalizeBuild(
 
     if (manifest.capabilities.widgets) {
       for (const [index, widget] of manifest.widgets.entries()) {
+        // A native widget is part of the native frontend's package.
+        if (widget.runtime === 'native') continue;
         const file = path.join(root, 'widgets', `${widget.id}.js`);
         if (!(await pathIsFile(file))) {
           throw manifestInvalid(

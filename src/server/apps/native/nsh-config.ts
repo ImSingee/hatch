@@ -44,10 +44,22 @@ export const NATIVE_HOST_CALLS = [
  */
 export function nativeGrant(
   granted: readonly { id: NativeCapabilityId }[] = [],
+  widgets = false,
 ): string {
   return JSON.stringify({
-    host: nativePackageHostCalls(NATIVE_HOST_CALLS, granted),
+    host: nativePackageHostCalls(NATIVE_HOST_CALLS, granted, widgets),
   });
+}
+
+/** Whether a manifest has widgets that run from its native package. */
+export function hasNativeWidgets(manifest: {
+  capabilities?: { widgets?: boolean };
+  widgets?: readonly { runtime?: string }[];
+}): boolean {
+  return (
+    manifest.capabilities?.widgets === true &&
+    (manifest.widgets ?? []).some((widget) => widget.runtime === 'native')
+  );
 }
 
 /**
@@ -63,6 +75,8 @@ export function nativePackageCapabilities(manifest: {
     runtime?: 'native' | 'web';
     native?: readonly { id: NativeCapabilityId }[];
   };
+  capabilities?: { widgets?: boolean };
+  widgets?: readonly { runtime?: string }[];
 }): Record<string, unknown> {
   if (manifest.app?.runtime !== 'native') {
     throw new Error('Only a native frontend has package capabilities.');
@@ -74,7 +88,11 @@ export function nativePackageCapabilities(manifest: {
     statusBar: false,
     clipboard: false,
     picker: false,
-    host: nativePackageHostCalls(NATIVE_HOST_CALLS, manifest.app.native),
+    host: nativePackageHostCalls(
+      NATIVE_HOST_CALLS,
+      manifest.app.native,
+      hasNativeWidgets(manifest),
+    ),
     openUrl: false,
   };
 }
@@ -109,6 +127,7 @@ export function nativeNshJson(app: {
   name: string;
   entry: string;
   native?: readonly { id: NativeCapabilityId }[];
+  widgets?: boolean;
 }): string {
   return composeNativeNshJson(app, nativeNshBase());
 }

@@ -52,6 +52,9 @@ message DashboardWidget {
   WidgetSize default_size = 7;
   // The only footprints the widget accepts; empty means any size.
   repeated WidgetSize supported_sizes = 8;
+  // How the widget runs: "web" (a script in a frame) or "native" (the App's
+  // native package, started on the widget's surface).
+  string runtime = 9;
 }
 
 // Where one placement sits at one breakpoint, in grid units.
@@ -91,6 +94,8 @@ message AvailableWidget {
   WidgetSize default_size = 6;
   // The only footprints the widget accepts; empty means any size.
   repeated WidgetSize supported_sizes = 7;
+  // How the widget runs: "web" or "native" (see DashboardWidget.runtime).
+  string runtime = 8;
 }
 
 message ListDashboardsRequest {

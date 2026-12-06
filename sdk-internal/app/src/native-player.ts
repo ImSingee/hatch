@@ -15,6 +15,7 @@ import {
   parseSurfaceMessage,
   type PlayerMessage,
   type SurfaceMessage,
+  type WidgetUnits,
 } from './native-surface.js';
 
 /** What the platform build writes into `#hatch-player` (JSON). */
@@ -88,6 +89,9 @@ const DATA_EVENTS_WAIT_MS = 25_000;
 const SURFACE_WAIT_MS = 3_000;
 const MAX_ROUTE_LENGTH = 4_096;
 const MAX_TITLE_LENGTH = 256;
+const MAX_REQUEST_ID_LENGTH = 128;
+// A widget id (the manifest's `widgets[].id`).
+const WIDGET_ID = /^[a-zA-Z0-9_-]+$/;
 const SERVICE_NAME = /^[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*$/;
 const METHOD_NAME = /^[A-Za-z_]\w*$/;
 // APP_SLUG_RE with APP_SLUG_MAX_LENGTH (64) in @hatch/manifest.
@@ -424,6 +428,35 @@ export function createNativeHost(
               ? { ok: true }
               : refuse('unavailable', 'No shell is framing this App.');
           }
+          case 'hatch.widget.refreshable': {
+            const { supported } = input;
+            if (typeof supported !== 'boolean') {
+              return refuse(
+                'invalid_argument',
+                'hatch.widget.refreshable needs { supported }.',
+              );
+            }
+            return shell.post({ type: 'widget-refreshable', supported })
+              ? { ok: true }
+              : refuse('unavailable', 'No Desk is showing this widget.');
+          }
+          case 'hatch.widget.refreshed': {
+            const { requestId, ok } = input;
+            if (
+              typeof requestId !== 'string' ||
+              !requestId ||
+              requestId.length > MAX_REQUEST_ID_LENGTH ||
+              typeof ok !== 'boolean'
+            ) {
+              return refuse(
+                'invalid_argument',
+                'hatch.widget.refreshed needs { requestId, ok }.',
+              );
+            }
+            return shell.post({ type: 'widget-refreshed', requestId, ok })
+              ? { ok: true }
+              : refuse('unavailable', 'No Desk is showing this widget.');
+          }
           case 'hatch.native.supports':
             // The web player provides no native capabilities.
             return { ok: true, capabilities: [], offered: [], granted: [] };
@@ -465,22 +498,54 @@ function storedAccent(): string | null {
  */
 const SHELL_PLATFORMS = ['ios', 'android', 'macos', 'windows'];
 
+/** What the App reads as `host.params`. */
+export type LaunchParams = {
+  route: string;
+  platform?: string;
+  packageBuild?: number;
+  /** `widget:<id>` on a widget's surface; absent for the App itself. */
+  surface?: string;
+  /** A widget surface's grid units when it starts. */
+  units?: WidgetUnits;
+};
+
+/**
+ * The surface the page's `surface` query parameter names: `widget:<id>`
+ * (the Desk shows one of the App's widgets) or `app`; anything else is the
+ * App.
+ */
+export function surfaceParam(search: string): string | undefined {
+  const surface = new URLSearchParams(search).get('surface');
+  if (surface === 'app') return 'app';
+  if (
+    surface?.startsWith('widget:') &&
+    WIDGET_ID.test(surface.slice('widget:'.length))
+  )
+    return surface;
+  return undefined;
+}
+
 /**
  * What the App reads as `host.params` when it starts. `packageBuild` is the
  * content of the page's package build `<meta>` (`NATIVE_PACKAGE_BUILD_META`),
- * passed on as a number when it is a build number (`packageBuild()`).
+ * passed on as a number when it is a build number (`packageBuild()`). On a
+ * widget surface (`?surface=widget:<id>`) the App gets the surface and the
+ * grid units its Desk started it with.
  */
 export function launchParams(
   route: string,
   search: string,
   packageBuild?: string | null,
-): { route: string; platform?: string; packageBuild?: number } {
-  const params: { route: string; platform?: string; packageBuild?: number } = {
-    route,
-  };
+  units?: WidgetUnits,
+): LaunchParams {
+  const params: LaunchParams = { route };
   const platform = new URLSearchParams(search).get('platform');
   if (platform !== null && SHELL_PLATFORMS.includes(platform))
     params.platform = platform;
+  const surface = surfaceParam(search);
+  if (surface) params.surface = surface;
+  if (surface?.startsWith('widget:') && units)
+    params.units = { w: units.w, h: units.h };
   const build = /^[1-9]\d*$/.test(packageBuild ?? '')
     ? Number(packageBuild)
     : NaN;
@@ -662,6 +727,12 @@ export async function startNativePlayer(): Promise<void> {
     port.postMessage(message);
     return true;
   };
+  // Shown on the page, and told to the surface (a Desk widget shows its
+  // own error state).
+  const failed = (message: string) => {
+    fail(message);
+    post({ type: 'failed', message });
+  };
   // The user's theme once the platform has answered; until then, and on
   // a platform that does not, the page's own theme for the accent.
   let instance: InstanceNativeTheme | null = null;
@@ -710,6 +781,14 @@ export async function startNativePlayer(): Promise<void> {
       case 'update-available':
         player.hostEvent('hatch.update', {});
         break;
+      case 'widget-units':
+        player.hostEvent('hatch.widget.units', { w: message.w, h: message.h });
+        break;
+      case 'widget-refresh':
+        player.hostEvent('hatch.widget.refresh', {
+          requestId: message.requestId,
+        });
+        break;
       case 'init':
         break;
     }
@@ -719,8 +798,10 @@ export async function startNativePlayer(): Promise<void> {
   const connected = await surface.ready;
   port = connected.port;
   let route = rawHash();
+  let units: WidgetUnits | undefined;
   if (connected.init?.type === 'init') {
     route = connected.init.route;
+    units = connected.init.units;
     accent = connected.init.accent;
     themeKey = connected.init.themeKey;
     if (rawHash() !== route) {
@@ -826,7 +907,7 @@ export async function startNativePlayer(): Promise<void> {
       history: false,
       overlay: false,
       host: { call: (name: string, args: unknown) => host.call(name, args) },
-      onError: (message: string) => fail(message),
+      onError: (message: string) => failed(message),
     });
     engine = created;
     // Side modules not marked on demand download behind the first screen
@@ -863,10 +944,11 @@ export async function startNativePlayer(): Promise<void> {
       chunks: mapValues(config.app.chunks, appUrl),
       nativeExports: config.app.nativeExports,
       linked: true,
-      params: launchParams(route, location.search, pagePackageBuild()),
+      params: launchParams(route, location.search, pagePackageBuild(), units),
     });
+    post({ type: 'started' });
     created.preloadSides(sides);
   } catch (error) {
-    fail(error instanceof Error ? error.message : String(error));
+    failed(error instanceof Error ? error.message : String(error));
   }
 }

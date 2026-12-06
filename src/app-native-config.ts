@@ -33,18 +33,33 @@ export function nshAppId(appId: string): string {
 }
 
 /**
+ * What a widget engine tells its host, as `host.post`s: whether it handles
+ * refreshes (`{ supported }`) and that one finished (`{ requestId, ok }`).
+ * Only the packages of Apps with native widgets declare them; the host's
+ * events (`hatch.widget.units`, `hatch.widget.refresh`) need no capability.
+ */
+export const NATIVE_WIDGET_HOST_CALLS = [
+  'hatch.widget.refreshable',
+  'hatch.widget.refreshed',
+] as const;
+
+/**
  * The host calls a native App's package declares: the platform's host calls
- * every App gets (`base`), then the prefix of each native capability the
- * App declares (`hatch.native.<id>.*`), in declaration order. The signed
- * package declares exactly these; a shell grants the base calls and only
- * the prefixes of granted capabilities, and NSH allows what both name.
+ * every App gets (`base`), then the widget calls when the App has native
+ * widgets, then the prefix of each native capability the App declares
+ * (`hatch.native.<id>.*`), in declaration order. The signed package
+ * declares exactly these; a shell grants the base calls (and the widget
+ * calls where it hosts widgets) and only the prefixes of granted
+ * capabilities, and NSH allows what both name.
  */
 export function nativePackageHostCalls(
   base: readonly string[],
   native: readonly { id: NativeCapabilityId }[] | undefined,
+  widgets = false,
 ): string[] {
   return [
     ...base,
+    ...(widgets ? NATIVE_WIDGET_HOST_CALLS : []),
     ...(native ?? []).map((entry) => nativeCapabilityHostPattern(entry.id)),
   ];
 }
@@ -60,6 +75,8 @@ export function composeNativeNshJson(
     name: string;
     entry: string;
     native?: readonly { id: NativeCapabilityId }[];
+    /** Whether the App has native widgets (`widgets[].runtime`). */
+    widgets?: boolean;
   },
   base: Record<string, unknown>,
 ): string {
@@ -73,13 +90,14 @@ export function composeNativeNshJson(
       entry: app.entry,
       id: nshAppId(app.id),
       ...base,
-      ...(app.native?.length
+      ...(app.native?.length || app.widgets
         ? {
             capabilities: {
               ...capabilities,
               host: nativePackageHostCalls(
                 capabilities?.host ?? [],
                 app.native,
+                app.widgets,
               ),
             },
           }

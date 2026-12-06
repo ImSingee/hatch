@@ -48,4 +48,36 @@ describe('the native player launch parameters', () => {
       route: '/a',
     });
   });
+
+  it('passes the surface the Desk names, and a widget surface its units', () => {
+    expect(
+      launchParams('', '?surface=widget%3Abeds&platform=macos', '3', {
+        w: 4,
+        h: 3,
+      }),
+    ).toEqual({
+      route: '',
+      platform: 'macos',
+      surface: 'widget:beds',
+      units: { w: 4, h: 3 },
+      packageBuild: 3,
+    });
+    // The App's own surface takes no units.
+    expect(launchParams('/a', '?surface=app', null, { w: 4, h: 3 })).toEqual({
+      route: '/a',
+      surface: 'app',
+    });
+    // Anything else starts the App, as before surfaces existed.
+    for (const search of [
+      '?surface=',
+      '?surface=widget:',
+      '?surface=widget:a/b',
+      '?surface=widget:a%20b',
+      '?surface=dashboard',
+      '?surface=APP',
+    ])
+      expect(launchParams('/a', search, null, { w: 1, h: 1 })).toEqual({
+        route: '/a',
+      });
+  });
 });

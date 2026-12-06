@@ -114,10 +114,14 @@ beforeEach(async () => {
       app: { url: '/app/notes', routes: [] },
       widgets: [
         widget('summary'),
-        widget('streak', [
-          { w: 2, h: 2 },
-          { w: 4, h: 2 },
-        ]),
+        {
+          // Rendered by the App's native bundle (`runtime: 'native'`).
+          ...widget('streak', [
+            { w: 2, h: 2 },
+            { w: 4, h: 2 },
+          ]),
+          runtime: 'native',
+        },
       ],
     },
   });
@@ -191,6 +195,10 @@ describe('dashboard RPCs', () => {
           (item: { widgetId: string }) => item.widgetId,
         ),
       ).toEqual(['summary', 'streak']);
+      // A widget recorded without a runtime (every older one) is web.
+      expect(
+        available.data.widgets.map((item: { runtime: string }) => item.runtime),
+      ).toEqual(['web', 'native']);
       const firstPage = await call('DashboardService/ListAvailableWidgets', {
         limit: 1,
       });
@@ -226,6 +234,16 @@ describe('dashboard RPCs', () => {
       expect(at(desktop, summary)?.y).toBe(2);
       for (const breakpoint of ['desktop', 'tablet', 'mobile'])
         expect(second.data.detail.layouts[breakpoint]).toHaveLength(2);
+      expect(
+        Object.fromEntries(
+          second.data.detail.widgets.map(
+            (item: { widgetId: string; runtime: string }) => [
+              item.widgetId,
+              item.runtime,
+            ],
+          ),
+        ),
+      ).toEqual({ summary: 'web', streak: 'native' });
 
       // A widget can be placed once; a size it does not declare is refused.
       expect(

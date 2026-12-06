@@ -154,7 +154,12 @@ export type NativePlayerOptions = {
   packageDir: string;
   /** Artifact root; the frontend goes to `<out>/app/`. */
   out: string;
-  app: { id: string; name: string };
+  app: {
+    id: string;
+    name: string;
+    /** Whether it has native widgets: their host calls join the grant. */
+    widgets?: boolean;
+  };
   api?: AppApi;
   dataTable: boolean;
   deploymentId: string;
@@ -269,7 +274,7 @@ export async function assembleNativePlayer(
       entryChunks: packaged.entryChunks ?? [],
       nativeExports: packaged.nativeExports ?? {},
     },
-    grant: nativeGrant(),
+    grant: nativeGrant([], app.widgets === true),
     rpc: options.api?.services.length ? { url: rpcUrl(app.id), methods } : null,
     data: options.dataTable ? { url: dataTableUrl(app.id) } : null,
     themes: nshThemesByAccent(),

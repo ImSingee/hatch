@@ -216,6 +216,21 @@ export const widgetSizeSchema = z.object({
   h: z.number().int().min(1).max(12).default(3),
 });
 
+/** How a widget runs; see `widgets[].runtime`. */
+export const WIDGET_RUNTIMES = ['web', 'native'] as const;
+export const widgetRuntimeSchema = z.enum(WIDGET_RUNTIMES, {
+  error: () => `widget runtime must be one of: ${WIDGET_RUNTIMES.join(', ')}`,
+});
+export type WidgetRuntime = z.infer<typeof widgetRuntimeSchema>;
+
+/**
+ * Files the build generates directly in `app/` for an App with native
+ * widgets: the entry it builds (which loads the widget registry, then the
+ * App's own entry) and that registry. Authored source must not use them.
+ */
+export const NATIVE_GENERATED_ENTRY = 'app/__hatch_entry.tsx';
+export const NATIVE_GENERATED_WIDGETS = 'app/__hatch_widgets.tsx';
+
 export const widgetSchema = z.object({
   // Used both as a URL path segment and as the built `<id>.js` filename, so it
   // must be a safe slug — never a value with path separators or `..`.
@@ -236,6 +251,14 @@ export const widgetSchema = z.object({
    * that adapts to any size.
    */
   supportedSizes: z.array(widgetSizeSchema).default([]),
+  /**
+   * How the widget runs: `web` (the default) is a React bundle exporting
+   * `mount(element, context)`, served as `widgets/<id>.js`; `native` is an
+   * NSH TSX component in `app/` that default-exports the widget, rendered
+   * from the App's native package (only in an App whose `app.runtime` is
+   * `native`).
+   */
+  runtime: widgetRuntimeSchema.default('web'),
 });
 
 export const cronJobSchema = z
@@ -913,6 +936,46 @@ export const sourceManifestSchema = z
         path: ['keyboard', 'reserve'],
       });
     }
+    manifest.widgets.forEach((widget, index) => {
+      if (widget.runtime !== 'native') return;
+      const path = ['widgets', index, 'runtime'];
+      if (manifest.app?.runtime !== 'native') {
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            `widget "${widget.id}" has runtime "native", but app.runtime is not "native": ` +
+            'a native widget renders from the App\'s native package. Set app.runtime to "native", ' +
+            `or give widget "${widget.id}" runtime "web"`,
+          path,
+        });
+        return;
+      }
+      if (!manifest.capabilities.frontend) {
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            `widget "${widget.id}" has runtime "native", which needs capabilities.frontend: ` +
+            "a native widget is built into the App's native frontend",
+          path,
+        });
+      }
+      const entry = widget.entry.replace(/\\/g, '/').replace(/^\.\//, '');
+      if (
+        !/^app\/.+\.tsx?$/.test(entry) ||
+        entry === manifest.app.entry.replace(/^\.\//, '') ||
+        entry === NATIVE_GENERATED_ENTRY ||
+        entry === NATIVE_GENERATED_WIDGETS
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            `native widget "${widget.id}" entry must be a .tsx or .ts file under app/ ` +
+            '(for example app/widgets/counter.tsx) that default-exports the widget, ' +
+            'other than the App entry',
+          path: ['widgets', index, 'entry'],
+        });
+      }
+    });
     if (manifest.capabilities.widgets && manifest.widgets.length === 0) {
       ctx.addIssue({
         code: 'custom',

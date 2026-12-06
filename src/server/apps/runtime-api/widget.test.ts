@@ -52,3 +52,23 @@ it('returns 503 instead of serving an unsupported widget bundle', async () => {
   expect(response.status).toBe(503);
   await expect(response.text()).resolves.toContain('cannot run');
 });
+
+it('serves no script for a native widget, which the player page renders', async () => {
+  mocks.liveAppDeployment.mockResolvedValue({
+    state: 'live',
+    deploymentId: 'deployment-1',
+    manifest: {
+      widgets: [{ id: 'beds', name: 'Beds', runtime: 'native' }],
+    },
+  });
+
+  const response = await handleWidgetRequest({
+    request: new Request('https://hatch.test/api/app/example/widget/beds.js'),
+  });
+
+  expect(response.status).toBe(409);
+  await expect(response.text()).resolves.toContain(
+    '/embed/?surface=widget:beds',
+  );
+  expect(mocks.readLiveBuildFile).not.toHaveBeenCalled();
+});

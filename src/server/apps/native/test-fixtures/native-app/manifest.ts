@@ -38,7 +38,7 @@ export default defineAppManifest({
     {
       id: 'counter',
       name: 'Counter',
-      entry: 'widgets/counter.tsx',
+      entry: 'widgets/counter.ts',
       defaultSize: { w: 4, h: 3 },
     },
   ],

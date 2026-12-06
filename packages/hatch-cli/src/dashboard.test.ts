@@ -1,4 +1,7 @@
+import { createRouterTransport } from '@connectrpc/connect';
 import { describe, expect, it } from 'vitest';
+import { DashboardService } from '../../hatch-platform-api/gen/hatch/platform/v1/dashboard_pb';
+import { cliClient } from './client';
 import { parseDashboardCommand } from './dashboard';
 
 const command = (...args: string[]) => parseDashboardCommand(args, 0).command;
@@ -216,5 +219,51 @@ describe('dashboard command arguments', () => {
         args,
         code: 'invalid_arguments',
       });
+  });
+});
+
+describe('dashboard command output', () => {
+  it('names each widget runtime, web for one the platform left unset', async () => {
+    const widget = {
+      appId: 'app-notes',
+      appSlug: 'notes',
+      name: 'Beds',
+      defaultSize: { w: 4, h: 3 },
+    };
+    const client = cliClient(
+      createRouterTransport(({ service }) => {
+        service(DashboardService, {
+          getDashboard: () => ({
+            detail: {
+              dashboard: { id: 'home', name: 'Home' },
+              widgets: [
+                { ...widget, id: 'p1', widgetId: 'beds', runtime: 'native' },
+                { ...widget, id: 'p2', widgetId: 'paths', runtime: 'web' },
+                { ...widget, id: 'p3', widgetId: 'older' },
+              ],
+            },
+          }),
+          listAvailableWidgets: () => ({
+            widgets: [
+              { ...widget, widgetId: 'beds', runtime: 'native' },
+              { ...widget, widgetId: 'older' },
+            ],
+          }),
+        });
+      }),
+    );
+    const detail = await client.dashboards.get('home');
+    expect(
+      detail.widgets.map(({ widgetId, runtime }) => [widgetId, runtime]),
+    ).toEqual([
+      ['beds', 'native'],
+      ['paths', 'web'],
+      ['older', 'web'],
+    ]);
+    const available = await client.dashboards.availableWidgets({ limit: 10 });
+    expect(available.widgets.map(({ runtime }) => runtime)).toEqual([
+      'native',
+      'web',
+    ]);
   });
 });

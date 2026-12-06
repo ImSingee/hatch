@@ -147,6 +147,80 @@ describe('frontend runtime manifest', () => {
   });
 });
 
+describe('widget runtime manifest', () => {
+  const source = (
+    app: Record<string, unknown> | undefined,
+    widget: Record<string, unknown>,
+  ) => ({
+    id: 'demo',
+    name: 'Demo',
+    capabilities: { frontend: app !== undefined, widgets: true },
+    ...(app ? { app: { entry: 'app/main.tsx', routes: [], ...app } } : {}),
+    widgets: [
+      { id: 'beds', name: 'Beds', entry: 'widgets/beds.tsx', ...widget },
+    ],
+  });
+
+  it('defaults to web and records only native widgets', () => {
+    for (const runtime of [undefined, 'web']) {
+      const parsed = parseSourceManifest(source({}, { runtime }));
+      expect(parsed.widgets[0]?.runtime).toBe('web');
+      expect(normalizeManifest(parsed).widgets[0]).not.toHaveProperty(
+        'runtime',
+      );
+    }
+    // A native App keeps web widgets working.
+    expect(
+      parseSourceManifest(source({ runtime: 'native' }, {})).widgets[0]
+        ?.runtime,
+    ).toBe('web');
+    const native = parseSourceManifest(
+      source(
+        { runtime: 'native' },
+        { runtime: 'native', entry: 'app/widgets/beds.tsx' },
+      ),
+    );
+    expect(normalizeManifest(native).widgets[0]?.runtime).toBe('native');
+  });
+
+  it('rejects a native widget outside a native App, naming the widget', () => {
+    for (const app of [{}, { runtime: 'web' }]) {
+      expect(() =>
+        parseSourceManifest(
+          source(app, { runtime: 'native', entry: 'app/widgets/beds.tsx' }),
+        ),
+      ).toThrow(
+        /widget "beds" has runtime "native", but app\.runtime is not "native"/,
+      );
+    }
+    // A widget-only App has no native frontend to render it.
+    expect(() =>
+      parseSourceManifest(
+        source(undefined, { runtime: 'native', entry: 'app/widgets/beds.tsx' }),
+      ),
+    ).toThrow(/widget "beds"/);
+  });
+
+  it('takes a native widget entry only from app/, beside the App entry', () => {
+    for (const entry of [
+      'widgets/beds.tsx',
+      'app/widgets/beds.js',
+      'app/main.tsx',
+      'app/__hatch_entry.tsx',
+      'app/__hatch_widgets.tsx',
+    ]) {
+      expect(() =>
+        parseSourceManifest(
+          source({ runtime: 'native' }, { runtime: 'native', entry }),
+        ),
+      ).toThrow(/widget "beds"/);
+    }
+    expect(() =>
+      parseSourceManifest(source({ runtime: 'native' }, { runtime: 'html' })),
+    ).toThrow(/widget runtime must be one of: web, native/);
+  });
+});
+
 describe('backend manifest', () => {
   const source = (backend: Record<string, unknown>) => ({
     id: 'demo',

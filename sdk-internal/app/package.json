@@ -51,6 +51,10 @@
       "types": "./dist/native-rpc.d.ts",
       "default": "./dist/native-rpc.js"
     },
+    "./widget": {
+      "types": "./dist/widget.d.ts",
+      "default": "./dist/widget.js"
+    },
     "./native/player": {
       "types": "./dist/native-player.d.ts",
       "default": "./dist/native-player.js"

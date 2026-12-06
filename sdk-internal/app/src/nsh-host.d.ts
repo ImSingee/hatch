@@ -17,4 +17,11 @@ declare module 'nsh' {
     available(): boolean;
   };
   export function setTheme(theme: unknown): void;
+  export interface Signal<T> {
+    (): T;
+    set(value: T): void;
+    update(fn: (value: T) => T): void;
+  }
+  export function signal<T>(value: T): Signal<T>;
+  export function cleanup(fn: () => void): void;
 }

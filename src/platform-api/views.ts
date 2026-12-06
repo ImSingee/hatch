@@ -154,6 +154,8 @@ export const appManifestViewSchema = z.object({
       url: str,
       defaultSize: footprint,
       supportedSizes: z.array(footprint),
+      // Deployments record only `native`; every other widget runs on `web`.
+      runtime: z.enum(['web', 'native']).default('web'),
     }),
   ),
   rpc: z.object({ url: str, service: str }).optional(),

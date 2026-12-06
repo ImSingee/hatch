@@ -62,6 +62,15 @@ bridge add no command: they are how a frame renders an App, the same as the
 Web UI, and the bridge's requests are the existing App RPC and Data API
 calls (see [Native App runtime](app-native-runtime.md)).
 
+Each widget's `runtime` (`web` or `native`, see
+[Native App runtime](app-native-runtime.md#manifest)) is in the deployment's
+normalized manifest, which `app deploy` and `app deployments get` print,
+and `dashboard get` and `dashboard widget available`
+print it for every placed and available widget (`DashboardWidget.runtime`,
+`AvailableWidget.runtime`). The Desk's native widget frames add no command:
+placing, sizing, refreshing and removing a widget are the existing dashboard
+commands and the Desk's refresh, whatever the widget's runtime.
+
 `app create`, `clone`, `update` and `adopt` prepare a native App's checkout
 with the `nsh.json` and `app/tsconfig.json` a deploy generates (the SDK from
 `SdkService/GetSdk` carries them; the CLI adds the App's name, id and entry),
