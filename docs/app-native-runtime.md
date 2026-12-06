@@ -110,15 +110,30 @@ the platform and their apps separately, so an upgrade goes in two steps:
    format is unchanged (`hatch-nshpkg version` prints it). An App whose own
    code (`app/custom/`) uses an NSH API the new release removed stops loading
    on the new apps (it still runs on the web); its source must change first
-   (`skills/app-compatibility`).
+   (`skills/app-compatibility`). A package keeps its imports of NSH modules
+   as written, so searching every deployment's package input finds these
+   Apps before the apps are released. For the APIs NSH 0.8 removed:
+
+   ```bash
+   rg -l -P 'import\{[^}]*\bShare\b[^}]*\}from"nsh"|import\{[^}]*\b(Switch|SegmentedControl|DateTimePicker)\b[^}]*\}from"nsh/mobile"' \
+     "$HATCH_DATA_DIR"/artifacts/*/*/native-package/bundle.js
+   ```
+
+   The path names the App id and the deployment id; an older deployment
+   matters too, since a rollback makes it live again.
+
 2. **Then the platform.** A package needs the runtime it was built with or a
    newer one, so once the platform builds with the new release, its new
    deployments open only in apps that have it. An older app refuses such a
-   package, and the App page asks the person to update the app (it reads the
-   refusal, `runtimeOutdated`). A test keeps the platform's pin at or below
-   the apps' runtimes. The Builder moves with the platform: a build from the
-   other release is refused, and retrying it on the upgraded Builder works.
-   A `--local` deploy needs the new `nsh` on that machine.
+   package. The macOS app shows the App page the platform serves, so even an
+   old one asks the person to update the app (the page reads the refusal,
+   `runtimeOutdated`); the Mobile app does the same from the release that
+   moved it to NSH 0.8.1, and an earlier Mobile build shows NSH's own
+   sentence ("the package needs runtime … or newer"). A test keeps the
+   platform's pin at or below the apps' runtimes. The Builder moves with the
+   platform: a build from the other release is refused, and retrying it on
+   the upgraded Builder works. A `--local` deploy needs the new `nsh` on
+   that machine.
 
 Rollbacks and re-signing keep working across an upgrade: `hatch-nshpkg`
 packs a package input whatever NSH release extracted it (the input format is
