@@ -195,6 +195,16 @@ export function writeOther(
   return { ...draft, [question.id]: { ...picked, other: true, text } };
 }
 
+/** The user's own answer is picked and the question still allows one. A
+ * draft the App restores, or a question that stops allowing an answer of
+ * the user's own, can hold one the card no longer shows. */
+function otherPicked(
+  current: AskDraft[string],
+  question: AskQuestion,
+): boolean {
+  return current.other && question.allowOther !== false;
+}
+
 /** The question is answered: an option is picked, or the user's own
  * answer is picked and written. */
 export function questionAnswered(
@@ -202,13 +212,14 @@ export function questionAnswered(
   question: AskQuestion,
 ): boolean {
   const current = draftOf(draft, question.id);
-  if (current.other && current.text.trim().length === 0) return false;
+  const other = otherPicked(current, question);
+  if (other && current.text.trim().length === 0) return false;
   // Only picks among the question's current options count, as
   // `askAnswers` sends only those.
   const picked = current.selected.some((id) =>
     question.options.some((option) => option.id === id),
   );
-  return picked || current.other;
+  return picked || other;
 }
 
 /** Every question is answered. */
@@ -230,7 +241,7 @@ export function askAnswers(
       .map((option) => option.id)
       .filter((id) => current.selected.includes(id));
     const text = current.text.trim();
-    return current.other && text.length > 0
+    return otherPicked(current, question) && text.length > 0
       ? { questionId: question.id, selectedOptionIds, customText: text }
       : { questionId: question.id, selectedOptionIds };
   });

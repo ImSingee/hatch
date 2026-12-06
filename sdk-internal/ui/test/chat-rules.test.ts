@@ -132,6 +132,17 @@ describe('ask answers', () => {
     expect(askComplete(draft, [replaced])).toBe(false);
   });
 
+  it('ignores an answer of the user’s own the question no longer allows', () => {
+    const draft = writeOther({}, single, 'After the frost');
+    const closed = { ...single, allowOther: false };
+    expect(askComplete(draft, [closed])).toBe(false);
+    const picked = pickOption(draft, multiple, 'north');
+    const closedMultiple = { ...multiple, allowOther: false };
+    expect(
+      askAnswers(writeOther(picked, multiple, 'Pots'), [closedMultiple]),
+    ).toEqual([{ questionId: 'beds', selectedOptionIds: ['north'] }]);
+  });
+
   it('treats a question id the draft does not hold as unanswered', () => {
     const question = { ...single, id: 'constructor' };
     expect(askComplete({}, [question])).toBe(false);
