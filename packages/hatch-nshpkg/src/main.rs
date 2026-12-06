@@ -631,17 +631,15 @@ fn read_input(dir: &Path) -> Result<(Input, Contents)> {
             format!("{INPUT_FILE} is {}, not {INPUT_FORMAT}", input.format),
         ));
     }
-    if input.nsh_package != NSH_PACKAGE_VERSION {
-        return Err(refused(
-            "invalid_input",
-            format!(
-                "the input was extracted for nsh-package {}, this tool is {NSH_PACKAGE_VERSION}",
-                input.nsh_package
-            ),
-        ));
-    }
+    // Any NSH release may have extracted the input: its format is this
+    // tool's, and the package records the input's own minimum runtime, so
+    // the deployments built before an NSH upgrade (or after one that was
+    // undone) keep their packages for rollbacks and re-signing. Bytecode is
+    // tied to one runtime: it is kept only for this tool's, and a shell
+    // runs the source otherwise.
     let mut source = None;
     let mut bytecode = None;
+    let mut seen_bytecode = false;
     let mut source_map = None;
     let mut assets = Vec::new();
     for file in &input.files {
@@ -670,13 +668,16 @@ fn read_input(dir: &Path) -> Result<(Input, Contents)> {
                 );
             }
             "bytecode" => {
-                if bytecode.is_some() {
+                if seen_bytecode {
                     return Err(twice());
                 }
+                seen_bytecode = true;
                 let version = input.bytecode_version.clone().ok_or_else(|| {
                     refused("invalid_input", "bytecode without a bytecode version")
                 })?;
-                bytecode = Some((data, version));
+                if version == BYTECODE_VERSION {
+                    bytecode = Some((data, version));
+                }
             }
             "sourceMap" => {
                 if source_map.is_some() {
@@ -709,6 +710,10 @@ fn read_input(dir: &Path) -> Result<(Input, Contents)> {
         }
     }
     let source = source.ok_or_else(|| refused("invalid_input", "the input has no source"))?;
+    // An input a newer NSH release extracted (after a downgrade) needs that
+    // runtime; this tool cannot sign for it.
+    nsh_package::check_min_runtime(&input.min_runtime)
+        .map_err(|e| refused("input_too_new", format!("{e}: upgrade the platform's NSH")))?;
     if !input.capabilities.is_object() {
         return Err(refused(
             "invalid_input",
@@ -953,6 +958,118 @@ mod tests {
             min_runtime: Some(NSH_PACKAGE_VERSION.into()),
         };
         build(&contents, &key, &certificate).unwrap()
+    }
+
+    /// Writes a package input as `extract` would, as an `nsh_package`
+    /// release extracted it, with bytecode compiled for `bytecode_version`.
+    fn input_dir(dir: &Path, nsh_package: &str, min_runtime: &str, bytecode_version: &str) {
+        let files_dir = dir.join(FILES_DIR);
+        fs::create_dir_all(&files_dir).unwrap();
+        let mut files = Vec::new();
+        for (path, kind, data) in [
+            ("bundle.js", "source", &b"export default 1;\n"[..]),
+            ("bundle.nshc", "bytecode", &b"not really bytecode"[..]),
+        ] {
+            fs::write(files_dir.join(path), data).unwrap();
+            files.push(InputFile {
+                path: path.into(),
+                kind: kind.into(),
+                size: data.len() as u64,
+                sha256: sha256(data),
+            });
+        }
+        let input = Input {
+            format: INPUT_FORMAT.into(),
+            nsh_package: nsh_package.into(),
+            app: InputApp {
+                id: "dev.hatch.app.sample".into(),
+                name: "Sample".into(),
+                version: "1.0.0".into(),
+            },
+            min_runtime: min_runtime.into(),
+            capabilities: json!({}),
+            bytecode_version: Some(bytecode_version.into()),
+            files,
+        };
+        fs::write(dir.join(INPUT_FILE), serde_json::to_vec(&input).unwrap()).unwrap();
+    }
+
+    /// The inputs of deployments made before an NSH upgrade still pack, so
+    /// their rollbacks and re-signing keep working: the package keeps the
+    /// input's minimum runtime, and bytecode only when this runtime runs
+    /// it. An input that needs a newer runtime than this tool's is refused.
+    #[test]
+    fn packs_inputs_other_nsh_releases_extracted() {
+        let base = temp_dir("inputs");
+        fs::create_dir_all(&base).unwrap();
+        let keys = base.join("keys");
+        let state = ok(keygen(&flags(&[
+            "--out",
+            keys.to_str().unwrap(),
+            "--apps",
+            "dev.hatch.app.*",
+            "--days",
+            "3650",
+        ])));
+        let key_id = state["activeReleaseKeyId"].as_str().unwrap().to_owned();
+        let pack_input = |name: &str, nsh: &str, min: &str, bytecode: &str| {
+            let dir = base.join(name);
+            input_dir(&dir, nsh, min, bytecode);
+            let out = base.join(format!("{name}.nshpkg"));
+            let result = pack(&flags(&[
+                "--input",
+                dir.to_str().unwrap(),
+                "--id",
+                "dev.hatch.app.sample",
+                "--app-version",
+                "1.0.0",
+                "--build",
+                "7",
+                "--key",
+                keys.join(format!("release/{key_id}.secret"))
+                    .to_str()
+                    .unwrap(),
+                "--cert",
+                keys.join(format!("release/{key_id}.cert"))
+                    .to_str()
+                    .unwrap(),
+                "--root",
+                keys.join("root.pub").to_str().unwrap(),
+                "--out",
+                out.to_str().unwrap(),
+            ]));
+            (result, out)
+        };
+
+        let (older, file) = pack_input("older", "0.6.1", "0.6.1", BYTECODE_VERSION);
+        let older = ok(older);
+        assert_eq!(older["bytecode"], true);
+        let bytes = fs::read(&file).unwrap();
+        assert_eq!(verify_signature(&bytes).unwrap().min_runtime(), "0.6.1");
+        let root =
+            PublicKey::from_base64(fs::read_to_string(keys.join("root.pub")).unwrap().trim())
+                .unwrap();
+        let mut store = TrustStore::new();
+        store.add_root(root);
+        let package = store.verify(&bytes, BYTECODE_VERSION).unwrap();
+        assert!(package.bytecode().is_some());
+
+        let (other, file) = pack_input(
+            "other-bytecode",
+            "0.6.1",
+            "0.6.1",
+            "quickjs-ng-0.0.0/bc1/le",
+        );
+        assert_eq!(ok(other)["bytecode"], false);
+        let package = store
+            .verify(&fs::read(&file).unwrap(), BYTECODE_VERSION)
+            .unwrap();
+        assert!(package.bytecode().is_none());
+        assert_eq!(package.source, "export default 1;\n");
+
+        let (newer, _) = pack_input("newer", "999.0.0", "999.0.0", BYTECODE_VERSION);
+        assert!(matches!(newer, Err(Failure::Refused("input_too_new", _))));
+        fs::remove_dir_all(&base).unwrap();
     }
 
     /// A rotated-in key signs packages shells accept, at the same build the

@@ -61,6 +61,7 @@ function candidates(): string[] {
 }
 
 let resolved: string | undefined;
+let resolvedBytecodeVersion: string | undefined;
 
 /** The absolute path of a `hatch-nshpkg` built for the pinned NSH release. */
 export function nshpkgBinary(): string {
@@ -78,10 +79,16 @@ export function nshpkgBinary(): string {
       timeout: 10_000,
     });
     let version: string | undefined;
+    let bytecodeVersion: string | undefined;
     let commands: unknown;
     try {
-      ({ nshPackage: version, commands } = JSON.parse(probe.stdout ?? '') as {
+      ({
+        nshPackage: version,
+        bytecodeVersion,
+        commands,
+      } = JSON.parse(probe.stdout ?? '') as {
         nshPackage?: string;
+        bytecodeVersion?: string;
         commands?: unknown;
       });
     } catch {
@@ -90,8 +97,14 @@ export function nshpkgBinary(): string {
     const missing = REQUIRED_COMMANDS.filter(
       (command) => !Array.isArray(commands) || !commands.includes(command),
     );
-    if (probe.status === 0 && version === NSH_VERSION && !missing.length) {
+    if (
+      probe.status === 0 &&
+      version === NSH_VERSION &&
+      typeof bytecodeVersion === 'string' &&
+      !missing.length
+    ) {
       resolved = file;
+      resolvedBytecodeVersion = bytecodeVersion;
       return file;
     }
     seen.push(
@@ -112,9 +125,20 @@ export function nshpkgBinary(): string {
   );
 }
 
+/**
+ * The bytecode format of the runtime `hatch-nshpkg` signs for. A package
+ * input carries its build's bytecode only into a package for this format;
+ * otherwise the package has the source alone.
+ */
+export function nshpkgBytecodeVersion(): string {
+  nshpkgBinary();
+  return resolvedBytecodeVersion!;
+}
+
 /** Forget the resolved binary (tests change HATCH_NSHPKG_BIN). */
 export function resetNshpkgBinary(): void {
   resolved = undefined;
+  resolvedBytecodeVersion = undefined;
 }
 
 /**
