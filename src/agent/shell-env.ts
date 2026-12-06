@@ -39,7 +39,7 @@ import {
 /**
  * A platform-owned directory holding one entry, `nsh`: a link to the pinned
  * binary the platform builds native Apps with (`HATCH_NSH_BIN` may name it
- * `nsh-0.7.0`, and its own directory may hold other tools). The Agent checks
+ * `nsh-0.8.1`, and its own directory may hold other tools). The Agent checks
  * a native App (`nsh check`, `nsh test`, `nsh build`) with the same release a
  * deploy uses. Empty where none is installed.
  */

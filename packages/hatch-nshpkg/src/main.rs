@@ -31,8 +31,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-/// The QuickJS bytecode format of the NSH 0.7.0 runtime. Packages carry
-/// bytecode only for this version; the version of `nsh-package` pins it.
+/// The QuickJS bytecode format of the NSH runtime `nsh-package` pins (0.7.0
+/// and 0.8.1 share it). Packages carry bytecode only for this version.
 const BYTECODE_VERSION: &str = "quickjs-ng-0.16.2+0fdea21/bc28/le";
 const NSH_PACKAGE_VERSION: &str = nsh_package::RUNTIME_VERSION;
 /// The format of the package input directory (`package-input.json`).
@@ -622,6 +622,17 @@ fn extract(flags: &Flags) -> Result<Value> {
 // ---------------------------------------------------------------- pack
 
 /// Reads a package input and checks every file against its hash.
+/// A runtime version as `nsh-package` reads one: MAJOR.MINOR.PATCH, with an
+/// optional pre-release or build suffix.
+fn runtime_version(version: &str) -> bool {
+    let core = version.split(['-', '+']).next().unwrap_or_default();
+    let parts: Vec<&str> = core.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
 fn read_input(dir: &Path) -> Result<(Input, Contents)> {
     let input: Input = serde_json::from_str(&read_text(&dir.join(INPUT_FILE))?)
         .map_err(|e| refused("invalid_input", format!("{INPUT_FILE}: {e}")))?;
@@ -710,6 +721,15 @@ fn read_input(dir: &Path) -> Result<(Input, Contents)> {
         }
     }
     let source = source.ok_or_else(|| refused("invalid_input", "the input has no source"))?;
+    if !runtime_version(&input.min_runtime) {
+        return Err(refused(
+            "invalid_input",
+            format!(
+                "the input's minimum runtime `{}` is not a version (MAJOR.MINOR.PATCH)",
+                input.min_runtime
+            ),
+        ));
+    }
     // An input a newer NSH release extracted (after a downgrade) needs that
     // runtime; this tool cannot sign for it.
     nsh_package::check_min_runtime(&input.min_runtime)
@@ -1088,6 +1108,14 @@ mod tests {
 
         let (newer, _) = pack_input("newer", "999.0.0", "999.0.0", BYTECODE_VERSION);
         assert!(matches!(newer, Err(Failure::Refused("input_too_new", _))));
+
+        // A minimum runtime that is not a version is a broken input, not one
+        // a newer NSH made.
+        let (malformed, _) = pack_input("malformed", "0.6.1", "latest", BYTECODE_VERSION);
+        assert!(matches!(
+            malformed,
+            Err(Failure::Refused("invalid_input", _))
+        ));
         fs::remove_dir_all(&base).unwrap();
     }
 

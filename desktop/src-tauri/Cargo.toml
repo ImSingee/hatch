@@ -52,6 +52,9 @@ nsh-i18n = "=0.8.1"
 nsh-macros = "=0.8.1"
 nsh-updater = "=0.8.1"
 nsh-package = "=0.8.1"
+# Only NSH crates depend on these; they are named for the pin alone.
+nsh-gpu = "=0.8.1"
+nsh-platform-apple = "=0.8.1"
 objc2-quartz-core = { version = "0.3", features = [
   "CALayer",
   "objc2-core-graphics",

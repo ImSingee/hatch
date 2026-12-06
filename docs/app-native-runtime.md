@@ -76,7 +76,7 @@ use the same release and compiler as a deploy.
 ## Toolchain
 
 The platform runs one pinned NSH release, `NSH_VERSION` in
-`src/server/apps/native/nsh-toolchain.ts` (0.7.0). It finds `nsh` at
+`src/server/apps/native/nsh-toolchain.ts` (0.8.1). It finds `nsh` at
 `HATCH_NSH_BIN`, then on `PATH`, `~/.local/bin`, `~/.nsh/bin` and
 `/opt/nsh/bin`, and refuses any binary whose `nsh --version` differs; the
 error says how to install the pinned release. The Docker image installs the
@@ -103,8 +103,10 @@ store below keeps every version's files. The image carries only the pinned
 The native shells are released apart from the platform, and people update
 the platform and their apps separately, so an upgrade goes in two steps:
 
-1. **The apps first.** The Mobile app (`mobile/native/nsh-sdk.json`) and the
-   macOS app (`desktop/src-tauri/Cargo.toml`) move to the new runtime and are
+1. **The apps first.** The Mobile app (`mobile/native/nsh-sdk.json`, and the
+   `com.longbridge.nsh:nsh` coordinate in
+   `mobile/native/android/runtime/build.gradle`) and the macOS app
+   (`desktop/src-tauri/Cargo.toml`) move to the new runtime and are
    released while the platform still builds with the old one. A newer runtime
    runs the packages older releases built, their bytecode too while its
    format is unchanged (`hatch-nshpkg version` prints it). An App whose own
@@ -267,7 +269,7 @@ and throws away, and puts the package and that key's root in the build
 package. The platform trusts neither. When it accepts the build
 (`finalizeBuild`), `hatch-nshpkg extract` opens the package with that root
 (the files arrived as the build wrote them), checks it is this App (its NSH
-id, name and version `1.0.0`, minimum runtime `0.7.0`, bytecode for this
+id, name and version `1.0.0`, minimum runtime `NSH_VERSION`, bytecode for this
 runtime) and that it declares exactly the capabilities the platform derives
 from the manifest it evaluated from the committed source
 (`nativePackageCapabilities`). A package that declares anything else fails
@@ -396,7 +398,7 @@ anything is signed under it. That is a separate, deliberate migration with
 no command. A leaked root key means resetting every shell's trust.
 
 `hatch-nshpkg` (`packages/hatch-nshpkg`) is built on the `nsh-package` crate
-of the pinned release (`=0.7.0`) from the repository's source and
+of the pinned release (`=0.8.1`) from the repository's source and
 `Cargo.lock`, in the Dockerfile's `nshpkg` stage and in CI; locally,
 `pnpm nshpkg:build` puts it in `bin/` (or set `HATCH_NSHPKG_BIN`).
 

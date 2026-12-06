@@ -64,8 +64,7 @@ jobs:
           echo "$(arg NSH_WEB_SHA256)  /tmp/nsh-web.tar.gz" | sha256sum -c -
           sudo tar -xzf /tmp/nsh.tar.gz -C /opt
           sudo tar -xzf /tmp/nsh-web.tar.gz -C /opt
-          sudo mkdir -p /opt/nsh/components
-          printf '{"version":"%s","commit":"%s"}' "$version" "$(arg NSH_COMMIT)" | sudo tee /opt/nsh/components/web.json
+          grep -q "\"version\": *\"${version}\"" /opt/nsh/components/web.json
           echo "HATCH_NSH_BIN=/opt/nsh/bin/nsh" >> "$GITHUB_ENV"
 
       # The Dockerfile's nshpkg stage pins the Rust release; native package

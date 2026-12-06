@@ -88,9 +88,16 @@ project(':hatch-app-runtime').projectDir = new File(rootDir, '../native/android/
     config.modResults.contents = insertAfter(
       config.modResults.contents,
       "maven { url 'https://www.jitpack.io' }",
-      'native/android/vendor/maven',
-      "    // NSH's nsh.aar (mobile/native/scripts/fetch-nsh-sdk.mjs).\n" +
-        '    maven { url "${rootDir}/../native/android/vendor/maven" }\n',
+      "includeGroup 'com.longbridge.nsh'",
+      "    // NSH's nsh.aar (mobile/native/scripts/fetch-nsh-sdk.mjs), checked by\n" +
+        '    // SHA-256 and served from here only: no other repository may\n' +
+        '    // provide com.longbridge.nsh.\n' +
+        '    exclusiveContent {\n' +
+        '      forRepository {\n' +
+        '        maven { url "${rootDir}/../native/android/vendor/maven" }\n' +
+        '      }\n' +
+        "      filter { includeGroup 'com.longbridge.nsh' }\n" +
+        '    }\n',
       'the root build.gradle has no allprojects repositories',
     );
     return config;

@@ -13,7 +13,7 @@ React Native or Expo in here: the Expo app reaches it through the thin module
 | `ios/HatchAppRuntime`         | Swift package: the engine manager (UIKit, NSH).                                                                                                                         |
 | `ios/HatchAppRuntime.podspec` | Both packages as one pod for the Expo app; the only pod that links NSH.                                                                                                 |
 | `android/core`                | Kotlin (JVM): the same core.                                                                                                                                            |
-| `android/runtime`             | Android library: the engine manager (NSH's `nsh.aar`).                                                                                                                  |
+| `android/runtime`             | Android library: the engine manager (NSH's `nsh.aar`, which Gradle takes only from `android/vendor/maven`).                                                                                                                  |
 | `fixtures/grant-probe`        | The engine tests' fixture App.                                                                                                                                          |
 
 ## What every engine gets

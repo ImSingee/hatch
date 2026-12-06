@@ -11,7 +11,7 @@ import path from 'node:path';
 import { REPO_ROOT, WORKSPACE_ROOT } from '~agent/paths';
 
 /** The NSH release native Apps are built with and the web player serves. */
-export const NSH_VERSION = '0.7.0';
+export const NSH_VERSION = '0.8.1';
 
 /**
  * Release archives the Docker image installs, by SHA-256. Keep in sync with
@@ -19,11 +19,11 @@ export const NSH_VERSION = '0.7.0';
  */
 export const NSH_RELEASE_SHA256 = {
   'nsh-linux-x86_64.tar.gz':
-    'd281bfa3d93d84e9831e1a97dfdb63104329fcc87a0a48c78db5aeabb00c0073',
+    '3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076',
   'nsh-linux-arm64.tar.gz':
-    '8392ec026bd32d1554b22f5ae8b574abcb746b502bc6ac93bcdca1436fdbbffc',
+    'abce29ca4316c14785978327860d378a9e44701bb3c91d1468073841166ba63e',
   'nsh-web.tar.gz':
-    'e951e78966a65af4d7a0bbcd08a4a5eef4f3b6b4adaec3b4b502df7c4fe8b4e6',
+    'c55c660bd0125bbfd803cba9522c5d93f3299e77c93fd749fce2b672dcdc94d5',
 } as const;
 
 export class NshToolchainError extends Error {

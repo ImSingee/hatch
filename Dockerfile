@@ -14,14 +14,14 @@ RUN CGO_ENABLED=0 go build -trimpath -o /hatch-tailscale .
 # --- Native Shell (NSH): builds and checks `native` App frontends ------------
 # Pinned by version and SHA-256 (src/server/apps/native/nsh-toolchain.ts keeps
 # the same values). The CLI finds its runtimes at bin/../runtime; the web
-# runtime component is installed beside it so deploys never download it.
+# runtime component (with its components/web.json) is installed beside it so
+# deploys never download it.
 FROM debian:trixie-slim AS nsh
 ARG TARGETARCH
-ARG NSH_VERSION=0.7.0
-ARG NSH_COMMIT=3f8ecd8
-ARG NSH_LINUX_X86_64_SHA256=d281bfa3d93d84e9831e1a97dfdb63104329fcc87a0a48c78db5aeabb00c0073
-ARG NSH_LINUX_ARM64_SHA256=8392ec026bd32d1554b22f5ae8b574abcb746b502bc6ac93bcdca1436fdbbffc
-ARG NSH_WEB_SHA256=e951e78966a65af4d7a0bbcd08a4a5eef4f3b6b4adaec3b4b502df7c4fe8b4e6
+ARG NSH_VERSION=0.8.1
+ARG NSH_LINUX_X86_64_SHA256=3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076
+ARG NSH_LINUX_ARM64_SHA256=abce29ca4316c14785978327860d378a9e44701bb3c91d1468073841166ba63e
+ARG NSH_WEB_SHA256=c55c660bd0125bbfd803cba9522c5d93f3299e77c93fd749fce2b672dcdc94d5
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && rm -rf /var/lib/apt/lists/*
@@ -39,22 +39,20 @@ RUN set -eu; \
   mkdir -p /opt; \
   tar -xzf /tmp/nsh.tar.gz -C /opt; \
   tar -xzf /tmp/nsh-web.tar.gz -C /opt; \
-  mkdir -p /opt/nsh/components; \
-  printf '{"version":"%s","commit":"%s"}' "$NSH_VERSION" "$NSH_COMMIT" \
-    > /opt/nsh/components/web.json; \
+  grep -q "\"version\": *\"${NSH_VERSION}\"" /opt/nsh/components/web.json; \
   /opt/nsh/bin/nsh --version | grep -q "^nsh ${NSH_VERSION} "; \
   rm -f /tmp/nsh.tar.gz /tmp/nsh-web.tar.gz
 
 # --- Package signing tool (hatch-nshpkg) --------------------------------------
 # Built from the repository's source with its committed Cargo.lock, which pins
-# `nsh-package` =0.7.0 (the NSH release above) and every dependency by
+# `nsh-package` =0.8.1 (the NSH release above) and every dependency by
 # checksum. It repacks native App packages with an activation's build number.
 FROM rust:1.97.1-slim-trixie AS nshpkg
 WORKDIR /build
 COPY packages/hatch-nshpkg/Cargo.toml packages/hatch-nshpkg/Cargo.lock ./
 COPY packages/hatch-nshpkg/src ./src
 RUN cargo build --locked --release \
-  && ./target/release/hatch-nshpkg version | grep -q '"nshPackage":"0.7.0"'
+  && ./target/release/hatch-nshpkg version | grep -q '"nshPackage":"0.8.1"'
 
 # --- Base image with pnpm ----------------------------------------------------
 # pnpm installs the platform itself and, at deploy time, the dependencies of
@@ -139,7 +137,7 @@ COPY --from=tailscale /hatch-tailscale /app/bin/hatch-tailscale
 # Signs native App packages (src/server/apps/native/nshpkg.ts finds it here).
 COPY --from=nshpkg /build/target/release/hatch-nshpkg /app/bin/hatch-nshpkg
 # It must run on this image's libc, not only where it was built.
-RUN /app/bin/hatch-nshpkg version | grep -q '"nshPackage":"0.7.0"'
+RUN /app/bin/hatch-nshpkg version | grep -q '"nshPackage":"0.8.1"'
 
 # Runtime needs: the built server, the full dependency tree (esbuild bundling,
 # tsc type checks and buf/protoc-gen-es codegen happen on every deploy, and
