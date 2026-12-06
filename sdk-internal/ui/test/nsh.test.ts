@@ -127,7 +127,7 @@ describe.skipIf(!nsh)('with NSH', () => {
     const root = fixture('widget', { widgets: true });
     expect(run(['check', 'app/__hatch_entry.tsx'], root)).toMatch(/^ok\n/);
     const output = run(['test', 'app/widget.test.tsx'], root);
-    expect(output).toMatch(/^ok\n[\s\S]*5 passed/);
+    expect(output).toMatch(/^ok\n[\s\S]*6 passed/);
     // The generated entry renders after NSH took in the theme's tokens.
     expect(output).not.toMatch(/unknown class/);
   }, 240_000);

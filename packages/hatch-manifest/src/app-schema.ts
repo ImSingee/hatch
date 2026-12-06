@@ -959,10 +959,11 @@ export const sourceManifestSchema = z
           path,
         });
       }
-      const entry = widget.entry.replace(/\\/g, '/').replace(/^\.\//, '');
+      const entry = canonicalEntry(widget.entry);
       if (
+        !entry ||
         !/^app\/.+\.tsx?$/.test(entry) ||
-        entry === manifest.app.entry.replace(/^\.\//, '') ||
+        entry === canonicalEntry(manifest.app.entry) ||
         entry === NATIVE_GENERATED_ENTRY ||
         entry === NATIVE_GENERATED_WIDGETS
       ) {
@@ -971,7 +972,7 @@ export const sourceManifestSchema = z
           message:
             `native widget "${widget.id}" entry must be a .tsx or .ts file under app/ ` +
             '(for example app/widgets/counter.tsx) that default-exports the widget, ' +
-            'other than the App entry',
+            'other than the App entry, written with "/" and without ".." segments',
           path: ['widgets', index, 'entry'],
         });
       }
@@ -984,6 +985,20 @@ export const sourceManifestSchema = z
       });
     }
   });
+
+/**
+ * An App-root relative source path with its `.` and empty segments dropped
+ * (`app/./main.tsx` and `app//main.tsx` are `app/main.tsx`), so two
+ * spellings of one file compare equal. Null for a path the generated widget
+ * registry cannot import: one with a backslash or a `..` segment.
+ */
+function canonicalEntry(entry: string): string | null {
+  const segments = entry.split('/');
+  if (entry.includes('\\') || segments.includes('..')) return null;
+  return segments
+    .filter((segment) => segment !== '' && segment !== '.')
+    .join('/');
+}
 
 export type SourceManifest = z.infer<typeof sourceManifestSchema>;
 export type AppCapabilitiesShape = z.infer<typeof capabilitiesSchema>;

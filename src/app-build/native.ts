@@ -155,17 +155,28 @@ export function createHost() {
 const NSH_PAGE_FILE =
   /^(?:index\.html|manifest\.webmanifest|nsh-(?:start|prefetch)\.[0-9a-f]{8,}\.js|nsh-page\.[0-9a-f]{8,}\.css|icons\/[\w.-]+\.png)$/;
 
-/** How long the start-up check may run before the deploy fails. */
-const SMOKE_TIMEOUT_MS = 60_000;
-
-/** How long the start-up check lets each surface run. */
+/**
+ * How long the start-up check lets each surface run: as long as
+ * `nsh test <entry>` runs an App (about 1.2 s), since NSH's `open` reports
+ * no "started" to wait for and a start-up error may come from a later task.
+ */
 const SMOKE_SURFACE_WAIT_MS = 1_200;
 
 /**
- * Where the start-up check's test file goes, below the App root (`nsh test`
- * finds the App from the file). The build owns it.
+ * How long the start-up check may run before the deploy fails: a minute
+ * for NSH and the App's own surface, and as long again as each widget's
+ * run (`nsh test` starts the surfaces one after another) with room for its
+ * engine to start, so no number of widgets alone fails a deploy.
  */
-const SMOKE_TEST_FILE = '.hatch-build/surfaces.test.ts';
+export function nativeSmokeTimeoutMs(widgetCount: number): number {
+  return 60_000 + widgetCount * (SMOKE_SURFACE_WAIT_MS + 3_800);
+}
+
+/**
+ * The start-up check of an App with native widgets, beside the generated
+ * entry: `nsh test` finds the App from the file. The build owns it.
+ */
+export const NATIVE_GENERATED_SURFACES_TEST = 'app/__hatch_surfaces.test.ts';
 
 /** A widget the native frontend renders on a surface of its own. */
 export type NativeWidget = {
@@ -274,7 +285,11 @@ async function prepareEntry(
   widgets: readonly NativeWidget[],
 ): Promise<string> {
   if (widgets.length === 0) return appEntry;
-  const generated = [NATIVE_GENERATED_ENTRY, NATIVE_GENERATED_WIDGETS];
+  const generated = [
+    NATIVE_GENERATED_ENTRY,
+    NATIVE_GENERATED_WIDGETS,
+    NATIVE_GENERATED_SURFACES_TEST,
+  ];
   const authored: string[] = [];
   for (const file of generated) {
     if (await fs.lstat(path.join(src, file)).catch(() => null)) {
@@ -406,19 +421,6 @@ export async function buildNativeFrontend(
     }),
     'utf8',
   );
-  // The start-up check runs every surface; written before the sandbox
-  // identity takes the build copy over.
-  const smokeTest = path.join(src, ...SMOKE_TEST_FILE.split('/'));
-  await fs.rm(path.dirname(smokeTest), { recursive: true, force: true });
-  await fs.mkdir(path.dirname(smokeTest), { recursive: true });
-  await fs.writeFile(
-    smokeTest,
-    nativeSmokeTest(
-      path.posix.relative(path.posix.dirname(SMOKE_TEST_FILE), entry),
-      widgets,
-    ),
-    'utf8',
-  );
   await fs.writeFile(
     path.join(src, 'app', 'tsconfig.json'),
     nativeEntryTsconfig(),
@@ -508,11 +510,25 @@ export async function buildNativeFrontend(
         recursive: true,
         force: true,
       });
-      // The check runs App code as the sandbox identity, once per surface.
+      // The check runs App code as the sandbox identity: the App's entry,
+      // or with native widgets a generated test of every surface (the App,
+      // then each widget), beside the generated entry in `app/`.
+      let smokeTarget = app.entry;
+      if (widgets.length > 0) {
+        smokeTarget = NATIVE_GENERATED_SURFACES_TEST;
+        await fs.writeFile(
+          path.join(src, ...NATIVE_GENERATED_SURFACES_TEST.split('/')),
+          nativeSmokeTest(
+            `./${path.posix.relative(path.posix.dirname(NATIVE_GENERATED_SURFACES_TEST), entry)}`,
+            widgets,
+          ),
+          'utf8',
+        );
+      }
       await nshRun(
         'Start-up check (nsh test)',
-        ['test', SMOKE_TEST_FILE, '--web-host', smokeHost],
-        { sandboxed: true, timeoutMs: SMOKE_TIMEOUT_MS },
+        ['test', smokeTarget, '--web-host', smokeHost],
+        { sandboxed: true, timeoutMs: nativeSmokeTimeoutMs(widgets.length) },
       );
 
       // 5) The linked web module and its engine.

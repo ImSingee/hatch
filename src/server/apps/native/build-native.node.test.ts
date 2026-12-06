@@ -10,7 +10,11 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppBuildError, buildApp } from '../build';
 import { NATIVE_GENERATED_ENTRY } from '../../../../packages/hatch-manifest/src/app-schema';
-import { NATIVE_HOST_CALLS, nshAppId } from '../../../app-build/native';
+import {
+  NATIVE_HOST_CALLS,
+  nativeSmokeTimeoutMs,
+  nshAppId,
+} from '../../../app-build/native';
 import { NATIVE_WIDGET_HOST_CALLS } from '../../../app-native-config';
 import {
   nshBinary,
@@ -207,6 +211,17 @@ describe('the NSH app id', () => {
   });
 });
 
+describe('the start-up check budget', () => {
+  it('gives every native widget its run, however many an App has', () => {
+    // Each surface runs 1.2 s on an engine of its own, one after another.
+    for (const widgets of [0, 1, 50, 200]) {
+      expect(nativeSmokeTimeoutMs(widgets)).toBeGreaterThanOrEqual(
+        60_000 + widgets * 1_200 * 2,
+      );
+    }
+  });
+});
+
 describe.skipIf(!nshAvailable())(
   'native App deploy checks',
   { timeout: 240_000 },
@@ -322,6 +337,41 @@ describe.skipIf(!nshAvailable())(
       }
     });
 
+    it('keeps the build staging directory, which the backend bundle is written to later', async () => {
+      // On the Builder the sandbox identity owns `.hatch-build`, made before
+      // the hand-over: a native build that replaced it would leave a
+      // directory the sandboxed backend bundle cannot write to. The staged
+      // API descriptor stands for its contents; nsh checks it is still there.
+      const real = nshBinary();
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hatch-nsh-'));
+      tempDirs.push(dir);
+      await fs.chmod(dir, 0o755);
+      const wrapper = path.join(dir, 'nsh');
+      await fs.writeFile(
+        wrapper,
+        [
+          '#!/bin/sh',
+          'case "$1" in test|package)',
+          '  [ -f .hatch-build/api.binpb ] || { echo "staging directory emptied before nsh $1" >&2; exit 3; }',
+          'esac',
+          `exec ${JSON.stringify(real)} "$@"`,
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+      vi.stubEnv('HATCH_NSH_BIN', wrapper);
+      resetNshBinary();
+      try {
+        const { sourceDir, outputDir } = await templateSource();
+        const result = await buildApp('demo', { sourceDir, outputDir });
+        expect(result.log).toContain('$ nsh test app/__hatch_surfaces.test.ts');
+        expect(result.log).toContain('bundled backend');
+      } finally {
+        vi.unstubAllEnvs();
+        resetNshBinary();
+      }
+    });
+
     it('builds the default template, which uses @hatch/ui, with no custom files', async () => {
       const { sourceDir, outputDir } = await templateSource();
       const result = await buildApp('demo', { sourceDir, outputDir });
@@ -355,7 +405,7 @@ describe.skipIf(!nshAvailable())(
         fs.access(path.join(outputDir, 'widgets', 'counter.js')),
       ).rejects.toMatchObject({ code: 'ENOENT' });
       expect(result.log).toContain(`$ nsh check ${NATIVE_GENERATED_ENTRY}`);
-      expect(result.log).toContain('$ nsh test .hatch-build/surfaces.test.ts');
+      expect(result.log).toContain('$ nsh test app/__hatch_surfaces.test.ts');
       expect(result.log).toContain('starts widget:counter');
     });
 
@@ -376,7 +426,7 @@ describe.skipIf(!nshAvailable())(
       expect(message).toContain('starts widget:counter');
       expect(message).toContain('fixture widget failure');
       // The App's own surface still started.
-      expect(message).toContain('✓ .hatch-build/surfaces.test.ts › starts app');
+      expect(message).toContain('✓ app/__hatch_surfaces.test.ts › starts app');
     });
 
     it('names a native widget whose component file is missing', async () => {
@@ -722,9 +772,8 @@ describe.skipIf(!nshAvailable())(
           'app/main.tsx': main,
         });
         const result = await buildApp('demo', { sourceDir, outputDir });
-        expect(result.log).toContain(
-          '$ nsh test .hatch-build/surfaces.test.ts',
-        );
+        // Without native widgets the check runs the App's entry.
+        expect(result.log).toContain('$ nsh test app/main.tsx');
         // The App saw its request refused (a pending one would not count).
         expect(result.log).toMatch(/request denied:.*is not granted/);
         expect(requests).toEqual([]);

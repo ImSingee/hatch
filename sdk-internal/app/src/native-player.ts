@@ -525,6 +525,30 @@ export function surfaceParam(search: string): string | undefined {
   return undefined;
 }
 
+/** The widget reports (`NATIVE_WIDGET_HOST_CALLS` of the platform). */
+const WIDGET_HOST_CALLS = [
+  'hatch.widget.refreshable',
+  'hatch.widget.refreshed',
+];
+
+/**
+ * The grant the page's engine runs under: the App's (`config.grant`), less
+ * the widget reports unless the page shows a widget (`?surface=widget:<id>`),
+ * as on a shell, which grants them only to a widget's engine.
+ */
+export function surfaceGrant(grant: string, search: string): string {
+  if (surfaceParam(search)?.startsWith('widget:')) return grant;
+  const document = JSON.parse(grant) as { host?: unknown };
+  if (!Array.isArray(document.host)) return grant;
+  return JSON.stringify({
+    ...document,
+    host: document.host.filter(
+      (name: unknown) =>
+        typeof name !== 'string' || !WIDGET_HOST_CALLS.includes(name),
+    ),
+  });
+}
+
 /**
  * What the App reads as `host.params` when it starts. `packageBuild` is the
  * content of the page's package build `<meta>` (`NATIVE_PACKAGE_BUILD_META`),
@@ -767,8 +791,11 @@ export async function startNativePlayer(): Promise<void> {
     return true;
   };
   // Shown on the page, and told to the surface (a Desk widget shows its
-  // own error state).
+  // own error state). A page that failed stays failed: an engine error
+  // while the module ran is not undone by the module finishing.
+  let hasFailed = false;
   const failed = (message: string) => {
+    hasFailed = true;
     fail(message);
     post({ type: 'failed', message });
   };
@@ -981,7 +1008,7 @@ export async function startNativePlayer(): Promise<void> {
       apply(message);
     }
     await created.runModule(appUrl(config.app.code), {
-      capabilities: config.grant,
+      capabilities: surfaceGrant(config.grant, location.search),
       appId: config.nshAppId,
       chunks: mapValues(config.app.chunks, appUrl),
       nativeExports: config.app.nativeExports,
@@ -994,7 +1021,7 @@ export async function startNativePlayer(): Promise<void> {
       ),
     });
     unitsRelay?.started();
-    post({ type: 'started' });
+    if (!hasFailed) post({ type: 'started' });
     created.preloadSides(sides);
   } catch (error) {
     failed(error instanceof Error ? error.message : String(error));

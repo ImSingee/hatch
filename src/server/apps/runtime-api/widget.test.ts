@@ -58,6 +58,7 @@ it('serves no script for a native widget, which the player page renders', async 
     state: 'live',
     deploymentId: 'deployment-1',
     manifest: {
+      app: { url: '/app/garden' },
       widgets: [{ id: 'beds', name: 'Beds', runtime: 'native' }],
     },
   });
@@ -68,7 +69,7 @@ it('serves no script for a native widget, which the player page renders', async 
 
   expect(response.status).toBe(409);
   await expect(response.text()).resolves.toContain(
-    '/embed/?surface=widget:beds',
+    "the App's player page (/app/garden/embed/?surface=widget:beds).",
   );
   expect(mocks.readLiveBuildFile).not.toHaveBeenCalled();
 });

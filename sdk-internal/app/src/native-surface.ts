@@ -56,8 +56,13 @@ function themeIdentity(value: Record<string, unknown>): ThemeIdentity | null {
 /** A widget's footprint on the Desk grid. */
 export type WidgetUnits = { w: number; h: number };
 
-/** Largest grid span a widget takes (the manifest's limit). */
-const MAX_WIDGET_UNITS = 12;
+/**
+ * Largest footprint the Desk gives a widget: its grid's columns, and its
+ * tallest placement (`DASHBOARD_MAX_HEIGHT`), which a resized free-form
+ * widget can reach beyond the manifest's 12.
+ */
+const MAX_WIDGET_COLUMNS = 12;
+const MAX_WIDGET_ROWS = 100;
 const MAX_REQUEST_ID_LENGTH = 128;
 const MAX_MESSAGE_LENGTH = 2_048;
 
@@ -109,12 +114,11 @@ function isObject(value: unknown): value is Record<string, unknown> {
 export function widgetUnitsIn(value: unknown): WidgetUnits | null {
   if (!isObject(value)) return null;
   const { w, h } = value;
-  const span = (n: unknown): n is number =>
-    typeof n === 'number' &&
-    Number.isInteger(n) &&
-    n >= 1 &&
-    n <= MAX_WIDGET_UNITS;
-  return span(w) && span(h) ? { w, h } : null;
+  const span = (n: unknown, max: number): n is number =>
+    typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= max;
+  return span(w, MAX_WIDGET_COLUMNS) && span(h, MAX_WIDGET_ROWS)
+    ? { w, h }
+    : null;
 }
 
 function requestIdIn(value: unknown): string | null {

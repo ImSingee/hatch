@@ -212,16 +212,19 @@ and schema). In the disposable build copy it:
      not followed, and its streaming calls fail at run time with
      `unimplemented`.
 4. `nsh build --release`; a warning about an unknown class fails the deploy.
-5. Start-up check: `nsh test .hatch-build/surfaces.test.ts --web-host
-   <canned host>`, a generated test file that opens the entry once per
-   surface, each on an engine of its own: the App (no `surface`), then each
-   native widget with `host.params` `{ surface: 'widget:<id>', units }` (its
-   `defaultSize`). Each runs headless for about 1.2 s; a throw while
-   rendering or starting fails the deploy and names the surface. This runs App code, so on the Builder it runs under the sandbox
-   identity (refused in production without it, like manifest evaluation),
-   with the generated grant (no network, files or URLs), a canned host that
-   answers `hatch.rpc` with empty messages, `hatch.data.query` with no
-   rows and the widget reports with `{ ok: true }`, and a 60 s limit.
+5. Start-up check: `nsh test app/main.tsx --web-host <canned host>`. NSH
+   opens the App headless for about 1.2 s; a throw while rendering or
+   starting fails the deploy. With native widgets it runs
+   `nsh test app/__hatch_surfaces.test.ts` instead, a generated test file
+   that opens the generated entry once per surface, each on an engine of its
+   own for the same 1.2 s: the App (no `surface`), then each native widget
+   with `host.params` `{ surface: 'widget:<id>', units }` (its
+   `defaultSize`); a failure names the surface. This runs App code, so on
+   the Builder it runs under the sandbox identity (refused in production
+   without it, like manifest evaluation), with the generated grant (no
+   network, files or URLs), a canned host that answers `hatch.rpc` with
+   empty messages, `hatch.data.query` with no rows and the widget reports
+   with `{ ok: true }`, and a limit of 60 s plus 5 s per native widget.
 6. `nsh package --target web` links the App's module for the web player.
    Every file it writes must be a runtime file, an App file or a file of
    its own page (which the player page replaces); any other file, or a
@@ -679,8 +682,14 @@ change, offers a refresh only after `widget-refreshable { supported: true }`
 and shows it running until the matching `widget-refreshed`. A card loads its
 frame only while it is on screen and the page is visible, and unloads it
 1.5 s after it leaves, so only shown widgets run engines; each return
-starts a new frame. Units that change before the App runs become its
-launch `units`, and a change while it starts is sent once it has. The
+starts a new frame, as does a new player page (a reload, or the App's
+slug changed), which drops a refresh the old one was running. A frame that
+reports neither `started` nor `failed` within 30 s of loading shows the
+card's error and its Try again; after `failed` a frame stays failed. Units
+that change before the App runs become its launch `units`, and a change
+while it starts is sent once it has; the units go up to the Desk's 12
+columns and 100 rows. The player grants the widget reports only on a
+widget surface, as the shells do. The
 player page of a widget surface is transparent and the widget's root
 draws no background or padding: the card draws them, and the frame keeps
 the page's light color scheme so a dark Desk gives it no opaque backdrop.

@@ -154,7 +154,11 @@ export function surfaceOf(
  * of its own.
  */
 function WidgetRoot(props: { id: string }): JSX.Element {
-  const found = registry?.widgets[props.id];
+  // Only the registry's own entries: `constructor` is no widget.
+  const found =
+    registry && Object.hasOwn(registry.widgets, props.id)
+      ? registry.widgets[props.id]
+      : undefined;
   if (!registry || !found) return <MissingWidget id={props.id} />;
   const Widget = found;
   const host = registry.host;

@@ -240,4 +240,38 @@ describe.skipIf(!packageToolsAvailable())('a native package input', () => {
     expect(refusal).toMatchObject({ code: 'toolchain_mismatch' });
     expect(refusal.message).toContain('older hatch CLI or Builder');
   }, 120_000);
+
+  it('asks to upgrade a toolchain that dropped widgets[].runtime from the manifest', async () => {
+    // A toolchain from before native widgets writes the widget without its
+    // runtime; the platform's evaluation of the commit has it native.
+    const dir = path.join(root, 'package-old-widgets');
+    await fs.cp(packageDir, dir, { recursive: true });
+    const file = path.join(dir, BUILD_PACKAGE_MANIFEST);
+    const build = JSON.parse(await fs.readFile(file, 'utf8')) as {
+      manifest: SourceManifest;
+    };
+    const widget = {
+      id: 'beds',
+      name: 'Beds',
+      entry: 'app/widgets/beds.tsx',
+      defaultSize: { w: 4, h: 3 },
+    };
+    build.manifest = {
+      ...build.manifest,
+      capabilities: { ...build.manifest.capabilities, widgets: true },
+      widgets: [widget] as SourceManifest['widgets'],
+    };
+    await fs.writeFile(file, JSON.stringify(build), 'utf8');
+    const committed = parseSourceManifest({
+      ...build.manifest,
+      widgets: [{ ...widget, runtime: 'native' }],
+    });
+
+    const refusal = await finalize(dir, async () => committed).catch(
+      (error) => error,
+    );
+    expect(refusal).toBeInstanceOf(BuildPackageError);
+    expect(refusal).toMatchObject({ code: 'toolchain_mismatch' });
+    expect(refusal.message).toContain('widgets[].runtime');
+  }, 120_000);
 });

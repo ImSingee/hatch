@@ -62,6 +62,24 @@ test('offers a refresh and reports when each one settles', async () => {
   ]);
 });
 
+test('keeps a handler shared by two parts until both end, running it once', async () => {
+  const app = await open(ENTRY, {
+    platform: 'web',
+    host: { params: WIDGET, handlers: REPORTS },
+  });
+  expect(app.shows('text:details')).toBe(true);
+  // The details end with a wide card; the widget itself still refreshes.
+  await app.host.send('hatch.widget.units', { w: 6, h: 3 });
+  expect(app.shows('text:details')).toBe(false);
+  expect(posts(app, 'hatch.widget.refreshable')).toEqual([{ supported: true }]);
+  await app.host.send('hatch.widget.refresh', { requestId: 'r3' });
+  await app.waitUntil(() => posts(app, 'hatch.widget.refreshed').length === 1);
+  expect(posts(app, 'hatch.widget.refreshed')).toEqual([
+    { requestId: 'r3', ok: true },
+  ]);
+  expect(app.shows('text:refreshed 1')).toBe(true);
+});
+
 test('reports a refresh whose handler failed', async () => {
   const app = await open(ENTRY, {
     platform: 'web',
@@ -80,6 +98,8 @@ test('says so when the App has no such widget', async () => {
   // A widget id the App no longer has, and an App built without widgets.
   for (const [entry, surface] of [
     [ENTRY, 'widget:paths'],
+    // Not a widget of the registry, though every object has it.
+    [ENTRY, 'widget:constructor'],
     ['./main.tsx', 'widget:beds'],
   ]) {
     const app = await open(entry, {

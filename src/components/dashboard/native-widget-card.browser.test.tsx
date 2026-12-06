@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import type { DashboardItem } from '~server/dashboards';
+import { NATIVE_WIDGET_START_TIMEOUT_MS } from './native-widget-frame';
 import { WidgetCard } from './widget-card';
 
 // `native-*` slugs get the stand-in player page (vitest.config.ts): it keeps
@@ -206,6 +207,52 @@ test('stops the widget off screen and starts it again when it comes back', async
     .toHaveAttribute('aria-busy', 'false');
 });
 
+test('starts over when the player page is replaced mid-refresh', async () => {
+  const { screen, player, received } = await renderNativeWidget();
+  await vi.waitFor(() => expect(received('init')).toHaveLength(1));
+  player().surfacePort!.postMessage({ type: 'started' });
+  player().surfacePort!.postMessage({
+    type: 'widget-refreshable',
+    supported: true,
+  });
+  const refresh = screen.getByRole('button', { name: 'Refresh widget' });
+  await refresh.click();
+  await expect.element(refresh).toHaveAttribute('aria-busy', 'true');
+
+  // The page reloads: its new document never hears of that refresh.
+  const replaced = player().document;
+  player().location.reload();
+  await vi.waitFor(() => {
+    expect(player().document).not.toBe(replaced);
+    expect(received('init')).toHaveLength(1);
+  });
+  player().surfacePort!.postMessage({ type: 'started' });
+  player().surfacePort!.postMessage({
+    type: 'widget-refreshable',
+    supported: true,
+  });
+  await expect
+    .element(screen.getByRole('button', { name: 'Refresh widget' }))
+    .toHaveAttribute('aria-busy', 'false');
+  await screen.getByRole('button', { name: 'Refresh widget' }).click();
+  await vi.waitFor(() => expect(received('widget-refresh')).toHaveLength(1));
+});
+
+test('shows the error state when the player page never reports', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const { screen, received } = await renderNativeWidget();
+    await vi.waitFor(() => expect(received('init')).toHaveLength(1));
+    // Its script never ran: no `started`, no `failed`.
+    vi.advanceTimersByTime(NATIVE_WIDGET_START_TIMEOUT_MS);
+    await expect
+      .element(screen.getByText('This widget didn’t load'))
+      .toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test('shows the error state when the widget fails to start, and tries again', async () => {
   const { screen, frame, player, received } = await renderNativeWidget();
   await vi.waitFor(() => expect(received('init')).toHaveLength(1));
@@ -215,6 +262,12 @@ test('shows the error state when the widget fails to start, and tries again', as
     type: 'failed',
     message: 'beds unavailable',
   });
+  await expect
+    .element(screen.getByText('This widget didn’t load'))
+    .toBeInTheDocument();
+  // A failed document stays failed, whatever it reports later.
+  player().surfacePort!.postMessage({ type: 'started' });
+  await new Promise((resolve) => setTimeout(resolve, 50));
   await expect
     .element(screen.getByText('This widget didn’t load'))
     .toBeInTheDocument();

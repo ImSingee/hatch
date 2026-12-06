@@ -206,6 +206,13 @@ describe('widget runtime manifest', () => {
       'widgets/beds.tsx',
       'app/widgets/beds.js',
       'app/main.tsx',
+      // Other spellings of the App entry, which the registry would import.
+      'app/./main.tsx',
+      'app//main.tsx',
+      // Paths the generated registry cannot import.
+      'app/widgets/../widgets/beds.tsx',
+      '../app/widgets/beds.tsx',
+      'app\\widgets\\beds.tsx',
       'app/__hatch_entry.tsx',
       'app/__hatch_widgets.tsx',
     ]) {
@@ -215,6 +222,14 @@ describe('widget runtime manifest', () => {
         ),
       ).toThrow(/widget "beds"/);
     }
+    expect(
+      parseSourceManifest(
+        source(
+          { runtime: 'native' },
+          { runtime: 'native', entry: './app/widgets/beds.tsx' },
+        ),
+      ).widgets[0]?.entry,
+    ).toBe('./app/widgets/beds.tsx');
     expect(() =>
       parseSourceManifest(source({ runtime: 'native' }, { runtime: 'html' })),
     ).toThrow(/widget runtime must be one of: web, native/);

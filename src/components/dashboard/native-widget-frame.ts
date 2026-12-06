@@ -35,6 +35,13 @@ import type { WidgetFrameState } from './widget-frame-state';
 export const OFF_SCREEN_STOP_MS = 1_500;
 
 /**
+ * How long a player page may take, once loaded, to report that the widget
+ * started or failed. A page whose script never ran (it did not download,
+ * say) reports neither: the card shows the error and its Try again.
+ */
+export const NATIVE_WIDGET_START_TIMEOUT_MS = 30_000;
+
+/**
  * The player page a native widget's frame loads. In the macOS app it names
  * the platform, as App surfaces do, so the widget takes the macOS look.
  */
@@ -147,8 +154,9 @@ export function useNativeWidgetFrame({
 
   const src =
     stay === null ? undefined : nativeWidgetSource(item.appSlug, item.widgetId);
-  // Each stay on screen starts a new frame, which reports from scratch.
-  const frameKey = `${attempt}:${stay ?? 'stopped'}`;
+  // Each stay on screen starts a new frame, which reports from scratch; so
+  // does a new player page (the App's slug changed).
+  const frameKey = `${attempt}:${stay ?? 'stopped'}:${src ?? ''}`;
   const [storedRun, setRun] = useState(() => freshRun(frameKey));
   // A run reported by an earlier frame does not describe the current one.
   const run = storedRun.frameKey === frameKey ? storedRun : freshRun(frameKey);
@@ -188,7 +196,9 @@ export function useNativeWidgetFrame({
     if (!frame || !src) return;
 
     let port: MessagePort | null = null;
+    let startTimer: ReturnType<typeof setTimeout> | undefined;
     const close = () => {
+      clearTimeout(startTimer);
       if (port) {
         port.onmessage = null;
         port.close();
@@ -212,20 +222,35 @@ export function useNativeWidgetFrame({
         report(key, { status: 'error' });
         return;
       }
+      // A new player document (the first, or one that replaced it) starts
+      // the widget from scratch: a refresh the previous one was running
+      // never finishes.
+      refreshSupportedRef.current = false;
+      activeRefreshRef.current = null;
+      report(key, {
+        status: 'loading',
+        refreshSupported: false,
+        refreshing: false,
+      });
       const { port1, port2 } = new MessageChannel();
       port = port1;
       const channel = {
         send: (message: SurfaceMessage) => port1.postMessage(message),
       };
       channelRef.current = channel;
+      // A document that failed stays failed until the card tries again.
+      let failed = false;
       port1.onmessage = (event) => {
         const message = parsePlayerMessage(event.data);
         if (!message || channelRef.current !== channel) return;
         switch (message.type) {
           case 'started':
-            report(key, { status: 'ready' });
+            clearTimeout(startTimer);
+            if (!failed) report(key, { status: 'ready' });
             break;
           case 'failed':
+            failed = true;
+            clearTimeout(startTimer);
             activeRefreshRef.current = null;
             report(key, { status: 'error', refreshing: false });
             break;
@@ -261,8 +286,15 @@ export function useNativeWidgetFrame({
         visible: true,
         units: currentUnits(),
       });
+      startTimer = setTimeout(() => {
+        close();
+        report(key, { status: 'error' });
+      }, NATIVE_WIDGET_START_TIMEOUT_MS);
     };
     frame.addEventListener('load', onLoad);
+    // A document that finished loading before this effect ran fires no
+    // `load` of its own.
+    if (frame.contentDocument?.readyState === 'complete') onLoad();
     return () => {
       frame.removeEventListener('load', onLoad);
       close();

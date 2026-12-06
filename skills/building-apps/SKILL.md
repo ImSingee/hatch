@@ -238,7 +238,7 @@ Use `@hatch/app` for `defineAppManifest`, `@hatch/app/data` for Data Tables,
 native frontend imports its UI from `@hatch/ui` and reaches the backend and
 Data Tables through `@hatch/app/native` and `@hatch/app/native/rpc`; those
 three resolve only in the native frontend, through the generated `nsh.json`,
-never in the backend or widgets. Hatch
+never in the backend or web widgets. Hatch
 installs `@hatch/app/storage/install` itself; never import it. Existing
 `@hatch/data` imports remain supported by platform-generated re-export stubs for current
 compatibility versions. Do not author those stubs or rewrite historical source
@@ -409,7 +409,9 @@ in `manifest.ts`:
 
 Use the generated immutable App id. `rpc.service` is the fully qualified proto
 service name. A web App sets `"html": "app/index.html"` in place of
-`"runtime": "native"`. Each `app.routes` item is discoverability metadata and
+`"runtime": "native"`, and its widgets are web widgets: a React entry such as
+`"entry": "widgets/counter.tsx"` and no `runtime` (see
+[Widgets](references/frontend-widgets.md)). Each `app.routes` item is discoverability metadata and
 uses `$param` syntax for dynamic paths (`/notes/$id`). Widget ids are stable URL and
 dashboard identifiers.
 

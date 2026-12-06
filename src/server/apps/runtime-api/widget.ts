@@ -43,10 +43,13 @@ export async function handleWidgetRequest({
   }
   // A native widget has no script: the App's player page renders it.
   if (widgetRuntime(widget) === 'native') {
+    // `app.url` carries the App's current slug.
+    const embed = live.manifest.app
+      ? ` (${live.manifest.app.url}/embed/?surface=widget:${widgetId})`
+      : '';
     return new Response(
       `Widget ${widgetId} runs on the native runtime and has no script; ` +
-        "the Desk renders it with the App's player page " +
-        `(/app/<slug>/embed/?surface=widget:${widgetId}).`,
+        `the Desk renders it with the App's player page${embed}.`,
       {
         status: 409,
         headers: {

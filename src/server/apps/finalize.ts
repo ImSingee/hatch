@@ -309,6 +309,21 @@ async function copyFile(from: string, to: string): Promise<void> {
 }
 
 /**
+ * Whether a build package's manifest (as its toolchain wrote it) records
+ * any widget's runtime: a toolchain from before native widgets never does.
+ */
+function packageRecordsWidgetRuntime(manifest: unknown): boolean {
+  const widgets = (manifest as { widgets?: unknown } | null)?.widgets;
+  return (
+    Array.isArray(widgets) &&
+    widgets.some(
+      (widget: unknown) =>
+        typeof widget === 'object' && widget !== null && 'runtime' in widget,
+    )
+  );
+}
+
+/**
  * Keep a native frontend's package as the unsigned input of the packages the
  * platform signs (`<out>/native-package/`). The build signed it with a key
  * of its own; that only proves the files arrived as the build wrote them.
@@ -424,6 +439,18 @@ export async function finalizeBuild(
         `The build package's ${manifestFile} has no app.native, which ` +
           `commit ${options.commit ?? ''} declares: it was built by an ` +
           'older hatch CLI or Builder. Upgrade it and build again.',
+        'toolchain_mismatch',
+      );
+    }
+    // One from before native widgets drops widgets[].runtime the same way.
+    if (
+      committed.widgets.some((widget) => widget.runtime === 'native') &&
+      !packageRecordsWidgetRuntime(pkg.manifest)
+    ) {
+      throw new BuildPackageError(
+        `The build package's ${manifestFile} has no widgets[].runtime, ` +
+          `which commit ${options.commit ?? ''} sets to "native": it was ` +
+          'built by an older hatch CLI or Builder. Upgrade it and build again.',
         'toolchain_mismatch',
       );
     }
