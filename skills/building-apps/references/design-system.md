@@ -726,7 +726,7 @@ Rows of related items on one sheet, divided by hairlines.
 | `empty`        | `string`                         | The line shown when `items` is empty.                                                                                                                                                                                                                                                                                                        |
 | `loading`      | `boolean`                        | Shows placeholder rows while the items load.                                                                                                                                                                                                                                                                                                 |
 | `onEndReached` | `() => void`                     | The rows came within a screen of the end of the scroll view the list is in: load the next page of `items`. Called again as the list nears its end after it grows, and at once while the rows do not fill the screen. Needs `items` and `renderItem`; rows are then made as they come near the screen, so keep their state in the App's data. |
-| `loadingMore`  | `boolean`                        | The next page is loading: a spinner after the rows, and `onEndReached` waits.                                                                                                                                                                                                                                                                |
+| `loadingMore`  | `boolean`                        | The next page is loading: a spinner after the rows, and `onEndReached` waits for it to end.                                                                                                                                                                                                                                                  |
 
 #### ListItem
 
@@ -905,7 +905,7 @@ The messages of a conversation, filling the space it is given and scrolling on i
 | `getKey` (required)     | `(item: T) => string`            | The id of each message: a message keeps its row, and what it holds, as messages arrive and older ones load.                                                                                                                                                         |
 | `renderItem` (required) | `(item: () => T) => JSX.Element` | One `ChatMessage` (or anything else, such as an `AskCard`) per message; `item()` follows the message as it changes. A row that scrolls far away is made again when it returns: keep what the user entered in it, such as an `AskCard`'s `draft`, in the App's data. |
 | `onLoadOlder`           | `() => void`                     | The reader scrolled near the oldest message: load older ones and put them before `items`. The messages on screen stay where they are.                                                                                                                               |
-| `loadingOlder`          | `boolean`                        | Older messages are loading: a spinner above the first message, and `onLoadOlder` waits.                                                                                                                                                                             |
+| `loadingOlder`          | `boolean`                        | Older messages are loading: a spinner above the first message, and `onLoadOlder` waits for it to end.                                                                                                                                                               |
 | `empty`                 | `JSX.Element`                    | Shown in place of the messages while there are none: an `EmptyState`, suggestions.                                                                                                                                                                                  |
 
 #### ChatMessage
@@ -951,6 +951,7 @@ The attachments of a message being written, as a row of chips that scrolls sidew
 | `attachments` (required) | `readonly Attachment[]`    | The files, in the order they were added.           |
 | `onRemove`               | `(id: string) => void`     | Adds a remove button to each attachment.           |
 | `removeLabel`            | `(name: string) => string` | The remove button's name; default "Remove {name}". |
+| `disabled`               | `boolean`                  | The remove buttons take no presses.                |
 
 #### AskCard
 

@@ -126,6 +126,17 @@ describe('ask answers', () => {
     ]);
   });
 
+  it('counts only picks among the question’s current options', () => {
+    const draft = pickOption({}, single, 'march');
+    const replaced = { ...single, options: [{ id: 'may', label: 'May' }] };
+    expect(askComplete(draft, [replaced])).toBe(false);
+  });
+
+  it('treats a question id the draft does not hold as unanswered', () => {
+    const question = { ...single, id: 'constructor' };
+    expect(askComplete({}, [question])).toBe(false);
+  });
+
   it('drops a single question’s own answer when an option is picked', () => {
     const draft = pickOption(writeOther({}, single, 'Later'), single, 'april');
     expect(askAnswers(draft, [single])).toEqual([

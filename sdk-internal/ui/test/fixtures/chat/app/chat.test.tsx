@@ -83,6 +83,13 @@ test('a send the App refuses keeps the draft', async () => {
   expect(app.value('label:Kept message')).toBe('Try again');
 });
 
+test('a disabled composer neither stops nor removes attachments', async () => {
+  const app = await open('./main.tsx');
+  // The third Stop is the locked composer's (after Running and Queued).
+  expect(app.enabled('label:Stop >> nth=2')).toBe(false);
+  expect(app.enabled('label:Remove map.png')).toBe(false);
+});
+
 test('ios: a swipe reveals the row actions, a press runs one', async () => {
   const app = await open('./rows.tsx', { platform: 'ios' });
   await app.drag('label:Row 1, A row', { x: -200 });
@@ -200,4 +207,9 @@ test('an ask card keeps the draft the App holds when it is made again', async ()
   expect(app.accessibility('label:South bed')?.checked).toBe('true');
   expect(app.accessibility('label:North bed')?.checked).toBe('false');
   expect(app.value('label:Your answer')).toBe('Patio pots');
+});
+
+test('a load asked for while a page loads runs when it ends', async () => {
+  const app = await open('./late.tsx', { platform: 'ios' });
+  await app.waitUntil(() => app.texts().includes('loaded:20'));
 });

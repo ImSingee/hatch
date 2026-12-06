@@ -210,7 +210,10 @@ export function Composer(props: ComposerProps): JSX.Element {
           icon={IconPlayerStop}
           label={label('stop', 'Stop')}
           kind="stop"
-          onPress={() => props.onStop?.()}
+          disabled={props.disabled}
+          onPress={() => {
+            if (!props.disabled) props.onStop?.();
+          }}
         />
       </If>
       <If when={showSend()}>
@@ -246,6 +249,7 @@ export function Composer(props: ComposerProps): JSX.Element {
         attachments={attachments()}
         onRemove={props.onRemoveAttachment}
         removeLabel={props.labels?.remove}
+        disabled={props.disabled}
       />
     </If>
   );
@@ -326,6 +330,8 @@ export type AttachmentStripProps = {
   onRemove?: (id: string) => void;
   /** The remove button's name; default "Remove {name}". */
   removeLabel?: (name: string) => string;
+  /** The remove buttons take no presses. */
+  disabled?: boolean;
 };
 
 /** The chip text in the look's caption size. */
@@ -368,6 +374,7 @@ export function AttachmentStrip(props: AttachmentStripProps): JSX.Element {
               attachment={attachment()}
               onRemove={props.onRemove}
               removeLabel={props.removeLabel}
+              disabled={props.disabled}
             />
           )}
         </Each>
@@ -380,6 +387,7 @@ function AttachmentChip(props: {
   attachment: Attachment;
   onRemove?: (id: string) => void;
   removeLabel?: (name: string) => string;
+  disabled?: boolean;
 }): JSX.Element {
   const failed = () => props.attachment.error !== undefined;
   const uploading = () => attachmentUploading(props.attachment);
@@ -442,7 +450,10 @@ function AttachmentChip(props: {
             `Remove ${props.attachment.name}`
           }
           size="sm"
-          onPress={() => props.onRemove?.(props.attachment.id)}
+          disabled={props.disabled}
+          onPress={() => {
+            if (!props.disabled) props.onRemove?.(props.attachment.id);
+          }}
         />
       </If>
     </View>

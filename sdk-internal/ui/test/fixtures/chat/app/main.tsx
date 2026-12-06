@@ -38,6 +38,15 @@ function App() {
           onSend={(text) => add(`upload:${text}`)}
         />
         <Composer
+          label="Locked message"
+          disabled
+          running
+          onStop={() => add('locked:stop')}
+          attachments={[{ id: 'a2', name: 'map.png' }]}
+          onRemoveAttachment={(id) => add(`locked:remove:${id}`)}
+          onSend={(text) => add(`locked:${text}`)}
+        />
+        <Composer
           label="Kept message"
           onSend={(text) => {
             add(`kept:${text}`);

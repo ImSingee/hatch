@@ -135,7 +135,7 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it('sends from the composer only outside a composition, swipes and pages rows, and fills a page that does not scroll', () => {
     expect(run(['test', 'app/chat.test.tsx'], fixture('chat'))).toMatch(
-      /^ok\n[\s\S]*27 passed/,
+      /^ok\n[\s\S]*29 passed/,
     );
   }, 240_000);
 

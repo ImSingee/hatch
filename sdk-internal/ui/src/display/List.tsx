@@ -1,4 +1,4 @@
-import { List as BaseList, Text, View, effect, untracked } from 'nsh';
+import { List as BaseList, Text, View, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
@@ -41,7 +41,7 @@ export type ListProps<T> = {
    * come near the screen, so keep their state in the App's data. */
   onEndReached?: () => void;
   /** The next page is loading: a spinner after the rows, and
-   * `onEndReached` waits. */
+   * `onEndReached` waits for it to end. */
   loadingMore?: boolean;
 };
 
@@ -101,21 +101,42 @@ const PAGED_SEPARATOR = byLook({
 });
 
 /**
+ * A load the list asks for while a page is loading waits for it, and runs
+ * once loading ends: NSH reports the end once for each row count, so a
+ * report dropped while loading would not come again.
+ */
+export function heldLoad(loading: () => boolean, load: () => void): () => void {
+  const waiting = signal(false);
+  effect(() => {
+    if (!loading() && waiting()) {
+      waiting.set(false);
+      untracked(load);
+    }
+  });
+  return () => {
+    if (untracked(loading)) waiting.set(true);
+    else load();
+  };
+}
+
+/**
  * The rows of a paged list: NSH's list laid out in the scroll view around
  * it, which makes rows near the screen and reports the end. Each item's
  * row is made anew for it, so a recycled cell never shows another item's
  * state (an open swipe, a focused control).
  */
 function PagedRows<T>(props: ListProps<T>): JSX.Element {
+  const more = heldLoad(
+    () => props.loadingMore === true,
+    () => props.onEndReached?.(),
+  );
   return (
     <>
       <BaseList
         viewport="parent"
         each={props.items ?? []}
         keyExtractor={(item, index) => props.getKey?.(item) ?? String(index)}
-        onLoadMore={() => {
-          if (!props.loadingMore) props.onEndReached?.();
-        }}
+        onLoadMore={more}
         separator={
           PAGED_SEPARATOR ? (
             <View class="h-px self-stretch bg-hairline" />

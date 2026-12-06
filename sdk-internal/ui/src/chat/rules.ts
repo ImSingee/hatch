@@ -146,7 +146,11 @@ export type AskDraft = Record<
 
 /** A question's draft, or the empty one. */
 export function draftOf(draft: AskDraft, questionId: string) {
-  return draft[questionId] ?? { selected: [], other: false, text: '' };
+  // Only the draft's own entries: an id such as "constructor" must not
+  // read the object's prototype.
+  return Object.prototype.hasOwnProperty.call(draft, questionId)
+    ? draft[questionId]
+    : { selected: [], other: false, text: '' };
 }
 
 /** Picks an option: a single-answer question drops its other pick and its
@@ -199,7 +203,12 @@ export function questionAnswered(
 ): boolean {
   const current = draftOf(draft, question.id);
   if (current.other && current.text.trim().length === 0) return false;
-  return current.selected.length > 0 || current.other;
+  // Only picks among the question's current options count, as
+  // `askAnswers` sends only those.
+  const picked = current.selected.some((id) =>
+    question.options.some((option) => option.id === id),
+  );
+  return picked || current.other;
 }
 
 /** Every question is answered. */

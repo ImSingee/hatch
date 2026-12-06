@@ -4,6 +4,7 @@ import { TextView } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook } from '../core/env';
 import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
+import { heldLoad } from '../display/List';
 import { Spinner } from '../display/Spinner';
 
 export type ChatThreadProps<T> = {
@@ -23,7 +24,7 @@ export type ChatThreadProps<T> = {
    * them before `items`. The messages on screen stay where they are. */
   onLoadOlder?: () => void;
   /** Older messages are loading: a spinner above the first message, and
-   * `onLoadOlder` waits. */
+   * `onLoadOlder` waits for it to end. */
   loadingOlder?: boolean;
   /** Shown in place of the messages while there are none: an
    * `EmptyState`, suggestions. */
@@ -51,6 +52,10 @@ export function ChatThread<T>(props: ChatThreadProps<T>): JSX.Element {
 }
 
 function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
+  const older = heldLoad(
+    () => props.loadingOlder === true,
+    () => props.onLoadOlder?.(),
+  );
   return (
     <BaseList
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no list element; the role is its list.
@@ -66,9 +71,7 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
         autoscrollToBottomThreshold: CHAT_FOLLOW_THRESHOLD,
       }}
       keyboardDismissMode="interactive"
-      onLoadMoreAtStart={() => {
-        if (!props.loadingOlder) props.onLoadOlder?.();
-      }}
+      onLoadMoreAtStart={older}
       header={() => (
         <If when={props.loadingOlder === true}>
           <View class="items-center py-2">

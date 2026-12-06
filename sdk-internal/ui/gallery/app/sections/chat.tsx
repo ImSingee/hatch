@@ -133,6 +133,8 @@ function createAgent() {
     );
   };
   const stream = () => {
+    // One reply at a time: a new one ends the one still streaming.
+    if (timer !== undefined) stop();
     running.set(true);
     const id = `m${messages().length + 1}`;
     let shown = 0;
@@ -161,6 +163,8 @@ function Conversation(props: { conversation: () => Session }) {
   // Kept here, not in the card: the thread remakes a row that scrolled far
   // away.
   const draft = signal<AskDraft>({});
+  // Each new file gets the next number, whatever was removed before it.
+  const added = signal(0);
   const attachments = signal<Attachment[]>([
     { id: 'a1', name: 'allotment-map.png', detail: '1.2 MB', kind: 'image' },
     { id: 'a2', name: 'seed-list.pdf', progress: 0.4 },
@@ -210,16 +214,13 @@ function Conversation(props: { conversation: () => Session }) {
         onRemoveAttachment={(id) =>
           attachments.set(attachments().filter((item) => item.id !== id))
         }
-        onAttach={() =>
+        onAttach={() => {
+          added.set(added() + 1);
           attachments.set([
             ...attachments(),
-            {
-              id: `a${attachments().length + 3}`,
-              name: 'notes.txt',
-              detail: '4 KB',
-            },
-          ])
-        }
+            { id: `new-${added()}`, name: 'notes.txt', detail: '4 KB' },
+          ]);
+        }}
         onSend={(text) => {
           messages.set([
             ...messages(),
@@ -305,7 +306,7 @@ export function Chat() {
       empty={{
         icon: IconMessages,
         title: 'No conversations',
-        description: 'Start one from the composer.',
+        description: 'Every sample conversation is archived.',
       }}
       detailTitle={(item) => item.title}
       detailScroll={false}
