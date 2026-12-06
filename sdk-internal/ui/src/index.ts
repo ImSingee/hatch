@@ -84,7 +84,7 @@ export type {
   StatProps,
 } from './display/Display';
 export { List, ListItem } from './display/List';
-export type { ListItemProps, ListProps } from './display/List';
+export type { ListItemProps, ListProps, RowAction } from './display/List';
 export { DataTable } from './display/DataTable';
 export type { DataTableColumn, DataTableProps } from './display/DataTable';
 export { Heading, Text } from './display/Text';
@@ -103,6 +103,25 @@ export { Toast } from './feedback/Toast';
 export type { ToastOptions, ToastTone } from './feedback/Toast';
 export { Tooltip } from './feedback/Tooltip';
 export type { TooltipProps } from './feedback/Tooltip';
+
+// Chat.
+export { ChatMessage, ChatThread } from './chat/Thread';
+export type { ChatMessageProps, ChatThreadProps } from './chat/Thread';
+export { AttachmentStrip, Composer } from './chat/Composer';
+export type {
+  Attachment,
+  AttachmentStripProps,
+  ComposerLabels,
+  ComposerProps,
+} from './chat/Composer';
+export { AskCard } from './chat/AskCard';
+export type {
+  AskAnswer,
+  AskCardLabels,
+  AskCardProps,
+  AskOption,
+  AskQuestion,
+} from './chat/AskCard';
 
 // Page patterns.
 export {

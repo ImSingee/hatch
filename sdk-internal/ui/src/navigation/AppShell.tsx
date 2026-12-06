@@ -300,9 +300,11 @@ function BottomBar(props: AppShellProps & { selected: Selected }): JSX.Element {
               accessibilityLabel={badgeLabel(item())}
               class={`group min-h-14 flex-1 items-center justify-center gap-0.5 py-1.5 disabled:opacity-50 ${FOCUS_RING_INSET}`}
             >
-              <Glyph
+              <TabIcon
                 icon={item().icon as IconData}
-                size="2xl"
+
+                badge={item().badge}
+
                 color={
                   props.selected.get() === item().id
                     ? 'primary-strong'
@@ -342,9 +344,11 @@ function IosTabBar(props: AppShellProps & { selected: Selected }): JSX.Element {
                 accessibilityLabel={badgeLabel(item())}
                 class={`group h-13 flex-1 items-center justify-center gap-0.5 rounded-full px-1 active:opacity-60 disabled:opacity-40 selected:bg-surface-hover ${FOCUS_RING_INSET}`}
               >
-                <Glyph
+                <TabIcon
                   icon={item().icon as IconData}
-                  size="2xl"
+
+                  badge={item().badge}
+
                   color={
                     props.selected.get() === item().id
                       ? 'primary-strong'
@@ -387,9 +391,11 @@ function AndroidNavigationBar(
               class={`group flex-1 items-center gap-1 pb-4 pt-3 disabled:opacity-40 ${FOCUS_RING_INSET}`}
             >
               <View class="h-8 w-16 items-center justify-center rounded-full transition-colors group-active:bg-surface-pressed group-selected:bg-primary-tint">
-                <Glyph
+                <TabIcon
                   icon={item().icon as IconData}
-                  size="2xl"
+
+                  badge={item().badge}
+
                   color={
                     props.selected.get() === item().id
                       ? 'primary-tint-foreground'
@@ -404,6 +410,44 @@ function AndroidNavigationBar(
           )}
         </Each>
       </BaseTabs>
+    </View>
+  );
+}
+
+/** A badge's text over a tab's icon, in the bar's small label size. */
+const TAB_BADGE_TEXT = byLook({
+  web: 'text-eyebrow font-label',
+  ios: 'text-ios-caption-2 font-semibold',
+  android: 'text-m3-label-sm font-medium',
+  macos: 'text-eyebrow font-label',
+  windows: 'text-eyebrow font-label',
+});
+
+/**
+ * A tab's icon in a bottom bar, with its badge over the icon's top end:
+ * iOS's red badge, Material's large badge. The tab's name reads the badge;
+ * the drawing is hidden from screen readers.
+ */
+function TabIcon(props: {
+  icon: IconData;
+  badge?: string;
+  color: GlyphColor;
+}): JSX.Element {
+  return (
+    <View>
+      <Glyph icon={props.icon} size="2xl" color={props.color} />
+      <If when={props.badge}>
+        {(badge) => (
+          <View
+            class="absolute -right-2.5 -top-1.5 h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1"
+            importantForAccessibility="no-hide-descendants"
+          >
+            <Text class={`${TAB_BADGE_TEXT} text-destructive-foreground`}>
+              {badge()}
+            </Text>
+          </View>
+        )}
+      </If>
     </View>
   );
 }

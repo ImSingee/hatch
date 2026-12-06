@@ -1,16 +1,22 @@
-import { Text, View } from 'nsh';
+import { List as BaseList, Text, View, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook, look, mobileLook } from '../core/env';
 import { SurfaceContext } from '../core/surface';
-import { FOCUS_RING_INSET } from '../core/styles';
-import type { Action, IconData } from '../core/types';
+import { FOCUS_RING_INSET, TONE_FILL } from '../core/styles';
+import type { Action, IconData, Tone } from '../core/types';
+import type { MenuEntry } from '../feedback/Menu';
 import { Glyph } from '../icons/Icon';
 import { IconChevronRight } from '../icons/icons.gen';
 import { IconButton } from '../input/Button';
 import { Avatar, Badge, Skeleton } from './Display';
 import type { BadgeProps } from './Display';
+import { RowMenu, SwipeRow, rowActionEntries } from './RowActions';
+import type { RowAction, SwipeState } from './RowActions';
+import { Spinner } from './Spinner';
+
+export type { RowAction };
 
 export type ListProps<T> = {
   /** A short label above the list, written in sentence case; it shows as
@@ -28,6 +34,15 @@ export type ListProps<T> = {
   empty?: string;
   /** Shows placeholder rows while the items load. */
   loading?: boolean;
+  /** The rows came within a screen of the end of the scroll view the list
+   * is in: load the next page of `items`. Called again as the list nears
+   * its end after it grows, and at once while the rows do not fill the
+   * screen. Needs `items` and `renderItem`; rows are then made as they
+   * come near the screen, so keep their state in the App's data. */
+  onEndReached?: () => void;
+  /** The next page is loading: a spinner after the rows, and
+   * `onEndReached` waits. */
+  loadingMore?: boolean;
 };
 
 /**
@@ -74,6 +89,54 @@ const FRAME = byLook({
   },
 });
 
+/** A hairline between paged rows on the looks whose rows do not draw
+ * their own (each row is made in a cell of its own there, so a row cannot
+ * tell it is the first). */
+const PAGED_SEPARATOR = byLook({
+  web: true,
+  ios: false,
+  android: false,
+  macos: true,
+  windows: true,
+});
+
+/**
+ * The rows of a paged list: NSH's list laid out in the scroll view around
+ * it, which makes rows near the screen and reports the end. Each item's
+ * row is made anew for it, so a recycled cell never shows another item's
+ * state (an open swipe, a focused control).
+ */
+function PagedRows<T>(props: ListProps<T>): JSX.Element {
+  return (
+    <>
+      <BaseList
+        viewport="parent"
+        each={props.items ?? []}
+        keyExtractor={(item, index) => props.getKey?.(item) ?? String(index)}
+        onLoadMore={() => {
+          if (!props.loadingMore) props.onEndReached?.();
+        }}
+        separator={
+          PAGED_SEPARATOR ? (
+            <View class="h-px self-stretch bg-hairline" />
+          ) : undefined
+        }
+      >
+        {(item) => (
+          <Each of={[item()]} key={(value) => props.getKey?.(value) ?? value}>
+            {(value) => props.renderItem?.(value)}
+          </Each>
+        )}
+      </BaseList>
+      <If when={props.loadingMore === true}>
+        <View class="items-center py-3">
+          <Spinner size="md" color="muted-foreground" />
+        </View>
+      </If>
+    </>
+  );
+}
+
 /** Rows of related items on one sheet, divided by hairlines. */
 export function List<T>(props: ListProps<T>): JSX.Element {
   const empty = () =>
@@ -92,9 +155,16 @@ export function List<T>(props: ListProps<T>): JSX.Element {
               when={props.items !== undefined && props.renderItem !== undefined}
               else={props.children}
             >
-              <Each of={props.items} key={props.getKey}>
-                {(item) => props.renderItem?.(item)}
-              </Each>
+              <If
+                when={props.onEndReached !== undefined}
+                else={
+                  <Each of={props.items} key={props.getKey}>
+                    {(item) => props.renderItem?.(item)}
+                  </Each>
+                }
+              >
+                <PagedRows {...props} />
+              </If>
             </If>
           }
         >
@@ -157,11 +227,90 @@ export type ListItemProps = {
   /** Icon actions at the end: shown on hover and keyboard focus with a
    * pointer, always on touch screens. */
   actions?: readonly Action[];
+  /** A coloured dot before the title and its meaning for screen readers:
+   * a running task, something unread. Colour never says it alone: the
+   * label is read with the title. */
+  status?: { tone: Tone; label: string };
+  /** Actions a finger reveals by swiping the row toward the start, on iOS
+   * and Android: Archive, Delete. Elsewhere they are the row's context
+   * menu, unless `menu` is given; screen readers offer them as the row's
+   * actions. Keep them to one to three. */
+  swipeActions?: readonly RowAction[];
+  /** The row's context menu: a right click (or Control-click) on the
+   * desktops and the web, a held finger on touch screens. */
+  menu?: readonly MenuEntry[];
 };
+
+/** The context menu of a row: its own, else its swipe actions. */
+function rowMenu(props: ListItemProps): readonly MenuEntry[] {
+  return props.menu ?? rowActionEntries(props.swipeActions ?? []);
+}
+
+/** The name a row's button reads: its title, status and description. */
+function rowLabel(props: ListItemProps): string {
+  return [props.title, props.status?.label, props.description]
+    .filter((part) => part)
+    .join(', ');
+}
+
+/** A row's title, after its status dot. The dot names the status to a
+ * screen reader that reads the row's parts (a row without a press). */
+function TitleLine(props: {
+  status?: { tone: Tone; label: string };
+  children: JSX.Element;
+}): JSX.Element {
+  return (
+    <If when={props.status} else={props.children}>
+      {(status) => (
+        <View class="flex-row items-center gap-2">
+          <View
+            class={`size-2 rounded-full ${TONE_FILL[status().tone]}`}
+            accessible
+            accessibilityLabel={status().label}
+          />
+          {props.children}
+        </View>
+      )}
+    </If>
+  );
+}
+
+/** A press on a row: it puts back a swiped row first. */
+function pressRow(props: ListItemProps, swipe: SwipeState | null): void {
+  if (swipe?.open()) swipe.close();
+  else props.onPress?.();
+}
 
 /** One row of a `List` (DESIGN.md "List row"). */
 export function ListItem(props: ListItemProps): JSX.Element {
-  if (mobileLook) return <PlatformListItem {...props} />;
+  const row = (swipe: SwipeState | null) => {
+    // Made once: the row keeps its controls (a focused field, typed text)
+    // when the App passes new props, and moves with its context menu.
+    const item = untracked(() =>
+      mobileLook ? (
+        <PlatformListItem {...props} swipe={swipe} />
+      ) : (
+        <DeskListItem {...props} />
+      ),
+    );
+    return (
+      <RowMenu entries={rowMenu(props)} disabled={props.disabled}>
+        {item}
+      </RowMenu>
+    );
+  };
+  const swipeActions = props.swipeActions ?? [];
+  return mobileLook && swipeActions.length > 0 ? (
+    <SwipeRow actions={swipeActions} disabled={props.disabled}>
+      {row}
+    </SwipeRow>
+  ) : (
+    row(null)
+  );
+}
+
+/** `ListItem` on the web and the desktops. */
+function DeskListItem(props: ListItemProps): JSX.Element {
   const style = DESK_ROW;
   // The selected row is tinted with the accent, or on Windows marked by
   // the accent line at its start on a neutral fill.
@@ -183,11 +332,13 @@ export function ListItem(props: ListItemProps): JSX.Element {
         <Avatar name={props.avatar.name} src={props.avatar.src} size="md" />
       ) : null}
       <View class={style.text}>
-        <Text
-          class={`${style.title} truncate ${tinted() ? 'text-primary-tint-foreground' : 'text-foreground'}`}
-        >
-          {props.title}
-        </Text>
+        <TitleLine status={props.status}>
+          <Text
+            class={`${style.title} shrink truncate ${tinted() ? 'text-primary-tint-foreground' : 'text-foreground'}`}
+          >
+            {props.title}
+          </Text>
+        </TitleLine>
         {props.description ? (
           <Text class={`${style.description} text-muted-foreground truncate`}>
             {props.description}
@@ -224,11 +375,7 @@ export function ListItem(props: ListItemProps): JSX.Element {
           onPress={props.onPress}
           disabled={props.disabled}
           selected={props.selected}
-          accessibilityLabel={
-            props.description
-              ? `${props.title}, ${props.description}`
-              : props.title
-          }
+          accessibilityLabel={rowLabel(props)}
           class={`${rowClass()} ${props.selected ? '' : style.press} ${FOCUS_RING_INSET}`}
         >
           {body}
@@ -346,7 +493,9 @@ const ROW = byLook({
 });
 
 /** `ListItem` on iOS and Android. */
-function PlatformListItem(props: ListItemProps): JSX.Element {
+function PlatformListItem(
+  props: ListItemProps & { swipe: SwipeState | null },
+): JSX.Element {
   const style = ROW as NonNullable<typeof ROW>;
   // A control and actions stay out of the row's own button.
   const trailing = (
@@ -387,11 +536,13 @@ function PlatformListItem(props: ListItemProps): JSX.Element {
       ) : null}
       <View class={style.body}>
         <View class={style.text}>
-          <Text
-            class={`${style.title} truncate ${props.selected ? 'text-primary-tint-foreground' : 'text-foreground'}`}
-          >
-            {props.title}
-          </Text>
+          <TitleLine status={props.status}>
+            <Text
+              class={`${style.title} shrink truncate ${props.selected ? 'text-primary-tint-foreground' : 'text-foreground'}`}
+            >
+              {props.title}
+            </Text>
+          </TitleLine>
           {props.description ? (
             <Text class={`${style.description} truncate`}>
               {props.description}
@@ -415,14 +566,10 @@ function PlatformListItem(props: ListItemProps): JSX.Element {
       {props.onPress ? (
         <>
           <BaseButton
-            onPress={props.onPress}
+            onPress={() => pressRow(props, props.swipe)}
             disabled={props.disabled}
             selected={props.selected}
-            accessibilityLabel={
-              props.description
-                ? `${props.title}, ${props.description}`
-                : props.title
-            }
+            accessibilityLabel={rowLabel(props)}
             class={`${style.content} ${props.selected ? '' : style.press} ${FOCUS_RING_INSET}`}
           >
             {content}

@@ -79,6 +79,16 @@ export const CATEGORIES: readonly {
     names: ['Dialog', 'Sheet', 'AlertDialog', 'Toast', 'Tooltip', 'Menu'],
   },
   {
+    title: 'Chat',
+    names: [
+      'ChatThread',
+      'ChatMessage',
+      'Composer',
+      'AttachmentStrip',
+      'AskCard',
+    ],
+  },
+  {
     title: 'Page patterns',
     names: ['ListDetailPage', 'FormPage', 'SettingsPage', 'DashboardPage'],
   },

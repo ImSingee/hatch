@@ -12,6 +12,7 @@ import {
   IconTypography,
   IconLayoutSidebar,
   IconMessage,
+  IconMessages,
   IconPencil,
   IconSettings,
   IconTable,
@@ -19,6 +20,7 @@ import {
 } from '@hatch/ui';
 import { Basics } from './sections/basics';
 import { Cards } from './sections/cards';
+import { Chat } from './sections/chat';
 import { Data } from './sections/data';
 import { Feedback } from './sections/feedback';
 import { Inputs } from './sections/inputs';
@@ -39,7 +41,13 @@ function Gallery() {
           content: Basics,
         },
         { id: 'inputs', label: 'Inputs', icon: IconPencil, content: Inputs },
-        { id: 'data', label: 'Data', icon: IconTable, content: Data },
+        {
+          id: 'data',
+          label: 'Data',
+          icon: IconTable,
+          badge: '99+',
+          content: Data,
+        },
         { id: 'cards', label: 'Cards', icon: IconChecklist, content: Cards },
         {
           id: 'feedback',
@@ -52,6 +60,13 @@ function Gallery() {
           label: 'Navigation',
           icon: IconLayoutSidebar,
           content: Navigation,
+        },
+        {
+          id: 'chat',
+          label: 'Chat',
+          icon: IconMessages,
+          badge: '3',
+          content: Chat,
         },
         {
           id: 'patterns',

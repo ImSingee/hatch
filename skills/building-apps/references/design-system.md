@@ -40,6 +40,7 @@ phones, tablets, desktops and the web by themselves.
 | Switching between views of the same content            | `Tabs`                                                         |
 | Records people compare, sort and scan in columns       | `DataTable`                                                    |
 | A handful of items with a title, a meta line and value | `List` of `ListItem`s                                          |
+| A conversation with an Agent or a person               | `Page` with `scroll={false}`: `ChatThread` above `Composer`    |
 | Nothing to show yet                                    | `EmptyState`, inside the page or the list                      |
 | Content that is loading                                | `Skeleton` in its shape; `List` and `DataTable` take `loading` |
 | Anything else                                          | `Page` with `Section`s and `Card`s                             |
@@ -120,6 +121,22 @@ a pattern page or a `NavStack`.
   bottom.
 - `Tooltip` adds a hint on desktops only. Touch screens never see it, so
   never put information only in a tooltip.
+
+## Conversations
+
+- A conversation screen is a `Page` with `scroll={false}`: a `ChatThread`
+  fills it and scrolls on its own, and a `Composer` sits at its bottom,
+  clear of the tab bar and the keyboard. In a `ListDetailPage` of
+  conversations, set `detailScroll={false}`.
+- `ChatThread`'s rows are `ChatMessage`s, and `AskCard`s for an Agent's
+  questions. Give every message a stable id in `getKey`, and let a
+  streaming reply grow in place under its id with `streaming`.
+- `Composer` sends on Return on the desktops and with its button on touch
+  screens; it never sends a composition in progress. Return `false` (or a
+  promise of it) from `onSend` to keep the draft when sending fails.
+- A list of conversations marks a running or unread one with `ListItem`'s
+  `status`, offers Archive and Delete as `swipeActions` (a context menu on
+  the desktops), and loads older ones with `List`'s `onEndReached`.
 
 ## Copy
 
@@ -280,17 +297,18 @@ do not edit between the markers.
 
 #### Page
 
-One screen of the App: a scrolling body with the title row. In a `NavStack` above its first page, the title row starts with a back button. While it is shown (the selected section, the top of its stack) its title is the App's title in the shell; the deepest shown page wins. On iOS the first page of a stack shows a large title that scrolls with the content, and a page above it a navigation bar: back with the title of the page it leads to, the title in the middle, the actions at the end. On Android every page has a top app bar. On macOS the title row starts with the button that hides the `AppShell`'s sidebar.
+One screen of the App: a scrolling body with the title row. In a `NavStack` above its first page, the title row starts with a back button. While it is shown (the selected section, the top of its stack) its title is the App's title in the shell; the deepest shown page wins. On iOS the first page of a stack shows a large title that scrolls with the content, and a page above it a navigation bar: back with the title of the page it leads to, the title in the middle, the actions at the end. On Android every page has a top app bar. On macOS the title row starts with the button that hides the `AppShell`'s sidebar. With `scroll={false}` the body does not scroll: the title stays in the bar (on iOS the inline title, never the large one) and the content fills the rest of the pane.
 
-| Prop               | Type          | Description                                                                                                                             |
-| ------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `title` (required) | `string`      | The page's title, in sentence case.                                                                                                     |
-| `description`      | `string`      | One sentence under the title.                                                                                                           |
-| `actions`          | `JSX.Element` | Buttons at the end of the title row: at most one primary.                                                                               |
-| `children`         | `JSX.Element` | The content.                                                                                                                            |
-| `width`            | `PageWidth`   | The widest the content gets: `narrow` 672 points for forms and settings, `default` 1024, `wide` 1280, `full` the pane.                  |
-| `gap`              | `Space`       | Space between the page's children; default `xl` (24 points).                                                                            |
-| `hideTitle`        | `boolean`     | Hides the title row: for a page whose content starts with its own heading, such as an empty state. Screen readers still read the title. |
+| Prop               | Type          | Description                                                                                                                                                                                                                                                                                  |
+| ------------------ | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title` (required) | `string`      | The page's title, in sentence case.                                                                                                                                                                                                                                                          |
+| `description`      | `string`      | One sentence under the title.                                                                                                                                                                                                                                                                |
+| `actions`          | `JSX.Element` | Buttons at the end of the title row: at most one primary.                                                                                                                                                                                                                                    |
+| `children`         | `JSX.Element` | The content.                                                                                                                                                                                                                                                                                 |
+| `width`            | `PageWidth`   | The widest the content gets: `narrow` 672 points for forms and settings, `default` 1024, `wide` 1280, `full` the pane.                                                                                                                                                                       |
+| `gap`              | `Space`       | Space between the page's children; default `xl` (24 points).                                                                                                                                                                                                                                 |
+| `hideTitle`        | `boolean`     | Hides the title row: for a page whose content starts with its own heading, such as an empty state. Screen readers still read the title.                                                                                                                                                      |
+| `scroll`           | `boolean`     | `false`: the page does not scroll. Its content fills the pane under the title row, in a column, kept clear of the bottom tab bar, the home indicator and the keyboard: for a screen that scrolls a part of its own, such as a chat's `ChatThread` above a pinned `Composer`. Default `true`. |
 
 #### Section
 
@@ -698,33 +716,38 @@ A person's picture, or a monogram on a colour chosen from their name.
 
 Rows of related items on one sheet, divided by hairlines.
 
-| Prop         | Type                             | Description                                                                                        |
-| ------------ | -------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `title`      | `string`                         | A short label above the list, written in sentence case; it shows as a small uppercase group label. |
-| `items`      | `readonly T[]`                   | The items, with `renderItem`; or pass `ListItem`s as children.                                     |
-| `renderItem` | `(item: () => T) => JSX.Element` | One `ListItem` per item; `item()` follows the row.                                                 |
-| `getKey`     | `(item: T) => string`            | Keeps rows by an id of each item; default the item itself.                                         |
-| `children`   | `JSX.Element`                    | Rows as children, when there is no `items`.                                                        |
-| `empty`      | `string`                         | The line shown when `items` is empty.                                                              |
-| `loading`    | `boolean`                        | Shows placeholder rows while the items load.                                                       |
+| Prop           | Type                             | Description                                                                                                                                                                                                                                                                                                                                  |
+| -------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`        | `string`                         | A short label above the list, written in sentence case; it shows as a small uppercase group label.                                                                                                                                                                                                                                           |
+| `items`        | `readonly T[]`                   | The items, with `renderItem`; or pass `ListItem`s as children.                                                                                                                                                                                                                                                                               |
+| `renderItem`   | `(item: () => T) => JSX.Element` | One `ListItem` per item; `item()` follows the row.                                                                                                                                                                                                                                                                                           |
+| `getKey`       | `(item: T) => string`            | Keeps rows by an id of each item; default the item itself.                                                                                                                                                                                                                                                                                   |
+| `children`     | `JSX.Element`                    | Rows as children, when there is no `items`.                                                                                                                                                                                                                                                                                                  |
+| `empty`        | `string`                         | The line shown when `items` is empty.                                                                                                                                                                                                                                                                                                        |
+| `loading`      | `boolean`                        | Shows placeholder rows while the items load.                                                                                                                                                                                                                                                                                                 |
+| `onEndReached` | `() => void`                     | The rows came within a screen of the end of the scroll view the list is in: load the next page of `items`. Called again as the list nears its end after it grows, and at once while the rows do not fill the screen. Needs `items` and `renderItem`; rows are then made as they come near the screen, so keep their state in the App's data. |
+| `loadingMore`  | `boolean`                        | The next page is loading: a spinner after the rows, and `onEndReached` waits.                                                                                                                                                                                                                                                                |
 
 #### ListItem
 
 One row of a `List` (DESIGN.md "List row").
 
-| Prop               | Type                             | Description                                                                                         |
-| ------------------ | -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `title` (required) | `string`                         | The title, in sentence case.                                                                        |
-| `description`      | `string`                         | One meta line under the title.                                                                      |
-| `icon`             | `IconData`                       | A 34-point tile with this icon at the start.                                                        |
-| `avatar`           | `{ name: string; src?: string }` | An avatar at the start, for people.                                                                 |
-| `value`            | `string`                         | A value at the end: "6 plants", "Tomorrow".                                                         |
-| `badge`            | `BadgeProps`                     | A status chip at the end.                                                                           |
-| `control`          | `JSX.Element`                    | A control at the end, such as a `Switch` without its own label row.                                 |
-| `onPress`          | `() => void`                     | Makes the row open something; it gets a chevron.                                                    |
-| `selected`         | `boolean`                        | The current item of a navigation list.                                                              |
-| `disabled`         | `boolean`                        | Turns it off: it shows dimmed and takes no input.                                                   |
-| `actions`          | `readonly Action[]`              | Icon actions at the end: shown on hover and keyboard focus with a pointer, always on touch screens. |
+| Prop               | Type                             | Description                                                                                                                                                                                                                                      |
+| ------------------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `title` (required) | `string`                         | The title, in sentence case.                                                                                                                                                                                                                     |
+| `description`      | `string`                         | One meta line under the title.                                                                                                                                                                                                                   |
+| `icon`             | `IconData`                       | A 34-point tile with this icon at the start.                                                                                                                                                                                                     |
+| `avatar`           | `{ name: string; src?: string }` | An avatar at the start, for people.                                                                                                                                                                                                              |
+| `value`            | `string`                         | A value at the end: "6 plants", "Tomorrow".                                                                                                                                                                                                      |
+| `badge`            | `BadgeProps`                     | A status chip at the end.                                                                                                                                                                                                                        |
+| `control`          | `JSX.Element`                    | A control at the end, such as a `Switch` without its own label row.                                                                                                                                                                              |
+| `onPress`          | `() => void`                     | Makes the row open something; it gets a chevron.                                                                                                                                                                                                 |
+| `selected`         | `boolean`                        | The current item of a navigation list.                                                                                                                                                                                                           |
+| `disabled`         | `boolean`                        | Turns it off: it shows dimmed and takes no input.                                                                                                                                                                                                |
+| `actions`          | `readonly Action[]`              | Icon actions at the end: shown on hover and keyboard focus with a pointer, always on touch screens.                                                                                                                                              |
+| `status`           | `{ tone: Tone; label: string }`  | A coloured dot before the title and its meaning for screen readers: a running task, something unread. Colour never says it alone: the label is read with the title.                                                                              |
+| `swipeActions`     | `readonly RowAction[]`           | Actions a finger reveals by swiping the row toward the start, on iOS and Android: Archive, Delete. Elsewhere they are the row's context menu, unless `menu` is given; screen readers offer them as the row's actions. Keep them to one to three. |
+| `menu`             | `readonly MenuEntry[]`           | The row's context menu: a right click (or Control-click) on the desktops and the web, a held finger on touch screens.                                                                                                                            |
 
 #### DataTable
 
@@ -869,6 +892,81 @@ Actions behind a button: a popup on desktops, a sheet on phones. Use it for seco
 | `trigger`          | `'icon' \| 'button'`   | `icon` (default) shows an icon button; `button` a button with the label and a chevron. |
 | `icon`             | `IconData`             | The trigger's icon; default three dots.                                                |
 
+### Chat
+
+#### ChatThread
+
+The messages of a conversation, filling the space it is given and scrolling on its own: put it in a `Page` with `scroll={false}`, above a `Composer`. It opens at the newest message and rests at the bottom while the messages are short. A reader at the bottom stays there as messages arrive and a reply streams in; one scrolled up keeps their place.
+
+| Prop                    | Type                             | Description                                                                                                                           |
+| ----------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `label` (required)      | `string`                         | What screen readers call the conversation: "Conversation".                                                                            |
+| `items` (required)      | `readonly T[]`                   | The messages, oldest first.                                                                                                           |
+| `getKey` (required)     | `(item: T) => string`            | The id of each message: a message keeps its row, and what it holds, as messages arrive and older ones load.                           |
+| `renderItem` (required) | `(item: () => T) => JSX.Element` | One `ChatMessage` (or anything else, such as an `AskCard`) per message; `item()` follows the message as it changes.                   |
+| `onLoadOlder`           | `() => void`                     | The reader scrolled near the oldest message: load older ones and put them before `items`. The messages on screen stay where they are. |
+| `loadingOlder`          | `boolean`                        | Older messages are loading: a spinner above the first message, and `onLoadOlder` waits.                                               |
+| `empty`                 | `JSX.Element`                    | Shown in place of the messages while there are none: an `EmptyState`, suggestions.                                                    |
+
+#### ChatMessage
+
+One message of a conversation. The user's sits at the end in an accent bubble; the Agent's reply fills the column as Markdown, as it streams in.
+
+| Prop              | Type                    | Description                                                                                                           |
+| ----------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `role` (required) | `'user' \| 'agent'`     | Who wrote it: the user's own message, or the Agent's reply.                                                           |
+| `text` (required) | `string`                | The message: the user's as plain text, the Agent's as Markdown.                                                       |
+| `streaming`       | `boolean`               | The reply is still arriving: Markdown its end leaves open shows as if closed, and a caret marks where the text grows. |
+| `children`        | `JSX.Element`           | Content under the text: attachments, an `AskCard`, a card.                                                            |
+| `meta`            | `string`                | A short line under the message: its time, "Sending…", "Stopped".                                                      |
+| `onLinkPress`     | `(url: string) => void` | A link in the Agent's reply was pressed.                                                                              |
+
+#### Composer
+
+The field a message is written in, with its send and stop button. It starts one line tall and grows with the text. On the web and the desktops Return sends and Shift+Return starts a new line; on touch screens Return starts a new line and the send button sends. A Return that picks an input method's candidate (pinyin, kana) never sends, and nothing sends while a composition is under way.
+
+| Prop                 | Type                                                            | Description                                                                                                                                                                                                                      |
+| -------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label` (required)   | `string`                                                        | What screen readers call the field: "Message". It shows no label.                                                                                                                                                                |
+| `placeholder`        | `string`                                                        | "Ask anything", "Reply to the Agent".                                                                                                                                                                                            |
+| `value`              | `string`                                                        | The text, when the App controls it (a draft kept across screens).                                                                                                                                                                |
+| `onChange`           | `(value: string) => void`                                       | Called with the new value as the user changes it.                                                                                                                                                                                |
+| `onSend` (required)  | `(text: string) => boolean \| void \| Promise<boolean \| void>` | Send the message. The text comes trimmed. The field empties once it returns, unless it returns `false`; a promise keeps the text, and the send button busy, until it settles, and empties it unless it gives `false` or rejects. |
+| `running`            | `boolean`                                                       | The Agent is answering: the send button becomes a stop button.                                                                                                                                                                   |
+| `onStop`             | `() => void`                                                    | Stop the answer. Without it, the composer only waits while running.                                                                                                                                                              |
+| `sendWhileRunning`   | `boolean`                                                       | A message can be sent while the Agent answers (it waits its turn): the stop and send buttons show side by side.                                                                                                                  |
+| `attachments`        | `readonly Attachment[]`                                         | Attachments of the message, shown above the text. A message waits while one uploads or has failed.                                                                                                                               |
+| `onRemoveAttachment` | `(id: string) => void`                                          | Adds a remove button to each attachment: the App drops it from `attachments`.                                                                                                                                                    |
+| `onAttach`           | `() => void`                                                    | Adds an attach button: open the App's file or photo picker.                                                                                                                                                                      |
+| `tools`              | `JSX.Element`                                                   | Controls of the App's beside the text: a model picker, a mode. Small buttons and selects; on iOS and Android they sit in the capsule.                                                                                            |
+| `disabled`           | `boolean`                                                       | Turns it off: it shows dimmed and takes no input.                                                                                                                                                                                |
+| `labels`             | `ComposerLabels`                                                | The built-in button names, in the App's language.                                                                                                                                                                                |
+
+#### AttachmentStrip
+
+The attachments of a message being written, as a row of chips that scrolls sideways: each with its icon, name, size or progress, and a remove button. A failed one says why in red.
+
+| Prop                     | Type                       | Description                                        |
+| ------------------------ | -------------------------- | -------------------------------------------------- |
+| `attachments` (required) | `readonly Attachment[]`    | The files, in the order they were added.           |
+| `onRemove`               | `(id: string) => void`     | Adds a remove button to each attachment.           |
+| `removeLabel`            | `(name: string) => string` | The remove button's name; default "Remove {name}". |
+
+#### AskCard
+
+Questions an Agent asks in a conversation: each with options to pick, one or several, and an answer of the user's own. The answers go once every question has one; then the card shows them.
+
+| Prop                   | Type                             | Description                                                 |
+| ---------------------- | -------------------------------- | ----------------------------------------------------------- |
+| `title`                | `string`                         | A line above the questions: "The Agent has a question".     |
+| `questions` (required) | `readonly AskQuestion[]`         | The questions, each with its options; all show at once.     |
+| `answers`              | `readonly AskAnswer[]`           | The answers given: the card shows them and takes no more.   |
+| `onSubmit` (required)  | `(answers: AskAnswer[]) => void` | The user answered every question.                           |
+| `onSkip`               | `() => void`                     | Adds a skip button: the user declines to answer.            |
+| `submitting`           | `boolean`                        | The answers are being sent: the submit button is busy.      |
+| `disabled`             | `boolean`                        | Turns it off: it shows dimmed and takes no input.           |
+| `labels`               | `AskCardLabels`                  | The built-in button and field names, in the App's language. |
+
 ### Page patterns
 
 #### ListDetailPage
@@ -890,6 +988,9 @@ A list of records and the detail of the chosen one: side by side in a wide pane,
 | `search`                  | `{ value: string; onChange: (value: string) => void; placeholder?: string }` | A search field above the list, labelled by its placeholder (default "Search <title>"). Filtering is the App's.                                                                                                  |
 | `empty`                   | `EmptyStateProps`                                                            | What shows when there are no items.                                                                                                                                                                             |
 | `loading`                 | `boolean`                                                                    |                                                                                                                                                                                                                 |
+| `onEndReached`            | `() => void`                                                                 | The list came near its end: load the next page of items (see `List`'s `onEndReached`).                                                                                                                          |
+| `loadingMore`             | `boolean`                                                                    | The next page is loading: a spinner after the rows, and `onEndReached` waits.                                                                                                                                   |
+| `detailScroll`            | `boolean`                                                                    | `false`: the detail's page does not scroll and its content fills the pane (`Page`'s `scroll`), for a detail that scrolls a part of its own, such as a chat. Default `true`.                                     |
 
 #### FormPage
 

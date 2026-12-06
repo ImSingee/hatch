@@ -48,6 +48,7 @@ const sections = [
   'Cards',
   'Feedback',
   'Navigation',
+  'Chat',
   'Patterns',
 ];
 
@@ -99,8 +100,10 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(out, `${name}.png`) });
 }
 
+/** Opens a section by its tab, whose name may end in its badge ("Data,
+ * 99+"). */
 async function section(page: Page, name: string): Promise<void> {
-  await page.getByRole('tab', { name, exact: true }).click();
+  await page.getByRole('tab', { name: new RegExp(`^${name}(, .+)?$`) }).click();
   await page.waitForTimeout(150);
 }
 

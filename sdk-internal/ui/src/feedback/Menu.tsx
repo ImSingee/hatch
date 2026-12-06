@@ -125,49 +125,59 @@ export function Menu(props: MenuProps): JSX.Element {
         )
       }
     >
-      <Each of={props.items}>
-        {(entry) => {
-          const item = entry();
-          if (item === 'separator') {
-            return <MenuSeparator class="mx-1 my-1 h-px bg-hairline" />;
-          }
-          return (
-            <MenuItem
-              onSelect={item.onSelect}
-              disabled={item.disabled}
-              checked={item.checked ?? null}
-              accessibilityLabel={item.label}
-              class={POPUP_ITEM}
-            >
-              {/* iOS puts a menu item's icon at its end. */}
-              {item.icon && look !== 'ios' ? (
-                <Glyph
-                  icon={item.icon}
-                  size="md"
-                  color={
-                    item.destructive ? 'danger-strong' : 'muted-foreground'
-                  }
-                />
-              ) : null}
-              <Text
-                class={`flex-1 ${POPUP_ITEM_TEXT} ${item.destructive ? 'text-danger-strong' : 'text-popover-foreground'}`}
-              >
-                {item.label}
-              </Text>
-              {item.icon && look === 'ios' ? (
-                <Glyph
-                  icon={item.icon}
-                  size="lg"
-                  color={item.destructive ? 'danger-strong' : 'foreground'}
-                />
-              ) : null}
-              {item.checked ? (
-                <Glyph icon={IconCheck} size="md" color="primary-strong" />
-              ) : null}
-            </MenuItem>
-          );
-        }}
-      </Each>
+      <MenuEntries items={props.items} />
     </BaseMenu>
+  );
+}
+
+/**
+ * The items of a menu, styled as `Menu`'s. Internal: `Menu` and a
+ * `ListItem`'s context menu draw them.
+ */
+export function MenuEntries(props: {
+  items: readonly MenuEntry[];
+}): JSX.Element {
+  return (
+    <Each of={props.items}>
+      {(entry) => {
+        const item = entry();
+        if (item === 'separator') {
+          return <MenuSeparator class="mx-1 my-1 h-px bg-hairline" />;
+        }
+        return (
+          <MenuItem
+            onSelect={item.onSelect}
+            disabled={item.disabled}
+            checked={item.checked ?? null}
+            accessibilityLabel={item.label}
+            class={POPUP_ITEM}
+          >
+            {/* iOS puts a menu item's icon at its end. */}
+            {item.icon && look !== 'ios' ? (
+              <Glyph
+                icon={item.icon}
+                size="md"
+                color={item.destructive ? 'danger-strong' : 'muted-foreground'}
+              />
+            ) : null}
+            <Text
+              class={`flex-1 ${POPUP_ITEM_TEXT} ${item.destructive ? 'text-danger-strong' : 'text-popover-foreground'}`}
+            >
+              {item.label}
+            </Text>
+            {item.icon && look === 'ios' ? (
+              <Glyph
+                icon={item.icon}
+                size="lg"
+                color={item.destructive ? 'danger-strong' : 'foreground'}
+              />
+            ) : null}
+            {item.checked ? (
+              <Glyph icon={IconCheck} size="md" color="primary-strong" />
+            ) : null}
+          </MenuItem>
+        );
+      }}
+    </Each>
   );
 }

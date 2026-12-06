@@ -1,0 +1,217 @@
+/**
+ * What a `ListItem` offers beyond its press: actions revealed by swiping
+ * it on iOS and Android, and its context menu (a right click on the
+ * desktops and the web, a held finger on touch screens). Internal: `List`
+ * draws them from `ListItem`'s `swipeActions` and `menu`.
+ */
+import { AnimatedValue, Text, View, signal, untracked } from 'nsh';
+import type { JSX } from 'nsh';
+import { Button as BaseButton, ContextMenu } from 'nsh/base';
+import { Each, If } from '../core/control';
+import { byLook } from '../core/env';
+import { SURFACE_FILL, SurfaceContext } from '../core/surface';
+import { SWIPE_ACTION_WIDTH, SWIPE_FLING_VELOCITY } from '../core/metrics';
+import {
+  BACKDROP,
+  FOCUS_RING_INSET,
+  POPUP,
+  POPUP_ENDING,
+  POPUP_STARTING,
+} from '../core/styles';
+import type { Action } from '../core/types';
+import { MenuEntries } from '../feedback/Menu';
+import type { MenuEntry } from '../feedback/Menu';
+import { Glyph } from '../icons/Icon';
+import { IconChevronRight } from '../icons/icons.gen';
+
+/** An action of a row: in its swipe actions and its context menu. */
+export type RowAction = Action & {
+  /** Drawn in red: for deleting and leaving. */
+  destructive?: boolean;
+};
+
+/** The menu entries of row actions. */
+export function rowActionEntries(actions: readonly RowAction[]): MenuEntry[] {
+  return actions.map((action) => ({
+    label: action.label,
+    icon: action.icon,
+    destructive: action.destructive,
+    disabled: action.disabled,
+    onSelect: action.onPress,
+  }));
+}
+
+/** A row's context menu around it; the row alone without entries. */
+export function RowMenu(props: {
+  entries: readonly MenuEntry[];
+  disabled?: boolean;
+  children: JSX.Element;
+}): JSX.Element {
+  return (
+    <If when={props.entries.length > 0} else={props.children}>
+      <ContextMenu
+        disabled={props.disabled}
+        offset={2}
+        class="self-stretch"
+        popupClass={`${POPUP} min-w-48`}
+        popupStartingClass={POPUP_STARTING}
+        popupEndingClass={POPUP_ENDING}
+        backdropClass={BACKDROP}
+        trigger={props.children}
+      >
+        <MenuEntries items={props.entries} />
+      </ContextMenu>
+    </If>
+  );
+}
+
+/** What the content of a swiped row reads: whether its actions show, and
+ * how to put it back. A press on an open row closes it. */
+export type SwipeState = { open: () => boolean; close: () => void };
+
+/** The row whose actions show: opening another closes it. */
+let openRow: (() => void) | null = null;
+
+/**
+ * The motion of a swiped row whose actions are `width` points wide: where
+ * it rests (0 closed, `-width` open), whether its actions show, and the
+ * end of a swipe, which springs it open or closed.
+ */
+function createSwipe(width: number) {
+  const x = new AnimatedValue(0);
+  const shown = signal(false);
+  const open = signal(false);
+  let rest = 0;
+  const settle = (target: number) => {
+    rest = target;
+    open.set(target !== 0);
+    if (target !== 0) {
+      if (openRow && openRow !== close) openRow();
+      openRow = close;
+    } else if (openRow === close) {
+      openRow = null;
+    }
+    x.flattenOffset();
+    void x.spring(target).then(() => {
+      x.extractOffset();
+      if (rest === 0) shown.set(false);
+    });
+  };
+  const close = () => {
+    if (rest !== 0 || untracked(shown)) settle(0);
+  };
+  /** A swipe ended: a fling opens or closes the row whatever the
+   * distance; else it stays open past half its actions. */
+  const end = (translation: number, velocity: number) => {
+    const moved = rest + translation;
+    settle(
+      velocity < -SWIPE_FLING_VELOCITY
+        ? -width
+        : velocity > SWIPE_FLING_VELOCITY
+          ? 0
+          : moved < -width / 2
+            ? -width
+            : 0,
+    );
+  };
+  return { x, shown, open, close, end };
+}
+
+/** The text of a swiped row's action, on its fill: red for a destructive
+ * one, else the accent (iOS's and Material's filled swipe buttons). */
+const ACTION_TEXT = byLook({
+  web: 'text-caption font-label',
+  ios: 'text-ios-footnote font-semibold',
+  android: 'text-m3-label-md font-medium',
+  macos: 'text-mac-callout font-semibold',
+  windows: 'text-win-caption font-semibold',
+});
+
+/**
+ * A row that a finger swipes toward the start to reveal its actions at the
+ * end; a fling or a swipe past half of them leaves them open, a press on
+ * one runs it and closes the row. Screen readers offer the actions as the
+ * row's own actions instead.
+ */
+export function SwipeRow(props: {
+  actions: readonly RowAction[];
+  disabled?: boolean;
+  children: (swipe: SwipeState) => JSX.Element;
+}): JSX.Element {
+  // The content covers the actions with the fill the row sits on.
+  const surface = SurfaceContext();
+  const count = untracked(() => props.actions.length);
+  const width = count * SWIPE_ACTION_WIDTH;
+  const { x, shown, open, close, end } = createSwipe(width);
+  const run = (action: RowAction) => {
+    if (action.disabled) return;
+    close();
+    action.onPress();
+  };
+  return (
+    <View
+      class="self-stretch overflow-hidden"
+      accessibilityActions={props.actions
+        .filter((action) => !action.disabled)
+        .map((action) => ({ name: action.label, label: action.label }))}
+      onAccessibilityAction={(event) => {
+        const action = props.actions.find(
+          (item) => item.label === event.actionName,
+        );
+        if (action) run(action);
+      }}
+    >
+      <If when={shown()}>
+        <View
+          class="absolute inset-y-0 right-0 flex-row"
+          accessibilityElementsHidden={!open()}
+        >
+          <Each of={props.actions}>
+            {(action) => (
+              <BaseButton
+                onPress={() => run(action())}
+                disabled={action().disabled}
+                accessibilityLabel={action().label}
+                class={`w-19 items-center justify-center gap-1 px-1 disabled:opacity-50 ${action().destructive ? 'bg-danger' : 'bg-primary'} ${FOCUS_RING_INSET}`}
+              >
+                <Glyph
+                  icon={action().icon ?? IconChevronRight}
+                  size="lg"
+                  color={
+                    action().destructive
+                      ? 'destructive-foreground'
+                      : 'primary-foreground'
+                  }
+                />
+                <Text
+                  class={`${ACTION_TEXT} truncate ${action().destructive ? 'text-destructive-foreground' : 'text-primary-foreground'}`}
+                >
+                  {action().label}
+                </Text>
+              </BaseButton>
+            )}
+          </Each>
+        </View>
+      </If>
+      <View
+        class={`self-stretch ${SURFACE_FILL[surface]}`}
+        style={{
+          transform: [
+            {
+              translateX: x.interpolate({
+                inputRange: [-width, 0],
+                outputRange: [-width, 0],
+              }),
+            },
+          ],
+        }}
+        pan={props.disabled ? undefined : { x }}
+        panActivation={{ activeOffsetX: 12, failOffsetY: 10 }}
+        onPanStart={() => shown.set(true)}
+        onPanEnd={(event) => end(event.translation.x, event.velocity.x)}
+      >
+        {props.children({ open, close })}
+      </View>
+    </View>
+  );
+}

@@ -1,0 +1,210 @@
+import { List as BaseList, Text, View } from 'nsh';
+import type { JSX } from 'nsh';
+import { TextView } from 'nsh/base';
+import { Each, If } from '../core/control';
+import { byLook } from '../core/env';
+import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
+import { Spinner } from '../display/Spinner';
+
+export type ChatThreadProps<T> = {
+  /** What screen readers call the conversation: "Conversation". */
+  label: string;
+  /** The messages, oldest first. */
+  items: readonly T[];
+  /** The id of each message: a message keeps its row, and what it holds,
+   * as messages arrive and older ones load. */
+  getKey: (item: T) => string;
+  /** One `ChatMessage` (or anything else, such as an `AskCard`) per
+   * message; `item()` follows the message as it changes. */
+  renderItem: (item: () => T) => JSX.Element;
+  /** The reader scrolled near the oldest message: load older ones and put
+   * them before `items`. The messages on screen stay where they are. */
+  onLoadOlder?: () => void;
+  /** Older messages are loading: a spinner above the first message, and
+   * `onLoadOlder` waits. */
+  loadingOlder?: boolean;
+  /** Shown in place of the messages while there are none: an
+   * `EmptyState`, suggestions. */
+  empty?: JSX.Element;
+};
+
+/**
+ * The messages of a conversation, filling the space it is given and
+ * scrolling on its own: put it in a `Page` with `scroll={false}`, above a
+ * `Composer`. It opens at the newest message and rests at the bottom while
+ * the messages are short. A reader at the bottom stays there as messages
+ * arrive and a reply streams in; one scrolled up keeps their place.
+ */
+export function ChatThread<T>(props: ChatThreadProps<T>): JSX.Element {
+  return (
+    <If
+      when={props.items.length === 0 && props.empty !== undefined}
+      else={<Messages {...props} />}
+    >
+      <View class="flex-1 self-stretch items-center justify-center p-4">
+        {props.empty}
+      </View>
+    </If>
+  );
+}
+
+function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
+  return (
+    <BaseList
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no list element; the role is its list.
+      role="list"
+      accessibilityLabel={props.label}
+      class="flex-1 self-stretch"
+      contentClass="gap-4 py-4"
+      each={props.items}
+      keyExtractor={(item) => props.getKey(item)}
+      alignment="bottom"
+      initialScrollAtEnd
+      maintainVisibleContentPosition={{
+        autoscrollToBottomThreshold: CHAT_FOLLOW_THRESHOLD,
+      }}
+      keyboardDismissMode="interactive"
+      onLoadMoreAtStart={() => {
+        if (!props.loadingOlder) props.onLoadOlder?.();
+      }}
+      header={() => (
+        <If when={props.loadingOlder === true}>
+          <View class="items-center py-2">
+            <Spinner size="md" color="muted-foreground" />
+          </View>
+        </If>
+      )}
+    >
+      {(item) => (
+        // A cell is reused for other messages: each message gets a row of
+        // its own, so a recycled cell never shows another's state.
+        <View class="w-full max-w-3xl self-center px-4">
+          <Each of={[item()]} key={props.getKey}>
+            {(value) => props.renderItem(value)}
+          </Each>
+        </View>
+      )}
+    </BaseList>
+  );
+}
+
+export type ChatMessageProps = {
+  /** Who wrote it: the user's own message, or the Agent's reply. */
+  role: 'user' | 'agent';
+  /** The message: the user's as plain text, the Agent's as Markdown. */
+  text: string;
+  /** The reply is still arriving: Markdown its end leaves open shows as
+   * if closed, and a caret marks where the text grows. */
+  streaming?: boolean;
+  /** Content under the text: attachments, an `AskCard`, a card. */
+  children?: JSX.Element;
+  /** A short line under the message: its time, "Sending…", "Stopped". */
+  meta?: string;
+  /** A link in the Agent's reply was pressed. */
+  onLinkPress?: (url: string) => void;
+};
+
+/** The user's bubble: the accent, with one tight corner toward its
+ * sender's side (iMessage, Material and the Desk alike). */
+const BUBBLE = byLook({
+  web: {
+    shape:
+      'rounded-(--radius-xl) rounded-br-(--radius-xs) px-3.5 py-2 bg-primary',
+    text: 'text-body text-primary-foreground',
+  },
+  ios: {
+    shape:
+      'rounded-(--radius-xl) rounded-br-(--radius-xs) px-3.5 py-2 bg-primary',
+    text: 'text-ios-body font-regular text-primary-foreground',
+  },
+  android: {
+    shape:
+      'rounded-(--radius-xl) rounded-br-(--radius-xs) px-4 py-2.5 bg-primary',
+    text: 'text-m3-body-lg font-regular text-primary-foreground',
+  },
+  macos: {
+    shape:
+      'rounded-(--radius-lg) rounded-br-(--radius-xs) px-3 py-1.5 bg-primary',
+    text: 'text-mac-body font-regular text-primary-foreground',
+  },
+  windows: {
+    shape:
+      'rounded-(--radius-md) rounded-br-(--radius-xs) px-3 py-2 bg-primary',
+    text: 'text-win-body font-regular text-primary-foreground',
+  },
+});
+
+/** The Agent's reply reads as the page's own text, in the look's body
+ * size. */
+const REPLY = byLook({
+  web: { root: 'text-body text-foreground', meta: 'text-caption' },
+  ios: {
+    root: 'text-ios-body font-regular text-foreground',
+    meta: 'text-ios-footnote font-regular',
+  },
+  android: {
+    root: 'text-m3-body-lg font-regular text-foreground',
+    meta: 'text-m3-body-md font-regular',
+  },
+  macos: {
+    root: 'text-mac-body font-regular text-foreground',
+    meta: 'text-mac-callout font-regular',
+  },
+  windows: {
+    root: 'text-win-body font-regular text-foreground',
+    meta: 'text-win-caption font-regular',
+  },
+});
+
+/**
+ * One message of a conversation. The user's sits at the end in an accent
+ * bubble; the Agent's reply fills the column as Markdown, as it streams
+ * in.
+ */
+export function ChatMessage(props: ChatMessageProps): JSX.Element {
+  return (
+    <If
+      when={props.role === 'user'}
+      else={
+        <View class="self-stretch items-start gap-2">
+          <TextView
+            class="self-stretch"
+            markdown={props.text}
+            options={{ streaming: props.streaming === true }}
+            classes={{ root: REPLY.root }}
+            selectable
+            streamingCaret={
+              props.streaming ? (
+                <View
+                  class="ml-1 size-2.5 rounded-full bg-muted-foreground animate-pulse motion-reduce:animate-none"
+                  importantForAccessibility="no-hide-descendants"
+                />
+              ) : undefined
+            }
+            onLinkPress={(event) => props.onLinkPress?.(event.url)}
+          />
+          {props.children}
+          <Meta text={props.meta} />
+        </View>
+      }
+    >
+      <View class="self-stretch items-end gap-2">
+        <View class={`max-w-[80%] ${BUBBLE.shape}`} selectable>
+          <Text class={BUBBLE.text}>{props.text}</Text>
+        </View>
+        {props.children}
+        <Meta text={props.meta} />
+      </View>
+    </If>
+  );
+}
+
+function Meta(props: { text?: string }): JSX.Element {
+  return (
+    <If when={props.text}>
+      {(text) => (
+        <Text class={`${REPLY.meta} text-muted-foreground`}>{text()}</Text>
+      )}
+    </If>
+  );
+}
