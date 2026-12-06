@@ -1,7 +1,8 @@
 /**
  * A paged list of rows with swipe actions and a context menu, in a page
  * that scrolls; what the rows do is written to a log line. Buttons disable
- * the rows, replace their first action and add one while they show.
+ * the rows, replace their first action, and add or remove one while they
+ * show.
  */
 import { Button, List, ListItem, Page, Text, mount, signal } from '@hatch/ui';
 
@@ -16,6 +17,7 @@ function App() {
   const locked = signal(false);
   const archived = signal(false);
   const pinnable = signal(false);
+  const deletable = signal(true);
   const items = () =>
     Array.from({ length: count() }, (_, index) => `Row ${index}`);
   return (
@@ -25,6 +27,7 @@ function App() {
       <Button label="Lock rows" onPress={() => locked.set(true)} />
       <Button label="Archive all" onPress={() => archived.set(true)} />
       <Button label="Allow pins" onPress={() => pinnable.set(true)} />
+      <Button label="Forbid deletes" onPress={() => deletable.set(false)} />
       <List
         items={items()}
         getKey={(item) => item}
@@ -53,11 +56,15 @@ function App() {
               archived()
                 ? { label: 'Restore', onPress: () => add(`restore:${item()}`) }
                 : { label: 'Archive', onPress: () => add(`archive:${item()}`) },
-              {
-                label: 'Delete',
-                destructive: true,
-                onPress: () => add(`delete:${item()}`),
-              },
+              ...(deletable()
+                ? [
+                    {
+                      label: 'Delete',
+                      destructive: true,
+                      onPress: () => add(`delete:${item()}`),
+                    },
+                  ]
+                : []),
               ...(pinnable()
                 ? [{ label: 'Pin', onPress: () => add(`pin:${item()}`) }]
                 : []),

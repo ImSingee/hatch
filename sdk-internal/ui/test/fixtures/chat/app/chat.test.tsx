@@ -136,6 +136,19 @@ test('ios: an open row closes when its actions change in number', async () => {
   expect(log(app)).toBe('log:pin:Row 1');
 });
 
+test('ios: an open row closes when an action goes away', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  await app.press('label:Forbid deletes');
+  await app.wait(800);
+  expect(app.shows('label:Archive')).toBe(false);
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  expect(app.shows('label:Archive')).toBe(true);
+  expect(app.shows('label:Delete')).toBe(false);
+});
+
 test('ios: a disabled row runs none of its swipe actions', async () => {
   const app = await open('./rows.tsx', { platform: 'ios' });
   await app.drag('label:Row 1, A row', { x: -200 });
