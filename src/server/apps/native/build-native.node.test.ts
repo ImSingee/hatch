@@ -7,10 +7,15 @@ import http from 'node:http';
 import type net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppBuildError, buildApp } from '../build';
 import { NATIVE_HOST_CALLS, nshAppId } from '../../../app-build/native';
-import { nshBinary, NSH_RELEASE_SHA256, NSH_VERSION } from './nsh-toolchain';
+import {
+  nshBinary,
+  NSH_RELEASE_SHA256,
+  NSH_VERSION,
+  resetNshBinary,
+} from './nsh-toolchain';
 import { nshRuntimeDir } from './runtime-store';
 
 const templateDir = path.resolve('templates/default-app');
@@ -227,6 +232,46 @@ describe.skipIf(!nshAvailable())(
       expect(set).toBeDefined();
       for (const file of [config.runtime.module, config.runtime.wasm]) {
         await fs.access(path.join(nshRuntimeDir(NSH_VERSION), set!, file));
+      }
+    });
+
+    it('fails the deploy when nsh packages a web module that is not linked', async () => {
+      // NSH 0.8.0 and 0.8.1 package every TSX App this way
+      // (longbridge/nsh#4085): the module imports NSH by bare names, which
+      // the player's script policy cannot resolve. The pinned nsh stands in
+      // for such a release with `linked` dropped from its package.
+      const real = nshBinary();
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hatch-nsh-'));
+      tempDirs.push(dir);
+      // The start-up check runs nsh as the sandbox identity.
+      await fs.chmod(dir, 0o755);
+      const wrapper = path.join(dir, 'nsh');
+      await fs.writeFile(
+        wrapper,
+        [
+          '#!/bin/sh',
+          `${JSON.stringify(real)} "$@" || exit $?`,
+          '[ "$1" = package ] || exit 0',
+          'out=; prev=',
+          'for arg in "$@"; do',
+          '  [ "$prev" = -o ] && out=$arg',
+          '  prev=$arg',
+          'done',
+          'page="$out/app/index.html"',
+          `sed 's/,"linked":true//' "$page" > "$page.tmp" && mv "$page.tmp" "$page"`,
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+      vi.stubEnv('HATCH_NSH_BIN', wrapper);
+      resetNshBinary();
+      try {
+        expect(await buildError({})).toContain(
+          `nsh ${NSH_VERSION} packaged a web module that is not linked`,
+        );
+      } finally {
+        vi.unstubAllEnvs();
+        resetNshBinary();
       }
     });
 

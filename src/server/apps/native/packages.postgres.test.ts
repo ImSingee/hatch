@@ -13,6 +13,7 @@ import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { deploymentArtifactDir } from '~agent/paths';
 import type { PublicApiContext } from '../../platform-api/auth';
+import { NSH_VERSION } from './nsh-toolchain';
 import {
   packageToolsAvailable,
   writePackageSource,
@@ -297,7 +298,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
           build: files.length + 1,
           version: versions[files.length],
           nshAppId: expect.stringMatching(/^dev\.hatch\.app\./),
-          nshVersion: '0.7.0',
+          nshVersion: NSH_VERSION,
           size: bytes.length,
           bytecode: true,
         });
@@ -363,6 +364,20 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         file: files[3],
         trustState: path.join(dataDir, 'shell-trust'),
       };
+
+      // A package already signed is served without the signing tool.
+      const real = nshpkg.nshpkgBinary();
+      vi.stubEnv('HATCH_NSHPKG_BIN', path.join(dataDir, 'no-hatch-nshpkg'));
+      nshpkg.resetNshpkgBinary();
+      try {
+        await expect(packages.liveNativePackage(appId)).resolves.toMatchObject({
+          build: 4,
+          bytecode: true,
+        });
+      } finally {
+        vi.stubEnv('HATCH_NSHPKG_BIN', real);
+        nshpkg.resetNshpkgBinary();
+      }
 
       // An App that was never deployed has no package.
       const draftId = ulid().toLowerCase();

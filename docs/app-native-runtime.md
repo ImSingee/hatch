@@ -103,8 +103,10 @@ store below keeps every version's files. The image carries only the pinned
 The native shells are released apart from the platform, and people update
 the platform and their apps separately, so an upgrade goes in two steps:
 
-1. **The apps first.** The Mobile app (`mobile/native/nsh-sdk.json`) and the
-   macOS app (`desktop/src-tauri/Cargo.toml`) move to the new runtime and are
+1. **The apps first.** The Mobile app (`mobile/native/nsh-sdk.json`, and the
+   `com.longbridge.nsh:nsh` coordinate in
+   `mobile/native/android/runtime/build.gradle`) and the macOS app
+   (`desktop/src-tauri/Cargo.toml`) move to the new runtime and are
    released while the platform still builds with the old one. A newer runtime
    runs the packages older releases built, their bytecode too while its
    format is unchanged (`hatch-nshpkg version` prints it). An App whose own
@@ -428,7 +430,13 @@ max-age=31536000, immutable`, precompressed when accepted), creates the
 player, and runs the App's module with `linked: true`, the grant as JSON text
 and `appId: dev.hatch.app.<app id>` (which scopes NSH storage per App; `x` and
 `-` in the Hatch id are escaped as `x` plus two hex digits, so distinct ids
-never share storage).
+never share storage). A linked module imports NSH's facades by file, so the
+page needs no import map and no blob script. The build fails when
+`nsh package` writes a module that is not linked (its description lacks
+`"linked": true`): that module imports NSH by bare names, which the page's
+`script-src 'self'` cannot resolve, and the App would fail to start after a
+ready deploy (NSH 0.8.0 and 0.8.1 package every TSX App that way,
+longbridge/nsh#4085).
 
 Code the App imports lazily (`import()`) is a chunk. `nsh package` moves the
 `nsh/base` parts only chunks use (pickers, the editor, ...) out of the
