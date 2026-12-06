@@ -18,8 +18,13 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // NSH's nsh.aar (scripts/fetch-nsh-sdk.mjs).
-        maven { url = uri("vendor/maven") }
+        // NSH's nsh.aar (scripts/fetch-nsh-sdk.mjs), checked by SHA-256 and
+        // served from here only: no other repository may provide
+        // com.longbridge.nsh.
+        exclusiveContent {
+            forRepository { maven { url = uri("vendor/maven") } }
+            filter { includeGroup("com.longbridge.nsh") }
+        }
     }
 }
 

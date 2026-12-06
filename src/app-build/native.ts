@@ -153,6 +153,8 @@ const SMOKE_TIMEOUT_MS = 60_000;
 
 type PackagedApp = NativePackage & {
   id: string;
+  /** The App's modules import NSH's facades by file (no import map). */
+  linked?: boolean;
   rust?: boolean;
   host?: string | null;
   glue?: string;
@@ -397,6 +399,16 @@ export async function buildNativeFrontend(
     if (packaged.rust || packaged.host || packaged.glue) {
       throw new NativeBuildError(
         'nsh package produced a Rust or host-module app; native Apps are TSX only.',
+      );
+    }
+    // The player page allows no inline or blob scripts, so only a linked
+    // module starts there; one that imports NSH by bare names needs an
+    // import map and would fail in the browser after a ready deploy.
+    if (packaged.linked !== true) {
+      throw new NativeBuildError(
+        `nsh ${nsh.version} packaged a web module that is not linked: it ` +
+          'imports NSH by bare names, which the player cannot resolve ' +
+          "under its script policy (script-src 'self').",
       );
     }
 
