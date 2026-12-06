@@ -74,15 +74,20 @@ let openRow: (() => void) | null = null;
 
 /**
  * The motion of a swiped row whose actions are `width()` points wide:
- * where it rests (0 closed, `-width()` open), whether its actions show, and the
- * end of a swipe, which springs it open or closed.
+ * where it rests (0 closed, `-width()` open), whether its actions show,
+ * and the start and end of a swipe; the end springs it open or closed.
  */
 function createSwipe(width: () => number) {
   const x = new AnimatedValue(0);
   const shown = signal(false);
   const open = signal(false);
   let rest = 0;
+  // Each settle, and each new swipe, supersedes the spring before it: an
+  // interrupted spring resolves late and must not touch the value or hide
+  // the actions under the motion that replaced it.
+  let motion = 0;
   const settle = (target: number) => {
+    const mine = ++motion;
     rest = target;
     open.set(target !== 0);
     if (target !== 0) {
@@ -93,9 +98,15 @@ function createSwipe(width: () => number) {
     }
     x.flattenOffset();
     void x.spring(target).then(() => {
+      if (mine !== motion) return;
       x.extractOffset();
-      if (rest === 0) shown.set(false);
+      if (target === 0) shown.set(false);
     });
+  };
+  /** A swipe began: its actions show, and no spring finishes under it. */
+  const grab = () => {
+    motion += 1;
+    shown.set(true);
   };
   const close = () => {
     if (rest !== 0 || untracked(shown)) settle(0);
@@ -114,7 +125,7 @@ function createSwipe(width: () => number) {
             : 0,
     );
   };
-  return { x, shown, open, close, end };
+  return { x, shown, open, close, end, grab };
 }
 
 /** The text of a swiped row's action, on its fill: red for a destructive
@@ -142,7 +153,7 @@ export function SwipeRow(props: {
   const surface = SurfaceContext();
   // The App may replace the actions, or disable the row, while it shows.
   const width = () => props.actions.length * SWIPE_ACTION_WIDTH;
-  const { x, shown, open, close, end } = createSwipe(width);
+  const { x, shown, open, close, end, grab } = createSwipe(width);
   const run = (action: RowAction) => {
     if (props.disabled || action.disabled) return;
     close();
@@ -211,7 +222,7 @@ export function SwipeRow(props: {
         }}
         pan={props.disabled || props.actions.length === 0 ? undefined : { x }}
         panActivation={{ activeOffsetX: 12, failOffsetY: 10 }}
-        onPanStart={() => shown.set(true)}
+        onPanStart={grab}
         onPanEnd={(event) => end(event.translation.x, event.velocity.x)}
       >
         {props.children({ open, close })}
