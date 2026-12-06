@@ -38,7 +38,9 @@ export type ListProps<T> = {
    * is in: load the next page of `items`. Called again as the list nears
    * its end after it grows, and at once while the rows do not fill the
    * screen. Needs `items` and `renderItem`; rows are then made as they
-   * come near the screen, so keep their state in the App's data. */
+   * come near the screen, so keep their state in the App's data. Keep
+   * passing it once there is nothing more to load (return without
+   * loading): adding or removing it makes every row again. */
   onEndReached?: () => void;
   /** The next page is loading: a spinner after the rows, and
    * `onEndReached` waits for it to end. */
@@ -285,7 +287,8 @@ export type ListItemProps = {
   /** Actions a finger reveals by swiping the row toward the start, on iOS
    * and Android: Archive, Delete. Elsewhere they are the row's context
    * menu, unless `menu` is given; screen readers offer them as the row's
-   * actions. Keep them to one to three. */
+   * actions. Keep them to one to three. A row made without them never
+   * swipes: pass `[]` for one whose actions come later. */
   swipeActions?: readonly RowAction[];
   /** The row's context menu: a right click (or Control-click) on the
    * desktops and the web, a held finger on touch screens. */
@@ -350,10 +353,11 @@ export function ListItem(props: ListItemProps): JSX.Element {
       </RowMenu>
     );
   };
-  // On touch screens the row sits in a `SwipeRow` whether or not it has
-  // actions yet: they follow the props, so an App may add, remove or
-  // replace them while the row shows, and the row is never remade.
-  return mobileLook ? (
+  // On touch screens a row made with `swipeActions` sits in a `SwipeRow`:
+  // the actions follow the props, so an App may add, remove or replace
+  // them while the row shows, and the row is never remade. A row made
+  // without them stays as it was.
+  return mobileLook && untracked(() => props.swipeActions) !== undefined ? (
     <SwipeRow actions={props.swipeActions ?? []} disabled={props.disabled}>
       {row}
     </SwipeRow>
@@ -550,6 +554,8 @@ function PlatformListItem(
   props: ListItemProps & { swipe: SwipeState | null },
 ): JSX.Element {
   const style = ROW as NonNullable<typeof ROW>;
+  const actionsOnText = () =>
+    !props.onPress && (props.swipe?.accessibilityActions().length ?? 0) > 0;
   // A control and actions stay out of the row's own button.
   const trailing = (
     <>
@@ -588,7 +594,19 @@ function PlatformListItem(
         <Avatar name={props.avatar.name} src={props.avatar.src} size="md" />
       ) : null}
       <View class={style.body}>
-        <View class={style.text}>
+        <View
+          class={style.text}
+          // A row without a press has no element of its own: its text is
+          // the one a screen reader stops at, with the swipe actions.
+          accessible={actionsOnText()}
+          accessibilityLabel={actionsOnText() ? rowLabel(props) : undefined}
+          accessibilityActions={
+            actionsOnText() ? props.swipe?.accessibilityActions() : undefined
+          }
+          onAccessibilityAction={(event) =>
+            props.swipe?.runAccessibilityAction(event.actionName)
+          }
+        >
           <TitleLine status={props.status}>
             <Text
               class={`${style.title} shrink truncate ${props.selected ? 'text-primary-tint-foreground' : 'text-foreground'}`}
@@ -618,15 +636,40 @@ function PlatformListItem(
     >
       {props.onPress ? (
         <>
-          <BaseButton
-            onPress={() => pressRow(props, props.swipe)}
-            disabled={props.disabled}
-            selected={props.selected}
-            accessibilityLabel={rowLabel(props)}
-            class={`${style.content} ${props.selected ? '' : style.press} ${FOCUS_RING_INSET}`}
-          >
-            {content}
-          </BaseButton>
+          {props.swipe ? (
+            // A swiped row's press target is a view that takes presses: a
+            // screen reader offers the swipe actions on the element it
+            // stops at, which `BaseButton` cannot carry.
+            <View
+              onPress={() => pressRow(props, props.swipe)}
+              disabled={props.disabled}
+              accessible
+              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no button element that carries accessibility actions.
+              role="button"
+              accessibilityState={{
+                selected: props.selected === true,
+                disabled: props.disabled === true,
+              }}
+              accessibilityLabel={rowLabel(props)}
+              accessibilityActions={props.swipe.accessibilityActions()}
+              onAccessibilityAction={(event) =>
+                props.swipe?.runAccessibilityAction(event.actionName)
+              }
+              class={`${style.content} ${props.selected ? '' : style.press} ${FOCUS_RING_INSET}`}
+            >
+              {content}
+            </View>
+          ) : (
+            <BaseButton
+              onPress={() => pressRow(props, props.swipe)}
+              disabled={props.disabled}
+              selected={props.selected}
+              accessibilityLabel={rowLabel(props)}
+              class={`${style.content} ${props.selected ? '' : style.press} ${FOCUS_RING_INSET}`}
+            >
+              {content}
+            </BaseButton>
+          )}
           {props.control || (props.actions?.length ?? 0) > 0 ? (
             <View class="flex-row items-center pr-2">{trailing}</View>
           ) : null}

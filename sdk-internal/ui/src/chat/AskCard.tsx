@@ -193,7 +193,15 @@ function QuestionField(props: {
               })),
               ...(allowOther() ? [{ value: OTHER, label: otherLabel() }] : []),
             ]}
-            value={current().other ? OTHER : (current().selected[0] ?? null)}
+            // As `askAnswers` reads a single answer: the user's own when
+            // picked, else the first pick among the options.
+            value={
+              allowOther() && current().other
+                ? OTHER
+                : (props.question.options.find((option) =>
+                    current().selected.includes(option.id),
+                  )?.id ?? null)
+            }
             onChange={(value) =>
               props.onChange(
                 value === OTHER

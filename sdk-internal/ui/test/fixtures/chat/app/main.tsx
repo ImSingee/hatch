@@ -2,7 +2,7 @@
  * Composers in each state, named by their label; what they send and stop
  * is written to the log line, after the composer's label.
  */
-import { Composer, Page, Stack, Text, mount, signal } from '@hatch/ui';
+import { Button, Composer, Page, Stack, Text, mount, signal } from '@hatch/ui';
 import type { Attachment } from '@hatch/ui';
 
 function App() {
@@ -11,6 +11,8 @@ function App() {
   const attachments = signal<Attachment[]>([
     { id: 'a1', name: 'plan.pdf', progress: 0.5 },
   ]);
+  // The slow composer's sends wait until "Deliver" is pressed.
+  const deliver = signal<(() => void) | null>(null);
   return (
     <Page title="Composers">
       <Stack gap="md">
@@ -46,6 +48,18 @@ function App() {
           onRemoveAttachment={(id) => add(`locked:remove:${id}`)}
           onSend={(text) => add(`locked:${text}`)}
         />
+        <Composer
+          label="Slow message"
+          onSend={(text) =>
+            new Promise<void>((resolve) => {
+              deliver.set(() => {
+                add(`slow:${text}`);
+                resolve();
+              });
+            })
+          }
+        />
+        <Button label="Deliver" onPress={() => deliver()?.()} />
         <Composer
           label="Kept message"
           onSend={(text) => {

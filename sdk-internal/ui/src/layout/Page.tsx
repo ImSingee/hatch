@@ -1,4 +1,4 @@
-import { Scroll, Text, View, effect, keyboardFrame } from 'nsh';
+import { Scroll, Text, View, effect, keyboardFrame, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { If } from '../core/control';
@@ -17,6 +17,7 @@ import {
 } from '../icons/icons.gen';
 import { IconButton } from '../input/Button';
 import {
+  BarBelowContext,
   BottomChromeContext,
   PageNavContext,
   SidebarToggleContext,
@@ -145,19 +146,24 @@ export function Page(props: PageProps): JSX.Element {
     );
   }
   if (props.scroll === false) {
+    const sidebarToggle = SidebarToggleContext();
     return (
       <ShellScopeContext.Provider value={own}>
         <View
           class="flex-1 self-stretch bg-surface-window pt-[env(safe-area-inset-top)]"
           accessibilityLabel={props.title}
         >
-          <View class="self-stretch border-b border-hairline">
-            <View
-              class={`${(DESK_PAGE as DeskPage).frame} ${WIDTH[props.width ?? 'default']}`}
-            >
-              <DeskTitleRow {...props} nav={nav} />
+          {/* With its title hidden, the bar shows only for the sidebar's
+              button; else there is no bar. */}
+          <If when={!props.hideTitle || sidebarToggle?.available() === true}>
+            <View class="self-stretch border-b border-hairline">
+              <View
+                class={`${(DESK_PAGE as DeskPage).frame} ${WIDTH[props.width ?? 'default']}`}
+              >
+                <DeskTitleRow {...props} nav={nav} />
+              </View>
             </View>
-          </View>
+          </If>
           <FillBody page={props}>{props.children}</FillBody>
         </View>
       </ShellScopeContext.Provider>
@@ -243,20 +249,33 @@ function FillBody(props: {
   children?: JSX.Element;
 }): JSX.Element {
   const bottom = BottomChromeContext();
+  // A bar below the page (Android's and the web's bottom bar in an
+  // `AppShell`) holds the safe area under it, and the keyboard covers it
+  // first: the page keeps only the part of the keyboard above the bar.
+  const below = BarBelowContext();
   return (
     <View
       class={`w-full flex-1 self-center ${WIDTH[props.page.width ?? 'default']}`}
     >
       {props.children}
       <If
-        when={keyboardFrame().height > 0}
+        when={below() > 0}
         else={
-          <View class="pb-[env(safe-area-inset-bottom)]">
-            <View class={bottom()} />
-          </View>
+          <If
+            when={keyboardFrame().height > 0}
+            else={
+              <View class="pb-[env(safe-area-inset-bottom)]">
+                <View class={bottom()} />
+              </View>
+            }
+          >
+            <View class="pb-[env(keyboard-inset-height)]" />
+          </If>
         }
       >
-        <View class="pb-[env(keyboard-inset-height)]" />
+        <View
+          style={{ height: Math.max(0, keyboardFrame().height - below()) }}
+        />
       </If>
     </View>
   );
@@ -299,8 +318,25 @@ function BarActions(props: { children?: JSX.Element }): JSX.Element {
   );
 }
 
+/** The widest iOS back button, its label included (UIKit's back title
+ * stops near here), and the narrowest it gets beside a long title. */
+const IOS_BACK_MAX = 144;
+const IOS_BACK_MIN = 88;
+/** The bar's padding at the start, and the gap kept before the title. */
+const IOS_BAR_INSET = 8;
+const IOS_TITLE_GAP = 4;
+
+/** How wide the iOS back button may be in a bar `bar` points wide whose
+ * centred title is `title` points wide: as wide as it is anywhere
+ * (`IOS_BACK_MAX`) unless it would reach the title, then it stops before
+ * it, down to the start of the title's area. */
+export function iosBackWidth(bar: number, title: number): number {
+  const free = (bar - title) / 2 - IOS_BAR_INSET - IOS_TITLE_GAP;
+  return Math.max(IOS_BACK_MIN, Math.min(IOS_BACK_MAX, free));
+}
+
 /** iOS's back button: a chevron and the title of the page it leads to. */
-function IosBack(props: { nav: PageNav }): JSX.Element {
+function IosBack(props: { nav: PageNav; maxWidth: number }): JSX.Element {
   const label = () => props.nav.backLabel?.() ?? 'Back';
   return (
     <BaseButton
@@ -308,9 +344,9 @@ function IosBack(props: { nav: PageNav }): JSX.Element {
       // The same name as on every look; the title it shows is the hint.
       accessibilityLabel="Back"
       accessibilityHint={label()}
-      // It stops where the centred title starts (`left-24`), so a long
-      // label truncates rather than run under the title.
-      class={`h-11 max-w-22 flex-row items-center gap-0.5 rounded-(--radius-md) pr-2 active:opacity-50 ${FOCUS_RING}`}
+      // A long label truncates where it would run under the title.
+      style={{ maxWidth: props.maxWidth }}
+      class={`h-11 flex-row items-center gap-0.5 rounded-(--radius-md) pr-2 active:opacity-50 ${FOCUS_RING}`}
     >
       <Glyph icon={IconChevronLeft} size="2xl" color="primary-strong" />
       <Text class="shrink truncate text-ios-body font-regular text-primary-strong">
@@ -327,20 +363,35 @@ function IosPage(props: PlatformPageProps): JSX.Element {
   const fill = props.scroll === false;
   const inline = () => pushed() || fill;
   const bar = () => inline() || props.actions !== undefined;
+  // The bar's width and its title's, which the back button keeps clear of.
+  const barWidth = signal(0);
+  const titleWidth = signal(0);
+  const backWidth = () =>
+    barWidth() > 0 ? iosBackWidth(barWidth(), titleWidth()) : IOS_BACK_MAX;
   return (
     <View class="flex-1 self-stretch bg-background">
       {bar() ? (
         <View class="pt-[env(safe-area-inset-top)]">
-          <View class="h-11 flex-row items-center px-2">
-            {pushed() && props.nav ? <IosBack nav={props.nav} /> : null}
+          <View
+            class="h-11 flex-row items-center px-2"
+            onLayout={(event) => barWidth.set(event.bounds.size.width)}
+          >
+            {pushed() && props.nav ? (
+              <IosBack nav={props.nav} maxWidth={backWidth()} />
+            ) : null}
             {inline() && !props.hideTitle ? (
               <View class="absolute inset-y-0 left-24 right-24 items-center justify-center">
-                <HeadingText
-                  level={1}
-                  class="truncate text-ios-body font-semibold tracking-normal text-foreground"
+                <View
+                  class="max-w-full"
+                  onLayout={(event) => titleWidth.set(event.bounds.size.width)}
                 >
-                  {props.title}
-                </HeadingText>
+                  <HeadingText
+                    level={1}
+                    class="truncate text-ios-body font-semibold tracking-normal text-foreground"
+                  >
+                    {props.title}
+                  </HeadingText>
+                </View>
               </View>
             ) : null}
             <View class="flex-1" />

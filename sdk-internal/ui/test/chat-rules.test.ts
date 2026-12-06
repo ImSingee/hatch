@@ -143,6 +143,21 @@ describe('ask answers', () => {
     ).toEqual([{ questionId: 'beds', selectedOptionIds: ['north'] }]);
   });
 
+  it('keeps a single-choice answer to one, whatever draft the App gives', () => {
+    const both = {
+      start: { selected: ['april', 'march'], other: true, text: 'Later' },
+    };
+    expect(askAnswers(both, [single])).toEqual([
+      { questionId: 'start', selectedOptionIds: [], customText: 'Later' },
+    ]);
+    const picks = {
+      start: { selected: ['april', 'march'], other: false, text: '' },
+    };
+    expect(askAnswers(picks, [single])).toEqual([
+      { questionId: 'start', selectedOptionIds: ['march'] },
+    ]);
+  });
+
   it('treats a question id the draft does not hold as unanswered', () => {
     const question = { ...single, id: 'constructor' };
     expect(askComplete({}, [question])).toBe(false);

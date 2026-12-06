@@ -10,6 +10,7 @@ import type { IconData } from '../core/types';
 import { Glyph } from '../icons/Icon';
 import type { GlyphColor, IconSize } from '../icons/Icon';
 import {
+  BarBelowContext,
   BottomChromeContext,
   SidebarToggleContext,
   bottomBarShown,
@@ -578,28 +579,37 @@ export function AppShell(props: AppShellProps): JSX.Element {
   // macOS lets people hide the sidebar; the pages' title rows hold the
   // button (`SidebarToggleContext`).
   const sidebarShown = signal(true);
-  const panels =
-    look === 'macos' ? (
-      <SidebarToggleContext.Provider
-        value={{
-          available: () => layout() === 'sidebar',
-          shown: sidebarShown,
-          toggle: () => sidebarShown.set(!untracked(sidebarShown)),
-        }}
-      >
+  // The bottom bar sits under the section: pages that fill it read its
+  // height (`BarBelowContext`).
+  const barHeight = signal(0);
+  const below = () => (layout() === 'bottom' ? barHeight() : 0);
+  // The panels are made inside the provider: their pages read the context
+  // when they are created.
+  const panels = (
+    <BarBelowContext.Provider value={below}>
+      {look === 'macos' ? (
+        <SidebarToggleContext.Provider
+          value={{
+            available: () => layout() === 'sidebar',
+            shown: sidebarShown,
+            toggle: () => sidebarShown.set(!untracked(sidebarShown)),
+          }}
+        >
+          <Panels
+            items={props.sections}
+            selected={selected.get}
+            scope={sectionScope}
+          />
+        </SidebarToggleContext.Provider>
+      ) : (
         <Panels
           items={props.sections}
           selected={selected.get}
           scope={sectionScope}
         />
-      </SidebarToggleContext.Provider>
-    ) : (
-      <Panels
-        items={props.sections}
-        selected={selected.get}
-        scope={sectionScope}
-      />
-    );
+      )}
+    </BarBelowContext.Provider>
+  );
   return (
     <View
       class={`flex-1 self-stretch ${SHELL.root} ${layout() === 'sidebar' ? 'flex-row' : 'flex-col'}`}
@@ -617,11 +627,16 @@ export function AppShell(props: AppShellProps): JSX.Element {
         {panels}
       </View>
       <If when={layout() === 'bottom'}>
-        {look === 'android' ? (
-          <AndroidNavigationBar {...props} selected={selected} />
-        ) : (
-          <BottomBar {...props} selected={selected} />
-        )}
+        <View
+          class="self-stretch"
+          onLayout={(event) => barHeight.set(event.bounds.size.height)}
+        >
+          {look === 'android' ? (
+            <AndroidNavigationBar {...props} selected={selected} />
+          ) : (
+            <BottomBar {...props} selected={selected} />
+          )}
+        </View>
       </If>
     </View>
   );

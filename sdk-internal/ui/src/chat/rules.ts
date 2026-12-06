@@ -46,8 +46,8 @@ export type SendState = {
   /** The text written. */
   text: string;
   attachments: readonly Attachment[];
-  /** An input method is composing: the text may hold pinyin or kana that
-   * has not become characters yet. */
+  /** A composition holds the message back (`compositionHoldsSend`): the
+   * text may hold pinyin or kana that has not become characters yet. */
   composing: boolean;
   /** The Agent is answering. */
   running: boolean;
@@ -65,7 +65,7 @@ export function hasContent(state: Pick<SendState, 'text' | 'attachments'>) {
 }
 
 /** The composer can send now: it has something to send, nothing holds it
- * back, and no composition is under way. */
+ * back, and no composition holds it (see `compositionHoldsSend`). */
 export function canSend(state: SendState): boolean {
   return (
     !state.disabled &&
@@ -75,6 +75,30 @@ export function canSend(state: SendState): boolean {
     !state.attachments.some(attachmentBlocks) &&
     hasContent(state)
   );
+}
+
+/**
+ * Whether a composition under way holds the send button back.
+ *
+ * Android's keyboards compose the word being typed, in every script: the
+ * underlined word is in the field as the user sees it, and stays composing
+ * until a space or a punctuation mark. Waiting for its end would leave the
+ * button dead after "ok", so on touch screens other than iOS the button
+ * ends the composition, keeping the text as shown, and sends. A pinyin
+ * keyboard that composes in the field (Gboard's inline composing) sends
+ * its letters then, as Android commits them whenever the field loses its
+ * focus; one that composes in its own strip leaves the field as it was.
+ *
+ * iOS and the desktops compose only for an input method's marked text
+ * (pinyin, kana): ending it would keep the letters typed rather than the
+ * characters meant, so the button waits until the user picks them. A
+ * Return never sends while composing anywhere (`compositionGate`).
+ */
+export function compositionHoldsSend(
+  composing: boolean,
+  device: { touch: boolean; os: string },
+): boolean {
+  return composing && !(device.touch && device.os !== 'ios');
 }
 
 /**
@@ -205,21 +229,38 @@ function otherPicked(
   return current.other && question.allowOther !== false;
 }
 
+/**
+ * The answer a question's draft gives: the picks among the question's
+ * current options, in their order, and the user's own answer while it is
+ * picked and allowed (`undefined` when it is picked but empty). A
+ * single-choice question gives one of them, as the card shows it: the
+ * user's own answer when picked, else the first pick. A draft the App
+ * restores or builds can hold more than the card lets the user pick.
+ */
+function answerOf(
+  current: AskDraft[string],
+  question: AskQuestion,
+): { picks: string[]; other: boolean; text: string } {
+  const picks = question.options
+    .map((option) => option.id)
+    .filter((id) => current.selected.includes(id));
+  const other = otherPicked(current, question);
+  const text = current.text.trim();
+  if (question.allowMultiple) return { picks, other, text };
+  return other
+    ? { picks: [], other, text }
+    : { picks: picks.slice(0, 1), other, text };
+}
+
 /** The question is answered: an option is picked, or the user's own
  * answer is picked and written. */
 export function questionAnswered(
   draft: AskDraft,
   question: AskQuestion,
 ): boolean {
-  const current = draftOf(draft, question.id);
-  const other = otherPicked(current, question);
-  if (other && current.text.trim().length === 0) return false;
-  // Only picks among the question's current options count, as
-  // `askAnswers` sends only those.
-  const picked = current.selected.some((id) =>
-    question.options.some((option) => option.id === id),
-  );
-  return picked || other;
+  const answer = answerOf(draftOf(draft, question.id), question);
+  if (answer.other && answer.text.length === 0) return false;
+  return answer.picks.length > 0 || answer.other;
 }
 
 /** Every question is answered. */
@@ -236,13 +277,13 @@ export function askAnswers(
   questions: readonly AskQuestion[],
 ): AskAnswer[] {
   return questions.map((question) => {
-    const current = draftOf(draft, question.id);
-    const selectedOptionIds = question.options
-      .map((option) => option.id)
-      .filter((id) => current.selected.includes(id));
-    const text = current.text.trim();
-    return otherPicked(current, question) && text.length > 0
-      ? { questionId: question.id, selectedOptionIds, customText: text }
-      : { questionId: question.id, selectedOptionIds };
+    const answer = answerOf(draftOf(draft, question.id), question);
+    return answer.other && answer.text.length > 0
+      ? {
+          questionId: question.id,
+          selectedOptionIds: answer.picks,
+          customText: answer.text,
+        }
+      : { questionId: question.id, selectedOptionIds: answer.picks };
   });
 }

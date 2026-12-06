@@ -74,8 +74,15 @@ export function RowMenu(props: {
 }
 
 /** What the content of a swiped row reads: whether its actions show, and
- * how to put it back. A press on an open row closes it. */
-export type SwipeState = { open: () => boolean; close: () => void };
+ * how to put it back (a press on an open row closes it), and the actions a
+ * screen reader offers on the row's own element, which runs them by
+ * name. */
+export type SwipeState = {
+  open: () => boolean;
+  close: () => void;
+  accessibilityActions: () => { name: string; label: string }[];
+  runAccessibilityAction: (name: string) => void;
+};
 
 /** The row whose actions show: opening another closes it. */
 let openRow: (() => void) | null = null;
@@ -149,8 +156,9 @@ const ACTION_TEXT = byLook({
 /**
  * A row that a finger swipes toward the start to reveal its actions at the
  * end; a fling or a swipe past half of them leaves them open, a press on
- * one runs it and closes the row. Screen readers offer the actions as the
- * row's own actions instead. Without actions it does not swipe.
+ * one runs it and closes the row. Screen readers offer the actions on the
+ * row's own element instead (`SwipeState`). Without actions it neither
+ * swipes nor draws anything of its own.
  */
 export function SwipeRow(props: {
   actions: readonly RowAction[];
@@ -174,23 +182,25 @@ export function SwipeRow(props: {
     close();
     action.onPress();
   };
+  const swipe: SwipeState = {
+    open,
+    close,
+    accessibilityActions: () =>
+      props.disabled
+        ? []
+        : props.actions
+            .filter((action) => !action.disabled)
+            .map((action) => ({ name: action.label, label: action.label })),
+    runAccessibilityAction: (name) => {
+      const action = props.actions.find((item) => item.label === name);
+      if (action) run(action);
+    },
+  };
+  const swipes = () => count() > 0;
   return (
-    <View
-      class="self-stretch overflow-hidden"
-      accessibilityActions={
-        props.disabled
-          ? []
-          : props.actions
-              .filter((action) => !action.disabled)
-              .map((action) => ({ name: action.label, label: action.label }))
-      }
-      onAccessibilityAction={(event) => {
-        const action = props.actions.find(
-          (item) => item.label === event.actionName,
-        );
-        if (action) run(action);
-      }}
-    >
+    // Clipped, filled and moved only while it has actions: a row without
+    // them draws as it would outside a `SwipeRow`.
+    <View class="self-stretch" classList={{ 'overflow-hidden': swipes() }}>
       <If when={shown()}>
         <View
           class="absolute inset-y-0 right-0 flex-row"
@@ -224,23 +234,31 @@ export function SwipeRow(props: {
         </View>
       </If>
       <View
-        class={`self-stretch ${SURFACE_FILL[surface]}`}
+        class={`self-stretch ${swipes() ? SURFACE_FILL[surface] : ''}`}
         style={{
-          transform: [
-            {
-              translateX: x.interpolate({
-                inputRange: [-width(), 0],
-                outputRange: [-width(), 0],
-              }),
-            },
-          ],
+          transform: swipes()
+            ? [
+                {
+                  translateX: x.interpolate({
+                    inputRange: [-width(), 0],
+                    outputRange: [-width(), 0],
+                  }),
+                },
+              ]
+            : [],
         }}
-        pan={props.disabled || props.actions.length === 0 ? undefined : { x }}
-        panActivation={{ activeOffsetX: 12, failOffsetY: 10 }}
+        pan={props.disabled || !swipes() ? undefined : { x }}
+        // A closed row opens only toward the start: a drag the other way
+        // stays with the scroll views and pagers around it.
+        panActivation={
+          open()
+            ? { activeOffsetX: 12, failOffsetY: 10 }
+            : { activeOffsetX: 12, failOffsetY: 10, direction: 'left' }
+        }
         onPanStart={grab}
         onPanEnd={(event) => end(event.translation.x, event.velocity.x)}
       >
-        {props.children({ open, close })}
+        {props.children(swipe)}
       </View>
     </View>
   );

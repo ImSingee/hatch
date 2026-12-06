@@ -1,5 +1,5 @@
-import { Scroll, Text, View, signal, untracked } from 'nsh';
-import type { JSX } from 'nsh';
+import { Scroll, Text, View, platform, signal, untracked } from 'nsh';
+import type { InputRef, JSX } from 'nsh';
 import { Button as BaseButton, Input } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook, mobileLook, touch } from '../core/env';
@@ -21,7 +21,12 @@ import {
 } from '../icons/icons.gen';
 import { IconButton } from '../input/Button';
 import { bindField } from '../input/form-context';
-import { attachmentUploading, canSend, compositionGate } from './rules';
+import {
+  attachmentUploading,
+  canSend,
+  compositionGate,
+  compositionHoldsSend,
+} from './rules';
 import type { Attachment } from './rules';
 
 export type { Attachment };
@@ -49,8 +54,9 @@ export type ComposerProps = {
   /**
    * Send the message. The text comes trimmed. The field empties once it
    * returns, unless it returns `false`; a promise keeps the text, and the
-   * send button busy, until it settles, and empties it unless it gives
-   * `false` or rejects.
+   * send button busy, until it settles, then takes the sent text out of
+   * the field unless it gives `false` or rejects: what the user typed
+   * meanwhile stays.
    */
   onSend: (text: string) => boolean | void | Promise<boolean | void>;
   /** The Agent is answering: the send button becomes a stop button. */
@@ -123,13 +129,55 @@ const ROUND = byLook({
   windows: 'size-7',
 });
 
+/** How long the send button waits for a composition it ended to report
+ * its end, in milliseconds, before it gives up the send. */
+const COMMIT_WAIT_MS = 1000;
+
+/**
+ * A send the button asked for while the keyboard composed: the input is
+ * asked to end the composition (taking its focus away ends it on every
+ * platform, keeping the text as shown), and the send waits for the end,
+ * then gives the focus back so the keyboard stays.
+ */
+function sendAfterComposition() {
+  let input: InputRef | undefined;
+  let waiting = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    bind(ref: InputRef) {
+      input = ref;
+    },
+    start() {
+      waiting = true;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        waiting = false;
+      }, COMMIT_WAIT_MS);
+      input?.blur();
+    },
+    /** The composition ended: whether a send waited for it. */
+    ended(): boolean {
+      if (!waiting) return false;
+      waiting = false;
+      clearTimeout(timer);
+      return true;
+    },
+    refocus() {
+      input?.focus();
+    },
+  };
+}
+
 /**
  * The field a message is written in, with its send and stop button. It
  * starts one line tall and grows with the text. On the web and the
  * desktops Return sends and Shift+Return starts a new line; on touch
  * screens Return starts a new line and the send button sends. A Return
- * that picks an input method's candidate (pinyin, kana) never sends, and
- * nothing sends while a composition is under way.
+ * never sends while an input method composes, nor the Return that picks
+ * its candidate (pinyin, kana). On Android, whose keyboards compose the
+ * word being typed, the send button ends the composition and sends the
+ * text as shown; on iOS and the desktops it waits for the composition to
+ * end (`compositionHoldsSend`).
  */
 export function Composer(props: ComposerProps): JSX.Element {
   const field = bindField<string>(null, props, '');
@@ -144,7 +192,7 @@ export function Composer(props: ComposerProps): JSX.Element {
   const state = () => ({
     text: field.get(),
     attachments: attachments(),
-    composing: composing(),
+    composing: compositionHoldsSend(composing(), { touch, os: platform.os }),
     running: running(),
     sendWhileRunning: props.sendWhileRunning === true,
     sending: sending(),
@@ -155,8 +203,9 @@ export function Composer(props: ComposerProps): JSX.Element {
   const showStop = () => running() && props.onStop !== undefined;
   const showSend = () => !running() || props.sendWhileRunning === true;
 
-  const send = () => {
-    if (!untracked(ready)) return;
+  const afterComposition = sendAfterComposition();
+
+  const deliver = () => {
     const text = untracked(field.get);
     const result = props.onSend(text.trim());
     if (result instanceof Promise) {
@@ -164,15 +213,38 @@ export function Composer(props: ComposerProps): JSX.Element {
       result.then(
         (accepted) => {
           sending.set(false);
-          // Text typed while it was sent stays.
-          if (accepted !== false && untracked(field.get) === text)
-            field.set('');
+          if (accepted === false) return;
+          // Text typed while it was sent stays, without the sent text.
+          const now = untracked(field.get);
+          if (now === text) field.set('');
+          else if (now.startsWith(text))
+            field.set(now.slice(text.length).trimStart());
         },
         () => sending.set(false),
       );
     } else if (result !== false) {
       field.set('');
     }
+  };
+
+  const send = () => {
+    if (!untracked(ready)) return;
+    if (!untracked(composing)) {
+      deliver();
+      return;
+    }
+    // Only the button sends while composing (a Return waits): end the
+    // composition with the text as shown, then send what it committed.
+    afterComposition.start();
+  };
+
+  const compositionChanged = (now: boolean) => {
+    gate.update(now);
+    composing.set(now);
+    if (now || !afterComposition.ended()) return;
+    // The committed text reached `onChange` before the composition ended.
+    if (untracked(ready)) deliver();
+    afterComposition.refocus();
   };
 
   const input = (
@@ -186,10 +258,8 @@ export function Composer(props: ComposerProps): JSX.Element {
         submitBehavior={touch ? 'newline' : 'submit'}
         value={field.get()}
         onChange={(event) => field.set(event.value)}
-        onCompositionChange={(event) => {
-          gate.update(event.composing);
-          composing.set(event.composing);
-        }}
+        ref={(ref) => afterComposition.bind(ref)}
+        onCompositionChange={(event) => compositionChanged(event.composing)}
         onSubmit={() => {
           if (gate.returnSends()) send();
         }}

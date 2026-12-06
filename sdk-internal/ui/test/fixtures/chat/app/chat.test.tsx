@@ -83,6 +83,33 @@ test('a send the App refuses keeps the draft', async () => {
   expect(app.value('label:Kept message')).toBe('Try again');
 });
 
+test('a slow send takes only the sent text out of the field', async () => {
+  const app = await open('./main.tsx', { platform: 'macos' });
+  await app.type('label:Slow message', 'First');
+  await app.submit('label:Slow message');
+  await app.type('label:Slow message', ' second');
+  await app.press('label:Deliver');
+  await app.wait(50);
+  expect(log(app)).toBe('log:slow:First');
+  expect(app.value('label:Slow message')).toBe('second');
+});
+
+test('android: the send button ends a composition, then sends', async () => {
+  const app = await open('./main.tsx', { platform: 'android' });
+  const send = 'label:Send >> nth=0';
+  await app.type('label:Message', 'Plan ');
+  await app.compose('label:Message', 'ok');
+  expect(app.enabled(send)).toBe(true);
+  await app.submit('label:Message');
+  expect(log(app)).toBe('log:');
+  await app.press(send);
+  await app.wait(50);
+  // Headless, ending a composition commits nothing of it; Android's
+  // keyboards have the composed word in the value already.
+  expect(log(app)).toBe('log:plain:Plan');
+  expect(app.value('label:Message')).toBe('');
+});
+
 test('a disabled composer neither stops nor removes attachments', async () => {
   const app = await open('./main.tsx');
   // The third Stop is the locked composer's (after Running and Queued).
@@ -147,6 +174,13 @@ test('ios: an open row closes when an action goes away', async () => {
   await app.wait(500);
   expect(app.shows('label:Archive')).toBe(true);
   expect(app.shows('label:Delete')).toBe(false);
+});
+
+test('ios: a closed row leaves a drag toward the end alone', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  await app.dragAndHold('label:Row 1, A row', { x: 200 });
+  expect(app.shows('label:Archive')).toBe(false);
+  await app.drop();
 });
 
 test('ios: a disabled row runs none of its swipe actions', async () => {
@@ -216,6 +250,21 @@ for (const platform of ['ios', 'android', 'macos', 'web'] as const) {
   });
 }
 
+test('android: a page that does not scroll leaves the safe area to the bar below it', async () => {
+  const app = await open('./fill.tsx', {
+    platform: 'android',
+    safeArea: { bottom: 24 },
+  });
+  const composer = app.layout('label:Message');
+  const bar = app.layout('label:Sections');
+  expect(composer).not.toBeNull();
+  expect(bar).not.toBeNull();
+  if (!composer || !bar) return;
+  // The navigation bar holds the safe area under it: the page above it
+  // does not keep that space again.
+  expect(bar.y - (composer.y + composer.height)).toBeLessThan(24);
+});
+
 for (const entry of ['./first.tsx', './first-page.tsx']) {
   test(`${entry}: an empty paged list loads its first page`, async () => {
     const app = await open(entry, { platform: 'ios' });
@@ -240,3 +289,30 @@ test('a load asked for while a page loads runs when it ends', async () => {
   const app = await open('./late.tsx', { platform: 'ios' });
   await app.waitUntil(() => app.texts().includes('loaded:20'));
 });
+
+test('ios: a back label keeps its width unless it would reach the title', async () => {
+  const app = await open('./back.tsx', { platform: 'ios' });
+  await app.press('label:Open note');
+  await app.wait(600);
+  // "Settings" in full, as before pages could be filled: the button is
+  // as wide as its label needs, past the title area's start (96).
+  const back = app.layout('label:Back');
+  expect(back && back.width).toBeGreaterThan(100);
+  // A long title after a long one: its back label is long too.
+  await app.press('label:Open long');
+  await app.wait(600);
+  await app.press('label:Open long');
+  await app.wait(600);
+  const longBack = app.layout('label:Back');
+  const title = app.layout('role:header[Write the allotment newsletter]');
+  expect(longBack && title).toBeTruthy();
+  if (!longBack || !title) return;
+  expect(longBack.x + longBack.width).toBeLessThanOrEqual(title.x);
+});
+
+for (const platform of ['macos', 'web'] as const) {
+  test(`${platform}: a page that does not scroll and hides its title has no bar`, async () => {
+    const app = await open('./bare.tsx', { platform });
+    expect(app.layout('text:Top line')?.y).toBe(0);
+  });
+}
