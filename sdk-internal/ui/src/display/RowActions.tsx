@@ -4,7 +4,15 @@
  * desktops and the web, a held finger on touch screens). Internal: `List`
  * draws them from `ListItem`'s `swipeActions` and `menu`.
  */
-import { AnimatedValue, Text, View, signal, untracked } from 'nsh';
+import {
+  AnimatedValue,
+  Text,
+  View,
+  computed,
+  effect,
+  signal,
+  untracked,
+} from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton, ContextMenu } from 'nsh/base';
 import { Each, If } from '../core/control';
@@ -152,8 +160,15 @@ export function SwipeRow(props: {
   // The content covers the actions with the fill the row sits on.
   const surface = SurfaceContext();
   // The App may replace the actions, or disable the row, while it shows.
-  const width = () => props.actions.length * SWIPE_ACTION_WIDTH;
+  const count = computed(() => props.actions.length);
+  const width = () => count() * SWIPE_ACTION_WIDTH;
   const { x, shown, open, close, end, grab } = createSwipe(width);
+  // An open row rests at the width of its actions then: when their number
+  // changes, it closes rather than hide one or show a gap.
+  effect(() => {
+    count();
+    untracked(close);
+  });
   const run = (action: RowAction) => {
     if (props.disabled || action.disabled) return;
     close();

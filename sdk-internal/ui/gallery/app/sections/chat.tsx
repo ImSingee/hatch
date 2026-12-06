@@ -306,7 +306,7 @@ export function Chat() {
       empty={{
         icon: IconMessages,
         title: 'No conversations',
-        description: 'Every sample conversation is archived.',
+        description: 'There are no conversations to show.',
       }}
       detailTitle={(item) => item.title}
       detailScroll={false}
