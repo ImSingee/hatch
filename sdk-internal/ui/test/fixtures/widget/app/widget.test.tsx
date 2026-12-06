@@ -15,11 +15,19 @@ function posts(app: Awaited<ReturnType<typeof open>>, name: string) {
     .map((post) => post.data);
 }
 
-test('renders the App on its own surface', async () => {
+test('renders the App on its own surface, posting no widget calls', async () => {
   for (const params of [{}, { surface: 'app' }]) {
-    const app = await open(ENTRY, { platform: 'web', host: { params } });
+    const app = await open(ENTRY, {
+      platform: 'web',
+      host: { params, handlers: REPORTS },
+    });
     expect(app.shows('text:The whole App')).toBe(true);
     expect(app.shows('text:Beds widget')).toBe(false);
+    // A shell without widgets grants no widget calls: the App's surface
+    // makes none, even where a component registers a refresh handler.
+    expect(
+      app.host.posts().filter((post) => post.name.startsWith('hatch.widget.')),
+    ).toEqual([]);
   }
 });
 

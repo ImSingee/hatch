@@ -514,6 +514,14 @@ are unchanged:
 | `hatch.widget.refreshable` | `{ supported }`: a refresh handler is registered | `{}`                |
 | `hatch.widget.refreshed`   | `{ requestId, ok }`: a refresh finished          | `{}`                |
 
+A shell that does not host widgets grants neither, and still opens such an
+App: NSH allows only what both the package declares and the shell grants, so
+a declared call the shell does not grant is never an error by itself (the
+desktop crate's `a_greedy_package_gets_only_the_grant`). Only a widget engine
+(`host.params.surface` is `widget:<id>`) posts the reports; on the App's own
+surface `useWidgetRefresh` registers its handler without posting, so a shell
+without widgets never refuses a call from an App session.
+
 - Every handler answers with an envelope, `{ ok: true, ... }` or
   `{ ok: false, code, message }` with a Connect code name
   (`invalid_argument`, `not_found`, `unavailable`, ...), because a rejected

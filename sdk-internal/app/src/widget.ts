@@ -46,8 +46,12 @@ function unitsIn(value: unknown): WidgetUnits | null {
     : null;
 }
 
+/**
+ * Reports to the host, from a widget engine only: the App's own surface
+ * never posts widget calls, which a shell without widgets does not grant.
+ */
 function post(name: string, data: unknown): void {
-  if (!host.available()) return;
+  if (!started) return;
   try {
     host.post(name, data);
   } catch {
