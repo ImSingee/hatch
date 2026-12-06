@@ -670,7 +670,13 @@ macOS app), sends `init` with the card's units and `widget-units` when they
 change, offers a refresh only after `widget-refreshable { supported: true }`
 and shows it running until the matching `widget-refreshed`. A card loads its
 frame only while it is on screen and the page is visible, and unloads it
-1.5 s after it leaves, so only shown widgets run engines. The web
+1.5 s after it leaves, so only shown widgets run engines; each return
+starts a new frame. Units that change before the App runs become its
+launch `units`, and a change while it starts is sent once it has. The
+player page of a widget surface is transparent and the widget's root
+draws no background or padding: the card draws them, and the frame keeps
+the page's light color scheme so a dark Desk gives it no opaque backdrop.
+The web
 widget script route, `GET /api/app/<app>/widget/<id>.js`, answers 409 for a
 native widget, which has no script.
 
