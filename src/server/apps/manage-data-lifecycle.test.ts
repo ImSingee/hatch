@@ -239,6 +239,27 @@ describe('App Data lifecycle recovery', () => {
     });
   });
 
+  it('tells open desks to re-read widget addresses after a slug rename', async () => {
+    mocks.findApp
+      .mockResolvedValueOnce({ id: APP_ID, slug: 'old-slug' })
+      .mockResolvedValueOnce(undefined);
+
+    await renameAppSlug(APP_ID, 'new-slug');
+
+    // Every dashboard: any of them may hold this App's widgets.
+    expect(mocks.publishPlatformEvent).toHaveBeenCalledWith({
+      type: 'dashboards.updated',
+    });
+  });
+
+  it('publishes nothing when the slug stays the same', async () => {
+    mocks.findApp.mockResolvedValueOnce({ id: APP_ID, slug: 'same-slug' });
+
+    await renameAppSlug(APP_ID, 'same-slug');
+
+    expect(mocks.publishPlatformEvent).not.toHaveBeenCalled();
+  });
+
   it('rejects renaming to another App slug', async () => {
     mocks.findApp
       .mockResolvedValueOnce({ id: APP_ID, slug: 'old-slug' })

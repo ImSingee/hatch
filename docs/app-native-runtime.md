@@ -683,8 +683,10 @@ and shows it running until the matching `widget-refreshed`. A card loads its
 frame only while it is on screen and the page is visible, and unloads it
 1.5 s after it leaves, so only shown widgets run engines; each return
 starts a new frame, as does a new player page (a reload, or the App's
-slug changed), which drops a refresh the old one was running. A frame that
-reports neither `started` nor `failed` within 30 s of loading shows the
+slug changed), which drops a refresh the old one was running. Renaming a
+slug publishes `dashboards.updated`, so an open desk reads the new address
+before its widgets restart at the old one, which no longer resolves. A
+frame that reports neither `started` nor `failed` within 30 s of loading shows the
 card's error and its Try again; after `failed` a frame stays failed. Units
 that change before the App runs become its launch `units`, and a change
 while it starts is sent once it has; the units go up to the Desk's 12

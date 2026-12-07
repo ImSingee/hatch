@@ -328,6 +328,10 @@ export async function renameAppSlug(
   }
 
   await db.update(schema.apps).set({ slug }).where(eq(schema.apps.id, id));
+  // Dashboards name each widget's App by slug, and a native widget's player
+  // page lives under it: an open desk re-reads them, or its widgets would
+  // restart at the old address, which no longer resolves.
+  publishPlatformEvent({ type: 'dashboards.updated' });
   return { slug };
 }
 
