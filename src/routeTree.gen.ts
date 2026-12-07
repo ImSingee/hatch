@@ -75,6 +75,7 @@ import { Route as ApiAppAppIdAccessSplatRouteImport } from './routes/api/app/$ap
 import { Route as ApiAppAppIdAiActionRouteImport } from './routes/api/app/$appId/ai/$action'
 import { Route as ApiAppAppIdAppSplatRouteImport } from './routes/api/app/$appId/app/$'
 import { Route as ApiAppAppIdDataSplatRouteImport } from './routes/api/app/$appId/data/$'
+import { Route as ApiAppAppIdGlanceSplatRouteImport } from './routes/api/app/$appId/glance/$'
 import { Route as ApiAppAppIdHookSplatRouteImport } from './routes/api/app/$appId/hook/$'
 import { Route as ApiAppAppIdKvSplatRouteImport } from './routes/api/app/$appId/kv/$'
 import { Route as ApiAppAppIdNotificationsActionRouteImport } from './routes/api/app/$appId/notifications/$action'
@@ -432,6 +433,11 @@ const ApiAppAppIdDataSplatRoute = ApiAppAppIdDataSplatRouteImport.update({
   path: '/api/app/$appId/data/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAppAppIdGlanceSplatRoute = ApiAppAppIdGlanceSplatRouteImport.update({
+  id: '/api/app/$appId/glance/$',
+  path: '/api/app/$appId/glance/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAppAppIdHookSplatRoute = ApiAppAppIdHookSplatRouteImport.update({
   id: '/api/app/$appId/hook/$',
   path: '/api/app/$appId/hook/$',
@@ -578,6 +584,7 @@ export interface FileRoutesByFullPath {
   '/api/app/$appId/ai/$action': typeof ApiAppAppIdAiActionRoute
   '/api/app/$appId/app/$': typeof ApiAppAppIdAppSplatRoute
   '/api/app/$appId/data/$': typeof ApiAppAppIdDataSplatRoute
+  '/api/app/$appId/glance/$': typeof ApiAppAppIdGlanceSplatRoute
   '/api/app/$appId/hook/$': typeof ApiAppAppIdHookSplatRoute
   '/api/app/$appId/kv/$': typeof ApiAppAppIdKvSplatRoute
   '/api/app/$appId/notifications/$action': typeof ApiAppAppIdNotificationsActionRoute
@@ -655,6 +662,7 @@ export interface FileRoutesByTo {
   '/api/app/$appId/ai/$action': typeof ApiAppAppIdAiActionRoute
   '/api/app/$appId/app/$': typeof ApiAppAppIdAppSplatRoute
   '/api/app/$appId/data/$': typeof ApiAppAppIdDataSplatRoute
+  '/api/app/$appId/glance/$': typeof ApiAppAppIdGlanceSplatRoute
   '/api/app/$appId/hook/$': typeof ApiAppAppIdHookSplatRoute
   '/api/app/$appId/kv/$': typeof ApiAppAppIdKvSplatRoute
   '/api/app/$appId/notifications/$action': typeof ApiAppAppIdNotificationsActionRoute
@@ -738,6 +746,7 @@ export interface FileRoutesById {
   '/api/app/$appId/ai/$action': typeof ApiAppAppIdAiActionRoute
   '/api/app/$appId/app/$': typeof ApiAppAppIdAppSplatRoute
   '/api/app/$appId/data/$': typeof ApiAppAppIdDataSplatRoute
+  '/api/app/$appId/glance/$': typeof ApiAppAppIdGlanceSplatRoute
   '/api/app/$appId/hook/$': typeof ApiAppAppIdHookSplatRoute
   '/api/app/$appId/kv/$': typeof ApiAppAppIdKvSplatRoute
   '/api/app/$appId/notifications/$action': typeof ApiAppAppIdNotificationsActionRoute
@@ -821,6 +830,7 @@ export interface FileRouteTypes {
     | '/api/app/$appId/ai/$action'
     | '/api/app/$appId/app/$'
     | '/api/app/$appId/data/$'
+    | '/api/app/$appId/glance/$'
     | '/api/app/$appId/hook/$'
     | '/api/app/$appId/kv/$'
     | '/api/app/$appId/notifications/$action'
@@ -898,6 +908,7 @@ export interface FileRouteTypes {
     | '/api/app/$appId/ai/$action'
     | '/api/app/$appId/app/$'
     | '/api/app/$appId/data/$'
+    | '/api/app/$appId/glance/$'
     | '/api/app/$appId/hook/$'
     | '/api/app/$appId/kv/$'
     | '/api/app/$appId/notifications/$action'
@@ -980,6 +991,7 @@ export interface FileRouteTypes {
     | '/api/app/$appId/ai/$action'
     | '/api/app/$appId/app/$'
     | '/api/app/$appId/data/$'
+    | '/api/app/$appId/glance/$'
     | '/api/app/$appId/hook/$'
     | '/api/app/$appId/kv/$'
     | '/api/app/$appId/notifications/$action'
@@ -1031,6 +1043,7 @@ export interface RootRouteChildren {
   ApiAppAppIdAiActionRoute: typeof ApiAppAppIdAiActionRoute
   ApiAppAppIdAppSplatRoute: typeof ApiAppAppIdAppSplatRoute
   ApiAppAppIdDataSplatRoute: typeof ApiAppAppIdDataSplatRoute
+  ApiAppAppIdGlanceSplatRoute: typeof ApiAppAppIdGlanceSplatRoute
   ApiAppAppIdHookSplatRoute: typeof ApiAppAppIdHookSplatRoute
   ApiAppAppIdKvSplatRoute: typeof ApiAppAppIdKvSplatRoute
   ApiAppAppIdRpcSplatRoute: typeof ApiAppAppIdRpcSplatRoute
@@ -1504,6 +1517,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAppAppIdDataSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/app/$appId/glance/$': {
+      id: '/api/app/$appId/glance/$'
+      path: '/api/app/$appId/glance/$'
+      fullPath: '/api/app/$appId/glance/$'
+      preLoaderRoute: typeof ApiAppAppIdGlanceSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/app/$appId/hook/$': {
       id: '/api/app/$appId/hook/$'
       path: '/api/app/$appId/hook/$'
@@ -1831,6 +1851,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAppAppIdAiActionRoute: ApiAppAppIdAiActionRoute,
   ApiAppAppIdAppSplatRoute: ApiAppAppIdAppSplatRoute,
   ApiAppAppIdDataSplatRoute: ApiAppAppIdDataSplatRoute,
+  ApiAppAppIdGlanceSplatRoute: ApiAppAppIdGlanceSplatRoute,
   ApiAppAppIdHookSplatRoute: ApiAppAppIdHookSplatRoute,
   ApiAppAppIdKvSplatRoute: ApiAppAppIdKvSplatRoute,
   ApiAppAppIdRpcSplatRoute: ApiAppAppIdRpcSplatRoute,

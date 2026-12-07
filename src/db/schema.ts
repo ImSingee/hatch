@@ -3,6 +3,7 @@ import {
   timestamp as _timestamp,
   boolean,
   check,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -1642,6 +1643,123 @@ export const notificationDestinations = snakeCase.table(
           and "notification_destinations"."url" is null)
       )`,
     ),
+  ],
+);
+
+/**
+ * A device's Live Activity and widget push tokens (`docs/glance.md`), beside
+ * its notification destination: they share its session, APNs environment
+ * and topic, and go with it.
+ */
+export const notificationGlanceTokens = snakeCase.table(
+  'notification_glance_tokens',
+  {
+    destinationId: ulid()
+      .primaryKey()
+      .references(() => notificationDestinations.id, { onDelete: 'cascade' }),
+    /** Starts Live Activities (`HatchGlanceAttributes`); iOS 17.2 and later. */
+    pushToStartToken: text(),
+    /** Asks the widget extension to reload; iOS 26 and later. */
+    widgetPushToken: text(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    uniqueIndex('notification_glance_tokens_push_to_start_idx')
+      .on(table.pushToStartToken)
+      .where(
+        sql`"notification_glance_tokens"."push_to_start_token" is not null`,
+      ),
+    uniqueIndex('notification_glance_tokens_widget_push_idx')
+      .on(table.widgetPushToken)
+      .where(sql`"notification_glance_tokens"."widget_push_token" is not null`),
+  ],
+);
+
+/**
+ * An App's home-screen widget layout: the latest glance document the App's
+ * backend stored for one of its widget ids. Devices read it when the widget
+ * reloads.
+ */
+export const appGlanceWidgets = snakeCase.table(
+  'app_glance_widgets',
+  {
+    appId: text()
+      .notNull()
+      .references(() => apps.id, { onDelete: 'cascade' }),
+    widgetId: text().notNull(),
+    document: jsonb().$type<JsonObject>().notNull(),
+    createdAt,
+    updatedAt: msTimestamp('updated_at')
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [primaryKey({ columns: [table.appId, table.widgetId] })],
+);
+
+export type AppLiveActivityState = 'active' | 'ended';
+
+/**
+ * A Live Activity an App's backend started: the content every device shows,
+ * pushed to each iOS device that registered a token.
+ */
+export const appLiveActivities = snakeCase.table(
+  'app_live_activities',
+  {
+    id: ulid().$defaultFn(genUlid).primaryKey(),
+    appId: text()
+      .notNull()
+      .references(() => apps.id, { onDelete: 'cascade' }),
+    /** The App's own name for it; unique among the App's active ones. */
+    key: text(),
+    state: text().$type<AppLiveActivityState>().notNull().default('active'),
+    /** The current glance document (the push's `content-state`). */
+    document: jsonb().$type<JsonObject>().notNull(),
+    staleAt: timestamp('stale_at'),
+    relevance: doublePrecision(),
+    /** When iOS removes an ended activity; null leaves it to iOS. */
+    dismissAt: timestamp('dismiss_at'),
+    startedAt: msTimestamp('started_at').notNull().defaultNow(),
+    updatedAt: msTimestamp('updated_at').notNull().defaultNow(),
+    endedAt: msTimestamp('ended_at'),
+  },
+  (table) => [
+    uniqueIndex('app_live_activities_key_idx')
+      .on(table.appId, table.key)
+      .where(
+        sql`"app_live_activities"."state" = 'active' and "app_live_activities"."key" is not null`,
+      ),
+    index('app_live_activities_app_idx').on(table.appId, table.id),
+    check(
+      'app_live_activities_state_check',
+      sql`(
+        ("app_live_activities"."state" = 'active'
+          and "app_live_activities"."ended_at" is null)
+        or ("app_live_activities"."state" = 'ended'
+          and "app_live_activities"."ended_at" is not null)
+      )`,
+    ),
+  ],
+);
+
+/** A Live Activity's update token on one device; it rotates. */
+export const appLiveActivityTokens = snakeCase.table(
+  'app_live_activity_tokens',
+  {
+    activityId: ulid()
+      .notNull()
+      .references(() => appLiveActivities.id, { onDelete: 'cascade' }),
+    destinationId: ulid()
+      .notNull()
+      .references(() => notificationDestinations.id, { onDelete: 'cascade' }),
+    token: text().notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    primaryKey({ columns: [table.activityId, table.destinationId] }),
+    uniqueIndex('app_live_activity_tokens_token_idx').on(table.token),
   ],
 );
 

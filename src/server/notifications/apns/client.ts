@@ -29,11 +29,26 @@ export type ApnsSendRequest = {
   topic: string;
   deviceToken: string;
   payload: string;
-  collapseId: string;
+  /** `alert` (the default) or `liveactivity`. */
+  pushType?: 'alert' | 'liveactivity';
+  /** Omitted for pushes that replace nothing (Live Activity pushes). */
+  collapseId?: string;
   expiresAt: Date;
   /** Extra TLS options, used by tests that run a local HTTP/2 server. */
   connectOptions?: http2.SecureClientSessionOptions;
 };
+
+/** APNs rejections meaning this token will never work again. */
+const DEAD_TOKEN_REASONS = new Set([
+  'BadDeviceToken',
+  'Unregistered',
+  'DeviceTokenNotForTopic',
+]);
+
+/** Whether APNs said the device token is gone for good. */
+export function apnsTokenIsDead(result: ApnsSendResult): boolean {
+  return result.status === 410 || DEAD_TOKEN_REASONS.has(result.reason ?? '');
+}
 
 const tokenCache = new Map<string, { token: string; issuedAt: number }>();
 
@@ -107,10 +122,10 @@ export function sendApnsRequest(
       ':path': `/3/device/${request.deviceToken}`,
       authorization: `bearer ${providerToken(request.teamId, request.key)}`,
       'apns-topic': request.topic,
-      'apns-push-type': 'alert',
+      'apns-push-type': request.pushType ?? 'alert',
       'apns-priority': '10',
       'apns-id': randomUUID(),
-      'apns-collapse-id': request.collapseId,
+      ...(request.collapseId ? { 'apns-collapse-id': request.collapseId } : {}),
       'apns-expiration': String(Math.floor(request.expiresAt.getTime() / 1000)),
       'content-type': 'application/json',
     });

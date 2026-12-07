@@ -2,6 +2,7 @@
   "aps": {
     "timestamp": 1796500000,
     "event": "start",
+    "input-push-token": 1,
     "content-state": {
       "v": 1,
       "layouts": {

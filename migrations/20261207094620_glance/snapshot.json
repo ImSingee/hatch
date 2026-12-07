@@ -1,0 +1,975 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "6d8cd7e6-c494-4805-a5f0-2f5fd6063b2a",
+  "prevIds": ["58da37c9-7548-4f21-993c-6a39f8068133"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "app_glance_widgets"],
+      "writes": [
+        "s|tbl|public.app_glance_widgets",
+        "n|tbl|public.app_glance_widgets",
+        "e|tbl|public.app_glance_widgets",
+        "n|rel|public.app_glance_widgets",
+        "n|type|public.app_glance_widgets",
+        "n|rel|public.app_glance_widgets_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "app_live_activities"],
+      "writes": [
+        "s|tbl|public.app_live_activities",
+        "n|tbl|public.app_live_activities",
+        "e|tbl|public.app_live_activities",
+        "n|rel|public.app_live_activities",
+        "n|type|public.app_live_activities",
+        "n|rel|public.app_live_activities_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "app_live_activity_tokens"],
+      "writes": [
+        "s|tbl|public.app_live_activity_tokens",
+        "n|tbl|public.app_live_activity_tokens",
+        "e|tbl|public.app_live_activity_tokens",
+        "n|rel|public.app_live_activity_tokens",
+        "n|type|public.app_live_activity_tokens",
+        "n|rel|public.app_live_activity_tokens_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "notification_glance_tokens"],
+      "writes": [
+        "s|tbl|public.notification_glance_tokens",
+        "n|tbl|public.notification_glance_tokens",
+        "e|tbl|public.notification_glance_tokens",
+        "n|rel|public.notification_glance_tokens",
+        "n|type|public.notification_glance_tokens",
+        "n|rel|public.notification_glance_tokens_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "app_live_activities",
+        "app_live_activities_key_idx"
+      ],
+      "writes": [
+        "s|idx|public.app_live_activities_key_idx",
+        "n|idx|public.app_live_activities_key_idx",
+        "e|idx|public.app_live_activities_key_idx",
+        "n|rel|public.app_live_activities_key_idx"
+      ],
+      "reads": [
+        "n|tbl|public.app_live_activities",
+        "n|sch|public",
+        "n|col|public.app_live_activities.app_id",
+        "n|col|public.app_live_activities.key"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "app_live_activities",
+        "app_live_activities_app_idx"
+      ],
+      "writes": [
+        "s|idx|public.app_live_activities_app_idx",
+        "n|idx|public.app_live_activities_app_idx",
+        "e|idx|public.app_live_activities_app_idx",
+        "n|rel|public.app_live_activities_app_idx"
+      ],
+      "reads": [
+        "n|tbl|public.app_live_activities",
+        "n|sch|public",
+        "n|col|public.app_live_activities.app_id",
+        "n|col|public.app_live_activities.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "app_live_activity_tokens",
+        "app_live_activity_tokens_token_idx"
+      ],
+      "writes": [
+        "s|idx|public.app_live_activity_tokens_token_idx",
+        "n|idx|public.app_live_activity_tokens_token_idx",
+        "e|idx|public.app_live_activity_tokens_token_idx",
+        "n|rel|public.app_live_activity_tokens_token_idx"
+      ],
+      "reads": [
+        "n|tbl|public.app_live_activity_tokens",
+        "n|sch|public",
+        "n|col|public.app_live_activity_tokens.token"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "notification_glance_tokens",
+        "notification_glance_tokens_push_to_start_idx"
+      ],
+      "writes": [
+        "s|idx|public.notification_glance_tokens_push_to_start_idx",
+        "n|idx|public.notification_glance_tokens_push_to_start_idx",
+        "e|idx|public.notification_glance_tokens_push_to_start_idx",
+        "n|rel|public.notification_glance_tokens_push_to_start_idx"
+      ],
+      "reads": [
+        "n|tbl|public.notification_glance_tokens",
+        "n|sch|public",
+        "n|col|public.notification_glance_tokens.push_to_start_token"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "notification_glance_tokens",
+        "notification_glance_tokens_widget_push_idx"
+      ],
+      "writes": [
+        "s|idx|public.notification_glance_tokens_widget_push_idx",
+        "n|idx|public.notification_glance_tokens_widget_push_idx",
+        "e|idx|public.notification_glance_tokens_widget_push_idx",
+        "n|rel|public.notification_glance_tokens_widget_push_idx"
+      ],
+      "reads": [
+        "n|tbl|public.notification_glance_tokens",
+        "n|sch|public",
+        "n|col|public.notification_glance_tokens.widget_push_token"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "app_glance_widgets"],
+      "writes": [
+        "s|fk|public.app_glance_widgets.app_glance_widgets_app_id_apps_id_fkey",
+        "n|fk|public.app_glance_widgets.app_glance_widgets_app_id_apps_id_fkey",
+        "e|fk|public.app_glance_widgets.app_glance_widgets_app_id_apps_id_fkey",
+        "n|con|public.app_glance_widgets.app_glance_widgets_app_id_apps_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.app_glance_widgets",
+        "n|sch|public",
+        "n|tbl|public.apps",
+        "n|sch|public",
+        "n|col|public.app_glance_widgets.app_id",
+        "n|col|public.apps.id",
+        "e|uniqueness|public.apps.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "app_live_activities"],
+      "writes": [
+        "s|fk|public.app_live_activities.app_live_activities_app_id_apps_id_fkey",
+        "n|fk|public.app_live_activities.app_live_activities_app_id_apps_id_fkey",
+        "e|fk|public.app_live_activities.app_live_activities_app_id_apps_id_fkey",
+        "n|con|public.app_live_activities.app_live_activities_app_id_apps_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.app_live_activities",
+        "n|sch|public",
+        "n|tbl|public.apps",
+        "n|sch|public",
+        "n|col|public.app_live_activities.app_id",
+        "n|col|public.apps.id",
+        "e|uniqueness|public.apps.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "app_live_activity_tokens"],
+      "writes": [
+        "s|fk|public.app_live_activity_tokens.app_live_activity_tokens_4NQkEjF5koSY_fkey",
+        "n|fk|public.app_live_activity_tokens.app_live_activity_tokens_4NQkEjF5koSY_fkey",
+        "e|fk|public.app_live_activity_tokens.app_live_activity_tokens_4NQkEjF5koSY_fkey",
+        "n|con|public.app_live_activity_tokens.app_live_activity_tokens_4NQkEjF5koSY_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.app_live_activity_tokens",
+        "n|sch|public",
+        "n|tbl|public.app_live_activities",
+        "n|sch|public",
+        "n|col|public.app_live_activity_tokens.activity_id",
+        "n|col|public.app_live_activities.id",
+        "e|uniqueness|public.app_live_activities.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "app_live_activity_tokens"],
+      "writes": [
+        "s|fk|public.app_live_activity_tokens.app_live_activity_tokens_ZXco74dI1fIU_fkey",
+        "n|fk|public.app_live_activity_tokens.app_live_activity_tokens_ZXco74dI1fIU_fkey",
+        "e|fk|public.app_live_activity_tokens.app_live_activity_tokens_ZXco74dI1fIU_fkey",
+        "n|con|public.app_live_activity_tokens.app_live_activity_tokens_ZXco74dI1fIU_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.app_live_activity_tokens",
+        "n|sch|public",
+        "n|tbl|public.notification_destinations",
+        "n|sch|public",
+        "n|col|public.app_live_activity_tokens.destination_id",
+        "n|col|public.notification_destinations.id",
+        "e|uniqueness|public.notification_destinations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "notification_glance_tokens"],
+      "writes": [
+        "s|fk|public.notification_glance_tokens.notification_glance_tokens_w2UuylI62B9C_fkey",
+        "n|fk|public.notification_glance_tokens.notification_glance_tokens_w2UuylI62B9C_fkey",
+        "e|fk|public.notification_glance_tokens.notification_glance_tokens_w2UuylI62B9C_fkey",
+        "n|con|public.notification_glance_tokens.notification_glance_tokens_w2UuylI62B9C_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.notification_glance_tokens",
+        "n|sch|public",
+        "n|tbl|public.notification_destinations",
+        "n|sch|public",
+        "n|col|public.notification_glance_tokens.destination_id",
+        "n|col|public.notification_destinations.id",
+        "e|uniqueness|public.notification_destinations.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "app_glance_widgets",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "app_live_activities",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "app_live_activity_tokens",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "notification_glance_tokens",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_glance_widgets",
+        "name": "app_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_glance_widgets",
+        "name": "widget_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_glance_widgets",
+        "name": "document",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_glance_widgets",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_glance_widgets",
+        "name": "updated_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "app_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "state",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'active'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "document",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "stale_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "relevance",
+        "type": "double precision",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "dismiss_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "started_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "updated_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "ended_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activity_tokens",
+        "name": "activity_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activity_tokens",
+        "name": "destination_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activity_tokens",
+        "name": "token",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activity_tokens",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activity_tokens",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_glance_tokens",
+        "name": "destination_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_glance_tokens",
+        "name": "push_to_start_token",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_glance_tokens",
+        "name": "widget_push_token",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_glance_tokens",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_glance_tokens",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "app_live_activities_key_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "app_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "key",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"app_live_activities\".\"state\" = 'active' and \"app_live_activities\".\"key\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "app_live_activities_app_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "app_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activity_tokens",
+        "name": "app_live_activity_tokens_token_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "token",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_glance_tokens",
+        "name": "notification_glance_tokens_push_to_start_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "push_to_start_token",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"notification_glance_tokens\".\"push_to_start_token\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_glance_tokens",
+        "name": "notification_glance_tokens_widget_push_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "widget_push_token",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"notification_glance_tokens\".\"widget_push_token\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_glance_widgets",
+        "name": "app_glance_widgets_app_id_apps_id_fkey",
+        "nameExplicit": false,
+        "columns": ["app_id"],
+        "schemaTo": "public",
+        "tableTo": "apps",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "app_live_activities_app_id_apps_id_fkey",
+        "nameExplicit": false,
+        "columns": ["app_id"],
+        "schemaTo": "public",
+        "tableTo": "apps",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activity_tokens",
+        "name": "app_live_activity_tokens_4NQkEjF5koSY_fkey",
+        "nameExplicit": false,
+        "columns": ["activity_id"],
+        "schemaTo": "public",
+        "tableTo": "app_live_activities",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activity_tokens",
+        "name": "app_live_activity_tokens_ZXco74dI1fIU_fkey",
+        "nameExplicit": false,
+        "columns": ["destination_id"],
+        "schemaTo": "public",
+        "tableTo": "notification_destinations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_glance_tokens",
+        "name": "notification_glance_tokens_w2UuylI62B9C_fkey",
+        "nameExplicit": false,
+        "columns": ["destination_id"],
+        "schemaTo": "public",
+        "tableTo": "notification_destinations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_glance_widgets",
+        "name": "app_glance_widgets_pkey",
+        "columns": ["app_id", "widget_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activity_tokens",
+        "name": "app_live_activity_tokens_pkey",
+        "columns": ["activity_id", "destination_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "app_live_activities_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_glance_tokens",
+        "name": "notification_glance_tokens_pkey",
+        "columns": ["destination_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "app_live_activities_state_check",
+        "value": "(\n        (\"app_live_activities\".\"state\" = 'active'\n          and \"app_live_activities\".\"ended_at\" is null)\n        or (\"app_live_activities\".\"state\" = 'ended'\n          and \"app_live_activities\".\"ended_at\" is not null)\n      )",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

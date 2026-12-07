@@ -120,6 +120,7 @@
       },
       "route": "/orders/1042"
     },
-    "stale-date": 1796504200
+    "stale-date": 1796504200,
+    "relevance-score": 50
   }
 }

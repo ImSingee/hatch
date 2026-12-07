@@ -1,0 +1,831 @@
+/**
+ * Server-only: an App's glance surfaces (`docs/glance.md`). Its backend
+ * stores widget layouts and starts, updates and ends Live Activities, which
+ * the platform pushes to every signed-in iOS device; devices register the
+ * tokens those pushes need. The App runtime API, the public AppService and
+ * NotificationService RPCs, and the CLI all call these functions.
+ */
+import { and, desc, eq, gt, isNotNull, lt, ne, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { db, schema } from '~/db';
+import type { JsonObject } from '~/db/schema';
+import { AppError } from '~server/errors';
+import {
+  GLANCE_ACTIVITY_KEY,
+  GLANCE_ACTIVITY_PUSH_BYTES,
+  GLANCE_VERSION,
+  GLANCE_WIDGET_ID,
+  glanceIssuesText,
+  validateGlanceDocument,
+  type GlanceDocument,
+  type GlanceSurface,
+} from '../../../packages/hatch-platform-api/glance';
+import {
+  sendLiveActivityPushes,
+  type GlancePushDeps,
+  type GlancePushOutcome,
+  type GlancePushTarget,
+} from './apns';
+import {
+  encodeLiveActivityPayload,
+  liveActivityPayload,
+  type LiveActivityAlert,
+  type LiveActivityEvent,
+  type LiveActivityPushState,
+} from './payload';
+
+/** iOS ends a Live Activity this long after it started. */
+export const LIVE_ACTIVITY_LIFETIME_MS = 8 * 60 * 60_000;
+
+const ID = /^[0-9a-z]{26}$/i;
+const TOKEN = /^[0-9a-f]{16,512}$/i;
+
+function glanceError(code: string, message: string, status = 400): AppError {
+  return new AppError(message, status, { code });
+}
+
+/** ================== views ================== */
+
+export type GlanceWidgetView = {
+  appId: string;
+  widgetId: string;
+  document: GlanceDocument;
+  updatedAt: string;
+};
+
+export type LiveActivityView = {
+  id: string;
+  appId: string;
+  key: string | null;
+  state: 'active' | 'ended';
+  document: GlanceDocument;
+  staleAt: string | null;
+  relevance: number | null;
+  dismissAt: string | null;
+  startedAt: string;
+  updatedAt: string;
+  endedAt: string | null;
+};
+
+/**
+ * Where a push went: iOS devices addressed, accepted by APNs and refused.
+ * Android has no Live Activity, and the platform no FCM.
+ */
+export type GlanceDelivery = {
+  ios: { devices: number; sent: number; failed: number };
+  android: 'unsupported';
+};
+
+type ActivityRow = typeof schema.appLiveActivities.$inferSelect;
+
+const iso = (date: Date | null) => date?.toISOString() ?? null;
+
+function activityView(row: ActivityRow): LiveActivityView {
+  return {
+    id: row.id,
+    appId: row.appId,
+    key: row.key,
+    state: row.state,
+    document: row.document as GlanceDocument,
+    staleAt: iso(row.staleAt),
+    relevance: row.relevance,
+    dismissAt: iso(row.dismissAt),
+    startedAt: row.startedAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    endedAt: iso(row.endedAt),
+  };
+}
+
+/** What the App backend gets back: no document, it sent that. */
+function activitySummary(row: ActivityRow) {
+  return {
+    id: row.id,
+    key: row.key,
+    state: row.state,
+    startedAt: row.startedAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    endedAt: iso(row.endedAt),
+  };
+}
+
+function delivery(outcomes: readonly GlancePushOutcome[]): GlanceDelivery {
+  const sent = outcomes.filter((outcome) => outcome === 'sent').length;
+  return {
+    ios: { devices: outcomes.length, sent, failed: outcomes.length - sent },
+    android: 'unsupported',
+  };
+}
+
+/** ================== requests from the App backend ================== */
+
+const alertSchema = z.strictObject({
+  title: z.string().trim().min(1).max(120),
+  body: z.string().trim().min(1).max(400),
+});
+const dateSchema = z.iso.datetime({ offset: true });
+const relevanceSchema = z.number().min(0).max(100);
+const refShape = {
+  id: z.string().regex(ID, 'must be a Live Activity id').optional(),
+  key: z.string().regex(GLANCE_ACTIVITY_KEY, 'is not a valid key').optional(),
+};
+
+const widgetUpdateSchema = z.strictObject({
+  id: z.string().regex(GLANCE_WIDGET_ID, 'must be a widget id'),
+  layouts: z.unknown(),
+  data: z.unknown().optional(),
+  route: z.unknown().optional(),
+});
+const widgetRemoveSchema = z.strictObject({
+  id: z.string().regex(GLANCE_WIDGET_ID, 'must be a widget id'),
+});
+const startSchema = z.strictObject({
+  key: refShape.key,
+  layouts: z.unknown(),
+  data: z.unknown().optional(),
+  route: z.unknown().optional(),
+  alert: alertSchema,
+  staleAt: dateSchema.optional(),
+  relevance: relevanceSchema.optional(),
+});
+const updateSchema = z.strictObject({
+  ...refShape,
+  layouts: z.unknown().optional(),
+  data: z.unknown().optional(),
+  route: z.unknown().optional(),
+  alert: alertSchema.optional(),
+  staleAt: dateSchema.nullable().optional(),
+  relevance: relevanceSchema.optional(),
+});
+const endSchema = z.strictObject({
+  ...refShape,
+  layouts: z.unknown().optional(),
+  data: z.unknown().optional(),
+  dismissAt: dateSchema.optional(),
+});
+
+function parse<T>(schema: z.ZodType<T>, input: unknown): T {
+  const result = schema.safeParse(input);
+  if (result.success) return result.data;
+  const message = result.error.issues
+    .map((issue) => `${issue.path.join('.') || '$'}: ${issue.message}`)
+    .join('; ');
+  throw glanceError('GLANCE_INVALID_REQUEST', message);
+}
+
+/** A whole document for `surface`, or a 400 naming every problem. */
+function checkedDocument(
+  surface: GlanceSurface,
+  parts: { layouts: unknown; data?: unknown; route?: unknown },
+): GlanceDocument {
+  const candidate: Record<string, unknown> = {
+    v: GLANCE_VERSION,
+    layouts: parts.layouts,
+  };
+  if (parts.data !== undefined) candidate.data = parts.data;
+  if (parts.route !== undefined && parts.route !== null) {
+    candidate.route = parts.route;
+  }
+  const result = validateGlanceDocument(candidate, surface);
+  if (!result.ok) {
+    throw glanceError(
+      'GLANCE_INVALID_DOCUMENT',
+      glanceIssuesText(result.issues),
+    );
+  }
+  return result.document;
+}
+
+export async function updateGlanceWidget(
+  appId: string,
+  input: unknown,
+): Promise<{ widget: { id: string; updatedAt: string } }> {
+  const request = parse(widgetUpdateSchema, input);
+  const document = checkedDocument('widget', request);
+  const [row] = await db
+    .insert(schema.appGlanceWidgets)
+    .values({
+      appId,
+      widgetId: request.id,
+      document: document as JsonObject,
+    })
+    .onConflictDoUpdate({
+      target: [schema.appGlanceWidgets.appId, schema.appGlanceWidgets.widgetId],
+      set: { document: document as JsonObject, updatedAt: new Date() },
+    })
+    .returning();
+  return {
+    widget: { id: row.widgetId, updatedAt: row.updatedAt.toISOString() },
+  };
+}
+
+export async function removeGlanceWidget(
+  appId: string,
+  input: unknown,
+): Promise<{ removed: boolean }> {
+  const request = parse(widgetRemoveSchema, input);
+  const removed = await db
+    .delete(schema.appGlanceWidgets)
+    .where(
+      and(
+        eq(schema.appGlanceWidgets.appId, appId),
+        eq(schema.appGlanceWidgets.widgetId, request.id),
+      ),
+    )
+    .returning({ widgetId: schema.appGlanceWidgets.widgetId });
+  return { removed: removed.length > 0 };
+}
+
+/** Activities iOS has ended by now are ended here too. */
+async function endExpiredActivities(appId: string, now: Date): Promise<void> {
+  const activities = schema.appLiveActivities;
+  await db
+    .update(activities)
+    .set({
+      state: 'ended',
+      endedAt: sql`${activities.startedAt} + interval '8 hours'`,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(activities.appId, appId),
+        eq(activities.state, 'active'),
+        lt(
+          activities.startedAt,
+          new Date(now.getTime() - LIVE_ACTIVITY_LIFETIME_MS),
+        ),
+      ),
+    );
+}
+
+function pushState(row: ActivityRow): LiveActivityPushState {
+  return {
+    appId: row.appId,
+    activityId: row.id,
+    document: row.document as GlanceDocument,
+    staleAt: row.staleAt,
+    relevance: row.relevance,
+    dismissAt: row.dismissAt,
+  };
+}
+
+/** The encoded payload, or a 413 when Apple would refuse it. */
+function encodedPush(
+  event: LiveActivityEvent,
+  state: LiveActivityPushState,
+  now: Date,
+  alert?: LiveActivityAlert | null,
+): string {
+  const encoded = encodeLiveActivityPayload(
+    liveActivityPayload(event, state, { now, alert }),
+  );
+  if (!encoded.fits) {
+    throw glanceError(
+      'GLANCE_PUSH_TOO_LARGE',
+      `The Live Activity push would be ${encoded.bytes} bytes; APNs accepts ${GLANCE_ACTIVITY_PUSH_BYTES}. Shorten the layouts or data.`,
+      413,
+    );
+  }
+  return encoded.body;
+}
+
+/** Devices that can receive pushes now: enabled, signed in. */
+function liveDevice(now: Date) {
+  const destinations = schema.notificationDestinations;
+  return and(
+    eq(destinations.type, 'device'),
+    eq(destinations.enabled, true),
+    gt(schema.session.expiresAt, now),
+  );
+}
+
+async function pushToStartTargets(now: Date) {
+  const tokens = schema.notificationGlanceTokens;
+  const destinations = schema.notificationDestinations;
+  return db
+    .select({
+      token: tokens.pushToStartToken,
+      environment: destinations.apnsEnvironment,
+    })
+    .from(tokens)
+    .innerJoin(destinations, eq(destinations.id, tokens.destinationId))
+    .innerJoin(schema.session, eq(schema.session.id, destinations.sessionId))
+    .where(and(isNotNull(tokens.pushToStartToken), liveDevice(now)));
+}
+
+async function updateTargets(activityId: string, now: Date) {
+  const tokens = schema.appLiveActivityTokens;
+  const destinations = schema.notificationDestinations;
+  return db
+    .select({ token: tokens.token, environment: destinations.apnsEnvironment })
+    .from(tokens)
+    .innerJoin(destinations, eq(destinations.id, tokens.destinationId))
+    .innerJoin(schema.session, eq(schema.session.id, destinations.sessionId))
+    .where(and(eq(tokens.activityId, activityId), liveDevice(now)));
+}
+
+function usable(
+  rows: { token: string | null; environment: string | null }[],
+): GlancePushTarget[] {
+  return rows.flatMap((row) =>
+    row.token &&
+    (row.environment === 'sandbox' || row.environment === 'production')
+      ? [{ token: row.token, environment: row.environment }]
+      : [],
+  );
+}
+
+/** Push, then forget the tokens APNs says are gone. */
+async function fanOut(
+  kind: 'start' | 'update',
+  targets: GlancePushTarget[],
+  body: string,
+  deps: GlancePushDeps,
+): Promise<GlanceDelivery> {
+  const outcomes = await sendLiveActivityPushes(targets, body, deps);
+  const dead = targets
+    .filter((_, index) => outcomes[index] === 'dead')
+    .map((target) => target.token);
+  for (const token of dead) {
+    if (kind === 'start') {
+      await db
+        .update(schema.notificationGlanceTokens)
+        .set({ pushToStartToken: null })
+        .where(eq(schema.notificationGlanceTokens.pushToStartToken, token));
+    } else {
+      await db
+        .delete(schema.appLiveActivityTokens)
+        .where(eq(schema.appLiveActivityTokens.token, token));
+    }
+  }
+  return delivery(outcomes);
+}
+
+export type LiveActivityResult = {
+  activity: ReturnType<typeof activitySummary>;
+  delivery: GlanceDelivery;
+};
+
+export async function startLiveActivity(
+  appId: string,
+  input: unknown,
+  deps: GlancePushDeps = {},
+): Promise<LiveActivityResult> {
+  const now = (deps.now ?? (() => new Date()))();
+  const request = parse(startSchema, input);
+  const document = checkedDocument('live-activity', request);
+  const staleAt = request.staleAt ? new Date(request.staleAt) : null;
+  const relevance = request.relevance ?? null;
+  await endExpiredActivities(appId, now);
+
+  const draft = {
+    appId,
+    key: request.key ?? null,
+    document: document as JsonObject,
+    staleAt,
+    relevance,
+  };
+  // Check the push against Apple's limit before anything is stored; the
+  // real id has the same length.
+  encodedPush('start', pushState(draftRow(draft, now)), now, request.alert);
+
+  let row: ActivityRow;
+  try {
+    [row] = await db
+      .insert(schema.appLiveActivities)
+      .values({ ...draft, startedAt: now, updatedAt: now })
+      .returning();
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw glanceError(
+        'GLANCE_ACTIVITY_KEY_IN_USE',
+        `An active Live Activity of this App already has the key "${request.key}". Update or end it first.`,
+        409,
+      );
+    }
+    throw error;
+  }
+  const body = encodedPush('start', pushState(row), now, request.alert);
+  const targets = usable(await pushToStartTargets(now));
+  return {
+    activity: activitySummary(row),
+    delivery: await fanOut('start', targets, body, deps),
+  };
+}
+
+function draftRow(
+  draft: {
+    appId: string;
+    key: string | null;
+    document: JsonObject;
+    staleAt: Date | null;
+    relevance: number | null;
+  },
+  now: Date,
+): ActivityRow {
+  return {
+    id: '0'.repeat(26),
+    state: 'active',
+    dismissAt: null,
+    startedAt: now,
+    updatedAt: now,
+    endedAt: null,
+    ...draft,
+  };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  for (let current = error; current;) {
+    if ((current as { code?: unknown }).code === '23505') return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+type ActivityRef = { id?: string; key?: string };
+
+function refWhere(appId: string, ref: ActivityRef) {
+  const activities = schema.appLiveActivities;
+  if (ref.id && !ref.key) {
+    return and(
+      eq(activities.appId, appId),
+      eq(activities.id, ref.id.toLowerCase()),
+    );
+  }
+  if (ref.key && !ref.id) {
+    return and(
+      eq(activities.appId, appId),
+      eq(activities.key, ref.key),
+      eq(activities.state, 'active'),
+    );
+  }
+  throw glanceError(
+    'GLANCE_INVALID_REQUEST',
+    'Name the Live Activity by exactly one of id or key.',
+  );
+}
+
+/**
+ * Change an activity under a row lock, then push its new state. `change`
+ * returns the new column values and the push event; it throws to refuse.
+ */
+async function changeActivity(
+  appId: string,
+  ref: ActivityRef,
+  now: Date,
+  change: (row: ActivityRow) => {
+    set: Partial<ActivityRow>;
+    event: 'update' | 'end';
+    alert?: LiveActivityAlert | null;
+  },
+  deps: GlancePushDeps,
+): Promise<LiveActivityResult> {
+  const where = refWhere(appId, ref);
+  await endExpiredActivities(appId, now);
+  const { row, body } = await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(schema.appLiveActivities)
+      .where(where)
+      .for('update');
+    if (!current) {
+      throw glanceError(
+        'GLANCE_ACTIVITY_NOT_FOUND',
+        ref.id
+          ? `This App has no Live Activity ${ref.id}.`
+          : `This App has no active Live Activity with the key "${ref.key}".`,
+        404,
+      );
+    }
+    if (current.state === 'ended') {
+      throw glanceError(
+        'GLANCE_ACTIVITY_ENDED',
+        `Live Activity ${current.id} has ended.`,
+        409,
+      );
+    }
+    const next = change(current);
+    const merged: ActivityRow = { ...current, ...next.set, updatedAt: now };
+    // Refuse before writing: the push must fit.
+    const encoded = encodedPush(next.event, pushState(merged), now, next.alert);
+    const [written] = await tx
+      .update(schema.appLiveActivities)
+      .set({ ...next.set, updatedAt: now })
+      .where(eq(schema.appLiveActivities.id, current.id))
+      .returning();
+    return { row: written, body: encoded };
+  });
+  const targets = usable(await updateTargets(row.id, now));
+  return {
+    activity: activitySummary(row),
+    delivery: await fanOut('update', targets, body, deps),
+  };
+}
+
+/** The document after an update: each given part replaces the current one. */
+function mergedDocument(
+  current: GlanceDocument,
+  parts: { layouts?: unknown; data?: unknown; route?: unknown },
+): GlanceDocument {
+  const route =
+    parts.route === undefined ? current.route : (parts.route ?? undefined);
+  return checkedDocument('live-activity', {
+    layouts: parts.layouts ?? current.layouts,
+    data: parts.data ?? current.data,
+    route,
+  });
+}
+
+export async function updateLiveActivity(
+  appId: string,
+  input: unknown,
+  deps: GlancePushDeps = {},
+): Promise<LiveActivityResult> {
+  const now = (deps.now ?? (() => new Date()))();
+  const request = parse(updateSchema, input);
+  return changeActivity(
+    appId,
+    request,
+    now,
+    (row) => {
+      const document = mergedDocument(row.document as GlanceDocument, request);
+      return {
+        set: {
+          document: document as JsonObject,
+          ...(request.staleAt !== undefined
+            ? { staleAt: request.staleAt ? new Date(request.staleAt) : null }
+            : {}),
+          ...(request.relevance !== undefined
+            ? { relevance: request.relevance }
+            : {}),
+        },
+        event: 'update',
+        alert: request.alert,
+      };
+    },
+    deps,
+  );
+}
+
+export async function endLiveActivity(
+  appId: string,
+  input: unknown,
+  deps: GlancePushDeps = {},
+): Promise<LiveActivityResult> {
+  const now = (deps.now ?? (() => new Date()))();
+  const request = parse(endSchema, input);
+  return changeActivity(
+    appId,
+    request,
+    now,
+    (row) => {
+      const document = mergedDocument(row.document as GlanceDocument, request);
+      return {
+        set: {
+          document: document as JsonObject,
+          state: 'ended',
+          endedAt: now,
+          ...(request.dismissAt
+            ? { dismissAt: new Date(request.dismissAt) }
+            : {}),
+        },
+        event: 'end',
+      };
+    },
+    deps,
+  );
+}
+
+/** ================== operators: RPCs and the CLI ================== */
+
+export async function listGlanceWidgets(
+  appId: string,
+): Promise<GlanceWidgetView[]> {
+  const rows = await db.query.appGlanceWidgets.findMany({
+    where: { appId },
+    orderBy: { widgetId: 'asc' },
+  });
+  return rows.map((row) => ({
+    appId: row.appId,
+    widgetId: row.widgetId,
+    document: row.document as GlanceDocument,
+    updatedAt: row.updatedAt.toISOString(),
+  }));
+}
+
+export const LIVE_ACTIVITY_PAGE_MAX = 100;
+
+/**
+ * An App's Live Activities, newest first. `cursor` is the last id of the
+ * previous page.
+ */
+export async function listLiveActivities(
+  appId: string,
+  options: { state?: 'active' | 'ended'; limit?: number; cursor?: string },
+  now = new Date(),
+): Promise<{ activities: LiveActivityView[]; nextCursor: string | null }> {
+  const limit = Math.min(
+    Math.max(options.limit ?? 50, 1),
+    LIVE_ACTIVITY_PAGE_MAX,
+  );
+  if (options.cursor !== undefined && !ID.test(options.cursor)) {
+    throw glanceError(
+      'GLANCE_INVALID_REQUEST',
+      'cursor is not a Live Activity id.',
+    );
+  }
+  await endExpiredActivities(appId, now);
+  const activities = schema.appLiveActivities;
+  const rows = await db
+    .select()
+    .from(activities)
+    .where(
+      and(
+        eq(activities.appId, appId),
+        options.state ? eq(activities.state, options.state) : undefined,
+        options.cursor
+          ? lt(activities.id, options.cursor.toLowerCase())
+          : undefined,
+      ),
+    )
+    .orderBy(desc(activities.id))
+    .limit(limit + 1);
+  const page = rows.slice(0, limit);
+  return {
+    activities: page.map(activityView),
+    nextCursor: rows.length > limit ? page[page.length - 1].id : null,
+  };
+}
+
+/**
+ * End an activity from outside the App (a person or the Agent): its last
+ * content stays on the lock screen until iOS removes it. Needs no grant, so
+ * an activity can be cleaned up after the grant is revoked.
+ */
+export async function endLiveActivityAsOperator(
+  appId: string,
+  activityId: string,
+  deps: GlancePushDeps = {},
+): Promise<{ activity: LiveActivityView; delivery: GlanceDelivery }> {
+  if (!ID.test(activityId)) {
+    throw glanceError('GLANCE_INVALID_REQUEST', 'activity id is not valid.');
+  }
+  const result = await endLiveActivity(appId, { id: activityId }, deps);
+  const row = await db.query.appLiveActivities.findFirst({
+    where: { id: result.activity.id },
+  });
+  return { activity: activityView(row!), delivery: result.delivery };
+}
+
+/** ================== device registration ================== */
+
+async function deviceDestination(sessionId: string) {
+  const destination = await db.query.notificationDestinations.findFirst({
+    where: { sessionId, type: 'device' },
+    columns: { id: true, apnsEnvironment: true },
+  });
+  if (!destination) {
+    throw glanceError(
+      'DEVICE_NOT_REGISTERED',
+      'Register this device for notifications (RegisterDevice) first.',
+      409,
+    );
+  }
+  return destination;
+}
+
+function token(value: string, name: string): string {
+  if (!TOKEN.test(value)) {
+    throw glanceError('GLANCE_INVALID_REQUEST', `${name} is malformed.`);
+  }
+  return value.toLowerCase();
+}
+
+/**
+ * The calling device's glance tokens. Omitted keeps a token, empty clears
+ * it; a token another device held moves here (the same phone signed in
+ * again).
+ */
+export async function registerGlanceTokens(
+  sessionId: string,
+  input: { pushToStartToken?: string; widgetPushToken?: string },
+): Promise<void> {
+  const destination = await deviceDestination(sessionId);
+  const tokens = schema.notificationGlanceTokens;
+  const values: {
+    pushToStartToken?: string | null;
+    widgetPushToken?: string | null;
+  } = {};
+  if (input.pushToStartToken !== undefined) {
+    values.pushToStartToken = input.pushToStartToken
+      ? token(input.pushToStartToken, 'pushToStartToken')
+      : null;
+  }
+  if (input.widgetPushToken !== undefined) {
+    values.widgetPushToken = input.widgetPushToken
+      ? token(input.widgetPushToken, 'widgetPushToken')
+      : null;
+  }
+  await db.transaction(async (tx) => {
+    if (values.pushToStartToken) {
+      await tx
+        .update(tokens)
+        .set({ pushToStartToken: null })
+        .where(
+          and(
+            eq(tokens.pushToStartToken, values.pushToStartToken),
+            ne(tokens.destinationId, destination.id),
+          ),
+        );
+    }
+    if (values.widgetPushToken) {
+      await tx
+        .update(tokens)
+        .set({ widgetPushToken: null })
+        .where(
+          and(
+            eq(tokens.widgetPushToken, values.widgetPushToken),
+            ne(tokens.destinationId, destination.id),
+          ),
+        );
+    }
+    await tx
+      .insert(tokens)
+      .values({ destinationId: destination.id, ...values })
+      .onConflictDoUpdate({
+        target: tokens.destinationId,
+        set: { ...values, updatedAt: new Date() },
+      });
+  });
+}
+
+/**
+ * The calling device's update token for an activity; empty forgets it.
+ * When the activity changed after it started, the token gets its current
+ * state at once, since the pushes before it never reached this device.
+ */
+export async function registerLiveActivityToken(
+  sessionId: string,
+  input: { activityId: string; token: string },
+  deps: GlancePushDeps = {},
+): Promise<void> {
+  const now = (deps.now ?? (() => new Date()))();
+  const destination = await deviceDestination(sessionId);
+  if (!ID.test(input.activityId)) {
+    throw glanceError('GLANCE_INVALID_REQUEST', 'activityId is malformed.');
+  }
+  const activityId = input.activityId.toLowerCase();
+  const activity = await db.query.appLiveActivities.findFirst({
+    where: { id: activityId },
+  });
+  if (!activity) {
+    throw glanceError(
+      'GLANCE_ACTIVITY_NOT_FOUND',
+      `There is no Live Activity ${activityId}.`,
+      404,
+    );
+  }
+  const tokens = schema.appLiveActivityTokens;
+  if (!input.token) {
+    await db
+      .delete(tokens)
+      .where(
+        and(
+          eq(tokens.activityId, activityId),
+          eq(tokens.destinationId, destination.id),
+        ),
+      );
+    return;
+  }
+  const value = token(input.token, 'token');
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(tokens)
+      .where(
+        and(
+          eq(tokens.token, value),
+          sql`(${tokens.activityId}, ${tokens.destinationId}) <> (${activityId}, ${destination.id})`,
+        ),
+      );
+    await tx
+      .insert(tokens)
+      .values({ activityId, destinationId: destination.id, token: value })
+      .onConflictDoUpdate({
+        target: [tokens.activityId, tokens.destinationId],
+        set: { token: value, updatedAt: now },
+      });
+  });
+  const changed =
+    activity.state === 'ended' ||
+    activity.updatedAt.getTime() > activity.startedAt.getTime();
+  const environment = destination.apnsEnvironment;
+  if (!changed || !environment) return;
+  const encoded = encodeLiveActivityPayload(
+    liveActivityPayload(
+      activity.state === 'ended' ? 'end' : 'update',
+      pushState(activity),
+      { now },
+    ),
+  );
+  if (!encoded.fits) return;
+  await fanOut('update', [{ token: value, environment }], encoded.body, deps);
+}

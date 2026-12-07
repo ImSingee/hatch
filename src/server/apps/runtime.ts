@@ -75,6 +75,7 @@ import {
   assertSupportedDeployment,
 } from './compatibility';
 import { appDatabaseRuntimeEnv } from './runtime-database';
+import { nativeDeclaration } from './native/grants';
 import {
   backendRuntimeSchema,
   type BackendRuntime,
@@ -84,6 +85,7 @@ import {
   taskEnqueueUrl,
   appAccessUrl,
   aiUrl,
+  glanceUrl,
 } from './manifest';
 import {
   type BackendRuntimeSnapshot,
@@ -95,6 +97,17 @@ import {
   recordBackendStartFailure,
   recordBackendStopped,
 } from './runtime-state';
+
+/** Whether a deployment declares a widget or a Live Activity. */
+async function deploymentDeclaresGlance(deploymentId: string) {
+  const deployment = await db.query.deployments.findFirst({
+    where: { id: deploymentId },
+    columns: { manifestNormalized: true },
+  });
+  return nativeDeclaration(deployment?.manifestNormalized).declared.some(
+    (entry) => entry.id === 'widget' || entry.id === 'live-activity',
+  );
+}
 
 export type BackendArtifact = {
   /** Validated absolute path to the runtime entry inside artifact/backend/. */
@@ -1214,6 +1227,11 @@ async function spawnBackendProcess(
   const aiBaseUrl = appRow.capabilities?.ai
     ? internalPlatformUrl(aiUrl(id))
     : null;
+  // Widgets and Live Activities: injected while the live deployment
+  // declares one; each call checks the grant itself.
+  const glanceBaseUrl = (await deploymentDeclaresGlance(activeDeploymentId))
+    ? internalPlatformUrl(glanceUrl(id))
+    : null;
   const automaticNetworkDestinations = [
     `127.0.0.1:${port}`,
     ...(appAccessEnv.HATCH_APP_ACCESS_URL
@@ -1229,6 +1247,7 @@ async function spawnBackendProcess(
       : []),
     ...(tasksEnqueueUrl ? [networkDestinationFromUrl(tasksEnqueueUrl)] : []),
     ...(aiBaseUrl ? [networkDestinationFromUrl(aiBaseUrl)] : []),
+    ...(glanceBaseUrl ? [networkDestinationFromUrl(glanceBaseUrl)] : []),
   ];
 
   // Bundles may read only their fixed asset directory and, when enabled, the
@@ -1279,6 +1298,7 @@ async function spawnBackendProcess(
       ...(tasksEnqueueUrl ? { HATCH_TASKS_URL: tasksEnqueueUrl } : {}),
       ...appAccessEnv,
       ...(aiBaseUrl ? { HATCH_AI_URL: aiBaseUrl } : {}),
+      ...(glanceBaseUrl ? { HATCH_GLANCE_URL: glanceBaseUrl } : {}),
       HATCH_DEPLOYMENT_ID: backendDeploymentId,
       ...extraEnv,
     }),
