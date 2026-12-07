@@ -486,16 +486,31 @@ test('follows a run again when the instance ends its stream with an error of its
       ]);
     },
   });
+  const post = server.network?.[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse | Promise<StubResponse>;
+  let reads = 0;
   const app = await open('./main.tsx', {
     platform: 'macos',
     width: 1100,
     height: 760,
-    network: server.network,
+    network: {
+      ...server.network,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest) => {
+        // The read made after the error event fails as well.
+        if (request.url.endsWith('/GetSession') && streams === 1) {
+          reads += 1;
+          if (reads === 1) return { status: 503, body: 'Unavailable' };
+        }
+        return post(request);
+      },
+    },
     host: host(),
   });
   await app.press('text:Seed swap');
   await app.waitFor('text:Swapped all.');
   expect(streams).toBe(2);
+  expect(reads).toBe(1);
   expect(app.shows('text:Lost the events.')).toBe(false);
   expect(app.shows('label:Send')).toBe(true);
 });

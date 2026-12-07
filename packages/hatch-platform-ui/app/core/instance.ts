@@ -70,6 +70,15 @@ export function uploadDeadlineMs(size: number): number {
   );
 }
 
+/** A URL's origin as the URL standard writes it; `null` when unreadable. */
+function originOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
 function pathId(id: string): string {
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(id))
     throw new UiError('invalid', 'Invalid id.');
@@ -157,7 +166,7 @@ export class Instance {
         response.redirected ||
         (response.url !== '' &&
           response.url !== undefined &&
-          !response.url.startsWith(`${this.origin}/`)) ||
+          originOf(response.url) !== originOf(this.origin)) ||
         (response.status >= 300 && response.status < 400)
       ) {
         void response.body?.cancel().catch(() => undefined);

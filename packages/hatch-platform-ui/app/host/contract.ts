@@ -217,7 +217,13 @@ export function instanceOrigin(value: unknown): string | null {
   if (match[1] === 'http' && !LOOPBACK.has(host)) return null;
   const port = match[3] ? Number(match[3].slice(1)) : null;
   if (port !== null && (port < 1 || port > 65535)) return null;
-  return `${match[1]}://${host}${match[3] ?? ''}`;
+  // As fetch writes it (and a response's URL): no default port, no
+  // leading zeros.
+  const shown =
+    port === null || port === (match[1] === 'https' ? 443 : 80)
+      ? ''
+      : `:${port}`;
+  return `${match[1]}://${host}${shown}`;
 }
 
 /** Reads `session.get`'s answer or `session.changed`'s payload. */

@@ -177,6 +177,20 @@ describe('instance requests', () => {
     ).rejects.toMatchObject({
       code: 'redirect_blocked',
     });
+    // An answer from the instance itself goes through.
+    const same = instance(async () => {
+      const response = new Response('{"sessions":[]}', {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+      Object.defineProperty(response, 'url', {
+        value: `${ORIGIN}/api/rpc/hatch.platform.v1.AgentService/ListSessions`,
+      });
+      return response;
+    });
+    await expect(
+      same.client.listSessions({ limit: 30 }),
+    ).resolves.toMatchObject({ sessions: [] });
   });
 
   it('reports the token the refused request carried', async () => {

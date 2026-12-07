@@ -98,6 +98,14 @@ describe('host contract', () => {
       'http://localhost:3000',
     );
     expect(instanceOrigin('http://[::1]:3000')).toBe('http://[::1]:3000');
+    // Written as fetch writes a response's URL.
+    expect(instanceOrigin('https://hatch.example.test:443')).toBe(
+      'https://hatch.example.test',
+    );
+    expect(instanceOrigin('http://localhost:80')).toBe('http://localhost');
+    expect(instanceOrigin('http://localhost:03000')).toBe(
+      'http://localhost:3000',
+    );
     for (const bad of [
       // The session token would cross the network in the clear.
       'http://hatch.example.test',

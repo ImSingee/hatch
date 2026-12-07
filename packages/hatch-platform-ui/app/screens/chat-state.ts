@@ -321,9 +321,11 @@ export function createChat(
           // it cannot read the run (its numbering takes the next event's
           // place): while the run is still active, follow it again from
           // its start, keeping what is shown.
+          // A read that failed tells nothing: the run is followed again,
+          // and its replay ends as the run did.
           const now = await reload();
           if (!alive || own.signal.aborted) return;
-          if (now?.activeRun?.id !== runId) break;
+          if (now && now.activeRun?.id !== runId) break;
           live.set({ runId, state: { ...state, terminal: null, error: null } });
           state = initialStreamState();
           reconnecting.set(true);
