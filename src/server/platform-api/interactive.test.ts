@@ -2170,11 +2170,14 @@ describe('notification center authority', () => {
         .destination,
     ).toMatchObject({ type: 'device' });
     // APNs device tokens vary in length; simulators issue 128-byte ones.
-    const longToken = await call('NotificationService/RegisterDevice', {
-      headers: session,
-      body: { ...device, apnsToken: 'ab'.repeat(128) },
-    });
-    expect(longToken.status).toBe(200);
+    // Up to 256 bytes are accepted.
+    for (const bytes of [128, 256]) {
+      const longToken = await call('NotificationService/RegisterDevice', {
+        headers: session,
+        body: { ...device, apnsToken: 'ab'.repeat(bytes) },
+      });
+      expect(longToken.status).toBe(200);
+    }
     const oversizedToken = await call('NotificationService/RegisterDevice', {
       headers: session,
       body: { ...device, apnsToken: 'ab'.repeat(256) + 'a' },

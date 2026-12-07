@@ -122,6 +122,8 @@ describe('PushRegistrar', () => {
     await registrar.enable(origin, api);
     await registrar.refresh(origin, api, 'ab'.repeat(128));
     expect(registered[1].apnsToken).toBe('ab'.repeat(128));
+    await registrar.refresh(origin, api, 'ab'.repeat(256));
+    expect(registered[2].apnsToken).toBe('ab'.repeat(256));
   });
 
   it('never registers when alerts are denied or push is off', async () => {
