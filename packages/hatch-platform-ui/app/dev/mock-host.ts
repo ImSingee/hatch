@@ -8,7 +8,7 @@ import { openUrl, platform } from 'nsh';
 import { linkNotOpened } from '../core/errors';
 import type { HostApi } from '../host/api';
 import { HOST_CONTRACT_MAJOR, readSession } from '../host/contract';
-import type { HostSession } from '../host/contract';
+import type { HostSession, PushState } from '../host/contract';
 import { pickFiles, pickPhotos } from '../host/picker';
 import { DEV_INSTANCE } from './instance.gen';
 
@@ -23,11 +23,35 @@ export function mockHost(): HostApi {
   const appSessions = new Map<string, string>();
   const run = Date.now().toString(36);
   let nextSession = 0;
+  /** Push as a host would keep it, in memory: the harness registers no
+   * device (a seed script may, with the same token), so the settings show
+   * what a host whose registration has not reached the instance shows. */
+  let push: PushState = { enabled: false, permission: 'prompt' };
+  const pushListeners = new Set<(state: PushState) => void>();
   return {
     hello: {
       contract: { min: HOST_CONTRACT_MAJOR, max: HOST_CONTRACT_MAJOR },
       host: { name: 'Dev harness', version: '0', platform: platform.os },
-      capabilities: ['url.open', 'apps.open', 'apps.close'],
+      capabilities: ['url.open', 'apps.open', 'apps.close', 'push'],
+    },
+    push: {
+      async get() {
+        return push;
+      },
+      async set(enabled) {
+        push = { enabled, permission: 'granted' };
+        for (const listener of pushListeners) listener(push);
+        return push;
+      },
+      async openSettings() {
+        return false;
+      },
+      onChanged(listener) {
+        pushListeners.add(listener);
+        return () => {
+          pushListeners.delete(listener);
+        };
+      },
     },
     apps: {
       async open(request) {

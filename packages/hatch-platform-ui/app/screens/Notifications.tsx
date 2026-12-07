@@ -1,0 +1,683 @@
+/**
+ * The Notifications section, as the phone and the Desk show it: every
+ * notification in one stream, oldest at the top, opening at the newest.
+ * What was unread when the section showed is marked, with a jump back to
+ * it, and reaching the newest marks everything read on every device. A
+ * notification opens its detail (its answers, deliveries and source), its
+ * versions, and the section's settings (this device's push) on a stack.
+ */
+import { View, effect, untracked } from 'nsh';
+import type { JSX } from 'nsh';
+import { t } from 'nsh/i18n';
+import {
+  AlertDialog,
+  Avatar,
+  Button,
+  Card,
+  ChatThread,
+  Each,
+  EmptyState,
+  IconAlertTriangle,
+  IconArrowUp,
+  IconBell,
+  IconChevronDown,
+  IconChevronRight,
+  IconChevronUp,
+  IconExternalLink,
+  IconHistory,
+  IconMessage,
+  IconPencil,
+  IconSettings,
+  IconTrash,
+  IconButton,
+  If,
+  List,
+  ListItem,
+  Menu,
+  NavStack,
+  Page,
+  Row,
+  Skeleton,
+  Stack,
+  Text,
+  Toast,
+  createNavStack,
+  onScreen,
+  signal,
+} from '@hatch/ui';
+import type { MenuEntry } from '@hatch/ui';
+import { UiError } from '../core/errors';
+import { notificationLink } from '../core/links';
+import type { NotificationSummary } from '../core/notifications';
+import { notificationHeadline } from '../core/shared/content.gen';
+import { buildTimelineRows } from '../core/shared/timeline.gen';
+import type { TimelineRow } from '../core/shared/timeline.gen';
+import type { ReplyAnswers } from '../core/shared/reply.gen';
+import type { Ctx } from './context';
+import { errorText } from './context';
+import { NotificationDetail } from './NotificationDetail';
+import { NotificationHistory } from './NotificationHistory';
+import { NotificationSettings } from './NotificationSettings';
+import {
+  NotificationBody,
+  answerText,
+  asksInline,
+  clockTime,
+  contentKey,
+  dayLabel,
+  sourceLine,
+} from './notification-parts';
+import type { NotificationsState } from './notifications-state';
+
+/** How long the newest must stay on screen before it counts as read. */
+const READ_AFTER_MS = 600;
+
+type Route =
+  | { name: 'stream' }
+  | { name: 'detail'; id: string }
+  | { name: 'history'; id: string }
+  | { name: 'settings' };
+
+/** What every page of the section does with a notification. */
+export type NotificationActions = {
+  state: NotificationsState;
+  open: (id: string) => void;
+  history: (id: string) => void;
+  /** Opens a link the notification carries, here or outside. */
+  openLink: (href: string) => void;
+  /** The answer to the round the notification asked when it was shown;
+   * a rejection's message shows on the card. */
+  submit: (
+    id: string,
+    round: number,
+  ) => (answers: ReplyAnswers) => Promise<void>;
+  /** Asks, then deletes; whether it was deleted. */
+  remove: (item: { id: string; headline: string }) => Promise<boolean>;
+};
+
+export function Notifications(props: {
+  ctx: Ctx;
+  state: NotificationsState;
+  openApp: (slug: string, route: string) => void;
+}) {
+  const { ctx, state } = props;
+  const nav = createNavStack<Route>([{ name: 'stream' }]);
+  /** The section shows (whichever of its pages is on top). */
+  const section = onScreen();
+
+  const openLink = (href: string) => {
+    const link = notificationLink(href, ctx.instance.origin);
+    if (!link) {
+      Toast.error(t('notifications.linkBlocked'));
+      return;
+    }
+    if (link.kind === 'app') props.openApp(link.slug, link.route);
+    else if (link.kind === 'notification')
+      nav.push({ name: 'detail', id: link.id });
+    else
+      ctx.host
+        .openUrl(link.url)
+        .catch((error) =>
+          Toast.error(t('notifications.linkFailed'), errorText(error)),
+        );
+  };
+
+  const actions: NotificationActions = {
+    state,
+    open: (id) => nav.push({ name: 'detail', id }),
+    history: (id) => nav.push({ name: 'history', id }),
+    openLink,
+    submit: (id, round) => async (answers) => {
+      try {
+        await state.respond(id, round, answers);
+      } catch (error) {
+        if (error instanceof UiError && error.code === 'conflict') {
+          // Answered elsewhere, or a new question: the reload shows which.
+          Toast.show({ title: t('notifications.answerConflict'), tone: 'info' });
+          return;
+        }
+        throw new Error(errorText(error), { cause: error });
+      }
+    },
+    remove: async (item) => {
+      const confirmed = await AlertDialog.confirm({
+        title: t('notifications.deleteTitle', { title: item.headline }),
+        description: t('notifications.deleteDescription'),
+        confirmLabel: t('notifications.delete'),
+        cancelLabel: t('notifications.cancel'),
+        destructive: true,
+      });
+      if (!confirmed) return false;
+      try {
+        await state.remove(item.id);
+        Toast.success(t('notifications.deleted'));
+        return true;
+      } catch (error) {
+        Toast.error(t('notifications.deleteFailed'), errorText(error));
+        return false;
+      }
+    },
+  };
+
+  return (
+    <NavStack stack={nav}>
+      {(route) => {
+        switch (route.name) {
+          case 'detail':
+            return (
+              <NotificationDetail
+                ctx={ctx}
+                id={route.id}
+                actions={actions}
+                onGone={() => nav.pop()}
+              />
+            );
+          case 'history':
+            return (
+              <NotificationHistory ctx={ctx} id={route.id} actions={actions} />
+            );
+          case 'settings':
+            return <NotificationSettings ctx={ctx} />;
+          default:
+            return (
+              <Stream
+                actions={actions}
+                section={section}
+                onSettings={() => nav.push({ name: 'settings' })}
+              />
+            );
+        }
+      }}
+    </NavStack>
+  );
+}
+
+/** The quiet groups opened, by row key. */
+type OpenGroups = {
+  (): ReadonlySet<string>;
+  set: (next: ReadonlySet<string>) => void;
+};
+
+/** Where the unread notifications started when the section showed. */
+type Opened = { firstUnreadId: string | null; count: number };
+
+function Stream(props: {
+  actions: NotificationActions;
+  section: () => boolean;
+  onSettings: () => void;
+}) {
+  const { actions } = props;
+  const { state } = actions;
+  /** The stream is the top page of the shown section. */
+  const shown = onScreen();
+  const opened = signal<Opened | null>(null);
+  const jumped = signal(false);
+  const jumping = signal(false);
+  const scrollTo = signal<{ key: string } | null>(null);
+  /** The newest row is on screen. */
+  const atEnd = signal(false);
+  const quietOpen = signal<ReadonlySet<string>>(new Set());
+
+  // Each time the section shows, what is unread then is marked; while it is
+  // away, notifications that move are not marked.
+  effect(() => {
+    if (!props.section()) {
+      untracked(() => opened.set(null));
+      return;
+    }
+    const read = state.readState();
+    untracked(() => {
+      if (!read || opened() !== null) return;
+      opened.set({ firstUnreadId: read.firstUnreadId, count: read.unreadCount });
+      jumped.set(false);
+      state.clearMarkers();
+    });
+  });
+
+  const rows = () =>
+    buildTimelineRows(
+      state.items(),
+      state.markers(),
+      opened()?.firstUnreadId ?? null,
+    );
+
+  // The newest on screen for a moment marks the stream read through it.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    if (!shown() || !atEnd() || state.unread() === 0) return;
+    const newest = state.items().at(-1);
+    if (!newest) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (untracked(atEnd) && untracked(shown)) state.markRead(newest);
+    }, READ_AFTER_MS);
+  });
+
+  const jump = async () => {
+    const id = opened()?.firstUnreadId;
+    if (!id || jumping()) return;
+    jumping.set(true);
+    try {
+      if (await state.loadUntil(id)) {
+        jumped.set(true);
+        scrollTo.set({ key: 'unread' });
+      } else Toast.show({ title: t('notifications.jumpTooFar'), tone: 'info' });
+    } catch (error) {
+      Toast.error(t('notifications.loadFailed'), errorText(error));
+    } finally {
+      jumping.set(false);
+    }
+  };
+
+  const loadOlder = () => {
+    if (!state.hasEarlier()) return;
+    state
+      .loadEarlier()
+      .catch((error) =>
+        Toast.error(t('notifications.loadFailed'), errorText(error)),
+      );
+  };
+
+  const unreadCount = () => opened()?.count ?? 0;
+
+  return (
+    <Page
+      title={t('notifications.title')}
+      scroll={false}
+      actions={
+        <IconButton
+          icon={IconSettings}
+          label={t('notifications.settings.title')}
+          onPress={props.onSettings}
+        />
+      }
+    >
+      <If
+        when={
+          unreadCount() > 0 && !jumped() && opened()?.firstUnreadId !== null
+        }
+      >
+        <Row justify="center">
+          <Button
+            kind="tint"
+            size="sm"
+            icon={IconArrowUp}
+            loading={jumping()}
+            label={
+              unreadCount() === 1
+                ? t('notifications.jump.one')
+                : t('notifications.jump.other', {
+                    count: String(unreadCount()),
+                  })
+            }
+            onPress={() => void jump()}
+          />
+        </Row>
+      </If>
+      <If when={Boolean(state.loadFailed()) && state.items().length > 0}>
+        <Card padding="sm">
+          <Row justify="between" wrap>
+            <Text size="sm" tone="danger">
+              {t('notifications.refreshFailed')}
+            </Text>
+            <Button
+              size="sm"
+              label={t('app.retry')}
+              onPress={() => void state.reload()}
+            />
+          </Row>
+        </Card>
+      </If>
+      <ChatThread
+        label={t('notifications.title')}
+        items={rows()}
+        getKey={(row) => row.key}
+        onLoadOlder={loadOlder}
+        loadingOlder={state.loadingEarlier()}
+        onViewable={(keys) => {
+          const last = untracked(rows).at(-1)?.key;
+          atEnd.set(last !== undefined && keys.includes(last));
+          if (keys.includes('unread')) jumped.set(true);
+        }}
+        scrollTo={scrollTo()}
+        empty={
+          state.loading() ? (
+            <Stack gap="md" align="stretch">
+              <Skeleton />
+              <Skeleton />
+              <Skeleton />
+            </Stack>
+          ) : state.loadFailed() ? (
+            <EmptyState
+              icon={IconAlertTriangle}
+              title={t('notifications.loadFailed')}
+              description={errorText(state.loadFailed())}
+              action={{
+                label: t('app.retry'),
+                onPress: () => void state.reload(),
+              }}
+            />
+          ) : (
+            <EmptyState
+              icon={IconBell}
+              title={t('notifications.emptyTitle')}
+              description={t('notifications.emptyDescription')}
+            />
+          )
+        }
+        renderItem={(row) => (
+          // A row keeps its key when a notification is recalled: what it
+          // shows is built again for its new kind.
+          <Each of={[row().kind]}>
+            {(kind) => (
+              <TimelineRowView
+                kind={kind()}
+                row={row}
+                actions={actions}
+                unread={unreadCount}
+                quietOpen={quietOpen}
+              />
+            )}
+          </Each>
+        )}
+      />
+    </Page>
+  );
+}
+
+function TimelineRowView(props: {
+  kind: TimelineRow['kind'];
+  row: () => TimelineRow<NotificationSummary>;
+  actions: NotificationActions;
+  unread: () => number;
+  quietOpen: OpenGroups;
+}) {
+  const { row, actions } = props;
+  switch (props.kind) {
+    case 'day':
+      return (
+        <Divided>
+          <Text size="sm" tone="muted">
+            {(() => {
+              const current = row();
+              return current.kind === 'day' ? dayLabel(current.date) : '';
+            })()}
+          </Text>
+        </Divided>
+      );
+    case 'unread':
+      return (
+        <Divided accent>
+          <Text size="sm" tone="accent" weight="strong">
+            {props.unread() === 1
+              ? t('notifications.unreadBelow.one')
+              : t('notifications.unreadBelow.other', {
+                  count: String(props.unread()),
+                })}
+          </Text>
+        </Divided>
+      );
+    case 'moved':
+      return (
+        <Row gap="xs" justify="center">
+          <Text size="sm" tone="muted">
+            {(() => {
+              const current = row();
+              if (current.kind !== 'moved') return '';
+              return current.sourceNames.length === 1
+                ? t('notifications.movedOne', { name: current.sourceNames[0] })
+                : t('notifications.movedMany', {
+                    count: String(current.sourceNames.length),
+                  });
+            })()}
+          </Text>
+        </Row>
+      );
+    case 'recalled': {
+      const current = untracked(row);
+      if (current.kind !== 'recalled') return null;
+      const item = current.item;
+      return (
+        <Row gap="sm" wrap>
+          <Text size="sm" tone="muted">
+            {t('notifications.recalledLine', {
+              name: item.sourceName,
+              headline: notificationHeadline(item),
+            })}
+          </Text>
+          <Button
+            kind="subtle"
+            size="sm"
+            icon={IconHistory}
+            label={t('notifications.viewOriginal')}
+            onPress={() => actions.history(item.id)}
+          />
+        </Row>
+      );
+    }
+    case 'quiet':
+      return <QuietGroup row={row} actions={actions} open={props.quietOpen} />;
+    default:
+      return (
+        // Built again only for a new version, question or answer: a draft
+        // in its card stays while the stream reloads around it.
+        <Each
+          of={(() => {
+            const current = row();
+            return current.kind === 'item' ? [current.item] : [];
+          })()}
+          key={contentKey}
+        >
+          {(item) => <Entry item={untracked(item)} actions={actions} />}
+        </Each>
+      );
+  }
+}
+
+function Divided(props: { accent?: boolean; children: JSX.Element }) {
+  const line = props.accent
+    ? 'h-px flex-1 bg-primary'
+    : 'h-px flex-1 bg-hairline';
+  return (
+    <Row gap="sm">
+      <View class={line} />
+      {props.children}
+      <View class={line} />
+    </Row>
+  );
+}
+
+/** Low priority notifications that ask nothing, in one group a press
+ * opens. */
+function QuietGroup(props: {
+  row: () => TimelineRow<NotificationSummary>;
+  actions: NotificationActions;
+  open: OpenGroups;
+}) {
+  const key = untracked(props.row).key;
+  const items = () => {
+    const current = props.row();
+    return current.kind === 'quiet' ? current.items : [];
+  };
+  const isOpen = () => props.open().has(key);
+  const toggle = () => {
+    const next = new Set(untracked(props.open));
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    props.open.set(next);
+  };
+  return (
+    <Card padding="sm">
+      <Stack gap="xs">
+        <Row justify="between">
+          <Button
+            kind="subtle"
+            size="sm"
+            icon={IconBell}
+            iconEnd={isOpen() ? IconChevronUp : IconChevronDown}
+            label={
+              items().length === 1
+                ? t('notifications.quiet.one')
+                : t('notifications.quiet.other', {
+                    count: String(items().length),
+                  })
+            }
+            onPress={toggle}
+          />
+          <Text size="sm" tone="muted">
+            {clockTime(items().at(-1)?.activityAt ?? '')}
+          </Text>
+        </Row>
+        <If when={isOpen()}>
+          <List
+            items={items()}
+            getKey={(item) => item.id}
+            renderItem={(item) => (
+              <ListItem
+                title={notificationHeadline(item())}
+                description={item().sourceName}
+                value={clockTime(item().activityAt)}
+                onPress={() => props.actions.open(item().id)}
+                menu={[
+                  {
+                    label: t('notifications.delete'),
+                    icon: IconTrash,
+                    destructive: true,
+                    onSelect: () =>
+                      void props.actions.remove({
+                        id: item().id,
+                        headline: notificationHeadline(item()),
+                      }),
+                  },
+                ]}
+              />
+            )}
+          />
+        </If>
+      </Stack>
+    </Card>
+  );
+}
+
+/** One notification: who sent it and when, its content and its answer,
+ * built once per version of it. */
+function Entry(props: { item: NotificationSummary; actions: NotificationActions }) {
+  const { item, actions } = props;
+  const inline = asksInline(item.content, item.reply);
+  const awaiting = Boolean(item.reply && !item.response && !item.recalledAt);
+  const headline = notificationHeadline(item);
+  const menu: MenuEntry[] = [
+    {
+      label: t('notifications.details'),
+      icon: IconChevronRight,
+      onSelect: () => actions.open(item.id),
+    },
+    ...(item.url
+      ? [
+          {
+            label: t('notifications.openLink'),
+            icon: IconExternalLink,
+            onSelect: () => actions.openLink(item.url!),
+          },
+        ]
+      : []),
+    ...(item.earlierVersions > 0
+      ? [
+          {
+            label: t('notifications.viewHistory'),
+            icon: IconHistory,
+            onSelect: () => actions.history(item.id),
+          },
+        ]
+      : []),
+    'separator',
+    {
+      label: t('notifications.delete'),
+      icon: IconTrash,
+      destructive: true,
+      onSelect: () => void actions.remove({ id: item.id, headline }),
+    },
+  ];
+  return (
+    <Stack gap="sm">
+      <Row gap="sm">
+        <Avatar
+          size="sm"
+          name={item.sourceName || '?'}
+          shape={item.sourceType === 'user' ? 'circle' : 'tile'}
+          colorKey={item.sourceId ?? item.sourceName}
+        />
+        <Row gap="sm" grow>
+          <Text size="sm" weight="strong" lines={1}>
+            {sourceLine(item)}
+          </Text>
+          <Text size="sm" tone="muted">
+            {clockTime(item.activityAt)}
+          </Text>
+        </Row>
+        <Menu label={t('notifications.more', { title: headline })} items={menu} />
+      </Row>
+      <NotificationBody
+        shown={item}
+        answer={item.response}
+        editedAt={item.editedAt}
+        onSubmit={
+          awaiting && inline
+            ? actions.submit(item.id, item.replyRound)
+            : undefined
+        }
+        onLinkPress={actions.openLink}
+      />
+      {awaiting && !inline ? (
+        <Row>
+          <Button
+            kind="tint"
+            size="sm"
+            icon={IconMessage}
+            label={t('notifications.answer')}
+            onPress={() => actions.open(item.id)}
+          />
+        </Row>
+      ) : item.reply && item.response && !inline ? (
+        <Text size="sm" tone="success">
+          {answerText(item.reply, item.response)}
+        </Text>
+      ) : null}
+      <Row gap="xs" wrap>
+        {item.url ? (
+          <Button
+            kind="subtle"
+            size="sm"
+            icon={IconExternalLink}
+            label={t('notifications.openLink')}
+            onPress={() => actions.openLink(item.url!)}
+          />
+        ) : null}
+        {item.earlierVersions > 0 ? (
+          <Button
+            kind="subtle"
+            size="sm"
+            icon={IconPencil}
+            label={
+              item.earlierVersions === 1
+                ? t('notifications.edited.one')
+                : t('notifications.edited.other', {
+                    count: String(item.earlierVersions),
+                  })
+            }
+            onPress={() => actions.history(item.id)}
+          />
+        ) : null}
+        <Button
+          kind="subtle"
+          size="sm"
+          iconEnd={IconChevronRight}
+          label={t('notifications.details')}
+          onPress={() => actions.open(item.id)}
+        />
+      </Row>
+    </Stack>
+  );
+}

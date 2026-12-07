@@ -16,6 +16,8 @@ import {
   readAppsOpen,
   readCameraCapture,
   readHello,
+  readPushSet,
+  readPushState,
   readSession,
   readUrlOpen,
 } from './contract';
@@ -23,6 +25,7 @@ import type {
   AppsAttachRequest,
   AppsCloseRequest,
   HelloRequest,
+  PushSetRequest,
   SessionExpired,
   UrlOpenRequest,
 } from './contract';
@@ -34,6 +37,8 @@ export const UI_VERSION = '0.1.0';
 const CALL_TIMEOUT_MS = 15_000;
 /** `apps.open` may download and verify a package first. */
 const APP_OPEN_TIMEOUT_MS = 120_000;
+/** `push.set` may wait for the user to answer the system's prompt. */
+const PUSH_SET_TIMEOUT_MS = 120_000;
 
 /** Says hello and returns the host, or throws a `HostContractError`. */
 export async function connectHost(): Promise<HostApi> {
@@ -86,9 +91,48 @@ export async function connectHost(): Promise<HostApi> {
           },
         }
       : null;
+  const push: HostApi['push'] = can('push')
+    ? {
+        async get() {
+          return readPushState(
+            await host.call(HOST_CALLS.pushGet, null, {
+              timeout: CALL_TIMEOUT_MS,
+            }),
+          );
+        },
+        async set(enabled) {
+          return readPushSet(
+            await host.call(
+              HOST_CALLS.pushSet,
+              { enabled } satisfies PushSetRequest,
+              { timeout: PUSH_SET_TIMEOUT_MS },
+            ),
+          );
+        },
+        async openSettings() {
+          return readUrlOpen(
+            await host.call(HOST_CALLS.pushOpenSettings, null, {
+              timeout: CALL_TIMEOUT_MS,
+            }),
+          ).opened;
+        },
+        onChanged(listener) {
+          return host.on(HOST_EVENTS.pushChanged, (payload) => {
+            try {
+              listener(readPushState(payload));
+            } catch (error) {
+              console.warn(
+                `platform-ui: ignored a push change: ${String(error)}`,
+              );
+            }
+          });
+        },
+      }
+    : null;
   return {
     hello,
     apps,
+    push,
     async session() {
       return readSession(
         await host.call(HOST_CALLS.sessionGet, null, {

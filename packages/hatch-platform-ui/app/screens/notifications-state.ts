@@ -1,0 +1,322 @@
+/**
+ * The Notifications section's state, made once per signed-in user beside
+ * the layout (the navigation's badge reads it too): the stream as loaded so
+ * far, the read state every device shares, and the platform events that
+ * keep both current. Screens that show one notification follow the same
+ * events through `onEvent`.
+ */
+import { signal, untracked } from 'nsh';
+import { UiError, isCancelled } from '../core/errors';
+import { nextMovedMarkers } from '../core/shared/timeline.gen';
+import type { MovedMarker } from '../core/shared/timeline.gen';
+import type {
+  NotificationEvent,
+  NotificationReadState,
+  NotificationSummary,
+} from '../core/notifications';
+import type { ReplyAnswers } from '../core/shared/reply.gen';
+import { oneAtATime } from '../core/promises';
+import type { Ctx } from './ctx';
+
+/** Notifications per page, as the phone reads them. */
+export const PAGE = 50;
+/** Older pages a jump to the first unread one loads at most. */
+export const JUMP_PAGES = 20;
+/** The event stream's first wait before it connects again, and its
+ * longest. */
+const RETRY_MS = 1_000;
+const MAX_RETRY_MS = 30_000;
+/** How often a refused token is checked for the host's replacement. */
+const TOKEN_POLL_MS = 2_000;
+
+/** Where an answer was given, as the instance records it. */
+export type AnswerVia = 'mobile' | 'desktop';
+
+/**
+ * The stream after a reload, newest first: each notification once, where it
+ * now is. A notification whose revision, activity and status are unchanged
+ * keeps its object, so the row showing it keeps its draft and is not drawn
+ * again.
+ */
+export function mergeReloaded(
+  previous: readonly NotificationSummary[],
+  next: readonly NotificationSummary[],
+): NotificationSummary[] {
+  const before = new Map(previous.map((item) => [item.id, item]));
+  const seen = new Set<string>();
+  const merged: NotificationSummary[] = [];
+  for (const item of next) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    const old = before.get(item.id);
+    merged.push(
+      old &&
+        old.revision === item.revision &&
+        old.activityAt === item.activityAt &&
+        old.status === item.status
+        ? old
+        : item,
+    );
+  }
+  return merged;
+}
+
+/** Waits `ms`, or less when `signal` aborts. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+export type NotificationsState = ReturnType<typeof createNotifications>;
+
+export function createNotifications(ctx: Ctx, via: AnswerVia) {
+  /** Newest first, as the instance pages them. */
+  const list = signal<NotificationSummary[]>([]);
+  /** The cursor past the last page read, `null` when none is left. */
+  const cursor = signal<string | null>(null);
+  /** Pages read so far: a reload reads them all again. */
+  let pages = 0;
+  const loading = signal(true);
+  const loadFailed = signal<unknown>(null);
+  const loadingEarlier = signal(false);
+  const readState = signal<NotificationReadState | null>(null);
+  /** Where notifications were before their source moved them, while the
+   * section shows. */
+  const markers = signal<MovedMarker[]>([]);
+  const listeners = new Set<(event: NotificationEvent) => void>();
+
+  /** Reads and page loads one at a time, so a reload never races a page
+   * that lands under it. */
+  let queue: Promise<unknown> = Promise.resolve();
+  const serial = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = queue.then(task, task);
+    queue = run.catch(() => undefined);
+    return run;
+  };
+
+  const setList = (next: NotificationSummary[]) => {
+    const before = untracked(list);
+    if (before.length > 0)
+      markers.set(
+        nextMovedMarkers(
+          [...before].reverse(),
+          [...next].reverse(),
+          untracked(markers),
+        ),
+      );
+    list.set(next);
+  };
+
+  const reload = oneAtATime(() =>
+    serial(async () => {
+      try {
+        const read: NotificationSummary[] = [];
+        let next: string | null = null;
+        let count = 0;
+        do {
+          const page = await ctx.instance.listNotifications({
+            limit: PAGE,
+            cursor: next,
+          });
+          read.push(...page.items);
+          next = page.nextCursor;
+          count += 1;
+        } while (next && count < Math.max(1, pages));
+        pages = count;
+        setList(mergeReloaded(untracked(list), read));
+        cursor.set(next);
+        loadFailed.set(null);
+      } catch (error) {
+        if (!isCancelled(error)) loadFailed.set(error);
+      } finally {
+        loading.set(false);
+      }
+    }),
+  );
+
+  /** Reads the next older page; `false` when there is none. Failures
+   * reject. */
+  const loadEarlier = (): Promise<boolean> =>
+    serial(async () => {
+      const from = untracked(cursor);
+      if (!from) return false;
+      loadingEarlier.set(true);
+      try {
+        const page = await ctx.instance.listNotifications({
+          limit: PAGE,
+          cursor: from,
+        });
+        const listed = new Set(untracked(list).map((item) => item.id));
+        list.set([
+          ...untracked(list),
+          ...page.items.filter((item) => !listed.has(item.id)),
+        ]);
+        cursor.set(page.nextCursor);
+        pages += 1;
+        return true;
+      } finally {
+        loadingEarlier.set(false);
+      }
+    });
+
+  /** Loads older pages until `id` is listed, at most `JUMP_PAGES`;
+   * whether it is. */
+  const loadUntil = async (id: string): Promise<boolean> => {
+    for (let page = 0; page <= JUMP_PAGES; page += 1) {
+      if (untracked(list).some((item) => item.id === id)) return true;
+      if (page === JUMP_PAGES || !(await loadEarlier())) return false;
+    }
+    return false;
+  };
+
+  /** Read-state answers never go back in time: one sent later wins. */
+  let readSent = 0;
+  let readShown = 0;
+  const showRead = async (load: () => Promise<NotificationReadState>) => {
+    const ticket = ++readSent;
+    const state = await load();
+    if (ticket < readShown) return;
+    readShown = ticket;
+    readState.set(state);
+  };
+  const refreshRead = oneAtATime(() =>
+    showRead(() => ctx.instance.notificationReadState()).catch(
+      () => undefined,
+    ),
+  );
+
+  let marking: string | null = null;
+  /** Marks the stream read through `newest`, as shown. */
+  const markRead = (newest: NotificationSummary) => {
+    const key = `${newest.id} ${newest.activityAt}`;
+    if ((untracked(readState)?.unreadCount ?? 0) === 0 || marking === key)
+      return;
+    marking = key;
+    void showRead(() =>
+      ctx.instance.markNotificationsRead({
+        id: newest.id,
+        activityAt: newest.activityAt,
+      }),
+    )
+      .catch(() => undefined)
+      .finally(() => {
+        if (marking === key) marking = null;
+      });
+  };
+
+  /** Answers the round the notification asked when it was shown. A
+   * `conflict` (answered elsewhere, or a new question) reloads before it
+   * rejects, so the answer or the new question shows. */
+  const respond = async (
+    id: string,
+    round: number,
+    answers: ReplyAnswers,
+  ): Promise<void> => {
+    try {
+      await ctx.instance.respondToNotification(id, { round, answers, via });
+    } catch (error) {
+      if (error instanceof UiError && error.code === 'conflict')
+        handle({ type: 'notification.updated', notificationId: id });
+      throw error;
+    }
+    // As the event this answer causes would: every screen showing it reads
+    // it again, without waiting for the event stream.
+    handle({ type: 'notification.updated', notificationId: id });
+  };
+
+  /** Deletes a notification for everyone; one already gone counts as
+   * deleted. */
+  const remove = async (id: string): Promise<void> => {
+    try {
+      await ctx.instance.deleteNotification(id);
+    } catch (error) {
+      if (!(error instanceof UiError && error.code === 'not_found'))
+        throw error;
+    }
+    setList(untracked(list).filter((item) => item.id !== id));
+    void reload();
+    void refreshRead();
+  };
+
+  const handle = (event: NotificationEvent) => {
+    if (event.type !== 'notification.delivery.updated') {
+      if (event.type !== 'notification.read') void reload();
+      void refreshRead();
+    }
+    for (const listener of listeners) listener(event);
+  };
+
+  /**
+   * Follows the platform events until `stop`: connects again after a
+   * failure, waiting longer each time, and after a refused token only once
+   * the host replaced it. Each connection starts with a `resync`, which
+   * reads everything again.
+   */
+  const follow = () => {
+    const controller = new AbortController();
+    const stopped = controller.signal;
+    void (async () => {
+      let wait = RETRY_MS;
+      while (!stopped.aborted) {
+        const token = ctx.token();
+        try {
+          await ctx.instance.followNotificationEvents({
+            signal: stopped,
+            onEvent: (event) => {
+              wait = RETRY_MS;
+              handle(event);
+            },
+          });
+        } catch (error) {
+          if (stopped.aborted) return;
+          if (error instanceof UiError && error.code === 'unauthenticated') {
+            while (!stopped.aborted && ctx.token() === token)
+              await pause(TOKEN_POLL_MS, stopped);
+            continue;
+          }
+        }
+        await pause(wait, stopped);
+        wait = Math.min(wait * 2, MAX_RETRY_MS);
+      }
+    })();
+    return () => controller.abort();
+  };
+
+  return {
+    via,
+    /** Oldest first, as the stream shows them. */
+    items: () => [...list()].reverse(),
+    hasEarlier: () => cursor() !== null,
+    loading,
+    loadFailed,
+    loadingEarlier,
+    readState,
+    unread: () => readState()?.unreadCount ?? 0,
+    markers,
+    /** The section shows again: notifications moved before now stay where
+     * they are. */
+    clearMarkers: () => markers.set([]),
+    reload,
+    refreshRead,
+    loadEarlier,
+    loadUntil,
+    markRead,
+    respond,
+    remove,
+    follow,
+    onEvent(listener: (event: NotificationEvent) => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}

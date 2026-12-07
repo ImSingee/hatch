@@ -140,14 +140,15 @@ export function createApps(ctx: Ctx) {
    * the App is read for it (`GetApp`), as the Mobile app does. */
   const requestFor = async (
     app: AppSummary,
+    route = '',
   ): Promise<
     AppsOpenRequest | Extract<AppsOpenResponse, { error: unknown }>
   > => {
-    const listed = openRequest(app);
+    const listed = openRequest(app, route);
     if (listed) return listed;
     const detail = await ctx.instance.app(app.id);
     return (
-      openRequest(detail) ?? {
+      openRequest(detail, route) ?? {
         error: {
           code: detail.live ? 'no_frontend' : 'not_deployed',
           message: '',
@@ -228,8 +229,9 @@ export function createApps(ctx: Ctx) {
     icons,
     refresh,
 
-    /** Asks the host to run the App, unless it runs or is opening. */
-    open(app: AppSummary) {
+    /** Asks the host to run the App, at `route` (its home by default),
+     * unless it runs or is opening. */
+    open(app: AppSummary, route = '') {
       if (!hostApps || !app.live) return;
       if (!needsOpen(untracked(sessions), app.id)) return;
       const attempt = ++attempts;
@@ -243,7 +245,7 @@ export function createApps(ctx: Ctx) {
         !disposed && openingUnder(untracked(sessions), app.id, attempt);
       void track(hostApps, app.id, (cleanup) =>
         earlier
-          .then(() => (current() ? requestFor(app) : null))
+          .then(() => (current() ? requestFor(app, route) : null))
           .then((request) =>
             !request || !current()
               ? null
@@ -284,7 +286,10 @@ export function createApps(ctx: Ctx) {
      * host shows it on its own. Nothing is asked, and an answer changes
      * nothing but is closed, once the App no longer runs that session
      * (closed, ended) or the screen went; `null` then. */
-    async showAgain(app: AppSummary): Promise<AppsOpenResponse | null> {
+    async showAgain(
+      app: AppSummary,
+      route = '',
+    ): Promise<AppsOpenResponse | null> {
       const current = sessionOf(untracked(sessions), app.id);
       if (!hostApps || current?.kind !== 'running' || showing.has(app.id))
         return null;
@@ -296,7 +301,7 @@ export function createApps(ctx: Ctx) {
       const cancelled = () => shown.since === 'cancelled';
       return track(hostApps, app.id, async (cleanup) => {
         try {
-          const request = await requestFor(app);
+          const request = await requestFor(app, route);
           if (cancelled() || !still()) return null;
           if ('error' in request) return request;
           const answer = await hostApps.open(request);

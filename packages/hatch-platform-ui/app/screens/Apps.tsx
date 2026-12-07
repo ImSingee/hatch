@@ -10,6 +10,7 @@ import {
   View,
   cleanup,
   computed,
+  effect,
   locale,
   nativeComponent,
   untracked,
@@ -115,7 +116,7 @@ type AppActions = {
   state: AppsState;
   open: (app: AppSummary) => void;
   close: (app: AppSummary) => void;
-  showAgain: (app: AppSummary) => void;
+  showAgain: (app: AppSummary, route?: string) => void;
   inBrowser: (app: AppSummary) => void;
 };
 
@@ -281,7 +282,16 @@ function Detail(props: { app: () => AppSummary; actions: AppActions }) {
   );
 }
 
-export function Apps(props: { ctx: Ctx }) {
+/** An App a link elsewhere opens (a notification's), at its route. */
+export type AppLink = { slug: string; route: string };
+
+export function Apps(props: {
+  ctx: Ctx;
+  /** A link to open, once the Apps are listed. */
+  link?: () => AppLink | null;
+  /** The link was handled. */
+  onLink?: () => void;
+}) {
   const { ctx } = props;
   const state = createApps(ctx);
   cleanup(() => state.dispose());
@@ -298,9 +308,9 @@ export function Apps(props: { ctx: Ctx }) {
         Toast.error(t('apps.closeFailed'), errorText(error));
       });
     },
-    showAgain: (app) => {
+    showAgain: (app, route) => {
       state
-        .showAgain(app)
+        .showAgain(app, route)
         .then((answer) => {
           if (answer && 'error' in answer)
             Toast.error(
@@ -331,6 +341,29 @@ export function Apps(props: { ctx: Ctx }) {
       : null;
     if (app) state.open(app);
   };
+
+  // A link opens its App here when the host runs Apps and it is listed;
+  // else the instance's page for it, which also follows a renamed slug.
+  effect(() => {
+    const link = props.link?.();
+    if (!link || loading()) return;
+    const listed = apps().find((app) => app.slug === link.slug);
+    untracked(() => {
+      props.onLink?.();
+      if (listed && listed.live && ctx.host.apps) {
+        selected.set(listed.id);
+        state.open(listed, link.route);
+        actions.showAgain(listed, link.route);
+        return;
+      }
+      const page = `${ctx.instance.origin}/app/${encodeURIComponent(
+        link.slug,
+      )}/${link.route ? `#${link.route}` : ''}`;
+      ctx.host
+        .openUrl(page)
+        .catch((error) => Toast.error(t('apps.openFailed'), errorText(error)));
+    });
+  });
 
   const rowActions = (
     app: AppSummary,

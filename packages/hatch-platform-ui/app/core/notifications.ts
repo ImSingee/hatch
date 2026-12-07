@@ -498,6 +498,14 @@ export type NotificationEvent =
     }
   | { type: 'notification.read' };
 
+/** The events about one notification. */
+const NOTIFICATION_EVENTS = [
+  'notification.created',
+  'notification.updated',
+  'notification.deleted',
+  'notification.delivery.updated',
+] as const;
+
 /** One event's data from `/api/events`; `null` for events of other
  * areas. */
 export function readNotificationEvent(data: string): NotificationEvent | null {
@@ -510,17 +518,8 @@ export function readNotificationEvent(data: string): NotificationEvent | null {
   if (!record(value)) return null;
   // The resync event's data is an empty object.
   if (value.type === undefined) return { type: 'resync' };
-  switch (value.type) {
-    case 'notification.read':
-      return { type: 'notification.read' };
-    case 'notification.created':
-    case 'notification.updated':
-    case 'notification.deleted':
-    case 'notification.delivery.updated': {
-      const notificationId = string(value.notificationId);
-      return notificationId ? { type: value.type, notificationId } : null;
-    }
-    default:
-      return null;
-  }
+  if (value.type === 'notification.read') return { type: 'notification.read' };
+  const type = NOTIFICATION_EVENTS.find((known) => known === value.type);
+  const notificationId = string(value.notificationId);
+  return type && notificationId ? { type, notificationId } : null;
 }

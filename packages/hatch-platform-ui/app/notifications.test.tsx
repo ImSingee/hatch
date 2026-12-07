@@ -1,0 +1,522 @@
+/**
+ * The Notifications section of the built-in bundle (`main.tsx`) against an
+ * instance stubbed here, with invented notifications shaped as the
+ * instance sends them: the stream with its unread marker and badge, cards
+ * and reply forms answered from here, an edit redrawing a card while a
+ * reload keeps a draft, reading through the newest, deleting, a link
+ * opening an App, and push settings through `hatch.host.push.*` (1.3).
+ */
+import { expect, open, test } from 'nsh/test';
+import type { App, OpenOptions, StubRequest, StubResponse } from 'nsh/test';
+
+const ORIGIN = 'https://hatch.example.test';
+const USER = { id: 'u1', name: 'Avery Example', email: null };
+const GARDEN = { sourceType: 'channel', sourceId: 'ch1', sourceName: 'Garden' };
+
+const at = (minute: number) =>
+  new Date(Date.UTC(2026, 11, 7, 9, minute)).toISOString();
+
+type Item = Record<string, unknown> & { id: string; activityAt: string };
+
+/** The water card, asking its question inline. */
+function card(title = 'Bed 2 soil moisture is 11%'): string {
+  return JSON.stringify({
+    type: 'Card',
+    props: { flag: 'Urgent', icon: 'alert', tone: 'warning', status: 'Dry soil' },
+    children: [
+      { type: 'Title', children: [title] },
+      {
+        type: 'Choice',
+        props: { id: 'slot', label: 'When should I water?', required: true },
+        children: [
+          {
+            type: 'Option',
+            props: { id: 'now', 'then-status': 'Watering', 'then-tone': 'working' },
+            children: ['Now'],
+          },
+          { type: 'Option', props: { id: 'dusk' }, children: ['At dusk'] },
+        ],
+      },
+      {
+        type: 'Input',
+        props: { id: 'note', label: 'Note for the gardener' },
+      },
+      {
+        type: 'Row',
+        props: { justify: 'end' },
+        children: [{ type: 'Submit', children: ['Confirm'] }],
+      },
+    ],
+  });
+}
+
+const CARD_REPLY = {
+  fields: [
+    {
+      id: 'slot',
+      type: 'single',
+      label: 'When should I water?',
+      required: true,
+      options: [
+        { id: 'now', label: 'Now' },
+        { id: 'dusk', label: 'At dusk' },
+      ],
+    },
+    { id: 'note', type: 'text', label: 'Note for the gardener', required: false },
+  ],
+  submitLabel: 'Confirm',
+};
+
+/** The stream, oldest first. */
+function items(): Item[] {
+  return [
+    {
+      ...GARDEN,
+      id: 'n1',
+      kind: 'report',
+      kindName: 'Report',
+      format: 'markdown',
+      summary: 'Weekly report: 5 waterings',
+      contentJson: JSON.stringify({
+        type: 'Document',
+        children: [
+          { type: 'Heading', props: { level: 2 }, children: ['Weekly report'] },
+          { type: 'Paragraph', children: ['Five waterings this week.'] },
+        ],
+      }),
+      markdown: '## Weekly report\n\nFive waterings this week.',
+      occurredAt: at(1),
+      activityAt: at(1),
+      status: 'delivered',
+      revision: 1,
+      replyRound: 1,
+    },
+    {
+      ...GARDEN,
+      id: 'n2',
+      kind: 'watering',
+      kindName: 'Watering',
+      format: 'card',
+      summary: 'Soil is dry in bed 2: water now?',
+      contentJson: card(),
+      reply: CARD_REPLY,
+      occurredAt: at(2),
+      activityAt: at(2),
+      status: 'delivered',
+      revision: 1,
+      replyRound: 1,
+    },
+    {
+      ...GARDEN,
+      id: 'n3',
+      kind: 'harvest',
+      kindName: 'Harvest',
+      format: 'text',
+      title: 'Pick the beans?',
+      body: 'The runner beans are long enough.',
+      reply: {
+        fields: [
+          {
+            id: 'pick',
+            type: 'buttons',
+            required: true,
+            options: [
+              { id: 'yes', label: 'Pick today', primary: true },
+              { id: 'later', label: 'Wait a week' },
+            ],
+          },
+        ],
+      },
+      occurredAt: at(3),
+      activityAt: at(3),
+      status: 'delivered',
+      revision: 1,
+      replyRound: 1,
+    },
+    {
+      ...GARDEN,
+      id: 'n4',
+      kind: 'harvest',
+      kindName: 'Harvest',
+      format: 'text',
+      title: 'Tomatoes are ripe',
+      body: 'Bed 3 has 16 ripe tomatoes.',
+      url: 'hatch://app/seed-swap#plots/3',
+      editedAt: at(4),
+      earlierVersions: 1,
+      occurredAt: at(4),
+      activityAt: at(4),
+      status: 'delivered',
+      revision: 2,
+      replyRound: 1,
+    },
+  ];
+}
+
+type Server = {
+  items: Item[];
+  unread: number;
+  /** Event data the next connection to `/api/events` sends. */
+  events: string[];
+  rpc: (method: string) => Record<string, unknown>[];
+  network: OpenOptions['network'];
+};
+
+function instance(unread = 4): Server {
+  const server: Server = {
+    items: items(),
+    unread,
+    events: [],
+    rpc: (method) =>
+      calls
+        .filter((call) => call.method === method)
+        .map((call) => call.body),
+    network: {},
+  };
+  const calls: { method: string; body: Record<string, unknown> }[] = [];
+  let connections = 0;
+  const readState = () => ({
+    state: {
+      unreadCount: server.unread,
+      ...(server.unread > 0
+        ? { firstUnreadId: server.items.at(-server.unread)?.id }
+        : {}),
+    },
+  });
+  const find = (id: unknown) => server.items.find((item) => item.id === id);
+  server.network = {
+    [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+      const method = request.url.split('/').at(-1) ?? '';
+      const body = JSON.parse(request.body ?? '{}') as Record<string, unknown>;
+      calls.push({ method, body });
+      switch (method) {
+        case 'ListSessions':
+          return { body: { sessions: [] } };
+        case 'GetModelCatalog':
+          return { body: { providers: [] } };
+        case 'ListApps':
+          return {
+            body: {
+              resources: [
+                {
+                  id: 'a1',
+                  slug: 'seed-swap',
+                  name: 'Seed swap',
+                  status: 'deployed',
+                  updatedAt: at(0),
+                  view: { currentVersion: 4 },
+                },
+              ],
+            },
+          };
+        case 'GetApp':
+          return {
+            body: {
+              resource: {
+                id: 'a1',
+                slug: 'seed-swap',
+                name: 'Seed swap',
+                status: 'deployed',
+                updatedAt: at(0),
+                view: { currentVersion: 4, frontend: { runtime: 'native' } },
+              },
+            },
+          };
+        case 'ListNotifications':
+          return { body: { notifications: [...server.items].reverse() } };
+        case 'GetNotification': {
+          const item = find(body.id);
+          return item
+            ? {
+                body: {
+                  notification: {
+                    summary: item,
+                    ...(item.response ? { response: item.response } : {}),
+                    deliveries: [
+                      {
+                        id: 'd1',
+                        destinationType: 'device',
+                        destinationName: 'Avery’s phone',
+                        status: 'succeeded',
+                        attempts: 1,
+                      },
+                      {
+                        id: 'd2',
+                        destinationType: 'webhook',
+                        destinationName: 'Garden log',
+                        status: 'failed',
+                        attempts: 3,
+                        lastError: 'The webhook answered 502.',
+                      },
+                    ],
+                  },
+                },
+              }
+            : { status: 404, body: { code: 'not_found', message: 'Gone.' } };
+        }
+        case 'ListNotificationRevisions':
+          return {
+            body: {
+              revisions: [
+                {
+                  revision: 1,
+                  format: 'text',
+                  title: 'Tomatoes are ripe',
+                  body: 'Bed 3 has 14 ripe tomatoes.',
+                  url: 'hatch://app/seed-swap#plots/3',
+                  replyRound: 1,
+                  activityAt: at(0),
+                  replacedAt: at(4),
+                },
+              ],
+            },
+          };
+        case 'GetNotificationReadState':
+          return { body: readState() };
+        case 'MarkNotificationsRead':
+          server.unread = 0;
+          return { body: readState() };
+        case 'RespondToNotification': {
+          const item = find(body.id);
+          if (!item) return { status: 404, body: { code: 'not_found' } };
+          const response = {
+            answers: body.answers,
+            respondedByUserId: USER.id,
+            respondedByName: USER.name,
+            via: body.via,
+            respondedAt: at(30),
+            round: body.round,
+          };
+          Object.assign(item, {
+            response,
+            respondedAt: response.respondedAt,
+            revision: (item.revision as number) + 1,
+          });
+          return { body: { response } };
+        }
+        case 'DeleteNotification':
+          server.items = server.items.filter((item) => item.id !== body.id);
+          return { body: {} };
+        case 'GetCurrentDevice':
+          return {
+            body: {
+              destination: { id: 'dev1', name: 'Avery’s Mac', enabled: true },
+            },
+          };
+        case 'UpdateDestination':
+          return { body: {} };
+        default:
+          return { status: 501, body: { code: 'unimplemented' } };
+      }
+    },
+    [`GET ${ORIGIN}/api/events`]: (): StubResponse => {
+      connections += 1;
+      const lines =
+        connections === 1
+          ? ['event: resync\ndata: {}\n\n']
+          : server.events
+              .splice(0)
+              .map((data) => `event: platform\ndata: ${data}\n\n`);
+      return {
+        headers: { 'content-type': 'text/event-stream' },
+        body: lines.join(''),
+      };
+    },
+  };
+  return server;
+}
+
+function host(
+  capabilities: string[] = [],
+  handlers: Record<string, unknown> = {},
+): OpenOptions['host'] {
+  return {
+    handlers: {
+      'hatch.host.hello': {
+        contract: { min: 1, max: 1 },
+        host: { name: 'Test host', version: '1.3.0', platform: 'macos' },
+        capabilities,
+      },
+      'hatch.host.session.get': { origin: ORIGIN, token: 't0k3n', user: USER },
+      'hatch.host.session.expired': null,
+      ...handlers,
+    },
+  };
+}
+
+async function openNotifications(
+  server: Server,
+  options: OpenOptions = {},
+): Promise<App> {
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+    ...options,
+  });
+  await app.waitFor('text:Notifications');
+  await app.press('text:Notifications');
+  await app.waitFor('text:Tomatoes are ripe');
+  return app;
+}
+
+test('shows the stream as the phone does, with what was unread marked', async () => {
+  const server = instance(2);
+  const app = await openNotifications(server);
+  // A Markdown document, a card with its status and flag, a text with its
+  // reply buttons behind "Answer", and an edited text.
+  expect(app.shows('text:Weekly report')).toBe(true);
+  expect(app.shows('text:Bed 2 soil moisture is 11%')).toBe(true);
+  expect(app.shows('text:Dry soil')).toBe(true);
+  expect(app.shows('text:Urgent')).toBe(true);
+  expect(app.shows('text:Pick the beans?')).toBe(true);
+  expect(app.shows('text:Edited once · View history')).toBe(true);
+  expect(app.shows('text:2 unread below')).toBe(true);
+});
+
+test('answers a card inline as the desktop app, and shows the answer', async () => {
+  const server = instance();
+  const app = await openNotifications(server);
+  await app.press('text:Now');
+  await app.press('text:Confirm');
+  await app.waitUntil(() => server.rpc('RespondToNotification').length === 1);
+  expect(server.rpc('RespondToNotification')[0]).toMatchObject({
+    id: 'n2',
+    round: 1,
+    via: 'desktop',
+    answers: { slot: { value: 'now' } },
+  });
+  // The card takes the status its answer chose.
+  await app.waitFor('text:Watering');
+});
+
+test('answers a reply form on the detail, and lists its deliveries', async () => {
+  const server = instance();
+  const app = await openNotifications(server);
+  await app.press('text:Answer');
+  await app.waitFor('text:Wait a week');
+  expect(app.shows('text:Garden log')).toBe(true);
+  expect(app.shows('text:The webhook answered 502.')).toBe(true);
+  await app.press('text:Pick today');
+  await app.waitUntil(() => server.rpc('RespondToNotification').length === 1);
+  expect(server.rpc('RespondToNotification')[0]).toMatchObject({
+    id: 'n3',
+    round: 1,
+    via: 'desktop',
+    answers: { pick: { value: 'yes' } },
+  });
+  await app.waitFor('text:Avery Example answered “Pick today” in the desktop app');
+});
+
+test('keeps a draft while the stream reloads, and redraws a card an edit changed', async () => {
+  const server = instance();
+  const app = await openNotifications(server);
+  await app.type('label:Note for the gardener', 'Use the can');
+  // Something else changed: the stream reads everything again.
+  server.events.push(JSON.stringify({ type: 'notification.created', notificationId: 'n9' }));
+  await app.wait(5_000);
+  await app.waitUntil(() => server.rpc('ListNotifications').length >= 2);
+  expect(app.value('label:Note for the gardener')).toBe('Use the can');
+  // The sender edits the card: the new version shows.
+  const watering = server.items.find((item) => item.id === 'n2')!;
+  Object.assign(watering, {
+    revision: 2,
+    editedAt: at(20),
+    contentJson: card('Bed 2 soil moisture is 9%'),
+  });
+  server.events.push(JSON.stringify({ type: 'notification.updated', notificationId: 'n2' }));
+  await app.wait(10_000);
+  await app.waitFor('text:Bed 2 soil moisture is 9%');
+});
+
+test('marks the stream read once the newest has shown for a moment', async () => {
+  const server = instance(2);
+  const app = await openNotifications(server);
+  await app.wait(1_000);
+  await app.waitUntil(() => server.rpc('MarkNotificationsRead').length === 1);
+  expect(server.rpc('MarkNotificationsRead')[0]).toEqual({
+    notificationId: 'n4',
+    activityAt: at(4),
+  });
+});
+
+test('deletes a notification from its detail after asking', async () => {
+  const server = instance();
+  const app = await openNotifications(server);
+  await app.press('label:More for “Pick the beans?”');
+  // The menu's, after the four notifications' own buttons.
+  await app.press('text:Details >> nth=4');
+  await app.waitFor('text:Deliveries (2)');
+  // The row menu has finished closing.
+  await app.waitUntil(() => !app.shows('text:Details'));
+  await app.press('label:Delete');
+  await app.waitFor('text:Delete “Pick the beans?”?');
+  await app.press('text:Delete');
+  await app.waitUntil(() => server.rpc('DeleteNotification').length === 1);
+  expect(server.rpc('DeleteNotification')[0]).toEqual({ id: 'n3' });
+  await app.waitUntil(() => !app.shows('text:Pick the beans?'));
+});
+
+test('shows earlier versions with what changed', async () => {
+  const server = instance();
+  const app = await openNotifications(server);
+  await app.press('text:Edited once · View history');
+  await app.waitFor('text:Original');
+  expect(app.shows('text:Bed 3 has 14 ripe tomatoes.')).toBe(true);
+  expect(app.shows('text:Changed from the version before: Text')).toBe(true);
+});
+
+test('opens an App a notification links to, at its route', async () => {
+  const server = instance();
+  const app = await openNotifications(server, {
+    host: host(['apps.open', 'apps.close'], {
+      'hatch.host.apps.open': { sessionId: 's1' },
+      'hatch.host.apps.close': {},
+    }),
+  });
+  await app.press('text:Open link');
+  await app.waitUntil(
+    () => app.host.calls().some((call) => call.name === 'hatch.host.apps.open'),
+  );
+  const call = app.host
+    .calls()
+    .find((entry) => entry.name === 'hatch.host.apps.open');
+  expect(call?.data).toMatchObject({ slug: 'seed-swap', route: 'plots/3' });
+});
+
+test('turns push on through the host, and offers the settings when refused', async () => {
+  const server = instance();
+  let permission = 'prompt';
+  const app = await openNotifications(server, {
+    host: host(['push'], {
+      'hatch.host.push.get': () => ({ enabled: false, permission }),
+      'hatch.host.push.set': () => {
+        permission = 'denied';
+        return {
+          error: { code: 'permission_denied', message: 'Refused.' },
+        };
+      },
+      'hatch.host.push.openSettings': { opened: true },
+    }),
+  });
+  await app.press('label:Notification settings');
+  await app.waitFor('text:Push notifications');
+  await app.press('label:Push notifications from this instance');
+  await app.waitFor('text:Notifications are off');
+  // The dialog's, not the note's under the switch.
+  await app.press('text:Open settings >> nth=1');
+  await app.waitUntil(() =>
+    app.host
+      .calls()
+      .some((call) => call.name === 'hatch.host.push.openSettings'),
+  );
+});
+
+test('says push needs another build where the host has none', async () => {
+  const app = await openNotifications(instance());
+  await app.press('label:Notification settings');
+  await app.waitFor("text:Push isn't available here");
+});

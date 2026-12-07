@@ -15,6 +15,8 @@ import {
   readAppsClosed,
   readAppsOpen,
   readHello,
+  readPushSet,
+  readPushState,
   readSession,
 } from '../app/host/contract';
 import { platformUiCapabilities } from '../scripts/prepare';
@@ -242,6 +244,35 @@ describe('host contract', () => {
         hello({ min: 1, max: 1 }, ['apps.open', 'apps.attach', 'apps.close']),
       ).capabilities,
     ).toEqual(['apps.open', 'apps.attach', 'apps.close']);
+  });
+
+  it('reads push answers (1.3), with codes and permissions to come', () => {
+    expect(
+      readHello(hello({ min: 1, max: 1 }, ['push'])).capabilities,
+    ).toEqual(['push']);
+    expect(readPushState({ enabled: true, permission: 'granted' })).toEqual({
+      enabled: true,
+      permission: 'granted',
+    });
+    // A permission the UI does not know, or none, is `prompt`.
+    for (const permission of [undefined, null, 'provisional'])
+      expect(readPushState({ enabled: false, permission })).toEqual({
+        enabled: false,
+        permission: 'prompt',
+      });
+    expect(
+      readPushSet({ enabled: true, permission: 'granted', error: null }),
+    ).toEqual({ enabled: true, permission: 'granted' });
+    expect(
+      readPushSet({ error: { code: 'permission_denied', message: null } }),
+    ).toEqual({ error: { code: 'permission_denied', message: '' } });
+    expect(readPushSet({ error: { code: 'quota', message: 'Later.' } })).toEqual(
+      { error: { code: 'quota', message: 'Later.' } },
+    );
+    for (const bad of [null, {}, { enabled: 'yes' }])
+      expect(() => readPushState(bad)).toThrow(HostContractError);
+    for (const bad of [null, { error: 'denied' }, { error: { message: 'x' } }])
+      expect(() => readPushSet(bad)).toThrow(HostContractError);
   });
 
   it('grants every host call the UI and @hatch/ui make', () => {

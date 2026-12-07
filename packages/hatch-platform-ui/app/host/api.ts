@@ -9,6 +9,8 @@ import type {
   AppsOpenResponse,
   HelloResponse,
   HostSession,
+  PushSetResponse,
+  PushState,
   SessionExpired,
 } from './contract';
 
@@ -42,6 +44,17 @@ export interface HostApps {
   onClosed(listener: (event: AppsClosedEvent) => void): () => void;
 }
 
+/** This device's push notifications (`push.*`, 1.3). */
+export interface HostPush {
+  get(): Promise<PushState>;
+  /** Turns push on (the system may ask the user first) or off. */
+  set(enabled: boolean): Promise<PushSetResponse>;
+  /** Shows the system's notification settings; whether they opened. */
+  openSettings(): Promise<boolean>;
+  /** Push turned on or off, or the system's permission changed. */
+  onChanged(listener: (state: PushState) => void): () => void;
+}
+
 export interface HostApi {
   /** The host's answer to `hello`. */
   readonly hello: HelloResponse;
@@ -60,4 +73,6 @@ export interface HostApi {
   /** App sessions; `null` where the host runs no Apps (no `apps.open`,
    * `apps.close`). */
   readonly apps: HostApps | null;
+  /** Push notifications; `null` where the host takes none (no `push`). */
+  readonly push: HostPush | null;
 }

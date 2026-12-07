@@ -11,7 +11,7 @@
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 1;
+export const HOST_CONTRACT_MINOR = 3;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -31,6 +31,13 @@ export const HOST_CALLS = {
   appsClose: 'hatch.host.apps.close',
   /** Takes a photo with the camera, for an attachment. */
   cameraCapture: 'hatch.host.camera.capture',
+  /** 1.3: whether this device gets push notifications from the instance. */
+  pushGet: 'hatch.host.push.get',
+  /** 1.3: turns push on (asking the system's permission and registering
+   * the device) or off (unregistering it). */
+  pushSet: 'hatch.host.push.set',
+  /** 1.3: shows the system's notification settings for the app. */
+  pushOpenSettings: 'hatch.host.push.openSettings',
 } as const;
 
 /** The events of version 1 (`host.on`). */
@@ -39,6 +46,8 @@ export const HOST_EVENTS = {
   sessionChanged: 'hatch.host.session.changed',
   /** An App session ended (the user closed it, or it crashed). */
   appsClosed: 'hatch.host.apps.closed',
+  /** 1.3: push turned on or off, or the system's permission changed. */
+  pushChanged: 'hatch.host.push.changed',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -71,7 +80,11 @@ export type HostCapability =
   | 'apps.open'
   | 'apps.attach'
   | 'apps.close'
-  | 'camera.capture';
+  | 'camera.capture'
+  /** 1.3: the device takes push notifications. The host answers
+   * `push.get`, `push.set` and `push.openSettings` and sends
+   * `push.changed`. */
+  | 'push';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -79,6 +92,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'apps.attach',
   'apps.close',
   'camera.capture',
+  'push',
 ];
 
 /** What the UI sends with `hello`. */
@@ -224,6 +238,42 @@ export type CameraCaptureResponse = {
   /** Base64 of the image bytes. */
   data: string;
 } | null;
+
+/** Whether the system lets the app show notifications: `prompt` until the
+ * user was asked. Hosts may send others: the UI reads one it does not know
+ * as `prompt`. */
+export type PushPermission = 'granted' | 'denied' | 'prompt';
+
+const PUSH_PERMISSIONS: readonly PushPermission[] = [
+  'granted',
+  'denied',
+  'prompt',
+];
+
+/** `push.get`'s answer and `push.changed`'s payload (1.3). `enabled`: the
+ * host registered this device with the instance (`RegisterDevice`, under
+ * the native session whose token the UI has), so `GetCurrentDevice` names
+ * it. */
+export type PushState = { enabled: boolean; permission: PushPermission };
+
+/** `push.set` (1.3). */
+export type PushSetRequest = { enabled: boolean };
+
+/** Why `push.set` did not change push. An open set: the UI shows a
+ * generic failure for a code it does not know. */
+export type PushErrorCode =
+  /** The user refused notifications: only the system settings turn them
+   * on (`push.openSettings`). */
+  | 'permission_denied'
+  /** The instance refused the device, or the system gave no token. */
+  | 'registration_failed'
+  /** This build or device cannot receive pushes. */
+  | 'unavailable'
+  | (string & {});
+
+export type PushSetResponse =
+  | PushState
+  | { error: { code: PushErrorCode; message: string } };
 
 /** A host answer the UI cannot use. */
 export class HostContractError extends Error {
@@ -406,4 +456,32 @@ export function readCameraCapture(value: unknown): CameraCaptureResponse {
   )
     throw invalid('photo');
   return { name: value.name, type: value.type, data: value.data };
+}
+
+/** Reads `push.get`'s answer or `push.changed`'s payload (1.3). */
+export function readPushState(value: unknown): PushState {
+  if (!record(value) || typeof value.enabled !== 'boolean')
+    throw invalid('push state');
+  return {
+    enabled: value.enabled,
+    permission:
+      PUSH_PERMISSIONS.find((known) => known === value.permission) ??
+      'prompt',
+  };
+}
+
+/** Reads `push.set`'s answer (1.3). A `null` error is absent. */
+export function readPushSet(value: unknown): PushSetResponse {
+  if (record(value) && value.error !== undefined && value.error !== null) {
+    if (!record(value.error) || !text(value.error.code, 100))
+      throw invalid('push.set error');
+    const { message } = value.error;
+    return {
+      error: {
+        code: value.error.code,
+        message: typeof message === 'string' ? message.slice(0, 2000) : '',
+      },
+    };
+  }
+  return readPushState(value);
 }

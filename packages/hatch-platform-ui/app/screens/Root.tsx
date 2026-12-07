@@ -9,6 +9,7 @@ import {
   EmptyState,
   IconAlertTriangle,
   IconApps,
+  IconBell,
   IconLogin,
   IconMessages,
   If,
@@ -17,7 +18,7 @@ import {
   Stack,
   signal,
 } from '@hatch/ui';
-import { cleanup, untracked } from 'nsh';
+import { cleanup, platform, untracked } from 'nsh';
 import { Instance } from '../core/instance';
 import { sharedWhileRunning } from '../core/promises';
 import type { HostApi } from '../host/api';
@@ -25,7 +26,10 @@ import { HostContractError } from '../host/contract';
 import type { HostSession } from '../host/contract';
 import { Agent } from './Agent';
 import { Apps } from './Apps';
+import type { AppLink } from './Apps';
 import type { Ctx } from './context';
+import { Notifications } from './Notifications';
+import { createNotifications } from './notifications-state';
 
 type State =
   | { kind: 'connecting' }
@@ -71,10 +75,30 @@ function Signed(props: {
     token: props.token,
     model: sharedWhileRunning(() => instance.defaultModel()),
   };
+  // Answers record where they were given.
+  const notifications = createNotifications(
+    ctx,
+    platform.desktop ? 'desktop' : 'mobile',
+  );
+  void notifications.reload();
+  void notifications.refreshRead();
+  cleanup(notifications.follow());
+  /** The section a link chose; until then the shell keeps its own (the
+   * address it opened at, then the user's choice, reported here). */
+  const section = signal<string | undefined>(undefined);
+  /** An App a notification's link opens, until Apps handles it. */
+  const appLink = signal<AppLink | null>(null);
+  const openApp = (slug: string, route: string) => {
+    appLink.set({ slug, route });
+    section.set('apps');
+  };
+  const unread = () => notifications.unread();
   // A tab bar on phones, a sidebar on wide panes, as each platform has it.
   return (
     <AppShell
       title={t('app.name')}
+      value={section()}
+      onChange={(id) => section.set(id)}
       sections={[
         {
           id: 'agent',
@@ -86,7 +110,28 @@ function Signed(props: {
           id: 'apps',
           label: t('apps.title'),
           icon: IconApps,
-          content: () => <Apps ctx={ctx} />,
+          content: () => (
+            <Apps
+              ctx={ctx}
+              link={appLink}
+              onLink={() => appLink.set(null)}
+            />
+          ),
+        },
+        {
+          id: 'notifications',
+          label: t('notifications.title'),
+          icon: IconBell,
+          // The count every device shares; more than 99 shows as 99+.
+          badge:
+            unread() > 99 ? '99+' : unread() > 0 ? String(unread()) : undefined,
+          content: () => (
+            <Notifications
+              ctx={ctx}
+              state={notifications}
+              openApp={openApp}
+            />
+          ),
         },
       ]}
     />
