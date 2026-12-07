@@ -145,7 +145,8 @@ public enum GlanceActionOutcome: Equatable, Sendable {
 /// Engines are bounded: one per App at a time, so a repeated tap waits for
 /// the one before it, and `engines` in all (each has a heap of its own). A
 /// tap waits for its turn within its timeout; one that times out or is
-/// given up while it waits never starts an engine.
+/// given up while it waits never starts an engine. The bound is this
+/// dispatcher's: a host makes one dispatcher and runs every tap through it.
 public final class GlanceActionDispatcher: Sendable {
     public static let timeout: TimeInterval = 25
     /// Engines running at once, across Apps.

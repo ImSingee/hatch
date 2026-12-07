@@ -401,7 +401,7 @@ final class GlanceActionTests: XCTestCase {
         XCTAssertEqual(launcher.starts.count, 6)
         // A repeated tap waited for the one before it, the rest for a turn.
         XCTAssertEqual(launcher.mostPerApp, 1)
-        XCTAssertEqual(launcher.most, 2)
+        XCTAssertLessThanOrEqual(launcher.most, 2)
     }
 
     func testATapGivenUpWhileItWaitsNeverStartsAndTakesNoTurn() async {

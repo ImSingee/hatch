@@ -700,6 +700,15 @@ describe('Live Activities', () => {
     await archive(APP);
     await register(archived, TOKEN.b);
     expect(pushes).toEqual([]);
+
+    // An end still reaches a late token, revoked or not: it only takes the
+    // activity down, as an operator's end does.
+    await db.delete(schema.appNativeGrants);
+    await glance.endLiveActivityAsOperator(APP, revoked, deps);
+    pushes = [];
+    await register(revoked, TOKEN.c);
+    expect(pushes.map((push) => push.deviceToken)).toEqual([TOKEN.c]);
+    expect(JSON.parse(pushes[0].payload).aps.event).toBe('end');
   });
 
   it('end an activity past 8 hours before catching a late token up', async () => {

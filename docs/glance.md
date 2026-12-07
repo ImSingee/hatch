@@ -307,12 +307,13 @@ does not send widget pushes yet.
 Android draws widgets with Jetpack Glance in the app process. On API 26-30
 Glance cannot round a view's corners or tint a progress bar, so a button is a
 filled rectangle there and a progress bar has the system's colors; API 31
-and later draw both as on iOS. The headless launcher (`AppEngineManager` in
-the runtime) has no automated test; the tap router it plugs into does. It has no Live
+and later draw both as on iOS. Android has no Live
 Activity: the closest system surface is a promoted `ProgressStyle`
 notification, and the platform has no FCM to reach Android devices, so the
 platform's Live Activity calls report Android as `unsupported`, and the
-Kotlin core says so (`GlanceLiveActivities.supported`).
+Kotlin core says so (`GlanceLiveActivities.supported`). The Android
+headless launcher (`AppEngineManager` in the runtime) has no automated test;
+the tap router it plugs into does.
 
 ## Who receives a Live Activity
 

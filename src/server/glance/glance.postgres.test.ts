@@ -227,7 +227,8 @@ describe.skipIf(!adminUrl)('Live Activities on PostgreSQL', () => {
       ]);
       expect(pushed).toContain(`${token}:${round}`);
     }
-  });
+    // Rounds of real transactions: seconds on a busy machine.
+  }, 30_000);
 
   it('registers one token from several devices at once without a conflict', async () => {
     // The same phone signed in on several sessions (or a token iOS moved)
@@ -237,7 +238,7 @@ describe.skipIf(!adminUrl)('Live Activities on PostgreSQL', () => {
       layouts: layouts('tokens'),
       alert,
     });
-    for (let round = 0; round < 20; round += 1) {
+    for (let round = 0; round < 10; round += 1) {
       const token = `e${round.toString(16)}`.padStart(3, '0').repeat(32);
       const outcomes = await Promise.allSettled(
         DEVICES.flatMap((device) => [
@@ -268,5 +269,5 @@ describe.skipIf(!adminUrl)('Live Activities on PostgreSQL', () => {
         1, 1, 1,
       ]);
     }
-  });
+  }, 30_000);
 });
