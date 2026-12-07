@@ -294,8 +294,14 @@ export function createApps(ctx: Ctx) {
       const shown = { sessionId, since: null as ShowAgainSince };
       showing.set(app.id, shown);
       const cancelled = () => shown.since === 'cancelled';
+      // As an open: the App's earlier opens and closes, and the closes they
+      // sent, settle first, since the host may answer with a session one of
+      // those closes would end.
+      const earlier = outstanding.after(app.id);
       return track(hostApps, app.id, async (cleanup) => {
         try {
+          await earlier;
+          if (cancelled() || !still()) return null;
           const request = await requestFor(app);
           if (cancelled() || !still()) return null;
           if ('error' in request) return request;

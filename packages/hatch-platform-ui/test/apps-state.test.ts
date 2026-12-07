@@ -80,6 +80,8 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   const closeAnswers: Promise<void>[] = [];
   /** Apps read with `GetApp`. */
   const reads: string[] = [];
+  /** Held answers to the next `GetApp` reads. */
+  const readAnswers: Promise<AppSummary>[] = [];
   let sessions = 0;
   let ends: (event: AppsClosedEvent) => void = () => undefined;
   const apps: HostApps = {
@@ -109,6 +111,8 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
       listApps: async () => listed(),
       app: async (appId: string) => {
         reads.push(appId);
+        const answer = readAnswers.shift();
+        if (answer) return answer;
         if (appId !== UNREAD.id) return SEEDS;
         // Read once; the instance is offline after that.
         if (reads.filter((id) => id === appId).length > 1)
@@ -122,7 +126,16 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   /** The host ends `sessionId` (`apps.closed`). */
   const end = (sessionId: string, reason: AppsClosedReason) =>
     ends({ sessionId, reason });
-  return { state, opens, closes, reads, openAnswers, closeAnswers, end };
+  return {
+    state,
+    opens,
+    closes,
+    reads,
+    readAnswers,
+    openAnswers,
+    closeAnswers,
+    end,
+  };
 }
 
 let screens: ReturnType<typeof screen>[] = [];
@@ -177,6 +190,30 @@ describe('the Apps screen and its host', () => {
       sessionId: 's1',
       presentation: 'external',
     });
+  });
+
+  it('shows an App again only once the close an earlier Show again sent has settled', async () => {
+    const { state, opens, closes, openAnswers, closeAnswers } = opened();
+    state.open(SEEDS);
+    await settle();
+
+    // The host starts another session for the first Show again: s1 is
+    // closed, and that close is held.
+    const cleanup = held<void>();
+    closeAnswers.push(cleanup.promise);
+    openAnswers.push(
+      Promise.resolve({ sessionId: 's9', presentation: 'external' }),
+    );
+    await state.showAgain(SEEDS);
+    expect(closes).toEqual(['s1']);
+    const again = state.showAgain(SEEDS);
+    await settle();
+    // The host may still hand back s1, which that close would end.
+    expect(opens).toEqual(['a1', 'a1']);
+
+    cleanup.resolve();
+    await again;
+    expect(opens).toEqual(['a1', 'a1', 'a1']);
   });
 
   it('keeps the session the host replaced while Show again was out', async () => {
@@ -262,6 +299,39 @@ describe('the Apps screen and its host', () => {
     await settle();
     expect(state.sessions().a1).toBeUndefined();
     expect(closes).toEqual(['s1', 's9']);
+  });
+
+  it('asks nothing for a Show again the user cancelled while the App was read, even if the close failed', async () => {
+    const { state, opens, readAnswers, closeAnswers } = opened(() => [UNREAD]);
+    state.open(UNREAD);
+    await settle();
+
+    const read = held<AppSummary>();
+    readAnswers.push(read.promise);
+    const shown = state.showAgain(UNREAD);
+    await settle();
+    closeAnswers.push(Promise.reject(new Error('The host is busy.')));
+    await expect(state.close(UNREAD)).rejects.toThrow('The host is busy.');
+    // The App runs its session as before, but the request was cancelled.
+    expect(state.sessions().a3).toMatchObject({ sessionId: 's1' });
+
+    read.resolve({ ...SEEDS, id: 'a3' });
+    await expect(shown).resolves.toBeNull();
+    expect(opens).toEqual(['a3']);
+  });
+
+  it('does not give an App back a session the host ended while its close was out', async () => {
+    const { state, closeAnswers, end } = opened();
+    state.open(SEEDS);
+    await settle();
+
+    const close = held<void>();
+    closeAnswers.push(close.promise);
+    const closing = state.close(SEEDS);
+    end('s1', 'crashed');
+    close.reject(new Error('The host is busy.'));
+    await expect(closing).rejects.toThrow('The host is busy.');
+    expect(state.sessions().a1).toBeUndefined();
   });
 
   it('opens an App again only once its Show again and the close it sent have settled', async () => {
