@@ -250,15 +250,52 @@ type OpenGroups = {
   set: (next: ReadonlySet<string>) => void;
 };
 
+/** The stream as it first listed notifications while the section showed:
+ * which of them were unread then, and the newest activity among them. */
+type Baseline = {
+  listed: ReadonlySet<string>;
+  unread: ReadonlySet<string>;
+  newest: number;
+};
+
 /** Where the unread notifications started when the section showed. */
-type Opened = { firstUnreadId: string | null; count: number };
+type Opened = {
+  firstUnreadId: string | null;
+  count: number;
+  /** `null` until the stream lists notifications. */
+  baseline: Baseline | null;
+};
+
+/** `items` (oldest first) as `opened` first saw them. `older`: older
+ * pages are not loaded, so a first unread one not listed is older than
+ * all of them, and every one listed was unread. */
+function baselineOf(
+  opened: Opened,
+  items: readonly NotificationSummary[],
+  older: boolean,
+): Baseline {
+  const start = items.findIndex((item) => item.id === opened.firstUnreadId);
+  const unread =
+    opened.firstUnreadId === null
+      ? []
+      : start === -1
+        ? older
+          ? items
+          : []
+        : items.slice(start);
+  return {
+    listed: new Set(items.map((item) => item.id)),
+    unread: new Set(unread.map((item) => item.id)),
+    newest: Math.max(...items.map((item) => Date.parse(item.activityAt))),
+  };
+}
 
 /**
  * What was unread when the section showed, less the notifications `ids`
  * deleted from `items` (the stream as loaded, oldest first, still listing
- * them). `older`: older pages are not loaded, so where the first unread one
- * is not listed it is older than all of them, and every one listed was
- * unread.
+ * them) that were among them: unread in the stream it first listed, or
+ * loaded since from older pages past the first unread one. One that
+ * arrived, or was edited, after the section showed was not counted.
  */
 function withoutDeleted(
   opened: Opened,
@@ -266,20 +303,27 @@ function withoutDeleted(
   ids: readonly string[],
   older: boolean,
 ): Opened {
-  if (opened.firstUnreadId === null) return opened;
+  const { baseline } = opened;
+  if (opened.firstUnreadId === null || !baseline) return opened;
   const start = items.findIndex((item) => item.id === opened.firstUnreadId);
-  if (start === -1 && !older) return opened;
   const gone = new Set(ids);
-  const unread = items.slice(Math.max(start, 0));
-  const count = unread.filter((item) => gone.has(item.id)).length;
+  const wasUnread = (item: NotificationSummary, index: number) =>
+    baseline.unread.has(item.id) ||
+    (!baseline.listed.has(item.id) &&
+      Date.parse(item.activityAt) <= baseline.newest &&
+      (start === -1 ? older : index >= start));
+  const count = items.filter(
+    (item, index) => gone.has(item.id) && wasUnread(item, index),
+  ).length;
   if (count === 0) return opened;
-  return {
-    firstUnreadId:
-      start === -1
+  const left = Math.max(opened.count - count, 0);
+  const first =
+    left === 0
+      ? null
+      : start === -1 || !gone.has(opened.firstUnreadId)
         ? opened.firstUnreadId
-        : (unread.find((item) => !gone.has(item.id))?.id ?? null),
-    count: Math.max(opened.count - count, 0),
-  };
+        : (items.slice(start).find((item) => !gone.has(item.id))?.id ?? null);
+  return { ...opened, firstUnreadId: first, count: left };
 }
 
 function Stream(props: {
@@ -312,10 +356,25 @@ function Stream(props: {
       opened.set({
         firstUnreadId: read.firstUnreadId,
         count: read.unreadCount,
+        baseline: null,
       });
       jumped.set(false);
       state.clearMarkers();
     });
+  });
+
+  // What the stream first lists while it shows is what a deletion is
+  // counted against.
+  effect(() => {
+    const items = state.items();
+    const marked = opened();
+    if (!marked || marked.baseline || items.length === 0) return;
+    untracked(() =>
+      opened.set({
+        ...marked,
+        baseline: baselineOf(marked, items, state.hasEarlier()),
+      }),
+    );
   });
 
   // A notification deleted meanwhile is no longer among the unread ones.

@@ -67,12 +67,14 @@ Tests:
   host's open errors, a host without Apps, the tab bar on phones, and the
   instance origin and chat links as NSH's own `URL` writes them.
 - `nsh test app/notifications.test.tsx` plays a host and a stubbed
-  instance with its event stream: the stream and its unread marker, marking
-  read only while the stream shows, answering inline and on the detail, a
-  draft that survives a reload and an edit that redraws the card, delete,
-  versions, App links, push settings with and without `hatch.host.push`, an
-  opened push before and after the section showed, and the phone's tab
-  badge.
+  instance with its event stream: the stream and its unread marker (kept
+  past a reload that no longer lists the first unread ones, and taking out
+  only deleted notifications that were unread), marking read only while the
+  stream and its newest row show, answering inline and on the detail, a
+  draft that survives a reload and an edit that redraws the card, delete
+  (here and elsewhere, under a page pushed meanwhile), versions, App links,
+  push settings with and without `hatch.host.push`, an opened push before
+  and after the section showed, and the phone's tab badge.
 - The other `test/*.test.ts` files are unit tests of the contract
   validators, App session state, the transcript, session paging,
   notification reply forms and section state, links and locale parity.

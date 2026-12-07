@@ -671,6 +671,42 @@ test('keeps counting unread ones a reload no longer lists', async () => {
   expect(app.shows('text:58 unread · Jump to where you left off')).toBe(true);
 });
 
+test('unmarks only notifications that were unread, as others delete them', async () => {
+  const server = instance(2);
+  const app = await openNotifications(server);
+  await app.waitFor('text:2 unread below');
+  const send = async (type: string, notificationId: string) => {
+    server.events.push(JSON.stringify({ type, notificationId }));
+    await app.wait(40_000);
+  };
+  // One arrives after the section showed, and is deleted elsewhere: it was
+  // never counted.
+  server.items.push({
+    ...GARDEN,
+    id: 'n5',
+    kind: 'harvest',
+    kindName: 'Harvest',
+    format: 'text',
+    title: 'Harvest n5',
+    occurredAt: at(10),
+    activityAt: at(10),
+    status: 'delivered',
+    revision: 1,
+    replyRound: 1,
+  });
+  await send('notification.created', 'n5');
+  await app.waitFor('text:Harvest n5');
+  server.items = server.items.filter((item) => item.id !== 'n5');
+  await send('notification.deleted', 'n5');
+  await app.waitUntil(() => !app.shows('text:Harvest n5'));
+  expect(app.shows('text:2 unread below')).toBe(true);
+  // The first of the two unread is deleted elsewhere.
+  server.items = server.items.filter((item) => item.id !== 'n3');
+  await send('notification.deleted', 'n3');
+  await app.waitUntil(() => !app.shows('text:Pick the beans?'));
+  await app.waitFor('text:1 unread below');
+});
+
 test('deletes a notification from its detail after asking, and unmarks it', async () => {
   // It is the first of two unread.
   const server = instance(2);
