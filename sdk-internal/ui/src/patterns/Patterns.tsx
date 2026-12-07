@@ -174,6 +174,11 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
               // A row stays while its item changes (`getKey`): each prop
               // reads the item's latest row, which a spread would not.
               const row = computed(() => props.renderItem(item()));
+              // The control is made once, from the first row: a new
+              // element for each change would replace the mounted one, and
+              // a focused field and its typed text with it. A control that
+              // follows its item reads live state of its own.
+              const control = untracked(() => row().control);
               return (
                 <ListItem
                   title={row().title}
@@ -182,7 +187,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
                   avatar={row().avatar}
                   value={row().value}
                   badge={row().badge}
-                  control={row().control}
+                  control={control}
                   disabled={row().disabled}
                   actions={row().actions}
                   status={row().status}

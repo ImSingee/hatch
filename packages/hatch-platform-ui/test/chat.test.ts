@@ -15,6 +15,7 @@ import { liveItems, replySaved, storedItems } from '../app/core/transcript';
 import { readSessionDetail, readSessionPage } from '../app/core/types';
 import type { JsonValue } from '../app/core/types';
 import { UiError } from '../app/core/errors';
+import { formatAttachmentPrompt } from '../../../src/agent/attachments';
 
 function fold(events: AgentStreamEvent[], from = initialStreamState()) {
   return events.reduce<StreamState>(
@@ -226,6 +227,8 @@ describe('live reply', () => {
   });
 });
 
+const NOTES = { id: 'f1', name: 'notes.txt', mimeType: 'text/plain', size: 12 };
+
 describe('stored transcript', () => {
   const messages: JsonValue[] = [
     {
@@ -233,12 +236,11 @@ describe('stored transcript', () => {
       content: [
         {
           type: 'text',
-          text: 'Plan a trip planner\n\n<hatch_attachments>\n- notes.txt\n</hatch_attachments>',
+          // As the instance stores it: the text, then the note its files add.
+          text: formatAttachmentPrompt('Plan a trip planner', [NOTES]),
         },
       ],
-      attachments: [
-        { id: 'f1', name: 'notes.txt', mimeType: 'text/plain', size: 12 },
-      ],
+      attachments: [NOTES],
     },
     {
       role: 'assistant',
@@ -486,5 +488,39 @@ describe('instance answers', () => {
       { sessions: {} },
     ])
       expect(() => readSessionPage(bad)).toThrow(UiError);
+  });
+});
+
+describe('a user message', () => {
+  it('shows what was typed, dropping only the note its files added', () => {
+    const typed =
+      'Explain this XML:\n<hatch_attachments>literal</hatch_attachments>';
+    const texts = storedItems([
+      { role: 'user', content: [{ type: 'text', text: typed }] },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: formatAttachmentPrompt(typed, [NOTES]) },
+        ],
+        attachments: [NOTES],
+      },
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'ignored' }],
+        composerContent: [{ type: 'text', text: typed }],
+      },
+    ]).flatMap((item) => (item.kind === 'user' ? [item.text] : []));
+    expect(texts).toEqual([typed, typed, typed]);
+  });
+});
+
+describe('a run that ends', () => {
+  it('closes a compaction it left open as not finished', () => {
+    const state = fold([
+      { type: 'assistant_start' },
+      { type: 'compact', reason: 'threshold', phase: 'start' },
+      { type: 'cancelled' },
+    ]);
+    expect(state.blocks).toEqual([{ kind: 'compact', status: 'failed' }]);
   });
 });

@@ -35,6 +35,7 @@ import {
   refreshFirstPage,
   removeSession,
   withBaseline,
+  withCreated,
 } from '../core/sessions';
 import type { ReadState, SessionList } from '../core/sessions';
 import type { SessionSummary } from '../core/types';
@@ -102,7 +103,7 @@ export function Agent(props: { ctx: Ctx }) {
       .listSessions({ limit: PAGE })
       .then((page) => {
         list.set(refreshFirstPage(list(), page, selected()));
-        saveRead(withBaseline(read(), page.sessions, new Date().toISOString()));
+        saveRead(withBaseline(read(), page.sessions));
         markOpenSeen();
         loadFailed.set(null);
       })
@@ -162,15 +163,24 @@ export function Agent(props: { ctx: Ctx }) {
     const row = renaming();
     const next = title().trim();
     if (!row || !next) return;
+    // The chat as this device last listed it, and what it had seen.
+    const before = list().sessions.find((session) => session.id === row.id);
+    const seenBefore = read();
     saving.set(true);
     try {
       await ctx.instance.renameSession(row.id, next.slice(0, MAX_TITLE));
       renaming.set(null);
-      // A rename changes the chat: what was read stays read.
-      const wasRead = !row.unread;
       await refresh();
+      // A rename changes the chat: what was read stays read, when nothing
+      // but the rename changed (another device may have added a reply).
       const renamed = list().sessions.find((session) => session.id === row.id);
-      if (wasRead && renamed)
+      if (
+        before &&
+        renamed &&
+        !isUnread(seenBefore, before) &&
+        renamed.messageCount === before.messageCount &&
+        renamed.activity === before.activity
+      )
         saveRead(markSeen(read(), row.id, renamed.updatedAt));
     } catch (error) {
       Toast.error(t('agent.renameFailed'), errorText(error));
@@ -212,6 +222,8 @@ export function Agent(props: { ctx: Ctx }) {
       if (!model) throw new UiError('no_model', 'The instance has no model.');
       const id = await ctx.instance.createSession(model);
       await refresh();
+      // Listed even when that read failed, so the new chat opens.
+      list.set(withCreated(list(), id, model));
       select(id);
     } catch (error) {
       Toast.error(t('agent.createFailed'), errorText(error));

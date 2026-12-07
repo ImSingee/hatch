@@ -99,6 +99,7 @@
     "noModel": "No model is set up on the instance. Add one in Settings on the web.",
     "modelUnavailable": "The model this message was for is no longer available. Send it again to use the current default model.",
     "notFound": "This chat no longer exists.",
+    "linkNotOpened": "No app on this device could open the link.",
     "generic": "Something went wrong. Try again."
   }
 }

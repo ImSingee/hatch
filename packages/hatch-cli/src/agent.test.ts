@@ -1,3 +1,7 @@
+import { execFile } from 'node:child_process';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { createRouterTransport } from '@connectrpc/connect';
 import { describe, expect, it } from 'vitest';
 import { AgentService } from '../../hatch-platform-api/gen/hatch/platform/v1/agent_pb';
@@ -77,6 +81,64 @@ describe('agent session command arguments', () => {
       'list, rename or delete',
     );
     expect(rejected('agent', 'list')).toContain('agent session');
+  });
+});
+
+describe('agent session command dispatch', () => {
+  it('rejects bad arguments before refreshing a Run credential', async () => {
+    let refreshes = 0;
+    const server = http.createServer((_request, response) => {
+      refreshes += 1;
+      response.writeHead(500).end();
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    try {
+      const { port } = server.address() as AddressInfo;
+      const result = await new Promise<{ code: number; stdout: string }>(
+        (resolve) => {
+          execFile(
+            process.execPath,
+            [
+              '--import',
+              'tsx',
+              'packages/hatch-cli/src/main.ts',
+              '--json',
+              'agent',
+              'session',
+              'delete',
+              'c1',
+            ],
+            {
+              cwd: fileURLToPath(new URL('../../../', import.meta.url)),
+              env: {
+                ...process.env,
+                HATCH_CLI_URL: `http://127.0.0.1:${port}`,
+                HATCH_CLI_TOKEN: 'run-token',
+                HATCH_CLI_API_KEY: undefined,
+                HATCH_CLI_RUN_ENDPOINT: `http://127.0.0.1:${port}/credential`,
+                HATCH_CLI_RUN_SECRET: 'a'.repeat(64),
+              },
+              timeout: 15_000,
+            },
+            (error, stdout) =>
+              resolve({
+                code: typeof error?.code === 'number' ? error.code : 0,
+                stdout,
+              }),
+          );
+        },
+      );
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_arguments' },
+      });
+      expect(result.code).toBe(2);
+      expect(refreshes).toBe(0);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });
 

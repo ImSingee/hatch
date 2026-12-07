@@ -473,9 +473,11 @@ export function registerPlatformApi(
   router: ConnectRouter,
   deployBodyLimit: number,
 ) {
-  // Override only the interactive methods' gate. Their origin/credential boundary
-  // must remain stricter than the platform-authority lifecycle RPCs.
-  const sessionOnly = {
+  // Override only the interactive methods' gate. They keep the session origin
+  // policy (canonical APP_URL or the trusted Tailscale origin, and never a
+  // cross-site request even with an explicit token), which stays stricter than
+  // the platform-authority lifecycle RPCs.
+  const interactiveGate = (requireSession: boolean) => ({
     grpc: false,
     grpcWeb: false,
     requestGate: async (context: HandlerContext) => {
@@ -485,14 +487,20 @@ export function registerPlatformApi(
         });
         if (sessionOriginError(request)) throw publicApiError('FORBIDDEN');
         const auth = await authenticatePublicApi(request);
-        if (auth.status?.credentialType !== 'session' || !auth.session)
+        if (
+          requireSession &&
+          (auth.status?.credentialType !== 'session' || !auth.session)
+        )
           throw publicApiError('SESSION_REQUIRED');
         context.values.set(publicApiContext, auth);
       } catch (error) {
         throw publicError(error);
       }
     },
-  };
+  });
+  const sessionOnly = interactiveGate(true);
+  // Interactive methods that also accept API keys and Run credentials.
+  const everyCredential = interactiveGate(false);
   router.service(
     WorkspaceService,
     {
@@ -524,28 +532,32 @@ export function registerPlatformApi(
     },
     sessionOnly,
   );
-  router.rpc(AgentService.method.listSessions, async (input) => {
-    const cursor =
-      input.cursor === undefined ? null : decodeSessionCursor(input.cursor);
-    if (input.cursor !== undefined && !cursor)
-      throw publicApiError(
-        'BAD_REQUEST',
-        'cursor is not the next_cursor of a previous page.',
-      );
-    const page = await listSessionPage({
-      appId: input.appId,
-      limit: input.limit,
-      cursor,
-    });
-    return {
-      sessions: page.sessions.map((session) => ({
-        ...session,
-        providerId: session.providerId ?? undefined,
-        modelId: session.modelId ?? undefined,
-      })),
-      nextCursor: page.nextCursor ?? undefined,
-    };
-  });
+  router.rpc(
+    AgentService.method.listSessions,
+    async (input) => {
+      const cursor =
+        input.cursor === undefined ? null : decodeSessionCursor(input.cursor);
+      if (input.cursor !== undefined && !cursor)
+        throw publicApiError(
+          'BAD_REQUEST',
+          'cursor is not the next_cursor of a previous page.',
+        );
+      const page = await listSessionPage({
+        appId: input.appId,
+        limit: input.limit,
+        cursor,
+      });
+      return {
+        sessions: page.sessions.map((session) => ({
+          ...session,
+          providerId: session.providerId ?? undefined,
+          modelId: session.modelId ?? undefined,
+        })),
+        nextCursor: page.nextCursor ?? undefined,
+      };
+    },
+    everyCredential,
+  );
   router.rpc(
     AgentService.method.createSession,
     (input) => insertAgentSession(input),
@@ -600,22 +612,30 @@ export function registerPlatformApi(
     },
     sessionOnly,
   );
-  router.rpc(AgentService.method.renameSession, async (input) => {
-    if (!(await renameAgentSession(input.id, input.title)))
-      throw publicApiError('NOT_FOUND');
-    return {};
-  });
-  router.rpc(AgentService.method.deleteSession, async (input, context) => {
-    // Deleting the chat would cancel the run and remove its own workspace.
-    if (context.values.get(publicApiContext).run?.sessionId === input.id)
-      throw publicApiError(
-        'CONFLICT',
-        'A Run cannot delete the chat it runs in.',
-      );
-    if (!(await deleteAgentSession(input.id)))
-      throw publicApiError('NOT_FOUND');
-    return {};
-  });
+  router.rpc(
+    AgentService.method.renameSession,
+    async (input) => {
+      if (!(await renameAgentSession(input.id, input.title)))
+        throw publicApiError('NOT_FOUND');
+      return {};
+    },
+    everyCredential,
+  );
+  router.rpc(
+    AgentService.method.deleteSession,
+    async (input, context) => {
+      // Deleting the chat would cancel the run and remove its own workspace.
+      if (context.values.get(publicApiContext).run?.sessionId === input.id)
+        throw publicApiError(
+          'CONFLICT',
+          'A Run cannot delete the chat it runs in.',
+        );
+      if (!(await deleteAgentSession(input.id)))
+        throw publicApiError('NOT_FOUND');
+      return {};
+    },
+    everyCredential,
+  );
   router.rpc(
     AuthService.method.createHandoff,
     (_input, context) => {

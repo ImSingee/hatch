@@ -1,4 +1,12 @@
-import { Button, ListDetailPage, Stack, Text, mount, signal } from '@hatch/ui';
+import {
+  Button,
+  ListDetailPage,
+  Stack,
+  Text,
+  TextField,
+  mount,
+  signal,
+} from '@hatch/ui';
 
 type Bed = { id: number; watered: boolean };
 
@@ -17,6 +25,7 @@ function App() {
       renderItem={(bed) => ({
         title: `Bed ${bed.id}`,
         badge: bed.watered ? { label: 'Watered', tone: 'success' } : undefined,
+        control: <TextField label={`Note for bed ${bed.id}`} labelHidden />,
       })}
       detailTitle={(bed) => `Bed ${bed.id}`}
       renderDetail={(bed) => (

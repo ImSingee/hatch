@@ -63,8 +63,57 @@ export type ChatItem =
       answered: boolean;
     };
 
-const ATTACHMENT_NOTE =
-  /\n*<hatch_attachments>[\s\S]*?<\/hatch_attachments>\s*$/;
+type FileRef = { id: string; name: string; mimeType: string; size: number };
+
+/** The note the instance appends to a stored message's text for its files
+ * (`formatAttachmentPrompt` in `src/agent/attachments.ts`; a unit test keeps
+ * the two equal). */
+export function attachmentNote(files: readonly FileRef[]): string {
+  return [
+    '<hatch_attachments>',
+    'These files are stored on the Platform and are not in the workspace yet.',
+    'Call download_attachment with an id when you need a local copy.',
+    ...files.map(
+      (file) =>
+        `- id=${file.id} name=${JSON.stringify(file.name)} ` +
+        `type=${file.mimeType} size=${file.size}`,
+    ),
+    '</hatch_attachments>',
+  ].join('\n');
+}
+
+/** A stored text without the exact note its files added; anything else,
+ * a literal `<hatch_attachments>` the user typed included, stays. */
+export function withoutAttachmentNote(
+  text: string,
+  files: readonly FileRef[],
+): string {
+  if (files.length === 0) return text;
+  const note = attachmentNote(files);
+  if (text === note) return '';
+  return text.endsWith(`\n\n${note}`) ? text.slice(0, -note.length - 2) : text;
+}
+
+function fileRefs(value: JsonValue | undefined): FileRef[] {
+  return Array.isArray(value)
+    ? value.flatMap((item) =>
+        record(item) &&
+        typeof item.id === 'string' &&
+        typeof item.name === 'string' &&
+        typeof item.mimeType === 'string' &&
+        typeof item.size === 'number'
+          ? [
+              {
+                id: item.id,
+                name: item.name,
+                mimeType: item.mimeType,
+                size: item.size,
+              },
+            ]
+          : [],
+      )
+    : [];
+}
 
 function parts(message: Record<string, JsonValue>): JsonValue[] {
   return Array.isArray(message.content)
@@ -74,24 +123,32 @@ function parts(message: Record<string, JsonValue>): JsonValue[] {
       : [];
 }
 
-/** A user message's text: what the composer held (mentions as `@name`),
- * else its stored text without the attachment note the instance added. */
+/** A user message's text: what the composer held, as written (mentions
+ * as `@name`), else its stored text without the note its files added. */
 function userText(message: Record<string, JsonValue>): string {
   const composed = Array.isArray(message.composerContent)
     ? message.composerContent
     : [];
-  const source = composed.length ? composed : parts(message);
-  return source
-    .map((part) => {
-      if (!record(part)) return '';
-      if (part.type === 'text' && typeof part.text === 'string')
-        return part.text.replace(ATTACHMENT_NOTE, '');
-      if (typeof part.id === 'string' && typeof part.name === 'string')
-        return `@${part.name}`;
-      return '';
-    })
-    .join('')
-    .trim();
+  if (composed.length)
+    return composed
+      .map((part) => {
+        if (!record(part)) return '';
+        if (part.type === 'text' && typeof part.text === 'string')
+          return part.text;
+        if (typeof part.id === 'string' && typeof part.name === 'string')
+          return `@${part.name}`;
+        return '';
+      })
+      .join('')
+      .trim();
+  const stored = parts(message)
+    .map((part) =>
+      record(part) && part.type === 'text' && typeof part.text === 'string'
+        ? part.text
+        : '',
+    )
+    .join('');
+  return withoutAttachmentNote(stored, fileRefs(message.attachments)).trim();
 }
 
 function fileNames(value: JsonValue | undefined): string[] {

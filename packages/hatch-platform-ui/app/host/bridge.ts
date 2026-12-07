@@ -3,6 +3,7 @@
  * bundle (`main.tsx`) runs with.
  */
 import { host, openUrl } from 'nsh';
+import { linkNotOpened } from '../core/errors';
 import type { HostApi, LocalFile, PickSource } from './api';
 import {
   HOST_CALLS,
@@ -63,16 +64,16 @@ export async function connectHost(): Promise<HostApi> {
       host.post(HOST_CALLS.sessionExpired, expired);
     },
     async openUrl(url) {
-      if (can('url.open')) {
-        const request: UrlOpenRequest = { url, mode: 'browser' };
-        readUrlOpen(
-          await host.call(HOST_CALLS.urlOpen, request, {
-            timeout: CALL_TIMEOUT_MS,
-          }),
-        );
-        return;
-      }
-      await openUrl(url);
+      const { opened } = can('url.open')
+        ? readUrlOpen(
+            await host.call(
+              HOST_CALLS.urlOpen,
+              { url, mode: 'browser' } satisfies UrlOpenRequest,
+              { timeout: CALL_TIMEOUT_MS },
+            ),
+          )
+        : await openUrl(url);
+      if (!opened) throw linkNotOpened();
     },
     sources() {
       return can('camera.capture')

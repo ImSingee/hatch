@@ -154,7 +154,7 @@ describe('chat pages', () => {
 describe('unread', () => {
   it('starts with nothing unread, then marks what changed after it was seen', () => {
     const rows = [chat('a', 10), chat('b', 20)];
-    let state = withBaseline(EMPTY_READ_STATE, rows, at(5));
+    let state = withBaseline(EMPTY_READ_STATE, rows);
     expect(rows.some((row) => isUnread(state, row))).toBe(false);
     expect(isUnread(state, chat('a', 30))).toBe(true);
     // A chat created after the baseline is unread until opened.
@@ -163,18 +163,18 @@ describe('unread', () => {
     expect(isUnread(state, chat('a', 30))).toBe(false);
     // A mark never moves back.
     expect(markSeen(state, 'a', at(15))).toBe(state);
-    // The baseline is set once.
-    expect(withBaseline(state, [chat('z', 59)], at(59)).baseline).toBe(
-      state.baseline,
+    // The baseline is the instance's newest change, never the device's
+    // clock: on an instance with no chats yet, every chat to come is new.
+    expect(state.baseline).toBe(at(20));
+    expect(isUnread(withBaseline(EMPTY_READ_STATE, []), chat('n', 0))).toBe(
+      true,
     );
+    // The baseline is set once.
+    expect(withBaseline(state, [chat('z', 59)]).baseline).toBe(state.baseline);
   });
 
   it('reads back what it stored, and starts over on anything else', () => {
-    const state = markSeen(
-      withBaseline(EMPTY_READ_STATE, [], at(1)),
-      'a',
-      at(2),
-    );
+    const state = markSeen(withBaseline(EMPTY_READ_STATE, []), 'a', at(2));
     expect(readReadState(JSON.stringify(state))).toEqual(state);
     for (const text of [null, '', '{', '[]', '{"baseline":5,"seen":{}}'])
       expect(readReadState(text)).toEqual(EMPTY_READ_STATE);

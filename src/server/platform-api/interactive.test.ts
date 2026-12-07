@@ -578,6 +578,25 @@ describe('interactive Platform API contracts and authority', () => {
     ]);
     expect((await list({}, { limit: 101 })).status).toBe(400);
     expect((await list({}, { cursor: 'not-a-cursor' })).status).toBe(400);
+    const cursorOf = (updatedAt: string, id = 'chat-c') =>
+      Buffer.from(JSON.stringify({ updatedAt, id })).toString('base64url');
+    // Impossible times and ids the database cannot compare are the caller's
+    // error, not the server's.
+    for (const impossible of [
+      cursorOf('2026-13-01T00:00:00.000000'),
+      cursorOf('2026-02-30T00:00:00.000000'),
+      cursorOf('2026-12-01T24:00:00.000000'),
+      cursorOf('0000-01-01T00:00:00.000000'),
+      cursorOf('2026-12-01T10:20:00.000000', 'chat\u0000c'),
+    ])
+      expect((await list({}, { cursor: impossible })).status).toBe(400);
+    // All six fractional digits count: one microsecond after chat-c's time
+    // still includes chat-c.
+    expect(
+      (
+        await list({}, { cursor: cursorOf('2026-12-01T10:20:00.000001') })
+      ).body.sessions!.map((session) => session.id),
+    ).toEqual(['chat-c', 'chat-a']);
 
     // A Run lists, renames and deletes other chats, but not its own.
     const runId = randomUUID();
@@ -613,6 +632,14 @@ describe('interactive Platform API contracts and authority', () => {
       }),
     ).toEqual({ title: 'Packing list' });
     expect((await rename({}, { id: 'chat-c', title: '   ' })).status).toBe(400);
+    // Whitespace the proto pattern lets through is still blank once trimmed.
+    expect((await rename({}, { id: 'chat-c', title: ' ' })).status).toBe(400);
+    expect(
+      await db.query.agentSessions.findFirst({
+        where: { id: 'chat-c' },
+        columns: { title: true },
+      }),
+    ).toEqual({ title: 'Packing list' });
     expect((await rename({}, { id: 'missing', title: 'T' })).status).toBe(404);
     const remove = (headers: Record<string, string>, id: string) =>
       call('AgentService/DeleteSession', { headers, body: { id } });
@@ -631,6 +658,37 @@ describe('interactive Platform API contracts and authority', () => {
       ).length,
     ).toBe(0);
     expect((await remove({}, 'chat-a')).status).toBe(404);
+    // An id that cannot name stored files is still just a missing chat.
+    expect((await remove({}, '..')).status).toBe(404);
+
+    // A signed-in browser at the trusted Tailscale origin may list, rename
+    // and delete; a foreign origin may not, even with an API key.
+    const tailscale = {
+      cookie,
+      origin: 'https://hatch.example.ts.net',
+      'sec-fetch-site': 'same-origin',
+    };
+    const browser = (method: string, body: unknown) =>
+      call(`AgentService/${method}`, {
+        cookieOnly: true,
+        headers: tailscale,
+        body,
+      });
+    expect((await browser('ListSessions', {})).status).toBe(200);
+    expect(
+      (await browser('RenameSession', { id: 'chat-c', title: 'Via tailnet' }))
+        .status,
+    ).toBe(200);
+    expect((await browser('DeleteSession', { id: 'chat-c' })).status).toBe(200);
+    for (const method of ['ListSessions', 'RenameSession', 'DeleteSession'])
+      expect(
+        (
+          await call(`AgentService/${method}`, {
+            headers: { 'x-api-key': key, origin: 'https://evil.example' },
+            body: { id: 'chat-g', title: 'T' },
+          })
+        ).status,
+      ).toBe(403);
   });
 
   it('reads and writes personal preferences with every credential type', async () => {

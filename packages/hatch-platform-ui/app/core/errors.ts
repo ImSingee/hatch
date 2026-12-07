@@ -23,6 +23,8 @@ export type UiErrorCode =
   | 'no_model'
   /** The instance no longer offers the model a message named. */
   | 'model_unavailable'
+  /** No app on the device opened a link. */
+  | 'link_not_opened'
   | 'server';
 
 export class UiError extends Error {
@@ -76,6 +78,10 @@ export function errorCodeOf(
   if (status === 409) return 'conflict';
   if (status === 400 || status === 413 || status === 422) return 'invalid';
   return 'server';
+}
+
+export function linkNotOpened(): UiError {
+  return new UiError('link_not_opened', 'No app opened the link.');
 }
 
 export function abortError(): UiError {

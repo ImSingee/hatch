@@ -58,6 +58,9 @@ export type NewMessage = ModelSelection & {
 };
 
 const REQUEST_TIMEOUT_MS = 30_000;
+/** How long an upload may go without sending a byte, or, once sent,
+ * without its answer: a large file takes long, a stalled one never ends. */
+const UPLOAD_IDLE_MS = 60_000;
 
 function pathId(id: string): string {
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(id))
@@ -99,7 +102,12 @@ export class Instance {
    */
   private async request<T>(
     path: string,
-    init: RequestInit & { timeoutMs?: number },
+    init: RequestInit & {
+      timeoutMs?: number;
+      /** Hands the caller a way to restart the deadline as the request
+       * makes progress, which makes it an inactivity timeout. */
+      onActivity?: (touch: () => void) => void;
+    },
     read: (response: Response) => Promise<T>,
   ): Promise<T> {
     if (this.disposed) throw abortError();
@@ -108,10 +116,14 @@ export class Instance {
     const abort = () => controller.abort();
     outer?.addEventListener('abort', abort, { once: true });
     this.pending.add(controller);
-    const timer =
-      init.timeoutMs === 0
-        ? undefined
-        : setTimeout(abort, init.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      if (init.timeoutMs === 0) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(abort, init.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    };
+    arm();
+    init.onActivity?.(arm);
     const stopped = () => this.disposed || Boolean(outer?.aborted);
     // Read once: a 401 reports the token this request carried.
     const token = this.token();
@@ -378,6 +390,7 @@ export class Instance {
     signal?: AbortSignal,
   ): Promise<StoredAttachment> {
     let sent = 0;
+    let touch = () => undefined as void;
     const source = file.stream().getReader();
     const body = new ReadableStream<Uint8Array>({
       async pull(controller) {
@@ -387,6 +400,7 @@ export class Instance {
           return;
         }
         sent += value.byteLength;
+        touch();
         onProgress?.(sent);
         controller.enqueue(value);
       },
@@ -406,7 +420,10 @@ export class Instance {
           'x-attachment-name': encodeURIComponent(file.name),
         },
         signal,
-        timeoutMs: 0,
+        timeoutMs: UPLOAD_IDLE_MS,
+        onActivity: (arm) => {
+          touch = arm;
+        },
       },
       (response) => this.json(response),
     );

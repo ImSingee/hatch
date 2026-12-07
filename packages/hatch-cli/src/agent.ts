@@ -106,12 +106,11 @@ export function parseAgentCommand(
   throw invalid('Use hatch agent session list, rename or delete.');
 }
 
+/** Runs a command `parseAgentCommand` already accepted. */
 export async function runAgent(
-  args: readonly string[],
-  offset: number,
+  { command, flags }: ReturnType<typeof parseAgentCommand>,
   signal: AbortSignal,
 ) {
-  const { command, flags } = parseAgentCommand(args, offset);
   const { agentSessions } = await openClient(flags, signal);
   let result: unknown;
   if (command.kind === 'session-list')

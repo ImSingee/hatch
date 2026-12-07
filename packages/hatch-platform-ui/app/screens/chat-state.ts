@@ -128,11 +128,13 @@ export function createChat(
   let controller: AbortController | null = null;
   /** The draft last sent and its id: every send of an unchanged draft
    * carries the same id, so the instance takes it once; a changed draft is
-   * a new message with a new id. */
+   * a new message with a new id. `model` is null once the instance stopped
+   * offering it: the next send looks up the current default, under the
+   * same id. */
   let draft: {
     key: string;
     clientMessageId: string;
-    model: ModelSelection;
+    model: ModelSelection | null;
   } | null = null;
   /** Files of a message whose send was ambiguous, by the id it went
    * under: a changed draft uploads them again, since one upload belongs to
@@ -189,6 +191,7 @@ export function createChat(
       batch(() => {
         detail.set(next);
         loadError.set(null);
+        settleLive(next);
       });
       return next;
     } catch (error) {
@@ -204,6 +207,47 @@ export function createChat(
       }
       return null;
     }
+  }
+
+  /**
+   * A live reply no run follows any more, squared with what the chat now
+   * holds: gone once its reply is saved (or the run is gone), and ended as
+   * its run ended when that run is no longer active, so the composer is
+   * not left waiting on it. Its reply stays shown until it is saved.
+   */
+  function settleLive(next: SessionDetail) {
+    const current = untracked(live);
+    if (!current || following !== null) return;
+    if (next.activeRun?.id === current.runId) return;
+    const run = next.runs.find((entry) => entry.id === current.runId);
+    if (!run || replySaved(next.messages, run.userTurn)) {
+      live.set(null);
+      return;
+    }
+    if (
+      current.state.terminal !== null ||
+      run.status === 'running' ||
+      run.status === 'blocked'
+    )
+      return;
+    live.set({
+      runId: current.runId,
+      state: {
+        ...current.state,
+        terminal:
+          run.status === 'completed'
+            ? 'done'
+            : run.status === 'cancelled'
+              ? 'cancelled'
+              : 'error',
+        error:
+          run.status === 'failed' || run.status === 'interrupted'
+            ? run.error
+            : null,
+        pendingAsk: null,
+        pendingEnv: null,
+      },
+    });
   }
 
   /** Reads the chat until the followed run's reply is saved, then lets the
@@ -525,11 +569,13 @@ export function createChat(
       const key = JSON.stringify([text, included.map((upload) => upload.id)]);
       // A new draft takes the instance's current default model; an
       // unchanged one goes again with its own, so it is the same message.
-      if (draft?.key !== key) {
+      if (draft?.key !== key)
+        draft = { key, clientMessageId: randomId(), model: null };
+      if (!draft.model) {
         const current = await ctx.model();
         if (!current)
           throw new UiError('no_model', 'The instance has no model.');
-        draft = { key, clientMessageId: randomId(), model: current };
+        draft.model = current;
       }
       const { clientMessageId, model } = draft;
       const files = included.filter((upload) => upload.storedId !== null);
@@ -542,13 +588,19 @@ export function createChat(
         ),
         clientMessageId,
       };
-      // The instance replays a send it took before it checks the model, so
-      // a model it no longer offers means this id never went through: the
-      // next send takes the current default under a new id.
+      // A model the instance no longer offers: the next send takes the
+      // current default. It keeps the id and the files, since an earlier
+      // copy of this send may still be on its way in; the instance leaves
+      // the model out of what makes two sends the same message, so it
+      // takes the message once either way.
       const start = () =>
         ctx.instance.createRun(sessionId, message).catch((error: unknown) => {
-          if (error instanceof UiError && error.code === 'model_unavailable')
-            draft = null;
+          if (
+            error instanceof UiError &&
+            error.code === 'model_unavailable' &&
+            draft?.clientMessageId === clientMessageId
+          )
+            draft.model = null;
           throw error;
         });
       let run: RunCreated | null;
@@ -558,6 +610,9 @@ export function createChat(
         if (!(error instanceof UiError && error.code === 'ambiguous_run'))
           throw error;
         if (!alive) throw error;
+        // The files may belong to a message under this id now: until that
+        // is settled, a changed draft uploads them again.
+        for (const upload of files) sentWith.set(upload.id, clientMessageId);
         // The same message under the same id: the instance answers with
         // the first send's outcome if it arrived, so this never sends it
         // twice, and tells whether it did.
@@ -565,8 +620,6 @@ export function createChat(
           run = await start();
         } catch (again) {
           if (again instanceof UiError && again.code === 'ambiguous_run') {
-            for (const upload of files)
-              sentWith.set(upload.id, clientMessageId);
             const next = alive ? await reload() : null;
             if (next?.activeRun) void follow(next.activeRun.id);
           }

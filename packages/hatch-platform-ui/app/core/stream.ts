@@ -266,6 +266,12 @@ export function reduceStreamEvent(
         terminal: event.type,
         error: event.type === 'error' ? event.message : null,
         stopReason: event.type === 'done' ? (event.stopReason ?? null) : null,
+        // The run ended: a compaction it left open did not finish.
+        blocks: next.blocks.map((block) =>
+          block.kind === 'compact' && block.status === 'running'
+            ? { ...block, status: 'failed' as const }
+            : block,
+        ),
         pendingAsk: null,
         pendingEnv: null,
       };
@@ -542,7 +548,11 @@ export async function streamRunEvents(
               'The connection stopped responding. Reconnect to resume this run.',
             ),
           ),
-        Math.max(0, idleTimeoutMs - (Date.now() - lastActivity)),
+        // Clamped: a wall clock set back must not stretch the wait.
+        Math.min(
+          idleTimeoutMs,
+          Math.max(0, idleTimeoutMs - (Date.now() - lastActivity)),
+        ),
       );
       options.signal?.addEventListener('abort', onAbort, { once: true });
       if (options.signal?.aborted) {

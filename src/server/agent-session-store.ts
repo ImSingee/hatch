@@ -81,16 +81,35 @@ function encodeCursor(cursor: SessionCursor): string {
   return Buffer.from(JSON.stringify(cursor)).toString('base64url');
 }
 
+/**
+ * A `YYYY-MM-DDTHH:MI:SS.ffffff` time that names a real instant PostgreSQL
+ * accepts: no month 13, February 30th, hour 24 or year 0.
+ */
+function isCursorTime(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/.test(text)) return false;
+  // JavaScript rolls impossible fields over to a later instant, so a value
+  // that changes on the round trip was never a real one.
+  const milliseconds = text.slice(0, 23);
+  const date = new Date(`${milliseconds}Z`);
+  return (
+    !text.startsWith('0000') &&
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 23) === milliseconds
+  );
+}
+
 /** The cursor a previous page returned, or null when it is not one. */
 export function decodeSessionCursor(text: string): SessionCursor | null {
   try {
     const value = JSON.parse(Buffer.from(text, 'base64url').toString('utf8'));
     if (
       typeof value?.updatedAt === 'string' &&
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/.test(value.updatedAt) &&
+      isCursorTime(value.updatedAt) &&
       typeof value.id === 'string' &&
       value.id.length > 0 &&
-      value.id.length <= 200
+      value.id.length <= 200 &&
+      // PostgreSQL text cannot hold NUL, so comparing with one fails.
+      !value.id.includes('\0')
     )
       return { updatedAt: value.updatedAt, id: value.id };
   } catch {

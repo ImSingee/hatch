@@ -102,6 +102,32 @@ export function refreshFirstPage(
   };
 }
 
+/**
+ * Lists a chat this device created before a read of the list carries it
+ * (the read after creating it failed), so it can be opened. It goes first,
+ * at the newest change listed so far, in the instance's clock; the next
+ * read that carries it puts its own row in its place.
+ */
+export function withCreated(
+  list: SessionList,
+  id: string,
+  model: { providerId: string; modelId: string },
+): SessionList {
+  if (list.sessions.some((row) => row.id === id)) return list;
+  const newest = list.sessions[0]?.updatedAt ?? new Date(0).toISOString();
+  const row: SessionSummary = {
+    id,
+    title: '',
+    appIds: [],
+    providerId: model.providerId,
+    modelId: model.modelId,
+    messageCount: 0,
+    updatedAt: newest,
+    activity: 'idle',
+  };
+  return { ...list, sessions: merge(list.sessions, [row]) };
+}
+
 /** Drops a chat this device deleted. */
 export function removeSession(list: SessionList, id: string): SessionList {
   return { ...list, sessions: list.sessions.filter((row) => row.id !== id) };
@@ -148,20 +174,24 @@ export function markSeen(
   return { ...state, seen };
 }
 
-/** The first sync on this device: nothing listed so far is unread. */
+/** The first sync on this device: nothing listed so far is unread. The
+ * baseline is the newest change the instance listed, in its own clock (a
+ * device clock that runs fast would hide new chats); with no chats, every
+ * chat to come is new. */
 export function withBaseline(
   state: ReadState,
   rows: readonly SessionSummary[],
-  now: string,
 ): ReadState {
   if (state.baseline !== null) return state;
   const latest = rows.reduce(
     (time, row) =>
       Date.parse(row.updatedAt) > Date.parse(time) ? row.updatedAt : time,
-    now,
+    EPOCH,
   );
   return { ...state, baseline: latest };
 }
+
+const EPOCH = new Date(0).toISOString();
 
 /** Reads a stored read state; anything unreadable starts over. */
 export function readReadState(text: string | null): ReadState {

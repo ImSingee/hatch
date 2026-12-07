@@ -72,22 +72,39 @@ function Signed(props: {
 
 export function Root(props: { connect: () => Promise<HostApi> }) {
   const state = signal<State>({ kind: 'connecting' });
+  /** Stops the current attempt: its session listener, and its answers. */
+  const attempt = { stop: () => undefined as void };
   const connect = () => {
+    attempt.stop();
     state.set({ kind: 'connecting' });
+    let current = true;
+    let unlisten = () => undefined as void;
+    attempt.stop = () => {
+      current = false;
+      unlisten();
+    };
+    // An event while the first look is out is newer than its answer, and
+    // than its failure.
+    let changed = false;
     props
       .connect()
       .then(async (host) => {
-        // An event while the first look is out is newer than its answer.
-        let changed = false;
-        host.onSessionChanged((session) => {
+        if (!current) return;
+        const remove = host.onSessionChanged((session) => {
+          if (!current) return;
           changed = true;
           state.set({ kind: 'ready', host, session });
         });
+        unlisten = () => {
+          remove();
+        };
         const session = await host.session();
-        if (!changed) state.set({ kind: 'ready', host, session });
+        if (current && !changed) state.set({ kind: 'ready', host, session });
       })
       .catch((error) => {
+        if (!current || changed) return;
         console.warn(`platform-ui: the host did not connect: ${String(error)}`);
+        attempt.stop();
         state.set({
           kind:
             error instanceof HostContractError && error.code === 'incompatible'
@@ -97,6 +114,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
       });
   };
   connect();
+  cleanup(() => attempt.stop());
 
   /** The session the screens show, by who and where. */
   const signedIn = () => {

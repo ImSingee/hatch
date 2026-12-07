@@ -225,6 +225,41 @@ test('renames and deletes a chat from its menu, keeping the open chat', async ()
   expect(chats.map((chat) => chat.id)).toEqual(['c3', 'c1']);
 });
 
+test('keeps a renamed chat read, unless a reply came in meanwhile', async () => {
+  const chats = manyChats(2);
+  const { network } = instance(chats);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network,
+    host: host(),
+  });
+  await app.waitFor('text:Chat 2');
+  const rename = async (from: string, to: string) => {
+    await app.rightClick(`label:${from}`);
+    await app.press('label:Rename');
+    await app.waitFor('text:Rename chat');
+    await app.clear('label:Title');
+    await app.type('label:Title', to);
+  };
+  await rename('Chat 2', 'Seed swap');
+  await app.press('text:Save');
+  await app.waitFor('text:Seed swap');
+  expect(unreadCount(app)).toBe(0);
+  await app.waitUntil(() => !app.shows('text:Rename'));
+  await rename('Chat 1', 'Bean rows');
+  // Another device's reply lands while the dialog is open.
+  const chat = chats.find((entry) => entry.id === 'c1');
+  if (chat)
+    chat.messages = [
+      { role: 'assistant', content: [{ type: 'text', text: 'Rows set.' }] },
+    ];
+  await app.press('text:Save');
+  await app.waitFor('text:Bean rows');
+  expect(unreadCount(app)).toBe(1);
+});
+
 const QUESTION = {
   id: 'q1',
   prompt: 'Which **platforms** first?',
@@ -445,7 +480,7 @@ test('sends a photo as an image the model sees, once per message', async () => {
   await app.waitUntil(() => !app.shows('text:leaf.png'));
 });
 
-test('sends with the default model again once the one a draft took is disabled', async () => {
+test('sends with the default model, under the same id, once the one a draft took is disabled', async () => {
   let defaultModel = 'm1';
   const server = instance(
     [quietChat()],
@@ -494,8 +529,8 @@ test('sends with the default model again once the one a draft took is disabled',
   await app.waitFor('text:Swapped.');
   await app.type('label:Message', 'Plant these.');
   await app.press('label:Send');
-  // The resend of the lost send names its model, which is gone: that send
-  // never went through.
+  // The resend of the lost send names its model, which is gone. The lost
+  // send may still be on its way in, so the next one keeps its id.
   await app.waitUntil(() => starts.length === 2);
   await app.press('label:Send');
   await app.waitUntil(() => starts.length === 3);
@@ -503,7 +538,7 @@ test('sends with the default model again once the one a draft took is disabled',
   expect(resent).toEqual(lost);
   expect(lost.modelId).toBe('m1');
   expect(sent.modelId).toBe('m2');
-  expect(sent.clientMessageId).not.toBe(lost.clientMessageId);
+  expect(sent).toEqual({ ...lost, modelId: 'm2' });
   await app.waitUntil(() => app.value('label:Message') === '');
 });
 
@@ -544,6 +579,43 @@ test('counts photos and files together against the six a message takes', async (
   expect(app.requests().some((request) => request.method === 'PUT')).toBe(
     false,
   );
+});
+
+test('opens a chat it created even when the list read after it fails', async () => {
+  const chats: Chat[] = [quietChat()];
+  const server = instance(chats);
+  const post = server.network?.[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse | Promise<StubResponse>;
+  let created = false;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    host: host(),
+    network: {
+      ...server.network,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest) => {
+        if (request.url.endsWith('/CreateSession')) {
+          created = true;
+          chats.unshift({
+            id: 'c2',
+            title: '',
+            updatedAt: at(9),
+            messages: [],
+          });
+          return { body: { id: 'c2' } };
+        }
+        if (created && request.url.endsWith('/ListSessions'))
+          return { status: 503, body: { code: 'unavailable' } };
+        return post(request);
+      },
+    },
+  });
+  await app.waitFor('text:Seed swap');
+  await app.press('label:New chat');
+  await app.waitFor('text:Ask the Agent');
+  expect(app.shows('text:Untitled chat')).toBe(true);
 });
 
 test('follows the run again once the host replaces a refused token', async () => {
@@ -769,6 +841,155 @@ test('follows a run started elsewhere after one that saved no reply', async () =
   chat.updatedAt = at(8);
   await app.clock?.runFor(10_000);
   await app.waitFor('text:Second try worked.');
+});
+
+test('drops a stopped reply once the instance saves it', async () => {
+  const chat: Chat = {
+    id: 'c1',
+    title: 'Seed swap',
+    updatedAt: at(5),
+    activity: 'working',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'Swap seeds.' }] },
+    ],
+    activeRun: { id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 },
+    runs: [{ id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 }],
+  };
+  const server = instance([chat], {
+    r1: () => {
+      // Stopped before its partial reply was saved.
+      chat.activeRun = undefined;
+      chat.activity = 'idle';
+      chat.runs = [
+        { id: 'r1', status: 'cancelled', startedAt: at(5), userTurn: 0 },
+      ];
+      return sse([
+        { seq: 1, event: { type: 'assistant_start' } },
+        { seq: 2, event: { type: 'text', delta: 'Half an answer' } },
+        { seq: 3, event: { type: 'cancelled' } },
+      ]);
+    },
+  });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Half an answer');
+  await app.clock?.runFor(20_000);
+  // The Runner saves the partial reply later.
+  chat.messages = [
+    ...(chat.messages ?? []),
+    { role: 'assistant', content: [{ type: 'text', text: 'Half an answer' }] },
+  ];
+  chat.updatedAt = at(9);
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === 'Half an answer').length === 1,
+  );
+});
+
+test('lets a message be sent after a run that vanished while the chat could not be read', async () => {
+  const chat: Chat = {
+    id: 'c1',
+    title: 'Seed swap',
+    updatedAt: at(5),
+    activity: 'working',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'Swap seeds.' }] },
+    ],
+    activeRun: { id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 },
+    runs: [{ id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 }],
+  };
+  let failing = false;
+  const server = instance([chat], {
+    r1: () => {
+      // The run is gone before its stream connects, and the chat cannot be
+      // read for a while.
+      chat.activeRun = undefined;
+      chat.activity = 'failed';
+      chat.runs = [
+        {
+          id: 'r1',
+          status: 'interrupted',
+          startedAt: at(5),
+          userTurn: 0,
+          error: 'The Runner went away.',
+        },
+      ];
+      failing = true;
+      return { status: 404, body: { code: 'not_found' } };
+    },
+  });
+  const post = server.network?.[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse | Promise<StubResponse>;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    host: host(),
+    clock: {},
+    network: {
+      ...server.network,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest) =>
+        failing && request.url.endsWith('/GetSession')
+          ? { status: 503, body: { code: 'unavailable' } }
+          : post(request),
+    },
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swap seeds.');
+  await app.clock?.runFor(20_000);
+  expect(app.shows('label:Stop')).toBe(true);
+  failing = false;
+  chat.updatedAt = at(9);
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => !app.shows('label:Stop'));
+  expect(app.shows('label:Send')).toBe(true);
+});
+
+test('says so when no app opens a link', async () => {
+  const chat: Chat = {
+    ...quietChat(),
+    messages: [
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'Where is the guide?' }],
+      },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'text',
+            text: 'See [the planting guide](https://example.test/guide).',
+          },
+        ],
+      },
+    ],
+  };
+  const server = instance([chat]);
+  const hosting = host();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: {
+      handlers: {
+        ...hosting.handlers,
+        'hatch.host.url.open': { opened: false },
+      },
+    },
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:the planting guide');
+  await app.press('text:the planting guide');
+  await app.waitFor('text:No app on this device could open the link.');
 });
 
 test('shows no screens to a host on another contract, or signed out', async () => {

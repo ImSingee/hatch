@@ -4,29 +4,31 @@
  * while it runs gets a run that starts once it ends (calls meanwhile share
  * that one), so what changed before the call is in its answer. */
 export function oneAtATime<T>(load: () => Promise<T>): () => Promise<T> {
-  let running: Promise<T> | null = null;
-  let next: Promise<T> | null = null;
-  const start = () => {
-    const run: Promise<T> = load().finally(() => {
-      if (running === run) running = null;
-    });
-    running = run;
+  /** The newest run, started or waiting: a call goes after it. */
+  let last: Promise<T> | null = null;
+  /** The run waiting for `last` to end, which new calls share. */
+  let waiting: Promise<T> | null = null;
+  return () => {
+    if (waiting) return waiting;
+    const before = last;
+    const run: Promise<T> = before
+      ? before.then(ended, ended).then(() => {
+          // `last` stays this run, so no call starts beside it.
+          if (waiting === run) waiting = null;
+          return load();
+        })
+      : load();
+    if (before) waiting = run;
+    last = run;
+    const done = () => {
+      if (last === run) last = null;
+    };
+    run.then(done, done);
     return run;
   };
-  return () => {
-    if (!running) return start();
-    next ??= running
-      .then(
-        () => undefined,
-        () => undefined,
-      )
-      .then(() => {
-        next = null;
-        return start();
-      });
-    return next;
-  };
 }
+
+const ended = () => undefined;
 
 /** Calls of `load` of which only the newest counts: a call that a later
  * one started after answers `null`, and its failure is dropped, since what

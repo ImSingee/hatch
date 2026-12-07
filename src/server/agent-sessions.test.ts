@@ -1,5 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JsonObject } from '~/db/schema';
+
+const dataDir = await mkdtemp(path.join(tmpdir(), 'hatch-agent-sessions-'));
+process.env.HATCH_DATA_DIR = dataDir;
 
 vi.mock('@tanstack/react-start', () => ({
   createServerFn: () => {
@@ -27,7 +33,13 @@ vi.mock('~/db', async () => {
 vi.mock('./auth', () => ({ authMiddleware: {} }));
 
 const { db, schema } = await import('~/db');
-const { getSession, listSessions } = await import('./agent-sessions');
+const { deleteSession, getSession, listSessions, renameSession } =
+  await import('./agent-sessions');
+const { agentAttachmentStoreDir } = await import('~agent/paths');
+
+afterAll(async () => {
+  await rm(dataDir, { recursive: true, force: true });
+});
 
 beforeEach(async () => {
   await db.delete(schema.agentSessions);
@@ -191,5 +203,34 @@ describe('Agent session App projections', () => {
     await expect(
       listSessions({ data: { appId: 'missing-app' } }),
     ).resolves.toEqual([]);
+  });
+});
+
+describe('Agent session rename and delete', () => {
+  it('rejects a title that trimming empties and keeps the stored title', async () => {
+    for (const title of ['   ', '\u00a0', '\u3000\u2028\ufeff'])
+      await expect(
+        renameSession({ data: { id: 'session-old', title } }),
+      ).rejects.toMatchObject({ status: 400 });
+    expect(
+      await db.query.agentSessions.findFirst({
+        where: { id: 'session-old' },
+        columns: { title: true },
+      }),
+    ).toEqual({ title: 'Older session' });
+  });
+
+  it('removes attachments left behind when a retried deletion finds the chat gone', async () => {
+    const id = '01KBZ8M3Q4R5S6T7V8W9X0Y1Z2';
+    const attachments = agentAttachmentStoreDir(id);
+    await mkdir(attachments, { recursive: true });
+    await writeFile(path.join(attachments, 'left-behind'), 'bytes');
+
+    await expect(deleteSession({ data: { id } })).resolves.toEqual({
+      ok: true,
+    });
+    await expect(readdir(attachments)).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 });

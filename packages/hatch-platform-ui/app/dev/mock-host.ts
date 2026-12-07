@@ -5,6 +5,7 @@
  * the built-in bundle.
  */
 import { openUrl, platform } from 'nsh';
+import { linkNotOpened } from '../core/errors';
 import type { HostApi } from '../host/api';
 import { HOST_CONTRACT_MAJOR, readSession } from '../host/contract';
 import type { HostSession } from '../host/contract';
@@ -37,7 +38,7 @@ export function mockHost(): HostApi {
       for (const listener of listeners) listener(null);
     },
     async openUrl(url) {
-      await openUrl(url);
+      if (!(await openUrl(url)).opened) throw linkNotOpened();
     },
     sources() {
       return ['photos', 'files'];

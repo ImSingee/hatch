@@ -5,7 +5,7 @@
  * refused token is the one the request carried, a model the instance no
  * longer offers is named, and a disposed client sends nothing more.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Instance } from '../app/core/instance';
 import {
   newestOnly,
@@ -92,6 +92,38 @@ describe('instance requests', () => {
     await expect(sending).rejects.toMatchObject({ code: 'ambiguous_run' });
   });
 
+  it('gives up an upload whose answer stalls, as a failure, not a cancel', async () => {
+    vi.useFakeTimers();
+    try {
+      const { client } = instance((signal) =>
+        stalled(signal, {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+      const upload = client.uploadAttachment('c1', 'a1', {
+        name: 'notes.txt',
+        type: 'text/plain',
+        size: 2,
+        stream: () =>
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array([104, 105]));
+              controller.close();
+            },
+          }),
+      });
+      const outcome = upload.then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await outcome).toMatchObject({ code: 'network' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports the token the refused request carried', async () => {
     let token = 'old';
     const refused: string[] = [];
@@ -139,6 +171,33 @@ describe('instance requests', () => {
       code: 'cancelled',
     });
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe('reading the list one at a time', () => {
+  it('never runs two reads at once, also as a waiting read takes over', async () => {
+    let active = 0;
+    let most = 0;
+    const releases: (() => void)[] = [];
+    const refresh = oneAtATime(async () => {
+      active += 1;
+      most = Math.max(most, active);
+      await new Promise<void>((resolve) => releases.push(resolve));
+      active -= 1;
+    });
+    const first = refresh();
+    const waiting = refresh();
+    releases[0]?.();
+    // Calls right as the first read ends, before the waiting one starts.
+    const calls = [refresh(), refresh()];
+    await first;
+    calls.push(refresh());
+    for (let index = 1; index < 6; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      releases[index]?.();
+    }
+    await Promise.all([waiting, ...calls]);
+    expect(most).toBe(1);
   });
 });
 
