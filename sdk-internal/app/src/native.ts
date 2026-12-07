@@ -191,8 +191,9 @@ export const FEATURE_UNAVAILABLE = 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM';
 /**
  * Codes of a capability call refused because the App does not hold the
  * capability (NSH or the shell: `ERR_ACCESS_DENIED`) or the shell does not
- * offer it. Anything else, such as `unimplemented` for an unknown method or
- * a handler's own error, is the App's to see.
+ * offer it. Anything else, such as NSH's `ERR_NSH_HOST_ERROR` for an unknown
+ * method (no handler of that name) or a handler's own error, is the App's to
+ * see.
  */
 const UNAVAILABLE = new Set(['ERR_ACCESS_DENIED', FEATURE_UNAVAILABLE]);
 
@@ -213,8 +214,8 @@ export const native = {
    * Rejects with a `HostCallError` whose code is
    * `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` when `supports(id)` is false or
    * the shell refused the call as not held or not offered; other failures
-   * (`unimplemented` for an unknown method, the handler's own error) keep
-   * their code.
+   * (`ERR_NSH_HOST_ERROR` for an unknown method, the handler's own error)
+   * keep their code.
    */
   async call<T extends object>(
     id: string,

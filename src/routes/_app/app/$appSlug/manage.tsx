@@ -76,6 +76,7 @@ import { DeploymentActivity } from '~components/apps/deployment-activity';
 import { DeploymentHistory } from '~components/apps/deployment-history';
 import { DocsPanel } from '~components/apps/docs-panel';
 import { OperationsPanel } from '~components/apps/operations-panel';
+import { nativeSectionShown } from '~components/apps/operations-panel/native-section';
 import { StatusBadge } from '~components/system/status-badge';
 import {
   appOpsQueryOptions,
@@ -532,8 +533,13 @@ function useManageSections(
       icon: icon(IconSparkles),
       color: 'grape',
     },
-    // Listed while its read failed too: the section shows the error.
-    (Boolean(nativeQuery.data?.capabilities.length) || nativeQuery.isError) && {
+    // Listed while its read failed too (the section shows the error), for
+    // an App that is or declares native.
+    nativeSectionShown(
+      nativeQuery.data,
+      nativeQuery.isError,
+      manifest?.app,
+    ) && {
       key: 'native-capabilities',
       label: t('appManage.section.native'),
       icon: icon(IconDeviceMobileCog),

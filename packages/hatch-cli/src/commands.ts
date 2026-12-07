@@ -287,7 +287,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['app', 'native', 'list'],
     usage: 'app native list <id-or-slug> [--json]',
     description:
-      "List the native capabilities (device features such as health, widget or media) the App's live deployment declares in app.native, with the platform's catalog version. Each carries state granted (declared and granted: native shells let the App use it), ungranted (declared, not granted) or undeclared (a grant kept from a deployment that declared it; not in effect), sensitive (each device also asks its user before the App uses it), the declared params, and for a grant its params, the params in effect (granted and declared), grantedAt and grantedBy (a user id, or agent for the platform Agent). native is false when the live deployment has no native frontend.",
+      "List the native capabilities (device features such as health, widget or media) the App's live deployment declares in app.native, with the platform's catalog version. Each carries state granted (declared and granted: native shells let the App use it), ungranted (declared, not granted), lapsed (granted, but none of the granted param values is declared any more; not in effect) or undeclared (a grant kept from a deployment that declared it; not in effect), sensitive (each device also asks its user before the App uses it), the declared params, and for a grant its params, the params in effect (granted and declared), grantedAt and grantedBy (a user id, or agent for the platform Agent). native is false when the live deployment has no native frontend.",
   },
   {
     path: ['app', 'native', 'grant'],

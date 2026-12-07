@@ -31,7 +31,11 @@ import { DatabaseSection } from './database-section';
 import { KvSection } from './kv-section';
 import { NotificationsSection } from './notifications-section';
 import { AiSection } from './ai-section';
-import { NativeSection, NativeSectionError } from './native-section';
+import {
+  NativeSection,
+  NativeSectionError,
+  nativeSectionShown,
+} from './native-section';
 import { appNativeGrantsQueryOptions } from '~queries/app-native-grants';
 import { RetainedDataTableSection } from './retained-data-table-section';
 import { SectionHeader } from './section-header';
@@ -189,9 +193,13 @@ export function OperationsPanel({
     enabled: manifestQuery.isSuccess,
   });
   const nativeGrants = nativeQuery.data;
-  // A failed read shows the section with its error, never hides it.
-  const hasNative =
-    Boolean(nativeGrants?.capabilities.length) || nativeQuery.isError;
+  // A failed read shows the section with its error, for an App that is or
+  // declares native; never an error card on an App that never did.
+  const hasNative = nativeSectionShown(
+    nativeGrants,
+    nativeQuery.isError,
+    manifestQuery.data?.app,
+  );
   const { data: tasks } = useQuery({
     ...appTasksQueryOptions(appId),
     enabled: Boolean(manifestQuery.data?.tasks),

@@ -5,6 +5,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { authMiddleware, requireSession } from './auth';
+import { nativeGrantParamsFromRecord } from './apps/native/grant-params';
 import { idSchema } from './validation';
 import {
   grantNativeCapability,
@@ -35,16 +36,15 @@ export const grantNativeCapabilityFn = createServerFn({ method: 'POST' })
       id: string;
       capability: string;
       params?: Record<string, string[]>;
-    }) =>
-      z
-        .object({
-          id: idSchema,
-          capability: capabilitySchema,
-          params: z
-            .record(z.string().max(64), z.array(z.string().max(64)).max(64))
-            .optional(),
-        })
-        .parse(input),
+    }) => {
+      const { id, capability } = z
+        .object({ id: idSchema, capability: capabilitySchema })
+        .parse(input);
+      // Own entries only: `__proto__` is refused like the RPC refuses it.
+      return input.params === undefined
+        ? { id, capability }
+        : { id, capability, params: nativeGrantParamsFromRecord(input.params) };
+    },
   )
   .handler(async ({ data }): Promise<NativeGrantsView> => {
     const { user } = await requireSession();
