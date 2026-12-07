@@ -466,8 +466,11 @@ signs them on request, as it does an App's live package
   the same build. A host therefore never sees an older build from
   an instance it trusts.
 - **Capabilities**: exactly `platformUiCapabilities()` in
-  `scripts/prepare.ts`, the grant of the built-in copy. The build refuses a
-  package that declares anything else.
+  `scripts/prepare.ts`, the grant of the built-in copy, in the form
+  `nsh publish` writes it (empty lists filled in, `false` left out). The
+  build takes the grant once for `nsh.json` and its check, so a grant added
+  there is signed with no other edit, and it refuses a package that grants
+  anything else.
 
 ### Fetching it
 

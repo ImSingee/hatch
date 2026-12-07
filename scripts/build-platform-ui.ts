@@ -78,9 +78,48 @@ function copySources(root: string): void {
     });
 }
 
+/** Grants nothing: absent, `false`, or empty all the way down. */
+function grantsNothing(value: unknown): boolean {
+  if (value === undefined || value === null || value === false) return true;
+  if (Array.isArray(value)) return value.length === 0;
+  return (
+    typeof value === 'object' &&
+    Object.values(value as object).every(grantsNothing)
+  );
+}
+
+/** Whether two capability grants allow the same, whatever their spelling. */
+function sameGrant(a: unknown, b: unknown): boolean {
+  if (grantsNothing(a) && grantsNothing(b)) return true;
+  if (Array.isArray(a) || Array.isArray(b))
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, i) => sameGrant(item, b[i]))
+    );
+  if (
+    a !== null &&
+    b !== null &&
+    typeof a === 'object' &&
+    typeof b === 'object'
+  )
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) =>
+      sameGrant(
+        (a as Record<string, unknown>)[key],
+        (b as Record<string, unknown>)[key],
+      ),
+    );
+  return a === b;
+}
+
 export async function buildPlatformUi(
   out: string,
 ): Promise<PlatformUiDescription> {
+  // Taken once: `nsh.json` declares it and the package is checked against
+  // it, so a grant added to `platformUiCapabilities` reaches the signed
+  // package with no other edit.
+  const capabilities = platformUiCapabilities();
   const info = resolveBuildInfo();
   const version = platformUiVersion(productVersion(), info.commit);
   const work = fs.mkdtempSync(
@@ -94,7 +133,7 @@ export async function buildPlatformUi(
     fs.mkdirSync(root);
     fs.mkdirSync(keys);
     copySources(root);
-    preparePlatformUi(root);
+    preparePlatformUi(root, capabilities);
     // Signed with a key made here and thrown away: it only proves to
     // `extract` that the files arrived as `nsh publish` wrote them.
     nsh(['keygen', path.join(keys, 'root')], work, cache);
@@ -139,8 +178,26 @@ export async function buildPlatformUi(
       root,
       cache,
     );
-    const capabilities = path.join(work, 'capabilities.json');
-    fs.writeFileSync(capabilities, JSON.stringify(platformUiCapabilities()));
+    // `nsh publish` writes the grant in its own form: it fills in empty
+    // lists and leaves out `false` (`{ runtimeOrigin: true }` becomes
+    // `{ hosts: [], runtimeOrigin: true }`). Read what it declared, require
+    // it to grant exactly what `nsh.json` asked, and check the package
+    // against that, so any spelling of a grant reaches the signed package.
+    const [declared] = (
+      await runNshpkg<{
+        results: { ok: boolean; capabilities?: unknown; error?: string }[];
+      }>(['verify', '--root', path.join(keys, 'root.pub'), published])
+    ).results;
+    if (!declared?.ok)
+      throw new Error(
+        `nsh publish wrote a package that does not verify: ${declared?.error}`,
+      );
+    if (!sameGrant(capabilities, declared.capabilities))
+      throw new Error(
+        `nsh.json grants ${JSON.stringify(capabilities)}, but nsh publish declared ${JSON.stringify(declared.capabilities)}.`,
+      );
+    const expected = path.join(work, 'capabilities.json');
+    fs.writeFileSync(expected, JSON.stringify(declared.capabilities));
     fs.mkdirSync(staged, { recursive: true });
     const input = await runNshpkg<{
       bytecodeVersion: string | null;
@@ -162,7 +219,7 @@ export async function buildPlatformUi(
       '--min-runtime',
       NSH_VERSION,
       '--capabilities',
-      capabilities,
+      expected,
     ]);
     const description: PlatformUiDescription = {
       format: 1,
