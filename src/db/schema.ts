@@ -1729,8 +1729,15 @@ export const appLiveActivities = snakeCase.table(
     /** When iOS removes an ended activity; null leaves it to iOS. */
     dismissAt: timestamp('dismiss_at'),
     startedAt: msTimestamp('started_at').notNull().defaultNow(),
+    /** When it last changed: its start, an update or its end. */
     updatedAt: msTimestamp('updated_at').notNull().defaultNow(),
     endedAt: msTimestamp('ended_at'),
+    /**
+     * The push `timestamp` of its current version: its start, then at
+     * least a second after the one before for each change, so it can run
+     * ahead of the clock. Internal; `updatedAt` is the wall-clock time.
+     */
+    pushAt: msTimestamp('push_at').notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex('app_live_activities_key_idx')

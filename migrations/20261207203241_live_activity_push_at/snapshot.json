@@ -1,0 +1,40 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7cfce645-7c64-4abe-97bb-9ef900b5615a",
+  "prevIds": [
+    "d3398386-b673-43f7-97f7-d1e4b6c7cd01",
+    "6d8cd7e6-c494-4805-a5f0-2f5fd6063b2a"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "app_live_activities", "push_at"],
+      "writes": [
+        "s|col|public.app_live_activities.push_at",
+        "n|col|public.app_live_activities.push_at",
+        "e|col|public.app_live_activities.push_at"
+      ],
+      "reads": ["n|tbl|public.app_live_activities", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_live_activities",
+        "name": "push_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

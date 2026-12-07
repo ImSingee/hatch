@@ -142,6 +142,11 @@ sealed class GlanceValue {
          * decimal from 1e-6 up to 1e21 and with an exponent (`1e-7`,
          * `1e+21`) outside. The digits are found here, not taken from
          * `Double.toString`, which is not always the shortest (`4.9E-324`).
+         * Of the decimals with the fewest digits that read back as the
+         * number, the one closest to it: at a power of two the numbers
+         * that read back reach twice as far above it as below, so the
+         * nearest decimal of some length can miss while the next one up
+         * of that length reads back (2^-24 is `5.960464477539063e-8`).
          */
         override val text: String
             get() {
@@ -150,12 +155,7 @@ sealed class GlanceValue {
                 if (value == 0.0) return "0"
                 val magnitude = kotlin.math.abs(value)
                 val exact = java.math.BigDecimal(magnitude)
-                // The closest decimal of the fewest digits that reads back the same.
-                val shortest =
-                    (1..17).asSequence()
-                        .map { exact.round(java.math.MathContext(it, java.math.RoundingMode.HALF_EVEN)) }
-                        .first { it.toDouble() == magnitude }
-                        .stripTrailingZeros()
+                val shortest = (1..17).firstNotNullOf { closestOf(exact, magnitude, it) }.stripTrailingZeros()
                 val digits = shortest.unscaledValue().toString()
                 val count = digits.length
                 // value = 0.digits × 10^point
@@ -173,6 +173,22 @@ sealed class GlanceValue {
                     }
                 return if (value < 0) "-$body" else body
             }
+
+        private companion object {
+            /**
+             * The decimal of `digits` significant digits closest to `exact`
+             * (ties to even) that reads back as `magnitude`, or null when
+             * neither neighbor of that length does.
+             */
+            fun closestOf(exact: java.math.BigDecimal, magnitude: Double, digits: Int): java.math.BigDecimal? {
+                fun rounded(mode: java.math.RoundingMode) = exact.round(java.math.MathContext(digits, mode))
+                val nearest = rounded(java.math.RoundingMode.HALF_EVEN)
+                if (nearest.toDouble() == magnitude) return nearest
+                val down = rounded(java.math.RoundingMode.DOWN)
+                val other = if (nearest.compareTo(down) == 0) rounded(java.math.RoundingMode.UP) else down
+                return other.takeIf { it.toDouble() == magnitude }
+            }
+        }
     }
 
     data class Bool(val value: Boolean) : GlanceValue() {
