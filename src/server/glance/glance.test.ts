@@ -284,6 +284,54 @@ describe('the APNs request', () => {
 });
 
 describe('the App glance endpoints', () => {
+  it('decide on the live deployment after the body arrived', async () => {
+    await seed(['widget'], ['widget']);
+    const body = JSON.stringify(widgetInput);
+    const timestamp = String(Date.now());
+    // The App is redeployed without the capability while its request's
+    // body is still in flight.
+    const stream = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        await db.insert(schema.deployments).values({
+          id: `${APP}-deployment-2`,
+          appId: APP,
+          version: 2,
+          compatibilityVersion: 2,
+          status: 'deployed',
+          manifestNormalized: {
+            id: APP,
+            name: 'Glance App',
+            app: { runtime: 'native', native: [] },
+            backend: { entry: 'backend/main.ts' },
+          },
+        });
+        await db
+          .update(schema.apps)
+          .set({ currentDeploymentId: `${APP}-deployment-2` })
+          .where(eq(schema.apps.id, APP));
+        controller.enqueue(new TextEncoder().encode(body));
+        controller.close();
+      },
+    });
+    const response = await handleGlanceRequest({
+      request: new Request(
+        `https://hatch.example.test/api/app/${APP}/glance/widgets/update`,
+        {
+          method: 'POST',
+          headers: {
+            'x-hatch-timestamp': timestamp,
+            'x-hatch-signature': hatchSignature(SECRET, timestamp, body),
+          },
+          body: stream,
+          duplex: 'half',
+        } as RequestInit,
+      ),
+    });
+    expect(response.status).toBe(403);
+    expect(await errorOf(response)).toBe('GLANCE_NOT_GRANTED');
+    expect(await db.query.appGlanceWidgets.findMany()).toEqual([]);
+  });
+
   it('need the capability declared and granted, checked on every call', async () => {
     await seed(['widget'], []);
     expect(await errorOf(await call('widgets/update', widgetInput))).toBe(

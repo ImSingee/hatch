@@ -80,21 +80,11 @@ export async function handleGlanceRequest({
     });
   }
 
-  const app = await db.query.apps.findFirst({
+  const signer = await db.query.apps.findFirst({
     where: { id: parsed.id },
-    columns: {
-      id: true,
-      status: true,
-      currentDeploymentId: true,
-      signingSecret: true,
-    },
+    columns: { status: true, signingSecret: true },
   });
-  if (
-    !app ||
-    app.status === 'archived' ||
-    !app.currentDeploymentId ||
-    !app.signingSecret
-  ) {
+  if (!signer || signer.status === 'archived' || !signer.signingSecret) {
     return failure(404, 'NOT_FOUND', 'Not found');
   }
 
@@ -103,12 +93,23 @@ export async function handleGlanceRequest({
     return failure(413, 'PAYLOAD_TOO_LARGE', 'Payload too large');
   }
   const verified = verifyHatchSignature({
-    secret: app.signingSecret,
+    secret: signer.signingSecret,
     timestamp: request.headers.get(HATCH_TIMESTAMP_HEADER),
     signature: request.headers.get(HATCH_SIGNATURE_HEADER),
     payload: rawBody,
   });
   if (!verified) return failure(403, 'FORBIDDEN', 'Forbidden');
+
+  // The body can arrive long after the request began (a draining backend
+  // may send it slowly): the App and its live deployment are read now, so a
+  // redeploy or archive meanwhile decides the request.
+  const app = await db.query.apps.findFirst({
+    where: { id: parsed.id },
+    columns: { id: true, status: true, currentDeploymentId: true },
+  });
+  if (!app || app.status === 'archived' || !app.currentDeploymentId) {
+    return failure(404, 'NOT_FOUND', 'Not found');
+  }
 
   try {
     await assertSupportedDeployment(app.currentDeploymentId);

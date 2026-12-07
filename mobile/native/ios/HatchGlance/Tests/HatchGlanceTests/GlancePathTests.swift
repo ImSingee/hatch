@@ -104,9 +104,17 @@ final class GlancePathTests: XCTestCase {
             [.move(.init(x: 0, y: 0)), .line(.init(x: 1e200, y: 1))])
         let far = try GlancePath.parse("M-1e308 0 A1 1 0 0 1 1e308 0")
         XCTAssertEqual(far.last, .line(.init(x: 1e308, y: 0)))
-        let relative = try GlancePath.parse("M1e308 0 a1 1 0 0 1 1e308 0")
-        guard case .line(let to)? = relative.last else { return XCTFail("an overflowing arc draws a line") }
-        XCTAssertEqual(to.y, 0)
+    }
+
+    /// Relative steps can add up past a `Double`: such data is refused, so
+    /// every point the parser returns is finite.
+    func testPointsThatOverflowAreRefused() {
+        for data in [
+            "M1e308 0 l1e308 0", "M1e308 0 a1 1 0 0 1 1e308 0", "M0 1e308 c0 0 0 1e308 0 1e308",
+            "M1e308 1 h1e308", "M1e308 0 q1e308 0 1 1",
+        ] {
+            XCTAssertThrowsError(try GlancePath.parse(data), data)
+        }
     }
 
     func testMalformedDataThrows() {

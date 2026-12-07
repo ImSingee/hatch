@@ -19,6 +19,18 @@ public enum GlancePathCommand: Hashable, Sendable {
     case close
 }
 
+extension GlancePathCommand {
+    /// Whether every point of the command is finite.
+    var isFinite: Bool {
+        func finite(_ point: GlancePoint) -> Bool { point.x.isFinite && point.y.isFinite }
+        switch self {
+        case .move(let to), .line(let to): return finite(to)
+        case .cubic(let c1, let c2, let to): return finite(c1) && finite(c2) && finite(to)
+        case .close: return true
+        }
+    }
+}
+
 /// SVG path data (`d`) as `GlancePathCommand`s: relative commands resolved,
 /// `H`/`V` as lines, `S`/`Q`/`T` and elliptical arcs as cubic Béziers.
 /// Glance icons are drawn this way on a 24-point grid.
@@ -34,7 +46,9 @@ public enum GlancePath {
         return try? parse(data)
     }
 
-    /// Parses `d`; throws on a command or number it cannot read.
+    /// Parses `d`; throws on a command or number it cannot read, and on a
+    /// point that does not fit a `Double` (relative steps that add up past
+    /// it): every point it returns is finite.
     public static func parse(_ d: String) throws -> [GlancePathCommand] {
         var scanner = Scanner(Array(d.utf8))
         var out: [GlancePathCommand] = []
@@ -63,6 +77,7 @@ public enum GlancePath {
             }
             var cubicControl: GlancePoint?
             var quadControl: GlancePoint?
+            let emitted = out.count
             switch letter | 0x20 {  // lowercased
             case UInt8(ascii: "m"):
                 let to = point(try scanner.number(), try scanner.number())
@@ -128,6 +143,9 @@ public enum GlancePath {
             default:
                 throw ParseError(description: "Unknown command \(Character(Unicode.Scalar(letter))).")
             }
+            guard out[emitted...].allSatisfy(\.isFinite) else {
+                throw ParseError(description: "A point overflows before offset \(scanner.offset).")
+            }
             lastCubic = cubicControl
             lastQuad = quadControl
         }
@@ -144,7 +162,8 @@ public enum GlancePath {
     /// An elliptical arc as cubic Béziers of at most 90° each (SVG 1.1
     /// implementation notes, F.6.5 and F.6.6: out-of-range radii scale up).
     /// An arc whose ellipse overflows a `Double` (radii or endpoints far
-    /// apart in magnitude) is drawn as a line, like one with a zero radius.
+    /// apart in magnitude) is drawn as a line, like one with a zero radius;
+    /// `parse` refuses one whose points (the endpoint included) do not fit.
     static func arc(
         from p0: GlancePoint, rx rxIn: Double, ry ryIn: Double, rotation: Double, largeArc: Bool, sweep: Bool,
         to p1: GlancePoint

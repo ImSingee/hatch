@@ -637,11 +637,6 @@ function checkData(checker: Checker, data: unknown, path: string) {
   }
 }
 
-/**
- * Check a glance document for `surface`: its shape, vocabularies and
- * limits. Returns the document as sent (it is already normalized: the
- * validator adds nothing) or the problems, each with a JSON path.
- */
 /** A surrogate without its pair. */
 const UNPAIRED_SURROGATE =
   /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -669,6 +664,11 @@ function unstorableString(value: unknown, path: string): string | null {
   return null;
 }
 
+/**
+ * Check a glance document for `surface`: its shape, vocabularies and
+ * limits. Returns the document as sent (it is already normalized: the
+ * validator adds nothing) or the problems, each with a JSON path.
+ */
 export function validateGlanceDocument(
   value: unknown,
   surface: GlanceSurface,
@@ -737,8 +737,11 @@ export function validateGlanceDocument(
     }
   }
   // PostgreSQL's jsonb refuses U+0000 and unpaired surrogates: refuse them
-  // here, where the App learns which value, not as a failed write.
-  const unstorable = unstorableString(value, '$');
+  // here, where the App learns which value, not as a failed write. Only in
+  // a document whose shape passed: its depth is bounded then, while a
+  // refused one (say, deeply nested arrays in `data`) is not walked.
+  const unstorable =
+    checker.issues.length === 0 ? unstorableString(value, '$') : null;
   if (unstorable) {
     checker.fail(
       unstorable,

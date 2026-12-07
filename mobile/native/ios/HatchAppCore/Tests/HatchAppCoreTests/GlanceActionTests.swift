@@ -58,8 +58,9 @@ final class GlanceActionTests: XCTestCase {
         let failure: Error?
         /// When set, `start` waits for it before the App would run.
         let hold: Latch?
-        /// Runs inside the App's start, on the starting thread; set before the run.
-        var starting: @Sendable () -> Void = {}
+        /// Runs inside the App's start, on the starting thread, with the
+        /// engine's `failed`; set before the run.
+        var starting: @Sendable (_ failed: HeadlessEngineFailure) -> Void = { _ in }
         /// How long `start` takes before the App runs; cancelling does not shorten it.
         let delay: TimeInterval
         /// When above 0, `start` lets the App run first and returns this
@@ -97,7 +98,7 @@ final class GlanceActionTests: XCTestCase {
             let starting = self.starting
             let allowed = runApp {
                 lock.withLock { _started = (appId, capability, params, handlers.keys.sorted()) }
-                starting()
+                starting(failed)
             }
             lock.withLock { _allowed = allowed }
             guard allowed else { throw CancellationError() }
@@ -246,31 +247,25 @@ final class GlanceActionTests: XCTestCase {
         XCTAssertNil(launcher.started)
     }
 
-    /// A timeout while the App starts ends the run only once the start returned.
-    func testATimeoutWhileTheAppStartsEndsTheRunOnlyAfterTheStart() async {
-        let ended = Flag()
+    /// An end that comes while the App starts (here the App failing inside
+    /// its start, which ends the run as the timer does) is delivered only
+    /// once the start returned.
+    func testAnEndWhileTheAppStartsEndsTheRunOnlyAfterTheStart() async {
+        let runReturned = DispatchSemaphore(value: 0)
         let launcher = FakeLauncher()
-        launcher.starting = {
-            // The timer fires while the App starts; the run has not ended.
-            Thread.sleep(forTimeInterval: 0.4)
-            XCTAssertFalse(ended.value)
+        launcher.starting = { failed in
+            // Recorded now, on the starting thread...
+            failed("app_error", "Uncaught TypeError")
+            // ...but the run does not end while the start runs.
+            XCTAssertEqual(runReturned.wait(timeout: .now() + 0.3), .timedOut)
         }
-        let outcome = await GlanceActionDispatcher(launcher: launcher, timeout: 0.05).run(widgetTap)
-        ended.value = true
-        XCTAssertEqual(outcome, .timedOut)
-        XCTAssertEqual(launcher.allowed, true)
+        let outcome = await GlanceActionDispatcher(launcher: launcher, timeout: 30).run(widgetTap)
+        runReturned.signal()
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertNotNil(launcher.started)
         let stopped = await launcher.handle.stopped(within: 3)
         XCTAssertTrue(stopped)
         XCTAssertEqual(launcher.handle.stops, 1)
-    }
-
-    final class Flag: @unchecked Sendable {
-        private let lock = NSLock()
-        private var _value = false
-        var value: Bool {
-            get { lock.withLock { _value } }
-            set { lock.withLock { _value = newValue } }
-        }
     }
 
     /// An App that ran before the timeout, in an engine handed over after it, is stopped.
@@ -280,7 +275,7 @@ final class GlanceActionTests: XCTestCase {
         let outcome = await GlanceActionDispatcher(launcher: launcher, timeout: 0.1).run(widgetTap)
         XCTAssertEqual(outcome, .timedOut)
         XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
-        XCTAssertEqual(launcher.allowed, true)
+        XCTAssertNotNil(launcher.started)
         let stopped = await launcher.handle.stopped(within: 3)
         XCTAssertTrue(stopped)
         XCTAssertEqual(launcher.handle.stops, 1)

@@ -153,6 +153,12 @@ describe('glance documents', () => {
     expect(
       paths(layout({ type: 'gauge', value: 50, min: 0, max: 100 }), 'widget'),
     ).toEqual([]);
+    // A value nested past any stack, under the request size limit, is
+    // refused by its shape, not walked.
+    const deep = JSON.parse(`${'['.repeat(30_000)}${']'.repeat(30_000)}`);
+    expect(
+      paths({ ...layout(text('x')), data: { x: deep } }, 'widget'),
+    ).toEqual(['data.x']);
   });
 });
 
