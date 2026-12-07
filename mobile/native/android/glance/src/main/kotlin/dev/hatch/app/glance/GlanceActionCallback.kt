@@ -44,13 +44,30 @@ object GlanceActionKeys {
  * Without a handler a tap does nothing.
  */
 object GlanceActionCenter {
+    /**
+     * Runs a tap. It is called inside Glance's action broadcast receiver,
+     * which Glance holds open (`goAsync`) until the handler returns; that
+     * open receiver is also what keeps a process started for the tap from
+     * being cached or frozen while the App's engine runs. So the handler
+     * either waits for the tap to end (awaiting the dispatcher, at most its
+     * 25 s timeout) or hands the tap to a component that keeps the process
+     * running in its place, such as expedited WorkManager work, and returns.
+     * It never returns before the tap ends without such an owner (a coroutine
+     * launched in a scope of its own, say): nothing would keep the process
+     * running, and the tap could stop halfway without a word.
+     *
+     * Android stops a receiver that runs too long, and how long it allows
+     * depends on the system version and on how the broadcast was sent
+     * (Glance marks its tap broadcasts neither foreground nor background).
+     * A host app that cannot rely on 25 s fitting uses the hand-off.
+     */
     @Volatile var handler: (suspend (context: Context, request: GlanceActionRequest) -> Unit)? = null
 }
 
 /**
  * A glance button's tap, in the app process. Glance runs it inside a
- * broadcast receiver kept alive (`goAsync`) until it returns, so the tap's
- * engine is waited for here.
+ * broadcast receiver kept open (`goAsync`) until [GlanceActionCenter.handler]
+ * returns; see there for how long a handler may take.
  */
 class GlanceActionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {

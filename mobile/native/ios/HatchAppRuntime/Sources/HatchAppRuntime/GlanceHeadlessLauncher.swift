@@ -23,12 +23,13 @@ public struct GlanceHeadlessLauncher: HeadlessEngineLauncher {
     }
 
     public func start(
-        appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall]
+        appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
+        failed: @escaping HeadlessEngineFailure
     ) async throws -> HeadlessEngineHandle {
         // Params are JSON values: carried across the actor hop as such.
         let box = UncheckedParams(params)
         return try await manager.startHeadless(
-            appId: appId, capability: capability, params: box.value, handlers: handlers)
+            appId: appId, capability: capability, params: box.value, handlers: handlers, failed: failed)
     }
 }
 
@@ -68,14 +69,21 @@ final class HeadlessEngine: HeadlessEngineHandle {
 /// so title, route and opening other Apps do nothing.
 private final class HeadlessShell: BridgeShell, @unchecked Sendable {
     weak var manager: AppEngineManager?
+    /// The session the engine started for (read on the main actor).
+    weak var session: EngineSession?
 
-    init(manager: AppEngineManager) { self.manager = manager }
+    init(manager: AppEngineManager, session: EngineSession) {
+        self.manager = manager
+        self.session = session
+    }
 
     func themeJSON() async -> String? { await MainActor.run { manager?.currentTheme } }
     func setTitle(_ title: String?) async {}
     func setRoute(_ route: String) async {}
     func openApp(slug: String, route: String) async -> Bool { false }
-    func unauthorized() async { await MainActor.run { manager?.delegate?.engineManagerUnauthorized() } }
+    func unauthorized() async {
+        await MainActor.run { if let session { manager?.engineUnauthorized(session) } }
+    }
     func deploymentStale() async {}
 }
 
@@ -89,11 +97,14 @@ extension AppEngineManager {
     /// `host.params`, and a grant of the base host calls plus the names of
     /// `handlers` (no capability prefixes). Its view is laid out here, since
     /// no window will. Not counted in the running Apps; stopped by its
-    /// handle or when the session changes. The App must still hold
-    /// `capability`, the one the tap came from: a widget or Live Activity
-    /// left on screen after its grant was revoked starts nothing.
+    /// handle, when the session changes, or when the task starting it is
+    /// cancelled (the tap gave up) before the App runs. The App must still
+    /// hold `capability`, the one the tap came from: a widget or Live
+    /// Activity left on screen after its grant was revoked starts nothing.
+    /// `failed` hears when the App fails once it runs.
     func startHeadless(
-        appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall]
+        appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
+        failed: @escaping HeadlessEngineFailure
     ) async throws -> HeadlessEngine {
         guard let session, AppScope.isAppId(appId) else {
             throw PlatformError(code: "unauthenticated", message: "Sign in to this instance again.")
@@ -103,24 +114,35 @@ extension AppEngineManager {
         do {
             let cacheRoot = cacheRoot(session.origin)
             let opened = try await openPackage(appId: appId, session: session, cacheRoot: cacheRoot) {
-                engine.running && self.session === session
+                engine.running && self.session === session && !Task.isCancelled
             }
+            // The description the package came with was read before the
+            // package's turn and its download or verification, which can
+            // take a while; the grant is decided on the App as it is now.
+            let app = try await session.client(transport).describeApp(appId)
+            // Nothing below waits: once these hold, the App runs.
             guard engine.running, self.session === session else { throw CancellationError() }
-            guard opened.app.nativeGrants.holds(capability) else {
+            try Task.checkCancellation()
+            guard app.nativeGrants.holds(capability) else {
                 throw PlatformError(
                     code: "permission_denied",
                     message: "This App does not hold the native capability \(capability).")
+            }
+            // Its rules (RPC methods, data) are the loaded deployment's.
+            guard (app.deploymentId ?? "") == opened.deploymentId else {
+                throw PlatformError(code: "unavailable", message: "The App changed while it opened. Try again.")
             }
             let build = Int(opened.package.info.build)
             let bridge = HostBridge(
                 origin: session.origin,
                 scope: AppScope(
-                    appId: appId, deploymentId: opened.deploymentId, rpcMethods: opened.app.rpcMethods,
-                    hasData: opened.app.hasData, nativeGrants: opened.app.nativeGrants)!,
-                credential: session.credential, transport: transport, shell: HeadlessShell(manager: self))
+                    appId: appId, deploymentId: opened.deploymentId, rpcMethods: app.rpcMethods,
+                    hasData: app.hasData, nativeGrants: app.nativeGrants)!,
+                credential: session.credential, transport: transport,
+                shell: HeadlessShell(manager: self, session: session))
             let setup = EngineSetup(
                 platform: "ios", route: "", packageBuild: build, appId: appId,
-                accountDirectory: session.accountDirectory, cacheRoot: cacheRoot, grants: opened.app.nativeGrants)
+                accountDirectory: session.accountDirectory, cacheRoot: cacheRoot, grants: app.nativeGrants)
 
             let view = NshAppView(frame: Self.headlessFrame)
             var limits = NshLimits()
@@ -133,8 +155,10 @@ extension AppEngineManager {
             try FileManager.default.createDirectory(at: setup.storageDirectory, withIntermediateDirectories: true)
             view.storageDirectory = setup.storageDirectory
             view.cacheOptions = NshCacheOptions(location: .directory(setup.cacheDirectory))
+            // An App that fails never answers: the tap ends now, not at its timeout.
             view.onError = { message in
                 NSLog("Hatch: the headless engine of App %@ failed: %@", appId, message)
+                failed("app_error", message)
             }
             // Neither the view nor the engine: releasing the view stops it.
             for name in bridge.hostCalls {

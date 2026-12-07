@@ -89,6 +89,26 @@ final class GlancePathTests: XCTestCase {
         XCTAssertEqual(try GlancePath.parse("M0 0a5 5 0 0110 0"), try GlancePath.parse("M0 0a5 5 0 0 1 10 0"))
     }
 
+    /// Path data is read from finite numbers, but what an arc computes from
+    /// them can still overflow a `Double`; it never brings the drawing down.
+    func testArcsWhoseMathOverflowsStayDrawable() throws {
+        // A huge rotation is the same turn as its remainder by 360°.
+        let turned = try GlancePath.parse("M0 0 A1 2 1e308 0 1 1 1")
+        let remainder = 1e308.truncatingRemainder(dividingBy: 360)
+        XCTAssertEqual(turned.count, try GlancePath.parse("M0 0 A1 2 \(remainder) 0 1 1 1").count)
+        guard case .cubic(_, _, let to)? = turned.last else { return XCTFail("a turned arc is still an arc") }
+        XCTAssertEqual(to, GlancePoint(x: 1, y: 1))
+        // Radii and coordinates whose squares or sums overflow draw a line.
+        XCTAssertEqual(
+            try GlancePath.parse("M0 0 A1e-200 1e-200 0 0 1 1e200 1"),
+            [.move(.init(x: 0, y: 0)), .line(.init(x: 1e200, y: 1))])
+        let far = try GlancePath.parse("M-1e308 0 A1 1 0 0 1 1e308 0")
+        XCTAssertEqual(far.last, .line(.init(x: 1e308, y: 0)))
+        let relative = try GlancePath.parse("M1e308 0 a1 1 0 0 1 1e308 0")
+        guard case .line(let to)? = relative.last else { return XCTFail("an overflowing arc draws a line") }
+        XCTAssertEqual(to.y, 0)
+    }
+
     func testMalformedDataThrows() {
         for data in ["12 12", "M1", "M1 2 X3 4", "M1 2z3 4", "M0 0a1 1 0 2 1 3 3"] {
             XCTAssertThrowsError(try GlancePath.parse(data), data)

@@ -14,36 +14,76 @@ final class GlanceActionTests: XCTestCase {
             private var _stops = 0
             var stops: Int { lock.withLock { _stops } }
             func stop() async { lock.withLock { _stops += 1 } }
+
+            /// Whether `stop()` was called within `timeout`: a run may stop
+            /// an engine that started late after it returned.
+            func stopped(within timeout: TimeInterval) async -> Bool {
+                await GlanceActionTests.eventually(within: timeout) { self.stops > 0 }
+            }
         }
+
+        typealias App = @Sendable (
+            _ params: [String: Any], _ handlers: [String: HeadlessHostCall], _ failed: HeadlessEngineFailure
+        ) async -> Void
 
         private let lock = NSLock()
         let handle = Handle()
         let failure: Error?
-        /// How long `start` takes; it does not stop early when cancelled.
+        /// How long `start` takes before the App runs; cancelling does not shorten it.
         let delay: TimeInterval
+        /// When above 0, `start` lets the App run first and returns this
+        /// much later: an App that answers while its engine is starting.
+        let returnDelay: TimeInterval
         /// Runs as the App, once the engine started.
-        let app: @Sendable (_ params: [String: Any], _ handlers: [String: HeadlessHostCall]) async -> Void
-        private(set) var started: (appId: String, capability: String, params: [String: Any], names: [String])?
+        let app: App
+        private var _started: (appId: String, capability: String, params: [String: Any], names: [String])?
+        var started: (appId: String, capability: String, params: [String: Any], names: [String])? {
+            lock.withLock { _started }
+        }
 
         init(
-            failure: Error? = nil, delay: TimeInterval = 0,
-            app: @escaping @Sendable ([String: Any], [String: HeadlessHostCall]) async -> Void = { _, _ in }
+            failure: Error? = nil, delay: TimeInterval = 0, returnDelay: TimeInterval = 0,
+            app: @escaping App = { _, _, _ in }
         ) {
             self.failure = failure
             self.delay = delay
+            self.returnDelay = returnDelay
             self.app = app
         }
 
         func start(
-            appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall]
+            appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
+            failed: @escaping HeadlessEngineFailure
         ) async throws -> HeadlessEngineHandle {
-            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            if delay > 0 { await GlanceActionTests.pause(delay) }
             if let failure { throw failure }
-            lock.withLock { started = (appId, capability, params, handlers.keys.sorted()) }
+            lock.withLock { _started = (appId, capability, params, handlers.keys.sorted()) }
             let app = self.app
-            Task { await app(params, handlers) }
+            if returnDelay > 0 {
+                await app(params, handlers, failed)
+                await GlanceActionTests.pause(returnDelay)
+            } else {
+                Task { await app(params, handlers, failed) }
+            }
             return handle
         }
+    }
+
+    /// Sleeps `seconds` whether or not the task is cancelled.
+    static func pause(_ seconds: TimeInterval) async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { continuation.resume() }
+        }
+    }
+
+    /// Whether `condition` holds within `timeout`, checked every few milliseconds.
+    static func eventually(within timeout: TimeInterval, _ condition: @escaping @Sendable () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() >= deadline { return false }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return true
     }
 
     private static func requestId(_ params: [String: Any]) -> String? {
@@ -77,7 +117,7 @@ final class GlanceActionTests: XCTestCase {
 
     func testTheAppsAnswerEndsTheRunAndStopsTheEngine() async {
         for ok in [true, false] {
-            let launcher = FakeLauncher { params, handlers in
+            let launcher = FakeLauncher { params, handlers, _ in
                 let answer = await handlers["hatch.native.widget.actionDone"]?(
                     ["requestId": Self.requestId(params) ?? "", "ok": ok])
                 XCTAssertEqual(answer?["ok"] as? Bool, true)
@@ -89,12 +129,14 @@ final class GlanceActionTests: XCTestCase {
             XCTAssertEqual(launcher.started?.capability, "widget")
             XCTAssertEqual(launcher.started?.names, ["hatch.native.widget.actionDone"])
             XCTAssertEqual(launcher.started.flatMap { Self.requestId($0.params) }, "r1")
+            let stopped = await launcher.handle.stopped(within: 2)
+            XCTAssertTrue(stopped)
             XCTAssertEqual(launcher.handle.stops, 1)
         }
     }
 
     func testAnotherRequestsOrAMalformedAnswerIsIgnoredUntilTheTimeout() async {
-        let launcher = FakeLauncher { _, handlers in
+        let launcher = FakeLauncher { _, handlers, _ in
             let done = handlers["hatch.native.live-activity.actionDone"]
             let stale = await done?(["requestId": "someone-else", "ok": true])
             XCTAssertEqual(stale?["code"] as? String, "not_found")
@@ -108,17 +150,21 @@ final class GlanceActionTests: XCTestCase {
             .run(activityTap)
         XCTAssertEqual(outcome, .timedOut)
         XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 0.2)
+        let stopped = await launcher.handle.stopped(within: 2)
+        XCTAssertTrue(stopped)
         XCTAssertEqual(launcher.handle.stops, 1)
     }
 
     func testOnlyTheFirstAnswerCounts() async {
-        let launcher = FakeLauncher { params, handlers in
+        let launcher = FakeLauncher { params, handlers, _ in
             let done = handlers["hatch.native.widget.actionDone"]
             _ = await done?(["requestId": Self.requestId(params) ?? "", "ok": false])
             _ = await done?(["requestId": Self.requestId(params) ?? "", "ok": true])
         }
         let outcome = await GlanceActionDispatcher(launcher: launcher, timeout: 5).run(widgetTap)
         XCTAssertEqual(outcome, .failed)
+        let stopped = await launcher.handle.stopped(within: 2)
+        XCTAssertTrue(stopped)
         XCTAssertEqual(launcher.handle.stops, 1)
     }
 
@@ -131,24 +177,55 @@ final class GlanceActionTests: XCTestCase {
         XCTAssertEqual(launcher.handle.stops, 0)
     }
 
-    func testTheTimeoutHoldsWhileTheEngineStartsAndALateEngineIsStopped() async throws {
+    func testAnAppThatFailsInItsEngineEndsTheRunWithoutWaitingForTheTimeout() async {
+        let launcher = FakeLauncher { _, _, failed in failed("app_error", "Uncaught TypeError") }
+        let started = Date()
+        let outcome = await GlanceActionDispatcher(launcher: launcher, timeout: 5).run(widgetTap)
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        let stopped = await launcher.handle.stopped(within: 2)
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(launcher.handle.stops, 1)
+    }
+
+    func testTheTimeoutHoldsWhileTheEngineStartsAndALateEngineIsStopped() async {
         let launcher = FakeLauncher(delay: 0.6)
         let started = Date()
         let outcome = await GlanceActionDispatcher(launcher: launcher, timeout: 0.1).run(widgetTap)
         XCTAssertEqual(outcome, .timedOut)
         XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
-        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let stopped = await launcher.handle.stopped(within: 3)
+        XCTAssertTrue(stopped)
         XCTAssertNotNil(launcher.started)
+        XCTAssertEqual(launcher.handle.stops, 1)
+    }
+
+    /// The App can answer before `start` returns; the run ends then, not
+    /// when `start` does, and the engine still stops once it is handed over.
+    func testAnAnswerWhileTheEngineIsStillStartingEndsTheRunAtOnce() async {
+        let launcher = FakeLauncher(returnDelay: 1) { params, handlers, _ in
+            let done = handlers["hatch.native.widget.actionDone"]
+            _ = await done?(["requestId": Self.requestId(params) ?? "", "ok": true])
+        }
+        let started = Date()
+        let outcome = await GlanceActionDispatcher(launcher: launcher, timeout: 5).run(widgetTap)
+        XCTAssertEqual(outcome, .ok)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.8)
+        let stopped = await launcher.handle.stopped(within: 3)
+        XCTAssertTrue(stopped)
         XCTAssertEqual(launcher.handle.stops, 1)
     }
 
     func testCancellingTheRunStopsTheEngine() async {
         let launcher = FakeLauncher()
         let run = Task { await GlanceActionDispatcher(launcher: launcher, timeout: 30).run(widgetTap) }
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        let running = await Self.eventually(within: 2) { launcher.started != nil }
+        XCTAssertTrue(running)
         run.cancel()
         let outcome = await run.value
         XCTAssertEqual(outcome, .failed)
+        let stopped = await launcher.handle.stopped(within: 2)
+        XCTAssertTrue(stopped)
         XCTAssertEqual(launcher.handle.stops, 1)
     }
 }

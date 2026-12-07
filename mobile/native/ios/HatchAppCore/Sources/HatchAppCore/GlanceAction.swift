@@ -74,6 +74,10 @@ public protocol HeadlessEngineHandle: AnyObject, Sendable {
     func stop() async
 }
 
+/// How a started headless engine reports that its App failed (NSH's error
+/// for it, such as an exception at startup): such an App never answers.
+public typealias HeadlessEngineFailure = @Sendable (_ code: String, _ message: String) -> Void
+
 /// Starts an App's engine with no window: what each runtime supplies.
 public protocol HeadlessEngineLauncher: Sendable {
     /// Starts `appId`'s live package with `params` added to its
@@ -81,23 +85,26 @@ public protocol HeadlessEngineLauncher: Sendable {
     /// `handlers` registered; returns once the engine runs. Throws when the
     /// App cannot start (no session, not native, a refused package) or no
     /// longer holds the native `capability` the tap came from (a revoked
-    /// grant), before any of its code runs.
+    /// grant), before any of its code runs; once it runs, `failed` hears
+    /// (on any thread) when the App fails.
     func start(
-        appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall]
+        appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
+        failed: @escaping HeadlessEngineFailure
     ) async throws -> HeadlessEngineHandle
 }
 
 public enum GlanceActionOutcome: Equatable, Sendable {
     /// The App answered `{ ok: true }`.
     case ok
-    /// The App answered `{ ok: false }`, or its engine could not start.
+    /// The App answered `{ ok: false }`, its engine could not start, or the
+    /// App failed in it.
     case failed
     /// The App did not answer in time.
     case timedOut
 }
 
 /// Runs glance taps: one fresh headless engine per tap, stopped when the App
-/// answers for the request or after the timeout.
+/// answers for the request, fails, or after the timeout.
 public final class GlanceActionDispatcher: Sendable {
     public static let timeout: TimeInterval = 25
 
@@ -142,7 +149,8 @@ public final class GlanceActionDispatcher: Sendable {
             do {
                 let handle = try await launcher.start(
                     appId: request.appId, capability: request.source.capability,
-                    params: request.engineParams(requestId: requestId), handlers: [request.doneCall: done])
+                    params: request.engineParams(requestId: requestId), handlers: [request.doneCall: done],
+                    failed: { _, _ in waiter.finish(.failed) })
                 if !engine.attach(handle) { await handle.stop() }
             } catch {
                 waiter.finish(.failed)
@@ -156,13 +164,13 @@ public final class GlanceActionDispatcher: Sendable {
         timer.cancel()
         if let handle = engine.conclude() {
             await handle.stop()
-        } else if outcome == .timedOut || Task.isCancelled {
-            // Still starting: it stops when it does.
-            launch.cancel()
         } else {
-            // The App answered (or the start failed) while `start` was
-            // returning: its engine is stopped before the run ends.
-            await launch.value
+            // Still starting, or (the App answered or failed while `start`
+            // was returning) about to return: the run ends now, within its
+            // deadline, and the launch stops the engine as soon as it has
+            // one. Cancelling it keeps a start that is still loading from
+            // running the App at all.
+            launch.cancel()
         }
         return outcome
     }

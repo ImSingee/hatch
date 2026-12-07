@@ -302,7 +302,7 @@ public final class AppEngineManager {
         }
         let start = route ?? ledger.route(of: appId) ?? ""
         for victim in ledger.start(appId, route: start) { stopEngine(victim) }
-        let shell = EngineShell(appId: appId, manager: self)
+        let shell = EngineShell(appId: appId, manager: self, session: session)
         let bridge = HostBridge(
             origin: session.origin, scope: scope, credential: session.credential, transport: transport, shell: shell)
         let view = NshAppView()
@@ -609,7 +609,10 @@ public final class AppEngineManager {
         return delegate?.engineManager(openApp: slug, route: route, origin: engine.session.origin.absoluteString) ?? false
     }
 
-    fileprivate func engineUnauthorized() {
+    /// Only for the session signed in now: a call that went out before the
+    /// user switched instances (or signed in again) says nothing about it.
+    func engineUnauthorized(_ session: EngineSession) {
+        guard session === self.session else { return }
         delegate?.engineManagerUnauthorized()
     }
 
@@ -648,10 +651,13 @@ private final class EngineShell: BridgeShell, @unchecked Sendable {
     weak var manager: AppEngineManager?
     /// The engine this shell serves (set once, on the main actor).
     weak var engine: AppEngine?
+    /// The session the engine runs for (read on the main actor).
+    weak var session: EngineSession?
 
-    init(appId: String, manager: AppEngineManager) {
+    init(appId: String, manager: AppEngineManager, session: EngineSession) {
         self.appId = appId
         self.manager = manager
+        self.session = session
     }
 
     func themeJSON() async -> String? { await MainActor.run { manager?.currentTheme } }
@@ -667,7 +673,9 @@ private final class EngineShell: BridgeShell, @unchecked Sendable {
             return manager?.engineOpen(engine, slug: slug, route: route) ?? false
         }
     }
-    func unauthorized() async { await MainActor.run { manager?.engineUnauthorized() } }
+    func unauthorized() async {
+        await MainActor.run { if let session { manager?.engineUnauthorized(session) } }
+    }
     func deploymentStale() async {
         await MainActor.run { if let engine { manager?.engineDeploymentStale(engine) } }
     }

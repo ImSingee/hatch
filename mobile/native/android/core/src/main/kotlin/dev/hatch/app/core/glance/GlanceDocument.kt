@@ -61,11 +61,16 @@ class GlanceDocument(
     /** How full `progress` is, 0-1: its bound number, or else its own value (0 without either). */
     fun progress(node: GlanceNode.Progress): Double = clampUnit(number(node.bind) ?: node.value ?: 0.0)
 
-    /** How full `gauge` is: `(value - min) / (max - min)`, clamped to 0-1 (0 when `max` is not above `min`). */
+    /**
+     * How full `gauge` is: `(value - min) / (max - min)`, clamped to 0-1 (0
+     * when `max` is not above `min`, or so far above it that the span is not
+     * a finite number). A numerator that overflows keeps its sign and clamps.
+     */
     fun gauge(node: GlanceNode.Gauge): Double {
         val value = number(node.bind) ?: node.value ?: node.min
-        if (!(node.max > node.min)) return 0.0
-        return clampUnit((value - node.min) / (node.max - node.min))
+        val span = node.max - node.min
+        if (!(span > 0.0) || !span.isFinite()) return 0.0
+        return clampUnit((value - node.min) / span)
     }
 
     /** The number bound to `key`; a value of another kind binds like a missing one. */

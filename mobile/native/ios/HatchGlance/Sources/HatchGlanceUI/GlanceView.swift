@@ -361,15 +361,23 @@
                 ) { label }
                 .buttonStyle(.borderedProminent)
                 .tint(context.color(node.resolvedColor))
+                // Whatever of the label fits, VoiceOver reads all of it.
+                .accessibilityLabel(Text(node.label))
             #else
                 label
             #endif
         }
 
+        /// A long label wraps to a second line and then shrinks a little
+        /// before it is cut, so a narrow widget still names the action.
         private var label: some View {
             HStack(spacing: 4) {
                 if let icon = node.icon { GlanceIconView(icon: icon, size: GlanceIconSize.sm.points) }
-                Text(node.label).font(.footnote.weight(.semibold)).lineLimit(1)
+                Text(node.label)
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
             }
         }
     }

@@ -28,6 +28,8 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
@@ -281,7 +283,11 @@ private class Drawing(
     @Composable
     private fun ButtonNode(node: GlanceNode.Button, modifier: GlanceModifier) {
         val action = actionRunCallback<GlanceActionCallback>(GlanceActionKeys.parameters(appId, node.action, source))
-        Box(modifier = modifier.clickable(action), contentAlignment = Alignment.Center) {
+        // Whatever of the label fits, TalkBack reads all of it.
+        Box(
+            modifier = modifier.clickable(action).semantics { contentDescription = node.label },
+            contentAlignment = Alignment.Center,
+        ) {
             Spacer(GlanceModifier.size(MIN_TOUCH_DP.dp))
             Row(
                 modifier =
@@ -295,7 +301,13 @@ private class Drawing(
                     Image(it, contentDescription = null, modifier = GlanceModifier.size(BUTTON_ICON_DP.dp))
                     Spacer(GlanceModifier.width(GlanceSpace.SM.points.dp))
                 }
-                Text(node.label, style = textStyle(GlanceTextStyle.FOOTNOTE, GlanceWeight.SEMIBOLD, node.color), maxLines = 1)
+                // A long label wraps to a second line before it is cut: Glance
+                // cannot shrink text to fit.
+                Text(
+                    node.label,
+                    style = textStyle(GlanceTextStyle.FOOTNOTE, GlanceWeight.SEMIBOLD, node.color),
+                    maxLines = BUTTON_LINES,
+                )
             }
         }
     }
@@ -305,6 +317,7 @@ private class Drawing(
         const val BUTTON_ALPHA = 0.16f
         const val BUTTON_RADIUS_DP = 16
         const val BUTTON_ICON_DP = 16
+        const val BUTTON_LINES = 2
         const val GAUGE_DP = 48
 
         /** Android's minimum touch target. */

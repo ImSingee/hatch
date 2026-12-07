@@ -202,7 +202,11 @@ receives `(appId, actionId, source)`, where `source` is
 - The App answers with `host.call('hatch.native.<capability>.actionDone',
   { requestId, ok })`, where the capability is `widget` for a widget's tap
   and `live-activity` for an activity's. The shell grants that one name to
-  that engine only, and stops the engine when the App answers or after 25 s.
+  that engine only, and stops the engine when the App answers, when it
+  fails, or after 25 s; calls the App queued before it stopped are refused.
+- The App must still hold that capability when it starts: the shell reads
+  the App again after loading its package and refuses the tap if the grant
+  was revoked (or the deployment changed) meanwhile.
 - In the App, `onGlanceAction(handler)` from `@hatch/app/native` runs the
   handler when the engine was started for a tap and answers for it.
 

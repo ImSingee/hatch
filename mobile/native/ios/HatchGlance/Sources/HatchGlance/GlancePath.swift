@@ -143,6 +143,8 @@ public enum GlancePath {
 
     /// An elliptical arc as cubic Béziers of at most 90° each (SVG 1.1
     /// implementation notes, F.6.5 and F.6.6: out-of-range radii scale up).
+    /// An arc whose ellipse overflows a `Double` (radii or endpoints far
+    /// apart in magnitude) is drawn as a line, like one with a zero radius.
     static func arc(
         from p0: GlancePoint, rx rxIn: Double, ry ryIn: Double, rotation: Double, largeArc: Bool, sweep: Bool,
         to p1: GlancePoint
@@ -151,7 +153,9 @@ public enum GlancePath {
         var rx = abs(rxIn)
         var ry = abs(ryIn)
         if rx == 0 || ry == 0 { return [.line(p1)] }
-        let phi = rotation * .pi / 180
+        // In degrees, of which only the remainder turns anything: a huge
+        // rotation would overflow in radians.
+        let phi = rotation.truncatingRemainder(dividingBy: 360) * .pi / 180
         let cosPhi = cos(phi)
         let sinPhi = sin(phi)
         let dx = (p0.x - p1.x) / 2
@@ -182,6 +186,9 @@ public enum GlancePath {
         var delta = angle(ux, uy, vx, vy)
         if !sweep && delta > 0 { delta -= 2 * .pi }
         if sweep && delta < 0 { delta += 2 * .pi }
+        guard rx.isFinite, ry.isFinite, cx.isFinite, cy.isFinite, theta.isFinite, delta.isFinite else {
+            return [.line(p1)]
+        }
 
         let segments = max(1, Int((abs(delta) / (.pi / 2)).rounded(.up)))
         let step = delta / Double(segments)
