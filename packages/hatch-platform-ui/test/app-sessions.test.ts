@@ -16,7 +16,12 @@ import {
   sessionEnded,
   sessionOf,
 } from '../app/core/app-sessions';
-import { openRequest, readAppList, shownApps } from '../app/core/apps';
+import {
+  openRequest,
+  readAppDetail,
+  readAppList,
+  shownApps,
+} from '../app/core/apps';
 
 const embedded = (sessionId: string) =>
   ({ sessionId, presentation: 'embedded' }) as const;
@@ -126,7 +131,7 @@ describe('Apps the screen lists and opens', () => {
         status: 'deployed',
         updatedAt: '2026-12-07T09:00:00.000Z',
         iconPath: '/api/app/a2/icon?v=k1',
-        view: { currentVersion: 3, frontend: { runtime: 'native' } },
+        view: { currentVersion: 3 },
       },
       {
         id: 'a1',
@@ -144,7 +149,7 @@ describe('Apps the screen lists and opens', () => {
         name: 'Herbs',
         status: 'failed',
         iconPath: 'https://elsewhere.example.test/icon.png',
-        view: { currentVersion: 1, frontend: { runtime: 'web' } },
+        view: { currentVersion: 1 },
       },
     ],
   });
@@ -164,9 +169,18 @@ describe('Apps the screen lists and opens', () => {
     expect(readAppList({})).toEqual([]);
   });
 
-  it('opens only an App with a live deployment, as its runtime runs', () => {
+  it('opens only an App with a live deployment, as GetApp says it runs', () => {
     const [seedSwap, allotment, , herbs] = list;
-    expect(openRequest(seedSwap)).toEqual({
+    // ListApps names no runtime: the App is read for it.
+    expect(openRequest(seedSwap)).toBeNull();
+    const detail = (id: string, runtime: string | undefined) =>
+      readAppDetail({
+        resource: {
+          ...list.find((app) => app.id === id),
+          view: { currentVersion: 3, frontend: runtime ? { runtime } : null },
+        },
+      });
+    expect(openRequest(detail('a2', 'native'))).toEqual({
       appId: 'a2',
       slug: 'seed-swap',
       name: 'Seed swap',
@@ -174,7 +188,11 @@ describe('Apps the screen lists and opens', () => {
       surface: 'app',
       route: '',
     });
-    expect(openRequest(herbs)?.runtime).toBe('web');
+    expect(openRequest(detail('a5', 'web'))?.runtime).toBe('web');
+    // A live App without a frontend, and one with nothing live.
+    expect(openRequest(detail('a5', undefined))).toBeNull();
+    expect(openRequest({ ...herbs, live: false, runtime: 'web' })).toBeNull();
     expect(openRequest(allotment)).toBeNull();
+    expect(() => readAppDetail({})).toThrow('The instance sent no App.');
   });
 });

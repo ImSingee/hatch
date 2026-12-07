@@ -148,6 +148,7 @@
       "untrustedPackage": "App 没有通过签名校验，因此没有启动。",
       "incompatiblePackage": "这个 App 需要其他版本的应用。请更新应用，或重新部署这个 App。",
       "tooMany": "打开的 App 太多了。请先关闭一个再试。",
+      "noFrontend": "这个 App 没有可以打开的界面。",
       "generic": "出了点问题，请重试。"
     }
   }

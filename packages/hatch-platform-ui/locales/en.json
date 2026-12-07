@@ -148,6 +148,7 @@
       "untrustedPackage": "The App failed its signature check, so it was not started.",
       "incompatiblePackage": "This App needs a different version of the app. Update the app, or deploy the App again.",
       "tooMany": "Too many Apps are open. Close one, then try again.",
+      "noFrontend": "This App has no screen to open.",
       "generic": "Something went wrong. Try again."
     }
   }

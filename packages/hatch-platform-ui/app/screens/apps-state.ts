@@ -13,6 +13,7 @@ import {
   openFailed,
   opened,
   opening,
+  openingUnder,
   runningSessions,
   sessionEnded,
 } from '../core/app-sessions';
@@ -20,7 +21,12 @@ import type { AppSessions } from '../core/app-sessions';
 import { openRequest } from '../core/apps';
 import type { AppSummary } from '../core/apps';
 import { oneAtATime } from '../core/promises';
-import type { AppsClosedReason, AppsOpenResponse } from '../host/contract';
+import { UiError } from '../core/errors';
+import type {
+  AppsClosedReason,
+  AppsOpenRequest,
+  AppsOpenResponse,
+} from '../host/contract';
 import type { Ctx } from './context';
 import { isCancelled } from './context';
 
@@ -85,6 +91,26 @@ export function createApps(ctx: Ctx) {
       }),
   );
 
+  /** What `apps.open` sends for the App: `ListApps` names no runtime, so
+   * the App is read for it (`GetApp`), as the Mobile app does. */
+  const requestFor = async (
+    app: AppSummary,
+  ): Promise<
+    AppsOpenRequest | Extract<AppsOpenResponse, { error: unknown }>
+  > => {
+    const listed = openRequest(app);
+    if (listed) return listed;
+    const detail = await ctx.instance.app(app.id);
+    return (
+      openRequest(detail) ?? {
+        error: {
+          code: detail.live ? 'no_frontend' : 'not_deployed',
+          message: '',
+        },
+      }
+    );
+  };
+
   /** The App whose session `sessionId` was: it has none now, because of
    * `reason`. */
   const end = (sessionId: string, reason: AppsClosedReason) => {
@@ -116,17 +142,25 @@ export function createApps(ctx: Ctx) {
 
     /** Asks the host to run the App, unless it runs or is opening. */
     open(app: AppSummary) {
-      const request = openRequest(app);
-      if (!hostApps || !request) return;
+      if (!hostApps || !app.live) return;
       if (!needsOpen(untracked(sessions), app.id)) return;
       const attempt = ++attempts;
       sessions.set(opening(untracked(sessions), app.id, attempt));
       const rest = { ...untracked(ended) };
       delete rest[app.id];
       ended.set(rest);
-      hostApps
-        .open(request)
+      requestFor(app)
+        .then((request) =>
+          // Closed, opened again or gone while the App was read: nothing
+          // to ask the host.
+          disposed || !openingUnder(untracked(sessions), app.id, attempt)
+            ? null
+            : 'error' in request
+              ? request
+              : hostApps.open(request),
+        )
         .then((answer) => {
+          if (!answer) return;
           if (disposed) {
             if (!('error' in answer))
               void hostApps.close(answer.sessionId).catch(() => undefined);
@@ -140,7 +174,15 @@ export function createApps(ctx: Ctx) {
         .catch((error) => {
           if (disposed) return;
           sessions.set(
-            openFailed(untracked(sessions), app.id, attempt, String(error)),
+            openFailed(
+              untracked(sessions),
+              app.id,
+              attempt,
+              String(error),
+              error instanceof UiError && error.code === 'not_found'
+                ? 'not_found'
+                : 'failed',
+            ),
           );
         });
     },
@@ -148,8 +190,9 @@ export function createApps(ctx: Ctx) {
     /** Opening a running App again brings it to the front, where the
      * host shows it on its own. */
     async showAgain(app: AppSummary): Promise<AppsOpenResponse | null> {
-      const request = openRequest(app);
-      return hostApps && request ? hostApps.open(request) : null;
+      if (!hostApps) return null;
+      const request = await requestFor(app);
+      return 'error' in request ? request : hostApps.open(request);
     },
 
     /** The user closed the App. */

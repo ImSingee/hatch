@@ -51,6 +51,17 @@ export function opening(
   return { ...state, [appId]: { kind: 'opening', attempt } };
 }
 
+/** Whether the App is still opening under `attempt`: not closed, nor
+ * opened again, since. */
+export function openingUnder(
+  state: AppSessions,
+  appId: string,
+  attempt: number,
+): boolean {
+  const current = sessionOf(state, appId);
+  return current?.kind === 'opening' && current.attempt === attempt;
+}
+
 /**
  * The host answered the open `attempt`. When the App is no longer opening
  * under that attempt (the user closed it, or the UI opened it again), the
@@ -63,8 +74,7 @@ export function opened(
   attempt: number,
   answer: AppsOpenResponse,
 ): { state: AppSessions; orphan: string | null } {
-  const current = sessionOf(state, appId);
-  const stale = current?.kind !== 'opening' || current.attempt !== attempt;
+  const stale = !openingUnder(state, appId, attempt);
   if ('error' in answer)
     return stale
       ? { state, orphan: null }
@@ -103,17 +113,17 @@ export function opened(
   };
 }
 
-/** The open `attempt` failed before the host answered (a timeout, a
- * refused call): as an answer with that error. */
+/** The open `attempt` failed before the host answered (the App could not
+ * be read, a timeout, a refused call): as an answer with that error,
+ * `failed` unless a code says more. */
 export function openFailed(
   state: AppSessions,
   appId: string,
   attempt: number,
   message: string,
+  code: AppsOpenErrorCode = 'failed',
 ): AppSessions {
-  return opened(state, appId, attempt, {
-    error: { code: 'failed', message },
-  }).state;
+  return opened(state, appId, attempt, { error: { code, message } }).state;
 }
 
 /** The user closed the App, or its failure was dismissed: it has no

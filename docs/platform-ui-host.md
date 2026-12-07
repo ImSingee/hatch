@@ -205,7 +205,9 @@ host's session manager owns: it outlives the views that show it, until the
 UI or the user closes it or the host ends it.
 
 The UI lists Apps with `AppService.ListApps` and opens only one with a live
-deployment. Without `apps.open` and `apps.close`, the Apps screen offers
+deployment. The list names no frontend runtime, so opening reads the App
+with `AppService.GetApp` first (as the Mobile app does); a live App without
+a frontend has nothing to open, and the UI says so without asking the host. Without `apps.open` and `apps.close`, the Apps screen offers
 **Open in browser** instead, which opens the instance's App page
 (`<origin>/app/<slug>/`, which signs in on its own) with `url.open`.
 
@@ -220,7 +222,7 @@ again after a session ended. Request:
   appId: string;
   slug: string; // as the instance listed it: the web player's address
   name: string; // for the host's own messages and window titles
-  runtime: 'native' | 'web'; // the live deployment's, as listed
+  runtime: 'native' | 'web'; // the live deployment's, from `GetApp`
   surface: 'app'; // `widget:<id>` is reserved for the Desk (below)
   route: string; // the App's own route; '' for its home
 }
@@ -335,8 +337,9 @@ known only at run time; the host may narrow it to the signed-in origin.
 - Connect JSON at `/api/rpc` (with `connect-protocol-version: 1`):
   `AgentService.ListSessions` (paged with `limit` and `cursor`, with each
   chat's `activity`), `GetSession`, `CreateSession`, `RenameSession`,
-  `DeleteSession`, `GetModelCatalog`, and `AppService.ListApps` (every
-  App at once: the method has no paging, so the list does not page).
+  `DeleteSession`, `GetModelCatalog`, `AppService.ListApps` (every App at
+  once: the method has no paging, so the list does not page) and `GetApp`
+  (an App's frontend runtime, read when it opens).
 - App icons from the authenticated icon route `ListApps` names
   (`/api/app/<id>/icon?v=<key>&size=64`), shown as `data:` URLs because an
   image URL cannot carry the token.

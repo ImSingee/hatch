@@ -22,6 +22,7 @@ const PNG = Uint8Array.from(
   (char) => char.charCodeAt(0),
 );
 
+/** As `ListApps` lists them: no frontend runtime, which `GetApp` has. */
 const APPS = [
   {
     id: 'a1',
@@ -30,7 +31,7 @@ const APPS = [
     status: 'deployed',
     updatedAt: '2026-12-07T09:00:00.000Z',
     iconPath: '/api/app/a1/icon?v=k1',
-    view: { currentVersion: 4, frontend: { runtime: 'native' } },
+    view: { currentVersion: 4 },
   },
   {
     id: 'a2',
@@ -38,7 +39,7 @@ const APPS = [
     name: 'Harvest log',
     status: 'deployed',
     updatedAt: '2026-12-07T08:00:00.000Z',
-    view: { currentVersion: 2, frontend: { runtime: 'web' } },
+    view: { currentVersion: 2 },
   },
   {
     id: 'a3',
@@ -54,15 +55,31 @@ const APPS = [
     name: 'Old plot',
     status: 'archived',
     updatedAt: '2026-12-01T07:00:00.000Z',
-    view: { currentVersion: 1, frontend: { runtime: 'web' } },
+    view: { currentVersion: 1 },
   },
 ];
+
+const RUNTIMES: Record<string, string> = { a1: 'native', a2: 'web' };
 
 function network(): OpenOptions['network'] {
   return {
     [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
       if (request.url.endsWith('/hatch.platform.v1.AppService/ListApps'))
         return { body: { resources: APPS } };
+      if (request.url.endsWith('/hatch.platform.v1.AppService/GetApp')) {
+        const { id } = JSON.parse(request.body ?? '{}') as { id: string };
+        const app = APPS.find((entry) => entry.id === id);
+        return app
+          ? {
+              body: {
+                resource: {
+                  ...app,
+                  view: { ...app.view, frontend: { runtime: RUNTIMES[id] } },
+                },
+              },
+            }
+          : { status: 404, body: { code: 'not_found' } };
+      }
       if (request.url.endsWith('/hatch.platform.v1.AgentService/ListSessions'))
         return { body: { sessions: [] } };
       if (

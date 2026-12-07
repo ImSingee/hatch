@@ -13,7 +13,7 @@ import {
   errorCodeOf,
   throwIfAborted,
 } from './errors';
-import { readAppList } from './apps';
+import { readAppDetail, readAppList } from './apps';
 import type { AppSummary } from './apps';
 import { streamRunEvents } from './stream';
 import type { StreamOptions, StreamResult } from './stream';
@@ -333,6 +333,13 @@ export class Instance {
   /** Every App the instance lists (`AppService.ListApps`, unpaged). */
   async listApps(signal?: AbortSignal): Promise<AppSummary[]> {
     return readAppList(await this.rpc('AppService', 'ListApps', {}, signal));
+  }
+
+  /** One App, with its frontend runtime (`GetApp`). */
+  async app(id: string, signal?: AbortSignal): Promise<AppSummary> {
+    return readAppDetail(
+      await this.rpc('AppService', 'GetApp', { id }, signal),
+    );
   }
 
   /** An App's icon (`AppSummary.iconPath`) at `size` pixels, as a `data:`

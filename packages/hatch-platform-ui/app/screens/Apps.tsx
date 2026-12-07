@@ -77,6 +77,8 @@ function openErrorText(code: string): string {
       return t('apps.error.incompatiblePackage');
     case 'too_many':
       return t('apps.error.tooMany');
+    case 'no_frontend':
+      return t('apps.error.noFrontend');
     default:
       return t('apps.error.generic');
   }

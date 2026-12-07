@@ -1,7 +1,8 @@
 /**
  * The instance's Apps as `AppService.ListApps` lists them (the CLI's and
  * the Mobile app's list): what the Apps screen shows and what opening one
- * sends the host.
+ * sends the host. The list names no frontend runtime; opening reads the App
+ * (`GetApp`) for it, as the Mobile app does.
  */
 import type { AppRuntime, AppsOpenRequest } from '../host/contract';
 import { UiError } from './errors';
@@ -28,7 +29,8 @@ export type AppSummary = {
   iconPath: string | null;
   /** Whether a deployment is live: only then is there anything to open. */
   live: boolean;
-  /** How the live deployment's frontend runs; `null` without one. */
+  /** How the live deployment's frontend runs; `null` without one, and in
+   * `ListApps`' entries, which leave it out (`GetApp` has it). */
   runtime: AppRuntime | null;
 };
 
@@ -77,6 +79,13 @@ export function readAppList(value: unknown): AppSummary[] {
   });
 }
 
+/** Reads `GetApp`'s answer: the App with its frontend runtime. */
+export function readAppDetail(value: unknown): AppSummary {
+  const app = record(value) ? readApp(value.resource) : null;
+  if (!app) throw new UiError('invalid_response', 'The instance sent no App.');
+  return app;
+}
+
 /** The Apps the screen lists, as the Mobile app does: archived Apps left
  * out, by name; those whose name has `query` in it, when there is one. */
 export function shownApps(
@@ -98,7 +107,8 @@ export function shownApps(
 }
 
 /** What `apps.open` sends for the App's own screen; `null` for an App with
- * nothing live to open. */
+ * nothing live to open, or whose runtime is not known (a `ListApps`
+ * entry). */
 export function openRequest(
   app: AppSummary,
   route = '',
