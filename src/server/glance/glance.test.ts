@@ -458,6 +458,47 @@ describe('Live Activities', () => {
         (row) => row.enabled,
       ),
     ).toBe(true);
+
+    // A device whose notifications are off gets no catch-up either.
+    pushes = [];
+    await db
+      .update(schema.notificationDestinations)
+      .set({ enabled: false })
+      .where(eq(schema.notificationDestinations.id, 'd1'));
+    await glance.registerLiveActivityToken(
+      's1',
+      { activityId: activity.id, token: TOKEN.a },
+      deps,
+    );
+    expect(pushes).toEqual([]);
+  });
+
+  it('stamp pushes in the order the changes were written', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    const start = new Date('2026-12-07T10:00:00Z');
+    const { activity } = await glance.startLiveActivity(APP, startInput(), {
+      ...deps,
+      now: () => start,
+    });
+    await glance.registerLiveActivityToken('s1', {
+      activityId: activity.id,
+      token: TOKEN.a,
+    });
+    pushes = [];
+    // The second change began earlier but took the lock later.
+    for (const [eta, at] of [
+      ['5 min', 20_000],
+      ['4 min', 10_000],
+    ] as const) {
+      await glance.updateLiveActivity(
+        APP,
+        { id: activity.id, data: { ...DELIVERY.data, eta } },
+        { ...deps, now: () => new Date(start.getTime() + at) },
+      );
+    }
+    const stamps = pushes.map((push) => JSON.parse(push.payload).aps.timestamp);
+    expect(stamps).toHaveLength(2);
+    expect(stamps[1]).toBeGreaterThanOrEqual(stamps[0]);
   });
 
   it('refuse a push over 4096 bytes before storing anything', async () => {

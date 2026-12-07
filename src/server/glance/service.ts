@@ -288,6 +288,8 @@ function encodedPush(
   return encoded.body;
 }
 
+const clock = (deps: GlancePushDeps) => (deps.now ?? (() => new Date()))();
+
 /** Devices that can receive pushes now: enabled, signed in. */
 function liveDevice(now: Date) {
   const destinations = schema.notificationDestinations;
@@ -467,12 +469,20 @@ function refWhere(appId: string, ref: ActivityRef) {
 /**
  * Change an activity under a row lock, then push its new state. `change`
  * returns the new column values and the push event; it throws to refuse.
+ *
+ * The change's time is read under the lock and never goes back: iOS drops
+ * a push whose `timestamp` is older than the content it shows, so pushes
+ * must be stamped in the order their states were written, not in the
+ * order their requests began.
  */
 async function changeActivity(
   appId: string,
   ref: ActivityRef,
   now: Date,
-  change: (row: ActivityRow) => {
+  change: (
+    row: ActivityRow,
+    at: Date,
+  ) => {
     set: Partial<ActivityRow>;
     event: 'update' | 'end';
     alert?: LiveActivityAlert | null;
@@ -503,13 +513,16 @@ async function changeActivity(
         409,
       );
     }
-    const next = change(current);
-    const merged: ActivityRow = { ...current, ...next.set, updatedAt: now };
+    const at = new Date(
+      Math.max(clock(deps).getTime(), current.updatedAt.getTime()),
+    );
+    const next = change(current, at);
+    const merged: ActivityRow = { ...current, ...next.set, updatedAt: at };
     // Refuse before writing: the push must fit.
-    const encoded = encodedPush(next.event, pushState(merged), now, next.alert);
+    const encoded = encodedPush(next.event, pushState(merged), at, next.alert);
     const [written] = await tx
       .update(schema.appLiveActivities)
-      .set({ ...next.set, updatedAt: now })
+      .set({ ...next.set, updatedAt: at })
       .where(eq(schema.appLiveActivities.id, current.id))
       .returning();
     return { row: written, body: encoded };
@@ -577,13 +590,13 @@ export async function endLiveActivity(
     appId,
     request,
     now,
-    (row) => {
+    (row, at) => {
       const document = mergedDocument(row.document as GlanceDocument, request);
       return {
         set: {
           document: document as JsonObject,
           state: 'ended',
-          endedAt: now,
+          endedAt: at,
           ...(request.dismissAt
             ? { dismissAt: new Date(request.dismissAt) }
             : {}),
@@ -696,7 +709,7 @@ export async function endLiveActivityAsOperator(
 async function deviceDestination(sessionId: string) {
   const destination = await db.query.notificationDestinations.findFirst({
     where: { sessionId, type: 'device' },
-    columns: { id: true, apnsEnvironment: true },
+    columns: { id: true, apnsEnvironment: true, enabled: true },
   });
   if (!destination) {
     throw glanceError(
@@ -842,7 +855,8 @@ export async function registerLiveActivityToken(
     activity.state === 'ended' ||
     activity.updatedAt.getTime() > activity.startedAt.getTime();
   const environment = destination.apnsEnvironment;
-  if (!changed || !environment) return;
+  // A device whose notifications are off gets no pushes, catch-ups included.
+  if (!changed || !environment || !destination.enabled) return;
   const encoded = encodeLiveActivityPayload(
     liveActivityPayload(
       activity.state === 'ended' ? 'end' : 'update',
