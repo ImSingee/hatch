@@ -40,6 +40,7 @@ import { useNotificationMutation } from './use-notification-mutation';
 const ANSWERED_BY = {
   push: 'notifications.reply.answeredBy.push',
   mobile: 'notifications.reply.answeredBy.mobile',
+  desktop: 'notifications.reply.answeredBy.desktop',
   web: 'notifications.reply.answeredBy.web',
   cli: 'notifications.reply.answeredBy.cli',
 } as const satisfies Record<

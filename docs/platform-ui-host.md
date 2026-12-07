@@ -66,9 +66,15 @@ Tests:
   App into the host's view and closing it, the host ending a session, the
   host's open errors, a host without Apps, the tab bar on phones, and the
   instance origin and chat links as NSH's own `URL` writes them.
+- `nsh test app/notifications.test.tsx` plays a host and a stubbed
+  instance with its event stream: the stream and its unread marker, marking
+  read only while the stream shows, answering inline and on the detail, a
+  draft that survives a reload and an edit that redraws the card, delete,
+  versions, App links, push settings with and without `hatch.host.push`, and
+  the phone's tab badge.
 - The other `test/*.test.ts` files are unit tests of the contract
-  validators, App session state, the transcript, session paging and
-  locale parity.
+  validators, App session state, the transcript, session paging,
+  notification reply forms and section state, links and locale parity.
 
 `nsh test --target ios|macos` cannot play a host, so screenshots on a real
 host come from `app/dev.tsx` against a local instance.

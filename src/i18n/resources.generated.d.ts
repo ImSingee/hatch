@@ -1433,6 +1433,7 @@ export type TranslationResource = {
   'notifications.outcome.lineLabel': '{{label}}:';
   'notifications.reply.answeredBy.push': 'Answered by <name/> from the phone notification · <time/>';
   'notifications.reply.answeredBy.mobile': 'Answered by <name/> in the phone app · <time/>';
+  'notifications.reply.answeredBy.desktop': 'Answered by <name/> in the desktop app · <time/>';
   'notifications.reply.answeredBy.web': 'Answered by <name/> on the web · <time/>';
   'notifications.reply.answeredBy.cli': 'Answered by <name/> from the CLI · <time/>';
   'notifications.reply.recalled': 'Recalled before anyone answered, so it no longer takes an answer.';
