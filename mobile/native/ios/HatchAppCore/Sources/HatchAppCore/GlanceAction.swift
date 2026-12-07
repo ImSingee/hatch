@@ -213,8 +213,8 @@ public final class GlanceActionDispatcher: Sendable {
         }
     }
 
-    /// The first outcome wins; later ones are ignored.
-    private final class Waiter: @unchecked Sendable {
+    /// The first outcome wins; later ones are ignored. Internal for tests.
+    final class Waiter: @unchecked Sendable {
         private let lock = NSLock()
         private var result: GlanceActionOutcome?
         private var continuation: CheckedContinuation<GlanceActionOutcome, Never>?
@@ -222,6 +222,13 @@ public final class GlanceActionDispatcher: Sendable {
         /// True while the App's start runs: an outcome meanwhile is held
         /// back until it returns.
         private var starting = false
+
+        /// The outcome the run may end with now: none while the App starts.
+        /// Every delivery goes through it. Under `lock`.
+        private var deliverable: GlanceActionOutcome? { starting ? nil : result }
+
+        /// What `outcome()` would return now, without waiting.
+        var ready: GlanceActionOutcome? { lock.withLock { deliverable } }
 
         /// Runs `start` (the App's start) unless the run has an outcome. The
         /// check is under the lock `finish` takes, so a run that ended (its
@@ -236,39 +243,39 @@ public final class GlanceActionDispatcher: Sendable {
             }
             guard open else { return false }
             defer {
-                let held: (CheckedContinuation<GlanceActionOutcome, Never>, GlanceActionOutcome)? = lock.withLock {
-                    starting = false
-                    guard let result, let continuation else { return nil }
-                    self.continuation = nil
-                    return (continuation, result)
-                }
-                if let (waiting, outcome) = held { waiting.resume(returning: outcome) }
+                lock.lock()
+                starting = false
+                deliverLocked()
             }
             start()
             return true
         }
 
         func finish(_ outcome: GlanceActionOutcome) {
-            let waiting: CheckedContinuation<GlanceActionOutcome, Never>? = lock.withLock {
-                guard result == nil else { return nil }
-                result = outcome
-                // `runApp` delivers it once the App's start returns.
-                guard !starting else { return nil }
-                defer { continuation = nil }
-                return continuation
-            }
-            waiting?.resume(returning: outcome)
+            lock.lock()
+            guard result == nil else { return lock.unlock() }
+            result = outcome
+            deliverLocked()
         }
 
         func outcome() async -> GlanceActionOutcome {
             await withCheckedContinuation { continuation in
                 let ready: GlanceActionOutcome? = lock.withLock {
-                    if let result, !starting { return result }
+                    if let deliverable { return deliverable }
                     self.continuation = continuation
                     return nil
                 }
                 if let ready { continuation.resume(returning: ready) }
             }
+        }
+
+        /// Resumes the waiting `outcome()` if the run may end now; called
+        /// with `lock` held, and releases it.
+        private func deliverLocked() {
+            guard let outcome = deliverable, let waiting = continuation else { return lock.unlock() }
+            continuation = nil
+            lock.unlock()
+            waiting.resume(returning: outcome)
         }
     }
 }
