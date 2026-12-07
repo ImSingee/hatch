@@ -202,6 +202,8 @@ test('renames and deletes a chat from its menu, keeping the open chat', async ()
   expect(chats.find((chat) => chat.id === 'c1')?.title).toBe('Seed swap');
   // The open chat stayed open.
   expect(app.shows('text:Ask the Agent')).toBe(true);
+  // The first row menu has finished closing.
+  await app.waitUntil(() => !app.shows('text:Rename'));
   await app.rightClick('label:Chat 2');
   await app.press('label:Delete');
   await app.waitFor('text:Delete “Chat 2”?');
@@ -320,6 +322,42 @@ for (const platform of ['macos', 'windows', 'web', 'ios', 'android'] as const) {
     expect(app.shows('text:Reconnecting…')).toBe(false);
   });
 }
+
+test('stops following a run the instance no longer has', async () => {
+  const chat: Chat = {
+    id: 'c1',
+    title: 'Seed swap',
+    updatedAt: at(5),
+    activity: 'working',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'Swap seeds.' }] },
+    ],
+    activeRun: { id: 'r9', status: 'running', startedAt: at(5), userTurn: 0 },
+    runs: [{ id: 'r9', status: 'running', startedAt: at(5), userTurn: 0 }],
+  };
+  // No stream for r9: its events answer 404, and the chat then has no run.
+  const server = instance([chat]);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.waitFor('text:Seed swap');
+  const events = () =>
+    app.requests().filter((request) => request.url.includes('/events')).length;
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => events() === 1);
+  chat.activeRun = undefined;
+  chat.runs = [];
+  chat.activity = 'idle';
+  await app.wait(3000);
+  expect(events()).toBe(1);
+  expect(app.shows('text:Reconnecting…')).toBe(false);
+  // The composer is free again.
+  expect(app.shows('label:Send')).toBe(true);
+});
 
 test('shows no screens to a host on another contract, or signed out', async () => {
   const { network } = instance([]);

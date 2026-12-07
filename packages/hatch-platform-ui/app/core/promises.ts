@@ -12,15 +12,24 @@ export function oneAtATime<T>(load: () => Promise<T>): () => Promise<T> {
   };
 }
 
-/** `load`'s result, loaded on the first call and kept; a failure is not
- * kept, so the next call loads again. */
-export function keptUntilFailure<T>(load: () => Promise<T>): () => Promise<T> {
-  let kept: Promise<T> | null = null;
+/** `load`'s result once it finds one: calls while it runs share it, and
+ * `null` or a failure is not kept, so the next call looks again (a model
+ * configured after the first look). */
+export function keptOnceFound<T>(
+  load: () => Promise<T | null>,
+): () => Promise<T | null> {
+  let kept: Promise<T | null> | null = null;
   return () => {
-    kept ??= load().catch((error: unknown) => {
-      kept = null;
-      throw error;
-    });
-    return kept;
+    const current: Promise<T | null> = (kept ??= load().then(
+      (value) => {
+        if (value === null && kept === current) kept = null;
+        return value;
+      },
+      (error: unknown) => {
+        if (kept === current) kept = null;
+        throw error;
+      },
+    ));
+    return current;
   };
 }

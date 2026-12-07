@@ -125,6 +125,13 @@ export function createChat(ctx: Ctx, sessionId: string, onChange: () => void) {
         if (isCancelled(error) || own.signal.aborted) return;
         if (error instanceof UiError && error.code === 'unauthenticated')
           return;
+        // The instance no longer has the run (or lets this user see it):
+        // stop following and read the chat again.
+        if (
+          error instanceof UiError &&
+          (error.code === 'not_found' || error.code === 'forbidden')
+        )
+          break;
         if (error instanceof UiError && error.code === 'invalid_response') {
           // A gap or an unreadable event: replay the run from its start.
           state = initialStreamState();
@@ -273,7 +280,11 @@ export function createChat(ctx: Ctx, sessionId: string, onChange: () => void) {
         clientMessageId,
       });
       clientMessageId = randomId();
-      uploads.set([]);
+      // Only what went with the message: a file picked while it was being
+      // sent stays for the next one.
+      const sent = new Set(files.map((file) => file.id));
+      uploads.set(untracked(uploads).filter((upload) => !sent.has(upload.id)));
+      if (!alive) return true;
       const next = await reload();
       const runId = run?.runId ?? next?.activeRun?.id;
       if (runId) void follow(runId);

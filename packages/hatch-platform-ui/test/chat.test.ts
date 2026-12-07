@@ -377,7 +377,8 @@ describe('instance answers', () => {
             startedAt: '2026-12-07T05:57:44.940Z',
             pendingAsk: {
               askId: 'a1',
-              questions: [{ id: 'q1', prompt: 'Which?', options: [] }],
+              // An empty prompt and label are left out, as proto defaults.
+              questions: [{ id: 'q1', options: [{ id: 'o1' }] }],
             },
           },
           runs: [
@@ -395,7 +396,14 @@ describe('instance answers', () => {
       pendingEnvRequest: null,
       pendingAsk: {
         askId: 'a1',
-        questions: [{ id: 'q1', allowMultiple: false, options: [] }],
+        questions: [
+          {
+            id: 'q1',
+            prompt: '',
+            allowMultiple: false,
+            options: [{ id: 'o1', label: '' }],
+          },
+        ],
       },
     });
     expect(readSessionPage({})).toEqual({ sessions: [], nextCursor: null });

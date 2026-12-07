@@ -182,18 +182,27 @@ export function readSessionPage(value: unknown): SessionPage {
   };
 }
 
+/** A string the instance may leave out when it is empty: Connect JSON
+ * omits a proto string's default `''`. */
+function text(value: unknown, what: string): string {
+  if (value === undefined) return '';
+  if (typeof value !== 'string') throw invalid(what);
+  return value;
+}
+
 export function readQuestions(value: unknown): AskQuestion[] {
   return list(value, 'question list').map((question) => {
-    if (!record(question) || typeof question.prompt !== 'string')
-      throw invalid('question');
+    if (!record(question)) throw invalid('question');
     return {
       id: id(question.id, 'question id'),
-      prompt: question.prompt,
+      prompt: text(question.prompt, 'question'),
       allowMultiple: question.allowMultiple === true,
       options: list(question.options, 'question options').map((option) => {
-        if (!record(option) || typeof option.label !== 'string')
-          throw invalid('question option');
-        return { id: id(option.id, 'option id'), label: option.label };
+        if (!record(option)) throw invalid('question option');
+        return {
+          id: id(option.id, 'option id'),
+          label: text(option.label, 'question option'),
+        };
       }),
     };
   });

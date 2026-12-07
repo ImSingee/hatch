@@ -14,9 +14,9 @@ import {
   Stack,
   signal,
 } from '@hatch/ui';
-import { untracked } from 'nsh';
+import { cleanup, untracked } from 'nsh';
 import { Instance } from '../core/instance';
-import { keptUntilFailure } from '../core/promises';
+import { keptOnceFound } from '../core/promises';
 import type { HostApi } from '../host/api';
 import { HostContractError } from '../host/contract';
 import type { HostSession } from '../host/contract';
@@ -57,11 +57,14 @@ function Signed(props: {
     token: props.token,
     onUnauthenticated: () => expired(props.token()),
   });
+  // Signed out, or another user or instance: what is still in flight here
+  // ends, and nothing more is sent.
+  cleanup(() => instance.dispose());
   const ctx: Ctx = {
     host,
     instance,
     user: session.user,
-    model: keptUntilFailure(() => instance.defaultModel()),
+    model: keptOnceFound(() => instance.defaultModel()),
   };
   return <Agent ctx={ctx} />;
 }
@@ -117,7 +120,16 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
               <Signed
                 host={current.host}
                 session={current.session}
-                token={() => signedIn()?.session.token ?? current.session.token}
+                token={() => {
+                  // A new token for the same user and instance only: once
+                  // the host switches, this instance never sees another's.
+                  const now = signedIn()?.session;
+                  return now &&
+                    now.origin === current.session.origin &&
+                    now.user.id === current.session.user.id
+                    ? now.token
+                    : current.session.token;
+                }}
               />
             ) : undefined;
           })

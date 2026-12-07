@@ -6,7 +6,7 @@
  * as `Authorization: Bearer`; a refused token is reported once through
  * `onUnauthenticated`, so the host can sign in again.
  */
-import { UiError, errorCodeOf, throwIfAborted } from './errors';
+import { UiError, abortError, errorCodeOf, throwIfAborted } from './errors';
 import { streamRunEvents } from './stream';
 import type { StreamOptions, StreamResult } from './stream';
 import {
@@ -67,19 +67,41 @@ export class Instance {
     this.onUnauthenticated = options.onUnauthenticated;
   }
 
-  /** One request; a 401 is reported and thrown as `unauthenticated`. */
-  private async send(
+  /** Requests that have not finished, so `dispose` can end them. */
+  private readonly pending = new Set<AbortController>();
+  private disposed = false;
+
+  /** Ends every request in flight and refuses new ones: the user signed
+   * out or the host switched user or instance. */
+  dispose(): void {
+    this.disposed = true;
+    for (const controller of this.pending) controller.abort();
+    this.pending.clear();
+  }
+
+  /**
+   * One request, read by `read` while its deadline and cancellation still
+   * hold, so a server that sends headers and then stalls cannot leave it
+   * pending. A 401 is reported and thrown as `unauthenticated`; a transport
+   * failure, before or after the headers, is `network`, and an abort by the
+   * caller (or `dispose`) is `cancelled`.
+   */
+  private async request<T>(
     path: string,
     init: RequestInit & { timeoutMs?: number },
-  ): Promise<Response> {
+    read: (response: Response) => Promise<T>,
+  ): Promise<T> {
+    if (this.disposed) throw abortError();
     const controller = new AbortController();
     const outer = init.signal;
     const abort = () => controller.abort();
     outer?.addEventListener('abort', abort, { once: true });
+    this.pending.add(controller);
     const timer =
       init.timeoutMs === 0
         ? undefined
         : setTimeout(abort, init.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    const stopped = () => this.disposed || Boolean(outer?.aborted);
     try {
       throwIfAborted(outer ?? undefined);
       let response: Response;
@@ -93,23 +115,36 @@ export class Instance {
           },
         });
       } catch (error) {
-        throwIfAborted(outer ?? undefined);
+        if (stopped()) throw abortError();
         throw new UiError(
           'network',
           `The instance did not answer: ${String((error as Error)?.message ?? error)}`,
         );
       }
       if (response.status === 401) {
-        this.onUnauthenticated?.();
+        void response.body?.cancel().catch(() => undefined);
+        if (!stopped()) this.onUnauthenticated?.();
         throw new UiError('unauthenticated', 'Sign in again.', 401);
       }
-      return response;
+      try {
+        return await read(response);
+      } catch (error) {
+        if (stopped()) throw abortError();
+        if (error instanceof UiError) throw error;
+        throw new UiError(
+          'network',
+          `The answer broke off: ${String((error as Error)?.message ?? error)}`,
+          response.status,
+        );
+      }
     } finally {
       if (timer !== undefined) clearTimeout(timer);
       outer?.removeEventListener('abort', abort);
+      this.pending.delete(controller);
     }
   }
 
+  /** A JSON answer, or the error a failed one names. */
   private async json(response: Response): Promise<unknown> {
     const text = await response.text();
     let body: unknown = null;
@@ -149,8 +184,9 @@ export class Instance {
     input: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.json(
-      await this.send(`/api/rpc/hatch.platform.v1.${service}/${method}`, {
+    return this.request(
+      `/api/rpc/hatch.platform.v1.${service}/${method}`,
+      {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -158,7 +194,8 @@ export class Instance {
         },
         body: JSON.stringify(input),
         signal,
-      }),
+      },
+      (response) => this.json(response),
     );
   }
 
@@ -167,13 +204,15 @@ export class Instance {
     body: unknown,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.json(
-      await this.send(path, {
+    return this.request(
+      path,
+      {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
         signal,
-      }),
+      },
+      (response) => this.json(response),
     );
   }
 
@@ -336,22 +375,21 @@ export class Instance {
         return source.cancel(reason);
       },
     });
-    const answer = await this.json(
-      await this.send(
-        `/api/agent/sessions/${pathId(sessionId)}/attachments/${pathId(attachmentId)}`,
-        {
-          method: 'PUT',
-          body,
-          // A streamed body (NSH and browsers need it said).
-          ...({ duplex: 'half' } as Record<string, unknown>),
-          headers: {
-            'content-type': file.type || 'application/octet-stream',
-            'x-attachment-name': encodeURIComponent(file.name),
-          },
-          signal,
-          timeoutMs: 0,
+    const answer = await this.request(
+      `/api/agent/sessions/${pathId(sessionId)}/attachments/${pathId(attachmentId)}`,
+      {
+        method: 'PUT',
+        body,
+        // A streamed body (NSH and browsers need it said).
+        ...({ duplex: 'half' } as Record<string, unknown>),
+        headers: {
+          'content-type': file.type || 'application/octet-stream',
+          'x-attachment-name': encodeURIComponent(file.name),
         },
-      ),
+        signal,
+        timeoutMs: 0,
+      },
+      (response) => this.json(response),
     );
     const stored = record(answer) ? answer.attachment : undefined;
     if (
@@ -374,12 +412,19 @@ export class Instance {
     options: StreamOptions,
   ): Promise<StreamResult> {
     const after = options.after ?? 0;
-    const response = await this.send(
+    // The deadline covers the headers; the stream has its own idle
+    // watchdog. A refused stream (a deleted run: 404) is read as the error
+    // it names, so the caller can tell it from a broken connection.
+    const response = await this.request(
       `/api/agent/runs/${pathId(runId)}/events?after=${after}`,
       {
         headers: { accept: 'text/event-stream' },
         signal: options.signal,
         timeoutMs: options.headerTimeoutMs ?? REQUEST_TIMEOUT_MS,
+      },
+      async (response) => {
+        if (!response.ok) await this.json(response);
+        return response;
       },
     );
     return streamRunEvents(response, options);
