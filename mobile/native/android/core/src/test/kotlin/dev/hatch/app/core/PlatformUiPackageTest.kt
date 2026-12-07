@@ -71,7 +71,7 @@ class PlatformUiPackageTest {
                     "error" to
                         mapOf(
                             "code" to "failed_precondition",
-                            "message" to "This instance was built without the platform UI package.",
+                            "message" to "This instance has no usable platform UI package.",
                             "details" to listOf(mapOf("debug" to mapOf("code" to "PLATFORM_UI_UNAVAILABLE"))),
                         )
                 ),

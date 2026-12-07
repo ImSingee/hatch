@@ -77,7 +77,7 @@ const definitions = {
   PLATFORM_UI_UNAVAILABLE: [
     Code.FailedPrecondition,
     409,
-    'This instance was built without the platform UI package.',
+    'This instance has no usable platform UI package.',
   ],
   PLATFORM_UI_CHANGED: [
     Code.Aborted,

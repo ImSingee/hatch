@@ -60,7 +60,7 @@ export type PlatformUiPackage = PlatformUiDescription &
 
 function unavailable(detail: string): AppError {
   return new AppError(
-    `This instance was built without the platform UI package (${detail}). ` +
+    `This instance has no usable platform UI package: ${detail}. ` +
       'Its image builds it; from source, run `pnpm build:platform-ui`.',
     409,
     { code: 'platformUi.unavailable' },

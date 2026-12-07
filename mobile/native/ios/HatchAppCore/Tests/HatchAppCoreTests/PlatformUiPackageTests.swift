@@ -62,7 +62,7 @@ final class PlatformUiPackageTests: XCTestCase {
         let body = frame(
             [
                 "error": [
-                    "code": "failed_precondition", "message": "This instance was built without the platform UI package.",
+                    "code": "failed_precondition", "message": "This instance has no usable platform UI package.",
                     "details": [["type": "hatch.platform.v1.PublicError", "debug": ["code": "PLATFORM_UI_UNAVAILABLE"]]],
                 ]
             ], end: true)
