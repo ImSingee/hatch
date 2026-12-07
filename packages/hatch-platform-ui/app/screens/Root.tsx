@@ -55,7 +55,7 @@ function Signed(props: {
   const instance = new Instance({
     origin: session.origin,
     token: props.token,
-    onUnauthenticated: () => expired(props.token()),
+    onUnauthenticated: expired,
   });
   // Signed out, or another user or instance: what is still in flight here
   // ends, and nothing more is sent.
@@ -64,6 +64,7 @@ function Signed(props: {
     host,
     instance,
     user: session.user,
+    token: props.token,
     model: keptOnceFound(() => instance.defaultModel()),
   };
   return <Agent ctx={ctx} />;

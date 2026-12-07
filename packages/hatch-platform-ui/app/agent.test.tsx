@@ -24,14 +24,22 @@ type Chat = {
   runs?: unknown[];
 };
 
-/** A stand-in instance: its chats, newest first, and the event streams of
- * its runs by run id (`after` is where a reconnect resumes). */
+/** A stand-in instance: its chats, newest first, the event streams of its
+ * runs by run id (`after` is where a reconnect resumes), and what starting
+ * a run answers. */
 function instance(
   chats: Chat[],
   streams: Record<
     string,
-    (after: number) => StubResponse | Promise<StubResponse>
+    (
+      after: number,
+      request: StubRequest,
+    ) => StubResponse | Promise<StubResponse>
   > = {},
+  startRun: (body: Record<string, unknown>) => StubResponse = () => ({
+    status: 501,
+    body: { code: 'unimplemented' },
+  }),
 ) {
   const rpc = (method: string, input: Record<string, unknown>) => {
     switch (method) {
@@ -91,6 +99,8 @@ function instance(
         const answer = rpc(method, JSON.parse(request.body ?? '{}'));
         return 'status' in answer ? (answer as StubResponse) : { body: answer };
       }
+      if (url === '/api/agent/runs')
+        return startRun(JSON.parse(request.body ?? '{}'));
       if (url.endsWith('/answer')) {
         answers.push(JSON.parse(request.body ?? '{}'));
         answered();
@@ -104,7 +114,7 @@ function instance(
       );
       const stream = match ? streams[match[1]] : undefined;
       return stream
-        ? stream(Number(match?.[2]))
+        ? stream(Number(match?.[2]), request)
         : { status: 404, body: { code: 'not_found' } };
     },
   };
@@ -130,6 +140,7 @@ function host(
 ) {
   return {
     handlers: {
+      'hatch.host.session.expired': null,
       'hatch.host.hello': {
         contract,
         host: { name: 'Test host', version: '1.0.0', platform: 'macos' },
@@ -357,6 +368,148 @@ test('stops following a run the instance no longer has', async () => {
   expect(app.shows('text:Reconnecting…')).toBe(false);
   // The composer is free again.
   expect(app.shows('label:Send')).toBe(true);
+});
+
+/** A chat that ended its last run: a message and its reply. */
+function quietChat(): Chat {
+  return {
+    id: 'c1',
+    title: 'Seed swap',
+    updatedAt: at(5),
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'Swap seeds.' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Swapped.' }] },
+    ],
+    runs: [{ id: 'r1', status: 'completed', startedAt: at(5), userTurn: 0 }],
+  };
+}
+
+const runStarts = (app: App) =>
+  app
+    .requests()
+    .filter((request) => request.url === `${ORIGIN}/api/agent/runs`)
+    .map((request) => JSON.parse(request.body ?? '{}'));
+
+test('sends a photo as an image the model sees, once per message', async () => {
+  const chat = quietChat();
+  const photo = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2, 3]);
+  let starts = 0;
+  const server = instance(
+    [chat],
+    { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+    () => {
+      starts += 1;
+      // The first two answers are lost: the run may have started.
+      return starts <= 2
+        ? { body: '<html>Bad gateway</html>' }
+        : { body: { runId: 'r2', startedAt: at(6), userTurn: 2 } };
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  app.onPick(() => [{ name: 'leaf.png', type: 'image/png', data: photo }]);
+  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.press('label:Attach');
+  await app.press('text:Photos');
+  await app.waitFor('text:leaf.png');
+  expect(app.picks()[0]?.maxDimension).toBe(1280);
+  await app.type('label:Message', 'Plant these.');
+  await app.press('label:Send');
+  // Sent again under the same id, the instance would take it once; both
+  // answers lost, the draft stays.
+  await app.waitUntil(() => runStarts(app).length === 2);
+  const [first, second] = runStarts(app);
+  expect(second).toEqual(first);
+  expect(first.images).toEqual([
+    { data: btoa(String.fromCharCode(...photo)), mimeType: 'image/png' },
+  ]);
+  expect(first.attachmentIds).toEqual([]);
+  expect(app.requests().some((request) => request.method === 'PUT')).toBe(
+    false,
+  );
+  expect(app.shows('text:leaf.png')).toBe(true);
+  // A changed draft is another message, under a new id.
+  await app.type('label:Message', ' Water them.');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 3);
+  const third = runStarts(app)[2];
+  expect(third.clientMessageId).not.toBe(first.clientMessageId);
+  expect(third.images).toEqual(first.images);
+  await app.waitUntil(() => !app.shows('text:leaf.png'));
+});
+
+test('follows the run again once the host replaces a refused token', async () => {
+  const chat: Chat = {
+    ...quietChat(),
+    activity: 'working',
+    activeRun: { id: 'r2', status: 'running', startedAt: at(6), userTurn: 2 },
+    runs: [{ id: 'r2', status: 'running', startedAt: at(6), userTurn: 2 }],
+  };
+  const tokens: string[] = [];
+  const server = instance([chat], {
+    r2: (_after, request) => {
+      tokens.push(request.headers.authorization);
+      return request.headers.authorization === 'Bearer n3w'
+        ? sse([
+            { seq: 1, event: { type: 'assistant_start' } },
+            { seq: 2, event: { type: 'text', delta: 'Back on it.' } },
+            { seq: 3, event: { type: 'done' } },
+          ])
+        : { status: 401, body: { code: 'unauthenticated' } };
+    },
+  });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => tokens.length === 1);
+  // The host hears which token was refused, then signs in again.
+  await app.waitUntil(() => app.host.posts().length === 1);
+  expect(app.host.posts()[0]?.data).toEqual({ origin: ORIGIN, token: 't0k3n' });
+  await app.host.send('hatch.host.session.changed', {
+    origin: ORIGIN,
+    token: 'n3w',
+    user: USER,
+  });
+  await app.waitFor('text:Back on it.');
+  expect(tokens).toEqual(['Bearer t0k3n', 'Bearer n3w']);
+});
+
+test('reads the open chat again when another device changes it', async () => {
+  const chat = quietChat();
+  const server = instance([chat]);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  chat.messages = [
+    ...(chat.messages ?? []),
+    { role: 'user', content: [{ type: 'text', text: 'Any sprouts?' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'Three so far.' }] },
+  ];
+  chat.updatedAt = at(9);
+  // The list reads the chats again every ten seconds.
+  await app.clock?.runFor(10_000);
+  await app.waitFor('text:Three so far.');
 });
 
 test('shows no screens to a host on another contract, or signed out', async () => {

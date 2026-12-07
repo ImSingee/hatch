@@ -94,6 +94,7 @@ export async function connectHost(): Promise<HostApi> {
           type: photo.type,
           size: bytes.byteLength,
           image: true,
+          photo: true,
           stream: () => streamOf(bytes),
         },
       ];

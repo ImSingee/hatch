@@ -141,12 +141,19 @@ Request: `{ url: string; mode: 'browser' | 'inApp' }`. Answer:
 
 #### `hatch.host.camera.capture` (capability `camera.capture`)
 
-Takes one photo for an attachment. Request: `null`, with no time limit.
+Takes one photo for the next message. Request: `null`, with no time limit.
 Answer: `{ name: string; type: string; data: string }` (`data` is the image
 bytes in base64), or `null` when the user cancelled. The attach menu offers
-**Camera** only where the host lists it. Photos and files always use NSH
-`Picker` inside the engine; files over 25 MB are refused, as the instance
-does.
+**Camera** only where the host lists it.
+
+A photo, from the camera or the photo library, goes with the message as an
+image the model sees (the run API's `images`), not as a file. The instance
+takes JPEG, PNG, WebP and GIF, at most 8,000,000 base64 characters each and
+six per message, so a host scales the photo down (the UI asks NSH `Picker`
+for a longer side of 1280 pixels, as the Web UI does) and encodes HEIC as
+JPEG. The UI shows a photo it cannot send as such on its chip. Photos and
+files always use NSH `Picker` inside the engine; files are uploaded as
+attachments, and files over 25 MB are refused, as the instance does.
 
 #### `hatch.host.apps.open`, `apps.attach`, `apps.close` (capabilities `apps.open`, `apps.attach`, `apps.close`)
 

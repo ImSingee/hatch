@@ -6,7 +6,13 @@
  * as `Authorization: Bearer`; a refused token is reported once through
  * `onUnauthenticated`, so the host can sign in again.
  */
-import { UiError, abortError, errorCodeOf, throwIfAborted } from './errors';
+import {
+  UiError,
+  UnauthenticatedError,
+  abortError,
+  errorCodeOf,
+  throwIfAborted,
+} from './errors';
 import { streamRunEvents } from './stream';
 import type { StreamOptions, StreamResult } from './stream';
 import {
@@ -27,8 +33,9 @@ export type InstanceOptions = {
   origin: string;
   /** The current token: the host may replace it while the UI runs. */
   token: () => string;
-  /** The instance refused the token. */
-  onUnauthenticated?: () => void;
+  /** The instance refused `token`, the one the request carried (the host
+   * may have replaced it meanwhile). */
+  onUnauthenticated?: (token: string) => void;
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;
 };
@@ -39,9 +46,13 @@ export type RunCreated = {
   userTurn: number | null;
 };
 
+/** A photo the model sees, as the run API takes it. */
+export type MessageImage = { data: string; mimeType: string };
+
 export type NewMessage = ModelSelection & {
   text: string;
   attachmentIds: string[];
+  images: MessageImage[];
   /** The same for every send of one draft: the instance sends it once. */
   clientMessageId: string;
 };
@@ -58,7 +69,7 @@ export class Instance {
   readonly origin: string;
   private readonly token: () => string;
   private readonly fetcher: typeof fetch;
-  private readonly onUnauthenticated?: () => void;
+  private readonly onUnauthenticated?: (token: string) => void;
 
   constructor(options: InstanceOptions) {
     this.origin = options.origin;
@@ -102,6 +113,8 @@ export class Instance {
         ? undefined
         : setTimeout(abort, init.timeoutMs ?? REQUEST_TIMEOUT_MS);
     const stopped = () => this.disposed || Boolean(outer?.aborted);
+    // Read once: a 401 reports the token this request carried.
+    const token = this.token();
     try {
       throwIfAborted(outer ?? undefined);
       let response: Response;
@@ -111,7 +124,7 @@ export class Instance {
           signal: controller.signal,
           headers: {
             ...(init.headers as Record<string, string> | undefined),
-            authorization: `Bearer ${this.token()}`,
+            authorization: `Bearer ${token}`,
           },
         });
       } catch (error) {
@@ -123,8 +136,8 @@ export class Instance {
       }
       if (response.status === 401) {
         void response.body?.cancel().catch(() => undefined);
-        if (!stopped()) this.onUnauthenticated?.();
-        throw new UiError('unauthenticated', 'Sign in again.', 401);
+        if (!stopped()) this.onUnauthenticated?.(token);
+        throw new UnauthenticatedError(token);
       }
       try {
         return await read(response);
@@ -293,6 +306,7 @@ export class Instance {
           clientMessageId: message.clientMessageId,
           content: message.text ? [{ type: 'text', text: message.text }] : [],
           attachmentIds: message.attachmentIds,
+          ...(message.images.length ? { images: message.images } : {}),
         },
         signal,
       );

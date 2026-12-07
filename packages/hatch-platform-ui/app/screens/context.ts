@@ -11,6 +11,9 @@ export type Ctx = {
   host: HostApi;
   instance: Instance;
   user: HostUser;
+  /** The token requests carry now: the host may replace it (a read
+   * follows it). */
+  token: () => string;
   /** The model new messages use; `null` when the instance has none. */
   model: () => Promise<ModelSelection | null>;
 };

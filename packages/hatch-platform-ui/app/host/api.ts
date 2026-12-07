@@ -16,6 +16,9 @@ export type LocalFile = {
   type: string;
   size: number;
   image: boolean;
+  /** A photo (the photo library or the camera): the message carries it as
+   * an image the model sees, not as a file. */
+  photo: boolean;
   stream: (() => ReadableStream<Uint8Array>) | null;
 };
 

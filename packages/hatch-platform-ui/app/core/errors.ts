@@ -34,6 +34,14 @@ export class UiError extends Error {
   }
 }
 
+/** The instance refused `token`, the one the request carried: a caller
+ * that sees a newer token can try again at once. */
+export class UnauthenticatedError extends UiError {
+  constructor(readonly token: string) {
+    super('unauthenticated', 'Sign in again.', 401);
+  }
+}
+
 /** The code of a Connect error (`{ code: "not_found" }`) or HTTP status. */
 export function errorCodeOf(
   status: number,

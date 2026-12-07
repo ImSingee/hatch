@@ -26,7 +26,7 @@ import {
 import type { AskDraft, Attachment } from '@hatch/ui';
 import type { ChatItem, NoticeKind, Step } from '../core/transcript';
 import type { PickSource } from '../host/api';
-import { createChat } from './chat-state';
+import { createChat, ready } from './chat-state';
 import type { Upload } from './chat-state';
 import type { Ctx } from './context';
 import { errorText } from './context';
@@ -129,6 +129,13 @@ function megabytes(size: number): string {
   });
 }
 
+const UPLOAD_FAILURE: Record<NonNullable<Upload['failed']>, () => string> = {
+  too_large: () => t('chat.tooLarge'),
+  limit: () => t('chat.attachLimit'),
+  photo: () => t('chat.photoUnusable'),
+  upload: () => t('chat.uploadFailed'),
+};
+
 function attachmentOf(upload: Upload): Attachment {
   return {
     id: upload.id,
@@ -136,13 +143,8 @@ function attachmentOf(upload: Upload): Attachment {
     kind: upload.image ? 'image' : 'file',
     detail: megabytes(upload.size),
     ...(upload.failed
-      ? {
-          error:
-            upload.failed === 'too_large'
-              ? t('chat.tooLarge')
-              : t('chat.uploadFailed'),
-        }
-      : upload.storedId
+      ? { error: UPLOAD_FAILURE[upload.failed]() }
+      : ready(upload)
         ? {}
         : { progress: upload.progress }),
   };
@@ -164,8 +166,15 @@ export function Chat(props: {
   sessionId: string;
   /** The chat changed: the list reads it again. */
   onChange: () => void;
+  /** Its latest change as the list read it (see `createChat`). */
+  changed?: () => string | null;
 }) {
-  const chat = createChat(props.ctx, props.sessionId, props.onChange);
+  const chat = createChat(
+    props.ctx,
+    props.sessionId,
+    props.onChange,
+    props.changed,
+  );
   // Kept here, not in the card: the thread remakes a row that scrolled far
   // away.
   const drafts = signal<Record<string, AskDraft>>({});

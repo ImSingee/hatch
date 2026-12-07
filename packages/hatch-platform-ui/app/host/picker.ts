@@ -10,18 +10,22 @@ import type { LocalFile } from './api';
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 /** At most this many files per pick. */
 const LIMIT = 10;
+/** A photo's longer side, as the Web UI scales it: small enough to send
+ * inline as an image the model sees. */
+const PHOTO_MAX_DIMENSION = 1280;
 
 export async function pickPhotos(): Promise<LocalFile[]> {
   const images = await Picker.pickImages({
     multiple: true,
     limit: LIMIT,
-    maxDimension: 2560,
+    maxDimension: PHOTO_MAX_DIMENSION,
   });
   return images.map(({ file }) => ({
     name: file.name,
     type: file.type || 'image/jpeg',
     size: file.size,
     image: true,
+    photo: true,
     stream: file.size > MAX_ATTACHMENT_BYTES ? null : () => file.stream(),
   }));
 }
@@ -39,6 +43,7 @@ export async function pickFiles(): Promise<LocalFile[]> {
       type: picked.type,
       size: picked.size,
       image: picked.type.startsWith('image/'),
+      photo: false,
       stream:
         picked.status === 'read' && file && picked.size <= MAX_ATTACHMENT_BYTES
           ? () => file.stream()
@@ -67,6 +72,15 @@ export function base64Bytes(text: string): Uint8Array {
     }
   }
   return bytes.subarray(0, index);
+}
+
+/** Base64 of `bytes` (a photo the message carries). */
+export function base64Of(bytes: Uint8Array): string {
+  let binary = '';
+  const CHUNK = 0x8000;
+  for (let index = 0; index < bytes.length; index += CHUNK)
+    binary += String.fromCharCode(...bytes.subarray(index, index + CHUNK));
+  return btoa(binary);
 }
 
 /** A stream of `bytes`. */

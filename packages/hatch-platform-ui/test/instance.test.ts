@@ -1,8 +1,9 @@
 /**
  * How the instance client ends requests: a deadline and a cancel hold until
  * the answer is read, a run whose answer broke off is never sent blindly
- * again, a deleted run's stream is told apart from a broken connection, and
- * a disposed client sends nothing more.
+ * again, a deleted run's stream is told apart from a broken connection, a
+ * refused token is the one the request carried, and a disposed client sends
+ * nothing more.
  */
 import { describe, expect, it } from 'vitest';
 import { Instance } from '../app/core/instance';
@@ -32,13 +33,17 @@ function stalled(
 }
 
 function instance(
-  answer: (signal: AbortSignal) => Response,
-  options: { token?: () => string } = {},
+  answer: (signal: AbortSignal) => Response | Promise<Response>,
+  options: {
+    token?: () => string;
+    onUnauthenticated?: (token: string) => void;
+  } = {},
 ) {
   const seen: { url: string; authorization: string | null }[] = [];
   const client = new Instance({
     origin: ORIGIN,
     token: options.token ?? (() => 't0k3n'),
+    onUnauthenticated: options.onUnauthenticated,
     fetch: async (input, init) => {
       seen.push({
         url: String(input),
@@ -76,10 +81,33 @@ describe('instance requests', () => {
       modelId: 'm1',
       text: 'Plan the garden.',
       attachmentIds: [],
+      images: [],
       clientMessageId: 'msg1',
     });
     reset();
     await expect(sending).rejects.toMatchObject({ code: 'ambiguous_run' });
+  });
+
+  it('reports the token the refused request carried', async () => {
+    let token = 'old';
+    const refused: string[] = [];
+    const { client, seen } = instance(
+      async () => {
+        // The host replaces the token while the request is out.
+        token = 'new';
+        return new Response(JSON.stringify({ code: 'unauthenticated' }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+      { token: () => token, onUnauthenticated: (old) => refused.push(old) },
+    );
+    await expect(client.listSessions({ limit: 30 })).rejects.toMatchObject({
+      code: 'unauthenticated',
+      token: 'old',
+    });
+    expect(seen[0]?.authorization).toBe('Bearer old');
+    expect(refused).toEqual(['old']);
   });
 
   it('tells a deleted run from a broken stream', async () => {

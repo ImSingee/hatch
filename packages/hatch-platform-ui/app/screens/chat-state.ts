@@ -2,14 +2,16 @@
  * One open chat: its stored transcript, the run it follows live, the
  * question it asks, the attachments of the next message and sending.
  */
-import { batch, cleanup, computed, signal, untracked } from 'nsh';
-import { UiError } from '../core/errors';
+import { batch, cleanup, computed, effect, signal, untracked } from 'nsh';
+import { UiError, UnauthenticatedError } from '../core/errors';
+import type { MessageImage, RunCreated } from '../core/instance';
 import { initialStreamState, reduceStreamEvent } from '../core/stream';
 import type { StreamState } from '../core/stream';
 import { askKey, liveItems, replySaved, storedItems } from '../core/transcript';
 import type { ChatItem } from '../core/transcript';
 import type { AskAnswer, SessionDetail } from '../core/types';
 import type { LocalFile } from '../host/api';
+import { base64Of } from '../host/picker';
 import type { Ctx } from './context';
 import { isCancelled, randomId } from './context';
 
@@ -19,12 +21,70 @@ export type Upload = {
   name: string;
   size: number;
   image: boolean;
-  /** 0–1 while it uploads; 1 once stored. */
+  /** 0–1 while it uploads or is read; 1 once ready. */
   progress: number;
-  /** The instance's id once stored. */
+  /** A file: the instance's id once stored. */
   storedId: string | null;
-  failed: 'too_large' | 'upload' | null;
+  /** A photo: the image the message carries, once read. */
+  inline: MessageImage | null;
+  /**
+   * `too_large`: over the 25 MB a file may have; `limit`: past the six
+   * photos or six files of a message; `photo`: a photo the model cannot
+   * take (its type, or past the photos' size budget); `upload`: the
+   * upload or the read failed.
+   */
+  failed: 'too_large' | 'limit' | 'photo' | 'upload' | null;
 };
+
+/** What a message carries, as the instance's run API limits it. */
+const MAX_PHOTOS = 6;
+const MAX_FILES = 6;
+const MAX_PHOTO_CHARS = 8_000_000;
+/** The photos of one message together, inside the 25 MB request. */
+const MAX_PHOTOS_CHARS = 24_000_000;
+const PHOTO_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+
+/** Whether an upload goes with the next message. */
+export function ready(upload: Upload): boolean {
+  return !upload.failed && (upload.storedId !== null || upload.inline !== null);
+}
+
+/** All of a stream's bytes, reporting how many came. */
+async function readAll(
+  stream: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  onRead: (read: number) => void,
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const cancel = () => void reader.cancel().catch(() => undefined);
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (signal.aborted) throw new UiError('cancelled', 'Cancelled.');
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+      onRead(total);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return bytes;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
 
 /** Re-reads of a chat after its run ended, until the reply is saved. */
 const SETTLE_DELAYS_MS = [0, 1000, 2000, 4000, 8000];
@@ -34,7 +94,17 @@ const RECONNECT_DELAYS_MS = [500, 1000, 2000, 5000, 10_000];
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export function createChat(ctx: Ctx, sessionId: string, onChange: () => void) {
+/**
+ * `changed` names the chat's latest change as the list last read it (its
+ * time and activity): a change made elsewhere, while no run of this chat
+ * is followed, reads the chat again.
+ */
+export function createChat(
+  ctx: Ctx,
+  sessionId: string,
+  onChange: () => void,
+  changed: () => string | null = () => null,
+) {
   const detail = signal<SessionDetail | null>(null);
   const loadError = signal<unknown>(null);
   /** The run followed live and what its stream showed. */
@@ -48,16 +118,53 @@ export function createChat(ctx: Ctx, sessionId: string, onChange: () => void) {
   let alive = true;
   let following: string | null = null;
   let controller: AbortController | null = null;
-  /** The same for every send of one draft: the instance sends it once. */
-  let clientMessageId = randomId();
+  /** The draft last sent and its id: every send of an unchanged draft
+   * carries the same id, so the instance takes it once; a changed draft is
+   * a new message with a new id. */
+  let draft: { key: string; clientMessageId: string } | null = null;
+  /** Files of a message whose send was ambiguous, by the id it went
+   * under: a changed draft uploads them again, since one upload belongs to
+   * one message. */
+  const sentWith = new Map<string, string>();
+  /** What each file was picked as, to upload it again. */
+  const sources = new Map<string, LocalFile>();
   const uploadControllers = new Map<string, AbortController>();
+  const lifetime = new AbortController();
 
   cleanup(() => {
     alive = false;
+    lifetime.abort();
     controller?.abort();
     for (const upload of uploadControllers.values()) upload.abort();
   });
 
+  /** Waits for the host to replace the token the instance refused: `true`
+   * once it has (at once if it already did), `false` if `signal` ends
+   * first. */
+  const tokenWaiters = new Set<() => void>();
+  effect(() => {
+    ctx.token();
+    untracked(() => {
+      // A waiter that resolves leaves the set: a Set iterates on past it.
+      for (const waiter of tokenWaiters) waiter();
+    });
+  });
+  function tokenReplaced(refused: string, signal: AbortSignal) {
+    return new Promise<boolean>((resolve) => {
+      const check = () => {
+        const over = !alive || signal.aborted;
+        if (!over && untracked(ctx.token) === refused) return;
+        tokenWaiters.delete(check);
+        signal.removeEventListener('abort', check);
+        resolve(!over);
+      };
+      tokenWaiters.add(check);
+      signal.addEventListener('abort', check, { once: true });
+      check();
+    });
+  }
+
+  let reopening = false;
   async function reload(): Promise<SessionDetail | null> {
     try {
       const next = await ctx.instance.session(sessionId);
@@ -68,7 +175,16 @@ export function createChat(ctx: Ctx, sessionId: string, onChange: () => void) {
       });
       return next;
     } catch (error) {
-      if (alive && !isCancelled(error)) loadError.set(error);
+      if (!alive || isCancelled(error)) return null;
+      loadError.set(error);
+      if (error instanceof UnauthenticatedError && !reopening) {
+        // Read it again with the host's new token.
+        reopening = true;
+        void tokenReplaced(error.token, lifetime.signal).then((replaced) => {
+          reopening = false;
+          if (replaced) void open();
+        });
+      }
       return null;
     }
   }
@@ -123,8 +239,12 @@ export function createChat(ctx: Ctx, sessionId: string, onChange: () => void) {
         if (result.reason === 'terminal') break;
       } catch (error) {
         if (isCancelled(error) || own.signal.aborted) return;
-        if (error instanceof UiError && error.code === 'unauthenticated')
-          return;
+        if (error instanceof UnauthenticatedError) {
+          // Go on where the stream stopped once the host has a new token.
+          reconnecting.set(false);
+          if (!(await tokenReplaced(error.token, own.signal))) return;
+          continue;
+        }
         // The instance no longer has the run (or lets this user see it):
         // stop following and read the chat again.
         if (
@@ -153,6 +273,18 @@ export function createChat(ctx: Ctx, sessionId: string, onChange: () => void) {
     const next = await reload();
     if (next?.activeRun) void follow(next.activeRun.id);
   }
+
+  // A change the list saw that this chat did not make: another device
+  // sent a message or started a run.
+  let seenChange = untracked(changed);
+  effect(() => {
+    const change = changed();
+    untracked(() => {
+      if (change === null || change === seenChange) return;
+      seenChange = change;
+      if (following === null && !sending()) void open();
+    });
+  });
 
   const running = computed(() => {
     const current = live();
@@ -214,10 +346,89 @@ export function createChat(ctx: Ctx, sessionId: string, onChange: () => void) {
     );
   }
 
-  /** Adds picked files and uploads them. */
+  /** Stores a file under `attachmentId`: its stored id, or `null` when
+   * it failed or was removed. */
+  async function store(
+    id: string,
+    attachmentId: string,
+    file: LocalFile,
+  ): Promise<string | null> {
+    const stream = file.stream;
+    if (!stream) return null;
+    const upload = new AbortController();
+    uploadControllers.set(id, upload);
+    setUpload(id, { progress: 0, storedId: null });
+    try {
+      const stored = await ctx.instance.uploadAttachment(
+        sessionId,
+        attachmentId,
+        { name: file.name, type: file.type, size: file.size, stream },
+        (sent) =>
+          setUpload(id, { progress: Math.min(0.99, sent / (file.size || 1)) }),
+        upload.signal,
+      );
+      setUpload(id, { progress: 1, storedId: stored.id });
+      return stored.id;
+    } catch (error) {
+      if (!isCancelled(error)) setUpload(id, { failed: 'upload' });
+      return null;
+    } finally {
+      uploadControllers.delete(id);
+    }
+  }
+
+  /** Reads a photo into the image the message carries. */
+  async function read(id: string, file: LocalFile) {
+    const stream = file.stream;
+    if (!stream) return;
+    const reading = new AbortController();
+    uploadControllers.set(id, reading);
+    try {
+      const bytes = await readAll(stream(), reading.signal, (count) =>
+        setUpload(id, { progress: Math.min(0.99, count / (file.size || 1)) }),
+      );
+      const data = base64Of(bytes);
+      const others = untracked(uploads).reduce(
+        (total, upload) =>
+          upload.id !== id && !upload.failed && upload.inline
+            ? total + upload.inline.data.length
+            : total,
+        0,
+      );
+      if (
+        data.length > MAX_PHOTO_CHARS ||
+        others + data.length > MAX_PHOTOS_CHARS
+      )
+        setUpload(id, { failed: 'photo' });
+      else
+        setUpload(id, {
+          progress: 1,
+          inline: { data, mimeType: file.type },
+        });
+    } catch (error) {
+      if (!isCancelled(error) && !reading.signal.aborted)
+        setUpload(id, { failed: 'upload' });
+    } finally {
+      uploadControllers.delete(id);
+    }
+  }
+
+  /** Adds picked files: photos are read into the message, files uploaded. */
   function attach(files: LocalFile[]) {
     for (const file of files) {
       const id = randomId();
+      const kept = untracked(uploads).filter(
+        (upload) =>
+          !upload.failed && sources.get(upload.id)?.photo === file.photo,
+      ).length;
+      const failed: Upload['failed'] = !file.stream
+        ? 'too_large'
+        : kept >= (file.photo ? MAX_PHOTOS : MAX_FILES)
+          ? 'limit'
+          : file.photo && !PHOTO_TYPES.has(file.type)
+            ? 'photo'
+            : null;
+      sources.set(id, file);
       uploads.set([
         ...untracked(uploads),
         {
@@ -227,37 +438,42 @@ export function createChat(ctx: Ctx, sessionId: string, onChange: () => void) {
           image: file.image,
           progress: 0,
           storedId: null,
-          failed: file.stream ? null : 'too_large',
+          inline: null,
+          failed,
         },
       ]);
-      const stream = file.stream;
-      if (!stream) continue;
-      const upload = new AbortController();
-      uploadControllers.set(id, upload);
-      ctx.instance
-        .uploadAttachment(
-          sessionId,
-          id,
-          { name: file.name, type: file.type, size: file.size, stream },
-          (sent) =>
-            setUpload(id, {
-              progress: Math.min(0.99, sent / (file.size || 1)),
-            }),
-          upload.signal,
-        )
-        .then(
-          (stored) => setUpload(id, { progress: 1, storedId: stored.id }),
-          (error) => {
-            if (!isCancelled(error)) setUpload(id, { failed: 'upload' });
-          },
-        )
-        .finally(() => uploadControllers.delete(id));
+      if (failed) continue;
+      if (file.photo) void read(id, file);
+      else void store(id, id, file);
     }
   }
 
   function removeUpload(id: string) {
     uploadControllers.get(id)?.abort();
+    sources.delete(id);
+    sentWith.delete(id);
     uploads.set(untracked(uploads).filter((upload) => upload.id !== id));
+  }
+
+  /** The stored ids of a message's files. A file an ambiguous send of
+   * another message carried is uploaded again: that message may hold it. */
+  async function attachmentIdsFor(
+    files: Upload[],
+    clientMessageId: string,
+  ): Promise<string[]> {
+    const ids = await Promise.all(
+      files.map(async (upload) => {
+        const earlier = sentWith.get(upload.id);
+        const file = sources.get(upload.id);
+        if (!earlier || earlier === clientMessageId || !file)
+          return upload.storedId;
+        sentWith.delete(upload.id);
+        return store(upload.id, randomId(), file);
+      }),
+    );
+    if (ids.some((id) => id === null))
+      throw new UiError('invalid', 'An attachment could not be stored.');
+    return ids as string[];
   }
 
   /**
@@ -270,19 +486,50 @@ export function createChat(ctx: Ctx, sessionId: string, onChange: () => void) {
     if (!model) throw new UiError('no_model', 'The instance has no model.');
     sending.set(true);
     try {
-      const files = untracked(uploads);
-      const run = await ctx.instance.createRun(sessionId, {
+      const included = untracked(uploads).filter(ready);
+      const key = JSON.stringify([text, included.map((upload) => upload.id)]);
+      if (draft?.key !== key) draft = { key, clientMessageId: randomId() };
+      const { clientMessageId } = draft;
+      const files = included.filter((upload) => upload.storedId !== null);
+      const message = {
         ...model,
         text,
-        attachmentIds: files.flatMap((file) =>
-          file.storedId ? [file.storedId] : [],
+        attachmentIds: await attachmentIdsFor(files, clientMessageId),
+        images: included.flatMap((upload) =>
+          upload.inline ? [upload.inline] : [],
         ),
         clientMessageId,
-      });
-      clientMessageId = randomId();
+      };
+      let run: RunCreated | null;
+      try {
+        run = await ctx.instance.createRun(sessionId, message);
+      } catch (error) {
+        if (!(error instanceof UiError && error.code === 'ambiguous_run'))
+          throw error;
+        if (!alive) throw error;
+        // The same message under the same id: the instance answers with
+        // the first send's outcome if it arrived, so this never sends it
+        // twice, and tells whether it did.
+        try {
+          run = await ctx.instance.createRun(sessionId, message);
+        } catch (again) {
+          if (again instanceof UiError && again.code === 'ambiguous_run') {
+            for (const upload of files)
+              sentWith.set(upload.id, clientMessageId);
+            const next = alive ? await reload() : null;
+            if (next?.activeRun) void follow(next.activeRun.id);
+          }
+          throw again;
+        }
+      }
+      draft = null;
       // Only what went with the message: a file picked while it was being
       // sent stays for the next one.
-      const sent = new Set(files.map((file) => file.id));
+      const sent = new Set(included.map((upload) => upload.id));
+      for (const id of sent) {
+        sources.delete(id);
+        sentWith.delete(id);
+      }
       uploads.set(untracked(uploads).filter((upload) => !sent.has(upload.id)));
       if (!alive) return true;
       const next = await reload();
@@ -290,13 +537,6 @@ export function createChat(ctx: Ctx, sessionId: string, onChange: () => void) {
       if (runId) void follow(runId);
       onChange();
       return true;
-    } catch (error) {
-      if (error instanceof UiError && error.code === 'ambiguous_run') {
-        // Never send it again blindly: follow the run if it started.
-        const next = await reload();
-        if (next?.activeRun) void follow(next.activeRun.id);
-      }
-      throw error;
     } finally {
       sending.set(false);
     }

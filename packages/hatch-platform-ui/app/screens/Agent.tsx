@@ -296,6 +296,15 @@ export function Agent(props: { ctx: Ctx }) {
             ctx={ctx}
             sessionId={row().id}
             onChange={() => void refresh()}
+            changed={() => {
+              const id = row().id;
+              const summary = list().sessions.find(
+                (session) => session.id === id,
+              );
+              return summary
+                ? `${summary.updatedAt} ${summary.activity}`
+                : null;
+            }}
           />
         )}
       />
