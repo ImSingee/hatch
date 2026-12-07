@@ -3,7 +3,11 @@
  * card's answers are complete.
  */
 import { describe, expect, it } from 'vitest';
-import { resolvePlatform } from '../src/core/platform.ts';
+import {
+  keyboardPlatform,
+  lookOf,
+  resolvePlatform,
+} from '../src/core/platform.ts';
 import {
   COMMIT_WAIT_MS,
   COMPOSITION_SETTLE_MS,
@@ -95,21 +99,34 @@ const multiple: AskQuestion = {
 
 describe('the send button while composing', () => {
   const holds = (os: string, params: Record<string, unknown>) =>
-    compositionHoldsSend(true, resolvePlatform(os, params));
+    compositionHoldsSend(
+      true,
+      keyboardPlatform(resolvePlatform(os, params), params),
+    );
 
-  it('waits on iOS, the desktops, the Mobile app on iOS and a browser', () => {
+  it('waits on iOS, the desktops, the Mobile app on iOS and other browsers', () => {
     expect(holds('ios', {})).toBe(true);
     // The Mobile app's WebView opens the web player with ?platform=ios.
     expect(holds('web', { platform: 'ios' })).toBe(true);
-    // A browser does not say whether it runs on an Android phone.
     expect(holds('web', {})).toBe(true);
     expect(holds('macos', {})).toBe(true);
+    // Only a web App learns the device from the web player.
+    expect(holds('ios', { deviceOS: 'android' })).toBe(true);
+    expect(holds('web', { platform: 'ios', deviceOS: 'android' })).toBe(true);
+    expect(holds('web', { deviceOS: 'ANDROID' })).toBe(true);
   });
 
-  it('ends the composition on Android, native or in the Mobile app', () => {
+  it('ends the composition on Android: native, in the Mobile app, or in its browser', () => {
     expect(holds('android', {})).toBe(false);
     expect(holds('web', { platform: 'android' })).toBe(false);
+    // A browser on an Android device, which the web player names.
+    expect(holds('web', { deviceOS: 'android' })).toBe(false);
     expect(compositionHoldsSend(false, 'ios')).toBe(false);
+  });
+
+  it('keeps the web look in a browser on an Android device', () => {
+    const params = { deviceOS: 'android' };
+    expect(lookOf(resolvePlatform('web', params))).toBe('web');
   });
 });
 
@@ -169,6 +186,15 @@ describe('sendAfterComposition', () => {
     flow.start();
     advance(COMMIT_WAIT_MS);
     expect(log).toEqual(['blur', 'send']);
+  });
+
+  it('never sends once the composer is gone', () => {
+    const { log, flow, advance } = harness();
+    flow.start();
+    flow.cancel();
+    advance(COMMIT_WAIT_MS);
+    flow.compositionEnded();
+    expect(log).toEqual(['blur']);
   });
 
   it('starts once while it waits, and not at all for a plain end', () => {

@@ -78,9 +78,9 @@ export function canSend(state: SendState): boolean {
 }
 
 /**
- * Whether a composition under way holds the send button back, on the
- * platform the App runs on (`hostPlatform`: NSH's OS, or the one the shell
- * of the web player names).
+ * Whether a composition under way holds the send button back, for the
+ * keyboard the App faces (`keyboardHost`: NSH's OS, the one the shell of
+ * the web player names, or Android for a browser on an Android device).
  *
  * Android's keyboards compose the word being typed, in every script: the
  * underlined word is in the field as the user sees it, and stays composing
@@ -94,9 +94,10 @@ export function canSend(state: SendState): boolean {
  * iOS and the desktops compose only for an input method's marked text
  * (pinyin, kana): ending it would keep the letters typed rather than the
  * characters meant, so the button waits until the user picks them. So does
- * a plain browser (`"web"`): the web player does not tell an Android phone
- * from an iPhone, and only the Mobile app's WebView names its platform. A
- * Return never sends while composing anywhere (`compositionGate`).
+ * a plain browser elsewhere (`"web"`). The web player names an Android
+ * device from its browser (`host.params.deviceOS`), which keeps the web
+ * look but faces Android's keyboards. A Return never sends while composing
+ * anywhere (`compositionGate`).
  */
 export function compositionHoldsSend(
   composing: boolean,
@@ -118,7 +119,11 @@ export type CommitIo = {
   focus: () => void;
   /** Sends what the field holds, if it can be sent. */
   send: () => void;
-  /** The software keyboard shows: some field has the focus. */
+  /**
+   * The software keyboard shows: some field has the focus. Only a guess
+   * where the keyboard's height cannot be read (see
+   * `sendAfterComposition`).
+   */
   keyboardShown: () => boolean;
   /** Runs `run` after `ms` milliseconds; returns what cancels it. */
   after: (ms: number, run: () => void) => () => void;
@@ -132,6 +137,14 @@ export type CommitIo = {
  * the field holds (Android's composed word is in it already), and gives
  * the focus back only if no field took it meanwhile (the keyboard is
  * down): a field the user moved to keeps it.
+ *
+ * Known limit: the keyboard's height is the only sign of a focused field
+ * NSH gives (0.7.0 has no query for the focused input; `onFocusIn` sees
+ * only its own subtree). In an Android WebView that resizes as a whole
+ * under the keyboard, the page reads a height of 0 with the keyboard up,
+ * so a timed-out send there takes the focus back even from a field the
+ * user moved to within `COMMIT_WAIT_MS`. It needs a composition that never
+ * reports its end, the rare case the timeout covers.
  */
 export function sendAfterComposition(io: CommitIo) {
   let cancel: (() => void) | null = null;
@@ -154,6 +167,11 @@ export function sendAfterComposition(io: CommitIo) {
       // The committed text reached the field before the end.
       io.send();
       io.focus();
+    },
+    /** The composer goes away: a send still waiting never happens. */
+    cancel() {
+      cancel?.();
+      cancel = null;
     },
   };
 }

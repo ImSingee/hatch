@@ -138,6 +138,33 @@ for (const [shell, enabled] of [
   });
 }
 
+test('the web player follows an Android device its browser runs on', async () => {
+  // A browser names no platform and keeps the web look; on an Android
+  // device the web player says so (`deviceOS`), and the send button ends a
+  // composition as Android's keyboards need.
+  const app = await open('./main.tsx', {
+    platform: 'web',
+    host: {
+      params: { deviceOS: 'android' },
+      handlers: { 'hatch.native.supports': false },
+    },
+  });
+  await app.type('label:Message', 'Plan ');
+  await app.compose('label:Message', 'ok');
+  expect(app.enabled('label:Send >> nth=0')).toBe(true);
+});
+
+test('android: a composer that goes away while its send waits never sends', async () => {
+  const app = await open('./main.tsx', { platform: 'android' });
+  await app.type('label:Leaving message', 'Plan ');
+  await app.compose('label:Leaving message', 'ok');
+  // The sixth Send is the leaving composer's (Running and Locked have none).
+  await app.press('label:Send >> nth=5');
+  await app.press('label:Leave');
+  await app.wait(1100);
+  expect(log(app)).toBe('log:');
+});
+
 test('a disabled composer neither stops nor removes attachments', async () => {
   const app = await open('./main.tsx');
   // The third Stop is the locked composer's (after Running and Queued).

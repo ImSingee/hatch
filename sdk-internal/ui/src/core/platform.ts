@@ -7,7 +7,9 @@
  * always reports `"web"`, so a shell that hosts it in a native app (the
  * Mobile app's WebView, the macOS app) names its platform in
  * `host.params.platform`; a browser names none and keeps the web look, on
- * phones and Macs too.
+ * phones and Macs too. The web player tells only an Android device from its
+ * browser (`host.params.deviceOS`), for the keyboard's habits alone
+ * (`keyboardPlatform`): naming it a platform would change its look.
  */
 
 /** The platform an App runs on. */
@@ -59,6 +61,21 @@ export function resolvePlatform(
   return typeof named === 'string' && SHELL_PLATFORMS.includes(named)
     ? (named as HostPlatform)
     : 'web';
+}
+
+/**
+ * The platform whose software keyboard the App's inputs face. It is the
+ * App's platform, except in a plain browser on an Android device, which the
+ * web player names in `host.params.deviceOS`: that App keeps the web look,
+ * but its keyboards compose the word being typed, as on Android.
+ */
+export function keyboardPlatform(
+  platform: HostPlatform,
+  params: Readonly<Record<string, unknown>>,
+): HostPlatform {
+  return platform === 'web' && params.deviceOS === 'android'
+    ? 'android'
+    : platform;
 }
 
 /** The look of a platform. */

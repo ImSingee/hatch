@@ -548,8 +548,8 @@ without widgets never refuses a call from an App session.
   registers a listener for it, so one the shell sends while the App starts
   (an update notice, say) is delivered when the App subscribes; a navigation
   that arrives before the App starts becomes its start route instead.
-- Start parameters (`host.params`): `{ route, platform?, packageBuild?,
-  surface?, units? }`. `surface` is `app` (or absent) for the App, or
+- Start parameters (`host.params`): `{ route, platform?, deviceOS?,
+  packageBuild?, surface?, units? }`. `surface` is `app` (or absent) for the App, or
   `widget:<id>` for one of its native widgets, which `@hatch/ui`'s `mount`
   then renders alone; `units` (`{ w, h }`) is a widget's grid footprint.
   The player takes `surface` from its page's `?surface=` (only `app` or
@@ -566,7 +566,13 @@ without widgets never refuses a call from an App session.
   a Windows shell. The player passes the value on (any other value is
   dropped). `@hatch/ui` takes that platform's look from it; NSH's own
   `platform.os` wins in a native NSH host, and a browser (phones and Macs
-  included) keeps the web look.
+  included) keeps the web look. When the page names no platform, the player
+  sets `deviceOS` to `android` if the browser's user agent says Android
+  (a "desktop site" request does not). It is not a platform: the App keeps
+  the web look, and `@hatch/ui` reads it only for keyboard habits, so the
+  Composer's send button ends a composition there as on Android, where
+  Gboard composes every word. A platform the page names always wins and
+  `deviceOS` is then absent.
 
 Apps do not call these names directly. `@hatch/app/native` wraps them:
 `followShellTheme`, `initialRoute`, `setRoute`, `onNavigate`, `setTitle`,

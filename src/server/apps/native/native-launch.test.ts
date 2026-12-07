@@ -40,6 +40,35 @@ describe('the native player launch parameters', () => {
       expect(launchParams('/a', search)).toEqual({ route: '/a' });
   });
 
+  it('names an Android device for a browser that names no platform, keeping the web look', () => {
+    const android =
+      'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36';
+    const tablet =
+      'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
+    expect(launchParams('/a', '', null, undefined, android)).toEqual({
+      route: '/a',
+      deviceOS: 'android',
+    });
+    expect(
+      launchParams('/a', '?platform=web', null, undefined, tablet),
+    ).toEqual({ route: '/a', deviceOS: 'android' });
+    // The platform a shell names wins, and says it all.
+    for (const platform of ['android', 'ios', 'macos'])
+      expect(
+        launchParams('/a', `?platform=${platform}`, null, undefined, android),
+      ).toEqual({ route: '/a', platform });
+    // Other devices, and Android's "desktop site" (no Android in it).
+    for (const userAgent of [
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
+      '',
+    ])
+      expect(launchParams('/a', '', null, undefined, userAgent)).toEqual({
+        route: '/a',
+      });
+  });
+
   it('passes the package build the platform names in the page', () => {
     expect(launchParams('/a', '?platform=ios', '7')).toEqual({
       route: '/a',
