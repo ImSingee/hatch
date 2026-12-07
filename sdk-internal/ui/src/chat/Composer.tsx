@@ -10,7 +10,13 @@ import {
 import type { InputRef, JSX } from 'nsh';
 import { Button as BaseButton, Input } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { byLook, keyboardHost, mobileLook, touch } from '../core/env';
+import {
+  byLook,
+  keyboardHost,
+  mobileLook,
+  touch,
+  webRuntime,
+} from '../core/env';
 import { COMPOSER_MAX_HEIGHT } from '../core/metrics';
 import { SurfaceContext } from '../core/surface';
 import { FOCUS_RING } from '../core/styles';
@@ -224,6 +230,8 @@ export function Composer(props: ComposerProps): JSX.Element {
       const timer = setTimeout(run, ms);
       return () => clearTimeout(timer);
     },
+    // A browser's tap ends after the press: see `sendAfterComposition`.
+    refocus: !webRuntime,
   });
   cleanup(() => afterComposition.cancel());
 
