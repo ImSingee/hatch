@@ -33,7 +33,7 @@ import {
   signal,
 } from '@hatch/ui';
 import type { BadgeProps, ListItemProps } from '@hatch/ui';
-import { heldApps, sessionOf } from '../core/app-sessions';
+import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
 import { appPageUrl, shownApps } from '../core/apps';
 import type { AppSummary } from '../core/apps';
@@ -41,7 +41,7 @@ import { APP_SURFACE_COMPONENT } from '../host/contract';
 import { attacher, createApps } from './apps-state';
 import type { AppsState } from './apps-state';
 import type { Ctx } from './context';
-import { errorText, randomId } from './context';
+import { errorText, isCancelled, randomId } from './context';
 
 /** The host's view of a running App session (`apps.attach`). */
 const AppSurface = nativeComponent<{ viewId: string }>(APP_SURFACE_COMPONENT, {
@@ -295,7 +295,8 @@ export function Apps(props: { ctx: Ctx }) {
     open: (app) => state.open(app),
     close: (app) => {
       state.close(app).catch((error) => {
-        Toast.error(t('apps.closeFailed'), errorText(error));
+        if (!isCancelled(error))
+          Toast.error(t('apps.closeFailed'), errorText(error));
       });
     },
     showAgain: (app) => {
@@ -377,7 +378,7 @@ export function Apps(props: { ctx: Ctx }) {
   };
 
   const shown = () =>
-    shownApps(apps(), query(), locale(), heldApps(sessions()), departed());
+    shownApps(apps(), query(), locale(), state.held(), departed());
 
   return (
     <ListDetailPage

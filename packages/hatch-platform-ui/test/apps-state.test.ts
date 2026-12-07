@@ -9,6 +9,7 @@
  * left the list stays while its session runs or its close is out.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { shownApps } from '../app/core/apps';
 import type { AppSummary } from '../app/core/apps';
 import type { HostApps } from '../app/host/api';
 import type {
@@ -16,6 +17,7 @@ import type {
   AppsClosedReason,
   AppsOpenResponse,
 } from '../app/host/contract';
+import { UiError } from '../app/core/errors';
 import { createApps } from '../app/screens/apps-state';
 import type { Ctx } from '../app/screens/ctx';
 
@@ -471,5 +473,50 @@ describe('the Apps screen and its host', () => {
     await settle();
     await state.refresh();
     expect(state.departed()).toEqual([]);
+  });
+
+  it('lists an archived App while its close is out, and after the close failed', async () => {
+    let list = [SEEDS];
+    const { state, closeAnswers } = opened(() => list);
+    await settle();
+    state.open(SEEDS);
+    await settle();
+    list = [{ ...SEEDS, status: 'archived' }];
+    await state.refresh();
+    const listed = () =>
+      shownApps(state.apps(), '', 'en', state.held(), state.departed()).map(
+        (app) => app.id,
+      );
+    expect(listed()).toEqual(['a1']);
+
+    const close = held<void>();
+    closeAnswers.push(close.promise);
+    const closing = state.close(SEEDS);
+    // The close may fail and give the App its session back.
+    expect(listed()).toEqual(['a1']);
+    close.reject(new Error('The host is busy.'));
+    await expect(closing).rejects.toThrow('The host is busy.');
+    await settle();
+    expect(listed()).toEqual(['a1']);
+
+    await state.close(SEEDS);
+    await settle();
+    expect(listed()).toEqual([]);
+  });
+
+  it('answers nothing, and reports no failure, for a Show again that signing out cut off', async () => {
+    const { state, opens, readAnswers } = opened(() => [UNREAD]);
+    state.open(UNREAD);
+    await settle();
+
+    const read = held<AppSummary>();
+    readAnswers.push(read.promise);
+    const shown = state.showAgain(UNREAD);
+    await settle();
+    // Signed out: the instance ends what is in flight.
+    state.dispose();
+    read.reject(new UiError('cancelled', 'Cancelled.'));
+    await expect(shown).resolves.toBeNull();
+    expect(opens).toEqual(['a3']);
   });
 });
