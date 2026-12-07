@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,8 +40,9 @@ vi.mock('~/db', async () => {
 vi.mock('./auth', () => ({ authMiddleware: {} }));
 
 const { db, schema } = await import('~/db');
-const { deleteSession, getSession, listSessions, renameSession } =
+const { getSession, listSessions, renameSession } =
   await import('./agent-sessions');
+const { deleteAgentSession } = await import('./agent-session-actions');
 const { agentAttachmentStoreDir } = await import('~agent/paths');
 
 afterAll(async () => {
@@ -194,6 +202,27 @@ describe('Agent session App projections', () => {
     expect(session?.runs).toEqual([]);
   });
 
+  it('reports a chat whose latest run failed or was interrupted as failed', async () => {
+    await db
+      .insert(schema.agentRuns)
+      .values([
+        run('session-new', 'run-new-failed', 0, 'failed', 10, 11),
+        run('session-new', 'run-new-interrupted', 1, 'interrupted', 20, 21),
+        run('session-old', 'run-old-interrupted', 0, 'interrupted', 10, 11),
+        run('session-old', 'run-old-completed', 1, 'completed', 20, 21),
+      ]);
+
+    const sessions = await listSessions({ data: {} });
+
+    // Only the newest run counts: an interruption a later run answered is
+    // over.
+    expect(sessions.map(({ id, activity }) => ({ id, activity }))).toEqual([
+      { id: 'session-new', activity: 'failed' },
+      { id: 'session-old', activity: 'idle' },
+      { id: 'session-unrelated', activity: 'idle' },
+    ]);
+  });
+
   it('filters by one App while preserving all App ids on each match', async () => {
     await expect(
       listSessions({ data: { appId: 'app-b' } }),
@@ -220,16 +249,26 @@ describe('Agent session rename and delete', () => {
     ).toEqual({ title: 'Older session' });
   });
 
-  it('removes attachments left behind when a retried deletion finds the chat gone', async () => {
-    const id = '01KBZ8M3Q4R5S6T7V8W9X0Y1Z2';
-    const attachments = agentAttachmentStoreDir(id);
-    await mkdir(attachments, { recursive: true });
-    await writeFile(path.join(attachments, 'left-behind'), 'bytes');
+  it('removes files only under the id of the chat it deleted', async () => {
+    const live = '01kbz8m3q4r5s6t7v8w9x0y1z2';
+    await db.insert(schema.agentSessions).values({ id: live, title: 'Live' });
+    // On a case-insensitive file system both ids name the same directory.
+    const caseVariant = live.toUpperCase();
+    const files = [
+      path.join(agentAttachmentStoreDir(live), 'live-attachment'),
+      path.join(agentAttachmentStoreDir(caseVariant), 'variant-attachment'),
+    ];
+    for (const file of files) {
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, 'bytes');
+    }
 
-    await expect(deleteSession({ data: { id } })).resolves.toEqual({
-      ok: true,
-    });
-    await expect(readdir(attachments)).rejects.toMatchObject({
+    await expect(deleteAgentSession(caseVariant)).resolves.toBe(false);
+
+    for (const file of files)
+      await expect(readFile(file, 'utf8')).resolves.toBe('bytes');
+    await expect(deleteAgentSession(live)).resolves.toBe(true);
+    await expect(readdir(agentAttachmentStoreDir(live))).rejects.toMatchObject({
       code: 'ENOENT',
     });
   });

@@ -691,6 +691,35 @@ describe('interactive Platform API contracts and authority', () => {
       ).toBe(403);
   });
 
+  it('lists the chats of an App named by id or current slug', async () => {
+    await db
+      .insert(schema.agentSessions)
+      .values([{ id: 'chat-app' }, { id: 'chat-elsewhere' }]);
+    await db
+      .insert(schema.agentSessionApps)
+      .values({ sessionId: 'chat-app', appId: 'app-one' });
+    // The slug the App had before a rename reaches it only by address.
+    await db
+      .insert(schema.appSlugHistory)
+      .values({ slug: 'example-app-before', appId: 'app-one' });
+    const list = (appId: string) =>
+      call('AgentService/ListSessions', { body: { appId } });
+    for (const appId of ['app-one', 'example-app']) {
+      const response = await list(appId);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        sessions: [expect.objectContaining({ id: 'chat-app' })],
+      });
+    }
+    // Like every RPC that names an App, an old slug or an unknown App is not
+    // found rather than an empty list.
+    for (const appId of ['example-app-before', 'missing-app']) {
+      const response = await list(appId);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: 'not_found' });
+    }
+  });
+
   it('reads and writes personal preferences with every credential type', async () => {
     const owner = await auth.api.getSession({
       headers: new Headers({ authorization: `Bearer ${token}` }),
@@ -928,9 +957,9 @@ describe('interactive Platform API contracts and authority', () => {
           (row) => row.id,
         ),
       ).toEqual([created.id]);
-      expect(
-        (await api.agent.listSessions({ appId: 'other-app' })).sessions,
-      ).toEqual([]);
+      await expect(
+        api.agent.listSessions({ appId: 'other-app' }),
+      ).rejects.toMatchObject({ code: Code.NotFound });
       const pendingAsk = {
         askId: 'ask-one',
         questions: [

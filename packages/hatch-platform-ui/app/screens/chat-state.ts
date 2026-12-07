@@ -96,6 +96,9 @@ const RECONNECT_DELAYS_MS = [500, 1000, 2000, 5000, 10_000];
 /** Waits before reading a chat again after a read of a change failed. */
 const CHANGE_RETRY_DELAYS_MS = [2000, 5000, 15_000, 30_000];
 
+const modelKey = (model: ModelSelection) =>
+  JSON.stringify([model.providerId, model.modelId]);
+
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -142,6 +145,9 @@ export function createChat(
    * under: a changed draft uploads them again, since one upload belongs to
    * one message. */
   const sentWith = new Map<string, string>();
+  /** The model the instance last refused for this chat: while the chat
+   * still names it, replies take the default instead. */
+  let refusedModel: string | null = null;
   /** What each file was picked as, to upload it again. */
   const sources = new Map<string, LocalFile>();
   const uploadControllers = new Map<string, AbortController>();
@@ -296,6 +302,7 @@ export function createChat(
     let state = initialStreamState();
     live.set({ runId, state });
     let attempt = 0;
+    let streamErrors = 0;
     while (alive && !own.signal.aborted) {
       try {
         const result = await ctx.instance.streamRun(runId, {
@@ -308,7 +315,26 @@ export function createChat(
           },
         });
         reconnecting.set(false);
-        if (result.reason === 'terminal') break;
+        if (result.reason === 'terminal') {
+          if (state.terminal !== 'error') break;
+          // The instance ends a stream with an error event of its own when
+          // it cannot read the run (its numbering takes the next event's
+          // place): while the run is still active, follow it again from
+          // its start, keeping what is shown.
+          const now = await reload();
+          if (!alive || own.signal.aborted) return;
+          if (now?.activeRun?.id !== runId) break;
+          live.set({ runId, state: { ...state, terminal: null, error: null } });
+          state = initialStreamState();
+          reconnecting.set(true);
+          await sleep(
+            RECONNECT_DELAYS_MS[
+              Math.min(streamErrors, RECONNECT_DELAYS_MS.length - 1)
+            ],
+          );
+          streamErrors += 1;
+          continue;
+        }
       } catch (error) {
         if (isCancelled(error) || own.signal.aborted) return;
         if (error instanceof UnauthenticatedError) {
@@ -596,12 +622,21 @@ export function createChat(
     try {
       const included = untracked(uploads).filter(ready);
       const key = JSON.stringify([text, included.map((upload) => upload.id)]);
-      // A new draft takes the instance's current default model; an
-      // unchanged one goes again with its own, so it is the same message.
+      // A new draft replies with the chat's own model, as the Web and
+      // Mobile do: naming another would move the chat to it. A chat
+      // without one, or whose model the instance refused, takes the
+      // instance's current default. An unchanged draft goes again with
+      // its own, so it is the same message.
       if (draft?.key !== key)
         draft = { key, clientMessageId: randomId(), model: null };
       if (!draft.model) {
-        const current = await ctx.model();
+        const chat = untracked(detail);
+        const own =
+          chat?.providerId && chat.modelId
+            ? { providerId: chat.providerId, modelId: chat.modelId }
+            : null;
+        const current =
+          own && modelKey(own) !== refusedModel ? own : await ctx.model();
         if (!current)
           throw new UiError('no_model', 'The instance has no model.');
         draft.model = current;
@@ -618,7 +653,7 @@ export function createChat(
         clientMessageId,
       };
       // A model the instance no longer offers: the next send takes the
-      // current default. It keeps the id and the files, since an earlier
+      // current default (also when it was the chat's own). It keeps the id and the files, since an earlier
       // copy of this send may still be on its way in; the instance leaves
       // the model out of what makes two sends the same message, so it
       // takes the message once either way.
@@ -628,8 +663,10 @@ export function createChat(
             error instanceof UiError &&
             error.code === 'model_unavailable' &&
             draft?.clientMessageId === clientMessageId
-          )
+          ) {
+            refusedModel = modelKey(model);
             draft.model = null;
+          }
           throw error;
         });
       let run: RunCreated | null;

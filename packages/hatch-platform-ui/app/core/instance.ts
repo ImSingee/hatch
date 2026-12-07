@@ -139,12 +139,32 @@ export class Instance {
             ...(init.headers as Record<string, string> | undefined),
             authorization: `Bearer ${token}`,
           },
+          // The token goes to the instance only: never through a redirect,
+          // a cookie or a cache.
+          redirect: 'error',
+          credentials: 'omit',
+          cache: 'no-store',
         });
       } catch (error) {
         if (stopped()) throw abortError();
         throw new UiError(
           'network',
           `The instance did not answer: ${String((error as Error)?.message ?? error)}`,
+        );
+      }
+      // For a runtime that follows redirects anyway.
+      if (
+        response.redirected ||
+        (response.url !== '' &&
+          response.url !== undefined &&
+          !response.url.startsWith(`${this.origin}/`)) ||
+        (response.status >= 300 && response.status < 400)
+      ) {
+        void response.body?.cancel().catch(() => undefined);
+        throw new UiError(
+          'redirect_blocked',
+          'The instance tried to redirect a request.',
+          response.status,
         );
       }
       if (response.status === 401) {

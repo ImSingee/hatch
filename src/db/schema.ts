@@ -920,6 +920,14 @@ export const agentRuns = snakeCase.table(
     uniqueIndex('agent_runs_active_session_idx')
       .on(table.sessionId)
       .where(sql`"agent_runs"."status" in ('running', 'blocked')`),
+    // A chat's newest run (the chat list's activity) without reading the
+    // rest of its runs. NULLS FIRST is PostgreSQL's order for `desc`, so an
+    // `order by created_at desc, id desc` reads the index as it is.
+    index('agent_runs_session_latest_idx').on(
+      table.sessionId,
+      table.createdAt.desc().nullsFirst(),
+      table.id.desc().nullsFirst(),
+    ),
     index('agent_runs_auto_retry_at_idx')
       .on(table.autoRetryAt)
       .where(sql`"agent_runs"."auto_retry_at" is not null`),

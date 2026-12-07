@@ -146,8 +146,9 @@ export type ReadState = {
 
 export const EMPTY_READ_STATE: ReadState = { baseline: null, seen: {} };
 
-/** At most this many chats keep a mark; the oldest marks go first. */
-const MAX_MARKS = 500;
+/** At most this many chats keep a mark; the oldest marks go first, and
+ * the baseline moves up to the newest of them, so their chats stay read. */
+export const MAX_MARKS = 500;
 
 export function isUnread(state: ReadState, row: SessionSummary): boolean {
   if (state.baseline === null) return false;
@@ -165,13 +166,17 @@ export function markSeen(
   if (current && Date.parse(current) >= Date.parse(updatedAt)) return state;
   const seen = { ...state.seen, [id]: updatedAt };
   const ids = Object.keys(seen);
+  let baseline = state.baseline;
   if (ids.length > MAX_MARKS) {
-    ids
+    for (const stale of ids
       .sort((a, b) => Date.parse(seen[a]) - Date.parse(seen[b]))
-      .slice(0, ids.length - MAX_MARKS)
-      .forEach((stale) => delete seen[stale]);
+      .slice(0, ids.length - MAX_MARKS)) {
+      if (baseline === null || Date.parse(seen[stale]) > Date.parse(baseline))
+        baseline = seen[stale];
+      delete seen[stale];
+    }
   }
-  return { ...state, seen };
+  return { baseline, seen };
 }
 
 /** The first sync on this device: nothing listed so far is unread. The

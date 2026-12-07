@@ -84,8 +84,9 @@ majors it serves and the optional calls it implements.
 
 All calls go through NSH `host.call` (request and answer), `host.post` (no
 answer) and `host.on` (events from the host). Every name below is granted
-in the built-in `nsh.json` (`capabilities.host`); `test/contract.test.ts`
-keeps the grant and this list equal.
+in the built-in `nsh.json` (`capabilities.host`). `test/contract.test.ts`
+keeps that grant equal to the calls `app/host/contract.ts` defines plus
+those `@hatch/ui` makes; this list is kept by hand.
 
 ### Required
 
@@ -147,6 +148,14 @@ token. The host signs in again (or signs out) and sends
 Request: `{ url: string; mode: 'browser' | 'inApp' }`. Answer:
 `{ opened: boolean }`. Without the capability, the UI opens links with NSH
 `openUrl` (schemes `https`, `http`, `mailto`).
+
+The UI asks only for links a chat may open (`app/core/links.ts`, as the
+Mobile app decides): an absolute `https:`, `http:`, `mailto:` or `tel:`
+URL, with a relative link resolved against the instance origin. It never
+asks for another scheme (`javascript:`, `data:`, `file:` and the like), a
+web address carrying a user name or password, an address whose path stays
+percent-encoded after decoding, or the instance's sign-in handoff
+(`/api/auth/handoffs/`). A host may still refuse a link it does not open.
 
 #### `hatch.host.camera.capture` (capability `camera.capture`)
 

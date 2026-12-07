@@ -37,6 +37,8 @@ export function errorText(error: unknown): string {
       return t('error.modelUnavailable');
     case 'link_not_opened':
       return t('error.linkNotOpened');
+    case 'redirect_blocked':
+      return t('error.redirectBlocked');
     default:
       return t('error.generic');
   }

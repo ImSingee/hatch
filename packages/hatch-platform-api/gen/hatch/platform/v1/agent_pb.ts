@@ -192,6 +192,9 @@ export const AgentModelSelectionSchema: GenMessage<AgentModelSelection> =
 export type ListSessionsRequest =
   Message<'hatch.platform.v1.ListSessionsRequest'> & {
     /**
+     * Only chats associated with this App, named by id or current slug; an
+     * unknown App is NOT_FOUND.
+     *
      * @generated from field: optional string app_id = 1;
      */
     appId?: string | undefined;
@@ -289,8 +292,8 @@ export type AgentSessionSummary =
 
     /**
      * working (a run is working), needs_input (a run waits for an answer or an
-     * environment value), failed (the latest run failed and none is active) or
-     * idle.
+     * environment value), failed (the latest run failed or was interrupted and
+     * none is active) or idle.
      *
      * @generated from field: string activity = 8;
      */

@@ -1,7 +1,6 @@
 /** Renaming and deleting chats, shared by the Web and the public API. */
 import { eq } from 'drizzle-orm';
 import { db, schema } from '~/db';
-import { isSafePathSegment } from '~agent/paths';
 import { deleteAgentSessionAttachments } from './agent-attachments';
 import { broadcastSessionWorkspaceCleanup } from './agent-runner/hub';
 import { cancelAgentRun, getActiveAgentRun } from './agent-runs';
@@ -28,8 +27,7 @@ export async function renameAgentSession(
 
 /**
  * Deletes a chat with its runs, attachments and Runner workspace; false when
- * there is no such chat. The file cleanup runs even then, so retrying a
- * deletion whose cleanup failed after the row was gone finishes it.
+ * there is no such chat.
  */
 export async function deleteAgentSession(id: string): Promise<boolean> {
   // Abort (and wait for) any in-flight run first. Otherwise the deletion
@@ -42,11 +40,15 @@ export async function deleteAgentSession(id: string): Promise<boolean> {
     .delete(schema.agentSessions)
     .where(eq(schema.agentSessions.id, id))
     .returning({ id: schema.agentSessions.id });
-  // Attachments and workspaces are stored only under ids that are safe path
-  // segments, so any other id has no files to remove.
-  if (isSafePathSegment(id)) {
-    broadcastSessionWorkspaceCleanup(id);
-    await deleteAgentSessionAttachments(id);
+  // Remove files only under the id the database deleted. An id that matched
+  // no chat may still name a live chat's directory on a case-insensitive
+  // file system (its uppercased id, say). Files a deletion leaves behind (a
+  // crash after the row went) are swept later: attachments by
+  // `pruneOrphanedAgentAttachmentSessions` (retention) and workspaces by
+  // `reconcileRunnerWorkspaces` when a Runner reconnects.
+  for (const row of rows) {
+    broadcastSessionWorkspaceCleanup(row.id);
+    await deleteAgentSessionAttachments(row.id);
   }
   return rows.length > 0;
 }

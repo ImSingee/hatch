@@ -25,6 +25,9 @@ export type UiErrorCode =
   | 'model_unavailable'
   /** No app on the device opened a link. */
   | 'link_not_opened'
+  /** The instance answered with a redirect, which a request never follows:
+   * it would carry the token to another address. */
+  | 'redirect_blocked'
   | 'server';
 
 export class UiError extends Error {

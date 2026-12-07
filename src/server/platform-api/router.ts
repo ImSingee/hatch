@@ -553,8 +553,11 @@ export function registerPlatformApi(
           'BAD_REQUEST',
           'cursor is not the next_cursor of a previous page.',
         );
+      // The App by id or current slug, like every RPC that names an App.
+      const appId =
+        input.appId === undefined ? undefined : (await find(input.appId)).id;
       const page = await listSessionPage({
-        appId: input.appId,
+        appId,
         limit: input.limit,
         cursor,
       });

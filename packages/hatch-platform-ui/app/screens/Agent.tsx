@@ -83,12 +83,19 @@ export function Agent(props: { ctx: Ctx }) {
   const storageKey = readStateKey(ctx.instance.origin, ctx.user.id);
   let readLoaded = false;
 
+  /** What storage holds, so an unchanged state (each list refresh) is not
+   * written again. */
+  const stored = signal<string | null>(null);
   const saveRead = (next: ReadState) => {
     read.set(next);
-    if (readLoaded)
-      Storage.setItem(storageKey, JSON.stringify(next)).catch(() => {
-        // A full storage keeps this session's marks only.
-      });
+    if (!readLoaded) return;
+    const text = JSON.stringify(next);
+    if (text === untracked(stored)) return;
+    stored.set(text);
+    Storage.setItem(storageKey, text).catch(() => {
+      // A full storage keeps this session's marks only.
+      stored.set(null);
+    });
   };
 
   /** The open chat is read up to its latest change. */
@@ -139,7 +146,10 @@ export function Agent(props: { ctx: Ctx }) {
   };
 
   Storage.getItem(storageKey)
-    .then((text) => read.set(readReadState(text)))
+    .then((text) => {
+      stored.set(text);
+      read.set(readReadState(text));
+    })
     .catch(() => undefined)
     .finally(() => {
       readLoaded = true;
@@ -203,15 +213,31 @@ export function Agent(props: { ctx: Ctx }) {
     try {
       await ctx.instance.deleteSession(row.id);
     } catch (error) {
-      // Gone already: it leaves the list all the same.
       if (!(error instanceof UiError && error.code === 'not_found')) {
         Toast.error(t('agent.deleteFailed'), errorText(error));
         return;
+      }
+      // Gone already: it leaves the list all the same. An instance from
+      // before chats could be deleted answers an unknown method the same
+      // way, so the chat is read to tell the two apart.
+      try {
+        await ctx.instance.session(row.id);
+        Toast.error(t('agent.deleteFailed'), t('agent.deleteUnsupported'));
+        return;
+      } catch (gone) {
+        if (!(gone instanceof UiError && gone.code === 'not_found')) {
+          Toast.error(t('agent.deleteFailed'), errorText(gone));
+          return;
+        }
       }
     }
     if (selected() === row.id) selected.set(null);
     list.set(removeSession(list(), row.id));
     Toast.success(t('agent.deleted'));
+    // A read of the list may have been out since before the deletion:
+    // wait for one made after it, so the chat does not come back.
+    await refresh();
+    list.set(removeSession(list(), row.id));
   };
 
   const create = async () => {

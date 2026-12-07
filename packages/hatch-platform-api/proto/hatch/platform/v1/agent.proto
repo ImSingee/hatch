@@ -47,6 +47,8 @@ message AgentModelSelection {
   string thinking_level = 3;
 }
 message ListSessionsRequest {
+  // Only chats associated with this App, named by id or current slug; an
+  // unknown App is NOT_FOUND.
   optional string app_id = 1 [(buf.validate.field).string = {
     min_len: 1
     max_len: 200
@@ -75,8 +77,8 @@ message AgentSessionSummary {
   uint32 message_count = 6;
   string updated_at = 7;
   // working (a run is working), needs_input (a run waits for an answer or an
-  // environment value), failed (the latest run failed and none is active) or
-  // idle.
+  // environment value), failed (the latest run failed or was interrupted and
+  // none is active) or idle.
   string activity = 8;
 }
 message CreateSessionRequest {

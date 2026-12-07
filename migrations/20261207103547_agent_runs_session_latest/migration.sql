@@ -1,0 +1,1 @@
+CREATE INDEX "agent_runs_session_latest_idx" ON "agent_runs" ("session_id","created_at" DESC,"id" DESC);

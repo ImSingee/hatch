@@ -643,9 +643,9 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['agent', 'session', 'list'],
     usage:
-      'agent session list [--app <app-id>] [--limit <n>] [--cursor <cursor>]',
+      'agent session list [--app <id-or-slug>] [--limit <n>] [--cursor <cursor>]',
     description:
-      'List Agent chats, newest activity first: id, title, appIds (Apps the chat worked on), providerId and modelId (null until picked), messageCount, updatedAt and activity (working: a run is working; needs_input: a run waits for an answer or an environment value; failed: the latest run failed and none is working; idle). Chats are shared by every user of the instance. --app keeps chats associated with that App. Without --limit, lists every chat; --limit (1-100) prints one page and a nextCursor to pass as --cursor; no nextCursor means the last page. A chat with new activity moves to the top, so it can be missing from later pages; list again from the start to see it.',
+      'List Agent chats, newest activity first: id, title, appIds (Apps the chat worked on), providerId and modelId (null until picked), messageCount, updatedAt and activity (working: a run is working; needs_input: a run waits for an answer or an environment value; failed: the latest run failed or was interrupted and none is working; idle). Chats are shared by every user of the instance. --app keeps chats associated with that App, named by id or current slug; an unknown App fails with NOT_FOUND. Without --limit, lists every chat; --limit (1-100) prints one page and a nextCursor to pass as --cursor; no nextCursor means the last page. A chat with new activity moves to the top, so it can be missing from later pages; list again from the start to see it.',
   },
   {
     path: ['agent', 'session', 'rename'],

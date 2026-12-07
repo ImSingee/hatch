@@ -7,6 +7,7 @@ import {
   ACTIVE_STATUSES,
   getActiveAgentRun,
   getSessionRetryState,
+  isAutoRetryStatus,
   listSessionRunTimings,
   type ActiveAgentRun,
   type SessionRetryState,
@@ -21,7 +22,8 @@ import { thinkingLevelSchema } from '~agent/protocol';
 /**
  * What a chat is doing, for list badges: a run is working, a run waits for
  * the user (an open question or environment request), the latest run failed
- * and none is active, or nothing is going on.
+ * or was interrupted (`AGENT_AUTO_RETRY_STATUSES`) and none is active, or
+ * nothing is going on.
  */
 export type SessionActivity = 'working' | 'needs_input' | 'failed' | 'idle';
 
@@ -216,17 +218,32 @@ async function sessionActivities(
   const result = new Map<string, SessionActivity>();
   if (ids.length === 0) return result;
   const runs = schema.agentRuns;
-  const rows = await db
-    .selectDistinctOn([runs.sessionId], {
-      sessionId: runs.sessionId,
+  const sessions = schema.agentSessions;
+  // One probe of `agent_runs_session_latest_idx` per listed chat: the newest
+  // run only, however many runs a chat has had.
+  const latest = db
+    .select({
       status: runs.status,
       pendingAsk: runs.pendingAsk,
       pendingAnswer: runs.pendingAnswer,
       pendingEnvRequest: runs.pendingEnvRequest,
     })
     .from(runs)
-    .where(inArray(runs.sessionId, ids))
-    .orderBy(runs.sessionId, desc(runs.createdAt), desc(runs.id));
+    .where(eq(runs.sessionId, sessions.id))
+    .orderBy(desc(runs.createdAt), desc(runs.id))
+    .limit(1)
+    .as('latest_run');
+  const rows = await db
+    .select({
+      sessionId: sessions.id,
+      status: latest.status,
+      pendingAsk: latest.pendingAsk,
+      pendingAnswer: latest.pendingAnswer,
+      pendingEnvRequest: latest.pendingEnvRequest,
+    })
+    .from(sessions)
+    .crossJoinLateral(latest)
+    .where(inArray(sessions.id, ids));
   for (const row of rows) {
     if (ACTIVE_STATUSES.includes(row.status)) {
       const askId = row.pendingAsk?.askId;
@@ -237,7 +254,8 @@ async function sessionActivities(
         row.sessionId,
         waitsForAnswer || row.pendingEnvRequest ? 'needs_input' : 'working',
       );
-    } else if (row.status === 'failed') result.set(row.sessionId, 'failed');
+    } else if (isAutoRetryStatus(row.status))
+      result.set(row.sessionId, 'failed');
   }
   return result;
 }

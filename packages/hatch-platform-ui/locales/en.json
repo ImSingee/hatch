@@ -31,6 +31,7 @@
     "loadFailed": "Could not load your chats",
     "renameFailed": "Could not rename the chat",
     "deleteFailed": "Could not delete the chat",
+    "deleteUnsupported": "This instance can't delete chats. Update it, then try again.",
     "createFailed": "Could not start a chat"
   },
   "chat": {
@@ -100,6 +101,8 @@
     "modelUnavailable": "The model this message was for is no longer available. Send it again to use the current default model.",
     "notFound": "This chat no longer exists.",
     "linkNotOpened": "No app on this device could open the link.",
+    "linkBlocked": "This link can't be opened from a chat.",
+    "redirectBlocked": "The instance answered with a redirect, which is never followed. Check the instance's address.",
     "generic": "Something went wrong. Try again."
   }
 }

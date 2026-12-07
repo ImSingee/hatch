@@ -8,6 +8,7 @@ import {
   EMPTY_READ_STATE,
   appendPage,
   isUnread,
+  MAX_MARKS,
   markSeen,
   readReadState,
   refreshFirstPage,
@@ -171,6 +172,24 @@ describe('unread', () => {
     );
     // The baseline is set once.
     expect(withBaseline(state, [chat('z', 59)]).baseline).toBe(state.baseline);
+  });
+
+  it('keeps chats whose marks it drops read', () => {
+    const time = (second: number) =>
+      new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+    let state = withBaseline(EMPTY_READ_STATE, []);
+    for (let index = 0; index <= MAX_MARKS; index += 1)
+      state = markSeen(state, `c${index}`, time(index + 1));
+    // The oldest mark went; its chat is no more unread than before.
+    expect(Object.keys(state.seen)).toHaveLength(MAX_MARKS);
+    expect(state.seen.c0).toBeUndefined();
+    expect(isUnread(state, { ...chat('c0', 0), updatedAt: time(1) })).toBe(
+      false,
+    );
+    // A later change to it is unread again.
+    expect(isUnread(state, { ...chat('c0', 0), updatedAt: time(900) })).toBe(
+      true,
+    );
   });
 
   it('reads back what it stored, and starts over on anything else', () => {

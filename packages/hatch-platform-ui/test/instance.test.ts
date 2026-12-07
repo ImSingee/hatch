@@ -43,7 +43,12 @@ function instance(
     onUnauthenticated?: (token: string) => void;
   } = {},
 ) {
-  const seen: { url: string; authorization: string | null }[] = [];
+  const seen: {
+    url: string;
+    authorization: string | null;
+    redirect?: RequestRedirect;
+    credentials?: RequestCredentials;
+  }[] = [];
   const client = new Instance({
     origin: ORIGIN,
     token: options.token ?? (() => 't0k3n'),
@@ -52,6 +57,8 @@ function instance(
       seen.push({
         url: String(input),
         authorization: new Headers(init?.headers).get('authorization'),
+        redirect: init?.redirect,
+        credentials: init?.credentials,
       });
       return answer(init?.signal as AbortSignal);
     },
@@ -135,6 +142,41 @@ describe('instance requests', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('never takes the token through a redirect', async () => {
+    const redirect = instance(
+      async () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: 'https://elsewhere.example.test/' },
+        }),
+    );
+    await expect(
+      redirect.client.listSessions({ limit: 30 }),
+    ).rejects.toMatchObject({
+      code: 'redirect_blocked',
+    });
+    expect(redirect.seen[0]).toMatchObject({
+      redirect: 'error',
+      credentials: 'omit',
+    });
+    // A runtime that followed the redirect anyway.
+    const followed = instance(async () => {
+      const response = new Response('{}', {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+      Object.defineProperty(response, 'url', {
+        value: 'https://elsewhere.example.test/api/rpc',
+      });
+      return response;
+    });
+    await expect(
+      followed.client.listSessions({ limit: 30 }),
+    ).rejects.toMatchObject({
+      code: 'redirect_blocked',
+    });
   });
 
   it('reports the token the refused request carried', async () => {

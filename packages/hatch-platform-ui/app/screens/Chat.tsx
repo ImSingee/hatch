@@ -29,6 +29,7 @@ import { ready } from './chat-state';
 import type { ChatState, Upload } from './chat-state';
 import type { Ctx } from './context';
 import { errorText } from './context';
+import { openableLink } from '../core/links';
 
 function noticeText(notice: NoticeKind, detail: string | null): string {
   switch (notice) {
@@ -167,7 +168,12 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
   // Kept in the chat, not in the card: the thread remakes a row that
   // scrolled far away.
   const drafts = chat.askDrafts;
-  const openUrl = (url: string) => {
+  const openUrl = (link: string) => {
+    const url = openableLink(link, props.ctx.instance.origin);
+    if (!url) {
+      Toast.error(t('error.linkBlocked'));
+      return;
+    }
     props.ctx.host.openUrl(url).catch((error) => {
       Toast.error(errorText(error));
     });

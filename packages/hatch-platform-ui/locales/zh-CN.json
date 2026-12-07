@@ -31,6 +31,7 @@
     "loadFailed": "无法加载对话",
     "renameFailed": "无法重命名对话",
     "deleteFailed": "无法删除对话",
+    "deleteUnsupported": "这个实例还不能删除对话，请先更新实例再试。",
     "createFailed": "无法新建对话"
   },
   "chat": {
@@ -100,6 +101,8 @@
     "modelUnavailable": "这条消息所用的模型已不可用。再次发送即可改用当前的默认模型。",
     "notFound": "此对话已不存在。",
     "linkNotOpened": "这台设备上没有应用能打开这个链接。",
+    "linkBlocked": "聊天里的这个链接不能打开。",
+    "redirectBlocked": "实例返回了重定向，请求不会跟随。请检查实例地址。",
     "generic": "出了点问题，请重试。"
   }
 }
