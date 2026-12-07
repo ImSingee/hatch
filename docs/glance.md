@@ -209,6 +209,13 @@ receives `(appId, actionId, source)`, where `source` is
   was revoked (or the deployment changed) meanwhile.
 - In the App, `onGlanceAction(handler)` from `@hatch/app/native` runs the
   handler when the engine was started for a tap and answers for it.
+- A tap runs App code with the signed-in user's credentials, so nothing runs
+  on a locked device: iOS asks to unlock first (the intent's
+  `authenticationPolicy` is `.requiresAuthentication`), and Android drops a
+  tap while the device is locked.
+- The tap ends and the App starts under one lock: the shell asks the
+  dispatcher right before the App's code runs, so a tap that already timed
+  out or was given up never runs its App.
 
 On iOS the tap is a `LiveActivityIntent` (`GlanceActionIntent`), compiled
 into the app and its widget extension, so iOS runs it in the app process,

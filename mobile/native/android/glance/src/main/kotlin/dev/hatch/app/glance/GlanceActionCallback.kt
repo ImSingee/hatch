@@ -1,6 +1,8 @@
 package dev.hatch.app.glance
 
+import android.app.KeyguardManager
 import android.content.Context
+import android.util.Log
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
@@ -62,16 +64,32 @@ object GlanceActionCenter {
      * A host app that cannot rely on 25 s fitting uses the hand-off.
      */
     @Volatile var handler: (suspend (context: Context, request: GlanceActionRequest) -> Unit)? = null
+
+    /**
+     * Whether the device is locked, when a tap reaches the callback. A tap
+     * runs App code with the signed-in user's credentials, so one from a
+     * widget on the lock screen of a locked device is dropped. A device
+     * whose lock state cannot be read counts as locked.
+     */
+    internal var deviceLocked: (Context) -> Boolean = { context ->
+        context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: true
+    }
 }
 
 /**
  * A glance button's tap, in the app process. Glance runs it inside a
  * broadcast receiver kept open (`goAsync`) until [GlanceActionCenter.handler]
- * returns; see there for how long a handler may take.
+ * returns; see there for how long a handler may take. Nothing runs while the
+ * device is locked: the App would act as the signed-in user for whoever
+ * holds the phone.
  */
 class GlanceActionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val request = GlanceActionKeys.request(parameters) ?: return
+        if (GlanceActionCenter.deviceLocked(context)) {
+            Log.i("HatchGlance", "Ignored the glance action ${request.actionId} of App ${request.appId}: the device is locked.")
+            return
+        }
         GlanceActionCenter.handler?.invoke(context, request)
     }
 }

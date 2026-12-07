@@ -24,6 +24,9 @@
         public static let description = IntentDescription("Runs an App's action from its widget or Live Activity.")
         /// Only buttons run it; Shortcuts and Spotlight do not offer it.
         public static let isDiscoverable = false
+        /// A tap runs App code with the signed-in user's credentials, so a
+        /// button on the lock screen of a locked device asks to unlock first.
+        public static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
         @Parameter(title: "App")
         public var appId: String

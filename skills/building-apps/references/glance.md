@@ -109,6 +109,10 @@ if (
 }
 ```
 
+A tap on a locked device runs nothing until the user unlocks it (iOS asks
+to unlock; Android drops the tap), so a button never acts for whoever holds
+a locked phone.
+
 Inspect what an App stored with `hatch app glance widgets <app>` and
 `hatch app glance activities <app>`; end an activity with
 `hatch app glance end <app> <activity-id>`.

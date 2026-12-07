@@ -11,6 +11,7 @@ import dev.hatch.app.core.GlanceActionSource
 import dev.hatch.app.core.HeadlessEngine
 import dev.hatch.app.core.HeadlessEngineSpec
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -20,9 +21,17 @@ class GlanceActionCallbackTest {
     private val glanceId = object : GlanceId {}
     private val context = ContextWrapper(null)
 
+    private val readLock = GlanceActionCenter.deviceLocked
+
+    @BeforeTest
+    fun unlock() {
+        GlanceActionCenter.deviceLocked = { false }
+    }
+
     @AfterTest
     fun reset() {
         GlanceActionCenter.handler = null
+        GlanceActionCenter.deviceLocked = readLock
     }
 
     private fun tap(parameters: ActionParameters): List<GlanceActionRequest> {
@@ -45,6 +54,13 @@ class GlanceActionCallbackTest {
             listOf(GlanceActionRequest("app1", "order.done", activity)),
             tap(GlanceActionKeys.parameters("app1", "order.done", activity)),
         )
+    }
+
+    /** A tap runs App code as the signed-in user: not for whoever holds a locked phone. */
+    @Test
+    fun aTapOnALockedDeviceDoesNothing() {
+        GlanceActionCenter.deviceLocked = { true }
+        assertTrue(tap(GlanceActionKeys.parameters("app1", "water.add", GlanceActionSource.Widget("water"))).isEmpty())
     }
 
     @Test
