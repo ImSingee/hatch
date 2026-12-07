@@ -78,6 +78,12 @@ that a field is wrong. Interpreters do the opposite, so a newer platform
 never breaks an older shell: they skip node types they do not know, ignore
 unknown fields, and use the default for an unknown value.
 
+- **Versions.** A document without `v` is version 1; one whose `v` is newer
+  than the interpreter draws nothing. A node it cannot draw (an unknown
+  icon, a stack with an unknown axis, a button without label or action) is
+  skipped; a button keeps its label when only its icon is unknown.
+- **Background.** The format has none: the host (the widget extension, the
+  Android widget) draws the surface behind the layout.
 - **Family fallback.** A widget draws its own family, or else the first of
   `small`, `medium`, `large` the document has. A Live Activity draws `lock`
   on the lock screen and in the banner, `expanded` or else `lock` when the
