@@ -40,41 +40,31 @@ private struct UncheckedParams: @unchecked Sendable {
 }
 
 /// An engine with no window. It runs while this holds its view: releasing
-/// the view stops it.
+/// the view stops it. Registered in the manager's `headless` engines from
+/// the moment its start begins, which keep it until it is released and end
+/// it (and its tap) when the session changes.
 @MainActor
 final class HeadlessEngine: HeadlessEngineHandle {
-    let id = UUID()
     let appId: String
-    weak var manager: AppEngineManager?
     var view: NshAppView?
     var bridge: HostBridge?
-    private(set) var running = true
-    /// Tells the tap its engine is gone, so it ends now and not at its timeout.
-    private let failed: HeadlessEngineFailure
+    private var life: HeadlessEngines.Engine!
 
-    init(appId: String, manager: AppEngineManager, failed: @escaping HeadlessEngineFailure) {
+    init(appId: String, engines: HeadlessEngines, failed: @escaping HeadlessEngineFailure) {
         self.appId = appId
-        self.manager = manager
-        self.failed = failed
+        // Held until released: then the view and bridge go, and the engine with them.
+        life = engines.begin(failed: failed) {
+            self.view?.onError = nil
+            self.view = nil
+            self.bridge = nil
+        }
     }
+
+    var running: Bool { life.running }
 
     func stop() async { release() }
 
-    /// Stops the engine from outside its tap (sign-out, another instance):
-    /// the tap ends at once, whether its App runs or is still loading.
-    func end(code: String, message: String) {
-        let wasRunning = running
-        release()
-        if wasRunning { failed(code, message) }
-    }
-
-    func release() {
-        running = false
-        view?.onError = nil
-        view = nil
-        bridge = nil
-        manager?.headless[id] = nil
-    }
+    func release() { life.release() }
 }
 
 /// The bridge's view of the manager for a headless engine: it shows nothing,
@@ -122,8 +112,7 @@ extension AppEngineManager {
         guard let session, AppScope.isAppId(appId) else {
             throw PlatformError(code: "unauthenticated", message: "Sign in to this instance again.")
         }
-        let engine = HeadlessEngine(appId: appId, manager: self, failed: failed)
-        headless[engine.id] = engine
+        let engine = HeadlessEngine(appId: appId, engines: headless, failed: failed)
         do {
             let cacheRoot = cacheRoot(session.origin)
             let opened = try await openPackage(appId: appId, session: session, cacheRoot: cacheRoot) {

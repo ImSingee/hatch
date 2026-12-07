@@ -295,10 +295,14 @@ priority 10):
 - Each change of an activity carries a later `timestamp` than the one
   before, in the order the changes were written: APNs takes whole seconds,
   iOS shows the push with the newest timestamp, and Apple does not say what
-  it does with two equal ones. So each change moves the activity's time on
+  it does with two equal ones. So each change moves the push timestamp on
   by at least a second; an App that changes one activity more than once a
-  second gets timestamps ahead of the clock by one second for each change
-  beyond that rate, until it slows down.
+  second gets push timestamps ahead of the clock by one second for each
+  change beyond that rate. The lead shrinks only by the seconds the App
+  leaves without a change. The activity's `startedAt`, `updatedAt` and
+  `endedAt` stay on the platform's clock. An activity iOS ended after 8
+  hours ends, and was last updated, 8 hours after its start, or at its last
+  change if one waiting for the activity was written after that.
 - `mobile/native/fixtures/glance/activity-push-*.json` are payloads exactly
   as the platform builds them; the interpreter's tests decode them.
 
