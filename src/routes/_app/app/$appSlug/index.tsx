@@ -16,6 +16,7 @@ import {
 } from '@tabler/icons-react';
 import { useEffectEvent, useLayoutEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { followAppRename } from '~components/apps/app-address';
 import { AppGlyph } from '~components/apps/app-glyph';
 import { getAppViewState } from '~components/apps/app-view-policy';
 import { AppWindowToolbar } from '~components/apps/app-window-toolbar';
@@ -32,11 +33,18 @@ import { type AppDetail, getAppDeploymentRevision } from '~server/apps';
 import classes from './app-view.module.css';
 
 export const Route = createFileRoute('/_app/app/$appSlug/')({
-  loader: ({ context: { queryClient }, params }) =>
-    queryClient.fetchQuery({
+  loader: async ({ context: { queryClient }, params, location }) => {
+    const app = await queryClient.fetchQuery({
       ...appViewQueryOptions(params.appSlug),
       staleTime: 0,
-    }),
+    });
+    if (app.slug !== params.appSlug) {
+      // Renamed: the page moves to the current slug and reads it there.
+      queryClient.setQueryData(appViewQueryOptions(app.slug).queryKey, app);
+      followAppRename(app, params.appSlug, location.href);
+    }
+    return app;
+  },
   component: AppView,
 });
 
@@ -176,10 +184,12 @@ function AppPlaceholder({ app }: { app: AppDetail }) {
     if (reloading) return;
     setReloading(true);
     try {
-      await queryClient.fetchQuery({
+      const fresh = await queryClient.fetchQuery({
         ...appViewQueryOptions(app.slug),
         staleTime: 0,
       });
+      // Renamed elsewhere: the route's loader moves to the current slug.
+      if (fresh.slug !== app.slug) await router.invalidate();
     } catch (error) {
       if (isNotFound(error)) {
         // The app was deleted or renamed; let the loader render not-found.

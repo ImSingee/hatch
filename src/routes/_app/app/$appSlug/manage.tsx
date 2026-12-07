@@ -14,7 +14,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Link,
   createFileRoute,
-  notFound,
   useNavigate,
   useRouter,
   useRouterState,
@@ -85,22 +84,12 @@ import {
 } from '~queries/apps';
 import { appNativeGrantsQueryOptions } from '~queries/app-native-grants';
 import { sidebarItemsQueryOptions } from '~queries/sidebar';
-import {
-  archiveAppFn,
-  deleteAppFn,
-  getAppBySlug,
-  setAppSlugFn,
-} from '~server/apps';
+import { archiveAppFn, deleteAppFn, setAppSlugFn } from '~server/apps';
 import { setSidebarPin } from '~server/sidebar';
+import { loadAppPage } from '~components/apps/app-address';
 
 export const Route = createFileRoute('/_app/app/$appSlug/manage')({
-  loader: async ({ params }) => {
-    const app = await getAppBySlug({ data: params.appSlug });
-    if (!app) {
-      throw notFound();
-    }
-    return app;
-  },
+  loader: ({ params, location }) => loadAppPage(params.appSlug, location),
   component: AppDetailPage,
 });
 

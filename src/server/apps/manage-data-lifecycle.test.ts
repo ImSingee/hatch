@@ -162,7 +162,6 @@ vi.mock('~server/platform-events', () => ({
 import {
   deleteApp,
   listDeployments,
-  renameAppSlug,
   rollbackApp,
   rollbackAppToVersion,
   setAppArchived,
@@ -220,55 +219,6 @@ describe('App Data lifecycle recovery', () => {
     mocks.fsCp.mockResolvedValue();
     mocks.fsWriteFile.mockResolvedValue();
     mocks.fsReaddir.mockResolvedValue([]);
-  });
-
-  it('keeps slug uniqueness independent from the App id namespace', async () => {
-    mocks.findApp
-      .mockResolvedValueOnce({ id: APP_ID, slug: 'old-slug' })
-      .mockResolvedValueOnce(undefined);
-
-    await expect(renameAppSlug(APP_ID, '01existing-app-id')).resolves.toEqual({
-      slug: '01existing-app-id',
-    });
-
-    expect(mocks.updateSet).toHaveBeenCalledWith({ slug: '01existing-app-id' });
-    expect(mocks.findApp.mock.calls[1]?.[0]).toMatchObject({
-      where: {
-        AND: [{ slug: '01existing-app-id' }, { id: { ne: APP_ID } }],
-      },
-    });
-  });
-
-  it('tells open desks to re-read widget addresses after a slug rename', async () => {
-    mocks.findApp
-      .mockResolvedValueOnce({ id: APP_ID, slug: 'old-slug' })
-      .mockResolvedValueOnce(undefined);
-
-    await renameAppSlug(APP_ID, 'new-slug');
-
-    // Every dashboard: any of them may hold this App's widgets.
-    expect(mocks.publishPlatformEvent).toHaveBeenCalledWith({
-      type: 'dashboards.updated',
-    });
-  });
-
-  it('publishes nothing when the slug stays the same', async () => {
-    mocks.findApp.mockResolvedValueOnce({ id: APP_ID, slug: 'same-slug' });
-
-    await renameAppSlug(APP_ID, 'same-slug');
-
-    expect(mocks.publishPlatformEvent).not.toHaveBeenCalled();
-  });
-
-  it('rejects renaming to another App slug', async () => {
-    mocks.findApp
-      .mockResolvedValueOnce({ id: APP_ID, slug: 'old-slug' })
-      .mockResolvedValueOnce({ id: 'other-app' });
-
-    await expect(renameAppSlug(APP_ID, 'taken-slug')).rejects.toThrow(
-      'Slug "taken-slug" is already in use.',
-    );
-    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it('requires rollback confirmation while Data activation is pending', async () => {

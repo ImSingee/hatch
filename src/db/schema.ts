@@ -281,6 +281,25 @@ export const apps = snakeCase.table(
   (table) => [uniqueIndex('apps_slug_idx').on(table.slug)],
 );
 
+/**
+ * Slugs an App had before a rename, so an old `/app/<slug>` address (an open
+ * tab, a running frame, a notification or chat link, a bookmark) still
+ * reaches it. Consulted only for a slug no App holds now, and the App that
+ * takes a slug deletes its row, so the current owner always wins.
+ */
+export const appSlugHistory = snakeCase.table(
+  'app_slug_history',
+  {
+    slug: text().primaryKey(),
+    appId: text()
+      .notNull()
+      .references(() => apps.id, { onDelete: 'cascade' }),
+    /** When the App left this slug. */
+    renamedAt: timestamp('renamed_at').notNull().defaultNow(),
+  },
+  (table) => [index('app_slug_history_app_idx').on(table.appId)],
+);
+
 /** ================== deployments ================== */
 
 export const deployments = snakeCase.table(

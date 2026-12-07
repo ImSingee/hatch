@@ -14,13 +14,12 @@ import {
   appTasksQueryOptions,
 } from '~queries/app-tasks';
 import { cancelAppTaskRunFn, getAppTaskRunFn } from '~server/app-tasks';
-import { getAppBySlug } from '~server/apps';
+import { loadAppPage } from '~components/apps/app-address';
 import { useI18n } from '~i18n';
 
 export const Route = createFileRoute('/_app/app/$appSlug/tasks/runs/$runId')({
-  loader: async ({ params }) => {
-    const app = await getAppBySlug({ data: params.appSlug });
-    if (!app) throw notFound();
+  loader: async ({ params, location }) => {
+    const app = await loadAppPage(params.appSlug, location);
     // Scoped to the App, so /app/<A>/tasks/runs/<run of B> cannot show B.
     const run = await getAppTaskRunFn({
       data: { id: app.id, runId: params.runId },

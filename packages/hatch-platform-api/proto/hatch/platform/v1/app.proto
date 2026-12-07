@@ -32,6 +32,13 @@ service AppService {
   // finishes. Reconnect with the last seq seen to continue.
   rpc WatchAppDeploymentLogs(WatchAppDeploymentLogsRequest) returns (stream WatchAppDeploymentLogsResponse);
   rpc RollbackApp(RollbackAppRequest) returns (RollbackAppResponse);
+  // Change the App's slug, the name in its `/app/<slug>` address; `id` is
+  // the App's id or its current slug. Nothing is rebuilt: links, pins and
+  // widgets follow the new slug, and open desks re-read widget addresses.
+  // The old slug keeps reaching the App until another App takes it. Renaming
+  // to the current slug changes nothing (`changed` is false). A slug another
+  // App holds fails with APP_SLUG_TAKEN.
+  rpc RenameApp(RenameAppRequest) returns (RenameAppResponse);
   rpc QueryAppKv(QueryAppKvRequest) returns (QueryAppKvResponse);
   rpc QueryAppDataTable(QueryAppDataTableRequest) returns (QueryAppDataTableResponse);
   rpc QueryAppDb(QueryAppDbRequest) returns (QueryAppDbResponse);
@@ -372,6 +379,26 @@ message RollbackAppRequest {
 
 message RollbackAppResponse {
   RestoredVersion restored = 1;
+}
+
+message RenameAppRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  string slug = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  }];
+}
+
+message RenameAppResponse {
+  string id = 1;
+  string slug = 2;
+  // The slug before this request; equal to `slug` when nothing changed.
+  string previous_slug = 3;
+  bool changed = 4;
 }
 
 // Action-specific JSON data is validated by the shared domain contracts.

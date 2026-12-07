@@ -1,6 +1,7 @@
 /** Server-only: authorize runtime serving of a deployed app's built assets. */
 import { appCompatibility, type AppCompatibility } from '~/app-compatibility';
-import { db, type DB } from '~/db';
+import { eq, sql } from 'drizzle-orm';
+import { db, schema, type DB } from '~/db';
 import type { AppCapabilities } from '~/db/schema';
 import {
   isValidAppSlug,
@@ -8,14 +9,45 @@ import {
   projectAppManifestUrls,
 } from './manifest';
 
-/** Resolve an app's current public slug to its immutable internal id. */
+/**
+ * Resolve the slug of an `/app/<slug>` address to the App's immutable id: the
+ * App that holds the slug now, else the App that held it before a rename, so
+ * an open tab, a running frame or a stored link still reaches it. Every check
+ * that a slug is free, and every CLI and API mutation, matches only the
+ * current slug.
+ */
 export async function appIdForSlug(slug: string): Promise<string | null> {
   if (!isValidAppSlug(slug)) return null;
-  const app = await db.query.apps.findFirst({
-    where: { slug },
-    columns: { id: true },
-  });
-  return app?.id ?? null;
+  // One statement, so one snapshot: a reader racing a rename (back to an old
+  // slug, say) sees the slug either before or after it moved, never neither.
+  const { apps, appSlugHistory } = schema;
+  const [match] = await db
+    .select({ id: apps.id, rank: sql<number>`0`.as('rank') })
+    .from(apps)
+    .where(eq(apps.slug, slug))
+    .unionAll(
+      db
+        .select({ id: appSlugHistory.appId, rank: sql<number>`1`.as('rank') })
+        .from(appSlugHistory)
+        .where(eq(appSlugHistory.slug, slug)),
+    )
+    // The App that holds the slug now beats the one that left it.
+    .orderBy(sql`rank`)
+    .limit(1);
+  return match?.id ?? null;
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * An App takes `slug` (it is created with it or renamed to it): an old
+ * address another App left there now reaches the new owner only, even after
+ * the new owner moves on.
+ */
+export async function claimAppSlug(tx: Tx, slug: string): Promise<void> {
+  await tx
+    .delete(schema.appSlugHistory)
+    .where(eq(schema.appSlugHistory.slug, slug));
 }
 
 /** Look up an app's current (mutable) slug by its immutable id. */

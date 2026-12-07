@@ -12,7 +12,7 @@ import {
 import { db, schema } from '~/db';
 import { AppError } from '~server/errors';
 import { lockUserPins, nextSidebarSortOrder, pinsChanged } from '~server/pins';
-import { appSlugExists } from './access';
+import { appSlugExists, claimAppSlug } from './access';
 import { ensureAppRepo } from './git';
 import { isValidAppSlug } from './manifest';
 
@@ -189,6 +189,7 @@ export async function createApp(
       })
       .returning({ id: schema.apps.id });
     if (!created) throw new Error('Failed to create app.');
+    await claimAppSlug(tx, slug);
 
     if (context.sessionId) {
       await tx.insert(schema.agentSessionApps).values({

@@ -389,6 +389,31 @@ the live deployment declares and the App holds, with the params in effect.
 See [Native capabilities](app-native-runtime.md#native-capabilities) and
 `hatch app native` in the [CLI README](../packages/hatch-cli/README.md).
 
+### App slug rename
+
+`AppService` adds `RenameApp`, which changes an App's slug (the name in its
+`/app/<slug>` address) through the same domain service as the Web UI's manage
+page: the same slug rules, the same conflict check and the same
+`dashboards.updated` event that makes open desks re-read their widget
+addresses. Every credential type may call it. The request names the App by id
+or current slug (`id`) and gives the new `slug`; Protovalidate rejects a slug
+that is not lowercase letters, digits and hyphens starting with a letter or
+digit, or is longer than 64 characters. The response carries `id`, `slug`,
+`previous_slug` and `changed`; renaming an App to the slug it already has
+changes nothing and answers `changed: false`, which Proto3 JSON leaves out.
+A slug another App holds answers `APP_SLUG_TAKEN` (`already_exists`, logical
+status 409).
+
+The platform remembers the slugs an App left. An address at an old slug
+(`/app/<old>/...`, including the App's `/embed/` frame) keeps reaching the
+renamed App, and the Web UI redirects such a page to the current slug, until
+another App takes the old slug by create or rename: the App that holds a slug
+always wins, and taking it ends the old App's claim for good. Only addresses
+follow this history. `RenameApp` and every other RPC that names an App match
+its id or current slug only, so an old slug answers `NOT_FOUND`, and an old
+slug is free for another App to take. See `hatch app rename` in the
+[CLI README](../packages/hatch-cli/README.md).
+
 ## Errors and recovery
 
 Errors use the standard Connect envelope and canonical codes. Protovalidate

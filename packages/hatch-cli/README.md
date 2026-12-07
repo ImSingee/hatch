@@ -142,6 +142,7 @@ hatch app deployments queue --json
 hatch app deployments logs <id-or-slug> <deployment-id> --follow
 hatch app deployments cancel <id-or-slug> <deployment-id> --yes --json
 hatch app rollback <id-or-slug> --version 1 --json
+hatch app rename <id-or-slug> --slug <new-slug> --json
 ```
 
 `--workdir` resolves relative checkout paths (default cwd); no `chdir` to the
@@ -261,6 +262,21 @@ is rejected with `workspace_instance_mismatch`.
   contents are forward-only; rollback does not undo a destructive migration.
   Platform `master` moves back to the restored release. Checkouts are not
   touched: later commits stay local and return with the next push or deploy.
+- **Rename:** `app rename <id-or-slug> --slug <new-slug>` changes the slug in
+  the App's `/app/<slug>` address (`AppService/RenameApp`, the same rename as
+  the manage page). Nothing is rebuilt and the immutable ID, checkouts and
+  technical `/api/app/<id>/...` URLs stay as they are. Links, pins and
+  dashboard widgets follow the new slug; open desks re-read widget addresses,
+  and an App window still open at the old address moves to the new one when
+  it next reloads. The old slug keeps reaching the App in the Web UI until
+  another App takes that slug, which then wins. CLI commands address the App by
+  ID or current slug only, so the old slug exits 5 with `NOT_FOUND`. Output:
+  `{id, slug, previousSlug, changed}`; renaming to the current slug changes
+  nothing and prints `changed: false`. A missing App or `--slug`, extra
+  positionals and a `--slug` outside the slug rules (at most 64 lowercase
+  letters, digits and hyphens, starting with a letter or digit) exit 2 with
+  `invalid_arguments` before any request. A slug another App holds exits 6
+  with `APP_SLUG_TAKEN`.
 
 ### Plain Git
 
