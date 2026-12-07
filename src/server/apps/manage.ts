@@ -54,7 +54,7 @@ import {
 import { closeDataRealtime } from './data-table/realtime';
 import { ensureAppRunning, killApp, setKeepAlive, stopApp } from './runtime';
 import { reloadScheduler } from './scheduler';
-import { appSlugExists } from './access';
+import { appSlugExists, claimAppSlug } from './access';
 
 async function pathExists(p: string): Promise<boolean> {
   try {
@@ -289,11 +289,14 @@ async function setAppArchivedInner(
  * (technical APIs and storage are keyed off the immutable `id`). Enforces shape
  * and uniqueness; the unique index on `slug` is the final backstop against
  * races.
+ *
+ * The old slug keeps reaching the App (`app_slug_history`) until another App
+ * takes it. `previousSlug` equals `slug` when nothing changed.
  */
 export async function renameAppSlug(
   id: string,
   rawSlug: string,
-): Promise<{ slug: string }> {
+): Promise<{ slug: string; previousSlug: string }> {
   const slug = rawSlug.trim();
   if (slug.length > APP_SLUG_MAX_LENGTH) {
     throw new AppError(
@@ -316,23 +319,57 @@ export async function renameAppSlug(
     columns: { id: true, slug: true },
   });
   if (!app) throw appNotFound(id);
-  if (app.slug === slug) return { slug };
+  if (app.slug === slug) return { slug, previousSlug: slug };
 
   // Slugs are unique only within the human-facing URL namespace. App ids are
-  // addressed independently at every technical boundary.
-  if (await appSlugExists(slug, id)) {
-    throw new AppError(`Slug "${slug}" is already in use.`, 409, {
+  // addressed independently at every technical boundary. A slug another App
+  // left behind is free: taking it ends that App's old address.
+  const taken = () =>
+    new AppError(`Slug "${slug}" is already in use.`, 409, {
       code: 'app.slug.taken',
       params: { slug },
     });
-  }
+  if (await appSlugExists(slug, id)) throw taken();
 
-  await db.update(schema.apps).set({ slug }).where(eq(schema.apps.id, id));
+  try {
+    await db.transaction(async (tx) => {
+      await tx.update(schema.apps).set({ slug }).where(eq(schema.apps.id, id));
+      await claimAppSlug(tx, slug);
+      await tx
+        .insert(schema.appSlugHistory)
+        .values({ slug: app.slug, appId: id })
+        .onConflictDoUpdate({
+          target: schema.appSlugHistory.slug,
+          set: { appId: id, renamedAt: new Date() },
+        });
+    });
+  } catch (error) {
+    // Another App took the slug between the check and the update.
+    if (isSlugConflict(error)) throw taken();
+    throw error;
+  }
   // Dashboards name each widget's App by slug, and a native widget's player
   // page lives under it: an open desk re-reads them, or its widgets would
   // restart at the old address, which no longer resolves.
   publishPlatformEvent({ type: 'dashboards.updated' });
-  return { slug };
+  return { slug, previousSlug: app.slug };
+}
+
+/** Two renames racing for one slug: the unique index decides. */
+function isSlugConflict(error: unknown): boolean {
+  const cause =
+    error && typeof error === 'object' && 'cause' in error && error.cause
+      ? error.cause
+      : error;
+  // postgres.js names the index `constraint_name`; PGlite `constraint`.
+  const { code, constraint, constraint_name } = (cause ?? {}) as {
+    code?: unknown;
+    constraint?: unknown;
+    constraint_name?: unknown;
+  };
+  return (
+    code === '23505' && (constraint_name ?? constraint) === 'apps_slug_idx'
+  );
 }
 
 /**

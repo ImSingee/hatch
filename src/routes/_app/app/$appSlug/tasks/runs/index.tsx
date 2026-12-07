@@ -1,21 +1,17 @@
 import { Select } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { createFileRoute, notFound, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { z } from 'zod';
 import { Toolbar } from '~components/page/page';
 import { TaskRunList } from '~components/tasks/task-run-list';
 import { TasksWindow } from '~components/tasks/tasks-window';
 import { useI18n } from '~i18n';
 import { appTasksQueryOptions } from '~queries/app-tasks';
-import { getAppBySlug } from '~server/apps';
+import { loadAppPage } from '~components/apps/app-address';
 
 export const Route = createFileRoute('/_app/app/$appSlug/tasks/runs/')({
   validateSearch: z.object({ task: z.string().min(1).optional() }),
-  loader: async ({ params }) => {
-    const app = await getAppBySlug({ data: params.appSlug });
-    if (!app) throw notFound();
-    return app;
-  },
+  loader: ({ params, location }) => loadAppPage(params.appSlug, location),
   component: TaskRunsPage,
 });
 

@@ -18,7 +18,7 @@ import {
   type ExtraPermissionsView,
   extraPermissionsView,
 } from '~/extra-permissions';
-import { normalizedManifestFor } from './apps/access';
+import { appIdForSlug, normalizedManifestFor } from './apps/access';
 import { type AppAccessOverview, appAccessOverview } from './apps/app-access';
 import {
   APP_DOC_ID_RE,
@@ -143,6 +143,11 @@ export type AppDetail = {
   updatedAt: string;
 };
 
+/**
+ * The App an `/app/<slug>` address names, also by a slug it had before a
+ * rename (unless another App holds that slug now). Its `slug` is the current
+ * one: a page reached by an old slug moves to it.
+ */
 export const getAppBySlug = createServerFn({ method: 'GET' })
   .middleware([authMiddleware])
   .validator((slug: string) =>
@@ -166,10 +171,9 @@ export const getAppBySlug = createServerFn({ method: 'GET' })
       createdAt: true,
       updatedAt: true,
     } as const;
-    const row = await db.query.apps.findFirst({
-      where: { slug },
-      columns,
-    });
+    const id = await appIdForSlug(slug);
+    if (!id) return null;
+    const row = await db.query.apps.findFirst({ where: { id }, columns });
     if (!row) return null;
     const { currentDeploymentId, ...detail } = row;
     const deployment = currentDeploymentId

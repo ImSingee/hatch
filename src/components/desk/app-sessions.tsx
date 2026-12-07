@@ -310,6 +310,20 @@ export class AppSessionStore {
     this.update(session, { appId: app.appId, revision: app.revision });
   }
 
+  /**
+   * A fresh read of `slug` found the App running under it renamed to
+   * `app.slug` (here or in another tab): carry its session over, as opening
+   * it under the new slug would. The running frame keeps its old address,
+   * which still reaches the App, until it reloads.
+   */
+  followRename(slug: string, app: { appId: string; slug: string }) {
+    const session = this.session(slug);
+    if (!session || slug === app.slug) return;
+    if (session.appId && session.appId !== app.appId) return;
+    if (!session.appId) this.update(session, { appId: app.appId });
+    this.adoptSlug(app.slug, app.appId);
+  }
+
   /** The surface reloads the App, now under its current slug. */
   reloaded(slug: string, revision: string | null) {
     const session = this.session(slug);

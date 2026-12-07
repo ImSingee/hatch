@@ -1,11 +1,6 @@
 import { Anchor, Code } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Link,
-  createFileRoute,
-  notFound,
-  useNavigate,
-} from '@tanstack/react-router';
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Trans } from 'react-i18next';
 import { toast } from 'sonner';
 import {
@@ -27,14 +22,10 @@ import {
   appTasksQueryOptions,
 } from '~queries/app-tasks';
 import { runAppTaskFn } from '~server/app-tasks';
-import { getAppBySlug } from '~server/apps';
+import { loadAppPage } from '~components/apps/app-address';
 
 export const Route = createFileRoute('/_app/app/$appSlug/tasks/$taskName')({
-  loader: async ({ params }) => {
-    const app = await getAppBySlug({ data: params.appSlug });
-    if (!app) throw notFound();
-    return app;
-  },
+  loader: ({ params, location }) => loadAppPage(params.appSlug, location),
   component: TaskRunPage,
 });
 

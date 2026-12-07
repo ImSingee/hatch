@@ -56,7 +56,7 @@ import { NSH_VERSION } from '~server/apps/native/nsh-toolchain';
 import { registerAppDeploymentApi } from './app-deployments';
 import { registerAppPackageApi } from './app-packages';
 import { registerAppNativeGrantApi } from './app-native-grants';
-import { rollbackAppToVersion } from '~server/apps/manage';
+import { renameAppSlug, rollbackAppToVersion } from '~server/apps/manage';
 import {
   type AppBackendView,
   getAppBackend,
@@ -461,6 +461,17 @@ const apps = {
     const row = await find(input.id);
     await associate(row.id, context);
     return { restored: await rollbackAppToVersion(row.id, input.version) };
+  },
+  // The same domain service as the Web UI's rename: validation, conflicts
+  // with another App's slug, the old slug's history and the desk event.
+  rename: async (input: { id: string; slug: string }) => {
+    const row = await find(input.id);
+    try {
+      const { slug, previousSlug } = await renameAppSlug(row.id, input.slug);
+      return { id: row.id, slug, previousSlug, changed: slug !== previousSlug };
+    } catch (error) {
+      throw publicError(error);
+    }
   },
 };
 
@@ -1182,6 +1193,7 @@ export function registerPlatformApi(
   router.rpc(AppService.method.createApp, apps.create);
   router.rpc(AppService.method.getApp, apps.get);
   router.rpc(AppService.method.rollbackApp, apps.rollback);
+  router.rpc(AppService.method.renameApp, apps.rename);
   registerAppDeploymentApi(router, deployBodyLimit);
   registerAppPackageApi(router);
   registerAppNativeGrantApi(router);
