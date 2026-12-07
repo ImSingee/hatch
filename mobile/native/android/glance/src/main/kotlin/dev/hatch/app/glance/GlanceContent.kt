@@ -272,24 +272,31 @@ private class Drawing(
         }
     }
 
-    /** A tinted capsule with the icon and the label in the button's color; a tap runs the App. */
+    /**
+     * A tinted capsule with the icon and the label in the button's color; a
+     * tap runs the App. The tap target is at least 48 dp each way, around a
+     * capsule that may be smaller: a box takes its largest child's size, so
+     * a 48 dp spacer under the capsule sets the minimum.
+     */
     @Composable
     private fun ButtonNode(node: GlanceNode.Button, modifier: GlanceModifier) {
         val action = actionRunCallback<GlanceActionCallback>(GlanceActionKeys.parameters(appId, node.action, source))
-        Row(
-            modifier =
-                modifier
-                    .clickable(action)
-                    .background(provider(node.color, BUTTON_ALPHA))
-                    .cornerRadius(BUTTON_RADIUS_DP.dp)
-                    .padding(horizontal = GlanceSpace.LG.points.dp, vertical = GlanceSpace.SM.points.dp + 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            node.icon?.let { iconImage(it, argb(node.color), BUTTON_ICON_DP) }?.let {
-                Image(it, contentDescription = null, modifier = GlanceModifier.size(BUTTON_ICON_DP.dp))
-                Spacer(GlanceModifier.width(GlanceSpace.SM.points.dp))
+        Box(modifier = modifier.clickable(action), contentAlignment = Alignment.Center) {
+            Spacer(GlanceModifier.size(MIN_TOUCH_DP.dp))
+            Row(
+                modifier =
+                    GlanceModifier
+                        .background(provider(node.color, BUTTON_ALPHA))
+                        .cornerRadius(BUTTON_RADIUS_DP.dp)
+                        .padding(horizontal = GlanceSpace.LG.points.dp, vertical = GlanceSpace.SM.points.dp + 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                node.icon?.let { iconImage(it, argb(node.color), BUTTON_ICON_DP) }?.let {
+                    Image(it, contentDescription = null, modifier = GlanceModifier.size(BUTTON_ICON_DP.dp))
+                    Spacer(GlanceModifier.width(GlanceSpace.SM.points.dp))
+                }
+                Text(node.label, style = textStyle(GlanceTextStyle.FOOTNOTE, GlanceWeight.SEMIBOLD, node.color), maxLines = 1)
             }
-            Text(node.label, style = textStyle(GlanceTextStyle.FOOTNOTE, GlanceWeight.SEMIBOLD, node.color), maxLines = 1)
         }
     }
 
@@ -299,6 +306,9 @@ private class Drawing(
         const val BUTTON_RADIUS_DP = 16
         const val BUTTON_ICON_DP = 16
         const val GAUGE_DP = 48
+
+        /** Android's minimum touch target. */
+        const val MIN_TOUCH_DP = 48
     }
 }
 
