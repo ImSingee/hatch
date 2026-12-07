@@ -951,14 +951,14 @@ updates and ends Live Activities with `@hatch/app/glance`, once it declares
 the `widget` or `live-activity` native capability and it is granted (see
 `docs/glance.md`). These commands are the operator's view.
 
-`app glance widgets` prints `{ appId, widgets }`; each widget has
-`widgetId`, `document` (the glance document devices draw: `v`, `layouts` per
-size, `data`, `route`) and `updatedAt`. `app glance activities` prints
+`app glance widgets` prints `{ appId, widgets, nextCursor }` in widget id
+order; each widget has `widgetId`, `document` (the glance document devices
+draw: `v`, `layouts` per size, `data`, `route`) and `updatedAt`. `app glance activities` prints
 `{ activities, nextCursor }`, newest first; each activity has `id`, `key`,
 `state` (`active` or `ended`; iOS ends an activity 8 hours after it started),
 `document`, `staleAt`, `relevance`, `dismissAt`, `startedAt`, `updatedAt` and
-`endedAt`. `--state` defaults to `active` (`all` lists both); pass
-`nextCursor` as `--cursor` for the next page of `--limit` activities
+`endedAt`. `--state` defaults to `active` (`all` lists both). Both lists
+page: pass `nextCursor` as `--cursor` for the next page of `--limit` entries
 (default 50, at most 100). `app glance end` ends an active activity on every
 signed-in iOS device that holds its update token, and prints `{ activity,
 delivery }` with `delivery.ios` `{ devices, sent, failed }` and
@@ -966,9 +966,9 @@ delivery }` with `delivery.ios` `{ devices, sent, failed }` and
 no grant. Device tokens are never printed.
 
 Errors: a missing App or activity id, a malformed activity id or cursor, an
-unknown `--state`, a `--limit` outside 1-100, and `--state`, `--limit` or
-`--cursor` outside `activities` exit 2 with `invalid_arguments` before any
-request. An unknown App or activity exits 5 with `NOT_FOUND`;
+unknown `--state`, a `--limit` outside 1-100, `--state` outside `activities`
+and `--limit` or `--cursor` on `end` exit 2 with `invalid_arguments` before
+any request. An unknown App or activity exits 5 with `NOT_FOUND`;
 `LIVE_ACTIVITY_ENDED` (already ended) exits 6.
 
 ## App icons and image generation

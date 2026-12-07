@@ -119,7 +119,7 @@ service AppService {
   // changes nothing. Shells apply it when they next start the App.
   rpc RevokeNativeCapability(RevokeNativeCapabilityRequest) returns (RevokeNativeCapabilityResponse);
   // The widget layouts the App's backend stored (`@hatch/app/glance`), one
-  // per widget id, as devices draw them. Read-only.
+  // per widget id, as devices draw them, by widget id. Read-only.
   rpc ListAppGlanceWidgets(ListAppGlanceWidgetsRequest) returns (ListAppGlanceWidgetsResponse);
   // The App's Live Activities, newest first. Activities iOS has ended (8
   // hours after they started) are listed as ended. Read-only.
@@ -1393,10 +1393,19 @@ message ListAppGlanceWidgetsRequest {
     min_len: 1
     max_len: 191
   }];
+  // 1-100; default 50.
+  optional uint32 limit = 2 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 100
+  }];
+  // `next_cursor` of the previous page.
+  optional string cursor = 3 [(buf.validate.field).string.pattern = "^[a-z][a-z0-9-]{0,39}$"];
 }
 
 message ListAppGlanceWidgetsResponse {
   repeated AppGlanceWidget widgets = 1;
+  // Set when more widgets follow.
+  optional string next_cursor = 2;
 }
 
 message AppLiveActivity {

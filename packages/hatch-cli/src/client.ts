@@ -1827,16 +1827,22 @@ export function cliClient(transport: Transport) {
           nativeGrantsView((await apps.revokeNativeCapability(input)).grants),
       },
       glance: {
-        widgets: async (input: { id: string }) => ({
-          appId: input.id,
-          widgets: (await apps.listAppGlanceWidgets(input)).widgets.map(
-            (widget) => ({
+        widgets: async (input: {
+          id: string;
+          limit?: number;
+          cursor?: string;
+        }) => {
+          const page = await apps.listAppGlanceWidgets(input);
+          return {
+            appId: input.id,
+            widgets: page.widgets.map((widget) => ({
               widgetId: widget.widgetId,
               document: widget.document ?? null,
               updatedAt: widget.updatedAt,
-            }),
-          ),
-        }),
+            })),
+            nextCursor: page.nextCursor ?? null,
+          };
+        },
         activities: async (input: {
           id: string;
           state?: 'active' | 'ended';

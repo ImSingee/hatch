@@ -5,7 +5,7 @@
  * tokens those pushes need. The App runtime API, the public AppService and
  * NotificationService RPCs, and the CLI all call these functions.
  */
-import { and, desc, eq, gt, isNotNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, schema } from '~/db';
 import type { JsonObject } from '~/db/schema';
@@ -597,22 +597,40 @@ export async function endLiveActivity(
 
 /** ================== operators: RPCs and the CLI ================== */
 
+export const GLANCE_PAGE_MAX = 100;
+
+/** An App's stored widget layouts by widget id; `cursor` is the last id. */
 export async function listGlanceWidgets(
   appId: string,
-): Promise<GlanceWidgetView[]> {
-  const rows = await db.query.appGlanceWidgets.findMany({
-    where: { appId },
-    orderBy: { widgetId: 'asc' },
-  });
-  return rows.map((row) => ({
-    appId: row.appId,
-    widgetId: row.widgetId,
-    document: row.document as GlanceDocument,
-    updatedAt: row.updatedAt.toISOString(),
-  }));
+  options: { limit?: number; cursor?: string } = {},
+): Promise<{ widgets: GlanceWidgetView[]; nextCursor: string | null }> {
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), GLANCE_PAGE_MAX);
+  if (options.cursor !== undefined && !GLANCE_WIDGET_ID.test(options.cursor)) {
+    throw glanceError('GLANCE_INVALID_REQUEST', 'cursor is not a widget id.');
+  }
+  const widgets = schema.appGlanceWidgets;
+  const rows = await db
+    .select()
+    .from(widgets)
+    .where(
+      and(
+        eq(widgets.appId, appId),
+        options.cursor ? gt(widgets.widgetId, options.cursor) : undefined,
+      ),
+    )
+    .orderBy(asc(widgets.widgetId))
+    .limit(limit + 1);
+  const page = rows.slice(0, limit);
+  return {
+    widgets: page.map((row) => ({
+      appId: row.appId,
+      widgetId: row.widgetId,
+      document: row.document as GlanceDocument,
+      updatedAt: row.updatedAt.toISOString(),
+    })),
+    nextCursor: rows.length > limit ? page[page.length - 1].widgetId : null,
+  };
 }
-
-export const LIVE_ACTIVITY_PAGE_MAX = 100;
 
 /**
  * An App's Live Activities, newest first. `cursor` is the last id of the
@@ -623,10 +641,7 @@ export async function listLiveActivities(
   options: { state?: 'active' | 'ended'; limit?: number; cursor?: string },
   now = new Date(),
 ): Promise<{ activities: LiveActivityView[]; nextCursor: string | null }> {
-  const limit = Math.min(
-    Math.max(options.limit ?? 50, 1),
-    LIVE_ACTIVITY_PAGE_MAX,
-  );
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), GLANCE_PAGE_MAX);
   if (options.cursor !== undefined && !ID.test(options.cursor)) {
     throw glanceError(
       'GLANCE_INVALID_REQUEST',

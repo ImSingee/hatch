@@ -20,6 +20,7 @@ export type GlanceCommand = {
   activityId?: string;
   /** `activities`: unset lists both states. */
   state?: 'active' | 'ended';
+  /** `widgets` and `activities`: one page. */
   limit?: number;
   cursor?: string;
   json: boolean;
@@ -29,6 +30,7 @@ export type GlanceCommand = {
 };
 
 const ACTIVITY_ID = /^[0-9A-Za-z]{26}$/;
+const WIDGET_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 function invalid(message: string): CliError {
   return new CliError('invalid_arguments', message);
@@ -72,12 +74,11 @@ export function parseGlanceCommand(
         ? 'Supply an App ID or slug and one Live Activity id to app glance end.'
         : `Supply exactly one App ID or slug to app glance ${action}.`,
     );
-  if (
-    action !== 'activities' &&
-    (v.state !== undefined || v.limit !== undefined || v.cursor !== undefined)
-  )
+  if (action !== 'activities' && v.state !== undefined)
+    throw invalid('--state applies only to app glance activities.');
+  if (action === 'end' && (v.limit !== undefined || v.cursor !== undefined))
     throw invalid(
-      '--state, --limit and --cursor apply only to app glance activities.',
+      '--limit and --cursor apply only to app glance widgets and activities.',
     );
   const state = v.state ?? 'active';
   if (!(STATES as readonly string[]).includes(state))
@@ -88,7 +89,10 @@ export function parseGlanceCommand(
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw invalid('--limit must be a whole number from 1 to 100.');
   }
-  if (v.cursor !== undefined && !ACTIVITY_ID.test(v.cursor))
+  if (
+    v.cursor !== undefined &&
+    !(action === 'widgets' ? WIDGET_ID : ACTIVITY_ID).test(v.cursor)
+  )
     throw invalid('--cursor must be the nextCursor a previous page printed.');
   const activityId = action === 'end' ? positionals[1] : undefined;
   if (activityId !== undefined && !ACTIVITY_ID.test(activityId))
@@ -143,15 +147,18 @@ function activityLine(activity: LiveActivityView): string {
 export function glanceWidgetsText(view: {
   appId: string;
   widgets: { widgetId: string; document: unknown; updatedAt: string }[];
+  nextCursor: string | null;
 }): string {
-  if (!view.widgets.length)
-    return `${view.appId}: no widget layouts (the App's backend stores them with @hatch/app/glance).`;
-  return view.widgets
-    .map(
-      (widget) =>
-        `${widget.widgetId}  updated ${widget.updatedAt}  layouts: ${families(widget.document)}`,
-    )
-    .join('\n');
+  const lines = view.widgets.length
+    ? view.widgets.map(
+        (widget) =>
+          `${widget.widgetId}  updated ${widget.updatedAt}  layouts: ${families(widget.document)}`,
+      )
+    : [
+        `${view.appId}: no widget layouts (the App's backend stores them with @hatch/app/glance).`,
+      ];
+  if (view.nextCursor) lines.push(`Next page: --cursor ${view.nextCursor}`);
+  return lines.join('\n');
 }
 
 export function liveActivitiesText(view: {
@@ -202,7 +209,11 @@ export async function runGlance(
   let json: unknown;
   let text: string;
   if (command.action === 'widgets') {
-    const view = await glance.widgets({ id: command.id });
+    const view = await glance.widgets({
+      id: command.id,
+      limit: command.limit,
+      cursor: command.cursor,
+    });
     [json, text] = [view, glanceWidgetsText(view)];
   } else if (command.action === 'activities') {
     const view = await glance.activities({

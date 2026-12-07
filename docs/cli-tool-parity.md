@@ -549,7 +549,7 @@ bound to the device, so it has no CLI command. No Agent Tool is added.
 `/api/app/<id>/glance/` that the App's backend calls with
 `@hatch/app/glance`. There is no Web UI for them yet; the CLI is the whole
 operator surface: the stored widget layouts with their documents, the Live
-Activities with state, content and times (paged), and ending one. Sessions,
+Activities with state, content and times, both lists paged, and ending one. Sessions,
 API keys and Run JWTs have the same authority, and ending needs no native
 grant. No Agent Tool is added.
 

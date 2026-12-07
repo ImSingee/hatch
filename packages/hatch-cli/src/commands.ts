@@ -304,9 +304,10 @@ const definitions: readonly CliCommandDefinition[] = [
   },
   {
     path: ['app', 'glance', 'widgets'],
-    usage: 'app glance widgets <id-or-slug> [--json]',
+    usage:
+      'app glance widgets <id-or-slug> [--limit <1-100>] [--cursor <next-cursor>] [--json]',
     description:
-      "List the home-screen widget layouts the App's backend stored with @hatch/app/glance (widgets.update), one per widget id, with the glance document devices draw (its layouts per size: small, medium, large; data; route) and updatedAt. Read-only. The App changes them itself; it needs the widget native capability declared and granted.",
+      "List the home-screen widget layouts the App's backend stored with @hatch/app/glance (widgets.update), one per widget id in id order, with the glance document devices draw (its layouts per size: small, medium, large; data; route) and updatedAt. Pages hold --limit widgets (default 50); pass the printed nextCursor as --cursor for the next page. Read-only. The App changes them itself; it needs the widget native capability declared and granted.",
   },
   {
     path: ['app', 'glance', 'activities'],

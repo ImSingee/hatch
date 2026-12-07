@@ -13,6 +13,9 @@ describe('hatch app glance arguments', () => {
       id: 'tracker',
       json: true,
     });
+    expect(
+      parse('widgets', 'tracker', '--limit', '10', '--cursor', 'water'),
+    ).toMatchObject({ limit: 10, cursor: 'water' });
     // Active activities unless --state says otherwise; all sends no state.
     expect(parse('activities', 'tracker')).toMatchObject({
       action: 'activities',
@@ -53,13 +56,19 @@ describe('hatch app glance arguments', () => {
       [/--limit must be/, ['activities', 'tracker', '--limit', '0']],
       [/--limit must be/, ['activities', 'tracker', '--limit', '101']],
       [/--cursor must be/, ['activities', 'tracker', '--cursor', 'next']],
+      [/--cursor must be/, ['widgets', 'tracker', '--cursor', ACTIVITY]],
+      [/--limit must be/, ['widgets', 'tracker', '--limit', '101']],
       [
-        /apply only to app glance activities/,
-        ['widgets', 'tracker', '--limit', '5'],
+        /--state applies only to app glance activities/,
+        ['widgets', 'tracker', '--state', 'all'],
       ],
       [
-        /apply only to app glance activities/,
+        /--state applies only to app glance activities/,
         ['end', 'tracker', ACTIVITY, '--state', 'all'],
+      ],
+      [
+        /--limit and --cursor apply only/,
+        ['end', 'tracker', ACTIVITY, '--limit', '5'],
       ],
     ];
     for (const [message, args] of cases) {

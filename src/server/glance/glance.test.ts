@@ -294,9 +294,21 @@ describe('the App glance endpoints', () => {
       .values({ appId: APP, capability: 'widget', grantedBy: 'agent' });
     const stored = await call('widgets/update', widgetInput);
     expect(stored.status).toBe(200);
-    expect(await glance.listGlanceWidgets(APP)).toEqual([
+    expect((await glance.listGlanceWidgets(APP)).widgets).toEqual([
       expect.objectContaining({ widgetId: 'water' }),
     ]);
+    // Operators read them a page at a time, by widget id.
+    expect(
+      (await call('widgets/update', { ...widgetInput, id: 'steps' })).status,
+    ).toBe(200);
+    const first = await glance.listGlanceWidgets(APP, { limit: 1 });
+    expect(first.widgets.map((widget) => widget.widgetId)).toEqual(['steps']);
+    const next = await glance.listGlanceWidgets(APP, {
+      limit: 1,
+      cursor: first.nextCursor!,
+    });
+    expect(next.widgets.map((widget) => widget.widgetId)).toEqual(['water']);
+    expect(next.nextCursor).toBeNull();
 
     // Granted but not declared by the live deployment: not in effect.
     await db
