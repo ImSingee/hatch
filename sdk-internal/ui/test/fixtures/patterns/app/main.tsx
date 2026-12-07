@@ -25,7 +25,11 @@ function App() {
       renderItem={(bed) => ({
         title: `Bed ${bed.id}`,
         badge: bed.watered ? { label: 'Watered', tone: 'success' } : undefined,
-        control: <TextField label={`Note for bed ${bed.id}`} labelHidden />,
+        // Bed 2 takes notes once it is watered.
+        control:
+          bed.id === 2 && !bed.watered ? undefined : (
+            <TextField label={`Note for bed ${bed.id}`} labelHidden />
+          ),
       })}
       detailTitle={(bed) => `Bed ${bed.id}`}
       renderDetail={(bed) => (

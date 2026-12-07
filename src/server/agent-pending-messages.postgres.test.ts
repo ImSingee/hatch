@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -32,6 +33,7 @@ vi.mock('~server/agent-runner/hub', () => ({
 describe.skipIf(!adminUrl)('pending messages on PostgreSQL', () => {
   const database = `hatch_pending_${process.pid}_${Date.now()}`;
   let admin: postgres.Sql;
+  let databaseUrl: string;
   let platform: typeof import('~/db');
   let runs: typeof import('./agent-runs');
   let pending: typeof import('./agent-pending-messages');
@@ -41,6 +43,7 @@ describe.skipIf(!adminUrl)('pending messages on PostgreSQL', () => {
     await admin.unsafe(`create database "${database}"`);
     const url = new URL(adminUrl!);
     url.pathname = `/${database}`;
+    databaseUrl = url.toString();
     vi.stubEnv('DATABASE_URL', url.toString());
     const { runMigrations } = await import('~/db/migrate');
     await runMigrations();
@@ -228,6 +231,20 @@ describe.skipIf(!adminUrl)('pending messages on PostgreSQL', () => {
     // the other, with its files attached once.
     const { db, schema } = platform;
     await db
+      .insert(schema.user)
+      .values({ id: 'user-pg', name: 'Ada', email: 'ada@pg.test' })
+      .onConflictDoNothing();
+    await db
+      .insert(schema.agentProviders)
+      .values({
+        id: 'provider-pg',
+        name: 'Provider',
+        apiType: 'openai-responses',
+        baseUrl: 'https://api.example.test/v1',
+        apiKey: 'key',
+      })
+      .onConflictDoNothing();
+    await db
       .insert(schema.agentModels)
       .values(
         ['model-pg', 'model-pg-next'].map((modelId) => ({
@@ -277,5 +294,120 @@ describe.skipIf(!adminUrl)('pending messages on PostgreSQL', () => {
     expect(
       await db.query.agentRuns.findMany({ where: { sessionId } }),
     ).toHaveLength(1);
+  });
+
+  it('starts one run when a send held past its model check is resent under another model', async () => {
+    // The first copy passed its model check and waits for the chat; then
+    // its model is disabled, its resend is refused, and the client sends
+    // the message under the new default. The first copy still lands.
+    const { db, schema } = platform;
+    await db
+      .insert(schema.user)
+      .values({ id: 'user-pg', name: 'Ada', email: 'ada@pg.test' })
+      .onConflictDoNothing();
+    await db
+      .insert(schema.agentProviders)
+      .values({
+        id: 'provider-pg',
+        name: 'Provider',
+        apiType: 'openai-responses',
+        baseUrl: 'https://api.example.test/v1',
+        apiKey: 'key',
+      })
+      .onConflictDoNothing();
+    await db
+      .insert(schema.agentModels)
+      .values(
+        ['model-pg-held', 'model-pg-default'].map((modelId) => ({
+          providerId: 'provider-pg',
+          modelId,
+          name: modelId,
+          contextWindow: 128_000,
+          maxTokens: 8_192,
+        })),
+      )
+      .onConflictDoNothing();
+    const sessionId = 'session-pg-held';
+    await db.insert(schema.agentSessions).values({ id: sessionId });
+    await db.insert(schema.agentAttachments).values({
+      id: 'attachment-pg-held',
+      sessionId,
+      name: 'beds.txt',
+      contentType: 'text/plain',
+      size: 3,
+    });
+    const send = (modelId: string) =>
+      runs.startAgentRun({
+        sessionId,
+        content: [{ type: 'text' as const, text: 'Plant these' }],
+        attachmentIds: ['attachment-pg-held'],
+        providerId: 'provider-pg',
+        modelId,
+        userId: 'user-pg',
+        clientMessageId: 'draft-pg-held',
+      });
+    const waiting = async (count: number) => {
+      for (let tries = 0; tries < 200; tries += 1) {
+        const [{ waiters }] = await admin<{ waiters: number }[]>`
+          select count(*)::int as waiters from pg_stat_activity
+          where datname = ${database} and wait_event_type = 'Lock'`;
+        if (waiters >= count) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`fewer than ${count} starts wait for the chat`);
+    };
+
+    // Hold the chat's row, so a start that passed its checks waits there.
+    const holder = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked = () => {};
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holding = holder.begin(async (sql) => {
+      await sql`select id from agent_sessions where id = ${sessionId} for update`;
+      locked();
+      await released;
+    });
+    try {
+      await isLocked;
+      const first = send('model-pg-held');
+      await waiting(1);
+      await db
+        .update(schema.agentModels)
+        .set({ enabled: false })
+        .where(eq(schema.agentModels.modelId, 'model-pg-held'));
+      await expect(send('model-pg-held')).rejects.toMatchObject({
+        code: 'agent.modelUnavailable',
+      });
+      const resent = send('model-pg-default');
+      await waiting(2);
+      release();
+      await holding;
+      const [a, b] = await Promise.all([first, resent]);
+      expect(b.runId).toBe(a.runId);
+    } finally {
+      release();
+      await holding.catch(() => {});
+      await holder.end();
+    }
+    const session = await db.query.agentSessions.findFirst({
+      where: { id: sessionId },
+    });
+    expect(
+      (session!.messages as { role?: string }[]).filter(
+        (message) => message.role === 'user',
+      ),
+    ).toHaveLength(1);
+    expect(
+      await db.query.agentRuns.findMany({ where: { sessionId } }),
+    ).toHaveLength(1);
+    const [attachment] = await db.query.agentAttachments.findMany({
+      where: { id: 'attachment-pg-held' },
+    });
+    expect(attachment?.attachedAt).not.toBeNull();
   });
 });

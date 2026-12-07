@@ -881,16 +881,19 @@ test('drops a stopped reply once the instance saves it', async () => {
   await app.press('text:Seed swap');
   await app.waitFor('text:Half an answer');
   await app.clock?.runFor(20_000);
-  // The Runner saves the partial reply later.
+  // The Runner saves the partial reply later (told apart from the live
+  // one here by its text).
   chat.messages = [
     ...(chat.messages ?? []),
-    { role: 'assistant', content: [{ type: 'text', text: 'Half an answer' }] },
+    {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Half an answer, as saved' }],
+    },
   ];
   chat.updatedAt = at(9);
   await app.clock?.runFor(10_000);
-  await app.waitUntil(
-    () => app.texts().filter((text) => text === 'Half an answer').length === 1,
-  );
+  await app.waitFor('text:Half an answer, as saved');
+  expect(app.texts()).not.toContain('Half an answer');
 });
 
 test('lets a message be sent after a run that vanished while the chat could not be read', async () => {

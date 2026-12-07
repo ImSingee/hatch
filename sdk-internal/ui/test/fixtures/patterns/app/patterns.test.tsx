@@ -45,4 +45,9 @@ test('updates a row as its item changes, keeping its control', async () => {
   await app.press('Water bed 1');
   await app.waitFor('text:Watered');
   expect(app.value('label:Note for bed 1')).toBe('Shady corner');
+  // A row that gains a control shows it.
+  expect(app.shows('label:Note for bed 2')).toBe(false);
+  await app.press('Bed 2');
+  await app.press('Water bed 2');
+  await app.waitFor('label:Note for bed 2');
 });

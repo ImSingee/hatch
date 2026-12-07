@@ -6,9 +6,9 @@
  * longer offers is named, and a disposed client sends nothing more.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { Instance } from '../app/core/instance';
+import { Instance, uploadDeadlineMs } from '../app/core/instance';
 import {
-  newestOnly,
+  newestAnswers,
   oneAtATime,
   sharedWhileRunning,
 } from '../app/core/promises';
@@ -92,7 +92,7 @@ describe('instance requests', () => {
     await expect(sending).rejects.toMatchObject({ code: 'ambiguous_run' });
   });
 
-  it('gives up an upload whose answer stalls, as a failure, not a cancel', async () => {
+  it('gives up a stalled upload, as a failure, after the time its size takes', async () => {
     vi.useFakeTimers();
     try {
       const { client } = instance((signal) =>
@@ -101,24 +101,37 @@ describe('instance requests', () => {
           headers: { 'content-type': 'application/json' },
         }),
       );
-      const upload = client.uploadAttachment('c1', 'a1', {
-        name: 'notes.txt',
-        type: 'text/plain',
-        size: 2,
-        stream: () =>
-          new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.enqueue(new Uint8Array([104, 105]));
-              controller.close();
-            },
-          }),
+      // The runtime may read a whole file as one chunk, so reads say nothing
+      // of how far the transport got: a large file gets longer.
+      const upload = (size: number) =>
+        client
+          .uploadAttachment('c1', `a${size}`, {
+            name: 'notes.txt',
+            type: 'text/plain',
+            size,
+            stream: () =>
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(new Uint8Array([104, 105]));
+                  controller.close();
+                },
+              }),
+          })
+          .then(
+            () => 'stored',
+            (error: unknown) => error,
+          );
+      const small = upload(2);
+      const large = upload(20 * 1024 * 1024);
+      let largeOutcome: unknown = 'pending';
+      void large.then((outcome) => {
+        largeOutcome = outcome;
       });
-      const outcome = upload.then(
-        () => null,
-        (error: unknown) => error,
-      );
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(await outcome).toMatchObject({ code: 'network' });
+      await vi.advanceTimersByTimeAsync(60_001);
+      expect(await small).toMatchObject({ code: 'network' });
+      expect(largeOutcome).toBe('pending');
+      await vi.advanceTimersByTimeAsync(uploadDeadlineMs(20 * 1024 * 1024));
+      expect(await large).toMatchObject({ code: 'network' });
     } finally {
       vi.useRealTimers();
     }
@@ -263,18 +276,28 @@ describe('the chat list', () => {
 });
 
 describe('reading a chat', () => {
-  it('shows only the newest read when reads overlap', async () => {
-    // The first read is still out when the list sees a change and the chat
-    // reads again; the second answers first.
+  it('never goes back to an older read, nor starves while reads overlap', async () => {
     const answers: ((value: string) => void)[] = [];
-    const read = newestOnly(
+    const read = newestAnswers(
       () => new Promise<string>((resolve) => answers.push(resolve)),
     );
+    // A later read answers first: the earlier one's answer is older.
     const first = read();
     const second = read();
     answers[1]?.('with the new message');
     answers[0]?.('before it');
     expect(await second).toBe('with the new message');
     expect(await first).toBeNull();
+    // The list keeps seeing changes, so each read starts before the last
+    // answers: every answer in order still counts.
+    const third = read();
+    const fourth = read();
+    answers[2]?.('third');
+    expect(await third).toBe('third');
+    const fifth = read();
+    answers[3]?.('fourth');
+    expect(await fourth).toBe('fourth');
+    answers[4]?.('fifth');
+    expect(await fifth).toBe('fifth');
   });
 });

@@ -9,7 +9,7 @@ import type { MessageImage, RunCreated } from '../core/instance';
 import type { ModelSelection } from '../core/types';
 import { initialStreamState, reduceStreamEvent } from '../core/stream';
 import type { StreamState } from '../core/stream';
-import { newestOnly } from '../core/promises';
+import { newestAnswers } from '../core/promises';
 import { askKey, liveItems, replySaved, storedItems } from '../core/transcript';
 import type { ChatItem } from '../core/transcript';
 import type { AskAnswer, SessionDetail } from '../core/types';
@@ -181,9 +181,9 @@ export function createChat(
   let reopening = false;
   // Reads may overlap (the list saw a change while the first one was out):
   // only the newest one's answer is shown.
-  const readChat = newestOnly(() => ctx.instance.session(sessionId));
-  /** The chat as the newest read found it; `null` when it failed or a
-   * later read superseded it. */
+  const readChat = newestAnswers(() => ctx.instance.session(sessionId));
+  /** The chat as this read found it; `null` when it failed, or when a read
+   * started after it already answered. */
   async function reload(): Promise<SessionDetail | null> {
     try {
       const next = await readChat();

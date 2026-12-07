@@ -58,9 +58,17 @@ export type NewMessage = ModelSelection & {
 };
 
 const REQUEST_TIMEOUT_MS = 30_000;
-/** How long an upload may go without sending a byte, or, once sent,
- * without its answer: a large file takes long, a stalled one never ends. */
-const UPLOAD_IDLE_MS = 60_000;
+/** An upload's deadline: a minute for its answer, plus the time its file
+ * takes at a slow connection's rate. The runtime reports no transport
+ * progress (a file stream may hand over the whole file as one chunk), so a
+ * large file gets longer, and a stalled upload still ends. */
+const UPLOAD_ANSWER_MS = 60_000;
+const UPLOAD_MIN_BYTES_PER_MS = 16; // 16 KB/s
+export function uploadDeadlineMs(size: number): number {
+  return (
+    UPLOAD_ANSWER_MS + Math.ceil(Math.max(0, size) / UPLOAD_MIN_BYTES_PER_MS)
+  );
+}
 
 function pathId(id: string): string {
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(id))
@@ -104,9 +112,6 @@ export class Instance {
     path: string,
     init: RequestInit & {
       timeoutMs?: number;
-      /** Hands the caller a way to restart the deadline as the request
-       * makes progress, which makes it an inactivity timeout. */
-      onActivity?: (touch: () => void) => void;
     },
     read: (response: Response) => Promise<T>,
   ): Promise<T> {
@@ -116,14 +121,10 @@ export class Instance {
     const abort = () => controller.abort();
     outer?.addEventListener('abort', abort, { once: true });
     this.pending.add(controller);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const arm = () => {
-      if (init.timeoutMs === 0) return;
-      if (timer !== undefined) clearTimeout(timer);
-      timer = setTimeout(abort, init.timeoutMs ?? REQUEST_TIMEOUT_MS);
-    };
-    arm();
-    init.onActivity?.(arm);
+    const timer =
+      init.timeoutMs === 0
+        ? undefined
+        : setTimeout(abort, init.timeoutMs ?? REQUEST_TIMEOUT_MS);
     const stopped = () => this.disposed || Boolean(outer?.aborted);
     // Read once: a 401 reports the token this request carried.
     const token = this.token();
@@ -390,7 +391,6 @@ export class Instance {
     signal?: AbortSignal,
   ): Promise<StoredAttachment> {
     let sent = 0;
-    let touch = () => undefined as void;
     const source = file.stream().getReader();
     const body = new ReadableStream<Uint8Array>({
       async pull(controller) {
@@ -400,7 +400,6 @@ export class Instance {
           return;
         }
         sent += value.byteLength;
-        touch();
         onProgress?.(sent);
         controller.enqueue(value);
       },
@@ -420,10 +419,7 @@ export class Instance {
           'x-attachment-name': encodeURIComponent(file.name),
         },
         signal,
-        timeoutMs: UPLOAD_IDLE_MS,
-        onActivity: (arm) => {
-          touch = arm;
-        },
+        timeoutMs: uploadDeadlineMs(file.size),
       },
       (response) => this.json(response),
     );
