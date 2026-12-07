@@ -537,7 +537,7 @@ export function Desk(props: {
       description={today()}
       width="full"
       actions={
-        <Row gap="xs">
+        <>
           <IconButton
             icon={IconRefresh}
             label={t('desk.refresh')}
@@ -560,7 +560,7 @@ export function Desk(props: {
               }))}
             />
           ) : null}
-        </Row>
+        </>
       }
     >
       <View

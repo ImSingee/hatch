@@ -101,6 +101,8 @@ type Instance = {
   one: boolean;
   /** Harvest (`p2`) is a native widget: its App was deployed again. */
   harvestNative: boolean;
+  /** The second dashboard's name. */
+  secondName: string;
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -109,11 +111,13 @@ function instance(settings: Partial<Instance> = {}) {
     every: 0,
     one: false,
     harvestNative: false,
+    secondName: 'Greenhouse',
     ...settings,
   };
   const summary = (id: string) => ({
     ...(DASHBOARDS[id] as { dashboard: Record<string, unknown> }).dashboard,
     ...(id === 'd1' ? { autoRefreshSeconds: state.every } : {}),
+    ...(id === 'd2' ? { name: state.secondName } : {}),
   });
   const rpc = (method: string, body: Record<string, unknown>) => {
     switch (method) {
@@ -478,6 +482,30 @@ test("names refresh intervals in the user's language", async () => {
       text,
       shown: true,
     });
+});
+
+// A long dashboard name stays on the screen, cut short, with the other
+// actions beside it.
+test('keeps a long dashboard name in the bar on a phone', async () => {
+  const long = 'Long-running greenhouse irrigation overview';
+  const { state, network } = instance();
+  state.secondName = long;
+  const app = await openDesk({
+    network,
+    host: host(),
+    platform: 'ios',
+    width: 390,
+    height: 844,
+  });
+  await app.press('label:Garden >> nth=0');
+  await app.press(`text:${long}`);
+  await app.waitFor(`label:${long} >> nth=0`);
+  const menu = app.layout(`label:${long} >> nth=0`);
+  const refresh = app.layout('label:Refresh widgets');
+  expect({
+    menuEnd: (menu?.x ?? 0) + (menu?.width ?? 0) <= 390,
+    refreshStart: (refresh?.x ?? -1) >= 0,
+  }).toEqual({ menuEnd: true, refreshStart: true });
 });
 
 test('sets how often the dashboard refreshes, and refreshes its widgets then', async () => {

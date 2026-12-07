@@ -918,12 +918,12 @@ A hint shown while the pointer rests on its element, on desktops. Touch screens 
 
 Actions behind a button: a popup on desktops, a sheet on phones. Use it for secondary actions; keep the main action of a view on a visible button.
 
-| Prop               | Type                   | Description                                                                            |
-| ------------------ | ---------------------- | -------------------------------------------------------------------------------------- |
-| `label` (required) | `string`               | What the menu holds, as the trigger's name: "More actions", "Sort".                    |
-| `items` (required) | `readonly MenuEntry[]` | The items.                                                                             |
-| `trigger`          | `'icon' \| 'button'`   | `icon` (default) shows an icon button; `button` a button with the label and a chevron. |
-| `icon`             | `IconData`             | The trigger's icon; default three dots.                                                |
+| Prop               | Type                   | Description                                                                                                                       |
+| ------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `label` (required) | `string`               | What the menu holds, as the trigger's name: "More actions", "Sort".                                                               |
+| `items` (required) | `readonly MenuEntry[]` | The items.                                                                                                                        |
+| `trigger`          | `'icon' \| 'button'`   | `icon` (default) shows an icon button; `button` a button with the label and a chevron, the label cut short when there is no room. |
+| `icon`             | `IconData`             | The trigger's icon; default three dots.                                                                                           |
 
 ### Chat
 
