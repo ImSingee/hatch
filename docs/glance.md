@@ -103,7 +103,11 @@ unknown fields, and use the default for an unknown value.
   (7, then 8 and 9) that reads at 4.5:1 or better on its background, card
   and muted colors (`glanceThemeColors` in `packages/hatch-design-tokens`). The
   interpreters carry the built-in `desk` and `desk-dark` values for a shell
-  that has not read the user's theme. A button is a capsule filled with its
+  that has not read the user's theme; such a shell draws the built-in
+  surfaces too, since the built-in colors are checked only against them. A
+  shell that has read the user's theme passes every color
+  `glanceThemeColors` gives for it and draws that theme's surface, so no
+  built-in color is drawn on a custom surface. A button is a capsule filled with its
   color (opaque); its label and icon are white or black, whichever reads
   better on it, which is at least 4.5:1 on any color. Theme colors are
   opaque: a user theme color that is not (`#FFFFFF00`, say) is ignored and
