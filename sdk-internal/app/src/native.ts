@@ -185,6 +185,72 @@ export async function nativeSupports(): Promise<string[]> {
   return (await nativeSupport()).capabilities;
 }
 
+/** Where a glance button was tapped. */
+export type GlanceActionSource =
+  | { kind: 'widget'; widgetId: string }
+  | { kind: 'activity'; activityId: string };
+
+/** A tap on a widget's or Live Activity's button (`@hatch/app/glance`). */
+export type GlanceAction = {
+  requestId: string;
+  /** The button's `action`. */
+  actionId: string;
+  source: GlanceActionSource;
+};
+
+function glanceSource(value: unknown): GlanceActionSource | null {
+  const source = value as Record<string, unknown> | null;
+  if (source?.kind === 'widget' && typeof source.widgetId === 'string')
+    return { kind: 'widget', widgetId: source.widgetId };
+  if (source?.kind === 'activity' && typeof source.activityId === 'string')
+    return { kind: 'activity', activityId: source.activityId };
+  return null;
+}
+
+/**
+ * The glance button tap this engine was started for, or `null`. The shell
+ * starts a fresh engine without a window for each tap.
+ */
+export function glanceAction(): GlanceAction | null {
+  if (host.params.surface !== 'glance-action') return null;
+  const action = host.params.glanceAction as Record<string, unknown> | null;
+  const source = glanceSource(action?.source);
+  return action &&
+    typeof action.requestId === 'string' &&
+    typeof action.actionId === 'string' &&
+    source
+    ? { requestId: action.requestId, actionId: action.actionId, source }
+    : null;
+}
+
+/**
+ * When this engine was started for a glance button tap, runs `handler` and
+ * then tells the shell it is done, which stops the engine (the shell stops
+ * it anyway after 25 seconds). Returns whether it was started for one: call
+ * it first thing, and skip rendering when it returns `true`. A handler that
+ * throws reports the tap as failed.
+ */
+export function onGlanceAction(
+  handler: (action: GlanceAction) => void | Promise<void>,
+): boolean {
+  const action = glanceAction();
+  if (!action) return false;
+  const capability =
+    action.source.kind === 'widget' ? 'widget' : 'live-activity';
+  const done = (ok: boolean) =>
+    callHost(`hatch.native.${capability}.actionDone`, {
+      requestId: action.requestId,
+      ok,
+    }).catch(() => undefined);
+  void Promise.resolve()
+    .then(() => handler(action))
+    .then(
+      () => done(true),
+      () => done(false),
+    );
+  return true;
+}
+
 /** NSH's code for a feature this platform does not provide. */
 export const FEATURE_UNAVAILABLE = 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM';
 

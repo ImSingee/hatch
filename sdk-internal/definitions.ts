@@ -81,6 +81,9 @@ export const APP_SDK: SdkDefinition = {
     // Backend-only: signed calls with HATCH_SIGNING_SECRET.
     './ai': { source: 'ai.ts', runtime: 'web' },
     './apps': { source: 'apps.ts', runtime: 'web' },
+    // Widget and Live Activity layouts, and pushing them, from a backend.
+    './glance': { source: 'glance.ts', runtime: 'web' },
+    './glance/jsx-runtime': { source: 'glance-jsx-runtime.ts', runtime: 'web' },
     './native': { source: 'native.ts', runtime: 'native' },
     './native/rpc': { source: 'native-rpc.ts', runtime: 'native' },
     // Hooks of a native widget: its size, grid units and refresh.
