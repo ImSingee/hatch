@@ -256,6 +256,38 @@ describe('surface navigation', () => {
     ).toBe('https://docs.example/help%20page?price=100%25');
   });
 
+  it('blocks the handoff on the instance however its address and path are written', () => {
+    for (const [instance, links] of [
+      [
+        origin,
+        [
+          'https://hatch.example./api/auth/handoffs/complete',
+          'http://hatch.example/api/auth/handoffs/consume',
+          'https://HATCH.Example:8443/api/auth/handoffs/complete',
+          `${origin}/API/Auth/Handoffs/complete`,
+          `${origin}//api//auth/handoffs/consume`,
+          `${origin}/api/auth//handoffs`,
+        ],
+      ],
+      [
+        'https://127.0.0.1',
+        [
+          'https://[::ffff:127.0.0.1]/api/auth/handoffs/complete',
+          'https://[0:0:0:0:0:ffff:7f00:1]:8443/api/auth/handoffs/consume',
+          'http://127.0.0.1./api/auth/handoffs/consume',
+        ],
+      ],
+    ] as const)
+      for (const link of links)
+        expect({
+          link,
+          url: externalUrl(link, { ...app, origin: instance }),
+        }).toEqual({ link, url: null });
+    expect(
+      externalUrl('https://hatch.example.org/api/auth/handoffs/x', app),
+    ).toBe('https://hatch.example.org/api/auth/handoffs/x');
+  });
+
   it('allows blank initialization and subframes without blanking a signed-in surface', () => {
     expect(
       decideLoad(
