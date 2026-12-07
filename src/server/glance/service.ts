@@ -762,6 +762,11 @@ export async function registerGlanceTokens(
  * The calling device's update token for an activity; empty forgets it.
  * When the activity changed after it started, the token gets its current
  * state at once, since the pushes before it never reached this device.
+ *
+ * The token is stored under a share lock on the activity, so it is
+ * serialized with `changeActivity`: a change that commits first is read
+ * here and caught up, and a change that waits for this registration finds
+ * the token among its targets.
  */
 export async function registerLiveActivityToken(
   sessionId: string,
@@ -774,30 +779,32 @@ export async function registerLiveActivityToken(
     throw glanceError('GLANCE_INVALID_REQUEST', 'activityId is malformed.');
   }
   const activityId = input.activityId.toLowerCase();
-  const activity = await db.query.appLiveActivities.findFirst({
-    where: { id: activityId },
-  });
-  if (!activity) {
-    throw glanceError(
-      'GLANCE_ACTIVITY_NOT_FOUND',
-      `There is no Live Activity ${activityId}.`,
-      404,
-    );
-  }
+  const value = input.token ? token(input.token, 'token') : null;
   const tokens = schema.appLiveActivityTokens;
-  if (!input.token) {
-    await db
-      .delete(tokens)
-      .where(
-        and(
-          eq(tokens.activityId, activityId),
-          eq(tokens.destinationId, destination.id),
-        ),
+  const activity = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(schema.appLiveActivities)
+      .where(eq(schema.appLiveActivities.id, activityId))
+      .for('share');
+    if (!row) {
+      throw glanceError(
+        'GLANCE_ACTIVITY_NOT_FOUND',
+        `There is no Live Activity ${activityId}.`,
+        404,
       );
-    return;
-  }
-  const value = token(input.token, 'token');
-  await db.transaction(async (tx) => {
+    }
+    if (value === null) {
+      await tx
+        .delete(tokens)
+        .where(
+          and(
+            eq(tokens.activityId, activityId),
+            eq(tokens.destinationId, destination.id),
+          ),
+        );
+      return row;
+    }
     await tx
       .delete(tokens)
       .where(
@@ -813,7 +820,9 @@ export async function registerLiveActivityToken(
         target: [tokens.activityId, tokens.destinationId],
         set: { token: value, updatedAt: now },
       });
+    return row;
   });
+  if (value === null) return;
   const changed =
     activity.state === 'ended' ||
     activity.updatedAt.getTime() > activity.startedAt.getTime();

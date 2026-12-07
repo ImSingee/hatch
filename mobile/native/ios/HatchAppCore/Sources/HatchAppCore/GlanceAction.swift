@@ -79,9 +79,12 @@ public protocol HeadlessEngineLauncher: Sendable {
     /// Starts `appId`'s live package with `params` added to its
     /// `host.params`, its grant extended by the names of `handlers`, and
     /// `handlers` registered; returns once the engine runs. Throws when the
-    /// App cannot start (no session, not native, a refused package).
-    func start(appId: String, params: [String: Any], handlers: [String: HeadlessHostCall]) async throws
-        -> HeadlessEngineHandle
+    /// App cannot start (no session, not native, a refused package) or no
+    /// longer holds the native `capability` the tap came from (a revoked
+    /// grant), before any of its code runs.
+    func start(
+        appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall]
+    ) async throws -> HeadlessEngineHandle
 }
 
 public enum GlanceActionOutcome: Equatable, Sendable {
@@ -138,8 +141,8 @@ public final class GlanceActionDispatcher: Sendable {
         let launch = Task {
             do {
                 let handle = try await launcher.start(
-                    appId: request.appId, params: request.engineParams(requestId: requestId),
-                    handlers: [request.doneCall: done])
+                    appId: request.appId, capability: request.source.capability,
+                    params: request.engineParams(requestId: requestId), handlers: [request.doneCall: done])
                 if !engine.attach(handle) { await handle.stop() }
             } catch {
                 waiter.finish(.failed)

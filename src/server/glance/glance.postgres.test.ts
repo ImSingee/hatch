@@ -37,6 +37,29 @@ describe.skipIf(!adminUrl)('Live Activities on PostgreSQL', () => {
       name: 'Glance',
       status: 'deployed',
     });
+    const { schema, db } = platform;
+    await db
+      .insert(schema.user)
+      .values({ id: 'u1', name: 'Ada', email: 'ada@glance.test' });
+    await db.insert(schema.session).values({
+      id: 's1',
+      token: 's1-token',
+      userId: 'u1',
+      expiresAt: new Date(Date.now() + 3600_000),
+      updatedAt: new Date(),
+    });
+    await db.insert(schema.notificationDestinations).values({
+      id: 'd1',
+      type: 'device',
+      name: 'Phone',
+      sessionId: 's1',
+      userId: 'u1',
+      platform: 'ios',
+      apnsToken: 'ab'.repeat(32),
+      apnsEnvironment: 'sandbox',
+      e2eKeyId: 'key-d1-0000',
+      e2eKeyCiphertext: 'ciphertext',
+    });
   }, 60_000);
 
   afterAll(async () => {
@@ -136,5 +159,38 @@ describe.skipIf(!adminUrl)('Live Activities on PostgreSQL', () => {
         alert,
       }),
     ).resolves.toMatchObject({ activity: { key: 'order-2', state: 'active' } });
+  });
+
+  it('gives a token registered during an update that update', async () => {
+    // A device's first update token races the App's update: the device must
+    // get the new state, from the update itself or as a catch-up.
+    for (let round = 0; round < 20; round += 1) {
+      const pushed: string[] = [];
+      const deps = {
+        send: async (request: { deviceToken: string; payload: string }) => {
+          const state = JSON.parse(request.payload).aps['content-state'];
+          pushed.push(`${request.deviceToken}:${state.data?.round ?? ''}`);
+          return { status: 200, reason: null };
+        },
+      };
+      const { activity } = await glance.startLiveActivity(APP, {
+        layouts: layouts('race'),
+        alert,
+      });
+      const token = round.toString(16).padStart(2, '0').repeat(32);
+      await Promise.all([
+        glance.registerLiveActivityToken(
+          's1',
+          { activityId: activity.id, token },
+          deps,
+        ),
+        glance.updateLiveActivity(
+          APP,
+          { id: activity.id, data: { round: String(round) } },
+          deps,
+        ),
+      ]);
+      expect(pushed).toContain(`${token}:${round}`);
+    }
   });
 });

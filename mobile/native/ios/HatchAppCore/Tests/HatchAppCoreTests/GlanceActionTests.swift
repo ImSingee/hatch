@@ -23,7 +23,7 @@ final class GlanceActionTests: XCTestCase {
         let delay: TimeInterval
         /// Runs as the App, once the engine started.
         let app: @Sendable (_ params: [String: Any], _ handlers: [String: HeadlessHostCall]) async -> Void
-        private(set) var started: (appId: String, params: [String: Any], names: [String])?
+        private(set) var started: (appId: String, capability: String, params: [String: Any], names: [String])?
 
         init(
             failure: Error? = nil, delay: TimeInterval = 0,
@@ -34,12 +34,12 @@ final class GlanceActionTests: XCTestCase {
             self.app = app
         }
 
-        func start(appId: String, params: [String: Any], handlers: [String: HeadlessHostCall]) async throws
-            -> HeadlessEngineHandle
-        {
+        func start(
+            appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall]
+        ) async throws -> HeadlessEngineHandle {
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             if let failure { throw failure }
-            lock.withLock { started = (appId, params, handlers.keys.sorted()) }
+            lock.withLock { started = (appId, capability, params, handlers.keys.sorted()) }
             let app = self.app
             Task { await app(params, handlers) }
             return handle
@@ -85,6 +85,8 @@ final class GlanceActionTests: XCTestCase {
             let outcome = await GlanceActionDispatcher(launcher: launcher, makeRequestId: { "r1" }).run(widgetTap)
             XCTAssertEqual(outcome, ok ? .ok : .failed)
             XCTAssertEqual(launcher.started?.appId, "app1")
+            // The launcher refuses an App that no longer holds the tap's capability.
+            XCTAssertEqual(launcher.started?.capability, "widget")
             XCTAssertEqual(launcher.started?.names, ["hatch.native.widget.actionDone"])
             XCTAssertEqual(launcher.started.flatMap { Self.requestId($0.params) }, "r1")
             XCTAssertEqual(launcher.handle.stops, 1)

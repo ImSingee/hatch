@@ -22,12 +22,13 @@ public struct GlanceHeadlessLauncher: HeadlessEngineLauncher {
         self.manager = manager
     }
 
-    public func start(appId: String, params: [String: Any], handlers: [String: HeadlessHostCall]) async throws
-        -> HeadlessEngineHandle
-    {
+    public func start(
+        appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall]
+    ) async throws -> HeadlessEngineHandle {
         // Params are JSON values: carried across the actor hop as such.
         let box = UncheckedParams(params)
-        return try await manager.startHeadless(appId: appId, params: box.value, handlers: handlers)
+        return try await manager.startHeadless(
+            appId: appId, capability: capability, params: box.value, handlers: handlers)
     }
 }
 
@@ -88,10 +89,12 @@ extension AppEngineManager {
     /// `host.params`, and a grant of the base host calls plus the names of
     /// `handlers` (no capability prefixes). Its view is laid out here, since
     /// no window will. Not counted in the running Apps; stopped by its
-    /// handle or when the session changes.
-    func startHeadless(appId: String, params: [String: Any], handlers: [String: HeadlessHostCall]) async throws
-        -> HeadlessEngine
-    {
+    /// handle or when the session changes. The App must still hold
+    /// `capability`, the one the tap came from: a widget or Live Activity
+    /// left on screen after its grant was revoked starts nothing.
+    func startHeadless(
+        appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall]
+    ) async throws -> HeadlessEngine {
         guard let session, AppScope.isAppId(appId) else {
             throw PlatformError(code: "unauthenticated", message: "Sign in to this instance again.")
         }
@@ -103,6 +106,11 @@ extension AppEngineManager {
                 engine.running && self.session === session
             }
             guard engine.running, self.session === session else { throw CancellationError() }
+            guard opened.app.nativeGrants.holds(capability) else {
+                throw PlatformError(
+                    code: "permission_denied",
+                    message: "This App does not hold the native capability \(capability).")
+            }
             let build = Int(opened.package.info.build)
             let bridge = HostBridge(
                 origin: session.origin,
