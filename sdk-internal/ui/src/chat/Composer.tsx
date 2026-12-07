@@ -1,8 +1,16 @@
-import { Scroll, Text, View, keyboardFrame, signal, untracked } from 'nsh';
+import {
+  Scroll,
+  Text,
+  View,
+  cleanup,
+  keyboardFrame,
+  signal,
+  untracked,
+} from 'nsh';
 import type { InputRef, JSX } from 'nsh';
 import { Button as BaseButton, Input } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { byLook, hostPlatform, mobileLook, touch } from '../core/env';
+import { byLook, keyboardHost, mobileLook, touch } from '../core/env';
 import { COMPOSER_MAX_HEIGHT } from '../core/metrics';
 import { SurfaceContext } from '../core/surface';
 import { FOCUS_RING } from '../core/styles';
@@ -155,8 +163,8 @@ function inputHandle() {
  * never sends while an input method composes, nor the Return that picks
  * its candidate (pinyin, kana). On Android, whose keyboards compose the
  * word being typed, the send button ends the composition and sends the
- * text as shown; on iOS and the desktops it waits for the composition to
- * end (`compositionHoldsSend`).
+ * text as shown, in a browser on an Android device too; on iOS and the
+ * desktops it waits for the composition to end (`compositionHoldsSend`).
  */
 export function Composer(props: ComposerProps): JSX.Element {
   const field = bindField<string>(null, props, '');
@@ -171,7 +179,7 @@ export function Composer(props: ComposerProps): JSX.Element {
   const state = () => ({
     text: field.get(),
     attachments: attachments(),
-    composing: compositionHoldsSend(composing(), hostPlatform),
+    composing: compositionHoldsSend(composing(), keyboardHost),
     running: running(),
     sendWhileRunning: props.sendWhileRunning === true,
     sending: sending(),
@@ -217,6 +225,7 @@ export function Composer(props: ComposerProps): JSX.Element {
       return () => clearTimeout(timer);
     },
   });
+  cleanup(() => afterComposition.cancel());
 
   const send = () => {
     if (!untracked(ready)) return;

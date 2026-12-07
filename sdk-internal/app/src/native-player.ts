@@ -502,6 +502,13 @@ const SHELL_PLATFORMS = ['ios', 'android', 'macos', 'windows'];
 export type LaunchParams = {
   route: string;
   platform?: string;
+  /**
+   * The OS of the device a plain browser runs on, when the page can tell and
+   * no shell names a platform: only `android` for now. The App keeps the
+   * web's look (`platform` is absent); `@hatch/ui` follows the device's
+   * keyboard habits from it (the Composer's send during a composition).
+   */
+  deviceOS?: 'android';
   packageBuild?: number;
   /** `widget:<id>` on a widget's surface; absent for the App itself. */
   surface?: string;
@@ -561,11 +568,15 @@ export function launchParams(
   search: string,
   packageBuild?: string | null,
   units?: WidgetUnits,
+  userAgent = '',
 ): LaunchParams {
   const params: LaunchParams = { route };
   const platform = new URLSearchParams(search).get('platform');
   if (platform !== null && SHELL_PLATFORMS.includes(platform))
     params.platform = platform;
+  // A browser on an Android phone or tablet: its keyboards compose the word
+  // being typed. A platform the shell names wins.
+  else if (/\bAndroid\b/.test(userAgent)) params.deviceOS = 'android';
   const surface = surfaceParam(search);
   if (surface) params.surface = surface;
   if (surface?.startsWith('widget:') && units)
@@ -1035,6 +1046,7 @@ export async function startNativePlayer(): Promise<void> {
         location.search,
         pagePackageBuild(),
         unitsRelay?.launch(),
+        navigator.userAgent,
       ),
     });
     unitsRelay?.started();

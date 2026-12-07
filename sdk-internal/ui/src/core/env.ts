@@ -10,7 +10,7 @@
  * those, the Desk's own elsewhere.
  */
 import { host, platform, windowSize } from 'nsh';
-import { lookOf, resolvePlatform } from './platform';
+import { keyboardPlatform, lookOf, resolvePlatform } from './platform';
 import type { DesktopLook, HostPlatform, Look, MobileLook } from './platform';
 
 export type { DesktopLook, HostPlatform, Look, MobileLook };
@@ -24,6 +24,14 @@ export const hostPlatform: HostPlatform = resolvePlatform(
 
 /** The habits the components follow. */
 export const look: Look = lookOf(hostPlatform);
+
+/** The platform whose software keyboard the inputs face: the App's, or
+ * Android for a browser on an Android device (`host.params.deviceOS`),
+ * whose look stays the web's. */
+export const keyboardHost: HostPlatform = keyboardPlatform(
+  hostPlatform,
+  host.available() ? host.params : {},
+);
 
 /** iOS or Android: the touch looks, with their own page and list trees. */
 export const mobileLook: boolean = look === 'ios' || look === 'android';

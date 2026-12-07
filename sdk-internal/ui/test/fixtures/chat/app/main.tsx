@@ -2,7 +2,16 @@
  * Composers in each state, named by their label; what they send and stop
  * is written to the log line, after the composer's label.
  */
-import { Button, Composer, Page, Stack, Text, mount, signal } from '@hatch/ui';
+import {
+  Button,
+  Composer,
+  If,
+  Page,
+  Stack,
+  Text,
+  mount,
+  signal,
+} from '@hatch/ui';
 import type { Attachment } from '@hatch/ui';
 
 function App() {
@@ -13,6 +22,8 @@ function App() {
   ]);
   // The slow composer's sends wait until "Deliver" is pressed.
   const deliver = signal<(() => void) | null>(null);
+  // The leaving composer goes away when "Leave" is pressed.
+  const staying = signal(true);
   return (
     <Page title="Composers">
       <Stack gap="md">
@@ -67,6 +78,13 @@ function App() {
             return false;
           }}
         />
+        <If when={staying()}>
+          <Composer
+            label="Leaving message"
+            onSend={(text) => add(`leaving:${text}`)}
+          />
+        </If>
+        <Button label="Leave" onPress={() => staying.set(false)} />
       </Stack>
     </Page>
   );
