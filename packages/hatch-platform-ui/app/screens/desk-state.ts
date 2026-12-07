@@ -75,7 +75,8 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
         return;
       }
       detail.set(answer);
-      detailFailed.set(null);
+      // A late answer for another dashboard leaves this one's failure.
+      if (untracked(detailFailed)?.id === answer.id) detailFailed.set(null);
       // Names and intervals changed elsewhere follow.
       const summary = answer.detail.dashboard;
       const list = untracked(dashboards);

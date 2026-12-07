@@ -319,7 +319,16 @@ export function Apps(props: {
       // A search that leaves it out would hide it.
       query.set('');
       selected.set(app.id);
-      state.open(app, wanted.route);
+      // One that runs in a window of its own comes to the front, as Show
+      // again brings it; one that runs here is shown. Either stays where
+      // it is: the contract has no call to move a session to a route.
+      const now = sessionOf(untracked(sessions), app.id);
+      if (
+        now?.kind === 'running' &&
+        (now.presentation === 'external' || !state.hostApps?.attach)
+      )
+        actions.showAgain(app);
+      else state.open(app, wanted.route);
     });
   });
 

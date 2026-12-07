@@ -108,6 +108,10 @@ type Instance = {
   appName: string;
   /** Reading the first dashboard fails. */
   firstFails: boolean;
+  /** Reading the first dashboard takes this long, in milliseconds. */
+  firstDelay: number;
+  /** Reading the second dashboard fails. */
+  secondFails: boolean;
   /** Reading the second dashboard takes this long, in milliseconds. */
   secondDelay: number;
   /** Listing the Apps takes this long, and fails while `appsFail`. */
@@ -127,6 +131,8 @@ function instance(settings: Partial<Instance> = {}) {
     counterName: 'Counter',
     appName: 'Garden desk',
     firstFails: false,
+    firstDelay: 0,
+    secondFails: false,
     secondDelay: 0,
     appsDelay: 0,
     appsFail: false,
@@ -146,7 +152,10 @@ function instance(settings: Partial<Instance> = {}) {
         };
       case 'GetDashboard': {
         const id = String(body.id);
-        if (id === 'd1' && state.firstFails)
+        if (
+          (id === 'd1' && state.firstFails) ||
+          (id === 'd2' && state.secondFails)
+        )
           return { status: 503, body: { code: 'unavailable' } };
         const detail = DASHBOARDS[id] as
           | { widgets: { id: string; runtime: string }[] }
@@ -234,7 +243,13 @@ function instance(settings: Partial<Instance> = {}) {
         };
       const answer = rpc(method, body);
       const delay =
-        method === 'GetDashboard' && body.id === 'd2' ? state.secondDelay : 0;
+        method !== 'GetDashboard'
+          ? 0
+          : body.id === 'd1'
+            ? state.firstDelay
+            : body.id === 'd2'
+              ? state.secondDelay
+              : 0;
       return 'status' in answer
         ? (answer as StubResponse)
         : { body: answer, delay };
@@ -411,6 +426,26 @@ test('shows a dashboard loading after another failed to load', async () => {
   expect(app.shows('label:Loading')).toBe(true);
   await app.clock?.runFor(5000);
   await app.waitFor('text:Harvest');
+});
+
+test('keeps a dashboard failure when another dashboard answers late', async () => {
+  const { network } = instance({ firstDelay: 5000, secondFails: true });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1400,
+    height: 900,
+    network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('label:Greenhouse');
+  await app.press('label:Greenhouse');
+  await app.clock?.runFor(100);
+  expect(app.shows('text:Could not load this dashboard')).toBe(true);
+  // The first dashboard's answer comes after the second one failed.
+  await app.clock?.runFor(5000);
+  expect(rpcs(app, 'GetDashboard').length).toBe(3);
+  expect(app.shows('text:Could not load this dashboard')).toBe(true);
 });
 
 test('lists the Apps to pin once they are read, or why they are not', async () => {
@@ -642,6 +677,31 @@ test('sets how often the dashboard refreshes, and refreshes its widgets then', a
   await app.waitFor('label:Every 5 sec');
   await app.clock?.runFor(5000);
   await app.waitUntil(() => posts(app, 'widgets.refresh').length === 1);
+});
+
+test('brings a pinned App that runs in a window of its own to the front', async () => {
+  const { network } = instance();
+  let sessions = 0;
+  const app = await openDesk({
+    network,
+    host: host(ALL, {
+      'hatch.host.apps.open': (data: unknown) =>
+        (data as { surface: string }).surface === 'app'
+          ? { sessionId: 's1', presentation: 'external' }
+          : { sessionId: `w${++sessions}`, presentation: 'embedded' },
+    }),
+  });
+  const appOpens = () =>
+    calls(app, 'apps.open').filter(
+      (call) => (call.data as { surface: string }).surface === 'app',
+    );
+  await app.waitFor('text:Garden beds');
+  await app.press('text:Garden beds');
+  await app.waitUntil(() => appOpens().length === 1);
+  await app.waitFor('text:Show again');
+  await app.press('label:Desk');
+  await app.press('text:Garden beds');
+  await app.waitUntil(() => appOpens().length === 2);
 });
 
 test('opens a pinned App, an App a widget asked for, and pins another', async () => {

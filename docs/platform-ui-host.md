@@ -391,8 +391,10 @@ An App session (an App or a widget) may ask to open an App with
 `hatch.nav.open`; the host passes it on as the event `apps.navigate`
 `{ sessionId, slug, route }` (1.2). The UI opens the App in its Apps
 section at that route; an App that runs already is only shown, where it is
-(the contract has no call to move a running session to a route). A pinned
-App opens the same way.
+(the contract has no call to move a running session to a route), and one
+that runs in a window of its own is opened again so the host brings that
+window to the front, as **Show again** does. A pinned App opens the same
+way.
 
 `web` widgets need no host support. The UI shows each in an NSH
 `WebView` of its own in the card, signed in with a handoff
