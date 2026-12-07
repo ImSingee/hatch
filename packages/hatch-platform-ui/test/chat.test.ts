@@ -355,6 +355,37 @@ describe('stored transcript', () => {
     ).toBe(false);
   });
 
+  it('puts a failure under the message that started its turn', () => {
+    // Turn 0 took a steered message; turn 1's run failed before replying.
+    const steered: JsonValue[] = [
+      { role: 'user', content: [{ type: 'text', text: 'Plan it.' }] },
+      {
+        role: 'user',
+        steered: true,
+        content: [{ type: 'text', text: 'Shorter.' }],
+      },
+      { role: 'assistant', content: [{ type: 'text', text: 'Planned.' }] },
+      { role: 'user', content: [{ type: 'text', text: 'Build it.' }] },
+    ];
+    const rows = storedItems(steered, [
+      {
+        id: 'r1',
+        status: 'failed',
+        userTurn: 1,
+        startedAt: '2026-12-07T09:00:00.000Z',
+        completedAt: null,
+        error: 'No Runner.',
+      },
+    ]);
+    expect(rows.map((row) => row.key)).toEqual([
+      'm:user/0',
+      'm:user/1',
+      'm:agent/2.0',
+      'm:user/3',
+      'm:notice/3.run',
+    ]);
+  });
+
   it('knows when a turn’s reply is saved, past steered messages', () => {
     expect(replySaved(messages, 0)).toBe(true);
     expect(replySaved(messages, 1)).toBe(false);

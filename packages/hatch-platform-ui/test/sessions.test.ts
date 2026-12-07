@@ -84,6 +84,25 @@ describe('chat pages', () => {
     ).toEqual(['x']);
     expect(ids(removeSession(list, 'c'))).toEqual(['x', 'b', 'a']);
   });
+
+  it('pages on from a fresh first page that does not reach the loaded rows', () => {
+    // The whole list is loaded.
+    let list = appendPage(EMPTY_LIST, {
+      sessions: [chat('b', 20), chat('a', 10)],
+      nextCursor: null,
+    });
+    // Another device made more chats than a page holds: the fresh page
+    // carries none of `b` and `a`, and chats lie between them.
+    const created = Array.from({ length: 3 }, (_, index) =>
+      chat(`n${index}`, 50 - index),
+    );
+    list = refreshFirstPage(list, {
+      sessions: created,
+      nextCursor: 'after-n2',
+    });
+    expect(ids(list)).toEqual(['n0', 'n1', 'n2']);
+    expect(list.nextCursor).toBe('after-n2');
+  });
 });
 
 describe('unread', () => {

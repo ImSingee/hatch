@@ -183,7 +183,9 @@ export function storedItems(
   messages.forEach((message, index) => {
     if (!record(message)) return;
     if (message.role === 'user') {
-      turn += 1;
+      // A steered message joins the running turn; it starts none.
+      const starts = role(message) === 'user';
+      if (starts) turn += 1;
       const images = parts(message).filter(
         (part) => record(part) && part.type === 'image',
       ).length;
@@ -191,7 +193,7 @@ export function storedItems(
       const files = fileNames(message.attachments);
       if (text || files.length || images)
         rows.push(`${index}`, { kind: 'user', text, files, images });
-      const ended = unanswered.get(turn);
+      const ended = starts ? unanswered.get(turn) : undefined;
       if (ended)
         rows.push(`${index}.run`, {
           kind: 'notice',

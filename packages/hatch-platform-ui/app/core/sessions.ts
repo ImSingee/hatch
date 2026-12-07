@@ -53,7 +53,11 @@ export function appendPage(list: SessionList, page: SessionList): SessionList {
  * does not carry stay when they are older than its last row (later pages
  * loaded before), and go when they would sit among its rows (they were
  * deleted, or changed and are newer, which the first page would show).
- * The cursor is kept while older pages stay loaded.
+ * The cursor is kept while older pages stay loaded. They stay only while
+ * the page reaches them: it carries a row unchanged since they were read.
+ * Below such a row no chat can have come in (new and changed chats go to
+ * the top); without one, chats may lie between, and the list pages on
+ * from the fresh page.
  */
 export function refreshFirstPage(
   list: SessionList,
@@ -63,6 +67,11 @@ export function refreshFirstPage(
   const oldest = page.sessions.at(-1);
   // Without a next page the first page is the whole list.
   if (!oldest || page.nextCursor === null) return { ...page };
+  const before = new Map(list.sessions.map((row) => [row.id, row.updatedAt]));
+  const reaches = page.sessions.some(
+    (row) => before.get(row.id) === row.updatedAt,
+  );
+  if (!reaches) return { ...page };
   const older = list.sessions.filter(
     (row) => !carried.has(row.id) && order(oldest, row) < 0,
   );
