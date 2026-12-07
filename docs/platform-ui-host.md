@@ -69,7 +69,7 @@ Tests:
 - `nsh test app/notifications.test.tsx` plays a host and a stubbed
   instance with its event stream: the stream and its unread marker (kept
   past a reload that no longer lists the first unread ones, and taking out
-  only deleted notifications that were unread), marking read only while the
+  only deleted notifications the instance counted as unread), marking read only while the
   stream and its newest row show, answering inline and on the detail, a
   draft that survives a reload and an edit that redraws the card, delete
   (here and elsewhere, under a page pushed meanwhile), versions, App links,

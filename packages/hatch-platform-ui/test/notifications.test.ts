@@ -274,6 +274,54 @@ describe('the section state', () => {
     ]);
   });
 
+  it('reports each deletion once, and never lists a deleted one again', async () => {
+    const before = [item('n4'), item('n3'), item('n2'), item('n1')];
+    const after = before.filter((entry) => entry.id !== 'n2');
+    const late = held<{ items: NotificationSummary[]; nextCursor: null }>();
+    let reads = 0;
+    let follow: ((event: NotificationEvent) => void) | null = null;
+    const notifications = state({
+      listNotifications: () => {
+        reads += 1;
+        // The second read began before the deletion and answers after it.
+        if (reads === 2) return late.promise;
+        return Promise.resolve({
+          items: reads === 1 ? before : after,
+          nextCursor: null,
+        });
+      },
+      deleteNotification: async () => null,
+      notificationReadState: async () => readState(1),
+      followNotificationEvents: async (options: {
+        signal: AbortSignal;
+        onEvent: (event: NotificationEvent) => void;
+      }) => {
+        follow = options.onEvent;
+        await new Promise((done) =>
+          options.signal.addEventListener('abort', done),
+        );
+      },
+    });
+    const deleted: string[][] = [];
+    notifications.onDeleted((ids) => deleted.push(ids));
+    await notifications.reload();
+    const stop = notifications.follow();
+    await settle();
+    void notifications.reload();
+    await notifications.remove('n2');
+    // The instance's own event for the same deletion.
+    follow!({ type: 'notification.deleted', notificationId: 'n2' });
+    late.resolve({ items: before, nextCursor: null });
+    for (let turn = 0; turn < 10; turn += 1) await settle();
+    expect(deleted).toEqual([['n2']]);
+    expect(notifications.items().map((entry) => entry.id)).toEqual([
+      'n1',
+      'n3',
+      'n4',
+    ]);
+    stop();
+  });
+
   it('never shows an older read state over a newer one', async () => {
     const refreshed = held<NotificationReadState>();
     const notifications = state({

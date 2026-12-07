@@ -139,11 +139,20 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     list.set(next);
   };
 
+  /** Notifications known to be deleted. Ids are never used again, so a
+   * read that began before a deletion and answers after it never lists
+   * one again, and a deletion is told once. */
+  const deleted = new Set<string>();
+  const kept = (items: readonly NotificationSummary[]) =>
+    items.filter((item) => !deleted.has(item.id));
+
   /** Takes notifications known to be deleted out of the stream, telling
    * `onDeleted` first, while they are still listed where they were. */
   const forget = (ids: readonly string[]) => {
+    const fresh = ids.filter((id) => !deleted.has(id));
+    for (const id of fresh) deleted.add(id);
     const gone = new Set(
-      ids.filter((id) => untracked(list).some((item) => item.id === id)),
+      fresh.filter((id) => untracked(list).some((item) => item.id === id)),
     );
     if (gone.size === 0) return;
     for (const listener of deletedListeners) listener([...gone]);
@@ -176,7 +185,7 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
         } while (next && count < Math.max(1, pages));
         pages = count;
         forget(gone);
-        setList(mergeReloaded(untracked(list), read));
+        setList(mergeReloaded(untracked(list), kept(read)));
         cursor.set(next);
         loadFailed.set(null);
       } catch (error) {
@@ -202,7 +211,7 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
         const listed = new Set(untracked(list).map((item) => item.id));
         list.set([
           ...untracked(list),
-          ...page.items.filter((item) => !listed.has(item.id)),
+          ...kept(page.items).filter((item) => !listed.has(item.id)),
         ]);
         cursor.set(page.nextCursor);
         pages += 1;
@@ -363,6 +372,11 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
 
   return {
     via,
+    /** Whether the instance counts `item` as unread past the read cursor:
+     * never a recalled one, nor one the user sent themselves. */
+    countsUnread: (item: NotificationSummary) =>
+      !item.recalledAt &&
+      !(item.sourceType === 'user' && item.sourceId === ctx.user.id),
     /** Oldest first, as the stream shows them. */
     items: () => [...list()].reverse(),
     hasEarlier: () => cursor() !== null,

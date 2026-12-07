@@ -268,11 +268,13 @@ type Opened = {
 
 /** `items` (oldest first) as `opened` first saw them. `older`: older
  * pages are not loaded, so a first unread one not listed is older than
- * all of them, and every one listed was unread. */
+ * all of them, and every one listed was past the read cursor. `counts`:
+ * whether the instance counted one past the cursor as unread. */
 function baselineOf(
   opened: Opened,
   items: readonly NotificationSummary[],
   older: boolean,
+  counts: (item: NotificationSummary) => boolean,
 ): Baseline {
   const start = items.findIndex((item) => item.id === opened.firstUnreadId);
   const unread =
@@ -285,7 +287,7 @@ function baselineOf(
         : items.slice(start);
   return {
     listed: new Set(items.map((item) => item.id)),
-    unread: new Set(unread.map((item) => item.id)),
+    unread: new Set(unread.filter(counts).map((item) => item.id)),
     newest: Math.max(...items.map((item) => Date.parse(item.activityAt))),
   };
 }
@@ -302,6 +304,7 @@ function withoutDeleted(
   items: readonly NotificationSummary[],
   ids: readonly string[],
   older: boolean,
+  counts: (item: NotificationSummary) => boolean,
 ): Opened {
   const { baseline } = opened;
   if (opened.firstUnreadId === null || !baseline) return opened;
@@ -310,6 +313,7 @@ function withoutDeleted(
   const wasUnread = (item: NotificationSummary, index: number) =>
     baseline.unread.has(item.id) ||
     (!baseline.listed.has(item.id) &&
+      counts(item) &&
       Date.parse(item.activityAt) <= baseline.newest &&
       (start === -1 ? older : index >= start));
   const count = items.filter(
@@ -322,7 +326,8 @@ function withoutDeleted(
       ? null
       : start === -1 || !gone.has(opened.firstUnreadId)
         ? opened.firstUnreadId
-        : (items.slice(start).find((item) => !gone.has(item.id))?.id ?? null);
+        : (items.slice(start).find((item) => !gone.has(item.id) && counts(item))
+            ?.id ?? null);
   return { ...opened, firstUnreadId: first, count: left };
 }
 
@@ -372,7 +377,12 @@ function Stream(props: {
     untracked(() =>
       opened.set({
         ...marked,
-        baseline: baselineOf(marked, items, state.hasEarlier()),
+        baseline: baselineOf(
+          marked,
+          items,
+          state.hasEarlier(),
+          state.countsUnread,
+        ),
       }),
     );
   });
@@ -388,6 +398,7 @@ function Stream(props: {
             untracked(state.items),
             ids,
             untracked(state.hasEarlier),
+            state.countsUnread,
           ),
         );
     }),
@@ -400,7 +411,10 @@ function Stream(props: {
       opened()?.firstUnreadId ?? null,
     );
   /** The newest row is on screen: one added since the thread last
-   * reported is not, until it reports it. */
+   * reported is not, until it reports it. A quiet group is one row: a
+   * notification joining the last one counts as shown while the group's
+   * row shows, though in an opened, long group it may be below the
+   * screen (low priority only; a closed group shows its count). */
   const atEnd = () => {
     const last = rows().at(-1)?.key;
     return last !== undefined && viewable().includes(last);

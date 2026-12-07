@@ -182,6 +182,9 @@ type Server = {
   /** The next read of the App answers this late, in real time (the
    * network's, which a test step does not wait for). */
   appDelay?: number;
+  /** The first unread one, where it is not the `unread`th from the end
+   * (rows the instance does not count lie between). */
+  firstUnread?: string;
 };
 
 function instance(unread = 4): Server {
@@ -199,7 +202,10 @@ function instance(unread = 4): Server {
     state: {
       unreadCount: server.unread,
       ...(server.unread > 0
-        ? { firstUnreadId: server.items.at(-server.unread)?.id }
+        ? {
+            firstUnreadId:
+              server.firstUnread ?? server.items.at(-server.unread)?.id,
+          }
         : {}),
     },
   });
@@ -704,6 +710,51 @@ test('unmarks only notifications that were unread, as others delete them', async
   server.items = server.items.filter((item) => item.id !== 'n3');
   await send('notification.deleted', 'n3');
   await app.waitUntil(() => !app.shows('text:Pick the beans?'));
+  await app.waitFor('text:1 unread below');
+});
+
+test('unmarks nothing for deleted notifications the instance never counted', async () => {
+  const server = instance(2);
+  const row = (id: string, minute: number, extra: Record<string, unknown>) => ({
+    ...GARDEN,
+    id,
+    kind: 'harvest',
+    kindName: 'Harvest',
+    format: 'text',
+    title: `Harvest ${id}`,
+    occurredAt: at(minute),
+    activityAt: at(minute),
+    status: 'delivered',
+    revision: 1,
+    replyRound: 1,
+    ...extra,
+  });
+  // Between the two unread ones: one the user sent and one recalled.
+  server.items.splice(
+    3,
+    0,
+    row('own', 3, {
+      sourceType: 'user',
+      sourceId: USER.id,
+      sourceName: USER.name,
+    }),
+    row('gone', 3, { recalledAt: at(5) }),
+  );
+  server.firstUnread = 'n3';
+  const app = await openNotifications(server);
+  await app.waitFor('text:2 unread below');
+  const remove = async (id: string) => {
+    server.items = server.items.filter((item) => item.id !== id);
+    server.events.push(
+      JSON.stringify({ type: 'notification.deleted', notificationId: id }),
+    );
+    await app.wait(40_000);
+  };
+  await remove('gone');
+  await remove('own');
+  await app.waitUntil(() => server.rpc('ListNotifications').length >= 3);
+  expect(app.shows('text:2 unread below')).toBe(true);
+  await remove('n3');
   await app.waitFor('text:1 unread below');
 });
 
