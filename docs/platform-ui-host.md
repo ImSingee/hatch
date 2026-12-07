@@ -521,7 +521,6 @@ Not in this slice:
 - contract 1.2 in a real host: only the dev harness's mock host plays it
   (the Expo and Tauri apps will not host the platform UI; the new desktop,
   iOS and Android shells will);
-- web widgets in Android's and macOS's web views (checked in iOS's
-  WebKit only);
+- web widgets in Android's web view (checked in iOS's and macOS's);
 - an App's details and management (deployments, grants, data), and
   reloading a running App.
