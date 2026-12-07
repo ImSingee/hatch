@@ -1,0 +1,209 @@
+/**
+ * The Apps screen's state, beside the layout as a chat's is
+ * (`chat-state.ts`): the instance's Apps and their icons, and the App
+ * sessions this UI asked its host to run (`core/app-sessions.ts` holds the
+ * rules). Opening, closing and the host ending a session go through here.
+ */
+import { untracked } from 'nsh';
+import { signal } from '@hatch/ui';
+import {
+  NO_APP_SESSIONS,
+  closeApp,
+  needsOpen,
+  openFailed,
+  opened,
+  opening,
+  runningSessions,
+  sessionEnded,
+} from '../core/app-sessions';
+import type { AppSessions } from '../core/app-sessions';
+import { openRequest } from '../core/apps';
+import type { AppSummary } from '../core/apps';
+import { oneAtATime } from '../core/promises';
+import type { AppsClosedReason, AppsOpenResponse } from '../host/contract';
+import type { Ctx } from './context';
+import { isCancelled } from './context';
+
+/** How often the list is read again: Apps are deployed from elsewhere. */
+const REFRESH_MS = 30_000;
+/** Icons are read this many at a time. */
+const ICON_READS = 4;
+
+export type AppsState = ReturnType<typeof createApps>;
+
+export function createApps(ctx: Ctx) {
+  const hostApps = ctx.host.apps;
+  const apps = signal<AppSummary[]>([]);
+  const loading = signal(true);
+  const loadFailed = signal<unknown>(null);
+  const sessions = signal<AppSessions>(NO_APP_SESSIONS);
+  /** Why an App's last session ended, until it opens again. */
+  const ended = signal<Readonly<Record<string, AppsClosedReason>>>({});
+  /** Icons as `data:` URLs by icon path; `null` once one failed. */
+  const icons = signal<Readonly<Record<string, string | null>>>({});
+  let attempts = 0;
+  let disposed = false;
+  const iconQueue: string[] = [];
+  let iconReaders = 0;
+
+  /** Reads the icons not read yet, a few at a time. */
+  const readIcons = (list: readonly AppSummary[]) => {
+    const known = untracked(icons);
+    for (const app of list)
+      if (
+        app.iconPath &&
+        !Object.hasOwn(known, app.iconPath) &&
+        !iconQueue.includes(app.iconPath)
+      )
+        iconQueue.push(app.iconPath);
+    while (iconReaders < ICON_READS && iconQueue.length > 0) {
+      iconReaders++;
+      void (async () => {
+        for (let path = iconQueue.shift(); path; path = iconQueue.shift()) {
+          const icon = await ctx.instance.appIcon(path, 64).catch(() => null);
+          if (disposed) return;
+          icons.set({ ...untracked(icons), [path]: icon });
+        }
+        iconReaders--;
+      })();
+    }
+  };
+
+  const refresh = oneAtATime(() =>
+    ctx.instance
+      .listApps()
+      .then((list) => {
+        apps.set(list);
+        loadFailed.set(null);
+        readIcons(list);
+      })
+      .catch((error) => {
+        if (!isCancelled(error)) loadFailed.set(error);
+      })
+      .finally(() => {
+        loading.set(false);
+      }),
+  );
+
+  /** The App whose session `sessionId` was: it has none now, because of
+   * `reason`. */
+  const end = (sessionId: string, reason: AppsClosedReason) => {
+    const before = untracked(sessions);
+    const entry = Object.entries(before).find(
+      ([, session]) =>
+        session.kind === 'running' && session.sessionId === sessionId,
+    );
+    sessions.set(sessionEnded(before, sessionId));
+    if (entry) ended.set({ ...untracked(ended), [entry[0]]: reason });
+  };
+
+  void refresh();
+  const timer = setInterval(() => void refresh(), REFRESH_MS);
+  // Before any open: a session may end as soon as it starts.
+  const unlisten =
+    hostApps?.onClosed((event) => end(event.sessionId, event.reason)) ??
+    (() => undefined);
+
+  return {
+    hostApps,
+    apps,
+    loading,
+    loadFailed,
+    sessions,
+    ended,
+    icons,
+    refresh,
+
+    /** Asks the host to run the App, unless it runs or is opening. */
+    open(app: AppSummary) {
+      const request = openRequest(app);
+      if (!hostApps || !request) return;
+      if (!needsOpen(untracked(sessions), app.id)) return;
+      const attempt = ++attempts;
+      sessions.set(opening(untracked(sessions), app.id, attempt));
+      const rest = { ...untracked(ended) };
+      delete rest[app.id];
+      ended.set(rest);
+      hostApps
+        .open(request)
+        .then((answer) => {
+          if (disposed) {
+            if (!('error' in answer))
+              void hostApps.close(answer.sessionId).catch(() => undefined);
+            return;
+          }
+          const next = opened(untracked(sessions), app.id, attempt, answer);
+          sessions.set(next.state);
+          if (next.orphan)
+            void hostApps.close(next.orphan).catch(() => undefined);
+        })
+        .catch((error) => {
+          if (disposed) return;
+          sessions.set(
+            openFailed(untracked(sessions), app.id, attempt, String(error)),
+          );
+        });
+    },
+
+    /** Opening a running App again brings it to the front, where the
+     * host shows it on its own. */
+    async showAgain(app: AppSummary): Promise<AppsOpenResponse | null> {
+      const request = openRequest(app);
+      return hostApps && request ? hostApps.open(request) : null;
+    },
+
+    /** The user closed the App. */
+    async close(app: AppSummary): Promise<void> {
+      const next = closeApp(untracked(sessions), app.id);
+      sessions.set(next.state);
+      if (next.close) await hostApps?.close(next.close);
+    },
+
+    /** `apps.attach` found the session gone: the App shows as closed. */
+    gone(sessionId: string) {
+      end(sessionId, 'closed');
+    },
+
+    /** Signed out, or another user or instance: this UI's Apps end too. */
+    dispose() {
+      disposed = true;
+      clearInterval(timer);
+      unlisten();
+      for (const sessionId of runningSessions(untracked(sessions)))
+        void hostApps?.close(sessionId).catch(() => undefined);
+    },
+  };
+}
+
+/**
+ * Attaches the session to the host's view `viewId` once, when the view is
+ * laid out (`onLayout`), and calls `onGone` when the host no longer has
+ * the session; nothing after `stop` (the view went).
+ */
+export function attacher(
+  sessionId: string,
+  viewId: string,
+  attach: (sessionId: string, viewId: string) => Promise<boolean>,
+  onGone: (sessionId: string) => void,
+): { onLayout: () => void; stop: () => void } {
+  let asked = false;
+  let current = true;
+  return {
+    onLayout() {
+      if (asked) return;
+      asked = true;
+      attach(sessionId, viewId)
+        .then((attached) => {
+          if (current && !attached) onGone(sessionId);
+        })
+        .catch((error) => {
+          if (!current) return;
+          console.warn(`platform-ui: apps.attach failed: ${String(error)}`);
+          onGone(sessionId);
+        });
+    },
+    stop() {
+      current = false;
+    },
+  };
+}

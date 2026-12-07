@@ -37,4 +37,28 @@ describe('links in a chat', () => {
         url: null,
       });
   });
+
+  it('blocks the handoff on an instance whose address is written another way', () => {
+    // The same instance, as a host or a link may spell it.
+    for (const [origin, spellings] of [
+      [
+        'https://127.0.0.1',
+        ['https://127.1', 'https://0x7f.0.0.1', 'https://2130706433'],
+      ],
+      ['https://[::1]', ['https://[0:0:0:0:0:0:0:1]', 'https://[::0001]']],
+      ['https://hatch.example.test', ['https://HATCH.Example.TEST:443']],
+    ] as const)
+      for (const instance of [origin, ...spellings])
+        for (const link of [
+          ...spellings.map((spelling) => `${spelling}/api/auth/handoffs/h1`),
+          `${origin}/api/auth/handoffs/h1`,
+          '/api/auth/handoffs/h1',
+        ])
+          expect({ instance, link, url: openableLink(link, instance) }).toEqual(
+            { instance, link, url: null },
+          );
+    expect(openableLink('/apps/seeds', 'https://127.1')).toBe(
+      'https://127.0.0.1/apps/seeds',
+    );
+  });
 });

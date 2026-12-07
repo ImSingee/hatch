@@ -11,6 +11,9 @@ import {
   HOST_CALLS,
   HostContractError,
   instanceOrigin,
+  readAppsAttach,
+  readAppsClosed,
+  readAppsOpen,
   readHello,
   readSession,
 } from '../app/host/contract';
@@ -151,6 +154,78 @@ describe('host contract', () => {
       { origin: 'https://example.test', token: 't', user: { name: '' } },
     ])
       expect(() => readSession(bad)).toThrow(HostContractError);
+  });
+
+  it('writes an instance origin as the URL standard does, so one instance has one origin', () => {
+    for (const [spelling, origin] of [
+      ['https://127.1', 'https://127.0.0.1'],
+      ['https://0x7f.0.0.1', 'https://127.0.0.1'],
+      ['https://2130706433:8443', 'https://127.0.0.1:8443'],
+      ['https://[0:0:0:0:0:0:0:1]', 'https://[::1]'],
+      ['https://[2001:DB8:0:0:0:0:0:1]', 'https://[2001:db8::1]'],
+      // Loopback once written the standard way: the token stays on the
+      // device.
+      ['http://127.1:3000', 'http://127.0.0.1:3000'],
+      ['http://0x7f000001', 'http://127.0.0.1'],
+      ['http://[0:0::1]:3000', 'http://[::1]:3000'],
+    ])
+      expect({ spelling, origin: instanceOrigin(spelling) }).toEqual({
+        spelling,
+        origin,
+      });
+    // Not loopback, however it is written.
+    for (const bad of ['http://10.1', 'http://0x7f.1.example.test'])
+      expect(instanceOrigin(bad)).toBeNull();
+    expect(
+      readSession({
+        origin: 'https://127.1:443/',
+        token: 't',
+        user: { id: 'u1', name: '' },
+      })?.origin,
+    ).toBe('https://127.0.0.1');
+  });
+
+  it('reads App session answers, from a 1.0 host and with codes and reasons to come', () => {
+    expect(readAppsOpen({ sessionId: 's1' })).toEqual({
+      sessionId: 's1',
+      presentation: 'embedded',
+    });
+    expect(readAppsOpen({ sessionId: 's1', presentation: 'external' })).toEqual(
+      { sessionId: 's1', presentation: 'external' },
+    );
+    expect(
+      readAppsOpen({ error: { code: 'too_many', message: 'At most 12.' } }),
+    ).toEqual({ error: { code: 'too_many', message: 'At most 12.' } });
+    // A code this UI does not know yet is kept: the screen says something
+    // general.
+    expect(readAppsOpen({ error: { code: 'quota_exceeded' } })).toEqual({
+      error: { code: 'quota_exceeded', message: '' },
+    });
+    for (const bad of [
+      null,
+      {},
+      { sessionId: '' },
+      { sessionId: 's1', presentation: 'popup' },
+      { error: 'too_many' },
+      { error: { message: 'no code' } },
+    ])
+      expect(() => readAppsOpen(bad)).toThrow(HostContractError);
+    expect(readAppsAttach({ attached: false })).toEqual({ attached: false });
+    expect(() => readAppsAttach({})).toThrow(HostContractError);
+    expect(readAppsClosed({ sessionId: 's1', reason: 'evicted' })).toEqual({
+      sessionId: 's1',
+      reason: 'evicted',
+    });
+    expect(readAppsClosed({ sessionId: 's1' })).toEqual({
+      sessionId: 's1',
+      reason: 'closed',
+    });
+    expect(readAppsClosed({ reason: 'closed' })).toBeNull();
+    expect(
+      readHello(
+        hello({ min: 1, max: 1 }, ['apps.open', 'apps.attach', 'apps.close']),
+      ).capabilities,
+    ).toEqual(['apps.open', 'apps.attach', 'apps.close']);
   });
 
   it('grants every host call the UI and @hatch/ui make', () => {

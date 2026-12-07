@@ -37,13 +37,17 @@ function parse(value: string, base?: string): URL | null {
  * sign-in handoff. A relative link is on the instance.
  */
 export function openableLink(value: string, origin: string): string | null {
-  const url = parse(value.trim(), `${origin}/`);
+  // Both origins as the URL standard writes them: `https://127.1` is the
+  // instance at `https://127.0.0.1`.
+  const instance = parse(`${origin}/`)?.origin;
+  if (!instance || instance === 'null') return null;
+  const url = parse(value.trim(), `${instance}/`);
   if (!url || !OPENABLE_SCHEMES.has(url.protocol)) return null;
   const web = url.protocol === 'https:' || url.protocol === 'http:';
   if (web && (url.username || url.password)) return null;
   const path = decodeAscii(url.pathname);
   if (decodeAscii(url.href) === null || path === null) return null;
-  if (web && url.origin === origin) {
+  if (web && url.origin === instance) {
     // URL normalizes dot segments and backslashes after decoding as well.
     const normalized = parse(`${url.origin}${path}`)?.pathname;
     if (

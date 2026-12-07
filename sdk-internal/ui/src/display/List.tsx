@@ -264,8 +264,15 @@ export type ListItemProps = {
   description?: string;
   /** A 34-point tile with this icon at the start. */
   icon?: IconData;
-  /** An avatar at the start, for people. */
-  avatar?: { name: string; src?: string };
+  /** An avatar at the start: a person's (a circle), or a thing's such as an
+   * App's icon (`shape: 'tile'`). `colorKey` keeps the monogram's colour
+   * when the name changes. */
+  avatar?: {
+    name: string;
+    src?: string;
+    shape?: 'circle' | 'tile';
+    colorKey?: string;
+  };
   /** A value at the end: "6 plants", "Tomorrow". */
   value?: string;
   /** A status chip at the end. */
@@ -386,7 +393,13 @@ function DeskListItem(props: ListItemProps): JSX.Element {
         </View>
       ) : null}
       {props.avatar ? (
-        <Avatar name={props.avatar.name} src={props.avatar.src} size="md" />
+        <Avatar
+          name={props.avatar.name}
+          src={props.avatar.src}
+          shape={props.avatar.shape}
+          colorKey={props.avatar.colorKey}
+          size="md"
+        />
       ) : null}
       <View class={style.text}>
         <TitleLine status={props.status}>
@@ -591,7 +604,13 @@ function PlatformListItem(
         </View>
       ) : null}
       {props.avatar ? (
-        <Avatar name={props.avatar.name} src={props.avatar.src} size="md" />
+        <Avatar
+          name={props.avatar.name}
+          src={props.avatar.src}
+          shape={props.avatar.shape}
+          colorKey={props.avatar.colorKey}
+          size="md"
+        />
       ) : null}
       <View class={style.body}>
         <View

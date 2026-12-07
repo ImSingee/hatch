@@ -13,6 +13,8 @@ import {
   errorCodeOf,
   throwIfAborted,
 } from './errors';
+import { readAppList } from './apps';
+import type { AppSummary } from './apps';
 import { streamRunEvents } from './stream';
 import type { StreamOptions, StreamResult } from './stream';
 import {
@@ -58,6 +60,9 @@ export type NewMessage = ModelSelection & {
 };
 
 const REQUEST_TIMEOUT_MS = 30_000;
+/** The largest App icon the UI shows: the instance stores them re-encoded
+ * at most 256 pixels wide. */
+const MAX_ICON_BYTES = 512 * 1024;
 /** An upload's deadline: a minute for its answer, plus the time its file
  * takes at a slow connection's rate. The runtime reports no transport
  * progress (a file stream may hand over the whole file as one chunk), so a
@@ -323,6 +328,50 @@ export class Instance {
 
   async deleteSession(id: string, signal?: AbortSignal): Promise<void> {
     await this.rpc('AgentService', 'DeleteSession', { id }, signal);
+  }
+
+  /** Every App the instance lists (`AppService.ListApps`, unpaged). */
+  async listApps(signal?: AbortSignal): Promise<AppSummary[]> {
+    return readAppList(await this.rpc('AppService', 'ListApps', {}, signal));
+  }
+
+  /** An App's icon (`AppSummary.iconPath`) at `size` pixels, as a `data:`
+   * URL an `Avatar` shows: the address needs the token, which an image
+   * URL cannot carry. `null` when it is not a PNG, JPEG or WebP image. */
+  async appIcon(
+    iconPath: string,
+    size: 64 | 128 | 256,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    if (!/^\/api\/app\/[^/?#]+\/icon\?v=[A-Za-z0-9_-]+$/.test(iconPath))
+      return null;
+    return this.request(
+      `${iconPath}&size=${size}`,
+      { method: 'GET', signal },
+      async (response) => {
+        if (!response.ok) {
+          await this.json(response);
+          return null;
+        }
+        const type = (response.headers.get('content-type') ?? '')
+          .split(';')[0]
+          .trim()
+          .toLowerCase();
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (
+          !['image/png', 'image/jpeg', 'image/webp'].includes(type) ||
+          bytes.byteLength === 0 ||
+          bytes.byteLength > MAX_ICON_BYTES
+        )
+          return null;
+        let binary = '';
+        for (let index = 0; index < bytes.length; index += 0x8000)
+          binary += String.fromCharCode(
+            ...bytes.subarray(index, index + 0x8000),
+          );
+        return `data:${type};base64,${btoa(binary)}`;
+      },
+    );
   }
 
   async defaultModel(signal?: AbortSignal): Promise<ModelSelection | null> {

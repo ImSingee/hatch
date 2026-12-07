@@ -1,0 +1,121 @@
+/**
+ * The instance's Apps as `AppService.ListApps` lists them (the CLI's and
+ * the Mobile app's list): what the Apps screen shows and what opening one
+ * sends the host.
+ */
+import type { AppRuntime, AppsOpenRequest } from '../host/contract';
+import { UiError } from './errors';
+import { record } from './types';
+
+/** `Resource.status` of an App. Others may come: they read as `draft`'s
+ * neighbours do, by `live`. */
+export type AppStatus =
+  | 'draft'
+  | 'building'
+  | 'deployed'
+  | 'failed'
+  | 'archived'
+  | (string & {});
+
+export type AppSummary = {
+  id: string;
+  slug: string;
+  name: string;
+  status: AppStatus;
+  updatedAt: string;
+  /** The icon's authenticated path (`/api/app/<id>/icon?v=<key>`), `null`
+   * while the App shows its monogram. */
+  iconPath: string | null;
+  /** Whether a deployment is live: only then is there anything to open. */
+  live: boolean;
+  /** How the live deployment's frontend runs; `null` without one. */
+  runtime: AppRuntime | null;
+};
+
+const ID = /^[A-Za-z0-9_-]{1,191}$/;
+/** As the Mobile app takes it (`appIconSource`). */
+const ICON_PATH = /^\/api\/app\/[^/?#]+\/icon\?v=[A-Za-z0-9_-]+$/;
+
+function string(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function readApp(value: unknown): AppSummary | null {
+  if (!record(value)) return null;
+  const id = string(value.id);
+  const slug = string(value.slug);
+  if (!id || !ID.test(id) || !slug || !ID.test(slug)) return null;
+  const view = record(value.view) ? value.view : {};
+  const frontend = record(view.frontend) ? view.frontend : {};
+  const iconPath = string(value.iconPath);
+  return {
+    id,
+    slug,
+    name: string(value.name) || slug,
+    status: string(value.status) ?? 'draft',
+    updatedAt: string(value.updatedAt) ?? '',
+    iconPath: iconPath && ICON_PATH.test(iconPath) ? iconPath : null,
+    live: typeof view.currentVersion === 'number',
+    runtime:
+      frontend.runtime === 'native' || frontend.runtime === 'web'
+        ? frontend.runtime
+        : null,
+  };
+}
+
+/** Reads `ListApps`' answer: every App the instance lists, unreadable
+ * entries left out. */
+export function readAppList(value: unknown): AppSummary[] {
+  if (!record(value))
+    throw new UiError('invalid_response', 'The instance sent no Apps.');
+  const resources = value.resources ?? [];
+  if (!Array.isArray(resources))
+    throw new UiError('invalid_response', 'The instance sent no Apps.');
+  return resources.flatMap((entry) => {
+    const app = readApp(entry);
+    return app ? [app] : [];
+  });
+}
+
+/** The Apps the screen lists, as the Mobile app does: archived Apps left
+ * out, by name; those whose name has `query` in it, when there is one. */
+export function shownApps(
+  apps: readonly AppSummary[],
+  query: string,
+  locale?: string,
+): AppSummary[] {
+  const needle = query.trim().toLocaleLowerCase(locale);
+  return apps
+    .filter(
+      (app) =>
+        app.status !== 'archived' &&
+        (!needle || app.name.toLocaleLowerCase(locale).includes(needle)),
+    )
+    .sort(
+      (a, b) =>
+        a.name.localeCompare(b.name, locale) || a.id.localeCompare(b.id),
+    );
+}
+
+/** What `apps.open` sends for the App's own screen; `null` for an App with
+ * nothing live to open. */
+export function openRequest(
+  app: AppSummary,
+  route = '',
+): AppsOpenRequest | null {
+  if (!app.live || !app.runtime) return null;
+  return {
+    appId: app.id,
+    slug: app.slug,
+    name: app.name,
+    runtime: app.runtime,
+    surface: 'app',
+    route,
+  };
+}
+
+/** The App's address in a browser, where the host runs no Apps: the
+ * instance's own App page, which signs in on its own. */
+export function appPageUrl(origin: string, app: AppSummary): string {
+  return `${origin}/app/${encodeURIComponent(app.slug)}/`;
+}

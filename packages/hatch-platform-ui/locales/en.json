@@ -7,7 +7,8 @@
     "hostErrorDescription": "The app did not answer. Close it and open it again.",
     "signedOutTitle": "Signed out",
     "signedOutDescription": "Sign in to your Hatch instance in the app to see your chats.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "name": "Hatch"
   },
   "agent": {
     "title": "Agent",
@@ -104,5 +105,50 @@
     "linkBlocked": "This link can't be opened from a chat.",
     "redirectBlocked": "The instance answered with a redirect, which is never followed. Check the instance's address.",
     "generic": "Something went wrong. Try again."
+  },
+  "apps": {
+    "title": "Apps",
+    "refresh": "Refresh",
+    "search": "Search Apps",
+    "emptyTitle": "No Apps yet",
+    "emptyDescription": "Ask the Agent to build something, then find it here.",
+    "noMatchTitle": "Nothing by that name",
+    "noMatchDescription": "Try a shorter or different name.",
+    "loadFailed": "Could not load your Apps",
+    "building": "Building",
+    "deployFailed": "Deploy failed",
+    "notDeployed": "Not deployed",
+    "running": "Running",
+    "openingShort": "Opening",
+    "failedShort": "Could not open",
+    "open": "Open",
+    "openInBrowser": "Open in browser",
+    "close": "Close",
+    "showAgain": "Show again",
+    "closeFailed": "Could not close the App",
+    "openFailed": "Could not open the link",
+    "buildingTitle": "%{name} is being built",
+    "deployFailedTitle": "%{name} failed to deploy",
+    "notDeployedTitle": "%{name} is not deployed yet",
+    "notDeployedDescription": "There is nothing to open until a deployment is live. Ask the Agent to deploy it.",
+    "noRuntimeTitle": "This app cannot run Apps",
+    "noRuntimeDescription": "Open the App in your browser instead, or update the app.",
+    "crashedTitle": "%{name} stopped unexpectedly",
+    "evictedTitle": "%{name} was closed to make room for another App",
+    "closedTitle": "%{name} is closed",
+    "opening": "Opening %{name}",
+    "openFailedTitle": "Could not open %{name}",
+    "openElsewhereTitle": "%{name} is open in its own window",
+    "openElsewhereDescription": "The app shows it outside this screen. Show it again, or close it here.",
+    "error": {
+      "notFound": "This App no longer exists, or you cannot open it.",
+      "notDeployed": "This App has no live deployment.",
+      "unsupportedRuntime": "This app cannot show this kind of App. Open it in your browser instead.",
+      "packageUnavailable": "The App could not be downloaded. Check your connection and try again.",
+      "untrustedPackage": "The App failed its signature check, so it was not started.",
+      "incompatiblePackage": "This App needs a different version of the app. Update the app, or deploy the App again.",
+      "tooMany": "Too many Apps are open. Close one, then try again.",
+      "generic": "Something went wrong. Try again."
+    }
   }
 }
