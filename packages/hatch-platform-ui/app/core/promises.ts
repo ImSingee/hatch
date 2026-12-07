@@ -30,9 +30,9 @@ export function oneAtATime<T>(load: () => Promise<T>): () => Promise<T> {
 
 const ended = () => undefined;
 
-/** Work in flight by key (an App's close): `after(key)` resolves once the
- * work `track` last gave for the key has settled, however it ended, and at
- * once when there is none. */
+/** Work in flight by key (an App's open, Show again or close):
+ * `after(key)` resolves once all the work `track` gave for the key so far
+ * has settled, however it ended, and at once when there is none. */
 export function inFlight(): {
   track: (key: string, work: Promise<unknown>) => void;
   after: (key: string) => Promise<void>;
@@ -44,8 +44,12 @@ export function inFlight(): {
   const pending = new Map<string, Promise<void>>();
   return {
     track(key, work) {
-      // Out of the map before `after` resolves: work run then sees it done.
-      const settled: Promise<void> = work.then(ended, ended).then(() => {
+      // After the key's earlier work too, and out of the map before
+      // `after` resolves: work run then sees it done.
+      const settled: Promise<void> = Promise.all([
+        pending.get(key),
+        work.then(ended, ended),
+      ]).then(() => {
         if (pending.get(key) === settled) pending.delete(key);
       });
       pending.set(key, settled);

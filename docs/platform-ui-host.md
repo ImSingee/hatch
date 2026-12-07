@@ -308,6 +308,11 @@ Closing a session that has ended changes nothing. The UI closes a session
 when the user closes the App, when an open it no longer waits for
 answers late (the user closed the App meanwhile), and every session it
 opened when the user signs out or the host switches user or instance.
+An open for an App goes out only once the UI's earlier `apps.open` and
+`apps.close` calls for that App, and the closes it sent for their
+answers, have settled. A host may therefore answer an open with the
+session it runs, and the UI never ends that session with a close it sent
+before.
 
 The UI listens for `hatch.host.apps.closed` before its first `apps.open`.
 

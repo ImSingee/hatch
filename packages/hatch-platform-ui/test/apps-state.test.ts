@@ -1,11 +1,12 @@
 /**
  * The Apps screen's state against a host whose answers the test holds:
  * the orderings an NSH test cannot reach, since each of its steps waits
- * until the app is quiet. Opening an App waits for its close, Show again
- * runs once per App and takes the session the host replaced meanwhile, a
- * close that fails gives the App its session back unless another App or
- * the host took it, and an App that left the list stays while its
- * session runs or its close is out.
+ * until the app is quiet. Opening an App waits for its close, and for a
+ * Show again and the close it sent. Show again runs once per App and takes
+ * the session the host replaced meanwhile unless the App was closed since.
+ * A close that fails gives the App its session back unless another App or
+ * the host took it, and an App that left the list stays while its session
+ * runs or its close is out.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppSummary } from '../app/core/apps';
@@ -52,6 +53,10 @@ const SEEDS: AppSummary = {
   runtime: 'native',
 };
 
+/** An App listed, as the instance lists Apps, without its runtime:
+ * opening it reads it with `GetApp`, which works once. */
+const UNREAD: AppSummary = { ...SEEDS, id: 'a3', runtime: null };
+
 /** A promise and the hands that settle it. */
 function held<T>() {
   let resolve: (value: T) => void = () => undefined;
@@ -73,6 +78,8 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   const closes: string[] = [];
   const openAnswers: Promise<AppsOpenResponse>[] = [];
   const closeAnswers: Promise<void>[] = [];
+  /** Apps read with `GetApp`. */
+  const reads: string[] = [];
   let sessions = 0;
   let ends: (event: AppsClosedEvent) => void = () => undefined;
   const apps: HostApps = {
@@ -100,7 +107,14 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
     host: { apps },
     instance: {
       listApps: async () => listed(),
-      app: async () => SEEDS,
+      app: async (appId: string) => {
+        reads.push(appId);
+        if (appId !== UNREAD.id) return SEEDS;
+        // Read once; the instance is offline after that.
+        if (reads.filter((id) => id === appId).length > 1)
+          throw new Error('The instance is offline.');
+        return { ...SEEDS, id: appId, runtime: 'native' };
+      },
       appIcon: async () => null,
     },
   } as unknown as Ctx;
@@ -108,7 +122,7 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   /** The host ends `sessionId` (`apps.closed`). */
   const end = (sessionId: string, reason: AppsClosedReason) =>
     ends({ sessionId, reason });
-  return { state, opens, closes, openAnswers, closeAnswers, end };
+  return { state, opens, closes, reads, openAnswers, closeAnswers, end };
 }
 
 let screens: ReturnType<typeof screen>[] = [];
@@ -186,6 +200,59 @@ describe('the Apps screen and its host', () => {
     expect(closes).toEqual([]);
   });
 
+  it('closes a Show again answer once the App was opened and closed since', async () => {
+    const { state, opens, closes, openAnswers, end } = opened();
+    state.open(SEEDS);
+    await settle();
+
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise);
+    const shown = state.showAgain(SEEDS);
+    await settle();
+    end('s1', 'evicted');
+    // The user opens the App again, and closes it before that open asked
+    // the host anything.
+    state.open(SEEDS);
+    await state.close(SEEDS);
+
+    answer.resolve({ sessionId: 's9', presentation: 'external' });
+    await expect(shown).resolves.toBeNull();
+    await settle();
+    expect(state.sessions().a1).toBeUndefined();
+    expect(closes).toEqual(['s9']);
+    expect(opens).toEqual(['a1', 'a1']);
+  });
+
+  it('opens an App again only once its Show again and the close it sent have settled', async () => {
+    const { state, opens, closes, openAnswers, closeAnswers } = opened();
+    state.open(SEEDS);
+    await settle();
+
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise);
+    const shown = state.showAgain(SEEDS);
+    await settle();
+    await state.close(SEEDS);
+    const cleanup = held<void>();
+    closeAnswers.push(cleanup.promise);
+    state.open(SEEDS);
+    await settle();
+    // The host may answer both with one session: the open waits.
+    expect(opens).toEqual(['a1', 'a1']);
+
+    answer.resolve({ sessionId: 's7', presentation: 'external' });
+    await expect(shown).resolves.toBeNull();
+    await settle();
+    expect(closes).toEqual(['s1', 's7']);
+    // And for the close of the answer's session, which would end it.
+    expect(opens).toEqual(['a1', 'a1']);
+
+    cleanup.resolve();
+    await settle();
+    expect(opens).toEqual(['a1', 'a1', 'a1']);
+    expect(state.sessions().a1).toMatchObject({ sessionId: 's2' });
+  });
+
   it('runs the App as before when its close failed while an open waited', async () => {
     const { state, opens, closes, closeAnswers } = opened();
     state.open(SEEDS);
@@ -204,6 +271,26 @@ describe('the Apps screen and its host', () => {
     expect(opens).toEqual(['a1']);
     state.dispose();
     expect(closes).toEqual(['s1', 's1']);
+  });
+
+  it('reads nothing for an open that gave way to a failed close', async () => {
+    const { state, opens, reads, closeAnswers } = opened(() => [UNREAD]);
+    const answer = held<void>();
+    state.open(UNREAD);
+    await settle();
+    expect(reads).toEqual(['a3']);
+
+    closeAnswers.push(answer.promise);
+    const closing = state.close(UNREAD);
+    state.open(UNREAD);
+    answer.reject(new Error('The host is busy.'));
+    await expect(closing).rejects.toThrow('The host is busy.');
+    await settle();
+    // The open gave way before it read the App again: it runs as before,
+    // with no open error.
+    expect(reads).toEqual(['a3']);
+    expect(opens).toEqual(['a3']);
+    expect(state.sessions().a3).toMatchObject({ kind: 'running' });
   });
 
   it('leaves a session another App took when a close of it failed', async () => {
@@ -270,6 +357,7 @@ describe('the Apps screen and its host', () => {
     expect(state.sessions().a1).toMatchObject({ sessionId: 's1' });
 
     await state.close(SEEDS);
+    await settle();
     await state.refresh();
     expect(state.departed()).toEqual([]);
   });
