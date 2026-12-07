@@ -175,6 +175,10 @@ type Server = {
   events: string[];
   rpc: (method: string) => Record<string, unknown>[];
   network: OpenOptions['network'];
+  /** Answers are refused as stale (answered elsewhere, or changed). */
+  refuseAnswers?: boolean;
+  /** The versions' pages, where a test pages them. */
+  revisions?: (request: Record<string, unknown>) => StubResponse;
 };
 
 function instance(unread = 4): Server {
@@ -268,6 +272,7 @@ function instance(unread = 4): Server {
             : { status: 404, body: { code: 'not_found', message: 'Gone.' } };
         }
         case 'ListNotificationRevisions':
+          if (server.revisions) return server.revisions(body);
           return {
             body: {
               revisions: [
@@ -292,6 +297,11 @@ function instance(unread = 4): Server {
         case 'RespondToNotification': {
           const item = find(body.id);
           if (!item) return { status: 404, body: { code: 'not_found' } };
+          if (server.refuseAnswers)
+            return {
+              status: 409,
+              body: { code: 'aborted', message: 'Already answered.' },
+            };
           const response = {
             answers: body.answers,
             respondedByUserId: USER.id,
@@ -404,6 +414,23 @@ test('answers a card inline as the desktop app, and shows the answer', async () 
   });
   // The card takes the status its answer chose.
   await app.waitFor('text:Watering');
+});
+
+test('keeps the card asking when the instance refuses its answer as stale', async () => {
+  const server = instance();
+  server.refuseAnswers = true;
+  const app = await openNotifications(server);
+  await app.press('text:Now');
+  await app.press('text:Confirm');
+  await app.waitUntil(() => server.rpc('RespondToNotification').length === 1);
+  await app.waitFor(
+    'text:This question was answered elsewhere or changed. Showing it as it is now.',
+  );
+  // Not shown as answered: no status from the refused choice, and the card
+  // still takes an answer.
+  await app.wait(1_000);
+  expect(app.shows('text:Watering')).toBe(false);
+  expect(app.shows('text:Confirm')).toBe(true);
 });
 
 test('answers a reply form on the detail, and lists its deliveries', async () => {
@@ -549,6 +576,71 @@ test('draws the current version again when the sender edits it', async () => {
   );
   await app.wait(40_000);
   await app.waitFor('text:Bed 3 has 20 ripe tomatoes.');
+});
+
+test('pages earlier versions on from a history read again meanwhile', async () => {
+  const server = instance();
+  const tomatoes = server.items.find((item) => item.id === 'n4')!;
+  Object.assign(tomatoes, { revision: 3, earlierVersions: 2 });
+  const version = (revision: number) => ({
+    revision,
+    format: 'text',
+    title: 'Tomatoes are ripe',
+    body: `Version ${revision} of the tomatoes.`,
+    replyRound: 1,
+    activityAt: at(revision),
+    replacedAt: at(revision + 1),
+  });
+  // A page a version long; after the edit, the first page ends a version
+  // later, so the old cursor's page skips one.
+  // The page asked before the edit answers (in real time: the network's)
+  // after the history reloaded.
+  const LATE_MS = 2_000;
+  let askedAt = 0;
+  let pages = 0;
+  server.revisions = (request) => {
+    const latest = tomatoes.revision as number;
+    if (!request.cursor)
+      return {
+        body: {
+          revisions: [version(latest - 1)],
+          nextCursor: `r${latest - 1}`,
+        },
+      };
+    const before = Number(String(request.cursor).slice(1)) - 1;
+    const late = ++pages === 1;
+    if (late) askedAt = Date.now();
+    return {
+      delay: late ? LATE_MS : 0,
+      body: {
+        revisions: [version(before)],
+        ...(before > 1 ? { nextCursor: `r${before}` } : {}),
+      },
+    };
+  };
+  const app = await openNotifications(server);
+  await app.press('text:Edited 2 times · View history');
+  await app.waitFor('text:Version 2 of the tomatoes.');
+  await app.press('text:Show earlier versions');
+  Object.assign(tomatoes, {
+    revision: 4,
+    earlierVersions: 3,
+    body: 'Bed 3 has 20 ripe tomatoes.',
+  });
+  server.events.push(
+    JSON.stringify({ type: 'notification.updated', notificationId: 'n4' }),
+  );
+  await app.wait(40_000);
+  await app.waitFor('text:Version 3 of the tomatoes.');
+  // The page from before the edit arrives, and is left out.
+  await app.waitUntil(() => Date.now() - askedAt > LATE_MS + 500, {
+    timeout: 60_000,
+  });
+  expect(app.shows('text:Version 1 of the tomatoes.')).toBe(false);
+  await app.press('text:Show earlier versions');
+  await app.waitFor('text:Version 2 of the tomatoes.');
+  await app.press('text:Show earlier versions');
+  await app.waitFor('text:Version 1 of the tomatoes.');
 });
 
 test('opens an App a notification links to, at its route', async () => {

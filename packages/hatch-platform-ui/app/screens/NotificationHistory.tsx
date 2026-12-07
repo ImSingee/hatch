@@ -125,9 +125,14 @@ export function NotificationHistory(props: {
     else failed.set(error);
   };
 
+  /** Counts the reads from the first page: an earlier page asked before
+   * one began follows a cursor that read no longer gives. */
+  const reads = { count: 0 };
+
   // Read again whole after an edit: kept versions are never paired with a
   // newer notification.
   const load = oneAtATime(async () => {
+    reads.count += 1;
     try {
       const item = await ctx.instance.notification(id, controller.signal);
       const page = await ctx.instance.notificationVersions(
@@ -155,6 +160,7 @@ export function NotificationHistory(props: {
   const more = async () => {
     const from = cursor();
     if (!from || loadingMore()) return;
+    const read = reads.count;
     loadingMore.set(true);
     try {
       const page = await ctx.instance.notificationVersions(
@@ -162,11 +168,14 @@ export function NotificationHistory(props: {
         from,
         controller.signal,
       );
+      // The history was read again meanwhile: its own first page and
+      // cursor stand, and Show earlier goes on from there.
+      if (read !== reads.count) return;
       earlier.set([...earlier(), ...page.versions]);
       answers.set([...answers(), ...page.answers]);
       cursor.set(page.nextCursor);
     } catch (error) {
-      if (!isCancelled(error))
+      if (!isCancelled(error) && read === reads.count)
         Toast.error(t('notifications.versionsFailed'), errorText(error));
     } finally {
       loadingMore.set(false);

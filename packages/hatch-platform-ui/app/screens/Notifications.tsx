@@ -151,11 +151,12 @@ export function Notifications(props: {
       } catch (error) {
         if (error instanceof UiError && error.code === 'conflict') {
           // Answered elsewhere, or a new question: the reload shows which.
+          // The card keeps its question until then: it was not answered.
           Toast.show({
             title: t('notifications.answerConflict'),
             tone: 'info',
           });
-          return;
+          throw new Error(t('notifications.answerConflict'), { cause: error });
         }
         throw new Error(errorText(error), { cause: error });
       }
