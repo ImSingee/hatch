@@ -4,5 +4,7 @@
 /app/tsconfig.json
 # The dev harness's instance and session token (scripts/dev-sign-in.ts).
 /app/dev/instance.gen.ts
+# The push the dev harness opens at launch (scripts/dev-push-opened.ts).
+/app/dev/push-opened.gen.ts
 # NSH's own output.
 .nsh/

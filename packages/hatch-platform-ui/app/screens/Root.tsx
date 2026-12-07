@@ -92,6 +92,16 @@ function Signed(props: {
     appLink.set({ slug, route });
     section.set('apps');
   };
+  /** The notification of a push the user opened, until the section shows
+   * it. */
+  const pushOpened = signal<{ notificationId: string } | null>(null);
+  if (host.push)
+    cleanup(
+      host.push.onOpened((event) => {
+        pushOpened.set(event);
+        section.set('notifications');
+      }),
+    );
   const unread = () => notifications.unread();
   // A tab bar on phones, a sidebar on wide panes, as each platform has it.
   return (
@@ -122,7 +132,13 @@ function Signed(props: {
           badge:
             unread() > 99 ? '99+' : unread() > 0 ? String(unread()) : undefined,
           content: () => (
-            <Notifications ctx={ctx} state={notifications} openApp={openApp} />
+            <Notifications
+              ctx={ctx}
+              state={notifications}
+              openApp={openApp}
+              opening={pushOpened}
+              onOpening={() => pushOpened.set(null)}
+            />
           ),
         },
       ]}

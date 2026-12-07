@@ -8,9 +8,31 @@ import { openUrl, platform } from 'nsh';
 import { linkNotOpened } from '../core/errors';
 import type { HostApi } from '../host/api';
 import { HOST_CONTRACT_MAJOR, readSession } from '../host/contract';
-import type { HostSession, PushState } from '../host/contract';
+import type { HostSession, PushOpenedEvent, PushState } from '../host/contract';
 import { pickFiles, pickPhotos } from '../host/picker';
 import { DEV_INSTANCE } from './instance.gen';
+import { DEV_PUSH_OPENED } from './push-opened.gen';
+
+/** How long after `pnpm platform-ui:push-opened` a harness that starts
+ * takes it as the push that launched it: later reloads do not open it
+ * again. */
+const PUSH_OPENED_FRESH_MS = 60_000;
+
+/** The push `pnpm platform-ui:push-opened` named, if it was just now. */
+function launchedFromPush(): PushOpenedEvent | null {
+  const value = DEV_PUSH_OPENED as {
+    notificationId?: unknown;
+    at?: unknown;
+  } | null;
+  if (
+    !value ||
+    typeof value.notificationId !== 'string' ||
+    typeof value.at !== 'number' ||
+    Date.now() - value.at > PUSH_OPENED_FRESH_MS
+  )
+    return null;
+  return { notificationId: value.notificationId };
+}
 
 export function mockHost(): HostApi {
   const listeners = new Set<(session: HostSession) => void>();
@@ -28,6 +50,12 @@ export function mockHost(): HostApi {
    * what a host whose registration has not reached the instance shows. */
   let push: PushState = { enabled: false, permission: 'prompt' };
   const pushListeners = new Set<(state: PushState) => void>();
+  /** A push opened before the UI listened waits, as a host keeps an event
+   * until the UI listens (`host.on`). */
+  const opened: PushOpenedEvent[] = [];
+  const launched = launchedFromPush();
+  if (launched) opened.push(launched);
+  const openedListeners = new Set<(event: PushOpenedEvent) => void>();
   return {
     hello: {
       contract: { min: HOST_CONTRACT_MAJOR, max: HOST_CONTRACT_MAJOR },
@@ -50,6 +78,18 @@ export function mockHost(): HostApi {
         pushListeners.add(listener);
         return () => {
           pushListeners.delete(listener);
+        };
+      },
+      onOpened(listener) {
+        openedListeners.add(listener);
+        const waiting = opened.splice(0);
+        // Sent after the listener returns, as `host.on` delivers.
+        if (waiting.length > 0)
+          void Promise.resolve().then(() => {
+            for (const event of waiting) listener(event);
+          });
+        return () => {
+          openedListeners.delete(listener);
         };
       },
     },

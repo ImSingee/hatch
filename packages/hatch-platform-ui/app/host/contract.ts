@@ -48,6 +48,9 @@ export const HOST_EVENTS = {
   appsClosed: 'hatch.host.apps.closed',
   /** 1.3: push turned on or off, or the system's permission changed. */
   pushChanged: 'hatch.host.push.changed',
+  /** 1.3: the user opened a push from the instance: the UI shows that
+   * notification. */
+  pushOpened: 'hatch.host.push.opened',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -83,7 +86,7 @@ export type HostCapability =
   | 'camera.capture'
   /** 1.3: the device takes push notifications. The host answers
    * `push.get`, `push.set` and `push.openSettings` and sends
-   * `push.changed`. */
+   * `push.changed` and `push.opened`. */
   | 'push';
 
 const CAPABILITIES: readonly HostCapability[] = [
@@ -255,6 +258,10 @@ const PUSH_PERMISSIONS: readonly PushPermission[] = [
  * the native session whose token the UI has), so `GetCurrentDevice` names
  * it. */
 export type PushState = { enabled: boolean; permission: PushPermission };
+
+/** `push.opened`'s payload (1.3): the notification whose push the user
+ * opened, on the instance the session names. */
+export type PushOpenedEvent = { notificationId: string };
 
 /** `push.set` (1.3). */
 export type PushSetRequest = { enabled: boolean };
@@ -467,6 +474,13 @@ export function readPushState(value: unknown): PushState {
     permission:
       PUSH_PERMISSIONS.find((known) => known === value.permission) ?? 'prompt',
   };
+}
+
+/** Reads `push.opened`'s payload (1.3). */
+export function readPushOpened(value: unknown): PushOpenedEvent {
+  if (!record(value) || !text(value.notificationId, 64))
+    throw invalid('push.opened');
+  return { notificationId: value.notificationId };
 }
 
 /** Reads `push.set`'s answer (1.3). A `null` error is absent. */

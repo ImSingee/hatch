@@ -15,6 +15,7 @@ import {
   readAppsClosed,
   readAppsOpen,
   readHello,
+  readPushOpened,
   readPushSet,
   readPushState,
   readSession,
@@ -273,6 +274,11 @@ describe('host contract', () => {
       expect(() => readPushState(bad)).toThrow(HostContractError);
     for (const bad of [null, { error: 'denied' }, { error: { message: 'x' } }])
       expect(() => readPushSet(bad)).toThrow(HostContractError);
+    expect(readPushOpened({ notificationId: 'n1', extra: true })).toEqual({
+      notificationId: 'n1',
+    });
+    for (const bad of [null, {}, { notificationId: '' }, { notificationId: 7 }])
+      expect(() => readPushOpened(bad)).toThrow(HostContractError);
   });
 
   it('grants every host call the UI and @hatch/ui make', () => {

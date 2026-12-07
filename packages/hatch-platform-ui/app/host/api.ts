@@ -9,6 +9,7 @@ import type {
   AppsOpenResponse,
   HelloResponse,
   HostSession,
+  PushOpenedEvent,
   PushSetResponse,
   PushState,
   SessionExpired,
@@ -53,6 +54,9 @@ export interface HostPush {
   openSettings(): Promise<boolean>;
   /** Push turned on or off, or the system's permission changed. */
   onChanged(listener: (state: PushState) => void): () => void;
+  /** The user opened a push. One the host sent before anything listened
+   * reaches the first listener. */
+  onOpened(listener: (event: PushOpenedEvent) => void): () => void;
 }
 
 export interface HostApi {

@@ -16,6 +16,7 @@ import {
   readAppsOpen,
   readCameraCapture,
   readHello,
+  readPushOpened,
   readPushSet,
   readPushState,
   readSession,
@@ -123,6 +124,17 @@ export async function connectHost(): Promise<HostApi> {
             } catch (error) {
               console.warn(
                 `platform-ui: ignored a push change: ${String(error)}`,
+              );
+            }
+          });
+        },
+        onOpened(listener) {
+          return host.on(HOST_EVENTS.pushOpened, (payload) => {
+            try {
+              listener(readPushOpened(payload));
+            } catch (error) {
+              console.warn(
+                `platform-ui: ignored an opened push: ${String(error)}`,
               );
             }
           });

@@ -4,7 +4,8 @@
  * instance sends them: the stream with its unread marker and badge, cards
  * and reply forms answered from here, an edit redrawing a card while a
  * reload keeps a draft, reading through the newest, deleting, a link
- * opening an App, and push settings through `hatch.host.push.*` (1.3).
+ * opening an App, push settings through `hatch.host.push.*` (1.3) and the
+ * notification of a push the user opened.
  */
 import { expect, open, test } from 'nsh/test';
 import type { App, OpenOptions, StubRequest, StubResponse } from 'nsh/test';
@@ -566,6 +567,30 @@ test('opens an App a notification links to, at its route', async () => {
     .calls()
     .find((entry) => entry.name === 'hatch.host.apps.open');
   expect(call?.data).toMatchObject({ slug: 'seed-swap', route: 'plots/3' });
+});
+
+test('shows the notification of a push the user opened, first thing or later', async () => {
+  const server = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(['push']),
+    clock: {},
+  });
+  // The push that launched the app: the Notifications section has not
+  // shown yet.
+  await app.host.send('hatch.host.push.opened', { notificationId: 'n3' });
+  await app.waitFor('text:Wait a week');
+  expect(app.shows('text:Deliveries (2)')).toBe(true);
+  // Another while the Agent shows opens over the detail left open.
+  await app.press('text:Agent');
+  await app.waitUntil(() => !app.shows('text:Wait a week'));
+  await app.host.send('hatch.host.push.opened', { notificationId: 'n4' });
+  await app.waitFor('text:View earlier versions');
+  await app.back();
+  await app.waitFor('text:Wait a week');
 });
 
 test('turns push on through the host, and offers the settings when refused', async () => {

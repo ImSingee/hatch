@@ -70,8 +70,9 @@ Tests:
   instance with its event stream: the stream and its unread marker, marking
   read only while the stream shows, answering inline and on the detail, a
   draft that survives a reload and an edit that redraws the card, delete,
-  versions, App links, push settings with and without `hatch.host.push`, and
-  the phone's tab badge.
+  versions, App links, push settings with and without `hatch.host.push`, an
+  opened push before and after the section showed, and the phone's tab
+  badge.
 - The other `test/*.test.ts` files are unit tests of the contract
   validators, App session state, the transcript, session paging,
   notification reply forms and section state, links and locale parity.
@@ -341,7 +342,7 @@ the Desk shows them, do not count toward `too_many`, and are attached to a
 `HatchAppSurface` inside each card. The fields this needs (the units, and
 a refresh call from the UI) come with that slice in a later minor version.
 
-#### Push: `hatch.host.push.get`, `push.set`, `push.openSettings` (1.3)
+#### Push: `hatch.host.push.get`, `push.set`, `push.openSettings`, `push.opened` (1.3)
 
 Capability `push`. Push belongs to the device: the host holds the system
 permission, the push token and this device's registration with the
@@ -387,8 +388,23 @@ token's session (`NotificationService.GetCurrentDevice`) and renames it with
 `UpdateDestination`, as the phone does. A device that is not registered yet,
 or that the instance turned off, is said under the switch.
 
+When the user opens a push from the instance the host is signed in to,
+the host sends the `push.opened` event with `{ notificationId: string }`.
+It switches the session first (`session.changed`) when the push came from
+another account it holds. The UI selects Notifications and shows that
+notification's detail on top of the page the section showed, so back
+returns there. A push that launched the app is sent once the UI is up:
+the event waits until the UI listens, which it does as soon as it is
+signed in, before the Notifications section has ever shown. A
+notification deleted meanwhile shows as gone.
+
 The mock host (`app/dev/mock-host.ts`) keeps push in memory: on after a
-`set`, which grants the permission, and never opening settings.
+`set`, which grants the permission, and never opening settings. To play
+an opened push, run `pnpm platform-ui:push-opened <notification id>`
+before starting the harness (or while `nsh run` reloads it). The harness
+sends `push.opened` for it if it starts within the next minute, as for a
+push that launched the app. `pnpm platform-ui:push-opened --clear` forgets
+it.
 
 ### Events
 
@@ -397,6 +413,7 @@ The mock host (`app/dev/mock-host.ts`) keeps push in memory: on after a
 | `hatch.host.session.changed` | The `session.get` answer: a new token for the same user keeps the screens; another user or instance rebuilds them; `null` signs out.                                                                           |
 | `hatch.host.apps.closed`     | `{ sessionId: string; reason: string }`: a session ended. `reason` is `closed`, `crashed`, `evicted` (the host stopped it to run another) or `signed_out`; the UI reads a reason it does not know as `closed`. |
 | `hatch.host.push.changed`    | The `push.get` answer (1.3): push turned on or off, or the system's permission changed outside the UI.                                                                                                         |
+| `hatch.host.push.opened`     | `{ notificationId: string }` (1.3): the user opened this notification's push; the UI shows its detail.                                                                                                         |
 
 ### Library calls
 

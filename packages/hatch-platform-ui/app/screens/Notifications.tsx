@@ -99,11 +99,29 @@ export function Notifications(props: {
   ctx: Ctx;
   state: NotificationsState;
   openApp: (slug: string, route: string) => void;
+  /** A notification to show, from an opened push: kept until the section
+   * shows it, which may be the first thing it does. */
+  opening?: () => { notificationId: string } | null;
+  /** The notification was shown. */
+  onOpening?: () => void;
 }) {
   const { ctx, state } = props;
   const nav = createNavStack<Route>([{ name: 'stream' }]);
   /** The section shows (whichever of its pages is on top). */
   const section = onScreen();
+
+  // On the stack the user left, so back returns there; once only when it
+  // already shows.
+  effect(() => {
+    const request = props.opening?.();
+    if (!request) return;
+    untracked(() => {
+      const top = nav.routes().at(-1);
+      if (top?.name !== 'detail' || top.id !== request.notificationId)
+        nav.push({ name: 'detail', id: request.notificationId });
+      props.onOpening?.();
+    });
+  });
 
   const openLink = (href: string) => {
     const link = notificationLink(href, ctx.instance.origin);
