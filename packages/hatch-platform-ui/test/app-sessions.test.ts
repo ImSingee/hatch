@@ -182,9 +182,19 @@ describe('App sessions', () => {
     });
     // The host ended s1 while it answered, and started s3: the App runs it.
     const ended = hostEnded(state, NO_UNMATCHED_ENDS, 's1', 'evicted').state;
-    const kept = shownAgain(ended, 'a1', 's1', external('s3'), true);
+    const kept = shownAgain(ended, 'a1', 's1', external('s3'), 'replaced');
     expect(kept.close).toBeNull();
     expect(sessionOf(kept.state, 'a1')).toMatchObject({ sessionId: 's3' });
+    // The user closed the App while it answered, and the close failed:
+    // it runs s1 as before, and the answer's own session is closed.
+    expect(shownAgain(state, 'a1', 's1', external('s3'), 'cancelled')).toEqual({
+      state,
+      close: 's3',
+    });
+    expect(shownAgain(state, 'a1', 's1', external('s1'), 'cancelled')).toEqual({
+      state,
+      close: null,
+    });
     // Two presses answered out of order: the later answer moved the App to
     // s2, and the earlier one names s2 too. It stays: the App holds it.
     expect(shownAgain(replaced.state, 'a1', 's1', embedded('s2'))).toEqual({

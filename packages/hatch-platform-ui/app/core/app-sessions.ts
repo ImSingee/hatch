@@ -142,28 +142,34 @@ export function holderOf(state: AppSessions, sessionId: string): string | null {
   );
 }
 
+/** What happened to a Show again request while its answer was out:
+ * `replaced` when the host ended the session it shows, `cancelled` when
+ * the user closed the App (even if the close failed and the App runs that
+ * session again). */
+export type ShowAgainSince = 'replaced' | 'cancelled' | null;
+
 /**
  * The host answered an open that brings the running `sessionId` to the
  * front (Show again). A session in the answer is the App's now; when it is
  * not `sessionId`, the host started another, and the old one is returned
  * in `close`. When the host ended `sessionId` while the answer was out
  * (`replaced`) and the App has no session since, the answer's session is
- * the App's. Otherwise, when the App no longer runs `sessionId` (closed,
- * opened again), the answer is stale and its session is returned in
- * `close` unless an App holds it, as `opened` returns an orphan. An error
- * changes nothing: the App runs as it did.
+ * the App's. Otherwise, when the user cancelled the request or the App no
+ * longer runs `sessionId` (closed, opened again), the answer is stale and
+ * its session is returned in `close` unless an App holds it, as `opened`
+ * returns an orphan. An error changes nothing: the App runs as it did.
  */
 export function shownAgain(
   state: AppSessions,
   appId: string,
   sessionId: string,
   answer: AppsOpenResponse,
-  replaced = false,
+  since: ShowAgainSince = null,
 ): { state: AppSessions; close: string | null } {
   if ('error' in answer) return { state, close: null };
-  if (replaced && sessionOf(state, appId) === null)
+  if (since === 'replaced' && sessionOf(state, appId) === null)
     return { state: running(state, appId, answer), close: null };
-  if (!runningUnder(state, appId, sessionId))
+  if (since === 'cancelled' || !runningUnder(state, appId, sessionId))
     // An App may hold the answer's session by now (an earlier answer gave
     // it): only a session nothing holds is closed.
     return {

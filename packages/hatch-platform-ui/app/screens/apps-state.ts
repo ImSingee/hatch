@@ -24,7 +24,7 @@ import {
   settled,
   shownAgain,
 } from '../core/app-sessions';
-import type { AppSessions } from '../core/app-sessions';
+import type { AppSessions, ShowAgainSince } from '../core/app-sessions';
 import { goneApps, openRequest } from '../core/apps';
 import type { AppSummary } from '../core/apps';
 import { inFlight, oneAtATime } from '../core/promises';
@@ -67,15 +67,18 @@ export function createApps(ctx: Ctx) {
    * tries again or closes them. */
   const unattached = signal<ReadonlySet<string>>(new Set());
   /** Apps whose Show again is out (one at a time per App), with the
-   * session it shows and whether the host ended that session while the
-   * answer was out and nothing opened or closed the App since. */
-  const showing = new Map<string, { sessionId: string; replaced: boolean }>();
+   * session it shows and what happened to the request since
+   * (`shownAgain`). */
+  const showing = new Map<
+    string,
+    { sessionId: string; since: ShowAgainSince }
+  >();
   /** The user closed the App: an answer to its Show again that is still
-   * out no longer replaces an ended session. (An open waits for that
-   * answer, so it cannot leave the App without a session meanwhile.) */
-  const superseded = (appId: string) => {
+   * out is stale, even if the close fails and the App runs as before. (An
+   * open waits for that answer, so it never cancels it.) */
+  const cancelShowing = (appId: string) => {
     const shown = showing.get(appId);
-    if (shown) shown.replaced = false;
+    if (shown) shown.since = 'cancelled';
   };
   /** Opens, Show again requests and closes still out, by App, until the
    * close each sends to clean up has settled too: opening the App again
@@ -162,7 +165,8 @@ export function createApps(ctx: Ctx) {
     if (next.appId) {
       ended.set({ ...untracked(ended), [next.appId]: reason });
       const shown = showing.get(next.appId);
-      if (shown?.sessionId === sessionId) shown.replaced = true;
+      if (shown?.sessionId === sessionId && shown.since === null)
+        shown.since = 'replaced';
     }
     forgetIfIdle();
   };
@@ -287,35 +291,34 @@ export function createApps(ctx: Ctx) {
       const { sessionId } = current;
       const still = () =>
         !disposed && runningUnder(untracked(sessions), app.id, sessionId);
-      showing.set(app.id, { sessionId, replaced: false });
+      const shown = { sessionId, since: null as ShowAgainSince };
+      showing.set(app.id, shown);
+      const cancelled = () => shown.since === 'cancelled';
       return track(hostApps, app.id, async (cleanup) => {
         try {
           const request = await requestFor(app);
-          if (!still()) return null;
+          if (cancelled() || !still()) return null;
           if ('error' in request) return request;
           const answer = await hostApps.open(request);
           if (disposed) {
             if (!('error' in answer)) cleanup(answer.sessionId);
             return null;
           }
-          const live = still();
+          const live = !cancelled() && still();
           // The host ended the session while it was asked to show it, and
-          // nothing has opened or closed the App since: a session the answer
+          // the user has not closed the App since: a session the answer
           // names replaces it.
-          const replaced =
-            sessionOf(untracked(sessions), app.id) === null &&
-            showing.get(app.id)?.replaced === true;
           const next = shownAgain(
             untracked(sessions),
             app.id,
             sessionId,
             answer,
-            replaced,
+            shown.since,
           );
           sessions.set(next.state);
           if (next.close) cleanup(next.close);
           const adopted =
-            !live &&
+            shown.since === 'replaced' &&
             !('error' in answer) &&
             runningUnder(untracked(sessions), app.id, answer.sessionId);
           if (adopted) {
@@ -337,7 +340,7 @@ export function createApps(ctx: Ctx) {
      * host ended it meanwhile or the App opened again. */
     async close(app: AppSummary): Promise<void> {
       const before = sessionOf(untracked(sessions), app.id);
-      superseded(app.id);
+      cancelShowing(app.id);
       const next = closeApp(untracked(sessions), app.id);
       sessions.set(next.state);
       if (!next.close || !hostApps) return;

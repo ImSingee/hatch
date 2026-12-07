@@ -3,10 +3,10 @@
  * the orderings an NSH test cannot reach, since each of its steps waits
  * until the app is quiet. Opening an App waits for its close, and for a
  * Show again and the close it sent. Show again runs once per App and takes
- * the session the host replaced meanwhile unless the App was closed since.
- * A close that fails gives the App its session back unless another App or
- * the host took it, and an App that left the list stays while its session
- * runs or its close is out.
+ * the session the host replaced meanwhile unless the App was closed since,
+ * even by a close that failed. A close that fails gives the App its
+ * session back unless another App or the host took it, and an App that
+ * left the list stays while its session runs or its close is out.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppSummary } from '../app/core/apps';
@@ -221,6 +221,47 @@ describe('the Apps screen and its host', () => {
     expect(state.sessions().a1).toBeUndefined();
     expect(closes).toEqual(['s9']);
     expect(opens).toEqual(['a1', 'a1']);
+  });
+
+  it('closes a Show again answer once the user closed the App, even if that close failed', async () => {
+    const { state, closes, openAnswers, closeAnswers } = opened();
+    state.open(SEEDS);
+    await settle();
+
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise);
+    const shown = state.showAgain(SEEDS);
+    await settle();
+    closeAnswers.push(Promise.reject(new Error('The host is busy.')));
+    await expect(state.close(SEEDS)).rejects.toThrow('The host is busy.');
+    // The App runs s1 as before.
+    expect(state.sessions().a1).toMatchObject({ sessionId: 's1' });
+
+    answer.resolve({ sessionId: 's9', presentation: 'external' });
+    await expect(shown).resolves.toBeNull();
+    await settle();
+    expect(state.sessions().a1).toMatchObject({ sessionId: 's1' });
+    expect(closes).toEqual(['s1', 's9']);
+  });
+
+  it('does not take a Show again answer after a failed close when the host ends the session', async () => {
+    const { state, closes, openAnswers, closeAnswers, end } = opened();
+    state.open(SEEDS);
+    await settle();
+
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise);
+    const shown = state.showAgain(SEEDS);
+    await settle();
+    closeAnswers.push(Promise.reject(new Error('The host is busy.')));
+    await expect(state.close(SEEDS)).rejects.toThrow('The host is busy.');
+    end('s1', 'evicted');
+
+    answer.resolve({ sessionId: 's9', presentation: 'external' });
+    await expect(shown).resolves.toBeNull();
+    await settle();
+    expect(state.sessions().a1).toBeUndefined();
+    expect(closes).toEqual(['s1', 's9']);
   });
 
   it('opens an App again only once its Show again and the close it sent have settled', async () => {
