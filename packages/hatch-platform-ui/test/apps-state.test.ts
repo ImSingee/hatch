@@ -106,6 +106,8 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
       ends = listener;
       return () => undefined;
     },
+    onNavigate: () => () => undefined,
+    Surface: () => null,
   };
   const ctx = {
     host: { apps },

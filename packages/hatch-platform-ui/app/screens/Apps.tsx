@@ -6,14 +6,7 @@
  * the browser). Apps keep running while another one shows, until the user
  * closes them or the host ends them (`apps.closed`).
  */
-import {
-  View,
-  cleanup,
-  computed,
-  locale,
-  nativeComponent,
-  untracked,
-} from 'nsh';
+import { View, cleanup, computed, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -37,16 +30,11 @@ import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
 import { appPageUrl, shownApps } from '../core/apps';
 import type { AppSummary } from '../core/apps';
-import { APP_SURFACE_COMPONENT } from '../host/contract';
-import { attacher, createApps } from './apps-state';
+import { createApps } from './apps-state';
+import { AttachedSurface } from './surface';
 import type { AppsState } from './apps-state';
 import type { Ctx } from './context';
-import { errorText, isCancelled, randomId } from './context';
-
-/** The host's view of a running App session (`apps.attach`). */
-const AppSurface = nativeComponent<{ viewId: string }>(APP_SURFACE_COMPONENT, {
-  props: ['viewId'],
-});
+import { errorText, isCancelled } from './context';
 
 function stateBadge(app: AppSummary): BadgeProps | undefined {
   if (app.live) return undefined;
@@ -82,32 +70,6 @@ function openErrorText(code: string): string {
     default:
       return t('apps.error.generic');
   }
-}
-
-/** The host's view, attached once it is laid out; a new view (the pane
- * crossed the wide/narrow width, the App opened again) attaches again. */
-function AttachedSurface(props: {
-  sessionId: string;
-  attach: (sessionId: string, viewId: string) => Promise<boolean>;
-  onGone: (sessionId: string) => void;
-  onFailed: (sessionId: string) => void;
-}) {
-  const viewId = `hatch-app-${randomId()}`;
-  const once = attacher(
-    untracked(() => props.sessionId),
-    viewId,
-    props.attach,
-    props.onGone,
-    props.onFailed,
-  );
-  cleanup(() => once.stop());
-  return (
-    <AppSurface
-      viewId={viewId}
-      class="flex-1 self-stretch"
-      onLayout={once.onLayout}
-    />
-  );
 }
 
 /** What the screen does with an App, beside its state. */
@@ -266,6 +228,7 @@ function Detail(props: { app: () => AppSummary; actions: AppActions }) {
             </View>
             <AttachedSurface
               sessionId={rest}
+              Surface={hostApps.Surface}
               attach={hostApps.attach}
               onGone={state.gone}
               onFailed={state.attachFailed}
