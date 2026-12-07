@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -107,6 +108,18 @@ class GlanceActionTest {
             mapOf("kind" to "activity", "activityId" to "01JDELIVERYACT0000000000CD"),
             (activitySpec.params["glanceAction"] as Map<*, *>)["source"],
         )
+    }
+
+    /** The launcher learns when the tap ends at the latest, so its load waits on nothing past it. */
+    @Test
+    fun theEngineLearnsWhenTheTapEnds() {
+        val launcher = FakeLauncher()
+        val before = System.nanoTime()
+        run(launcher, ManualTimer())
+        val after = System.nanoTime()
+        val deadline = assertNotNull(launcher.specs.single().deadlineNanos)
+        assertTrue(deadline - before >= 25_000_000_000L, "the deadline is a whole timeout after the tap")
+        assertTrue(deadline - after <= 25_000_000_000L, "the deadline is no later than a timeout after the tap")
     }
 
     /** The engine gets the base host calls and its one done call: no capability's calls. */

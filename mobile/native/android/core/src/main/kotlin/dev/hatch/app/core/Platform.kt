@@ -26,8 +26,12 @@ data class HttpRequest(
  * Gives up the requests that carry it, once they are no longer wanted:
  * [cancel] cuts off a request in flight (its connection is closed) and makes
  * a later one fail at once, both with [CancellationException].
+ *
+ * `deadlineNanos` ([System.nanoTime]), when given, is when they are no longer
+ * wanted anyway: a request waits to connect no longer than until then, since
+ * a cancel cannot cut off a connection still being made.
  */
-class HttpCancellation {
+class HttpCancellation(private val deadlineNanos: Long? = null) {
     private val lock = Any()
     private var cancelled = false
     private val actions = mutableListOf<() -> Unit>()
@@ -44,6 +48,16 @@ class HttpCancellation {
                 actions.toList().also { actions.clear() }
             }
         for (action in run) action()
+    }
+
+    /**
+     * How long a request may wait to connect, at most `requestedMillis`:
+     * no longer than until the deadline, and 0 once it has passed.
+     */
+    fun connectTimeoutMillis(requestedMillis: Long, nowNanos: Long = System.nanoTime()): Long {
+        val deadline = deadlineNanos ?: return requestedMillis
+        val remaining = (deadline - nowNanos) / 1_000_000
+        return remaining.coerceIn(0, requestedMillis)
     }
 
     /** Runs `action` once on [cancel], at once if it was cancelled; the returned function forgets it. */
@@ -95,8 +109,8 @@ fun HttpTransport.cancelledBy(cancellation: HttpCancellation): HttpTransport {
  * The instance over HttpURLConnection: no cookies, no cache, no redirects.
  * A request's [HttpCancellation] closes its connection, which ends a blocked
  * write or read at once; a cancel while the connection is still being made
- * takes effect once it is made (or its connect timeout, the request's
- * timeout, passes).
+ * takes effect once it is made, or when its connect timeout passes: the
+ * request's timeout, cut to the cancellation's deadline if it has one.
  */
 class UrlConnectionTransport : HttpTransport {
     /** Runs `use` on a connection for `request`, sent and closed again here. */
@@ -105,10 +119,11 @@ class UrlConnectionTransport : HttpTransport {
         connection.requestMethod = request.method
         connection.instanceFollowRedirects = false
         connection.useCaches = false
-        connection.connectTimeout = request.timeoutMillis.toInt()
+        val cancellation = request.cancellation
+        val connectTimeout = cancellation?.connectTimeoutMillis(request.timeoutMillis) ?: request.timeoutMillis
+        connection.connectTimeout = connectTimeout.toInt()
         connection.readTimeout = request.timeoutMillis.toInt()
         for ((name, value) in request.headers) connection.setRequestProperty(name, value)
-        val cancellation = request.cancellation
         // Closed on the watchdog's thread: the cancel may come from the main
         // thread, which must not do network I/O.
         val forget = cancellation?.onCancel { watchdog.execute { connection.disconnect() } } ?: {}
@@ -116,7 +131,8 @@ class UrlConnectionTransport : HttpTransport {
         if (request.body != null) connection.doOutput = true
         try {
             if (cancellation != null) {
-                if (cancellation.isCancelled) throw givenUp()
+                // Past its deadline (0 would mean no connect timeout at all).
+                if (cancellation.isCancelled || connectTimeout <= 0) throw givenUp()
                 connection.connect()
                 // A cancel while it connected closed nothing yet.
                 if (cancellation.isCancelled) throw givenUp()

@@ -618,7 +618,12 @@ object AppEngineManager {
      * route or visibility, and never replaces or stops one of them. Its view
      * changes on the main thread.
      */
-    private class Headless(val appId: String, val session: Session, val failed: (String, String) -> Unit) {
+    private class Headless(
+        val appId: String,
+        val session: Session,
+        val failed: (String, String) -> Unit,
+        deadlineNanos: Long?,
+    ) {
         /** On the main thread. */
         var view: NshView? = null
         /**
@@ -630,8 +635,11 @@ object AppEngineManager {
         @Volatile var stopped = false
             private set
 
-        /** Ends the requests of its package load (a download can take 120 s) when it stops. */
-        val requests = HttpCancellation()
+        /**
+         * Ends the requests of its package load (a download can take 120 s)
+         * when it stops, and keeps them from waiting to connect past the tap.
+         */
+        val requests = HttpCancellation(deadlineNanos)
 
         /** Gives the engine up, on any thread; its teardown is the main thread's. */
         fun stop() {
@@ -666,7 +674,7 @@ object AppEngineManager {
     ): HeadlessEngine {
         val session = session ?: throw PlatformException("unauthenticated", message = "Sign in to this instance again.")
         require(AppScope.isAppId(spec.appId)) { "${spec.appId} is not an App id." }
-        val engine = Headless(spec.appId, session, failed)
+        val engine = Headless(spec.appId, session, failed, spec.deadlineNanos)
         main.post { if (!engine.stopped) headless.add(engine) }
         val cacheRoot = cacheRoot(context, session.origin)
         headlessLoads.execute {

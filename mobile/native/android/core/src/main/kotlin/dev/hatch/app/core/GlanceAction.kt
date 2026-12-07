@@ -121,6 +121,11 @@ data class HeadlessEngineSpec(
     val capability: String,
     /** Host calls beyond the base ones, answered off the main thread. */
     val handlers: Map<String, HostCallHandler>,
+    /**
+     * When the job ends at the latest ([System.nanoTime]): the launcher need
+     * not wait on anything (a connection, say) past it. Null: no deadline.
+     */
+    val deadlineNanos: Long? = null,
 ) {
     /** The capabilities document for NSH: the base host calls and `handlers`' names, and no capability prefix. */
     val grant: String
@@ -284,6 +289,7 @@ class GlanceActionDispatcher(
                 }
             }
         }
+        val deadlineNanos = System.nanoTime() + timeoutMillis * 1_000_000
         attempt.timer(scheduler.schedule(timeoutMillis) { attempt.finish(GlanceActionResult.TimedOut, timeoutDelivery) })
         val spec =
             HeadlessEngineSpec(
@@ -291,6 +297,7 @@ class GlanceActionDispatcher(
                 params = request.engineParams(requestId),
                 capability = request.source.capability,
                 handlers = mapOf(doneCall to handler),
+                deadlineNanos = deadlineNanos,
             )
         val engine =
             try {

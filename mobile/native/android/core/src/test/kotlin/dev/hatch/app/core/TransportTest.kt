@@ -124,6 +124,26 @@ class TransportTest {
         assertNull(reached.poll(200, TimeUnit.MILLISECONDS))
     }
 
+    /**
+     * A request waits to connect no longer than its cancellation's deadline
+     * (a cancel cannot cut off a connection still being made), and one past
+     * it never goes out.
+     */
+    @Test
+    fun aRequestWaitsToConnectNoLongerThanItsDeadline() {
+        val now = System.nanoTime()
+        val soon = HttpCancellation(deadlineNanos = now + 5_000_000_000L)
+        assertEquals(5_000, soon.connectTimeoutMillis(120_000, now))
+        assertEquals(1_000, soon.connectTimeoutMillis(1_000, now))
+        assertEquals(120_000, HttpCancellation().connectTimeoutMillis(120_000, now))
+
+        val past = HttpCancellation(deadlineNanos = System.nanoTime() - 1)
+        assertFailsWith<CancellationException> {
+            UrlConnectionTransport().send(HttpRequest("GET", "$base/silent", timeoutMillis = 120_000, cancellation = past))
+        }
+        assertNull(reached.poll(200, TimeUnit.MILLISECONDS))
+    }
+
     @Test
     fun aStreamThatNeverEndsIsClosedAtItsDeadline() {
         val started = System.nanoTime()

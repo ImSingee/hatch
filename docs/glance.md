@@ -243,9 +243,8 @@ receives `(appId, actionId, source)`, where `source` is
   package, starts nothing and gives its turn back at once.
 - Ending a tap on Android (it timed out, was given up, or the user signed
   out) also ends its package load's requests, so a stalled download is cut
-  off at once. A request still opening its connection ends once connected,
-  or at its connect timeout (30 s for describing the App, 120 s for the
-  download).
+  off at once, and a request waits to connect only until the tap's 25 s
+  are up, so a load never holds a worker past its tap.
 - After the App answers, the iOS engine runs on for 0.25 s before it stops,
   so work the App started but did not await can finish; that is no promise,
   and Apps await their writes before they answer.
