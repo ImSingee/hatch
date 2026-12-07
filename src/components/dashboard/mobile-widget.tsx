@@ -9,7 +9,11 @@
  * - `hatch:widget-refresh`: refresh the widget, as the Web Desk's refresh
  *   does;
  * - the page sends `hatch:widget-state` `{status, refreshable, refreshing}`
- *   whenever it changes. The events carry no credentials or code.
+ *   whenever it changes, and keeps the latest in `window.hatchWidgetState`
+ *   for a listener that comes after it was sent (the web view's script may
+ *   run after the page reported `ready`).
+ *
+ * The events carry no credentials or code.
  */
 import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '~i18n';
@@ -55,7 +59,14 @@ export function unitsFromHash(hash: string): WidgetUnits | null {
   return read.w === 0 ? null : read;
 }
 
+declare global {
+  interface Window {
+    hatchWidgetState?: MobileWidgetState;
+  }
+}
+
 function reportState(state: MobileWidgetState) {
+  window.hatchWidgetState = state;
   window.dispatchEvent(
     new CustomEvent('hatch:widget-state', { detail: { ...state } }),
   );

@@ -51,6 +51,7 @@ import { createDesk } from './desk-state';
 import type { DeskState } from './desk-state';
 import { AttachedSurface } from './surface';
 import { WebWidget } from './WebWidget';
+import { WidgetProblem } from './WidgetProblem';
 import type { WantedWidget } from './widgets-state';
 
 /** A widget keeps running this long after the Desk leaves the screen, so
@@ -132,8 +133,7 @@ function NativeWidget(props: { desk: DeskState; widget: DeskWidget }) {
     switch (kind) {
       case 'unsupported':
         return (
-          <EmptyState
-            compact
+          <WidgetProblem
             title={t('desk.widget.noHostTitle')}
             description={t('desk.widget.noHostDescription')}
           />
@@ -157,22 +157,15 @@ function NativeWidget(props: { desk: DeskState; widget: DeskWidget }) {
         ) : null;
       case 'unattached':
         return (
-          <EmptyState
-            compact
-            icon={IconAlertTriangle}
+          <WidgetProblem
             title={t('desk.widget.attachFailed')}
-            action={{
-              label: t('app.retry'),
-              onPress: () => widgets.retryAttach(rest),
-            }}
+            onRetry={() => widgets.retryAttach(rest)}
           />
         );
       case 'failed':
       case 'ended':
         return (
-          <EmptyState
-            compact
-            icon={IconAlertTriangle}
+          <WidgetProblem
             title={
               kind === 'failed'
                 ? widgetErrorText(rest)
@@ -180,10 +173,7 @@ function NativeWidget(props: { desk: DeskState; widget: DeskWidget }) {
                   ? t('desk.widget.crashed')
                   : t('desk.widget.stopped')
             }
-            action={{
-              label: t('app.retry'),
-              onPress: () => widgets.retry(placement),
-            }}
+            onRetry={() => widgets.retry(placement)}
           />
         );
       default:
@@ -261,8 +251,7 @@ function WidgetCard(props: {
           onState={(next) => web.set(next)}
         />
       ) : (
-        <EmptyState
-          compact
+        <WidgetProblem
           title={t('desk.widget.unknownRuntime')}
           description={t('desk.widget.unknownRuntimeDescription')}
         />
@@ -313,7 +302,6 @@ function Pins(props: {
     >
       {desk.pinsFailed() && desk.pins() === null ? (
         <EmptyState
-          compact
           icon={IconAlertTriangle}
           title={t('desk.pins.loadFailed')}
           description={errorText(desk.pinsFailed())}
@@ -326,7 +314,6 @@ function Pins(props: {
         <Skeleton lines={2} />
       ) : (desk.pins() ?? []).length === 0 ? (
         <EmptyState
-          compact
           icon={IconPin}
           title={t('desk.pins.emptyTitle')}
           description={t('desk.pins.emptyDescription')}
@@ -463,10 +450,11 @@ export function Desk(props: {
       h: 1,
     };
 
-  // The dashboard on show is read when it changes.
+  // The dashboard on show is read when another one shows; not when its
+  // summary changes, which a read itself does.
+  const currentId = memo(() => desk.current()?.id ?? null);
   effect(() => {
-    const id = desk.current()?.id;
-    if (id) untracked(() => void desk.readDetail());
+    if (currentId()) untracked(() => void desk.readDetail());
   });
 
   // The native widgets of the dashboard on show run while the Desk is
@@ -519,6 +507,23 @@ export function Desk(props: {
     }));
   };
 
+  // What shows, as a kind: a branch is built again only when its kind
+  // changes, not on every read, which would make every widget again.
+  const body = memo(() =>
+    desk.loadFailed() && desk.dashboards().length === 0
+      ? 'loadFailed'
+      : desk.loading()
+        ? 'loading'
+        : desk.dashboards().length === 0
+          ? 'empty'
+          : 'desk',
+  );
+  const grid = memo(() => {
+    const detail = shown();
+    if (detail === null) return desk.detailFailed() ? 'none' : 'loading';
+    return detail.widgets.length === 0 ? 'empty' : 'grid';
+  });
+
   const index = () =>
     Math.max(
       0,
@@ -569,18 +574,23 @@ export function Desk(props: {
     >
       <View
         class="self-stretch"
-        onLayout={(event) => width.set(event.bounds.size.width)}
+        onLayout={(event) => {
+          // Off screen the pane may be laid out at no width: the grid keeps
+          // the last, so leaving the Desk does not stop widgets at once.
+          const next = event.bounds.size.width;
+          if (next > 0) width.set(next);
+        }}
       >
-        {desk.loadFailed() && desk.dashboards().length === 0 ? (
+        {body() === 'loadFailed' ? (
           <EmptyState
             icon={IconAlertTriangle}
             title={t('desk.loadFailed')}
             description={errorText(desk.loadFailed())}
             action={{ label: t('app.retry'), onPress: refreshAll }}
           />
-        ) : desk.loading() ? (
+        ) : body() === 'loading' ? (
           <Skeleton lines={3} />
-        ) : desk.dashboards().length === 0 ? (
+        ) : body() === 'empty' ? (
           <EmptyState
             icon={IconDashboard}
             title={t('desk.emptyTitle')}
@@ -591,7 +601,6 @@ export function Desk(props: {
             {desk.detailFailed()?.id === desk.current()?.id &&
             desk.detailFailed() ? (
               <EmptyState
-                compact
                 icon={IconAlertTriangle}
                 title={t('desk.dashboardFailed')}
                 description={errorText(desk.detailFailed()?.error)}
@@ -601,11 +610,9 @@ export function Desk(props: {
                 }}
               />
             ) : null}
-            {shown() === null ? (
-              desk.detailFailed() ? null : (
-                <Skeleton lines={3} />
-              )
-            ) : (shown()?.widgets.length ?? 0) === 0 ? (
+            {grid() === 'none' ? null : grid() === 'loading' ? (
+              <Skeleton lines={3} />
+            ) : grid() === 'empty' ? (
               <EmptyState
                 icon={IconDashboard}
                 title={t('desk.noWidgetsTitle')}

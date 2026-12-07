@@ -150,6 +150,8 @@ describe('Web widget handoff', () => {
       `action="${ORIGIN}/api/auth/handoffs/consume" enctype="application/x-www-form-urlencoded"`,
     );
     expect(page).toContain('name="ticket" value="abc_DEF-123"');
+    // `no-referrer` would send `Origin: null`, which the instance refuses.
+    expect(page).toContain('<meta name="referrer" content="same-origin">');
     expect(handoffCompleted(`${answer.completionUrl}?x=1`, handoff)).toBe(true);
     expect(handoffCompleted(`${ORIGIN}/login`, handoff)).toBe(false);
   });

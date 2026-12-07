@@ -1,0 +1,443 @@
+/**
+ * The Desk section of the built-in bundle (`main.tsx`) on a host that plays
+ * contract 1.2 (`apps.*` with `widget:<id>` surfaces, `widgets.*`) and an
+ * instance stubbed here: native widgets run as host sessions at the grid
+ * units of the width on show, refresh through the host and stop a moment
+ * after the Desk leaves the screen; web widgets sign in with a handoff that
+ * a refresh does not repeat; pinned Apps open in the Apps section. What the
+ * Desk shows settles: it does not keep reading the instance.
+ */
+import { expect, open, test } from 'nsh/test';
+import type { App, OpenOptions, StubRequest, StubResponse } from 'nsh/test';
+
+const ORIGIN = 'https://hatch.example.test';
+const USER = { id: 'u1', name: 'Avery Example', email: null };
+
+const widget = (
+  id: string,
+  widgetId: string,
+  name: string,
+  runtime: 'native' | 'web',
+) => ({
+  id,
+  appId: 'a1',
+  appSlug: 'garden-desk',
+  appName: 'Garden desk',
+  widgetId,
+  name,
+  defaultSize: { w: 4, h: 2 },
+  supportedSizes: [],
+  runtime,
+});
+
+/** Each breakpoint gives the counter other units. */
+const DASHBOARDS: Record<string, unknown> = {
+  d1: {
+    dashboard: {
+      id: 'd1',
+      name: 'Garden',
+      pinned: true,
+      autoRefreshSeconds: 0,
+    },
+    revision: 2,
+    widgets: [
+      widget('p1', 'counter', 'Counter', 'native'),
+      widget('p2', 'harvest', 'Harvest', 'web'),
+    ],
+    layouts: {
+      desktop: [
+        { id: 'p1', x: 0, y: 0, w: 6, h: 3 },
+        { id: 'p2', x: 6, y: 0, w: 4, h: 2 },
+      ],
+      tablet: [
+        { id: 'p1', x: 0, y: 0, w: 5, h: 3 },
+        { id: 'p2', x: 0, y: 3, w: 4, h: 2 },
+      ],
+      mobile: [
+        { id: 'p1', x: 0, y: 0, w: 4, h: 2 },
+        { id: 'p2', x: 0, y: 2, w: 4, h: 2 },
+      ],
+    },
+  },
+  d2: {
+    dashboard: {
+      id: 'd2',
+      name: 'Greenhouse',
+      pinned: true,
+      autoRefreshSeconds: 0,
+    },
+    revision: 1,
+    widgets: [widget('p3', 'harvest', 'Harvest', 'web')],
+    layouts: { desktop: [{ id: 'p3', x: 0, y: 0, w: 4, h: 2 }] },
+  },
+};
+
+const APPS = [
+  {
+    id: 'a1',
+    slug: 'garden-desk',
+    name: 'Garden desk',
+    status: 'deployed',
+    updatedAt: '2026-12-07T09:00:00.000Z',
+    view: { currentVersion: 1 },
+  },
+  {
+    id: 'a2',
+    slug: 'seed-swap',
+    name: 'Seed swap',
+    status: 'deployed',
+    updatedAt: '2026-12-07T08:00:00.000Z',
+    view: { currentVersion: 4 },
+  },
+];
+
+type Instance = {
+  /** `null`: `CreateHandoff` fails. */
+  handoff: boolean;
+  /** Seconds between automatic refreshes of the first dashboard. */
+  every: number;
+  /** Only the first dashboard. */
+  one: boolean;
+};
+
+function instance(settings: Partial<Instance> = {}) {
+  const state: Instance = { handoff: true, every: 0, one: false, ...settings };
+  const summary = (id: string) => ({
+    ...(DASHBOARDS[id] as { dashboard: Record<string, unknown> }).dashboard,
+    ...(id === 'd1' ? { autoRefreshSeconds: state.every } : {}),
+  });
+  const rpc = (method: string, body: Record<string, unknown>) => {
+    switch (method) {
+      case 'ListDashboards':
+        return {
+          dashboards: (state.one ? ['d1'] : ['d1', 'd2']).map(summary),
+        };
+      case 'GetDashboard': {
+        const id = String(body.id);
+        return DASHBOARDS[id]
+          ? {
+              detail: {
+                ...(DASHBOARDS[id] as object),
+                dashboard: summary(id),
+              },
+            }
+          : { status: 404, body: { code: 'not_found' } };
+      }
+      case 'UpdateDashboard':
+        state.every = Number(body.autoRefreshSeconds);
+        return { dashboard: summary('d1') };
+      case 'ListPins':
+        return {
+          appPins: [
+            {
+              id: 'n1',
+              appId: 'a1',
+              appSlug: 'garden-desk',
+              label: 'Garden beds',
+              entryHash: '#/beds',
+              appStatus: 'deployed',
+            },
+          ],
+        };
+      case 'PinApp':
+        return { pin: { id: 'n2' } };
+      case 'ListApps':
+        return { resources: APPS };
+      case 'GetApp': {
+        const app = APPS.find((entry) => entry.id === body.id);
+        return app
+          ? {
+              resource: {
+                ...app,
+                view: { ...app.view, frontend: { runtime: 'native' } },
+              },
+            }
+          : { status: 404, body: { code: 'not_found' } };
+      }
+      case 'CreateHandoff':
+        return state.handoff
+          ? {
+              url: `${ORIGIN}/api/auth/handoffs/consume`,
+              ticket: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ',
+              expiresAt: '2026-12-08T00:01:00.000Z',
+              completionUrl: `${ORIGIN}/api/auth/handoffs/complete`,
+            }
+          : { status: 503, body: { code: 'unavailable' } };
+      case 'ListSessions':
+        return { sessions: [] };
+      case 'GetModelCatalog':
+        return { providers: [] };
+      default:
+        return { status: 501, body: { code: 'unimplemented' } };
+    }
+  };
+  const network: OpenOptions['network'] = {
+    [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+      const method = /\/hatch\.platform\.v1\.\w+\/(\w+)$/.exec(
+        request.url,
+      )?.[1];
+      if (!method) return { status: 404, body: { code: 'not_found' } };
+      const answer = rpc(method, JSON.parse(request.body ?? '{}'));
+      return 'status' in answer ? (answer as StubResponse) : { body: answer };
+    },
+    [`GET ${ORIGIN}/*`]: (): StubResponse => ({
+      status: 404,
+      body: 'Not found',
+    }),
+  };
+  return { state, network };
+}
+
+const ALL = ['apps.open', 'apps.attach', 'apps.close', 'widgets'];
+
+function host(
+  capabilities: string[] = ALL,
+  handlers: Record<string, unknown> = {},
+): OpenOptions['host'] {
+  let sessions = 0;
+  return {
+    handlers: {
+      'hatch.host.hello': {
+        contract: { min: 1, max: 1 },
+        host: { name: 'Test host', version: '1.2.0', platform: 'macos' },
+        capabilities,
+      },
+      'hatch.host.session.get': { origin: ORIGIN, token: 't0k3n', user: USER },
+      'hatch.host.session.expired': null,
+      'hatch.host.apps.open': (data: unknown) => {
+        const surface = (data as { surface: string }).surface;
+        return {
+          sessionId: `${surface === 'app' ? 's' : 'w'}${++sessions}`,
+          presentation: 'embedded',
+        };
+      },
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+      'hatch.host.widgets.units': null,
+      'hatch.host.widgets.refresh': null,
+      ...handlers,
+    },
+  };
+}
+
+const calls = (app: App, name: string) =>
+  app.host.calls().filter((call) => call.name === `hatch.host.${name}`);
+const posts = (app: App, name: string) =>
+  app.host.posts().filter((post) => post.name === `hatch.host.${name}`);
+const rpcs = (app: App, method: string) =>
+  app.requests().filter((request) => request.url.endsWith(`/${method}`));
+const widgetOpens = (app: App) =>
+  calls(app, 'apps.open')
+    .map((call) => call.data as Record<string, unknown>)
+    .filter((data) => String(data.surface).startsWith('widget:'));
+
+async function openDesk(options: OpenOptions): Promise<App> {
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1400,
+    height: 900,
+    ...options,
+  });
+  await app.waitFor('text:Counter');
+  return app;
+}
+
+test('runs native widgets as host sessions at their units, refreshes them, and settles', async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host() });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  expect(widgetOpens(app)).toEqual([
+    {
+      appId: 'a1',
+      slug: 'garden-desk',
+      name: 'Garden desk',
+      runtime: 'native',
+      surface: 'widget:counter',
+      route: '',
+      widget: { instanceId: 'p1', units: { w: 6, h: 3 } },
+    },
+  ]);
+  expect(calls(app, 'apps.attach')[0].data).toMatchObject({ sessionId: 'w1' });
+  expect(app.shows('text:Starting')).toBe(true);
+  await app.host.send('hatch.host.widgets.started', { sessionId: 'w1' });
+  await app.waitUntil(() => !app.shows('text:Starting'));
+  // It offers a refresh once it says it refreshes.
+  expect(app.shows('label:Refresh Counter')).toBe(false);
+  await app.host.send('hatch.host.widgets.refreshable', {
+    sessionId: 'w1',
+    supported: true,
+  });
+  await app.waitFor('label:Refresh Counter');
+  await app.press('label:Refresh Counter');
+  await app.waitUntil(() => posts(app, 'widgets.refresh').length === 1);
+  expect(posts(app, 'widgets.refresh')[0].data).toMatchObject({
+    sessionId: 'w1',
+  });
+  // Nothing more is read once the Desk shows.
+  const read = app.requests().length;
+  await app.wait(1500);
+  expect(app.requests().length).toBe(read);
+  // On another dashboard the counter is not wanted: its session ends.
+  await app.press('label:Greenhouse');
+  await app.waitUntil(() => calls(app, 'apps.close').length === 1);
+  expect(calls(app, 'apps.close')[0].data).toEqual({ sessionId: 'w1' });
+  expect(app.shows('text:Counter')).toBe(false);
+});
+
+test('stops native widgets a moment after the Desk leaves the screen', async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host(), clock: {} });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  // A quick look elsewhere keeps it running.
+  await app.press('label:Apps');
+  await app.clock?.runFor(1000);
+  await app.press('label:Desk');
+  await app.clock?.runFor(3000);
+  expect(calls(app, 'apps.close')).toEqual([]);
+  expect(widgetOpens(app)).toHaveLength(1);
+  // Away for longer, it stops; the Apps section does not list it.
+  await app.press('label:Apps');
+  await app.waitFor('text:Seed swap');
+  await app.clock?.runFor(1600);
+  expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
+    { sessionId: 'w1' },
+  ]);
+  expect(app.shows('label:Garden desk, Running')).toBe(false);
+  // Back on the Desk, it runs again.
+  await app.press('label:Desk');
+  await app.waitUntil(() => widgetOpens(app).length === 2);
+});
+
+test('shows why a widget stopped, and starts it again', async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host() });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  // An App's session ending is not the widget's.
+  await app.host.send('hatch.host.apps.closed', {
+    sessionId: 's9',
+    reason: 'crashed',
+  });
+  await app.host.send('hatch.host.apps.closed', {
+    sessionId: 'w1',
+    reason: 'crashed',
+  });
+  await app.waitFor('text:This widget stopped unexpectedly.');
+  await app.press('text:Try again');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  expect(widgetOpens(app)).toHaveLength(2);
+  expect(calls(app, 'apps.attach')[1].data).toMatchObject({ sessionId: 'w2' });
+});
+
+test('runs no native widget on a host without widgets', async () => {
+  const { network } = instance();
+  const app = await openDesk({
+    network,
+    host: host(['apps.open', 'apps.attach', 'apps.close']),
+  });
+  await app.waitFor('text:Not shown on this device');
+  expect(widgetOpens(app)).toEqual([]);
+});
+
+test('gives native widgets the units of the width on show', async () => {
+  for (const [platform, width, units] of [
+    ['ios', 390, { w: 4, h: 2 }],
+    // A tablet's pane beside its sidebar.
+    ['ios', 1024, { w: 5, h: 3 }],
+    ['macos', 1400, { w: 6, h: 3 }],
+  ] as const) {
+    const { network } = instance();
+    const app = await openDesk({
+      platform,
+      width,
+      height: 900,
+      network,
+      host: host(),
+    });
+    await app.waitUntil(() => widgetOpens(app).length === 1);
+    await app.wait(300);
+    // The units it opened with, or the last the host was given since.
+    const last = () =>
+      (posts(app, 'widgets.units').at(-1)?.data as { units?: unknown })
+        ?.units ?? (widgetOpens(app)[0].widget as { units: unknown }).units;
+    expect({ width, units: last() }).toEqual({ width, units });
+  }
+});
+
+test('signs web widgets in once, again only after a failure', async () => {
+  const { state, network } = instance({ handoff: false, one: true });
+  const app = await openDesk({ network, host: host() });
+  await app.waitFor('text:Could not load this widget.');
+  state.handoff = true;
+  await app.press('text:Try again');
+  await app.waitUntil(() => rpcs(app, 'CreateHandoff').length === 2);
+  await app.waitUntil(() => !app.shows('text:Could not load this widget.'));
+  // A refresh reads the dashboard again, and keeps its web views.
+  const reads = rpcs(app, 'GetDashboard').length;
+  await app.press('label:Refresh widgets');
+  await app.waitUntil(() => rpcs(app, 'GetDashboard').length > reads);
+  await app.wait(500);
+  expect(rpcs(app, 'CreateHandoff')).toHaveLength(2);
+});
+
+test('sets how often the dashboard refreshes, and refreshes its widgets then', async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host(), clock: {} });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.host.send('hatch.host.widgets.started', { sessionId: 'w1' });
+  await app.host.send('hatch.host.widgets.refreshable', {
+    sessionId: 'w1',
+    supported: true,
+  });
+  await app.press('label:Refresh automatically');
+  await app.press('text:Every 5 sec');
+  await app.waitUntil(() => rpcs(app, 'UpdateDashboard').length === 1);
+  expect(JSON.parse(rpcs(app, 'UpdateDashboard')[0].body ?? '{}')).toEqual({
+    id: 'd1',
+    autoRefreshSeconds: 5,
+  });
+  await app.waitFor('label:Every 5 sec');
+  await app.clock?.runFor(5000);
+  await app.waitUntil(() => posts(app, 'widgets.refresh').length === 1);
+});
+
+test('opens a pinned App, an App a widget asked for, and pins another', async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host() });
+  await app.waitFor('text:Garden beds');
+  await app.press('text:Garden beds');
+  await app.waitUntil(() =>
+    calls(app, 'apps.open').some(
+      (call) => (call.data as { surface: string }).surface === 'app',
+    ),
+  );
+  expect(
+    calls(app, 'apps.open')
+      .map((call) => call.data as Record<string, unknown>)
+      .find((data) => data.surface === 'app'),
+  ).toMatchObject({ appId: 'a1', slug: 'garden-desk', route: '/beds' });
+  // An App asks for another App at a route.
+  await app.host.send('hatch.host.apps.navigate', {
+    sessionId: 's2',
+    slug: 'seed-swap',
+    route: '/swap',
+  });
+  await app.waitUntil(() =>
+    calls(app, 'apps.open').some(
+      (call) => (call.data as { slug: string }).slug === 'seed-swap',
+    ),
+  );
+  expect(
+    calls(app, 'apps.open')
+      .map((call) => call.data as Record<string, unknown>)
+      .find((data) => data.slug === 'seed-swap'),
+  ).toMatchObject({ appId: 'a2', surface: 'app', route: '/swap' });
+  // Pin Seed swap from the Desk.
+  await app.press('label:Desk');
+  await app.press('label:Pin an App');
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => rpcs(app, 'PinApp').length === 1);
+  expect(JSON.parse(rpcs(app, 'PinApp')[0].body ?? '{}')).toEqual({
+    app: 'a2',
+    ifAbsent: true,
+  });
+});

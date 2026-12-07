@@ -100,6 +100,8 @@ test('runs one web widget for the web view: its units, refreshes and state go th
   await expect
     .poll(() => messages.seen.at(-1))
     .toEqual({ t: 'units', w: 4, h: 2 });
+  // A listener that comes later reads it too.
+  expect(window.hatchWidgetState).toEqual(states.last());
 
   // New units reach the running widget; units off the grid do not.
   window.dispatchEvent(

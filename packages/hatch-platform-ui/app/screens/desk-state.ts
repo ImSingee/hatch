@@ -75,11 +75,21 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
       detailFailed.set(null);
       // Names and intervals changed elsewhere follow.
       const summary = answer.detail.dashboard;
-      dashboards.set(
-        untracked(dashboards).map((entry) =>
-          entry.id === summary.id ? { ...entry, ...summary } : entry,
-        ),
-      );
+      const list = untracked(dashboards);
+      if (
+        list.some(
+          (entry) =>
+            entry.id === summary.id &&
+            (entry.name !== summary.name ||
+              entry.pinned !== summary.pinned ||
+              entry.autoRefreshSeconds !== summary.autoRefreshSeconds),
+        )
+      )
+        dashboards.set(
+          list.map((entry) =>
+            entry.id === summary.id ? { ...entry, ...summary } : entry,
+          ),
+        );
     } catch (error) {
       if (!disposed && !isCancelled(error) && id !== null)
         detailFailed.set({ id, error });

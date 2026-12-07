@@ -8,13 +8,16 @@
  *
  * The page and this view talk through DOM events of the page's window: the
  * view sends `hatch:widget-refresh` and `hatch:widget-units`, the page
- * reports `hatch:widget-state`, which the script injected here passes on.
- * What the page reports only changes what the card shows.
+ * reports `hatch:widget-state`, which the script injected here passes on
+ * (with the report the page made before the script ran). What the page
+ * reports only changes what the card shows. A view that loads anything
+ * else (the sign-in page, when the session ended), or whose page says
+ * nothing in time, shows the failure with Retry.
  */
 import { View, WebView, cleanup, effect, untracked } from 'nsh';
 import type { WebViewRef } from 'nsh';
 import { t } from 'nsh/i18n';
-import { EmptyState, IconAlertTriangle, Skeleton, signal } from '@hatch/ui';
+import { Skeleton, memo, signal } from '@hatch/ui';
 import type { DeskWidget } from '../core/desk';
 import { isCancelled } from '../core/errors';
 import { handoffCompleted, handoffPage } from '../core/handoff';
@@ -22,17 +25,22 @@ import type { Handoff } from '../core/handoff';
 import { record } from '../core/types';
 import type { WidgetUnits } from '../host/contract';
 import type { Ctx } from './context';
+import { WidgetProblem } from './WidgetProblem';
 
 /** Passes the page's state reports on to the view. Every page the view
  * loads gets it; only the widget page reports. */
 const BRIDGE = `(function () {
   if (window.__hatchWidgetBridge) return;
   window.__hatchWidgetBridge = true;
-  window.addEventListener('hatch:widget-state', function (event) {
+  var post = function (state) {
     try {
-      window.nsh.postMessage(JSON.stringify(event.detail));
+      window.nsh.postMessage(JSON.stringify(state));
     } catch (error) {}
+  };
+  window.addEventListener('hatch:widget-state', function (event) {
+    post(event.detail);
   });
+  if (window.hatchWidgetState) post(window.hatchWidgetState);
 })();
 true;`;
 
@@ -65,6 +73,34 @@ export function readWebWidgetState(data: string): WebWidgetState | null {
   };
 }
 
+/** A web widget page that has not reported `ready` or `error` by then
+ * shows as failed, as a native widget that does not start does. */
+export const WEB_WIDGET_START_TIMEOUT_MS = 30_000;
+
+/** The address of the page of one widget, without its units. */
+function widgetPagePath(dashboardId: string, widget: DeskWidget): string {
+  return `/mobile/widget/${encodeURIComponent(dashboardId)}/${encodeURIComponent(widget.id)}`;
+}
+
+/** Whether the view shows the widget's page (and not, say, the sign-in
+ * page it was sent to). */
+export function isWidgetPage(
+  url: string,
+  origin: string,
+  dashboardId: string,
+  widget: DeskWidget,
+): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.origin === origin &&
+      parsed.pathname === widgetPagePath(dashboardId, widget)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** The page of one widget, at its grid units. */
 export function widgetPageUrl(
   origin: string,
@@ -72,7 +108,7 @@ export function widgetPageUrl(
   widget: DeskWidget,
   units: WidgetUnits,
 ): string {
-  return `${origin}/mobile/widget/${encodeURIComponent(dashboardId)}/${encodeURIComponent(widget.id)}#w=${units.w}&h=${units.h}`;
+  return `${origin}${widgetPagePath(dashboardId, widget)}#w=${units.w}&h=${units.h}`;
 }
 
 /** A script that sends the page a DOM event. `detail` is JSON this UI
@@ -102,6 +138,7 @@ export function WebWidget(props: {
   });
 
   const start = () => {
+    handoff.set(null);
     phase.set('handoff');
     status.set('loading');
     ctx.instance
@@ -121,10 +158,6 @@ export function WebWidget(props: {
   };
   start();
 
-  const src = untracked(() =>
-    widgetPageUrl(origin, props.dashboardId, widget, props.units()),
-  );
-
   // A refresh on every new value (not the first); new units as they come.
   let lastTick = untracked(props.refreshTick);
   effect(() => {
@@ -136,28 +169,45 @@ export function WebWidget(props: {
         dispatch('hatch:widget-refresh', { tick }),
       );
   });
+  const sendUnits = () => {
+    const units = untracked(props.units);
+    untracked(view)?.injectJavaScript(
+      dispatch('hatch:widget-units', { w: units.w, h: units.h }),
+    );
+  };
   effect(() => {
-    const units = props.units();
-    if (untracked(phase) === 'page')
-      untracked(view)?.injectJavaScript(
-        dispatch('hatch:widget-units', { w: units.w, h: units.h }),
-      );
+    props.units();
+    if (untracked(phase) === 'page' && untracked(status) === 'ready')
+      sendUnits();
   });
+
+  // A page that says nothing in time failed.
+  effect(() => {
+    const now = phase();
+    if (now === 'failed' || status() !== 'loading') return;
+    const timer = setTimeout(() => {
+      console.warn('platform-ui: web widget did not load in time');
+      phase.set('failed');
+    }, WEB_WIDGET_START_TIMEOUT_MS);
+    cleanup(() => clearTimeout(timer));
+  });
+
+  /** The view is made once per sign-in and kept through its phases: a new
+   * view starts with no website data (`incognito`), so it would lose the
+   * cookie the handoff set. */
+  const shown = memo(() => handoff() !== null && phase() !== 'failed');
+  /** The widget's page, at the units it had when the sign-in finished. */
+  const page = signal<string | null>(null);
 
   /** What covers the view until the widget shows. */
   const cover = () => {
     const now = phase();
     if (now === 'failed' || (now === 'page' && status() === 'error'))
       return (
-        <EmptyState
-          compact
-          icon={IconAlertTriangle}
+        <WidgetProblem
           title={t('desk.widget.webFailed')}
-          action={{
-            label: t('app.retry'),
-            onPress: () =>
-              now === 'failed' ? start() : untracked(view)?.reload(),
-          }}
+          // A fresh sign-in too: the session may be what failed.
+          onRetry={start}
         />
       );
     return <Skeleton lines={2} />;
@@ -165,16 +215,16 @@ export function WebWidget(props: {
 
   return (
     <View class="flex-1 self-stretch">
-      {handoff() && phase() !== 'failed' ? (
+      {shown() ? (
         <WebView
           ref={(node) => view.set(node)}
           class="flex-1 self-stretch"
           html={
-            phase() === 'signing'
+            phase() === 'signing' && handoff()
               ? handoffPage(handoff() as Handoff)
               : undefined
           }
-          src={phase() === 'page' ? src : undefined}
+          src={phase() === 'page' ? (page() ?? undefined) : undefined}
           baseUrl={origin}
           allowOrigin={origin}
           incognito
@@ -182,16 +232,31 @@ export function WebWidget(props: {
           injectedJavaScript={BRIDGE}
           onLoad={(event) => {
             const now = untracked(handoff);
-            if (
-              untracked(phase) === 'signing' &&
-              now &&
-              handoffCompleted(event.url, now)
-            )
+            const at = untracked(phase);
+            if (at === 'signing' && now && handoffCompleted(event.url, now)) {
+              page.set(
+                widgetPageUrl(
+                  origin,
+                  props.dashboardId,
+                  widget,
+                  untracked(props.units),
+                ),
+              );
               phase.set('page');
+            } else if (
+              at === 'page' &&
+              !isWidgetPage(event.url, origin, props.dashboardId, widget)
+            ) {
+              console.warn('platform-ui: web widget page did not open');
+              phase.set('failed');
+            }
           }}
           onMessage={(event) => {
             const state = readWebWidgetState(event.data);
             if (!state || untracked(phase) !== 'page') return;
+            // Ready: it takes the units that changed while it loaded.
+            if (state.status === 'ready' && untracked(status) !== 'ready')
+              sendUnits();
             status.set(state.status);
             props.onState({
               refreshable: state.status === 'ready' && state.refreshable,
