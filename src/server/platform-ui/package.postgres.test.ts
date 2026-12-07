@@ -26,6 +26,10 @@ const adminUrl = process.env.HATCH_POSTGRES_TEST_DATABASE_URL;
 
 const fixture = vi.hoisted(() => ({
   credential: undefined as PublicApiContext | undefined,
+  /** Holds the next `pack` until released, to interleave two requests. */
+  packGate: undefined as
+    | { entered: () => void; release: Promise<void> }
+    | undefined,
 }));
 const dataDir = await vi.hoisted(async () => {
   const { mkdtempSync } = await import('node:fs');
@@ -41,6 +45,22 @@ vi.mock('../platform-api/auth', async () => {
     authenticatePublicApi: async () => {
       if (!fixture.credential) throw publicApiError('UNAUTHORIZED');
       return fixture.credential;
+    },
+  };
+});
+
+vi.mock('../apps/native/nshpkg', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../apps/native/nshpkg')>();
+  return {
+    ...actual,
+    runNshpkg: async <T>(args: string[]): Promise<T> => {
+      const gate = fixture.packGate;
+      if (args[0] === 'pack' && gate) {
+        fixture.packGate = undefined;
+        gate.entered();
+        await gate.release;
+      }
+      return actual.runNshpkg<T>(args);
     },
   };
 });
@@ -336,6 +356,47 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       ]);
       // Only the build served now is kept.
       expect(await fs.readdir(served.platformUiPackagesDir())).toHaveLength(1);
+    }, 120_000);
+
+    it('never returns a build that another revision overtook while it was being signed', async () => {
+      // A rolling upgrade: a request of the old revision (A) takes its
+      // build, and while it signs, a request of the new revision (B) takes
+      // the next one and serves it. A must not then return its older build,
+      // which a host that accepted B's would refuse as a downgrade.
+      fixture.credential = CREDENTIALS['api-key'];
+      // B is served now, so A's request takes a new build and signs it.
+      vi.stubEnv('HATCH_PLATFORM_UI_DIR', builds.B);
+      await served.platformUiPackage();
+      vi.stubEnv('HATCH_PLATFORM_UI_DIR', builds.A);
+      let entered!: () => void;
+      const packing = new Promise<void>((resolve) => (entered = resolve));
+      let release!: () => void;
+      fixture.packGate = {
+        entered,
+        release: new Promise<void>((resolve) => (release = resolve)),
+      };
+      const old = served.platformUiPackage();
+      await packing;
+
+      vi.stubEnv('HATCH_PLATFORM_UI_DIR', builds.B);
+      const next = await served.platformUiPackage();
+      release();
+      const stale = await old;
+
+      expect(stale.version).toMatch(/\.aaaaaaaaaaaa$/);
+      expect(stale.build).toBe(next.build + 1);
+      const files = await Promise.all(
+        [next, stale].map(async ({ bytes }, index) => {
+          const file = path.join(dataDir, `overtaken-${index}.nshpkg`);
+          await fs.writeFile(file, bytes);
+          return file;
+        }),
+      );
+      expect(
+        (await verify(`overtaken-trust-${ulid()}`, ...files)).map(
+          (result) => result.ok,
+        ),
+      ).toEqual([true, true]);
     }, 120_000);
   },
 );

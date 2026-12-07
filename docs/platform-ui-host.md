@@ -423,8 +423,9 @@ signs them on request, as it does an App's live package
   `app/host/contract.ts` that the UI was built for. The package header
   signs the version, so a host reads the contract from the verified package.
 - **Build** is the instance's own counter. It grows by one whenever the
-  instance serves another package, including after the instance is rolled
-  back to an older release. A host therefore never sees an older build from
+  instance serves a different UI (another instance build), including after
+  the instance is rolled back to an older release. A key rotation re-signs
+  the same build. A host therefore never sees an older build from
   an instance it trusts.
 - **Capabilities**: exactly `platformUiCapabilities()` in
   `scripts/prepare.ts`, the grant of the built-in copy. The build refuses a

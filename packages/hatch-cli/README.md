@@ -1304,7 +1304,8 @@ commitTime, nshVersion, sha256, size, keyId, bytecode }`. `nshAppId` is
 `<release>+hostapi.<major>.<minor>.<commit>`, and `hostApi` is the same
 `{ major, minor }`: the host contract the UI was built for. It runs on a host
 that serves that major, whatever its minor. `build` grows whenever the
-instance serves another package, also after a rollback. `commit` and
+instance serves a different UI (another instance build, also after a rollback);
+a key rotation re-signs the same build. `commit` and
 `commitTime` are the instance build's, as `server info` prints them (`null`
 without one). `keyId` is the release key that signed it, the one that signs
 native App packages, so `app runtime-trust` verifies it.

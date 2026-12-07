@@ -113,18 +113,25 @@ export async function platformUiPackage(): Promise<PlatformUiPackage> {
       .catch(() => false))
   )
     throw unavailable(`no ${NATIVE_PACKAGE_INPUT_DIR}`);
-  const { target, signed } = await signedPackage(async () => {
-    // Read again on a retry: another process may have served another
-    // input (a rolling upgrade) and pruned this build meanwhile.
-    const build = await buildNumber(description.inputDigest);
-    return {
-      dir: platformUiPackagesDir(),
-      stem: `${build}-${description.inputDigest.slice(0, 16)}`,
-      inputDir,
-      nshAppId: description.nshAppId,
-      appVersion: description.version,
-      build,
-    };
-  });
-  return { ...description, ...signed, build: target.build };
+  for (let attempt = 1; ; attempt++) {
+    const { target, signed } = await signedPackage(async () => {
+      // Read again on a retry: another process may have served another
+      // input (a rolling upgrade) and pruned this build meanwhile.
+      const build = await buildNumber(description.inputDigest);
+      return {
+        dir: platformUiPackagesDir(),
+        stem: `${build}-${description.inputDigest.slice(0, 16)}`,
+        inputDir,
+        nshAppId: description.nshAppId,
+        appVersion: description.version,
+        build,
+      };
+    });
+    // Another revision (a rolling upgrade) may have taken and served a
+    // newer build while this one was being signed. A host that accepted
+    // that one refuses an older build, so take a newer one instead.
+    const current = await getPlatformConfig('platformUi.package');
+    if (current.build === target.build || attempt >= 5)
+      return { ...description, ...signed, build: target.build };
+  }
 }
