@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "layouts": {
+    "small": {
+      "type": "stack",
+      "axis": "v",
+      "shadow": "lg",
+      "children": [
+        {
+          "type": "map",
+          "region": "here"
+        },
+        {
+          "type": "text",
+          "text": "Still shown",
+          "sparkle": true
+        },
+        {
+          "type": "image",
+          "icon": "not-an-icon"
+        }
+      ]
+    },
+    "accessoryCircular": {
+      "type": "text",
+      "text": "Unknown family"
+    }
+  },
+  "data": {
+    "x": 1
+  }
+}

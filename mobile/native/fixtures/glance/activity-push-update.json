@@ -1,0 +1,125 @@
+{
+  "aps": {
+    "timestamp": 1796500600,
+    "event": "update",
+    "content-state": {
+      "v": 1,
+      "layouts": {
+        "lock": {
+          "type": "stack",
+          "axis": "v",
+          "spacing": "sm",
+          "padding": "md",
+          "children": [
+            {
+              "type": "stack",
+              "axis": "h",
+              "spacing": "sm",
+              "align": "center",
+              "children": [
+                {
+                  "type": "image",
+                  "icon": "truck",
+                  "size": "md",
+                  "color": "primary"
+                },
+                {
+                  "type": "text",
+                  "bind": "title",
+                  "text": "Delivery",
+                  "style": "headline",
+                  "weight": "semibold",
+                  "lines": 1
+                },
+                {
+                  "type": "spacer"
+                },
+                {
+                  "type": "text",
+                  "bind": "eta",
+                  "text": "--",
+                  "style": "headline",
+                  "monospacedDigits": true
+                }
+              ]
+            },
+            {
+              "type": "progress",
+              "bind": "progress",
+              "label": "On its way",
+              "color": "primary"
+            },
+            {
+              "type": "stack",
+              "axis": "h",
+              "spacing": "sm",
+              "children": [
+                {
+                  "type": "button",
+                  "label": "Call driver",
+                  "action": "driver.call",
+                  "icon": "phone"
+                },
+                {
+                  "type": "button",
+                  "label": "Done",
+                  "action": "order.done",
+                  "icon": "check",
+                  "color": "green"
+                }
+              ]
+            }
+          ]
+        },
+        "compactLeading": {
+          "type": "image",
+          "icon": "truck",
+          "size": "sm",
+          "color": "primary"
+        },
+        "compactTrailing": {
+          "type": "text",
+          "bind": "eta",
+          "text": "--",
+          "style": "caption",
+          "monospacedDigits": true
+        },
+        "minimal": {
+          "type": "gauge",
+          "bind": "progress",
+          "color": "primary"
+        },
+        "expanded": {
+          "type": "stack",
+          "axis": "h",
+          "spacing": "md",
+          "children": [
+            {
+              "type": "text",
+              "bind": "title",
+              "text": "Delivery",
+              "style": "body"
+            },
+            {
+              "type": "spacer"
+            },
+            {
+              "type": "text",
+              "bind": "eta",
+              "text": "--",
+              "style": "title",
+              "weight": "bold"
+            }
+          ]
+        }
+      },
+      "data": {
+        "title": "Order #1042",
+        "eta": "3 min",
+        "progress": 0.9
+      },
+      "route": "/orders/1042"
+    },
+    "stale-date": 1796504200
+  }
+}
