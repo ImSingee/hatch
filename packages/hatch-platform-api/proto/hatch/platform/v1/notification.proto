@@ -822,8 +822,9 @@ message RegisterDeviceRequest {
   string platform = 2 [(buf.validate.field).string = {
     in: ["ios"]
   }];
-  // Hex APNs device token.
-  string apns_token = 3 [(buf.validate.field).string.pattern = "^[0-9a-fA-F]{16,200}$"];
+  // Hex APNs device token. Apple issues tokens of varying length (simulators
+  // use 128 bytes), so accept up to 256 bytes.
+  string apns_token = 3 [(buf.validate.field).string.pattern = "^[0-9a-fA-F]{16,512}$"];
   string apns_environment = 4 [(buf.validate.field).string = {
     in: [
       "sandbox",

@@ -1104,7 +1104,7 @@ export type RegisterDeviceInput = {
 export async function registerDevice(
   input: RegisterDeviceInput,
 ): Promise<DestinationView> {
-  if (!/^[0-9a-f]{16,200}$/i.test(input.apnsToken)) {
+  if (!/^[0-9a-f]{16,512}$/i.test(input.apnsToken)) {
     throw new AppError('APNs device token is malformed.', 400);
   }
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(input.e2eKeyId)) {
