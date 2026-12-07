@@ -33,6 +33,10 @@ export const keyboardHost: HostPlatform = keyboardPlatform(
   host.available() ? host.params : {},
 );
 
+/** NSH runs on its web runtime: the web player, in a browser or in a
+ * shell's WebView, whatever look it takes. */
+export const webRuntime: boolean = platform.os === 'web';
+
 /** iOS or Android: the touch looks, with their own page and list trees. */
 export const mobileLook: boolean = look === 'ios' || look === 'android';
 

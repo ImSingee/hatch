@@ -131,7 +131,7 @@ describe('the send button while composing', () => {
 });
 
 describe('sendAfterComposition', () => {
-  function harness(keyboard = false) {
+  function harness(keyboard = false, refocus = true) {
     const log: string[] = [];
     let pending: { at: number; run: () => void } | null = null;
     let now = 0;
@@ -147,6 +147,7 @@ describe('sendAfterComposition', () => {
           if (pending === timer) pending = null;
         };
       },
+      refocus,
     });
     const advance = (ms: number) => {
       now += ms;
@@ -186,6 +187,19 @@ describe('sendAfterComposition', () => {
     flow.start();
     advance(COMMIT_WAIT_MS);
     expect(log).toEqual(['blur', 'send']);
+  });
+
+  it('leaves the focus off the field on the web runtime', () => {
+    // A browser's tap ends after the press: a field focused before then
+    // gets the keyboard's composition back, ready to be sent twice.
+    const ended = harness(false, false);
+    ended.flow.start();
+    ended.flow.compositionEnded();
+    expect(ended.log).toEqual(['blur', 'send']);
+    const timedOut = harness(false, false);
+    timedOut.flow.start();
+    timedOut.advance(COMMIT_WAIT_MS);
+    expect(timedOut.log).toEqual(['blur', 'send']);
   });
 
   it('never sends once the composer is gone', () => {
