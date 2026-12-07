@@ -336,7 +336,7 @@ number, host contract, the instance build's commit, NSH release, SHA-256,
 size, release key, bytecode), and the following messages carry its bytes,
 unless `description_only` asks for the description alone. It accepts every
 credential type, verifies against `GetAppRuntimeTrust` like an App package,
-and answers `PLATFORM_UI_UNAVAILABLE` (`failed_precondition`, logical status 409) when the instance was built without the package. Hosts' fetch, checks,
+and answers `PLATFORM_UI_UNAVAILABLE` (`failed_precondition`, logical status 409) when the instance was built without the package or cannot read it. `PLATFORM_UI_CHANGED` (`aborted`, 409) is transient: another platform revision began serving a newer build while the request was signing its own (a rolling upgrade). Hosts' fetch, checks,
 cache and fallback rules are in
 [Platform UI and its host](platform-ui-host.md#the-instances-package).
 

@@ -308,7 +308,8 @@ component (`nsh run`), NSH renders an empty view.
 Closing a session that has ended changes nothing. The UI closes a session
 when the user closes the App, when an open it no longer waits for
 answers late (the user closed the App meanwhile), and every session it
-opened when the user signs out or the host switches user or instance.
+opened when the user signs out or the host switches user. (A switch of
+instance stops the engine: see "One instance per engine".)
 An open for an App goes out only once the UI's earlier `apps.open` and
 `apps.close` calls for that App, and the closes it sent for their
 answers, have settled. A host may therefore answer an open with the
@@ -339,7 +340,7 @@ a refresh call from the UI) come with that slice in a later minor version.
 
 | Event                        | Payload                                                                                                                                                                                                        |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hatch.host.session.changed` | The `session.get` answer: a new token for the same user keeps the screens; another user or instance rebuilds them; `null` signs out.                                                                           |
+| `hatch.host.session.changed` | The `session.get` answer: a new token for the same user keeps the screens; another user of the same instance rebuilds them; `null` signs out. Never another instance (see "One instance per engine").          |
 | `hatch.host.apps.closed`     | `{ sessionId: string; reason: string }`: a session ended. `reason` is `closed`, `crashed`, `evicted` (the host stopped it to run another) or `signed_out`; the UI reads a reason it does not know as `closed`. |
 
 ### Library calls
@@ -398,6 +399,37 @@ a copy that matches its own version, signed by the instance. A host prefers
 the instance's copy and falls back to the built-in one. Sign-in and the
 instance picker always run the built-in copy.
 
+### One instance per engine
+
+An engine that runs the platform UI serves one instance for its whole life:
+the instance of the first session it receives. This is a host rule, and it
+is the control that keeps one instance's code away from another instance's
+account:
+
+- The host sends an engine `session.get` answers and `session.changed`
+  events for that instance's origin only (or `null`).
+- To switch to another instance, to the instance picker or to sign-in, the
+  host stops the engine and starts the right copy: the other instance's
+  package (or the built-in copy where it falls back), or the built-in copy
+  for the picker and sign-in. The same holds for the built-in copy once it
+  has received a session.
+- Switching user on the same instance needs no new engine: the instance is
+  already the authority for both accounts, and the UI keys what it stores by
+  origin and user. `session.changed` with the other user rebuilds the
+  screens.
+- **Storage.** Both copies have the same NSH id, so a host that keeps an
+  app's storage by id alone would let one instance's code read what the UI
+  stored for another. A host keeps the platform UI's storage per instance
+  origin: the built-in copy and the instance's copy for one origin share it
+  (unread markers survive a fallback), and no engine sees another origin's.
+  An engine that has no session yet (sign-in, the picker) gets storage of
+  its own, or none.
+
+The UI holds to the same rule (`app/screens/Root.tsx`): it ignores a
+session for another origin than its first, stays signed out and sends that
+instance nothing. That only keeps a well-behaved UI correct. Code an
+instance signed can ignore it, so it does not replace the host rule.
+
 ### What the instance serves
 
 The instance's build (`pnpm build:platform-ui`, part of `pnpm build` and
@@ -408,8 +440,7 @@ signs them on request, as it does an App's live package
 "Signed packages"):
 
 - **Id `dev.hatch.app.platform-ui`**, the same on every instance and in
-  the built-in copy, so both copies share the UI's storage on a device
-  (unread markers). It is under `dev.hatch.app.*`, so the release key that
+  the built-in copy. It is under `dev.hatch.app.*`, so the release key that
   signs App packages signs it. No App can have it: an App's NSH id is
   letters and digits after `dev.hatch.app.`, and this one has a `-`
   (`scripts/identity.ts`).
@@ -453,9 +484,12 @@ messages are `chunk`s of the package bytes, in order. With
 | `keyId`                | The release key that signed it (see `GetAppRuntimeTrust`).                              |
 | `bytecode`             | Whether it carries bytecode for `nshVersion`'s runtime.                                 |
 
-An instance built without the package answers `PLATFORM_UI_UNAVAILABLE`
-(`failed_precondition`). An instance older than this method answers
-`unimplemented`.
+An instance built without the package, or with an unreadable one, answers
+`PLATFORM_UI_UNAVAILABLE` (`failed_precondition`). An instance older than
+this method answers `unimplemented`. Both are definite. `PLATFORM_UI_CHANGED`
+(`aborted`) is transient: during a rolling upgrade another revision began
+serving a newer build while this request was signing its own, and asking
+again gets the newer one.
 
 ### Verifying it
 
@@ -488,7 +522,10 @@ refuses the host there ("Update the app") counts as a failed check.
 The phone cores in `mobile/native` implement steps 1, 3 and 4, in Swift
 (`HatchAppCore`) and Kotlin (`dev.hatch.app.core`).
 `PlatformClient.describePlatformUi` and `downloadPlatformUi` fetch the
-package and check its bytes. `PlatformUiCheck.refusal` takes what the trust
+package and check its bytes. `downloadPlatformUi` returns the description
+and the bytes and writes nothing: the host writes them to a staging file,
+opens that in the trust store, runs `PlatformUiCheck`, and moves it into
+its cache only when every check passed. `PlatformUiCheck.refusal` takes what the trust
 store read from the package and makes the identity and contract checks.
 Step 2 is the NSH trust store, which App packages already use. A host still
 has to wire these into its start-up, cache and fallback. The desktop host has
@@ -499,35 +536,73 @@ no shared core for this yet.
 - Keep the last package that passed every check, with its description,
   per instance (the instance's origin). Keep it in the host's own cache
   directory, never shared with another instance.
-- At each start, ask with `description_only: true` and compare `sha256`.
-  If it equals the cached package's, start the cached package; otherwise
-  download the package and check it again.
+- Download into a staging file and verify it there. Move it into the cache
+  only after every check passed; never start or cache an unverified file.
 - Open the cached package in the trust store every time it starts. A
   revocation list applied since the download refuses a package whose key
   or digest it names.
-- Replace the cached package only with one that passed every check. Never
-  delete the cached package because a download failed.
+- Keep the cached package while a fetch fails for a transient reason (see
+  below). Drop it when the instance answers definitely that it has none, or
+  when it no longer passes the checks.
 
-### When the host runs the built-in copy
+### Starting it
 
-The host starts the built-in copy, and says nothing to the user, when:
+**Sign-in.** Sign-in and the instance picker run the built-in copy: before
+sign-in there is no credential to fetch with and no trust to verify
+against. Once the user is signed in, the host stops that engine and starts
+the instance's copy as below. This is the one-engine rule above: the
+signed-in engine is a new one.
 
-- **No instance is signed in.** Sign-in and the instance picker always run
-  the built-in copy: before sign-in there is no credential to fetch with and
-  no trust to verify against. The built-in copy also covers switching
-  instances and signing out.
-- **The fetch failed**: the instance is unreachable, the request timed out,
-  the instance answered `PLATFORM_UI_UNAVAILABLE` or `unimplemented`, or the
-  stream broke off. Use the cached package for this instance if there is
-  one; otherwise use the built-in copy.
-- **A check failed** (bytes, signature, identity or host contract), or the
-  UI refused the host at `hello`. Use the built-in copy, and keep the cached
-  package only if it still passes every check.
-- **The engine failed to start** the instance's package.
+**At each start for an instance**, the host does not wait on the network
+before it shows the UI:
 
-The host may fetch again later, for example on the next start or after
-`session.changed`. It never starts an unverified package, and it never
-falls back from the built-in copy to anything else.
+1. It starts the cached package for the instance at once, if one passes
+   the checks, and otherwise the built-in copy.
+2. In the background it asks with `description_only: true`, and fetches
+   the trust list with it, within a short budget of its own (about
+   5 seconds; the cores' 30-second request timeout is a ceiling, not the
+   budget). If the `sha256` differs from what runs, it downloads and checks
+   the new package.
+3. A package that passes takes over at the next safe point: the next
+   start, the next switch to this instance, or when the user is not in the
+   middle of something (no chat being written, no App open) if the host can
+   tell. Never under the user: a download that finishes mid-session does
+   not replace the running UI.
+
+**The instance's copy wins** whenever it passes the checks, even when it is
+older than the host's built-in copy: it is the UI that matches the
+instance's API. Only the host contract decides whether it can run.
+
+**Fallback**, without telling the user:
+
+| What happened                                                                                          | Run                                                       | The cached package      |
+| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | ----------------------- |
+| `PLATFORM_UI_UNAVAILABLE`, or `unimplemented` (an instance older than the method)                      | the built-in copy                                         | drop it for this origin |
+| The instance unreachable, a timeout, a broken stream, `PLATFORM_UI_CHANGED` or another retryable error | the cached package if it passes the checks, else built-in | keep it                 |
+| A check failed (bytes, signature, identity, host contract), or the UI refused the host at `hello`      | the cached package if it still passes, else built-in      | drop it if it fails too |
+| The engine failed to start the instance's package                                                      | the built-in copy                                         | drop it                 |
+
+`PLATFORM_UI_CHANGED` means the instance began serving another build while
+answering (a rolling upgrade); asking again gets the newer one. The host
+fetches again on the next start or the next switch to this instance. It
+never starts an unverified package, and it never falls back from the
+built-in copy to anything else.
+
+### Operating it
+
+- `HATCH_PLATFORM_UI_DIR` points the platform at the package input
+  elsewhere than its own `dist/platform-ui/` (relative paths are against
+  the repository root). The image and `pnpm build` need no setting.
+- Under `pnpm dev` the platform serves whatever `dist/platform-ui/` holds,
+  as if it matched the running source. Run `pnpm build:platform-ui` after
+  changing `packages/hatch-platform-ui`, or remove the directory to serve
+  nothing (`PLATFORM_UI_UNAVAILABLE`).
+- The build counter lives in the database (`platform_config`
+  `platformUi.package`). Restoring an older backup lowers it, and hosts
+  that took a newer build refuse the lower ones and stay on their cached or
+  built-in copy until the counter passes the build they accepted. Each
+  change of the served UI raises it by one; to catch up at once, raise
+  `build` in that setting above the highest build hosts may have seen.
 
 ### What the platform UI may do
 

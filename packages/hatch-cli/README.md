@@ -1322,7 +1322,10 @@ Errors: a positional argument, `--force` without `--out`, an empty `--out`,
 and `--out -` with `--json` or `--force` exit 2 with `invalid_arguments`
 before any request. An existing `--out` file without `--force` exits 6 with
 `output_exists`. `PLATFORM_UI_UNAVAILABLE` (the instance was built without
-the package; from source, run `pnpm build:platform-ui`) exits 6. A download
+the package, or its description is unreadable; from source, run
+`pnpm build:platform-ui`) exits 6. `PLATFORM_UI_CHANGED` (the instance began
+serving another build while answering, during a rolling upgrade) exits 6 and
+can be retried as is. A download
 that does not match its announced size and SHA-256 writes nothing and exits 7
 with `package_incomplete`.
 

@@ -33,7 +33,8 @@ export const PLATFORM_UI_HOST_API: HostApiVersion = {
   minor: HOST_CONTRACT_MINOR,
 };
 
-const PRODUCT = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+// ASCII classes, as the Swift and Kotlin cores read it.
+const PRODUCT = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/;
 const COMMIT = /^[0-9a-f]{12}$/;
 
 /**
@@ -62,7 +63,7 @@ export function readPlatformUiVersion(version: string): {
   commit: string | null;
 } | null {
   const match =
-    /^([^+]+)\+hostapi\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.([0-9a-f]{12}|dev)$/.exec(
+    /^([^+]+)\+hostapi\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.([0-9a-f]{12}|dev)$/.exec(
       version,
     );
   if (!match || !PRODUCT.test(match[1]!)) return null;

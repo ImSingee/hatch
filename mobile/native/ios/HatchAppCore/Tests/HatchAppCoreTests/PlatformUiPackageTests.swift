@@ -95,6 +95,10 @@ final class PlatformUiPackageTests: XCTestCase {
         for other in [
             "1.0.0", "0.1.0+hostapi.1.1", "0.1.0+hostapi.01.1.30741956de20", "0.1.0+hostapi.1.1.30741956DE20",
             "0.1.0+hostapi.1.1.30741956de20.x", "v0.1.0+hostapi.1.1.dev", "0.1+hostapi.1.1.dev",
+            // The same vectors as scripts/identity.ts and the Kotlin core read.
+            "0.1.0-+hostapi.1.1.dev", "0.1.0-\u{e9}+hostapi.1.1.dev", "0.1.0-rc_1+hostapi.1.1.dev",
+            "1\u{301}.1.0+hostapi.1.1.dev", "\u{660}.1.0+hostapi.1.1.dev", "0.1.0+hostapi.\u{661}.1.dev",
+            "0.1.0+hostapi.1000000.1.dev", "0.1.0+hostapi.1.1.dev\n",
         ] {
             XCTAssertNil(PlatformUiCheck.hostApi(ofVersion: other), other)
         }

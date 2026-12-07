@@ -521,23 +521,11 @@ class PlatformClient(
         readStream(platformUiStream(descriptionOnly = true), NoHasher, PlatformUiPackageInfo::parse, null).first
 
     /**
-     * Downloads the instance's platform UI package and writes it, whole and matching its size and SHA-256, to
-     * [file]. The caller still verifies it ([PlatformUiCheck]) before starting it.
+     * Downloads the instance's platform UI package: its description and its bytes, whole and matching its size
+     * and SHA-256. Nothing else is checked yet: the caller writes the bytes to a staging file, opens it in the
+     * instance's trust store, runs [PlatformUiCheck], and only then moves it into its cache
+     * (`docs/platform-ui-host.md`, "Caching it").
      */
-    fun downloadPlatformUi(file: File, hasher: PackageHasher): PlatformUiPackageInfo {
-        val (info, bytes) = readPlatformUiPackage(platformUiStream(descriptionOnly = false), hasher)
-        file.parentFile?.mkdirs()
-        val partial = File(file.parentFile, "${file.name}.partial")
-        try {
-            partial.writeBytes(bytes)
-        } catch (error: IOException) {
-            partial.delete()
-            throw error
-        }
-        if (!partial.renameTo(file)) {
-            partial.delete()
-            throw PlatformException("internal", message = "Could not keep the package.")
-        }
-        return info
-    }
+    fun downloadPlatformUi(hasher: PackageHasher): Pair<PlatformUiPackageInfo, ByteArray> =
+        readPlatformUiPackage(platformUiStream(descriptionOnly = false), hasher)
 }

@@ -362,7 +362,8 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       // A rolling upgrade: a request of the old revision (A) takes its
       // build, and while it signs, a request of the new revision (B) takes
       // the next one and serves it. A must not then return its older build,
-      // which a host that accepted B's would refuse as a downgrade.
+      // which a host that accepted B's would refuse as a downgrade: it
+      // fails, to be retried, and the retry takes a newer build.
       fixture.credential = CREDENTIALS['api-key'];
       // B is served now, so A's request takes a new build and signs it.
       vi.stubEnv('HATCH_PLATFORM_UI_DIR', builds.B);
@@ -375,28 +376,50 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         entered,
         release: new Promise<void>((resolve) => (release = resolve)),
       };
-      const old = served.platformUiPackage();
+      const old = failure(client.server.platformUi({ descriptionOnly: true }));
       await packing;
 
       vi.stubEnv('HATCH_PLATFORM_UI_DIR', builds.B);
-      const next = await served.platformUiPackage();
+      const next = await download('overtaking.nshpkg');
       release();
-      const stale = await old;
+      expect(await old).toBe('PLATFORM_UI_CHANGED');
 
-      expect(stale.version).toMatch(/\.aaaaaaaaaaaa$/);
-      expect(stale.build).toBe(next.build + 1);
-      const files = await Promise.all(
-        [next, stale].map(async ({ bytes }, index) => {
-          const file = path.join(dataDir, `overtaken-${index}.nshpkg`);
-          await fs.writeFile(file, bytes);
-          return file;
-        }),
-      );
+      vi.stubEnv('HATCH_PLATFORM_UI_DIR', builds.A);
+      const retried = await download('retried.nshpkg');
+      expect(retried.package.version).toMatch(/\.aaaaaaaaaaaa$/);
+      expect(retried.package.build).toBe(next.package.build + 1);
       expect(
-        (await verify(`overtaken-trust-${ulid()}`, ...files)).map(
-          (result) => result.ok,
-        ),
+        (
+          await verify(`overtaken-trust-${ulid()}`, next.file, retried.file)
+        ).map((result) => result.ok),
       ).toEqual([true, true]);
+    }, 120_000);
+
+    it('serves nothing from a description that is not readable or names another id', async () => {
+      fixture.credential = CREDENTIALS['api-key'];
+      for (const [name, text] of [
+        ['truncated', '{"format": 1, "nshAppId": "dev.ha'],
+        [
+          'another-id',
+          JSON.stringify({
+            ...JSON.parse(
+              await fs.readFile(
+                path.join(builds.A, 'platform-ui.json'),
+                'utf8',
+              ),
+            ),
+            nshAppId: 'dev.hatch.app.notes',
+          }),
+        ],
+      ] as const) {
+        const dir = path.join(dataDir, `description-${name}`);
+        await fs.cp(builds.A, dir, { recursive: true });
+        await fs.writeFile(path.join(dir, 'platform-ui.json'), text);
+        vi.stubEnv('HATCH_PLATFORM_UI_DIR', dir);
+        expect(
+          await failure(client.server.platformUi({ descriptionOnly: true })),
+        ).toBe('PLATFORM_UI_UNAVAILABLE');
+      }
     }, 120_000);
   },
 );

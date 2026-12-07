@@ -63,6 +63,15 @@ describe('the platform UI package version', () => {
       '0.1.0+hostapi.1.1.ABABABABABAB',
       '0.1.0+hostapi.1.1.abababababab.extra',
       'v0.1.0+hostapi.1.1.dev',
+      // The same vectors as the Swift and Kotlin cores read.
+      '0.1.0-+hostapi.1.1.dev',
+      '0.1.0-\u00e9+hostapi.1.1.dev',
+      '0.1.0-rc_1+hostapi.1.1.dev',
+      '1\u0301.1.0+hostapi.1.1.dev',
+      '\u0660.1.0+hostapi.1.1.dev',
+      '0.1.0+hostapi.\u0661.1.dev',
+      '0.1.0+hostapi.1000000.1.dev',
+      '0.1.0+hostapi.1.1.dev\n',
     ])
       expect(readPlatformUiVersion(version)).toBeNull();
     expect(() => platformUiVersion('latest', null)).toThrow(

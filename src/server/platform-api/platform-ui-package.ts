@@ -16,7 +16,7 @@ export async function* getPlatformUiPackage(
 ) {
   let signed;
   try {
-    signed = await platformUiPackage();
+    signed = await platformUiPackage({ bytes: !input.descriptionOnly });
   } catch (error) {
     throw publicError(error);
   }
@@ -38,13 +38,14 @@ export async function* getPlatformUiPackage(
       },
     },
   };
-  if (input.descriptionOnly) return;
-  for (let at = 0; at < signed.bytes.length; at += PACKAGE_CHUNK_BYTES) {
+  const bytes = signed.bytes;
+  if (input.descriptionOnly || !bytes) return;
+  for (let at = 0; at < bytes.length; at += PACKAGE_CHUNK_BYTES) {
     if (context.signal.aborted) return;
     yield {
       part: {
         case: 'chunk' as const,
-        value: signed.bytes.subarray(at, at + PACKAGE_CHUNK_BYTES),
+        value: bytes.subarray(at, at + PACKAGE_CHUNK_BYTES),
       },
     };
   }

@@ -159,16 +159,33 @@ export type PackTarget = {
   build: number;
 };
 
-/** A signed package, as `signedPackage` read it. */
-export type SignedPackage = {
+/** What describes a signed package, without its bytes. */
+export type SignedPackageFacts = {
   sha256: string;
   size: number;
   /** Id of the release key that signed it. */
   keyId: string;
   /** Whether it carries bytecode. */
   bytecode: boolean;
-  bytes: Buffer;
 };
+
+/** A signed package, as `signedPackage` read it. */
+export type SignedPackage = SignedPackageFacts & { bytes: Buffer };
+
+/**
+ * The digest and bytecode of each package file this process read, by path,
+ * with the file's identity then, so a description alone does not read and
+ * hash the whole package again. A file packed again under the same name is
+ * a new file (another inode or time), so it is read again.
+ */
+const facts = new Map<
+  string,
+  { stamp: string; sha256: string; size: number; bytecode: boolean }
+>();
+
+function stampOf(stat: { ino: number; size: number; mtimeMs: number }) {
+  return `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+}
 
 /** Pack and sign `file` unless it exists; the first one written wins. */
 async function ensurePackage(
@@ -242,9 +259,10 @@ async function pruneOthers(
         const named = Number(match[1]);
         return named < build || (named === build && olderKeys.has(match[2]));
       })
-      .map((name) =>
-        fs.rm(path.join(dir, name), { force: true }).catch(() => {}),
-      ),
+      .map((name) => {
+        facts.delete(path.join(dir, name));
+        return fs.rm(path.join(dir, name), { force: true }).catch(() => {});
+      }),
   );
 }
 
@@ -252,10 +270,21 @@ async function pruneOthers(
  * The package `resolve` names, packed and signed with the active release
  * key now if it was not yet. Creates the instance's signing keys the first
  * time. `resolve` runs again when what it names changed while packing.
+ * With `{ bytes: false }` it describes the package without reading it,
+ * when this process read the same file before.
  */
 export async function signedPackage<T extends PackTarget>(
   resolve: () => Promise<T>,
-): Promise<{ target: T; signed: SignedPackage }> {
+  options: { bytes: false },
+): Promise<{ target: T; signed: SignedPackageFacts & { bytes?: Buffer } }>;
+export async function signedPackage<T extends PackTarget>(
+  resolve: () => Promise<T>,
+  options?: { bytes: true },
+): Promise<{ target: T; signed: SignedPackage }>;
+export async function signedPackage<T extends PackTarget>(
+  resolve: () => Promise<T>,
+  options: { bytes: boolean } = { bytes: true },
+): Promise<{ target: T; signed: SignedPackageFacts & { bytes?: Buffer } }> {
   for (let attempt = 1; ; attempt++) {
     const target = await resolve();
     const state = await ensureSigningKeys();
@@ -271,9 +300,9 @@ export async function signedPackage<T extends PackTarget>(
       if (now && now.activeReleaseKeyId !== key.id && attempt < 5) continue;
       throw error;
     }
-    let bytes: Buffer;
+    let read: { facts: SignedPackageFacts; bytes?: Buffer };
     try {
-      bytes = await fs.readFile(file);
+      read = await readPackage(file, key.id, options.bytes);
     } catch (error) {
       // A newer build (here or on another process) pruned this one between
       // packing and reading: serve what is current now.
@@ -290,14 +319,40 @@ export async function signedPackage<T extends PackTarget>(
     );
     return {
       target,
-      signed: {
-        sha256: createHash('sha256').update(bytes).digest('hex'),
-        size: bytes.length,
-        keyId: key.id,
-        bytecode: carriesBytecode(bytes),
-        bytes,
-      },
+      signed: read.bytes
+        ? { ...read.facts, bytes: read.bytes }
+        : { ...read.facts },
     };
+  }
+}
+
+/** A package file's facts, and its bytes when `withBytes` or not known. */
+async function readPackage(
+  file: string,
+  keyId: string,
+  withBytes: boolean,
+): Promise<{ facts: SignedPackageFacts; bytes?: Buffer }> {
+  if (!withBytes) {
+    const known = facts.get(file);
+    const stat = await fs.stat(file);
+    if (known && known.stamp === stampOf(stat)) {
+      const { sha256, size, bytecode } = known;
+      return { facts: { sha256, size, bytecode, keyId } };
+    }
+  }
+  const handle = await fs.open(file, 'r');
+  try {
+    const stat = await handle.stat();
+    const bytes = await handle.readFile();
+    const read = {
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      size: bytes.length,
+      bytecode: carriesBytecode(bytes),
+    };
+    facts.set(file, { stamp: stampOf(stat), ...read });
+    return { facts: { ...read, keyId }, bytes };
+  } finally {
+    await handle.close();
   }
 }
 

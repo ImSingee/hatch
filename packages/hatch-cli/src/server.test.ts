@@ -49,9 +49,10 @@ it('rejects unusable input before any request', () => {
     ['server', 'platform-ui', '--out', '-', '--json'],
     ['server', 'platform-ui', '--out', '-', '--force'],
     ['server', 'platform-ui', '--description-only'],
-    ['server', 'platform-ui', '--timeout', '0'],
   ])
-    expect(rejected(...args)).toMatchObject({
-      code: expect.stringMatching(/^invalid_(arguments|timeout)$/),
-    });
+    expect(rejected(...args)).toMatchObject({ code: 'invalid_arguments' });
+  // A bad global flag fails before a Run credential refresh, too.
+  expect(rejected('server', 'platform-ui', '--timeout', '0')).toMatchObject({
+    code: 'invalid_timeout',
+  });
 });

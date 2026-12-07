@@ -14,7 +14,10 @@
  * `platform_config`), raised whenever the served input changes, so an
  * instance rolled back to an older release serves its older UI as a newer
  * build, which hosts accept (they refuse a build older than one they
- * accepted), as a rolled-back App does.
+ * accepted), as a rolled-back App does. During a rolling upgrade the two
+ * revisions take turns; a request whose build the other revision overtook
+ * while it was signing fails with `platformUi.changed` and the next request
+ * takes a newer build, so no request answers an overtaken build.
  */
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -23,7 +26,7 @@ import { AppError } from '~server/errors';
 import { NATIVE_PACKAGE_INPUT_DIR } from '~server/apps/native/nshpkg';
 import {
   signedPackage,
-  type SignedPackage,
+  type SignedPackageFacts,
 } from '~server/apps/native/packages';
 import {
   getPlatformConfig,
@@ -35,6 +38,7 @@ import {
   platformUiDescriptionSchema,
   type PlatformUiDescription,
 } from './description';
+import { PLATFORM_UI_NSH_APP_ID } from '../../../packages/hatch-platform-ui/scripts/identity';
 
 /**
  * Where the instance's build put the package input: `dist/platform-ui`, or
@@ -52,7 +56,7 @@ export function platformUiPackagesDir(): string {
 }
 
 export type PlatformUiPackage = PlatformUiDescription &
-  SignedPackage & { build: number };
+  SignedPackageFacts & { build: number; bytes?: Buffer };
 
 function unavailable(detail: string): AppError {
   return new AppError(
@@ -60,6 +64,20 @@ function unavailable(detail: string): AppError {
       'Its image builds it; from source, run `pnpm build:platform-ui`.',
     409,
     { code: 'platformUi.unavailable' },
+  );
+}
+
+/**
+ * Another platform revision (a rolling upgrade) started serving its own UI
+ * as a newer build while this request was signing this one. A host that
+ * took the newer build refuses an older one, so this request answers
+ * nothing; the next takes a newer build.
+ */
+function changed(): AppError {
+  return new AppError(
+    'The instance started serving another platform UI build while this one was being signed. Try again.',
+    409,
+    { code: 'platformUi.changed' },
   );
 }
 
@@ -71,9 +89,20 @@ async function readDescription(dir: string): Promise<PlatformUiDescription> {
       throw error;
     });
   if (text === null) throw unavailable(`no ${PLATFORM_UI_DESCRIPTION_FILE}`);
-  const parsed = platformUiDescriptionSchema.safeParse(JSON.parse(text));
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw unavailable(`${PLATFORM_UI_DESCRIPTION_FILE} is not JSON`);
+  }
+  const parsed = platformUiDescriptionSchema.safeParse(json);
   if (!parsed.success)
     throw unavailable(`${PLATFORM_UI_DESCRIPTION_FILE} is not readable`);
+  // The release key signs every `dev.hatch.app.*` id: sign this one only.
+  if (parsed.data.nshAppId !== PLATFORM_UI_NSH_APP_ID)
+    throw unavailable(
+      `${PLATFORM_UI_DESCRIPTION_FILE} names ${parsed.data.nshAppId}, not ${PLATFORM_UI_NSH_APP_ID}`,
+    );
   return parsed.data;
 }
 
@@ -99,10 +128,14 @@ async function buildNumber(inputDigest: string): Promise<number> {
 }
 
 /**
- * The signed platform UI package, made now if missing. Creates the
- * instance's signing keys if no native deployment created them yet.
+ * The signed platform UI package, made now if missing, with its bytes
+ * unless `bytes` is false (a description alone, read from what this
+ * process knows of the file). Creates the instance's signing keys if no
+ * native deployment created them yet.
  */
-export async function platformUiPackage(): Promise<PlatformUiPackage> {
+export async function platformUiPackage(
+  options: { bytes: boolean } = { bytes: true },
+): Promise<PlatformUiPackage> {
   const dir = platformUiBuildDir();
   const description = await readDescription(dir);
   const inputDir = path.join(dir, NATIVE_PACKAGE_INPUT_DIR);
@@ -113,25 +146,27 @@ export async function platformUiPackage(): Promise<PlatformUiPackage> {
       .catch(() => false))
   )
     throw unavailable(`no ${NATIVE_PACKAGE_INPUT_DIR}`);
-  for (let attempt = 1; ; attempt++) {
-    const { target, signed } = await signedPackage(async () => {
-      // Read again on a retry: another process may have served another
-      // input (a rolling upgrade) and pruned this build meanwhile.
-      const build = await buildNumber(description.inputDigest);
-      return {
-        dir: platformUiPackagesDir(),
-        stem: `${build}-${description.inputDigest.slice(0, 16)}`,
-        inputDir,
-        nshAppId: description.nshAppId,
-        appVersion: description.version,
-        build,
-      };
-    });
-    // Another revision (a rolling upgrade) may have taken and served a
-    // newer build while this one was being signed. A host that accepted
-    // that one refuses an older build, so take a newer one instead.
+  // Taken once: a retry while signing (a key change, a pruned file) keeps
+  // it, and a build another revision took meanwhile ends this request.
+  const build = await buildNumber(description.inputDigest);
+  const stillCurrent = async () => {
     const current = await getPlatformConfig('platformUi.package');
-    if (current.build === target.build || attempt >= 5)
-      return { ...description, ...signed, build: target.build };
-  }
+    if (current.build !== build) throw changed();
+  };
+  const target = async () => {
+    await stillCurrent();
+    return {
+      dir: platformUiPackagesDir(),
+      stem: `${build}-${description.inputDigest.slice(0, 16)}`,
+      inputDir,
+      nshAppId: description.nshAppId,
+      appVersion: description.version,
+      build,
+    };
+  };
+  const { signed } = options.bytes
+    ? await signedPackage(target)
+    : await signedPackage(target, { bytes: false });
+  await stillCurrent();
+  return { ...description, ...signed, build };
 }

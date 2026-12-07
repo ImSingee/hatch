@@ -290,16 +290,13 @@ public final class PlatformClient: @unchecked Sendable {
         ).0
     }
 
-    /// Downloads the instance's platform UI package and writes it, whole and
-    /// matching its size and SHA-256, to `file` (atomically). The caller
-    /// still verifies it (`PlatformUiCheck`) before starting it.
-    public func downloadPlatformUi<H: PackageHasher>(to file: URL, hasher: H) async throws -> PlatformUiPackageInfo {
-        let (info, bytes) = try Self.readPlatformUiPackage(
-            try await platformUiStream(descriptionOnly: false), hasher: hasher)
-        try FileManager.default.createDirectory(
-            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try bytes.write(to: file, options: .atomic)
-        return info
+    /// Downloads the instance's platform UI package: its description and
+    /// its bytes, whole and matching its size and SHA-256. Nothing else is
+    /// checked yet: the caller writes the bytes to a staging file, opens it
+    /// in the instance's trust store, runs `PlatformUiCheck`, and only then
+    /// moves it into its cache (`docs/platform-ui-host.md`, "Caching it").
+    public func downloadPlatformUi<H: PackageHasher>(hasher: H) async throws -> (PlatformUiPackageInfo, Data) {
+        try Self.readPlatformUiPackage(try await platformUiStream(descriptionOnly: false), hasher: hasher)
     }
 
     /// Downloads the App's live signed package and writes it, whole and

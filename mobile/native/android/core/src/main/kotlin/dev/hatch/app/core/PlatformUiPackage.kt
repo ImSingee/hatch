@@ -62,7 +62,8 @@ sealed class PlatformUiRefusal {
  */
 object PlatformUiCheck {
     private val VERSION =
-        Regex("""^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\+hostapi\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.([0-9a-f]{12}|dev)$""")
+        // ASCII classes only: Android's regex engine reads `\d` as any Unicode digit.
+        Regex("""^([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\+hostapi\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.([0-9a-f]{12}|dev)$""")
 
     /** The host contract (major to minor) a platform UI version names, or null. */
     fun hostApi(version: String): Pair<Int, Int>? {

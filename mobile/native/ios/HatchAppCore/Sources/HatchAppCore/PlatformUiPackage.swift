@@ -51,16 +51,23 @@ public enum PlatformUiRefusal: Error, Equatable, Sendable {
 /// and runtime: that it is the platform UI the instance described, built for
 /// a contract the host serves.
 public enum PlatformUiCheck {
-    /// The host contract a platform UI version names, or nil.
+    /// The host contract a platform UI version names, or nil. ASCII only,
+    /// as the TypeScript and Kotlin readers read it.
     public static func hostApi(ofVersion version: String) -> (major: Int, minor: Int)? {
-        let parts = version.split(separator: "+", omittingEmptySubsequences: false)
-        guard parts.count == 2, release(parts[0]) else { return nil }
-        let meta = parts[1].split(separator: ".", omittingEmptySubsequences: false)
-        guard meta.count == 4, meta[0] == "hostapi", let major = number(meta[1]), let minor = number(meta[2]),
-            commit(meta[3])
+        let whole = NSRange(version.startIndex..., in: version)
+        guard let match = versionPattern.firstMatch(in: version, range: whole), match.range == whole,
+            let majorRange = Range(match.range(at: 1), in: version),
+            let minorRange = Range(match.range(at: 2), in: version),
+            let major = Int(version[majorRange]), let minor = Int(version[minorRange])
         else { return nil }
         return (major, minor)
     }
+
+    /// `<release>+hostapi.<major>.<minor>.<commit>` (`scripts/identity.ts`).
+    private static let versionPattern = try! NSRegularExpression(
+        pattern:
+            #"\A[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?\+hostapi\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(?:[0-9a-f]{12}|dev)\z"#
+    )
 
     /// Nil when the host may start the package: `verifiedId` and
     /// `verifiedVersion` are what the trust store read from it,
@@ -76,30 +83,10 @@ public enum PlatformUiCheck {
         guard hostMajors.contains(signed.major) else { return .unsupportedContract(major: signed.major) }
         return nil
     }
-
-    private static func number(_ text: Substring) -> Int? {
-        guard !text.isEmpty, text.count <= 6, text.allSatisfy(\.isASCIIDigit), text == "0" || text.first != "0"
-        else { return nil }
-        return Int(text)
-    }
-
-    private static func release(_ text: Substring) -> Bool {
-        let core = text.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)[0]
-        let numbers = core.split(separator: ".", omittingEmptySubsequences: false)
-        return numbers.count == 3 && numbers.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isASCIIDigit) }
-    }
-
-    private static func commit(_ text: Substring) -> Bool {
-        text == "dev" || (text.count == 12 && text.allSatisfy { $0.isASCIIDigit || ("a"..."f").contains($0) })
-    }
 }
 
 /// A hasher for a stream that carries no bytes.
 struct NoHasher: PackageHasher {
     mutating func update(_ data: Data) {}
     func hexDigest() -> String { "" }
-}
-
-extension Character {
-    fileprivate var isASCIIDigit: Bool { ("0"..."9").contains(self) }
 }

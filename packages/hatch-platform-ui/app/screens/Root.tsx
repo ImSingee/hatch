@@ -97,6 +97,24 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   const state = signal<State>({ kind: 'connecting' });
   /** Stops the current attempt: its session listener, and its answers. */
   const attempt = { stop: () => undefined as void };
+  /**
+   * The instance this engine serves: the origin of the first session it
+   * sees, for its whole life (`docs/platform-ui-host.md`, "One instance per
+   * engine"). A host starts another engine for another instance; a session
+   * for one anyway is never used here, and the screens stay signed out.
+   */
+  const bound = { origin: null as string | null };
+  const ready = (host: HostApi, session: HostSession) => {
+    if (session && bound.origin !== null && session.origin !== bound.origin) {
+      console.warn(
+        `platform-ui: ignored a session for ${session.origin}: this engine serves ${bound.origin}`,
+      );
+      state.set({ kind: 'ready', host, session: null });
+      return;
+    }
+    if (session) bound.origin = session.origin;
+    state.set({ kind: 'ready', host, session });
+  };
   const connect = () => {
     attempt.stop();
     state.set({ kind: 'connecting' });
@@ -116,13 +134,13 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
         const remove = host.onSessionChanged((session) => {
           if (!current) return;
           changed = true;
-          state.set({ kind: 'ready', host, session });
+          ready(host, session);
         });
         unlisten = () => {
           remove();
         };
         const session = await host.session();
-        if (current && !changed) state.set({ kind: 'ready', host, session });
+        if (current && !changed) ready(host, session);
       })
       .catch((error) => {
         if (!current || changed) return;
