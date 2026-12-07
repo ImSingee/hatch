@@ -40,6 +40,8 @@ vi.mock('~/db', () => ({
 
 vi.mock('./auth', () => ({ authMiddleware: {} }));
 vi.mock('./apps/access', () => ({
+  // The slug resolves to the App's id (old slugs included) before the read.
+  appIdForSlug: async (slug: string) => (slug === 'example' ? 'app-one' : null),
   normalizedManifestFor: vi.fn<() => void>(),
 }));
 
@@ -98,6 +100,7 @@ describe('App deployment revision views', () => {
     expect(mocks.findApp).toHaveBeenCalledOnce();
     expect(mocks.findDeployment).toHaveBeenCalledOnce();
     expect(mocks.findApp.mock.calls[0]?.[0]).toMatchObject({
+      where: { id: 'app-one' },
       columns: {
         currentDeploymentId: true,
         currentSourceCommit: true,
