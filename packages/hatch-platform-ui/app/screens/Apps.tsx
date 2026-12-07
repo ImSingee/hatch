@@ -316,6 +316,8 @@ export function Apps(props: {
         );
         return;
       }
+      // A search that leaves it out would hide it.
+      query.set('');
       selected.set(app.id);
       state.open(app, wanted.route);
     });

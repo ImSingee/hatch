@@ -69,19 +69,17 @@ function greeting(hour: number): string {
         : t('desk.goodEvening');
 }
 
-/** An interval in the user's language: `5 min`, `1 hr`. */
+/** How often a dashboard refreshes, in the user's language: `Every 5 min`.
+ * Through the catalogs, as the runtime's `Intl` writes units in English
+ * whatever the language. */
 function intervalText(seconds: number): string {
-  const [value, unit] =
-    seconds % 3600 === 0
-      ? [seconds / 3600, 'hour']
-      : seconds % 60 === 0
-        ? [seconds / 60, 'minute']
-        : [seconds, 'second'];
-  return new Intl.NumberFormat(locale(), {
-    style: 'unit',
-    unit,
-    unitDisplay: 'short',
-  }).format(value);
+  const count = (value: number) =>
+    new Intl.NumberFormat(locale()).format(value);
+  if (seconds % 3600 === 0)
+    return t('desk.intervalHours', { count: count(seconds / 3600) });
+  if (seconds % 60 === 0)
+    return t('desk.intervalMinutes', { count: count(seconds / 60) });
+  return t('desk.intervalSeconds', { count: count(seconds) });
 }
 
 /** Why a native widget is not showing, by the host's code. */
@@ -498,10 +496,7 @@ export function Desk(props: {
       ? REFRESH_PRESETS
       : [...REFRESH_PRESETS, current];
     return options.map((value) => ({
-      label:
-        value === 0
-          ? t('desk.intervalOff')
-          : t('desk.intervalEvery', { interval: intervalText(value) }),
+      label: value === 0 ? t('desk.intervalOff') : intervalText(value),
       checked: value === current,
       onSelect: () => setInterval_(value),
     }));
@@ -549,11 +544,7 @@ export function Desk(props: {
             onPress={refreshAll}
           />
           <Menu
-            label={
-              seconds() > 0
-                ? t('desk.intervalEvery', { interval: intervalText(seconds()) })
-                : t('desk.interval')
-            }
+            label={seconds() > 0 ? intervalText(seconds()) : t('desk.interval')}
             icon={IconClock}
             items={desk.current() ? intervals() : []}
           />
@@ -622,7 +613,12 @@ export function Desk(props: {
               <TileGrid columns={COLUMNS[breakpoint()]}>
                 {/* Widgets run only while the Desk is awake; their cards
                     stay, so the layout does not jump. */}
-                <Each of={places()} key={(entry) => entry.widget.id}>
+                {/* A card is kept across reads, and made again when
+                    its App draws the widget another way. */}
+                <Each
+                  of={places()}
+                  key={(entry) => `${entry.widget.id}/${entry.widget.runtime}`}
+                >
                   {(entry) => (
                     <Tile
                       x={entry().place.x}

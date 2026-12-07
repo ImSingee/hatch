@@ -99,10 +99,18 @@ type Instance = {
   every: number;
   /** Only the first dashboard. */
   one: boolean;
+  /** Harvest (`p2`) is a native widget: its App was deployed again. */
+  harvestNative: boolean;
 };
 
 function instance(settings: Partial<Instance> = {}) {
-  const state: Instance = { handoff: true, every: 0, one: false, ...settings };
+  const state: Instance = {
+    handoff: true,
+    every: 0,
+    one: false,
+    harvestNative: false,
+    ...settings,
+  };
   const summary = (id: string) => ({
     ...(DASHBOARDS[id] as { dashboard: Record<string, unknown> }).dashboard,
     ...(id === 'd1' ? { autoRefreshSeconds: state.every } : {}),
@@ -115,10 +123,18 @@ function instance(settings: Partial<Instance> = {}) {
         };
       case 'GetDashboard': {
         const id = String(body.id);
-        return DASHBOARDS[id]
+        const detail = DASHBOARDS[id] as
+          | { widgets: { id: string; runtime: string }[] }
+          | undefined;
+        return detail
           ? {
               detail: {
-                ...(DASHBOARDS[id] as object),
+                ...detail,
+                widgets: detail.widgets.map((entry) =>
+                  entry.id === 'p2' && state.harvestNative
+                    ? { ...entry, runtime: 'native' }
+                    : entry,
+                ),
                 dashboard: summary(id),
               },
             }
@@ -394,6 +410,76 @@ test('signs a web widget in again when its web view is made again', async () => 
   expect(rpcs(app, 'CreateHandoff')).toHaveLength(3);
 });
 
+// A placement keeps its id when its App is deployed again with the
+// widget drawn another way: its card follows.
+test('shows a widget its new way when its App draws it another way', async () => {
+  const { state, network } = instance();
+  const app = await openDesk({ network, host: host() });
+  await app.waitUntil(() => rpcs(app, 'CreateHandoff').length === 1);
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  state.harvestNative = true;
+  await app.press('label:Refresh widgets');
+  await app.waitUntil(() => widgetOpens(app).length === 2);
+  const harvest = calls(app, 'apps.open').findIndex(
+    (call) =>
+      (call.data as { widget?: { instanceId?: string } }).widget?.instanceId ===
+      'p2',
+  );
+  expect(harvest).toBeGreaterThan(-1);
+  // Its card shows the new session: the host attaches it there.
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  expect(calls(app, 'apps.attach')[1].data).toMatchObject({
+    sessionId: `w${harvest + 1}`,
+  });
+});
+
+test('opens an App the Desk asks for when the Apps list is filtered', async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host() });
+  await app.press('label:Apps');
+  await app.type('label:Search apps', 'seed');
+  await app.waitUntil(() => !app.shows('text:Garden desk'));
+  await app.press('label:Desk');
+  await app.press('text:Garden beds');
+  await app.waitUntil(() =>
+    calls(app, 'apps.attach').some((call) =>
+      (call.data as { sessionId: string }).sessionId.startsWith('s'),
+    ),
+  );
+  expect(app.value('label:Search apps')).toBe('');
+});
+
+test('ends widget sessions at sign-out, and starts them after sign-in', async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host() });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.host.send('hatch.host.session.changed', null);
+  await app.waitUntil(() => calls(app, 'apps.close').length === 1);
+  expect(calls(app, 'apps.close')[0].data).toEqual({ sessionId: 'w1' });
+  await app.waitFor(
+    'text:Sign in to your Hatch instance in the app to see your chats.',
+  );
+  await app.host.send('hatch.host.session.changed', {
+    origin: ORIGIN,
+    token: 'n3w',
+    user: USER,
+  });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  expect(widgetOpens(app)).toHaveLength(2);
+});
+
+// The runtime's `Intl` writes units in English whatever the language.
+test("names refresh intervals in the user's language", async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host(), locale: 'zh-CN' });
+  await app.press('label:自动刷新');
+  for (const text of ['每 5 秒', '每 1 分钟', '每 1 小时'])
+    expect({ text, shown: app.shows(`text:${text}`) }).toEqual({
+      text,
+      shown: true,
+    });
+});
+
 test('sets how often the dashboard refreshes, and refreshes its widgets then', async () => {
   const { network } = instance();
   const app = await openDesk({ network, host: host(), clock: {} });
@@ -430,6 +516,11 @@ test('opens a pinned App, an App a widget asked for, and pins another', async ()
       .map((call) => call.data as Record<string, unknown>)
       .find((data) => data.surface === 'app'),
   ).toMatchObject({ appId: 'a1', slug: 'garden-desk', route: '/beds' });
+  await app.waitUntil(() =>
+    calls(app, 'apps.attach').some((call) =>
+      (call.data as { sessionId: string }).sessionId.startsWith('s'),
+    ),
+  );
   // An App asks for another App at a route.
   await app.host.send('hatch.host.apps.navigate', {
     sessionId: 's2',
