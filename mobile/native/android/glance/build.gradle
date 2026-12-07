@@ -1,0 +1,47 @@
+// The glance interpreter on Android: draws a glance document
+// (`docs/glance.md`) as a home-screen widget with Jetpack Glance, and hands
+// a button's tap to the host app. Depends on the core only (no NSH): the
+// host app runs the tap with the runtime's headless engine.
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+android {
+    namespace 'dev.hatch.app.glance'
+    compileSdk 37
+    defaultConfig {
+        minSdk 26
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures {
+        compose true
+    }
+    testOptions {
+        // Glance's unit tests run on the JVM: framework calls on the way
+        // (none draws) answer defaults instead of throwing.
+        unitTests.returnDefaultValues = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+dependencies {
+    api project(':hatch-app-core')
+    api 'androidx.glance:glance-appwidget:1.2.0'
+    // PathParser, for the icons' path data.
+    implementation 'androidx.core:core:1.19.1'
+    testImplementation 'androidx.glance:glance-appwidget-testing:1.2.0'
+    testImplementation 'androidx.glance:glance-testing:1.2.0'
+    // Android's org.json is a stub in JVM tests; the core parses with it.
+    testImplementation 'org.json:json:20231013'
+    testImplementation 'org.jetbrains.kotlin:kotlin-test-junit'
+}

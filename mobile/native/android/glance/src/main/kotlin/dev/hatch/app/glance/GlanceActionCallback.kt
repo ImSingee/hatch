@@ -1,0 +1,66 @@
+package dev.hatch.app.glance
+
+import android.content.Context
+import androidx.glance.GlanceId
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
+import androidx.glance.appwidget.action.ActionCallback
+import dev.hatch.app.core.GlanceActionDispatcher
+import dev.hatch.app.core.GlanceActionRequest
+import dev.hatch.app.core.GlanceActionResult
+import dev.hatch.app.core.GlanceActionSource
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+/** What a glance button carries to [GlanceActionCallback]. */
+object GlanceActionKeys {
+    val appId = ActionParameters.Key<String>("hatch.glance.appId")
+    val actionId = ActionParameters.Key<String>("hatch.glance.actionId")
+    val sourceKind = ActionParameters.Key<String>("hatch.glance.sourceKind")
+    val sourceId = ActionParameters.Key<String>("hatch.glance.sourceId")
+
+    /** The parameters of a button with `actionId` in `appId`'s glance at `source`. */
+    fun parameters(appId: String, actionId: String, source: GlanceActionSource): ActionParameters =
+        actionParametersOf(
+            this.appId to appId,
+            this.actionId to actionId,
+            sourceKind to source.kind,
+            sourceId to source.id,
+        )
+
+    /** The tap the parameters describe; null when they are not a glance button's. */
+    fun request(parameters: ActionParameters): GlanceActionRequest? {
+        val appId = parameters[appId] ?: return null
+        val actionId = parameters[actionId] ?: return null
+        val kind = parameters[sourceKind] ?: return null
+        val id = parameters[sourceId] ?: return null
+        return GlanceActionRequest.of(appId, actionId, kind, id)
+    }
+}
+
+/**
+ * Where a glance tap goes: the host app sets [handler] at startup (usually
+ * to [await] a `GlanceActionDispatcher` with the runtime's headless launcher).
+ * Without a handler a tap does nothing.
+ */
+object GlanceActionCenter {
+    @Volatile var handler: (suspend (context: Context, request: GlanceActionRequest) -> Unit)? = null
+}
+
+/**
+ * A glance button's tap, in the app process. Glance runs it inside a
+ * broadcast receiver kept alive (`goAsync`) until it returns, so the tap's
+ * engine is waited for here.
+ */
+class GlanceActionCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val request = GlanceActionKeys.request(parameters) ?: return
+        GlanceActionCenter.handler?.invoke(context, request)
+    }
+}
+
+/** Runs `request` and waits for how it ended. */
+suspend fun GlanceActionDispatcher.await(request: GlanceActionRequest): GlanceActionResult =
+    suspendCancellableCoroutine { continuation ->
+        dispatch(request) { result -> if (continuation.isActive) continuation.resume(result) }
+    }

@@ -1,0 +1,342 @@
+package dev.hatch.app.glance
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.action.Action
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.ColumnScope
+import androidx.glance.layout.Row
+import androidx.glance.layout.RowScope
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import dev.hatch.app.core.GlanceActionSource
+import dev.hatch.app.core.glance.GlanceAlign
+import dev.hatch.app.core.glance.GlanceAxis
+import dev.hatch.app.core.glance.GlanceColor
+import dev.hatch.app.core.glance.GlanceDocument
+import dev.hatch.app.core.glance.GlanceFamily
+import dev.hatch.app.core.glance.GlanceNode
+import dev.hatch.app.core.glance.GlanceSpace
+import dev.hatch.app.core.glance.GlanceTextStyle
+import dev.hatch.app.core.glance.GlanceWeight
+import dev.hatch.app.core.glance.GlanceTheme as HatchGlanceTheme
+
+/** Draws an icon: `(name, color as ARGB, size in dp)`; null draws nothing. */
+typealias GlanceIconImage = (name: String, argb: Int, sizeDp: Int) -> ImageProvider?
+
+/** Draws a gauge's ring: `(how full, 0-1, color as ARGB, size in dp)`; null draws only its label. */
+typealias GlanceGaugeImage = (fraction: Float, argb: Int, sizeDp: Int) -> ImageProvider?
+
+/**
+ * Draws `document`'s layout for `family` with Jetpack Glance
+ * (`docs/glance.md`): a widget family falls back to the first widget
+ * layout the document has, a Live Activity family follows the activity
+ * rules. Without a layout for it only the root (`modifier`) is drawn.
+ *
+ * - The root fills the widget, laid out from its top start corner, as on
+ *   iOS; a text with an explicit `align` spans the width it is in.
+ *   `modifier` (the host's background,
+ *   corners) applies to the root; a tap outside the buttons runs
+ *   `openRoute(route)` when the document has a route.
+ * - A button runs [GlanceActionCallback] with `appId`, its action and
+ *   `source`.
+ * - Spacing between a stack's children is padding (on a box around an
+ *   image, gauge or button, whose size and background it would eat into;
+ *   added to a fixed spacer's size), and a stack of more
+ *   than 10 children is drawn as nested stacks of up to 10: Glance drops
+ *   a container's children past its tenth.
+ * - The gauge is a ring bitmap ([gaugeImage]) with its label in the middle;
+ *   icons are bitmaps of their path data ([iconImage]).
+ * - `monospacedDigits` needs nothing: Android's system font has digits of
+ *   equal width. `semibold` is drawn as Glance's medium weight.
+ * - Choices the format leaves open follow the iOS interpreter
+ *   (`mobile/native/ios/HatchGlance`).
+ */
+@Composable
+fun GlanceContent(
+    document: GlanceDocument,
+    family: GlanceFamily,
+    theme: HatchGlanceTheme,
+    appId: String,
+    source: GlanceActionSource,
+    modifier: GlanceModifier = GlanceModifier,
+    openRoute: ((route: String) -> Action)? = null,
+    iconImage: GlanceIconImage = GlanceBitmaps::icon,
+    gaugeImage: GlanceGaugeImage = GlanceBitmaps::ring,
+) {
+    val root = document.layout(family)?.root
+    val drawing = Drawing(document, theme, appId, source, iconImage, gaugeImage)
+    val route = document.route
+    var rootModifier = modifier.fillMaxSize()
+    if (route != null && openRoute != null) rootModifier = rootModifier.clickable(openRoute(route))
+    Box(modifier = rootModifier, contentAlignment = Alignment.TopStart) {
+        if (root != null) drawing.Node(root, if (root is GlanceNode.Stack) GlanceModifier.fillMaxSize() else spans(root))
+    }
+}
+
+/** Glance drops a container's children past this many. */
+internal const val MAX_CHILDREN = 10
+
+/** What every node of one layout is drawn with. */
+private class Drawing(
+    val document: GlanceDocument,
+    val theme: HatchGlanceTheme,
+    val appId: String,
+    val source: GlanceActionSource,
+    val iconImage: GlanceIconImage,
+    val gaugeImage: GlanceGaugeImage,
+) {
+    fun argb(color: GlanceColor): Int = theme.argb(color)
+
+    fun provider(color: GlanceColor, alpha: Float = 1f): ColorProvider =
+        ColorProvider(Color(if (alpha == 1f) argb(color) else GlanceBitmaps.withAlpha(argb(color), alpha)))
+
+    @Composable
+    fun Node(node: GlanceNode, modifier: GlanceModifier) {
+        when (node) {
+            is GlanceNode.Text -> TextNode(node, modifier)
+            is GlanceNode.Image -> ImageNode(node, modifier)
+            is GlanceNode.Stack -> StackNode(node, modifier)
+            is GlanceNode.Spacer -> node.size?.let { Spacer(modifier.size(it.points.dp)) }
+            is GlanceNode.Progress -> ProgressNode(node, modifier.fillMaxWidth())
+            is GlanceNode.Gauge -> GaugeNode(node, modifier)
+            is GlanceNode.Button -> ButtonNode(node, modifier)
+            is GlanceNode.Unknown -> {}
+        }
+    }
+
+    @Composable
+    private fun TextNode(node: GlanceNode.Text, modifier: GlanceModifier) {
+        Text(
+            text = document.text(node),
+            modifier = modifier,
+            style = textStyle(node.style, node.weight, node.color, node.resolvedAlign),
+            maxLines = node.lines,
+        )
+    }
+
+    fun textStyle(style: GlanceTextStyle, weight: GlanceWeight, color: GlanceColor, align: GlanceAlign = GlanceAlign.START) =
+        TextStyle(
+            color = provider(color),
+            fontSize = style.sizeSp.sp,
+            fontWeight =
+                when (weight) {
+                    GlanceWeight.REGULAR -> FontWeight.Normal
+                    GlanceWeight.MEDIUM, GlanceWeight.SEMIBOLD -> FontWeight.Medium
+                    GlanceWeight.BOLD -> FontWeight.Bold
+                },
+            textAlign =
+                when (align) {
+                    GlanceAlign.START -> TextAlign.Start
+                    GlanceAlign.CENTER -> TextAlign.Center
+                    GlanceAlign.END -> TextAlign.End
+                },
+        )
+
+    @Composable
+    private fun ImageNode(node: GlanceNode.Image, modifier: GlanceModifier) {
+        val icon = node.icon ?: return
+        val size = node.size.points
+        val image = iconImage(icon, argb(node.color), size) ?: return
+        Image(provider = image, contentDescription = null, modifier = modifier.size(size.dp))
+    }
+
+    @Composable
+    private fun StackNode(stack: GlanceNode.Stack, modifier: GlanceModifier) {
+        // What this interpreter cannot draw takes no place and no spacing.
+        val children = chunked(stack.children.filter(::draws), stack)
+        val padded = modifier.padding(stack.padding.points.dp)
+        val gap = stack.spacing.points.dp
+        when (stack.axis) {
+            GlanceAxis.H ->
+                Row(modifier = padded, verticalAlignment = vertical(stack.align)) {
+                    children.forEachIndexed { index, child -> RowChild(child, if (index == 0) 0.dp else gap) }
+                }
+            GlanceAxis.V ->
+                Column(modifier = padded, horizontalAlignment = horizontal(stack.align)) {
+                    children.forEachIndexed { index, child -> ColumnChild(child, if (index == 0) 0.dp else gap) }
+                }
+            GlanceAxis.Z ->
+                Box(modifier = padded, contentAlignment = Alignment(horizontal(stack.align), vertical(stack.align))) {
+                    for (child in children) Node(child, spans(child))
+                }
+        }
+    }
+
+    /**
+     * A row's child `gap` after the one before it. The free space goes to
+     * flexible spacers, progress bars and stacks that spread out.
+     */
+    @Composable
+    private fun RowScope.RowChild(child: GlanceNode, gap: Dp) {
+        val spaced = GlanceModifier.padding(start = gap)
+        when {
+            child is GlanceNode.Spacer && child.size == null -> Spacer(spaced.defaultWeight())
+            // A fixed spacer's own width already counts from its edge.
+            child is GlanceNode.Spacer -> Spacer(GlanceModifier.width(gap + child.size!!.points.dp))
+            child is GlanceNode.Progress -> ProgressNode(child, spaced.defaultWeight())
+            child is GlanceNode.Text && child.align != null -> Node(child, spaced.defaultWeight())
+            child is GlanceNode.Stack && fills(child) ->
+                Node(child, if (child.axis == GlanceAxis.H) spaced.defaultWeight() else spaced.fillMaxHeight())
+            else -> Spaced(child, spaced, gap)
+        }
+    }
+
+    /**
+     * A column's child `gap` below the one before it. The free space goes to
+     * flexible spacers and stacks that spread out.
+     */
+    @Composable
+    private fun ColumnScope.ColumnChild(child: GlanceNode, gap: Dp) {
+        val spaced = GlanceModifier.padding(top = gap)
+        when {
+            child is GlanceNode.Spacer && child.size == null -> Spacer(spaced.defaultWeight())
+            child is GlanceNode.Spacer -> Spacer(GlanceModifier.height(gap + child.size!!.points.dp))
+            child is GlanceNode.Text && child.align != null -> Node(child, spaced.fillMaxWidth())
+            child is GlanceNode.Stack && fills(child) ->
+                Node(child, if (child.axis == GlanceAxis.V) spaced.defaultWeight() else spaced.fillMaxWidth())
+            else -> Spaced(child, spaced, gap)
+        }
+    }
+
+    /**
+     * Glance's padding lies inside a view's size, background and tap area:
+     * a node with a fixed size or its own background (image, gauge, button)
+     * gets its gap from a box around it.
+     */
+    @Composable
+    private fun Spaced(child: GlanceNode, spaced: GlanceModifier, gap: Dp) {
+        val boxed = child is GlanceNode.Image || child is GlanceNode.Gauge || child is GlanceNode.Button
+        if (boxed && gap > 0.dp) {
+            Box(modifier = spaced) { Node(child, GlanceModifier) }
+        } else {
+            Node(child, if (gap > 0.dp) spaced else GlanceModifier)
+        }
+    }
+
+    @Composable
+    private fun ProgressNode(node: GlanceNode.Progress, modifier: GlanceModifier) {
+        val label = node.label
+        if (label == null) {
+            ProgressBar(node, modifier)
+        } else {
+            Column(modifier = modifier) {
+                Text(label, style = textStyle(GlanceTextStyle.CAPTION, GlanceWeight.REGULAR, GlanceColor.MUTED), maxLines = 1)
+                ProgressBar(node, GlanceModifier.fillMaxWidth().padding(top = GlanceSpace.XS.points.dp))
+            }
+        }
+    }
+
+    @Composable
+    private fun ProgressBar(node: GlanceNode.Progress, modifier: GlanceModifier) {
+        LinearProgressIndicator(
+            progress = document.progress(node).toFloat(),
+            modifier = modifier,
+            color = provider(node.color),
+            backgroundColor = provider(node.color, TRACK_ALPHA),
+        )
+    }
+
+    @Composable
+    private fun GaugeNode(node: GlanceNode.Gauge, modifier: GlanceModifier) {
+        val ring = gaugeImage(document.gauge(node).toFloat(), argb(node.color), GAUGE_DP)
+        Box(modifier = modifier.size(GAUGE_DP.dp), contentAlignment = Alignment.Center) {
+            ring?.let { Image(provider = it, contentDescription = null, modifier = GlanceModifier.fillMaxSize()) }
+            node.label?.let {
+                Text(it, style = textStyle(GlanceTextStyle.CAPTION, GlanceWeight.MEDIUM, GlanceColor.FOREGROUND), maxLines = 1)
+            }
+        }
+    }
+
+    /** A tinted capsule with the icon and the label in the button's color; a tap runs the App. */
+    @Composable
+    private fun ButtonNode(node: GlanceNode.Button, modifier: GlanceModifier) {
+        val action = actionRunCallback<GlanceActionCallback>(GlanceActionKeys.parameters(appId, node.action, source))
+        Row(
+            modifier =
+                modifier
+                    .clickable(action)
+                    .background(provider(node.color, BUTTON_ALPHA))
+                    .cornerRadius(BUTTON_RADIUS_DP.dp)
+                    .padding(horizontal = GlanceSpace.LG.points.dp, vertical = GlanceSpace.SM.points.dp + 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            node.icon?.let { iconImage(it, argb(node.color), BUTTON_ICON_DP) }?.let {
+                Image(it, contentDescription = null, modifier = GlanceModifier.size(BUTTON_ICON_DP.dp))
+                Spacer(GlanceModifier.width(GlanceSpace.SM.points.dp))
+            }
+            Text(node.label, style = textStyle(GlanceTextStyle.FOOTNOTE, GlanceWeight.SEMIBOLD, node.color), maxLines = 1)
+        }
+    }
+
+    companion object {
+        const val TRACK_ALPHA = 0.2f
+        const val BUTTON_ALPHA = 0.16f
+        const val BUTTON_RADIUS_DP = 16
+        const val BUTTON_ICON_DP = 16
+        const val GAUGE_DP = 48
+    }
+}
+
+/** Whether a node draws anything here: unknown nodes and icons do not. */
+private fun draws(node: GlanceNode): Boolean =
+    node !is GlanceNode.Unknown && !(node is GlanceNode.Image && node.icon == null)
+
+/** A row or column with a flexible spacer spreads out along its axis, as on iOS. */
+private fun fills(stack: GlanceNode.Stack): Boolean =
+    stack.axis != GlanceAxis.Z && stack.children.any { it is GlanceNode.Spacer && it.size == null }
+
+/** How a node spreads out in a box (the root or a `z` stack). */
+private fun spans(node: GlanceNode): GlanceModifier =
+    when {
+        node is GlanceNode.Text && node.align != null -> GlanceModifier.fillMaxWidth()
+        node is GlanceNode.Stack && fills(node) ->
+            if (node.axis == GlanceAxis.H) GlanceModifier.fillMaxWidth() else GlanceModifier.fillMaxHeight()
+        else -> GlanceModifier
+    }
+
+/**
+ * `children` in groups Glance keeps: more than [MAX_CHILDREN] become
+ * nested stacks of the same axis, spacing and alignment, at most ten each.
+ */
+private fun chunked(children: List<GlanceNode>, stack: GlanceNode.Stack): List<GlanceNode> =
+    if (children.size <= MAX_CHILDREN) children
+    else chunked(children.chunked(MAX_CHILDREN).map { GlanceNode.Stack(stack.axis, it, stack.spacing, stack.align) }, stack)
+
+private fun horizontal(align: GlanceAlign): Alignment.Horizontal =
+    when (align) {
+        GlanceAlign.START -> Alignment.Start
+        GlanceAlign.CENTER -> Alignment.CenterHorizontally
+        GlanceAlign.END -> Alignment.End
+    }
+
+private fun vertical(align: GlanceAlign): Alignment.Vertical =
+    when (align) {
+        GlanceAlign.START -> Alignment.Top
+        GlanceAlign.CENTER -> Alignment.CenterVertically
+        GlanceAlign.END -> Alignment.Bottom
+    }

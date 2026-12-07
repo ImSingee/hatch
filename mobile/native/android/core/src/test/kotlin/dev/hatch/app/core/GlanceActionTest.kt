@@ -1,0 +1,223 @@
+package dev.hatch.app.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class GlanceActionTest {
+    private val widgetTap = GlanceActionRequest("app1", "water.add", GlanceActionSource.Widget("water"))
+    private val activityTap = GlanceActionRequest("app1", "order.done", GlanceActionSource.Activity("01JDELIVERYACT0000000000CD"))
+
+    /** A timer that runs only when the test says so. */
+    private class ManualTimer : TimeoutScheduler {
+        val pending = mutableListOf<Pair<Long, Runnable>>()
+        var cancelled = 0
+
+        override fun schedule(delayMillis: Long, task: Runnable): () -> Unit {
+            val entry = delayMillis to task
+            pending.add(entry)
+            return {
+                if (pending.remove(entry)) cancelled += 1
+            }
+        }
+
+        fun fire() = pending.toList().also { pending.clear() }.forEach { it.second.run() }
+    }
+
+    /** Engines that only record what they were started with and whether they stopped. */
+    private class FakeLauncher(private val onStart: FakeLauncher.(HeadlessEngineSpec) -> Unit = {}) : HeadlessEngineLauncher {
+        val specs = mutableListOf<HeadlessEngineSpec>()
+        var failed: ((String, String) -> Unit)? = null
+        var stops = 0
+
+        override fun start(spec: HeadlessEngineSpec, failed: (code: String, message: String) -> Unit): HeadlessEngine {
+            specs.add(spec)
+            this.failed = failed
+            onStart(spec)
+            return HeadlessEngine { stops += 1 }
+        }
+
+        /** The App's `actionDone` call. */
+        fun answer(args: Any?): Map<String, Any?> {
+            val spec = specs.last()
+            return spec.handlers.getValue(spec.doneName()).call(args)
+        }
+
+        fun requestId(): String {
+            val action = specs.last().params["glanceAction"] as Map<*, *>
+            return action["requestId"] as String
+        }
+
+        private fun HeadlessEngineSpec.doneName() = handlers.keys.single()
+    }
+
+    private fun run(
+        launcher: HeadlessEngineLauncher,
+        timer: TimeoutScheduler,
+        request: GlanceActionRequest = widgetTap,
+    ): MutableList<GlanceActionResult> {
+        val results = mutableListOf<GlanceActionResult>()
+        GlanceActionDispatcher(launcher, timer, timeoutMillis = 25_000, requestIds = { "req-1" }).dispatch(request) { results.add(it) }
+        return results
+    }
+
+    @Test
+    fun theEngineLearnsAboutTheTapInItsParams() {
+        val launcher = FakeLauncher()
+        run(launcher, ManualTimer())
+        val spec = launcher.specs.single()
+        assertEquals("app1", spec.appId)
+        assertEquals("widget", spec.capability)
+        assertEquals(
+            mapOf(
+                "surface" to "glance-action",
+                "glanceAction" to
+                    mapOf(
+                        "requestId" to "req-1",
+                        "actionId" to "water.add",
+                        "source" to mapOf("kind" to "widget", "widgetId" to "water"),
+                    ),
+            ),
+            spec.params,
+        )
+        assertEquals(setOf("hatch.native.widget.actionDone"), spec.handlers.keys)
+
+        val activity = FakeLauncher()
+        run(activity, ManualTimer(), activityTap)
+        val activitySpec = activity.specs.single()
+        assertEquals("live-activity", activitySpec.capability)
+        assertEquals(setOf("hatch.native.live-activity.actionDone"), activitySpec.handlers.keys)
+        assertEquals(
+            mapOf("kind" to "activity", "activityId" to "01JDELIVERYACT0000000000CD"),
+            (activitySpec.params["glanceAction"] as Map<*, *>)["source"],
+        )
+    }
+
+    /** The engine gets the base host calls and its one done call: no capability's calls. */
+    @Test
+    fun theEngineIsGrantedOnlyTheBaseCallsAndItsDoneCall() {
+        val launcher = FakeLauncher()
+        run(launcher, ManualTimer())
+        val grant = Json.parse(launcher.specs.single().grant) as Map<*, *>
+        assertEquals(setOf("host"), grant.keys)
+        assertEquals(HostCalls.names + "hatch.native.widget.actionDone", grant["host"])
+    }
+
+    @Test
+    fun theAppsAnswerEndsTheTapAndStopsTheEngine() {
+        val timer = ManualTimer()
+        val launcher = FakeLauncher()
+        val results = run(launcher, timer)
+        assertEquals(listOf(25_000L), timer.pending.map { it.first })
+        assertEquals(mapOf("ok" to true), launcher.answer(mapOf("requestId" to launcher.requestId(), "ok" to true)))
+        assertEquals(listOf<GlanceActionResult>(GlanceActionResult.Ok), results)
+        assertEquals(1, launcher.stops)
+        assertEquals(1, timer.cancelled)
+        // A second answer changes nothing.
+        launcher.answer(mapOf("requestId" to "req-1", "ok" to false))
+        timer.fire()
+        assertEquals(1, results.size)
+        assertEquals(1, launcher.stops)
+    }
+
+    @Test
+    fun theAppCanSayTheActionFailed() {
+        val launcher = FakeLauncher()
+        val results = run(launcher, ManualTimer(), activityTap)
+        launcher.answer(mapOf("requestId" to "req-1", "ok" to false))
+        val failed = assertIs<GlanceActionResult.Failed>(results.single())
+        assertEquals(GlanceActionDispatcher.ACTION_FAILED, failed.code)
+        assertEquals(1, launcher.stops)
+    }
+
+    @Test
+    fun anAnswerForAnotherRequestIsRefusedAndIgnored() {
+        val timer = ManualTimer()
+        val launcher = FakeLauncher()
+        val results = run(launcher, timer)
+        assertEquals("not_found", launcher.answer(mapOf("requestId" to "req-2", "ok" to true))["code"])
+        assertEquals("invalid_argument", launcher.answer(mapOf("ok" to true))["code"])
+        assertEquals("invalid_argument", launcher.answer(null)["code"])
+        assertEquals("invalid_argument", launcher.answer(mapOf("requestId" to "req-1", "ok" to "yes"))["code"])
+        assertTrue(results.isEmpty())
+        assertEquals(0, launcher.stops)
+        timer.fire()
+        assertEquals(listOf<GlanceActionResult>(GlanceActionResult.TimedOut), results)
+        assertEquals(1, launcher.stops)
+    }
+
+    @Test
+    fun anAppThatNeverAnswersTimesOut() {
+        val timer = ManualTimer()
+        val launcher = FakeLauncher()
+        val results = run(launcher, timer)
+        timer.fire()
+        assertEquals(listOf<GlanceActionResult>(GlanceActionResult.TimedOut), results)
+        assertEquals(1, launcher.stops)
+        // An answer after the timeout is too late.
+        launcher.answer(mapOf("requestId" to "req-1", "ok" to true))
+        assertEquals(1, results.size)
+        assertEquals(1, launcher.stops)
+    }
+
+    /** The App can answer while its engine is still starting: the engine stops as soon as it is handed over. */
+    @Test
+    fun anAnswerBeforeTheEngineIsHandedOverStillStopsIt() {
+        val timer = ManualTimer()
+        val launcher = FakeLauncher { spec -> spec.handlers.values.single().call(mapOf("requestId" to "req-1", "ok" to true)) }
+        val results = run(launcher, timer)
+        assertEquals(listOf<GlanceActionResult>(GlanceActionResult.Ok), results)
+        assertEquals(1, launcher.stops)
+        assertTrue(timer.pending.isEmpty())
+    }
+
+    @Test
+    fun aLauncherThatCannotStartFailsTheTap() {
+        val timer = ManualTimer()
+        val results = run({ _, _ -> error("No session.") }, timer)
+        assertEquals(GlanceActionResult.Failed("unavailable", "No session."), results.single())
+        assertTrue(timer.pending.isEmpty())
+    }
+
+    @Test
+    fun anEngineThatFailsLaterFailsTheTap() {
+        val timer = ManualTimer()
+        val launcher = FakeLauncher()
+        val results = run(launcher, timer)
+        launcher.failed!!("APP_NOT_NATIVE", "This App has a web frontend.")
+        assertEquals(GlanceActionResult.Failed("APP_NOT_NATIVE", "This App has a web frontend."), results.single())
+        assertEquals(1, launcher.stops)
+        assertTrue(timer.pending.isEmpty())
+        // Failing again, or the App answering after all, changes nothing.
+        launcher.failed!!("app_error", "again")
+        launcher.answer(mapOf("requestId" to "req-1", "ok" to true))
+        assertEquals(1, results.size)
+        assertEquals(1, launcher.stops)
+    }
+
+    @Test
+    fun anEngineThatFailsWhileStartingIsStoppedOnce() {
+        val launcher = FakeLauncher { failed!!("unavailable", "offline") }
+        val results = run(launcher, ManualTimer())
+        assertEquals(GlanceActionResult.Failed("unavailable", "offline"), results.single())
+        assertEquals(1, launcher.stops)
+    }
+
+    @Test
+    fun theDefaultTimeoutIs25Seconds() {
+        assertEquals(25_000L, GlanceActionDispatcher.TIMEOUT_MILLIS)
+    }
+
+    @Test
+    fun aRequestCarriesOnlyWhatAGlanceCan() {
+        assertEquals(widgetTap, GlanceActionRequest.of("app1", "water.add", "widget", "water"))
+        assertEquals(activityTap, GlanceActionRequest.of("app1", "order.done", "activity", "01JDELIVERYACT0000000000CD"))
+        assertNull(GlanceActionRequest.of("app/1", "water.add", "widget", "water"))
+        assertNull(GlanceActionRequest.of("app1", "Water", "widget", "water"))
+        assertNull(GlanceActionRequest.of("app1", "water.add", "widget", "Water"))
+        assertNull(GlanceActionRequest.of("app1", "water.add", "activity", ""))
+        assertNull(GlanceActionRequest.of("app1", "water.add", "complication", "water"))
+    }
+}

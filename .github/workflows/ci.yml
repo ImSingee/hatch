@@ -174,10 +174,22 @@ jobs:
       - name: Swift core
         working-directory: mobile/native/ios/HatchAppCore
         run: swift test
+      # The glance model (decoding the shared fixtures); its SwiftUI target
+      # and render tests need Apple platforms and run locally.
+      - name: Swift glance
+        working-directory: mobile/native/ios/HatchGlance
+        run: swift test
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
-      - name: Kotlin core
+      # The glance renderer is an Android library (compileSdk 37); its unit
+      # tests run on the JVM with Glance's test harness.
+      - name: Android SDK platform 37
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Kotlin core and glance
         working-directory: mobile/native/android
-        run: ./gradlew --no-daemon :hatch-app-core:test
+        run: ./gradlew --no-daemon :hatch-app-core:test :hatch-app-glance:testDebugUnitTest
