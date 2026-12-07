@@ -13,6 +13,7 @@ import { NATIVE_GENERATED_ENTRY } from '../../../../packages/hatch-manifest/src/
 import {
   NATIVE_HOST_CALLS,
   nativeSmokeTimeoutMs,
+  nativeWidgetRegistry,
   nshAppId,
 } from '../../../app-build/native';
 import { NATIVE_WIDGET_HOST_CALLS } from '../../../app-native-config';
@@ -208,6 +209,31 @@ describe('the NSH app id', () => {
     const mapped = ids.map(nshAppId);
     expect(new Set(mapped).size).toBe(ids.length);
     for (const id of mapped) expect(id).toMatch(/^dev\.hatch\.app\.[a-z0-9]+$/);
+  });
+});
+
+describe('the generated widget registry', () => {
+  it('registers every widget id the manifest accepts, __proto__ included', () => {
+    const source = nativeWidgetRegistry(
+      ['__proto__', 'constructor', 'beds'].map((id) => ({
+        id,
+        entry: `app/widgets/${id}.tsx`,
+        defaultSize: { w: 4, h: 3 },
+      })),
+    );
+    // Run the generated module with its imports and call stubbed out.
+    const body = source
+      .replace(
+        /^import Widget(\d+) from .*$/gm,
+        'const Widget$1 = "widget $1";',
+      )
+      .replace(/^import .*$/gm, '')
+      .replace('registerWidgets(', 'return [')
+      .replace('  widgetHost,\n);', '][0];');
+    const widgets = new Function(body)() as Record<string, string>;
+    expect(Object.keys(widgets)).toEqual(['__proto__', 'constructor', 'beds']);
+    expect(Object.hasOwn(widgets, '__proto__')).toBe(true);
+    expect(widgets.beds).toBe('widget 2');
   });
 });
 

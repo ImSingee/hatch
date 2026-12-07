@@ -208,8 +208,10 @@ export function nativeWidgetRegistry(widgets: readonly NativeWidget[]): string {
     '',
     'registerWidgets(',
     '  {',
+    // Computed keys: a plain `"__proto__": ...` would set the prototype
+    // instead of registering the widget.
     ...widgets.map(
-      (widget, index) => `    ${JSON.stringify(widget.id)}: Widget${index},`,
+      (widget, index) => `    [${JSON.stringify(widget.id)}]: Widget${index},`,
     ),
     '  },',
     '  widgetHost,',

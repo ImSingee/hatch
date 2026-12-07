@@ -6,7 +6,7 @@ import Widget0 from './widgets/beds.tsx';
 
 registerWidgets(
   {
-    beds: Widget0,
+    ['beds']: Widget0,
   },
   widgetHost,
 );
