@@ -247,9 +247,9 @@ describe('host contract', () => {
   });
 
   it('reads push answers (1.3), with codes and permissions to come', () => {
-    expect(
-      readHello(hello({ min: 1, max: 1 }, ['push'])).capabilities,
-    ).toEqual(['push']);
+    expect(readHello(hello({ min: 1, max: 1 }, ['push'])).capabilities).toEqual(
+      ['push'],
+    );
     expect(readPushState({ enabled: true, permission: 'granted' })).toEqual({
       enabled: true,
       permission: 'granted',
@@ -266,9 +266,9 @@ describe('host contract', () => {
     expect(
       readPushSet({ error: { code: 'permission_denied', message: null } }),
     ).toEqual({ error: { code: 'permission_denied', message: '' } });
-    expect(readPushSet({ error: { code: 'quota', message: 'Later.' } })).toEqual(
-      { error: { code: 'quota', message: 'Later.' } },
-    );
+    expect(
+      readPushSet({ error: { code: 'quota', message: 'Later.' } }),
+    ).toEqual({ error: { code: 'quota', message: 'Later.' } });
     for (const bad of [null, {}, { enabled: 'yes' }])
       expect(() => readPushState(bad)).toThrow(HostContractError);
     for (const bad of [null, { error: 'denied' }, { error: { message: 'x' } }])

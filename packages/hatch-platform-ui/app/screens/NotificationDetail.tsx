@@ -89,7 +89,10 @@ export function NotificationDetail(props: {
     deleting.set(true);
     try {
       if (
-        await actions.remove({ id: item.id, headline: notificationHeadline(item) })
+        await actions.remove({
+          id: item.id,
+          headline: notificationHeadline(item),
+        })
       )
         props.onGone();
     } finally {

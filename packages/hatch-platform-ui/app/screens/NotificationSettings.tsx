@@ -59,7 +59,8 @@ function PushSettings(props: { ctx: Ctx; push: HostPush }) {
   const { ctx, push } = props;
   const state = signal<PushState | null>(null);
   const stateFailed = signal<unknown>(null);
-  const device = signal<PushDevice | null>(null);
+  /** `null`: not registered; `undefined`: not read yet. */
+  const device = signal<PushDevice | null | undefined>(undefined);
   const deviceFailed = signal<unknown>(null);
   const saving = signal(false);
   const renaming = signal(false);
@@ -79,7 +80,7 @@ function PushSettings(props: { ctx: Ctx; push: HostPush }) {
     state.set(next);
     stateFailed.set(null);
     if (next.enabled) void readDevice();
-    else device.set(null);
+    else device.set(undefined);
   };
   const readState = oneAtATime(async () => {
     try {
@@ -164,6 +165,7 @@ function PushSettings(props: { ctx: Ctx; push: HostPush }) {
   const problem = () => {
     if (!state()?.enabled || deviceFailed()) return null;
     const current = device();
+    if (current === undefined) return null;
     if (current === null) return t('notifications.settings.notRegistered');
     if (!current.enabled)
       return current.lastError ?? t('notifications.settings.turnedOff');

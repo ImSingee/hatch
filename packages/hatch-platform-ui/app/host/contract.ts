@@ -465,8 +465,7 @@ export function readPushState(value: unknown): PushState {
   return {
     enabled: value.enabled,
     permission:
-      PUSH_PERMISSIONS.find((known) => known === value.permission) ??
-      'prompt',
+      PUSH_PERMISSIONS.find((known) => known === value.permission) ?? 'prompt',
   };
 }
 

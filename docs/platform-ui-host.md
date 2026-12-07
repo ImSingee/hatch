@@ -78,7 +78,8 @@ host come from `app/dev.tsx` against a local instance.
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements.
 
-- **Major 1**, minor 1. Minor 1 finalized the App session calls
+- **Major 1**, minor 3. Minor 3 added push on the device (`push.*`,
+  below); minor 2 is the Desk's. Minor 1 finalized the App session calls
   (`apps.*`). It added fields to `apps.open`'s request, its error answer
   and `presentation`, all readable by a host written for 1.0. It also
   redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
@@ -112,7 +113,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 1 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 3 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -334,12 +335,62 @@ the Desk shows them, do not count toward `too_many`, and are attached to a
 `HatchAppSurface` inside each card. The fields this needs (the units, and
 a refresh call from the UI) come with that slice in a later minor version.
 
+#### Push: `hatch.host.push.get`, `push.set`, `push.openSettings` (1.3)
+
+Capability `push`. Push belongs to the device: the host holds the system
+permission, the push token and this device's registration with the
+instance (`NotificationService.RegisterDevice`, bound to its native login
+session), as the Mobile app does. The UI shows the switch, the system's
+answer and this device's name on the instance; which notifications reach
+the device is set with routes on the web. Without the capability, the
+Notifications settings say that push is not available in this app.
+
+`push.get` (request `null`) and the `push.changed` event answer:
+
+```ts
+{
+  enabled: boolean;
+  permission: 'granted' | 'denied' | 'prompt';
+}
+```
+
+`enabled` is whether this device receives this instance's pushes, as the
+host registered it. `permission` is the system's notification permission;
+the UI reads a value it does not know as `prompt`.
+
+`push.set` turns push on or off. Request `{ enabled: boolean }`. Turning it
+on may show the system's permission prompt, so the UI waits up to two
+minutes. The answer is the new state, or:
+
+```ts
+{ error: { code: string; message?: string } }
+```
+
+- `permission_denied`: the user refused notifications, and only the system
+  settings turn them on. The UI offers them with `push.openSettings`.
+- `registration_failed`: the instance refused the device, or the system
+  gave no token.
+- `unavailable`: this build or device cannot receive pushes.
+
+A code the UI does not know shows a general failure. `push.openSettings`
+(request `null`) shows the system's notification settings for the app and
+answers `{ opened: boolean }`.
+
+Once push is on, the UI reads the device the instance registered for this
+token's session (`NotificationService.GetCurrentDevice`) and renames it with
+`UpdateDestination`, as the phone does. A device that is not registered yet,
+or that the instance turned off, is said under the switch.
+
+The mock host (`app/dev/mock-host.ts`) keeps push in memory: on after a
+`set`, which grants the permission, and never opening settings.
+
 ### Events
 
 | Event                        | Payload                                                                                                                                                                                                        |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `hatch.host.session.changed` | The `session.get` answer: a new token for the same user keeps the screens; another user or instance rebuilds them; `null` signs out.                                                                           |
 | `hatch.host.apps.closed`     | `{ sessionId: string; reason: string }`: a session ended. `reason` is `closed`, `crashed`, `evicted` (the host stopped it to run another) or `signed_out`; the UI reads a reason it does not know as `closed`. |
+| `hatch.host.push.changed`    | The `push.get` answer (1.3): push turned on or off, or the system's permission changed outside the UI.                                                                                                         |
 
 ### Library calls
 
@@ -367,6 +418,19 @@ known only at run time; the host may narrow it to the signed-in origin.
 - App icons from the authenticated icon route `ListApps` names
   (`/api/app/<id>/icon?v=<key>&size=64`), shown as `data:` URLs because an
   image URL cannot carry the token.
+- Notifications, as the Mobile app reads them: `NotificationService.
+  ListNotifications` (`order: activity`, paged by cursor; a reload reads
+  every page loaded again), `GetNotification`, `ListNotificationRevisions`,
+  `GetNotificationReadState`, `MarkNotificationsRead` (through the newest
+  notification shown, at the activity time it was shown with),
+  `RespondToNotification` (with the round shown and `via: desktop` on a
+  desktop, `mobile` on a phone or tablet; an instance from before `desktop`
+  refuses it, and the answer is sent again as `mobile`),
+  `DeleteNotification`, `GetCurrentDevice` and `UpdateDestination`.
+- The platform events (`GET /api/events`, server-sent events): a `resync`
+  when the stream connects, then `notification.*` events by id. They keep
+  the stream, the unread count and an open notification current, and the
+  UI connects again after a failure, waiting longer each time.
 - The run routes under `/api/agent/*`, which the Mobile app also uses:
   start a run, cancel it, answer a question, upload attachments, and follow
   the event stream (`GET /api/agent/runs/:id/events?after=<seq>`), which
@@ -379,7 +443,7 @@ baseline, so a fresh install shows nothing as unread.
 
 ## Navigation
 
-The sections, Agent and Apps, are an `AppShell`: a sidebar on wide panes,
+The sections, Agent, Apps and Notifications, are an `AppShell`: a sidebar on wide panes,
 iOS's floating tab bar and Android's navigation bar on phones, tabs at the
 top in a narrow desktop window. Each section is one `ListDetailPage`: the
 list and the open chat or App side by side on wide windows, and a pushed
@@ -389,6 +453,19 @@ and Android. The Apps list follows the Mobile app's: archived Apps left
 out, by name, searchable, an App without a live deployment marked
 (building, deploy failed, not deployed) and opening to say so; a running
 App's row shows a status dot and can be closed.
+
+Notifications follow the Mobile app's stream: oldest at the top, opening at
+the newest, with day dividers, the unread ones marked below a divider with
+a jump back to them, quiet low-priority ones grouped, recalled ones as a
+line, and ones an edit moved marked where they were. Cards and Markdown are
+drawn by `@hatch/ui`'s `ContentTree`, and a reply form below the content by
+its `ReplyCard`, from the same shared modules the Web and the phone use. The
+newest shown for a moment marks the stream read on every device, and the
+section's entry shows the unread count. A notification opens its detail
+(states, answer, link, summary, source and deliveries), its versions, and
+the section's settings (push, above) on a stack. A link to an App on the
+instance opens it in the Apps section at its route; other links open with
+`url.open`.
 
 ## Known gaps
 
@@ -411,6 +488,6 @@ Not in this slice:
 - answering an environment-value request (shown as a notice);
 - retry;
 - choosing a model other than the default;
-- notifications, Desk (its widgets: see above) and settings;
+- Desk (its widgets: see above) and settings;
 - an App's details and management (deployments, grants, data), and
   reloading a running App.

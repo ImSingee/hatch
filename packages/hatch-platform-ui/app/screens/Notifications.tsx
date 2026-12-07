@@ -133,7 +133,10 @@ export function Notifications(props: {
       } catch (error) {
         if (error instanceof UiError && error.code === 'conflict') {
           // Answered elsewhere, or a new question: the reload shows which.
-          Toast.show({ title: t('notifications.answerConflict'), tone: 'info' });
+          Toast.show({
+            title: t('notifications.answerConflict'),
+            tone: 'info',
+          });
           return;
         }
         throw new Error(errorText(error), { cause: error });
@@ -228,7 +231,10 @@ function Stream(props: {
     const read = state.readState();
     untracked(() => {
       if (!read || opened() !== null) return;
-      opened.set({ firstUnreadId: read.firstUnreadId, count: read.unreadCount });
+      opened.set({
+        firstUnreadId: read.firstUnreadId,
+        count: read.unreadCount,
+      });
       jumped.set(false);
       state.clearMarkers();
     });
@@ -563,7 +569,10 @@ function QuietGroup(props: {
 
 /** One notification: who sent it and when, its content and its answer,
  * built once per version of it. */
-function Entry(props: { item: NotificationSummary; actions: NotificationActions }) {
+function Entry(props: {
+  item: NotificationSummary;
+  actions: NotificationActions;
+}) {
   const { item, actions } = props;
   const inline = asksInline(item.content, item.reply);
   const awaiting = Boolean(item.reply && !item.response && !item.recalledAt);
@@ -617,7 +626,10 @@ function Entry(props: { item: NotificationSummary; actions: NotificationActions 
             {clockTime(item.activityAt)}
           </Text>
         </Row>
-        <Menu label={t('notifications.more', { title: headline })} items={menu} />
+        <Menu
+          label={t('notifications.more', { title: headline })}
+          items={menu}
+        />
       </Row>
       <NotificationBody
         shown={item}

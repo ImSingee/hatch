@@ -541,7 +541,7 @@ export type NotificationResponse =
     respondedByName: string;
 
     /**
-     * push | mobile | web | cli
+     * push | mobile | desktop | web | cli
      *
      * @generated from field: string via = 4;
      */

@@ -22,7 +22,12 @@ type Item = Record<string, unknown> & { id: string; activityAt: string };
 function card(title = 'Bed 2 soil moisture is 11%'): string {
   return JSON.stringify({
     type: 'Card',
-    props: { flag: 'Urgent', icon: 'alert', tone: 'warning', status: 'Dry soil' },
+    props: {
+      flag: 'Urgent',
+      icon: 'alert',
+      tone: 'warning',
+      status: 'Dry soil',
+    },
     children: [
       { type: 'Title', children: [title] },
       {
@@ -31,7 +36,11 @@ function card(title = 'Bed 2 soil moisture is 11%'): string {
         children: [
           {
             type: 'Option',
-            props: { id: 'now', 'then-status': 'Watering', 'then-tone': 'working' },
+            props: {
+              id: 'now',
+              'then-status': 'Watering',
+              'then-tone': 'working',
+            },
             children: ['Now'],
           },
           { type: 'Option', props: { id: 'dusk' }, children: ['At dusk'] },
@@ -62,7 +71,12 @@ const CARD_REPLY = {
         { id: 'dusk', label: 'At dusk' },
       ],
     },
-    { id: 'note', type: 'text', label: 'Note for the gardener', required: false },
+    {
+      id: 'note',
+      type: 'text',
+      label: 'Note for the gardener',
+      required: false,
+    },
   ],
   submitLabel: 'Confirm',
 };
@@ -168,9 +182,7 @@ function instance(unread = 4): Server {
     unread,
     events: [],
     rpc: (method) =>
-      calls
-        .filter((call) => call.method === method)
-        .map((call) => call.body),
+      calls.filter((call) => call.method === method).map((call) => call.body),
     network: {},
   };
   const calls: { method: string; body: Record<string, unknown> }[] = [];
@@ -408,7 +420,9 @@ test('answers a reply form on the detail, and lists its deliveries', async () =>
     via: 'desktop',
     answers: { pick: { value: 'yes' } },
   });
-  await app.waitFor('text:Avery Example answered “Pick today” in the desktop app');
+  await app.waitFor(
+    'text:Avery Example answered “Pick today” in the desktop app',
+  );
 });
 
 test('keeps a draft while the stream reloads, and redraws a card an edit changed', async () => {
@@ -416,7 +430,9 @@ test('keeps a draft while the stream reloads, and redraws a card an edit changed
   const app = await openNotifications(server);
   await app.type('label:Note for the gardener', 'Use the can');
   // Something else changed: the stream reads everything again.
-  server.events.push(JSON.stringify({ type: 'notification.created', notificationId: 'n9' }));
+  server.events.push(
+    JSON.stringify({ type: 'notification.created', notificationId: 'n9' }),
+  );
   await app.wait(5_000);
   await app.waitUntil(() => server.rpc('ListNotifications').length >= 2);
   expect(app.value('label:Note for the gardener')).toBe('Use the can');
@@ -427,7 +443,9 @@ test('keeps a draft while the stream reloads, and redraws a card an edit changed
     editedAt: at(20),
     contentJson: card('Bed 2 soil moisture is 9%'),
   });
-  server.events.push(JSON.stringify({ type: 'notification.updated', notificationId: 'n2' }));
+  server.events.push(
+    JSON.stringify({ type: 'notification.updated', notificationId: 'n2' }),
+  );
   await app.wait(10_000);
   await app.waitFor('text:Bed 2 soil moisture is 9%');
 });
@@ -440,6 +458,51 @@ test('marks the stream read once the newest has shown for a moment', async () =>
   expect(server.rpc('MarkNotificationsRead')[0]).toEqual({
     notificationId: 'n4',
     activityAt: at(4),
+  });
+});
+
+test('marks nothing read while the section or the stream is hidden', async () => {
+  const server = instance(0);
+  const app = await openNotifications(server);
+  await app.wait(1_000);
+  const arrive = async (id: string, minute: number) => {
+    server.items.push({
+      ...GARDEN,
+      id,
+      kind: 'harvest',
+      kindName: 'Harvest',
+      format: 'text',
+      title: `Harvest ${id}`,
+      occurredAt: at(minute),
+      activityAt: at(minute),
+      status: 'delivered',
+      revision: 1,
+      replyRound: 1,
+    });
+    server.unread += 1;
+    server.events.push(
+      JSON.stringify({ type: 'notification.created', notificationId: id }),
+    );
+    await app.wait(40_000);
+  };
+  // Another section shows.
+  await app.press('text:Agent');
+  await arrive('n5', 10);
+  // A notification's detail covers the stream.
+  await app.press('text:Notifications');
+  await app.press('label:More for “Tomatoes are ripe”');
+  await app.press('text:Details >> nth=4');
+  await app.waitFor('text:Deliveries (2)');
+  await arrive('n6', 11);
+  expect(server.rpc('MarkNotificationsRead')).toEqual([]);
+  // Back on the stream, the newest is read.
+  await app.back();
+  await app.waitFor('text:Harvest n6');
+  await app.wait(1_000);
+  await app.waitUntil(() => server.rpc('MarkNotificationsRead').length === 1);
+  expect(server.rpc('MarkNotificationsRead')[0]).toEqual({
+    notificationId: 'n6',
+    activityAt: at(11),
   });
 });
 
@@ -469,6 +532,24 @@ test('shows earlier versions with what changed', async () => {
   expect(app.shows('text:Changed from the version before: Text')).toBe(true);
 });
 
+test('draws the current version again when the sender edits it', async () => {
+  const server = instance();
+  const app = await openNotifications(server);
+  await app.press('text:Edited once · View history');
+  await app.waitFor('text:Original');
+  const tomatoes = server.items.find((item) => item.id === 'n4')!;
+  Object.assign(tomatoes, {
+    revision: 3,
+    earlierVersions: 2,
+    body: 'Bed 3 has 20 ripe tomatoes.',
+  });
+  server.events.push(
+    JSON.stringify({ type: 'notification.updated', notificationId: 'n4' }),
+  );
+  await app.wait(40_000);
+  await app.waitFor('text:Bed 3 has 20 ripe tomatoes.');
+});
+
 test('opens an App a notification links to, at its route', async () => {
   const server = instance();
   const app = await openNotifications(server, {
@@ -478,8 +559,8 @@ test('opens an App a notification links to, at its route', async () => {
     }),
   });
   await app.press('text:Open link');
-  await app.waitUntil(
-    () => app.host.calls().some((call) => call.name === 'hatch.host.apps.open'),
+  await app.waitUntil(() =>
+    app.host.calls().some((call) => call.name === 'hatch.host.apps.open'),
   );
   const call = app.host
     .calls()
@@ -519,4 +600,24 @@ test('says push needs another build where the host has none', async () => {
   const app = await openNotifications(instance());
   await app.press('label:Notification settings');
   await app.waitFor("text:Push isn't available here");
+});
+
+test('answers as the phone app, with the unread count on its tab', async () => {
+  const server = instance(3);
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('label:Notifications, 3');
+  await app.press('label:Notifications, 3');
+  await app.waitFor('text:Pick the beans?');
+  await app.press('text:Answer');
+  await app.press('text:Pick today');
+  await app.waitUntil(() => server.rpc('RespondToNotification').length === 1);
+  expect(server.rpc('RespondToNotification')[0]).toMatchObject({
+    id: 'n3',
+    via: 'mobile',
+  });
 });

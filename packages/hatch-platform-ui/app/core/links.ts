@@ -3,7 +3,11 @@
  * (`externalUrl` in `mobile/src/core/surface-navigation.ts`), and where a
  * notification's link goes.
  */
-import { hatchLinkPath, isDeepLink, parseHatchLink } from './shared/deep-link.gen';
+import {
+  hatchLinkPath,
+  isDeepLink,
+  parseHatchLink,
+} from './shared/deep-link.gen';
 
 /** Schemes a link may open: web pages, mail and calls. */
 const OPENABLE_SCHEMES = new Set(['https:', 'http:', 'mailto:', 'tel:']);

@@ -111,11 +111,7 @@ function Signed(props: {
           label: t('apps.title'),
           icon: IconApps,
           content: () => (
-            <Apps
-              ctx={ctx}
-              link={appLink}
-              onLink={() => appLink.set(null)}
-            />
+            <Apps ctx={ctx} link={appLink} onLink={() => appLink.set(null)} />
           ),
         },
         {
@@ -126,11 +122,7 @@ function Signed(props: {
           badge:
             unread() > 99 ? '99+' : unread() > 0 ? String(unread()) : undefined,
           content: () => (
-            <Notifications
-              ctx={ctx}
-              state={notifications}
-              openApp={openApp}
-            />
+            <Notifications ctx={ctx} state={notifications} openApp={openApp} />
           ),
         },
       ]}

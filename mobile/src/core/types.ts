@@ -285,7 +285,7 @@ export type NotificationAnswer = {
   respondedByUserId: string | null;
   answers: ReplyAnswers;
   respondedByName: string;
-  /** push | mobile | web | cli */
+  /** push | mobile | desktop | web | cli */
   via: string;
   respondedAt: string;
 };

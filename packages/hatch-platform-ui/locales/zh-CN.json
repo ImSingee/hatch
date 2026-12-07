@@ -250,8 +250,8 @@
     "destination": {
       "device": "设备",
       "webhook": "Webhook 地址",
-      "app": "应用",
-      "agent": "智能体",
+      "app": "App",
+      "agent": "Agent",
       "other": "目的地"
     },
     "versionsFailed": "无法加载早先版本",

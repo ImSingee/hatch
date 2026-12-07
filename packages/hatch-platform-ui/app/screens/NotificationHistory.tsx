@@ -177,7 +177,13 @@ export function NotificationHistory(props: {
     const item = current();
     if (!item) return [];
     return buildVersionList<Version>(
-      version('current', item.activityAt, item.recalledAt, item),
+      // Keyed by its revision: an edit while the page shows draws it anew.
+      version(
+        `current ${item.revision}`,
+        item.activityAt,
+        item.recalledAt,
+        item,
+      ),
       earlier().map((kept) =>
         version(String(kept.revision), kept.activityAt, kept.replacedAt, kept),
       ),
@@ -315,7 +321,13 @@ function VersionView(props: {
       <Row gap="sm" wrap>
         <Badge
           label={label()}
-          tone={entry().current ? 'info' : entry().number === 1 ? 'neutral' : 'accent'}
+          tone={
+            entry().current
+              ? 'info'
+              : entry().number === 1
+                ? 'neutral'
+                : 'accent'
+          }
         />
         <Text size="sm" tone="muted">
           {when()}
@@ -376,7 +388,10 @@ function Question(props: {
 }) {
   return (
     <Stack gap="xs" align="stretch">
-      <Each of={props.inline ? [] : props.reply.fields} key={(field) => field.id}>
+      <Each
+        of={props.inline ? [] : props.reply.fields}
+        key={(field) => field.id}
+      >
         {(field) => (
           <Stack gap="none">
             <Text size="sm" weight="strong">

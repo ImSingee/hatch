@@ -188,9 +188,7 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     readState.set(state);
   };
   const refreshRead = oneAtATime(() =>
-    showRead(() => ctx.instance.notificationReadState()).catch(
-      () => undefined,
-    ),
+    showRead(() => ctx.instance.notificationReadState()).catch(() => undefined),
   );
 
   let marking: string | null = null;
@@ -215,13 +213,40 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
   /** Answers the round the notification asked when it was shown. A
    * `conflict` (answered elsewhere, or a new question) reloads before it
    * rejects, so the answer or the new question shows. */
+  /** Where answers are recorded as given: an instance from before
+   * `desktop` was known refuses it, and takes `mobile` instead. */
+  let answerVia: AnswerVia = via;
+  const send = async (id: string, round: number, answers: ReplyAnswers) => {
+    try {
+      await ctx.instance.respondToNotification(id, {
+        round,
+        answers,
+        via: answerVia,
+      });
+    } catch (error) {
+      if (
+        answerVia !== 'desktop' ||
+        !(error instanceof UiError && error.code === 'invalid')
+      )
+        throw error;
+      // Asked once more as `mobile`: an answer it refuses too was refused
+      // for itself, and `desktop` is tried again next time.
+      await ctx.instance.respondToNotification(id, {
+        round,
+        answers,
+        via: 'mobile',
+      });
+      answerVia = 'mobile';
+    }
+  };
+
   const respond = async (
     id: string,
     round: number,
     answers: ReplyAnswers,
   ): Promise<void> => {
     try {
-      await ctx.instance.respondToNotification(id, { round, answers, via });
+      await send(id, round, answers);
     } catch (error) {
       if (error instanceof UiError && error.code === 'conflict')
         handle({ type: 'notification.updated', notificationId: id });

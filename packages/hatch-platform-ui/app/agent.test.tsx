@@ -434,8 +434,9 @@ test('stops following a run the instance no longer has', async () => {
   const events = () =>
     app
       .requests()
-      .filter((request) => /\/api\/agent\/runs\/[^/]+\/events/.test(request.url))
-      .length;
+      .filter((request) =>
+        /\/api\/agent\/runs\/[^/]+\/events/.test(request.url),
+      ).length;
   await app.press('text:Seed swap');
   await app.waitUntil(() => events() === 1);
   chat.activeRun = undefined;

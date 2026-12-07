@@ -1,0 +1,327 @@
+/**
+ * The Notifications section's data: reply forms and answers read from the
+ * instance's JSON exactly as the platform reads its own messages, and the
+ * section's state in the orderings an NSH test cannot reach (each of its
+ * steps waits until the app is quiet): read states that arrive out of
+ * order, a reload over every page loaded, an instance from before answers
+ * could say `desktop`, and the event stream following a refused token.
+ */
+import { create, fromJson, toJson } from '@bufbuild/protobuf';
+import type { JsonValue } from '@bufbuild/protobuf';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  NotificationAnswerSchema,
+  NotificationReplySchema,
+} from '../../hatch-platform-api/gen/hatch/platform/v1/notification_pb';
+import {
+  answersFromMessages,
+  replyFromMessage,
+} from '../../hatch-platform-api/notification-reply-proto';
+import { UiError } from '../app/core/errors';
+import {
+  answersFromJson,
+  answersToJson,
+  replyFromJson,
+} from '../app/core/notifications';
+import type {
+  NotificationEvent,
+  NotificationReadState,
+  NotificationSummary,
+} from '../app/core/notifications';
+import type { Ctx } from '../app/screens/ctx';
+import {
+  createNotifications,
+  mergeReloaded,
+} from '../app/screens/notifications-state';
+
+vi.mock('nsh', () => ({
+  signal<T>(initial: T) {
+    let value = initial;
+    const read = () => value;
+    read.set = (next: T) => {
+      value = next;
+    };
+    return read;
+  },
+  untracked: <T>(read: () => T) => read(),
+}));
+
+/** Reply forms as senders write them, edge cases included. */
+const REPLIES = [
+  {
+    fields: [
+      {
+        id: 'pick',
+        type: 'buttons',
+        options: [
+          { id: 'yes', label: 'Pick today', primary: true },
+          { id: 'no', label: 'Skip', destructive: true },
+        ],
+      },
+    ],
+  },
+  {
+    submitLabel: 'Confirm',
+    fields: [
+      {
+        id: 'slot',
+        type: 'single',
+        label: 'When?',
+        description: 'Bed 2',
+        defaults: ['dusk'],
+        options: [
+          { id: 'now', label: 'Now', badge: 'Fast' },
+          { id: 'dusk', label: 'At dusk', note: 'after 7 pm' },
+        ],
+      },
+      {
+        id: 'beds',
+        type: 'multiple',
+        required: false,
+        defaults: ['b1'],
+        minSelected: 1,
+        maxSelected: 2,
+        options: [
+          { id: 'b1', label: 'Bed 1' },
+          { id: 'b2', label: 'Bed 2' },
+          { id: 'b3', label: 'Bed 3' },
+        ],
+      },
+      {
+        id: 'note',
+        type: 'text',
+        required: false,
+        placeholder: 'Optional',
+        multiline: true,
+        maxLength: 200,
+      },
+      { id: 'why', type: 'text' },
+      // A type this build does not know.
+      { id: 'when', type: 'date', options: [{ id: 'a', label: 'A' }] },
+    ],
+  },
+];
+
+describe('reply forms and answers', () => {
+  it('read as the platform reads its own messages', () => {
+    for (const input of REPLIES) {
+      const message = create(
+        NotificationReplySchema,
+        input as Parameters<typeof create<typeof NotificationReplySchema>>[1],
+      );
+      expect(replyFromJson(toJson(NotificationReplySchema, message))).toEqual(
+        replyFromMessage(message),
+      );
+    }
+  });
+
+  it('go to the instance and come back as they were', () => {
+    const answers = { slot: 'now', beds: ['b1', 'b3'], note: 'Use the can' };
+    const wire = answersToJson(answers) as Record<string, JsonValue>;
+    const messages = Object.fromEntries(
+      Object.entries(wire).map(([id, value]) => [
+        id,
+        fromJson(NotificationAnswerSchema, value),
+      ]),
+    );
+    expect(answersFromMessages(messages)).toEqual(answers);
+    expect(
+      answersFromJson(
+        Object.fromEntries(
+          Object.entries(messages).map(([id, message]) => [
+            id,
+            toJson(NotificationAnswerSchema, message),
+          ]),
+        ),
+      ),
+    ).toEqual(answers);
+  });
+});
+
+const ITEM: NotificationSummary = {
+  id: 'n1',
+  sourceType: 'channel',
+  sourceId: 'ch1',
+  sourceName: 'Garden',
+  kind: 'harvest',
+  kindName: 'Harvest',
+  format: 'text',
+  title: 'Tomatoes are ripe',
+  body: null,
+  summary: null,
+  markdown: null,
+  content: null,
+  text: null,
+  url: null,
+  occurredAt: '2026-12-07T09:00:00.000Z',
+  status: 'delivered',
+  priority: 0,
+  editedAt: null,
+  revision: 1,
+  earlierVersions: 0,
+  recalledAt: null,
+  reply: null,
+  replyRound: 1,
+  respondedAt: null,
+  response: null,
+  activityAt: '2026-12-07T09:00:00.000Z',
+};
+
+const item = (id: string, changes: Partial<NotificationSummary> = {}) => ({
+  ...ITEM,
+  id,
+  ...changes,
+});
+
+describe('a reloaded stream', () => {
+  it('keeps each unchanged notification, once, and takes changed ones', () => {
+    const kept = item('n1');
+    const edited = item('n2');
+    const merged = mergeReloaded(
+      [kept, edited],
+      [item('n2', { revision: 2 }), item('n1'), item('n1')],
+    );
+    expect(merged.map((entry) => entry.id)).toEqual(['n2', 'n1']);
+    expect(merged[1]).toBe(kept);
+    expect(merged[0]).not.toBe(edited);
+    expect(merged[0].revision).toBe(2);
+  });
+});
+
+/** A promise and the hands that settle it. */
+function held<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (error: Error) => void = () => undefined;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+const settle = () => new Promise((done) => setTimeout(done, 0));
+
+const readState = (unreadCount: number): NotificationReadState => ({
+  readThroughId: null,
+  unreadCount,
+  firstUnreadId: unreadCount > 0 ? 'n1' : null,
+});
+
+function state(instance: Record<string, unknown>, token = () => 't1') {
+  const ctx = { instance, token } as unknown as Ctx;
+  return createNotifications(ctx, 'desktop');
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('the section state', () => {
+  it('reads every page loaded so far again', async () => {
+    const cursors: (string | null)[] = [];
+    const notifications = state({
+      listNotifications: async (page: { cursor: string | null }) => {
+        cursors.push(page.cursor);
+        return page.cursor
+          ? { items: [item('n1')], nextCursor: null }
+          : { items: [item('n2')], nextCursor: 'c1' };
+      },
+    });
+    await notifications.reload();
+    await notifications.loadEarlier();
+    cursors.length = 0;
+    await notifications.reload();
+    expect(cursors).toEqual([null, 'c1']);
+    expect(notifications.items().map((entry) => entry.id)).toEqual([
+      'n1',
+      'n2',
+    ]);
+  });
+
+  it('never shows an older read state over a newer one', async () => {
+    const refreshed = held<NotificationReadState>();
+    const notifications = state({
+      notificationReadState: () => refreshed.promise,
+      markNotificationsRead: async () => readState(0),
+    });
+    // A read asked before the mark answers after it.
+    void notifications.refreshRead();
+    notifications.readState.set(readState(3));
+    notifications.markRead(item('n9'));
+    await settle();
+    expect(notifications.unread()).toBe(0);
+    refreshed.resolve(readState(3));
+    await settle();
+    expect(notifications.unread()).toBe(0);
+  });
+
+  it('answers as mobile where the instance does not know desktop', async () => {
+    const vias: string[] = [];
+    const notifications = state({
+      respondToNotification: async (_id: string, answer: { via: string }) => {
+        vias.push(answer.via);
+        if (answer.via === 'desktop')
+          throw new UiError('invalid', 'via: value must be in list');
+        return null;
+      },
+      listNotifications: async () => ({ items: [], nextCursor: null }),
+      notificationReadState: async () => readState(0),
+    });
+    await notifications.respond('n1', 1, { pick: 'yes' });
+    await notifications.respond('n2', 1, { pick: 'no' });
+    expect(vias).toEqual(['desktop', 'mobile', 'mobile']);
+  });
+
+  it('keeps answering as desktop when the answer itself was refused', async () => {
+    const vias: string[] = [];
+    const notifications = state({
+      respondToNotification: async (_id: string, answer: { via: string }) => {
+        vias.push(answer.via);
+        throw new UiError('invalid', 'answers: pick is required');
+      },
+    });
+    await expect(notifications.respond('n1', 1, {})).rejects.toThrow(
+      'pick is required',
+    );
+    await expect(notifications.respond('n1', 1, {})).rejects.toThrow(
+      'pick is required',
+    );
+    expect(vias).toEqual(['desktop', 'mobile', 'desktop', 'mobile']);
+  });
+
+  it('follows the events again only once the host replaced a refused token', async () => {
+    vi.useFakeTimers();
+    let token = 't1';
+    const tokens: string[] = [];
+    const events: NotificationEvent[] = [];
+    const notifications = state(
+      {
+        followNotificationEvents: async (options: {
+          signal: AbortSignal;
+          onEvent: (event: NotificationEvent) => void;
+        }) => {
+          tokens.push(token);
+          if (token === 't1') throw new UiError('unauthenticated', 'Expired.');
+          options.onEvent({ type: 'notification.read' });
+          // Open until stopped.
+          await new Promise((done) =>
+            options.signal.addEventListener('abort', done),
+          );
+        },
+        notificationReadState: async () => readState(0),
+      },
+      () => token,
+    );
+    notifications.onEvent((event) => events.push(event));
+    const stop = notifications.follow();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(tokens).toEqual(['t1']);
+    token = 't2';
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(tokens).toEqual(['t1', 't2']);
+    expect(events).toEqual([{ type: 'notification.read' }]);
+    stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(tokens).toEqual(['t1', 't2']);
+  });
+});

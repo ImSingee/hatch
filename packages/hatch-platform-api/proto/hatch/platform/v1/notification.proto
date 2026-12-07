@@ -241,7 +241,7 @@ message NotificationResponse {
   // Absent once the user was removed.
   optional string responded_by_user_id = 2;
   string responded_by_name = 3;
-  // push | mobile | web | cli
+  // push | mobile | desktop | web | cli
   string via = 4;
   // Device that answered from the push itself.
   optional string destination_id = 5;
