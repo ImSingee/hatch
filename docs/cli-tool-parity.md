@@ -50,6 +50,7 @@ The capabilities below never had an Agent Tool.
 | Themes           | theme get / set / reset (personal), list / create / update / delete / check (shared library)        | ThemeService/GetTheme, SetTheme, ResetTheme for the caller's own active theme, accent and dock labels; ListThemes, CreateTheme, UpdateTheme, DeleteTheme, ValidateTheme on the shared library (presets and custom themes); clients restyle live |
 | Personal pins    | pin list / add / update / remove / reorder                                                          | PinService; the caller's App pins (several per App), dashboard pinned flags, App pin and dashboard order                                                                                                                                        |
 | Dashboards       | dashboard list / get / create / update / delete, dashboard widget available / add / layout / remove | DashboardService; settings, auto-refresh, widget placement and per-breakpoint layout; `dashboards.updated` event                                                                                                                                |
+| Agent chats      | agent session list / rename / delete                                                                | AgentService/ListSessions (paged, with each chat's activity), RenameSession, DeleteSession; a Run cannot delete the chat it runs in                                                                                                             |
 | Preferences      | preferences get / set                                                                               | PreferenceService Agent, Desk and InterfacePreferences; queue/steer default, background time, UI language                                                                                                                                       |
 | Server info      | server info                                                                                         | ServerService/GetServerInfo; commit and commit time of the running server build, as on Settings → About                                                                                                                                         |
 
@@ -542,9 +543,10 @@ bound to the device, so it has no CLI command. No Agent Tool is added.
 
 ## Known gaps
 
-`AgentService` (model catalog, Agent sessions) and `WorkspaceService`
-(workspace navigation, Dashboard auto-refresh) still accept only a native user
-session and have no `hatch` CLI commands. Pending chat messages (the queue/steer
+`AgentService` (model catalog, reading a chat's transcript, starting a chat)
+and `WorkspaceService` (workspace navigation, Dashboard auto-refresh) still
+accept only a native user session and have no `hatch` CLI commands; listing,
+renaming and deleting chats (`agent session list|rename|delete`) are covered. Pending chat messages (the queue/steer
 tray: send while a run works in either mode, edit, switch between queue and
 steer, cancel, Send now, resume) belong to the same gap: like sending a
 message, they are only `/api/agent/sessions/<id>/pending` HTTP routes for

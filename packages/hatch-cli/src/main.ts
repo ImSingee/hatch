@@ -28,6 +28,7 @@ import { parseModelCommand, runModel } from './model';
 import { parseProviderCommand, runProvider } from './provider';
 import { runDashboard } from './dashboard';
 import { runPin } from './pin';
+import { runAgent } from './agent';
 import { publicError } from './client';
 import { refreshRunEnvironment } from './run-credential';
 import { CliError } from './error';
@@ -172,6 +173,7 @@ try {
   else if (name === 'provider')
     await runProvider(args, offset, controller.signal);
   else if (name === 'pin') await runPin(args, offset, controller.signal);
+  else if (name === 'agent') await runAgent(args, offset, controller.signal);
   else if (name === 'dashboard')
     await runDashboard(args, offset, controller.signal);
   else if (name === 'preferences')

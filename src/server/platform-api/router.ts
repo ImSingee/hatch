@@ -33,9 +33,14 @@ import { createHandoff } from '~server/handoffs';
 import { updateDashboardAutoRefresh } from '~server/dashboard-settings';
 import {
   insertAgentSession,
-  listSessionSummaries,
+  decodeSessionCursor,
+  listSessionPage,
   loadSessionDetail,
 } from '~server/agent-session-store';
+import {
+  deleteAgentSession,
+  renameAgentSession,
+} from '~server/agent-session-actions';
 import { sessionOriginError } from '~server/session-http-auth';
 import { sdkPayload } from './sdk';
 import {
@@ -502,75 +507,115 @@ export function registerPlatformApi(
     },
     sessionOnly,
   );
-  router.service(
-    AgentService,
-    {
-      getModelCatalog: async () => {
-        const catalog = await getAgentModelCatalog();
-        return {
-          providers: catalog.providers.map((provider) => ({
-            ...provider,
-            catalogProviderId: provider.catalogProviderId ?? undefined,
-          })),
-          defaultModel: catalog.defaultModel ?? undefined,
-        };
-      },
-      listSessions: async (input) => ({
-        sessions: (await listSessionSummaries(input)).map((session) => ({
-          ...session,
-          providerId: session.providerId ?? undefined,
-          modelId: session.modelId ?? undefined,
+  // Chat listing and the row actions accept every credential (CLI parity);
+  // reading a transcript, starting chats and the model catalog stay
+  // session-only.
+  router.rpc(
+    AgentService.method.getModelCatalog,
+    async () => {
+      const catalog = await getAgentModelCatalog();
+      return {
+        providers: catalog.providers.map((provider) => ({
+          ...provider,
+          catalogProviderId: provider.catalogProviderId ?? undefined,
         })),
-      }),
-      createSession: (input) => insertAgentSession(input),
-      getSession: async (input) => {
-        const session = await loadSessionDetail(input.id);
-        if (!session) throw publicApiError('NOT_FOUND');
-        const active = session.activeRun;
-        return {
-          session: {
-            ...session,
-            providerId: session.providerId ?? undefined,
-            modelId: session.modelId ?? undefined,
-            runnerId: session.runnerId ?? undefined,
-            messages: session.messages.map((message) =>
-              fromJson(ValueSchema, message),
-            ),
-            activeRun: active
-              ? {
-                  ...active,
-                  userTurn: active.userTurn ?? undefined,
-                  pendingAsk: active.pendingAsk ?? undefined,
-                  answeredAskId: active.answeredAskId ?? undefined,
-                  pendingEnvRequest: active.pendingEnvRequest ?? undefined,
-                }
-              : undefined,
-            runs: session.runs.map((run) => ({
-              ...run,
-              completedAt: run.completedAt ?? undefined,
-              error: run.error ?? undefined,
-            })),
-            retry: session.retry
-              ? {
-                  ...session.retry,
-                  nextRetryAt: session.retry.nextRetryAt ?? undefined,
-                }
-              : undefined,
-            pending: {
-              paused: session.pending.paused,
-              messages: session.pending.messages.map((message) => ({
-                ...message,
-                content: message.content.map((part) =>
-                  fromJson(ValueSchema, part),
-                ),
-              })),
-            },
-          },
-        };
-      },
+        defaultModel: catalog.defaultModel ?? undefined,
+      };
     },
     sessionOnly,
   );
+  router.rpc(AgentService.method.listSessions, async (input) => {
+    const cursor =
+      input.cursor === undefined ? null : decodeSessionCursor(input.cursor);
+    if (input.cursor !== undefined && !cursor)
+      throw publicApiError(
+        'BAD_REQUEST',
+        'cursor is not the next_cursor of a previous page.',
+      );
+    const page = await listSessionPage({
+      appId: input.appId,
+      limit: input.limit,
+      cursor,
+    });
+    return {
+      sessions: page.sessions.map((session) => ({
+        ...session,
+        providerId: session.providerId ?? undefined,
+        modelId: session.modelId ?? undefined,
+      })),
+      nextCursor: page.nextCursor ?? undefined,
+    };
+  });
+  router.rpc(
+    AgentService.method.createSession,
+    (input) => insertAgentSession(input),
+    sessionOnly,
+  );
+  router.rpc(
+    AgentService.method.getSession,
+    async (input) => {
+      const session = await loadSessionDetail(input.id);
+      if (!session) throw publicApiError('NOT_FOUND');
+      const active = session.activeRun;
+      return {
+        session: {
+          ...session,
+          providerId: session.providerId ?? undefined,
+          modelId: session.modelId ?? undefined,
+          runnerId: session.runnerId ?? undefined,
+          messages: session.messages.map((message) =>
+            fromJson(ValueSchema, message),
+          ),
+          activeRun: active
+            ? {
+                ...active,
+                userTurn: active.userTurn ?? undefined,
+                pendingAsk: active.pendingAsk ?? undefined,
+                answeredAskId: active.answeredAskId ?? undefined,
+                pendingEnvRequest: active.pendingEnvRequest ?? undefined,
+              }
+            : undefined,
+          runs: session.runs.map((run) => ({
+            ...run,
+            completedAt: run.completedAt ?? undefined,
+            error: run.error ?? undefined,
+          })),
+          retry: session.retry
+            ? {
+                ...session.retry,
+                nextRetryAt: session.retry.nextRetryAt ?? undefined,
+              }
+            : undefined,
+          pending: {
+            paused: session.pending.paused,
+            messages: session.pending.messages.map((message) => ({
+              ...message,
+              content: message.content.map((part) =>
+                fromJson(ValueSchema, part),
+              ),
+            })),
+          },
+        },
+      };
+    },
+    sessionOnly,
+  );
+  router.rpc(AgentService.method.renameSession, async (input) => {
+    if (!(await renameAgentSession(input.id, input.title)))
+      throw publicApiError('NOT_FOUND');
+    return {};
+  });
+  router.rpc(AgentService.method.deleteSession, async (input, context) => {
+    // Deleting the chat would cancel the run and remove its own workspace.
+    if (context.values.get(publicApiContext).run?.sessionId === input.id)
+      throw publicApiError(
+        'CONFLICT',
+        'A Run cannot delete the chat it runs in.',
+      );
+    if (!(await deleteAgentSession(input.id)))
+      throw publicApiError('NOT_FOUND');
+    return {};
+  });
   router.rpc(
     AuthService.method.createHandoff,
     (_input, context) => {

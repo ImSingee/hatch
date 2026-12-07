@@ -5,12 +5,16 @@ package hatch.platform.v1;
 import "buf/validate/validate.proto";
 import "google/protobuf/struct.proto";
 
-// Interactive resources require a Better Auth user session, never API keys or Run JWTs.
+// ListSessions, RenameSession and DeleteSession accept every credential (a
+// Run cannot delete the chat it runs in); the other methods require a Better
+// Auth user session, never API keys or Run JWTs.
 service AgentService {
   rpc GetModelCatalog(GetModelCatalogRequest) returns (GetModelCatalogResponse);
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
+  rpc RenameSession(RenameSessionRequest) returns (RenameSessionResponse);
+  rpc DeleteSession(DeleteSessionRequest) returns (DeleteSessionResponse);
 }
 
 message GetModelCatalogRequest {}
@@ -47,9 +51,20 @@ message ListSessionsRequest {
     min_len: 1
     max_len: 200
   }];
+  // Chats per page; 0 returns every chat after the cursor.
+  uint32 limit = 2 [(buf.validate.field).uint32.lte = 100];
+  // The next_cursor of the previous page.
+  optional string cursor = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 400
+    pattern: "^[A-Za-z0-9_-]+$"
+  }];
 }
 message ListSessionsResponse {
+  // Newest activity first; ties by id, newest first.
   repeated AgentSessionSummary sessions = 1;
+  // Set when more chats follow this page.
+  optional string next_cursor = 2;
 }
 message AgentSessionSummary {
   string id = 1;
@@ -59,6 +74,10 @@ message AgentSessionSummary {
   optional string model_id = 5;
   uint32 message_count = 6;
   string updated_at = 7;
+  // working (a run is working), needs_input (a run waits for an answer or an
+  // environment value), failed (the latest run failed and none is active) or
+  // idle.
+  string activity = 8;
 }
 message CreateSessionRequest {
   optional string title = 1 [(buf.validate.field).string.max_len = 200];
@@ -96,6 +115,28 @@ message GetSessionRequest {
 message GetSessionResponse {
   AgentSession session = 1;
 }
+message RenameSessionRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  // Trimmed; must not be blank.
+  string title = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+    pattern: "\\S"
+  }];
+}
+message RenameSessionResponse {}
+message DeleteSessionRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+}
+// The chat is gone with its runs (an active run is stopped first),
+// attachments and Runner workspace.
+message DeleteSessionResponse {}
 message AgentSession {
   string id = 1;
   string title = 2;

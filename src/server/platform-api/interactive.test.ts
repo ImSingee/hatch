@@ -417,7 +417,6 @@ describe('interactive Platform API contracts and authority', () => {
       expect((await call('AppService/ListApps', { headers })).status).toBe(200);
       for (const [path, body] of [
         ['AgentService/GetModelCatalog', {}],
-        ['AgentService/ListSessions', {}],
         ['AgentService/GetSession', { id: runSession }],
         ['AgentService/CreateSession', {}],
         ['AuthService/CreateHandoff', {}],
@@ -459,6 +458,179 @@ describe('interactive Platform API contracts and authority', () => {
         })
       ).status,
     ).toBe(403);
+  });
+
+  it('pages chats with their activity and renames and deletes them with every credential type', async () => {
+    const keyResponse = await authCall(
+      'api-key/create',
+      { name: 'Chat list test' },
+      { cookie },
+    );
+    const key = ((await keyResponse.json()) as { key: string }).key;
+    const runnerId = 'chat-list-test-runner';
+    const at = (minute: number) =>
+      new Date(`2026-12-01T10:${String(minute).padStart(2, '0')}:00.000Z`);
+    // Newest first: working, needs input, answered, failed, idle, then two
+    // chats with the same time that sort by id.
+    const chats = [
+      { id: 'chat-g', minute: 50 },
+      { id: 'chat-f', minute: 40 },
+      { id: 'chat-e', minute: 35 },
+      { id: 'chat-d', minute: 30 },
+      { id: 'chat-c', minute: 20 },
+      { id: 'chat-b', minute: 10 },
+      { id: 'chat-a', minute: 10 },
+    ];
+    for (const chat of chats)
+      await db.insert(schema.agentSessions).values({
+        id: chat.id,
+        title: `Title ${chat.id}`,
+        updatedAt: at(chat.minute),
+      });
+    const run = (
+      sessionId: string,
+      status: 'running' | 'blocked' | 'failed' | 'completed',
+      extra: Partial<typeof schema.agentRuns.$inferInsert> = {},
+      createdAt = at(0),
+    ) =>
+      db.insert(schema.agentRuns).values({
+        id: randomUUID(),
+        sessionId,
+        runnerId,
+        status,
+        providerId: 'fixture',
+        modelId: 'fixture',
+        input: { text: 'fixture' },
+        createdAt,
+        leaseExpiresAt: new Date(Date.now() + 90_000),
+        ...extra,
+      });
+    const ask = { askId: 'ask-1', questions: [] };
+    await run('chat-g', 'failed', {}, at(1));
+    await run('chat-g', 'running', {}, at(2));
+    await run('chat-f', 'blocked', { pendingAsk: ask });
+    await run('chat-e', 'blocked', {
+      pendingAsk: ask,
+      pendingAnswer: { askId: 'ask-1', answers: [] },
+    });
+    await run('chat-d', 'completed', {}, at(1));
+    await run('chat-d', 'failed', {}, at(2));
+    await run('chat-c', 'failed', {}, at(1));
+    await run('chat-c', 'completed', {}, at(2));
+
+    const list = async (
+      headers: Record<string, string>,
+      body: Record<string, unknown> = {},
+    ) => {
+      const response = await call('AgentService/ListSessions', {
+        headers,
+        body,
+      });
+      return {
+        status: response.status,
+        body: (await response.json()) as {
+          sessions?: { id: string; activity: string }[];
+          nextCursor?: string;
+        },
+      };
+    };
+    // Without a limit every chat comes back at once, as shipped clients ask.
+    const all = await list({});
+    expect(all.status).toBe(200);
+    expect(all.body.nextCursor).toBeUndefined();
+    expect(
+      all.body.sessions!.map((session) => [session.id, session.activity]),
+    ).toEqual([
+      ['chat-g', 'working'],
+      ['chat-f', 'needs_input'],
+      ['chat-e', 'working'],
+      ['chat-d', 'failed'],
+      ['chat-c', 'idle'],
+      ['chat-b', 'idle'],
+      ['chat-a', 'idle'],
+    ]);
+    // Pages walk the same order with an API key; a chat that gets activity
+    // meanwhile moves to the top and does not shift the later pages.
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 10; page += 1) {
+      const result = await list(
+        { 'x-api-key': key },
+        { limit: 3, ...(cursor ? { cursor } : {}) },
+      );
+      expect(result.status).toBe(200);
+      seen.push(...result.body.sessions!.map((session) => session.id));
+      if (page === 0)
+        await db
+          .update(schema.agentSessions)
+          .set({ updatedAt: at(59) })
+          .where(eq(schema.agentSessions.id, 'chat-b'));
+      cursor = result.body.nextCursor;
+      if (!cursor) break;
+    }
+    expect(seen).toEqual([
+      'chat-g',
+      'chat-f',
+      'chat-e',
+      'chat-d',
+      'chat-c',
+      'chat-a',
+    ]);
+    expect((await list({}, { limit: 101 })).status).toBe(400);
+    expect((await list({}, { cursor: 'not-a-cursor' })).status).toBe(400);
+
+    // A Run lists, renames and deletes other chats, but not its own.
+    const runId = randomUUID();
+    await db.insert(schema.agentSessions).values({ id: 'chat-run' });
+    await run('chat-run', 'running', { id: runId });
+    const now = Math.floor(Date.now() / 1000);
+    const jwt = await auth.api.signJWT({
+      body: {
+        payload: {
+          sub: runId,
+          sid: 'chat-run',
+          rnr: runnerId,
+          iat: now,
+          exp: now + 90,
+          jti: randomUUID(),
+        },
+      },
+    });
+    const runHeaders = { authorization: `Bearer ${jwt.token}` };
+    expect((await list(runHeaders, { limit: 1 })).body.sessions).toHaveLength(
+      1,
+    );
+    const rename = (headers: Record<string, string>, body: unknown) =>
+      call('AgentService/RenameSession', { headers, body });
+    expect(
+      (await rename(runHeaders, { id: 'chat-c', title: '  Packing list ' }))
+        .status,
+    ).toBe(200);
+    expect(
+      await db.query.agentSessions.findFirst({
+        where: { id: 'chat-c' },
+        columns: { title: true },
+      }),
+    ).toEqual({ title: 'Packing list' });
+    expect((await rename({}, { id: 'chat-c', title: '   ' })).status).toBe(400);
+    expect((await rename({}, { id: 'missing', title: 'T' })).status).toBe(404);
+    const remove = (headers: Record<string, string>, id: string) =>
+      call('AgentService/DeleteSession', { headers, body: { id } });
+    const own = await remove(runHeaders, 'chat-run');
+    expect(own.status).toBe(409);
+    expect(
+      await db.query.agentSessions.findFirst({ where: { id: 'chat-run' } }),
+    ).toBeDefined();
+    expect((await remove({ 'x-api-key': key }, 'chat-a')).status).toBe(200);
+    expect((await remove(runHeaders, 'chat-b')).status).toBe(200);
+    expect(
+      (
+        await db.query.agentSessions.findMany({
+          where: { id: { in: ['chat-a', 'chat-b'] } },
+        })
+      ).length,
+    ).toBe(0);
+    expect((await remove({}, 'chat-a')).status).toBe(404);
   });
 
   it('reads and writes personal preferences with every credential type', async () => {

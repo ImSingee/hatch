@@ -23,7 +23,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_hatch_platform_v1_agent: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch1oYXRjaC9wbGF0Zm9ybS92MS9hZ2VudC5wcm90bxIRaGF0Y2gucGxhdGZvcm0udjEiGAoWR2V0TW9kZWxDYXRhbG9nUmVxdWVzdCKNAQoXR2V0TW9kZWxDYXRhbG9nUmVzcG9uc2USMwoJcHJvdmlkZXJzGAEgAygLMiAuaGF0Y2gucGxhdGZvcm0udjEuQWdlbnRQcm92aWRlchI9Cg1kZWZhdWx0X21vZGVsGAIgASgLMiYuaGF0Y2gucGxhdGZvcm0udjEuQWdlbnRNb2RlbFNlbGVjdGlvbiKSAQoNQWdlbnRQcm92aWRlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEi0KBm1vZGVscxgDIAMoCzIdLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50TW9kZWwSIAoTY2F0YWxvZ19wcm92aWRlcl9pZBgEIAEoCUgAiAEBQhYKFF9jYXRhbG9nX3Byb3ZpZGVyX2lkIrABCgpBZ2VudE1vZGVsEgoKAmlkGAEgASgJEhAKCG1vZGVsX2lkGAIgASgJEgwKBG5hbWUYAyABKAkSEQoJcmVhc29uaW5nGAQgASgIEhYKDmNvbnRleHRfd2luZG93GAUgASgBEhIKCm1heF90b2tlbnMYBiABKAESFwoPdGhpbmtpbmdfbGV2ZWxzGAcgAygJEh4KFmRlZmF1bHRfdGhpbmtpbmdfbGV2ZWwYCCABKAkiVAoTQWdlbnRNb2RlbFNlbGVjdGlvbhITCgtwcm92aWRlcl9pZBgBIAEoCRIQCghtb2RlbF9pZBgCIAEoCRIWCg50aGlua2luZ19sZXZlbBgDIAEoCSJBChNMaXN0U2Vzc2lvbnNSZXF1ZXN0Eh8KBmFwcF9pZBgBIAEoCUIKukgHcgUQARjIAUgAiAEBQgkKB19hcHBfaWQiUAoUTGlzdFNlc3Npb25zUmVzcG9uc2USOAoIc2Vzc2lvbnMYASADKAsyJi5oYXRjaC5wbGF0Zm9ybS52MS5BZ2VudFNlc3Npb25TdW1tYXJ5IroBChNBZ2VudFNlc3Npb25TdW1tYXJ5EgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB2FwcF9pZHMYAyADKAkSGAoLcHJvdmlkZXJfaWQYBCABKAlIAIgBARIVCghtb2RlbF9pZBgFIAEoCUgBiAEBEhUKDW1lc3NhZ2VfY291bnQYBiABKA0SEgoKdXBkYXRlZF9hdBgHIAEoCUIOCgxfcHJvdmlkZXJfaWRCCwoJX21vZGVsX2lkIogCChRDcmVhdGVTZXNzaW9uUmVxdWVzdBIcCgV0aXRsZRgBIAEoCUIIukgFcgMYyAFIAIgBARIkCgtwcm92aWRlcl9pZBgCIAEoCUIKukgHcgUQARjIAUgBiAEBEiEKCG1vZGVsX2lkGAMgASgJQgq6SAdyBRABGMgBSAKIAQESTwoOdGhpbmtpbmdfbGV2ZWwYBCABKAlCMrpIL3ItUgNvZmZSB21pbmltYWxSA2xvd1IGbWVkaXVtUgRoaWdoUgV4aGlnaFIDbWF4SAOIAQFCCAoGX3RpdGxlQg4KDF9wcm92aWRlcl9pZEILCglfbW9kZWxfaWRCEQoPX3RoaW5raW5nX2xldmVsIiMKFUNyZWF0ZVNlc3Npb25SZXNwb25zZRIKCgJpZBgBIAEoCSIrChFHZXRTZXNzaW9uUmVxdWVzdBIWCgJpZBgBIAEoCUIKukgHcgUQARjIASJGChJHZXRTZXNzaW9uUmVzcG9uc2USMAoHc2Vzc2lvbhgBIAEoCzIfLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50U2Vzc2lvbiLWAwoMQWdlbnRTZXNzaW9uEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB2FwcF9pZHMYAyADKAkSGAoLcHJvdmlkZXJfaWQYBCABKAlIAIgBARIVCghtb2RlbF9pZBgFIAEoCUgBiAEBEhIKCnVwZGF0ZWRfYXQYBiABKAkSKAoIbWVzc2FnZXMYByADKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUSNQoKYWN0aXZlX3J1bhgIIAEoCzIhLmhhdGNoLnBsYXRmb3JtLnYxLkFjdGl2ZUFnZW50UnVuEi8KBHJ1bnMYCSADKAsyIS5oYXRjaC5wbGF0Zm9ybS52MS5BZ2VudFJ1blRpbWluZxITCgtzZXJ2ZXJfdGltZRgKIAEoCRIxCgVyZXRyeRgLIAEoCzIiLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UmV0cnlTdGF0ZRIWCglydW5uZXJfaWQYDCABKAlIAogBARI4CgdwZW5kaW5nGA0gASgLMicuaGF0Y2gucGxhdGZvcm0udjEuQWdlbnRQZW5kaW5nTWVzc2FnZXNCDgoMX3Byb3ZpZGVyX2lkQgsKCV9tb2RlbF9pZEIMCgpfcnVubmVyX2lkImAKFEFnZW50UGVuZGluZ01lc3NhZ2VzEg4KBnBhdXNlZBgBIAEoCBI4CghtZXNzYWdlcxgCIAMoCzImLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UGVuZGluZ01lc3NhZ2UiuwIKE0FnZW50UGVuZGluZ01lc3NhZ2USCgoCaWQYASABKAkSDAoEbW9kZRgCIAEoCRIOCgZzdGF0dXMYAyABKAkSJwoHY29udGVudBgEIAMoCzIWLmdvb2dsZS5wcm90b2J1Zi5WYWx1ZRIMCgR0ZXh0GAUgASgJEjQKBmltYWdlcxgGIAMoCzIkLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UGVuZGluZ0ltYWdlEj4KC2F0dGFjaG1lbnRzGAcgAygLMikuaGF0Y2gucGxhdGZvcm0udjEuQWdlbnRQZW5kaW5nQXR0YWNobWVudBITCgtwcm92aWRlcl9pZBgIIAEoCRIQCghtb2RlbF9pZBgJIAEoCRISCgpjcmVhdGVkX2F0GAogASgJEhIKCnVwZGF0ZWRfYXQYCyABKAkiNAoRQWdlbnRQZW5kaW5nSW1hZ2USDAoEZGF0YRgBIAEoCRIRCgltaW1lX3R5cGUYAiABKAkiUwoWQWdlbnRQZW5kaW5nQXR0YWNobWVudBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhEKCW1pbWVfdHlwZRgDIAEoCRIMCgRzaXplGAQgASgBIpoCCg5BY3RpdmVBZ2VudFJ1bhIKCgJpZBgBIAEoCRIOCgZzdGF0dXMYAiABKAkSEgoKc3RhcnRlZF9hdBgDIAEoCRIWCgl1c2VyX3R1cm4YBCABKAVIAIgBARI3CgtwZW5kaW5nX2FzaxgFIAEoCzIiLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UGVuZGluZ0FzaxIcCg9hbnN3ZXJlZF9hc2tfaWQYBiABKAlIAYgBARJHChNwZW5kaW5nX2Vudl9yZXF1ZXN0GAcgASgLMiouaGF0Y2gucGxhdGZvcm0udjEuQWdlbnRQZW5kaW5nRW52aXJvbm1lbnRCDAoKX3VzZXJfdHVybkISChBfYW5zd2VyZWRfYXNrX2lkIp0BCg5BZ2VudFJ1blRpbWluZxIKCgJpZBgBIAEoCRIOCgZzdGF0dXMYAiABKAkSEQoJdXNlcl90dXJuGAMgASgFEhIKCnN0YXJ0ZWRfYXQYBCABKAkSGQoMY29tcGxldGVkX2F0GAUgASgJSACIAQESEgoFZXJyb3IYBiABKAlIAYgBAUIPCg1fY29tcGxldGVkX2F0QggKBl9lcnJvciKlAQoPQWdlbnRSZXRyeVN0YXRlEg4KBnJ1bl9pZBgBIAEoCRIRCgl1c2VyX3R1cm4YAiABKAUSDwoHYXR0ZW1wdBgDIAEoBRIUCgxtYXhfYXR0ZW1wdHMYBCABKAUSGgoNbmV4dF9yZXRyeV9hdBgFIAEoCUgAiAEBEhoKEndhaXRpbmdfZm9yX3J1bm5lchgGIAEoCEIQCg5fbmV4dF9yZXRyeV9hdCJWCg9BZ2VudFBlbmRpbmdBc2sSDgoGYXNrX2lkGAEgASgJEjMKCXF1ZXN0aW9ucxgCIAMoCzIgLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UXVlc3Rpb24ifAoNQWdlbnRRdWVzdGlvbhIKCgJpZBgBIAEoCRIOCgZwcm9tcHQYAiABKAkSFgoOYWxsb3dfbXVsdGlwbGUYAyABKAgSNwoHb3B0aW9ucxgEIAMoCzImLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UXVlc3Rpb25PcHRpb24iMAoTQWdlbnRRdWVzdGlvbk9wdGlvbhIKCgJpZBgBIAEoCRINCgVsYWJlbBgCIAEoCSJ9ChdBZ2VudFBlbmRpbmdFbnZpcm9ubWVudBISCgpyZXF1ZXN0X2lkGAEgASgJEg4KBnJlYXNvbhgCIAEoCRI+Cgl2YXJpYWJsZXMYAyADKAsyKy5oYXRjaC5wbGF0Zm9ybS52MS5BZ2VudEVudmlyb25tZW50VmFyaWFibGUiTAoYQWdlbnRFbnZpcm9ubWVudFZhcmlhYmxlEgsKA2tleRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIOCgZzZWNyZXQYAyABKAgymAMKDEFnZW50U2VydmljZRJoCg9HZXRNb2RlbENhdGFsb2cSKS5oYXRjaC5wbGF0Zm9ybS52MS5HZXRNb2RlbENhdGFsb2dSZXF1ZXN0GiouaGF0Y2gucGxhdGZvcm0udjEuR2V0TW9kZWxDYXRhbG9nUmVzcG9uc2USXwoMTGlzdFNlc3Npb25zEiYuaGF0Y2gucGxhdGZvcm0udjEuTGlzdFNlc3Npb25zUmVxdWVzdBonLmhhdGNoLnBsYXRmb3JtLnYxLkxpc3RTZXNzaW9uc1Jlc3BvbnNlEmIKDUNyZWF0ZVNlc3Npb24SJy5oYXRjaC5wbGF0Zm9ybS52MS5DcmVhdGVTZXNzaW9uUmVxdWVzdBooLmhhdGNoLnBsYXRmb3JtLnYxLkNyZWF0ZVNlc3Npb25SZXNwb25zZRJZCgpHZXRTZXNzaW9uEiQuaGF0Y2gucGxhdGZvcm0udjEuR2V0U2Vzc2lvblJlcXVlc3QaJS5oYXRjaC5wbGF0Zm9ybS52MS5HZXRTZXNzaW9uUmVzcG9uc2ViBnByb3RvMw',
+    'Ch1oYXRjaC9wbGF0Zm9ybS92MS9hZ2VudC5wcm90bxIRaGF0Y2gucGxhdGZvcm0udjEiGAoWR2V0TW9kZWxDYXRhbG9nUmVxdWVzdCKNAQoXR2V0TW9kZWxDYXRhbG9nUmVzcG9uc2USMwoJcHJvdmlkZXJzGAEgAygLMiAuaGF0Y2gucGxhdGZvcm0udjEuQWdlbnRQcm92aWRlchI9Cg1kZWZhdWx0X21vZGVsGAIgASgLMiYuaGF0Y2gucGxhdGZvcm0udjEuQWdlbnRNb2RlbFNlbGVjdGlvbiKSAQoNQWdlbnRQcm92aWRlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEi0KBm1vZGVscxgDIAMoCzIdLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50TW9kZWwSIAoTY2F0YWxvZ19wcm92aWRlcl9pZBgEIAEoCUgAiAEBQhYKFF9jYXRhbG9nX3Byb3ZpZGVyX2lkIrABCgpBZ2VudE1vZGVsEgoKAmlkGAEgASgJEhAKCG1vZGVsX2lkGAIgASgJEgwKBG5hbWUYAyABKAkSEQoJcmVhc29uaW5nGAQgASgIEhYKDmNvbnRleHRfd2luZG93GAUgASgBEhIKCm1heF90b2tlbnMYBiABKAESFwoPdGhpbmtpbmdfbGV2ZWxzGAcgAygJEh4KFmRlZmF1bHRfdGhpbmtpbmdfbGV2ZWwYCCABKAkiVAoTQWdlbnRNb2RlbFNlbGVjdGlvbhITCgtwcm92aWRlcl9pZBgBIAEoCRIQCghtb2RlbF9pZBgCIAEoCRIWCg50aGlua2luZ19sZXZlbBgDIAEoCSKXAQoTTGlzdFNlc3Npb25zUmVxdWVzdBIfCgZhcHBfaWQYASABKAlCCrpIB3IFEAEYyAFIAIgBARIWCgVsaW1pdBgCIAEoDUIHukgEKgIYZBIxCgZjdXJzb3IYAyABKAlCHLpIGXIXEAEYkAMyEF5bQS1aYS16MC05Xy1dKyRIAYgBAUIJCgdfYXBwX2lkQgkKB19jdXJzb3IiegoUTGlzdFNlc3Npb25zUmVzcG9uc2USOAoIc2Vzc2lvbnMYASADKAsyJi5oYXRjaC5wbGF0Zm9ybS52MS5BZ2VudFNlc3Npb25TdW1tYXJ5EhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIswBChNBZ2VudFNlc3Npb25TdW1tYXJ5EgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB2FwcF9pZHMYAyADKAkSGAoLcHJvdmlkZXJfaWQYBCABKAlIAIgBARIVCghtb2RlbF9pZBgFIAEoCUgBiAEBEhUKDW1lc3NhZ2VfY291bnQYBiABKA0SEgoKdXBkYXRlZF9hdBgHIAEoCRIQCghhY3Rpdml0eRgIIAEoCUIOCgxfcHJvdmlkZXJfaWRCCwoJX21vZGVsX2lkIogCChRDcmVhdGVTZXNzaW9uUmVxdWVzdBIcCgV0aXRsZRgBIAEoCUIIukgFcgMYyAFIAIgBARIkCgtwcm92aWRlcl9pZBgCIAEoCUIKukgHcgUQARjIAUgBiAEBEiEKCG1vZGVsX2lkGAMgASgJQgq6SAdyBRABGMgBSAKIAQESTwoOdGhpbmtpbmdfbGV2ZWwYBCABKAlCMrpIL3ItUgNvZmZSB21pbmltYWxSA2xvd1IGbWVkaXVtUgRoaWdoUgV4aGlnaFIDbWF4SAOIAQFCCAoGX3RpdGxlQg4KDF9wcm92aWRlcl9pZEILCglfbW9kZWxfaWRCEQoPX3RoaW5raW5nX2xldmVsIiMKFUNyZWF0ZVNlc3Npb25SZXNwb25zZRIKCgJpZBgBIAEoCSIrChFHZXRTZXNzaW9uUmVxdWVzdBIWCgJpZBgBIAEoCUIKukgHcgUQARjIASJGChJHZXRTZXNzaW9uUmVzcG9uc2USMAoHc2Vzc2lvbhgBIAEoCzIfLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50U2Vzc2lvbiJNChRSZW5hbWVTZXNzaW9uUmVxdWVzdBIWCgJpZBgBIAEoCUIKukgHcgUQARjIARIdCgV0aXRsZRgCIAEoCUIOukgLcgkQARjIATICXFMiFwoVUmVuYW1lU2Vzc2lvblJlc3BvbnNlIi4KFERlbGV0ZVNlc3Npb25SZXF1ZXN0EhYKAmlkGAEgASgJQgq6SAdyBRABGMgBIhcKFURlbGV0ZVNlc3Npb25SZXNwb25zZSLWAwoMQWdlbnRTZXNzaW9uEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB2FwcF9pZHMYAyADKAkSGAoLcHJvdmlkZXJfaWQYBCABKAlIAIgBARIVCghtb2RlbF9pZBgFIAEoCUgBiAEBEhIKCnVwZGF0ZWRfYXQYBiABKAkSKAoIbWVzc2FnZXMYByADKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUSNQoKYWN0aXZlX3J1bhgIIAEoCzIhLmhhdGNoLnBsYXRmb3JtLnYxLkFjdGl2ZUFnZW50UnVuEi8KBHJ1bnMYCSADKAsyIS5oYXRjaC5wbGF0Zm9ybS52MS5BZ2VudFJ1blRpbWluZxITCgtzZXJ2ZXJfdGltZRgKIAEoCRIxCgVyZXRyeRgLIAEoCzIiLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UmV0cnlTdGF0ZRIWCglydW5uZXJfaWQYDCABKAlIAogBARI4CgdwZW5kaW5nGA0gASgLMicuaGF0Y2gucGxhdGZvcm0udjEuQWdlbnRQZW5kaW5nTWVzc2FnZXNCDgoMX3Byb3ZpZGVyX2lkQgsKCV9tb2RlbF9pZEIMCgpfcnVubmVyX2lkImAKFEFnZW50UGVuZGluZ01lc3NhZ2VzEg4KBnBhdXNlZBgBIAEoCBI4CghtZXNzYWdlcxgCIAMoCzImLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UGVuZGluZ01lc3NhZ2UiuwIKE0FnZW50UGVuZGluZ01lc3NhZ2USCgoCaWQYASABKAkSDAoEbW9kZRgCIAEoCRIOCgZzdGF0dXMYAyABKAkSJwoHY29udGVudBgEIAMoCzIWLmdvb2dsZS5wcm90b2J1Zi5WYWx1ZRIMCgR0ZXh0GAUgASgJEjQKBmltYWdlcxgGIAMoCzIkLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UGVuZGluZ0ltYWdlEj4KC2F0dGFjaG1lbnRzGAcgAygLMikuaGF0Y2gucGxhdGZvcm0udjEuQWdlbnRQZW5kaW5nQXR0YWNobWVudBITCgtwcm92aWRlcl9pZBgIIAEoCRIQCghtb2RlbF9pZBgJIAEoCRISCgpjcmVhdGVkX2F0GAogASgJEhIKCnVwZGF0ZWRfYXQYCyABKAkiNAoRQWdlbnRQZW5kaW5nSW1hZ2USDAoEZGF0YRgBIAEoCRIRCgltaW1lX3R5cGUYAiABKAkiUwoWQWdlbnRQZW5kaW5nQXR0YWNobWVudBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhEKCW1pbWVfdHlwZRgDIAEoCRIMCgRzaXplGAQgASgBIpoCCg5BY3RpdmVBZ2VudFJ1bhIKCgJpZBgBIAEoCRIOCgZzdGF0dXMYAiABKAkSEgoKc3RhcnRlZF9hdBgDIAEoCRIWCgl1c2VyX3R1cm4YBCABKAVIAIgBARI3CgtwZW5kaW5nX2FzaxgFIAEoCzIiLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UGVuZGluZ0FzaxIcCg9hbnN3ZXJlZF9hc2tfaWQYBiABKAlIAYgBARJHChNwZW5kaW5nX2Vudl9yZXF1ZXN0GAcgASgLMiouaGF0Y2gucGxhdGZvcm0udjEuQWdlbnRQZW5kaW5nRW52aXJvbm1lbnRCDAoKX3VzZXJfdHVybkISChBfYW5zd2VyZWRfYXNrX2lkIp0BCg5BZ2VudFJ1blRpbWluZxIKCgJpZBgBIAEoCRIOCgZzdGF0dXMYAiABKAkSEQoJdXNlcl90dXJuGAMgASgFEhIKCnN0YXJ0ZWRfYXQYBCABKAkSGQoMY29tcGxldGVkX2F0GAUgASgJSACIAQESEgoFZXJyb3IYBiABKAlIAYgBAUIPCg1fY29tcGxldGVkX2F0QggKBl9lcnJvciKlAQoPQWdlbnRSZXRyeVN0YXRlEg4KBnJ1bl9pZBgBIAEoCRIRCgl1c2VyX3R1cm4YAiABKAUSDwoHYXR0ZW1wdBgDIAEoBRIUCgxtYXhfYXR0ZW1wdHMYBCABKAUSGgoNbmV4dF9yZXRyeV9hdBgFIAEoCUgAiAEBEhoKEndhaXRpbmdfZm9yX3J1bm5lchgGIAEoCEIQCg5fbmV4dF9yZXRyeV9hdCJWCg9BZ2VudFBlbmRpbmdBc2sSDgoGYXNrX2lkGAEgASgJEjMKCXF1ZXN0aW9ucxgCIAMoCzIgLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UXVlc3Rpb24ifAoNQWdlbnRRdWVzdGlvbhIKCgJpZBgBIAEoCRIOCgZwcm9tcHQYAiABKAkSFgoOYWxsb3dfbXVsdGlwbGUYAyABKAgSNwoHb3B0aW9ucxgEIAMoCzImLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UXVlc3Rpb25PcHRpb24iMAoTQWdlbnRRdWVzdGlvbk9wdGlvbhIKCgJpZBgBIAEoCRINCgVsYWJlbBgCIAEoCSJ9ChdBZ2VudFBlbmRpbmdFbnZpcm9ubWVudBISCgpyZXF1ZXN0X2lkGAEgASgJEg4KBnJlYXNvbhgCIAEoCRI+Cgl2YXJpYWJsZXMYAyADKAsyKy5oYXRjaC5wbGF0Zm9ybS52MS5BZ2VudEVudmlyb25tZW50VmFyaWFibGUiTAoYQWdlbnRFbnZpcm9ubWVudFZhcmlhYmxlEgsKA2tleRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIOCgZzZWNyZXQYAyABKAgy4AQKDEFnZW50U2VydmljZRJoCg9HZXRNb2RlbENhdGFsb2cSKS5oYXRjaC5wbGF0Zm9ybS52MS5HZXRNb2RlbENhdGFsb2dSZXF1ZXN0GiouaGF0Y2gucGxhdGZvcm0udjEuR2V0TW9kZWxDYXRhbG9nUmVzcG9uc2USXwoMTGlzdFNlc3Npb25zEiYuaGF0Y2gucGxhdGZvcm0udjEuTGlzdFNlc3Npb25zUmVxdWVzdBonLmhhdGNoLnBsYXRmb3JtLnYxLkxpc3RTZXNzaW9uc1Jlc3BvbnNlEmIKDUNyZWF0ZVNlc3Npb24SJy5oYXRjaC5wbGF0Zm9ybS52MS5DcmVhdGVTZXNzaW9uUmVxdWVzdBooLmhhdGNoLnBsYXRmb3JtLnYxLkNyZWF0ZVNlc3Npb25SZXNwb25zZRJZCgpHZXRTZXNzaW9uEiQuaGF0Y2gucGxhdGZvcm0udjEuR2V0U2Vzc2lvblJlcXVlc3QaJS5oYXRjaC5wbGF0Zm9ybS52MS5HZXRTZXNzaW9uUmVzcG9uc2USYgoNUmVuYW1lU2Vzc2lvbhInLmhhdGNoLnBsYXRmb3JtLnYxLlJlbmFtZVNlc3Npb25SZXF1ZXN0GiguaGF0Y2gucGxhdGZvcm0udjEuUmVuYW1lU2Vzc2lvblJlc3BvbnNlEmIKDURlbGV0ZVNlc3Npb24SJy5oYXRjaC5wbGF0Zm9ybS52MS5EZWxldGVTZXNzaW9uUmVxdWVzdBooLmhhdGNoLnBsYXRmb3JtLnYxLkRlbGV0ZVNlc3Npb25SZXNwb25zZWIGcHJvdG8z',
     [file_buf_validate_validate, file_google_protobuf_struct],
   );
 
@@ -195,6 +195,20 @@ export type ListSessionsRequest =
      * @generated from field: optional string app_id = 1;
      */
     appId?: string | undefined;
+
+    /**
+     * Chats per page; 0 returns every chat after the cursor.
+     *
+     * @generated from field: uint32 limit = 2;
+     */
+    limit: number;
+
+    /**
+     * The next_cursor of the previous page.
+     *
+     * @generated from field: optional string cursor = 3;
+     */
+    cursor?: string | undefined;
   };
 
 /**
@@ -211,9 +225,18 @@ export const ListSessionsRequestSchema: GenMessage<ListSessionsRequest> =
 export type ListSessionsResponse =
   Message<'hatch.platform.v1.ListSessionsResponse'> & {
     /**
+     * Newest activity first; ties by id, newest first.
+     *
      * @generated from field: repeated hatch.platform.v1.AgentSessionSummary sessions = 1;
      */
     sessions: AgentSessionSummary[];
+
+    /**
+     * Set when more chats follow this page.
+     *
+     * @generated from field: optional string next_cursor = 2;
+     */
+    nextCursor?: string | undefined;
   };
 
 /**
@@ -263,6 +286,15 @@ export type AgentSessionSummary =
      * @generated from field: string updated_at = 7;
      */
     updatedAt: string;
+
+    /**
+     * working (a run is working), needs_input (a run waits for an answer or an
+     * environment value), failed (the latest run failed and none is active) or
+     * idle.
+     *
+     * @generated from field: string activity = 8;
+     */
+    activity: string;
   };
 
 /**
@@ -368,6 +400,82 @@ export const GetSessionResponseSchema: GenMessage<GetSessionResponse> =
   messageDesc(file_hatch_platform_v1_agent, 11);
 
 /**
+ * @generated from message hatch.platform.v1.RenameSessionRequest
+ */
+export type RenameSessionRequest =
+  Message<'hatch.platform.v1.RenameSessionRequest'> & {
+    /**
+     * @generated from field: string id = 1;
+     */
+    id: string;
+
+    /**
+     * Trimmed; must not be blank.
+     *
+     * @generated from field: string title = 2;
+     */
+    title: string;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.RenameSessionRequest.
+ * Use `create(RenameSessionRequestSchema)` to create a new message.
+ */
+export const RenameSessionRequestSchema: GenMessage<RenameSessionRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_agent, 12);
+
+/**
+ * @generated from message hatch.platform.v1.RenameSessionResponse
+ */
+export type RenameSessionResponse =
+  Message<'hatch.platform.v1.RenameSessionResponse'> & {};
+
+/**
+ * Describes the message hatch.platform.v1.RenameSessionResponse.
+ * Use `create(RenameSessionResponseSchema)` to create a new message.
+ */
+export const RenameSessionResponseSchema: GenMessage<RenameSessionResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_agent, 13);
+
+/**
+ * @generated from message hatch.platform.v1.DeleteSessionRequest
+ */
+export type DeleteSessionRequest =
+  Message<'hatch.platform.v1.DeleteSessionRequest'> & {
+    /**
+     * @generated from field: string id = 1;
+     */
+    id: string;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.DeleteSessionRequest.
+ * Use `create(DeleteSessionRequestSchema)` to create a new message.
+ */
+export const DeleteSessionRequestSchema: GenMessage<DeleteSessionRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_agent, 14);
+
+/**
+ * The chat is gone with its runs (an active run is stopped first),
+ * attachments and Runner workspace.
+ *
+ * @generated from message hatch.platform.v1.DeleteSessionResponse
+ */
+export type DeleteSessionResponse =
+  Message<'hatch.platform.v1.DeleteSessionResponse'> & {};
+
+/**
+ * Describes the message hatch.platform.v1.DeleteSessionResponse.
+ * Use `create(DeleteSessionResponseSchema)` to create a new message.
+ */
+export const DeleteSessionResponseSchema: GenMessage<DeleteSessionResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_agent, 15);
+
+/**
  * @generated from message hatch.platform.v1.AgentSession
  */
 export type AgentSession = Message<'hatch.platform.v1.AgentSession'> & {
@@ -454,7 +562,7 @@ export type AgentSession = Message<'hatch.platform.v1.AgentSession'> & {
  */
 export const AgentSessionSchema: GenMessage<AgentSession> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 12);
+  messageDesc(file_hatch_platform_v1_agent, 16);
 
 /**
  * @generated from message hatch.platform.v1.AgentPendingMessages
@@ -482,7 +590,7 @@ export type AgentPendingMessages =
  */
 export const AgentPendingMessagesSchema: GenMessage<AgentPendingMessages> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 13);
+  messageDesc(file_hatch_platform_v1_agent, 17);
 
 /**
  * @generated from message hatch.platform.v1.AgentPendingMessage
@@ -559,7 +667,7 @@ export type AgentPendingMessage =
  */
 export const AgentPendingMessageSchema: GenMessage<AgentPendingMessage> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 14);
+  messageDesc(file_hatch_platform_v1_agent, 18);
 
 /**
  * @generated from message hatch.platform.v1.AgentPendingImage
@@ -585,7 +693,7 @@ export type AgentPendingImage =
  */
 export const AgentPendingImageSchema: GenMessage<AgentPendingImage> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 15);
+  messageDesc(file_hatch_platform_v1_agent, 19);
 
 /**
  * @generated from message hatch.platform.v1.AgentPendingAttachment
@@ -619,7 +727,7 @@ export type AgentPendingAttachment =
  */
 export const AgentPendingAttachmentSchema: GenMessage<AgentPendingAttachment> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 16);
+  messageDesc(file_hatch_platform_v1_agent, 20);
 
 /**
  * @generated from message hatch.platform.v1.ActiveAgentRun
@@ -667,7 +775,7 @@ export type ActiveAgentRun = Message<'hatch.platform.v1.ActiveAgentRun'> & {
  */
 export const ActiveAgentRunSchema: GenMessage<ActiveAgentRun> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 17);
+  messageDesc(file_hatch_platform_v1_agent, 21);
 
 /**
  * @generated from message hatch.platform.v1.AgentRunTiming
@@ -710,7 +818,7 @@ export type AgentRunTiming = Message<'hatch.platform.v1.AgentRunTiming'> & {
  */
 export const AgentRunTimingSchema: GenMessage<AgentRunTiming> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 18);
+  messageDesc(file_hatch_platform_v1_agent, 22);
 
 /**
  * @generated from message hatch.platform.v1.AgentRetryState
@@ -762,7 +870,7 @@ export type AgentRetryState = Message<'hatch.platform.v1.AgentRetryState'> & {
  */
 export const AgentRetryStateSchema: GenMessage<AgentRetryState> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 19);
+  messageDesc(file_hatch_platform_v1_agent, 23);
 
 /**
  * @generated from message hatch.platform.v1.AgentPendingAsk
@@ -785,7 +893,7 @@ export type AgentPendingAsk = Message<'hatch.platform.v1.AgentPendingAsk'> & {
  */
 export const AgentPendingAskSchema: GenMessage<AgentPendingAsk> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 20);
+  messageDesc(file_hatch_platform_v1_agent, 24);
 
 /**
  * @generated from message hatch.platform.v1.AgentQuestion
@@ -818,7 +926,7 @@ export type AgentQuestion = Message<'hatch.platform.v1.AgentQuestion'> & {
  */
 export const AgentQuestionSchema: GenMessage<AgentQuestion> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 21);
+  messageDesc(file_hatch_platform_v1_agent, 25);
 
 /**
  * @generated from message hatch.platform.v1.AgentQuestionOption
@@ -842,7 +950,7 @@ export type AgentQuestionOption =
  */
 export const AgentQuestionOptionSchema: GenMessage<AgentQuestionOption> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 22);
+  messageDesc(file_hatch_platform_v1_agent, 26);
 
 /**
  * @generated from message hatch.platform.v1.AgentPendingEnvironment
@@ -871,7 +979,7 @@ export type AgentPendingEnvironment =
  */
 export const AgentPendingEnvironmentSchema: GenMessage<AgentPendingEnvironment> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 23);
+  messageDesc(file_hatch_platform_v1_agent, 27);
 
 /**
  * @generated from message hatch.platform.v1.AgentEnvironmentVariable
@@ -900,10 +1008,12 @@ export type AgentEnvironmentVariable =
  */
 export const AgentEnvironmentVariableSchema: GenMessage<AgentEnvironmentVariable> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_agent, 24);
+  messageDesc(file_hatch_platform_v1_agent, 28);
 
 /**
- * Interactive resources require a Better Auth user session, never API keys or Run JWTs.
+ * ListSessions, RenameSession and DeleteSession accept every credential (a
+ * Run cannot delete the chat it runs in); the other methods require a Better
+ * Auth user session, never API keys or Run JWTs.
  *
  * @generated from service hatch.platform.v1.AgentService
  */
@@ -939,5 +1049,21 @@ export const AgentService: GenService<{
     methodKind: 'unary';
     input: typeof GetSessionRequestSchema;
     output: typeof GetSessionResponseSchema;
+  };
+  /**
+   * @generated from rpc hatch.platform.v1.AgentService.RenameSession
+   */
+  renameSession: {
+    methodKind: 'unary';
+    input: typeof RenameSessionRequestSchema;
+    output: typeof RenameSessionResponseSchema;
+  };
+  /**
+   * @generated from rpc hatch.platform.v1.AgentService.DeleteSession
+   */
+  deleteSession: {
+    methodKind: 'unary';
+    input: typeof DeleteSessionRequestSchema;
+    output: typeof DeleteSessionResponseSchema;
   };
 }> = /*@__PURE__*/ serviceDesc(file_hatch_platform_v1_agent, 0);
