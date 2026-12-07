@@ -578,6 +578,28 @@ export function launchParams(
 }
 
 /**
+ * How the page tells its surface whether the App started. A page that failed
+ * stays failed: an engine error reported while the module ran is not undone
+ * by the module finishing, so `started` never follows `failed`.
+ */
+export function createStartReport(
+  post: (message: PlayerMessage) => void,
+  fail: (message: string) => void,
+): { failed: (message: string) => void; started: () => void } {
+  let hasFailed = false;
+  return {
+    failed(message) {
+      hasFailed = true;
+      fail(message);
+      post({ type: 'failed', message });
+    },
+    started() {
+      if (!hasFailed) post({ type: 'started' });
+    },
+  };
+}
+
+/**
  * A widget surface's grid units on their way to the App. A change before
  * the App runs becomes its launch units; a change while it starts is sent
  * once it has started, when its widget listens; later ones go at once.
@@ -791,14 +813,9 @@ export async function startNativePlayer(): Promise<void> {
     return true;
   };
   // Shown on the page, and told to the surface (a Desk widget shows its
-  // own error state). A page that failed stays failed: an engine error
-  // while the module ran is not undone by the module finishing.
-  let hasFailed = false;
-  const failed = (message: string) => {
-    hasFailed = true;
-    fail(message);
-    post({ type: 'failed', message });
-  };
+  // own error state).
+  const startReport = createStartReport(post, fail);
+  const failed = startReport.failed;
   // The user's theme once the platform has answered; until then, and on
   // a platform that does not, the page's own theme for the accent.
   let instance: InstanceNativeTheme | null = null;
@@ -1021,7 +1038,7 @@ export async function startNativePlayer(): Promise<void> {
       ),
     });
     unitsRelay?.started();
-    if (!hasFailed) post({ type: 'started' });
+    startReport.started();
     created.preloadSides(sides);
   } catch (error) {
     failed(error instanceof Error ? error.message : String(error));

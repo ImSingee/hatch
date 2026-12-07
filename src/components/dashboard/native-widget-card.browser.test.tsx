@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import type { DashboardItem } from '~server/dashboards';
@@ -20,6 +20,7 @@ import { WidgetCard } from './widget-card';
 type PlayerWindow = Window & {
   received?: { type: string; [key: string]: unknown }[];
   surfacePort?: MessagePort;
+  connects?: number;
 };
 
 const item: DashboardItem = {
@@ -50,11 +51,19 @@ async function renderNativeWidget() {
     component: function Harness() {
       const [w, setW] = useState(4);
       const [refreshSignal, setRefreshSignal] = useState(0);
+      const [appSlug, setAppSlug] = useState(item.appSlug);
+      const shown = useMemo(() => ({ ...item, appSlug }), [appSlug]);
       return (
         <MantineProvider>
           <QueryClientProvider client={queryClient}>
             <button type="button" onClick={() => setW(6)}>
               Widen
+            </button>
+            <button
+              type="button"
+              onClick={() => setAppSlug('native-garden-north')}
+            >
+              Rename App
             </button>
             <button
               type="button"
@@ -68,7 +77,7 @@ async function renderNativeWidget() {
             >
               <div style={{ width: 420, height: 280 }}>
                 <WidgetCard
-                  item={item}
+                  item={shown}
                   geometry={{ id: item.id, x: 0, y: 0, w, h: 3 }}
                   editing={false}
                   refreshSignal={refreshSignal}
@@ -278,4 +287,53 @@ test('shows the error state when the widget fails to start, and tries again', as
   await expect
     .element(screen.getByText('This widget didn’t load'))
     .not.toBeInTheDocument();
+});
+
+test('connects each player document once, however its load is reported', async () => {
+  const { screen, frame, player, received } = await renderNativeWidget();
+  await vi.waitFor(() => expect(received('init')).toHaveLength(1));
+  expect(player().connects).toBe(1);
+
+  // A document can be connected from its `load` event, or at once when it
+  // had loaded before the card looked; then its `load` event, still queued,
+  // arrives as well. The player takes one `connect`, so a second one would
+  // leave the card talking to nobody.
+  frame().dispatchEvent(new Event('load'));
+  frame().dispatchEvent(new Event('load'));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(player().connects).toBe(1);
+  expect(received('init')).toHaveLength(1);
+
+  player().surfacePort!.postMessage({ type: 'started' });
+  await expect.element(screen.getByText('Loading…')).not.toBeInTheDocument();
+});
+
+test('starts a new frame at the new address when the App is renamed', async () => {
+  const { screen, frame, player, received } = await renderNativeWidget();
+  await vi.waitFor(() => expect(received('init')).toHaveLength(1));
+  player().surfacePort!.postMessage({ type: 'started' });
+  player().surfacePort!.postMessage({
+    type: 'widget-refreshable',
+    supported: true,
+  });
+  await expect
+    .element(screen.getByRole('button', { name: 'Refresh widget' }))
+    .toBeEnabled();
+  const first = frame();
+
+  await screen.getByRole('button', { name: 'Rename App' }).click();
+  await vi.waitFor(() =>
+    expect(frame().getAttribute('src')).toBe(
+      '/app/native-garden-north/embed/?surface=widget%3Abeds',
+    ),
+  );
+  // A new player page starts from scratch, in a frame of its own.
+  expect(frame()).not.toBe(first);
+  await expect.element(screen.getByText('Loading…')).toBeInTheDocument();
+  expect(screen.container.querySelector('[aria-label="Refresh widget"]')).toBe(
+    null,
+  );
+  await vi.waitFor(() => expect(received('init')).toHaveLength(1));
+  player().surfacePort!.postMessage({ type: 'started' });
+  await expect.element(screen.getByText('Loading…')).not.toBeInTheDocument();
 });

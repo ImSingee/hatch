@@ -197,6 +197,10 @@ export function useNativeWidgetFrame({
 
     let port: MessagePort | null = null;
     let startTimer: ReturnType<typeof setTimeout> | undefined;
+    // The player document this run connected. A document that had loaded
+    // before the effect ran can still have its `load` event queued, so both
+    // ways in can reach the same document; the player takes one `connect`.
+    let connected: Document | null = null;
     const close = () => {
       clearTimeout(startTimer);
       if (port) {
@@ -212,6 +216,8 @@ export function useNativeWidgetFrame({
       try {
         // The frame's initial `about:blank` document is not the player.
         if (win.location.href === 'about:blank') return;
+        if (frame.contentDocument === connected) return;
+        connected = frame.contentDocument;
         close();
         if (!isNativePlayer(frame)) {
           // The App is no longer native, or its page did not load.

@@ -1,6 +1,7 @@
 /** What the native App player passes the App at launch (`host.params`). */
 import { describe, expect, it } from 'vitest';
 import {
+  createStartReport,
   createUnitsRelay,
   launchParams,
   surfaceGrant,
@@ -156,5 +157,33 @@ describe('the grid units of a widget surface', () => {
     relay.launch();
     relay.started();
     expect(sent).toEqual([]);
+  });
+});
+
+describe('what a player page reports about starting', () => {
+  it('never reports started after the page failed', () => {
+    const posted: unknown[] = [];
+    const shown: string[] = [];
+    const report = createStartReport(
+      (message) => posted.push(message),
+      (message) => shown.push(message),
+    );
+    // An engine error while the module runs, then the module finishes.
+    report.failed('Pump gauge cannot draw');
+    report.started();
+    expect(posted).toEqual([
+      { type: 'failed', message: 'Pump gauge cannot draw' },
+    ]);
+    expect(shown).toEqual(['Pump gauge cannot draw']);
+  });
+
+  it('reports started when nothing failed', () => {
+    const posted: unknown[] = [];
+    const report = createStartReport(
+      (message) => posted.push(message),
+      () => {},
+    );
+    report.started();
+    expect(posted).toEqual([{ type: 'started' }]);
   });
 });

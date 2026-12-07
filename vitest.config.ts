@@ -18,8 +18,15 @@ const NATIVE_PLAYER_FIXTURE = `<!doctype html>
 <title>Native player</title>
 <script>
   window.received = [];
+  // Every \`connect\` the card sends; like the player, the page takes only
+  // the first.
+  window.connects = 0;
   addEventListener('message', (event) => {
+    if (event.data?.type === 'connect') window.connects += 1;
+  });
+  addEventListener('message', function onConnect(event) {
     if (event.data?.protocol !== 'hatch.app-surface/1' || !event.ports[0]) return;
+    removeEventListener('message', onConnect);
     const port = event.ports[0];
     window.surfacePort = port;
     port.onmessage = (message) => {
