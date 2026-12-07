@@ -36,11 +36,10 @@ import type {
 } from '../host/contract';
 import type { HostApps } from '../host/api';
 import type { Ctx } from './ctx';
+import { createIcons } from './icons';
 
 /** How often the list is read again: Apps are deployed from elsewhere. */
 const REFRESH_MS = 30_000;
-/** Icons are read this many at a time. */
-const ICON_READS = 4;
 
 export type AppsState = ReturnType<typeof createApps>;
 
@@ -56,8 +55,8 @@ export function createApps(ctx: Ctx) {
   const sessions = signal<AppSessions>(NO_APP_SESSIONS);
   /** Why an App's last session ended, until it opens again. */
   const ended = signal<Readonly<Record<string, AppsClosedReason>>>({});
-  /** Icons as `data:` URLs by icon path; `null` once one failed. */
-  const icons = signal<Readonly<Record<string, string | null>>>({});
+  const iconReader = createIcons(ctx.instance);
+  const { icons } = iconReader;
   let attempts = 0;
   let disposed = false;
   /** Sessions the host ended while no App held them (`hostEnded`). */
@@ -92,32 +91,6 @@ export function createApps(ctx: Ctx) {
    * waits for all of them, since a host may hand back the same session,
    * which one of those closes would end. */
   const outstanding = inFlight();
-  const iconQueue: string[] = [];
-  let iconReaders = 0;
-
-  /** Reads the icons not read yet, a few at a time. */
-  const readIcons = (list: readonly AppSummary[]) => {
-    const known = untracked(icons);
-    for (const app of list)
-      if (
-        app.iconPath &&
-        !Object.hasOwn(known, app.iconPath) &&
-        !iconQueue.includes(app.iconPath)
-      )
-        iconQueue.push(app.iconPath);
-    while (iconReaders < ICON_READS && iconQueue.length > 0) {
-      iconReaders++;
-      void (async () => {
-        for (let path = iconQueue.shift(); path; path = iconQueue.shift()) {
-          const icon = await ctx.instance.appIcon(path, 64).catch(() => null);
-          if (disposed) return;
-          icons.set({ ...untracked(icons), [path]: icon });
-        }
-        iconReaders--;
-      })();
-    }
-  };
-
   const refresh = oneAtATime(() =>
     ctx.instance
       .listApps()
@@ -133,7 +106,7 @@ export function createApps(ctx: Ctx) {
         );
         apps.set(list);
         loadFailed.set(null);
-        readIcons(list);
+        iconReader.read(list);
       })
       .catch((error) => {
         if (!isCancelled(error)) loadFailed.set(error);
@@ -420,6 +393,7 @@ export function createApps(ctx: Ctx) {
     /** Signed out, or another user or instance: this UI's Apps end too. */
     dispose() {
       disposed = true;
+      iconReader.dispose();
       clearInterval(timer);
       unlisten();
       for (const sessionId of runningSessions(untracked(sessions)))
