@@ -130,7 +130,7 @@ export class PushRegistrar {
     const token = (
       suppliedToken ?? (await this.platform.apnsToken())
     ).toLowerCase();
-    if (!/^[0-9a-f]{16,200}$/.test(token))
+    if (!/^[0-9a-f]{16,512}$/.test(token))
       throw new MobileError(
         'push_unavailable',
         'This phone did not receive a valid push token.',

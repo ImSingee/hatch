@@ -2169,6 +2169,17 @@ describe('notification center authority', () => {
       ((await current.json()) as { destination?: { type: string } })
         .destination,
     ).toMatchObject({ type: 'device' });
+    // APNs device tokens vary in length; simulators issue 128-byte ones.
+    const longToken = await call('NotificationService/RegisterDevice', {
+      headers: session,
+      body: { ...device, apnsToken: 'ab'.repeat(128) },
+    });
+    expect(longToken.status).toBe(200);
+    const oversizedToken = await call('NotificationService/RegisterDevice', {
+      headers: session,
+      body: { ...device, apnsToken: 'ab'.repeat(256) + 'a' },
+    });
+    expect(oversizedToken.status).toBe(400);
 
     await authCall('sign-out', {}, { cookie: user.cookie });
     const after = await call('NotificationService/ListDestinations', {
