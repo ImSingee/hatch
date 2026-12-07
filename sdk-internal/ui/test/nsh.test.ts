@@ -5,7 +5,9 @@
  * keep the detail and survive resizes, toast actions run, the library follows
  * the shell's theme, sections and stack pages keep the shell's route and
  * title, notification cards draw what the platform compiles on every look
- * and take answers, and the gallery builds for release with every class
+ * and take answers, composers send only outside a composition, list rows
+ * swipe, open menus and page, a page that does not scroll fills its pane,
+ * and the gallery builds for release with every class
  * resolved.
  * Skipped where `nsh` is not installed (not on `PATH`, `~/.local/bin` or
  * `~/.nsh/bin`), except in CI, which installs the pinned release; set
@@ -128,6 +130,12 @@ describe.skipIf(!nsh)('with NSH', () => {
     writeCardCases(path.join(root, 'app'));
     expect(run(['test', 'app/card.test.tsx'], root)).toMatch(
       /^ok\n[\s\S]*18 passed/,
+    );
+  }, 240_000);
+
+  it('sends from the composer only outside a composition, swipes and pages rows, and fills a page that does not scroll', () => {
+    expect(run(['test', 'app/chat.test.tsx'], fixture('chat'))).toMatch(
+      /^ok\n[\s\S]*40 passed/,
     );
   }, 240_000);
 

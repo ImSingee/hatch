@@ -24,6 +24,12 @@ export const ChromeContext = context<{ inShell: boolean }>({ inShell: false });
  * scrolls its content clear of it. */
 export const BottomChromeContext = context<() => string>(() => '');
 
+/** How tall the shell's bar below a section is, in points (reactive; 0
+ * without one): the bottom bar `AppShell` draws under the section on
+ * Android and the web, with the safe area beneath it. A page that fills the
+ * section leaves the safe area to it, and the keyboard rises over it. */
+export const BarBelowContext = context<() => number>(() => 0);
+
 /** Whether an `AppShell` shows its bottom tab bar, which toasts rise above. */
 export const bottomBarShown = signal(false);
 

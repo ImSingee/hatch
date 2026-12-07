@@ -1,0 +1,346 @@
+import { expect, open, test } from 'nsh/test';
+
+const log = (app: { texts(): string[] }) =>
+  app.texts().find((text) => text.startsWith('log:')) ?? '';
+
+for (const platform of ['macos', 'web'] as const) {
+  test(`${platform}: Return sends and empties the field`, async () => {
+    const app = await open('./main.tsx', { platform });
+    await app.type('label:Message', 'Plan the beds');
+    await app.submit('label:Message');
+    expect(log(app)).toBe('log:plain:Plan the beds');
+    expect(app.value('label:Message')).toBe('');
+  });
+
+  test(`${platform}: the Return that ends a composition does not send`, async () => {
+    const app = await open('./main.tsx', { platform });
+    await app.type('label:Message', 'Plan ');
+    await app.compose('label:Message', 'nihao');
+    await app.submit('label:Message');
+    expect(log(app)).toBe('log:');
+    await app.wait(300);
+    await app.submit('label:Message');
+    expect(log(app)).toBe('log:plain:Plan');
+  });
+}
+
+test('ios: Return starts a line; the send button sends', async () => {
+  const app = await open('./main.tsx', { platform: 'ios' });
+  await app.type('label:Message', 'Plan the beds');
+  await app.submit('label:Message');
+  expect(log(app)).toBe('log:');
+  await app.press('label:Send >> nth=0');
+  expect(log(app)).toBe('log:plain:Plan the beds');
+});
+
+test('ios: nothing sends while a composition is under way', async () => {
+  const app = await open('./main.tsx', { platform: 'ios' });
+  // The first composer's: each composer of the page has one.
+  const send = 'label:Send >> nth=0';
+  await app.type('label:Message', 'Plan ');
+  expect(app.enabled(send)).toBe(true);
+  await app.compose('label:Message', 'ni');
+  expect(app.enabled(send)).toBe(false);
+  await app.compose('label:Message', '');
+  expect(app.enabled(send)).toBe(true);
+});
+
+test('an empty message does not send', async () => {
+  const app = await open('./main.tsx', { platform: 'macos' });
+  await app.type('label:Message', '   ');
+  await app.submit('label:Message');
+  expect(log(app)).toBe('log:');
+});
+
+test('a running Agent is stopped, or takes a queued message', async () => {
+  const app = await open('./main.tsx', { platform: 'macos' });
+  await app.type('label:Running message', 'Wait');
+  await app.submit('label:Running message');
+  expect(log(app)).toBe('log:');
+  // The running composer's; the queued one has a stop button too.
+  await app.press('label:Stop >> nth=0');
+  expect(log(app)).toBe('log:running:stop');
+  await app.type('label:Queued message', 'Next');
+  await app.submit('label:Queued message');
+  expect(log(app)).toBe('log:running:stop|queued:Next');
+});
+
+test('an uploading attachment holds the message until removed', async () => {
+  const app = await open('./main.tsx', { platform: 'macos' });
+  await app.type('label:Upload message', 'With a file');
+  await app.submit('label:Upload message');
+  expect(log(app)).toBe('log:');
+  await app.press('label:Remove plan.pdf');
+  await app.submit('label:Upload message');
+  expect(log(app)).toBe('log:upload:With a file');
+});
+
+test('a send the App refuses keeps the draft', async () => {
+  const app = await open('./main.tsx', { platform: 'macos' });
+  await app.type('label:Kept message', 'Try again');
+  await app.submit('label:Kept message');
+  expect(log(app)).toBe('log:kept:Try again');
+  expect(app.value('label:Kept message')).toBe('Try again');
+});
+
+test('a slow send takes only the sent text out of the field', async () => {
+  const app = await open('./main.tsx', { platform: 'macos' });
+  await app.type('label:Slow message', 'First');
+  await app.submit('label:Slow message');
+  await app.type('label:Slow message', ' second');
+  await app.press('label:Deliver');
+  await app.wait(50);
+  expect(log(app)).toBe('log:slow:First');
+  expect(app.value('label:Slow message')).toBe('second');
+});
+
+test('android: the send button ends a composition, then sends', async () => {
+  const app = await open('./main.tsx', { platform: 'android' });
+  const send = 'label:Send >> nth=0';
+  await app.type('label:Message', 'Plan ');
+  await app.compose('label:Message', 'ok');
+  expect(app.enabled(send)).toBe(true);
+  // The press reaches the button while the field still composes: the
+  // button takes the focus off the field to end the composition and waits
+  // for the end. Headless, that blur reports no end (the wait for one is
+  // unit-tested), so this drives the other way out: after a second the
+  // button sends what the field holds.
+  await app.press(send);
+  await app.wait(50);
+  expect(log(app)).toBe('log:');
+  await app.wait(1000);
+  // A headless composition is not in the value; on Android the composed
+  // word is.
+  expect(log(app)).toBe('log:plain:Plan');
+  expect(app.value('label:Message')).toBe('');
+});
+
+for (const [shell, enabled] of [
+  ['android', true],
+  ['ios', false],
+] as const) {
+  test(`the web player follows the platform its shell names: ${shell}`, async () => {
+    // The Mobile app's WebView runs the web player and names its platform
+    // (`?platform=`): on Android the send button ends a composition, on iOS
+    // it waits. (A touch browser that names none waits too: unit-tested,
+    // as headless web is a desktop.)
+    const app = await open('./main.tsx', {
+      platform: 'web',
+      // A host that handles a call is one the app sees (`host.available()`).
+      host: {
+        params: { platform: shell },
+        handlers: { 'hatch.native.supports': false },
+      },
+    });
+    await app.type('label:Message', 'Plan ');
+    await app.compose('label:Message', 'ni');
+    expect(app.enabled('label:Send >> nth=0')).toBe(enabled);
+  });
+}
+
+test('a disabled composer neither stops nor removes attachments', async () => {
+  const app = await open('./main.tsx');
+  // The third Stop is the locked composer's (after Running and Queued).
+  expect(app.enabled('label:Stop >> nth=2')).toBe(false);
+  expect(app.enabled('label:Remove map.png')).toBe(false);
+});
+
+test('ios: a swipe reveals the row actions, a press runs one', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  await app.press('label:Archive');
+  expect(log(app)).toBe('log:archive:Row 1');
+});
+
+test('ios: a press on a swiped row closes it, a second opens it', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  await app.press('label:Row 1, A row');
+  expect(log(app)).toBe('log:');
+  await app.wait(500);
+  await app.press('label:Row 1, A row');
+  expect(log(app)).toBe('log:open:Row 1');
+});
+
+test('ios: the swipe actions follow the row as the App changes it', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  await app.press('label:Archive all');
+  await app.wait(300);
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  expect(app.shows('label:Archive')).toBe(false);
+  await app.press('label:Restore');
+  expect(log(app)).toBe('log:restore:Row 1');
+});
+
+test('ios: an open row closes when its actions change in number', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  expect(app.shows('label:Archive')).toBe(true);
+  await app.press('label:Allow pins');
+  await app.wait(800);
+  expect(app.shows('label:Archive')).toBe(false);
+  await app.drag('label:Row 1, A row', { x: -300 });
+  await app.wait(500);
+  await app.press('label:Pin');
+  expect(log(app)).toBe('log:pin:Row 1');
+});
+
+test('ios: an open row closes when an action goes away', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  await app.press('label:Forbid deletes');
+  await app.wait(800);
+  expect(app.shows('label:Archive')).toBe(false);
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  expect(app.shows('label:Archive')).toBe(true);
+  expect(app.shows('label:Delete')).toBe(false);
+});
+
+test('ios: a closed row leaves a drag toward the end alone', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  await app.dragAndHold('label:Row 1, A row', { x: 200 });
+  expect(app.shows('label:Archive')).toBe(false);
+  await app.drop();
+});
+
+test('ios: a disabled row runs none of its swipe actions', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  await app.drag('label:Row 1, A row', { x: -200 });
+  await app.wait(500);
+  expect(app.enabled('label:Archive')).toBe(true);
+  await app.press('label:Lock rows');
+  expect(app.enabled('label:Archive')).toBe(false);
+  expect(app.enabled('label:Delete')).toBe(false);
+});
+
+test('ios: a vertical drag scrolls instead of swiping', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  await app.drag('label:Row 1, A row', { y: -200 });
+  await app.wait(500);
+  expect(app.shows('label:Archive')).toBe(false);
+});
+
+for (const platform of ['macos', 'web', 'ios'] as const) {
+  test(`${platform}: the context menu runs the row actions`, async () => {
+    const app = await open('./rows.tsx', { platform });
+    if (platform === 'ios') await app.longPress('label:Row 3, A row');
+    else await app.rightClick('label:Row 3, A row');
+    await app.press('label:Delete');
+    expect(log(app)).toBe('log:delete:Row 3');
+  });
+}
+
+test('the status is read with the row', async () => {
+  const app = await open('./rows.tsx', { platform: 'macos' });
+  expect(app.shows('label:Row 0, Running, A row')).toBe(true);
+});
+
+test('loads pages until the rows fill the screen, then as it scrolls', async () => {
+  const app = await open('./rows.tsx', { platform: 'ios' });
+  const loaded = () =>
+    Number(
+      /loaded:(\d+)/.exec(
+        app.texts().find((text) => text.startsWith('loaded:')) ?? '',
+      )?.[1] ?? 0,
+    );
+  await app.waitUntil(() => loaded() > 6);
+  await app.wait(300);
+  const filled = loaded();
+  expect(filled).toBeLessThan(60);
+  await app.scroll('label:Rows', 4000);
+  await app.waitUntil(() => loaded() > filled);
+});
+
+for (const platform of ['ios', 'android', 'macos', 'web'] as const) {
+  test(`${platform}: a page that does not scroll fills the pane above the composer`, async () => {
+    const app = await open('./fill.tsx', { platform });
+    const thread = app.layout('label:Messages');
+    const composer = app.layout('label:Message');
+    expect(thread).not.toBeNull();
+    expect(composer).not.toBeNull();
+    if (!thread || !composer) return;
+    expect(thread.height).toBeGreaterThan(300);
+    expect(composer.y).toBeGreaterThan(thread.y + thread.height - 1);
+    expect(app.shows('text:Message 39')).toBe(true);
+    expect(app.shows('text:Message 0')).toBe(false);
+    // On iOS and Android the tab bar stays clear of the composer.
+    const bar = app.layout('label:Sections');
+    if (bar && (platform === 'ios' || platform === 'android'))
+      expect(composer.y + composer.height).toBeLessThan(bar.y + 1);
+  });
+}
+
+test('android: a page that does not scroll leaves the safe area to the bar below it', async () => {
+  const app = await open('./fill.tsx', {
+    platform: 'android',
+    safeArea: { bottom: 24 },
+  });
+  const composer = app.layout('label:Message');
+  const bar = app.layout('label:Sections');
+  expect(composer).not.toBeNull();
+  expect(bar).not.toBeNull();
+  if (!composer || !bar) return;
+  // The navigation bar holds the safe area under it: the page above it
+  // does not keep that space again.
+  expect(bar.y - (composer.y + composer.height)).toBeLessThan(24);
+});
+
+for (const entry of ['./first.tsx', './first-page.tsx']) {
+  test(`${entry}: an empty paged list loads its first page`, async () => {
+    const app = await open(entry, { platform: 'ios' });
+    await app.waitFor('text:Bed 0');
+    expect(app.shows('text:Bed 5')).toBe(true);
+  });
+}
+
+test('an ask card keeps the draft the App holds when it is made again', async () => {
+  const app = await open('./ask.tsx');
+  await app.press('label:South bed');
+  await app.press('label:Other');
+  await app.type('label:Your answer', 'Patio pots');
+  await app.press('label:Hide card');
+  await app.press('label:Show card');
+  expect(app.accessibility('label:South bed')?.checked).toBe('true');
+  expect(app.accessibility('label:North bed')?.checked).toBe('false');
+  expect(app.value('label:Your answer')).toBe('Patio pots');
+});
+
+test('a load asked for while a page loads runs when it ends', async () => {
+  const app = await open('./late.tsx', { platform: 'ios' });
+  await app.waitUntil(() => app.texts().includes('loaded:20'));
+});
+
+test('ios: a back label keeps its width unless it would reach the title', async () => {
+  const app = await open('./back.tsx', { platform: 'ios' });
+  await app.press('label:Open note');
+  await app.wait(600);
+  // "Settings" in full, as before pages could be filled: the button is
+  // as wide as its label needs, past the title area's start (96).
+  const back = app.layout('label:Back');
+  expect(back && back.width).toBeGreaterThan(100);
+  // A long title after a long one: its back label is long too.
+  await app.press('label:Open long');
+  await app.wait(600);
+  await app.press('label:Open long');
+  await app.wait(600);
+  const longBack = app.layout('label:Back');
+  const title = app.layout('role:header[Write the allotment newsletter]');
+  expect(longBack && title).toBeTruthy();
+  if (!longBack || !title) return;
+  expect(longBack.x + longBack.width).toBeLessThanOrEqual(title.x);
+});
+
+for (const platform of ['macos', 'web'] as const) {
+  test(`${platform}: a page that does not scroll and hides its title has no bar`, async () => {
+    const app = await open('./bare.tsx', { platform });
+    expect(app.layout('text:Top line')?.y).toBe(0);
+  });
+}

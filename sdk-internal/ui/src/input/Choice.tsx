@@ -311,41 +311,64 @@ export function RadioGroup(props: RadioGroupProps): JSX.Element {
       error={error()}
       required={props.required}
     >
-      <BaseRadioGroup
-        accessibilityLabel={props.label}
-        class={
-          props.direction === 'row'
-            ? 'flex-row flex-wrap gap-x-5 gap-y-2'
-            : 'gap-2'
-        }
-      >
-        <Each of={props.options} key={(option) => option.value}>
-          {(option) => (
-            <Radio
-              checked={field.get() === option().value}
-              disabled={props.disabled || option().disabled || form?.disabled()}
-              onChange={() => field.set(option().value)}
-              accessibilityLabel={option().label}
-              class={`${STYLE.row} ${props.direction === 'row' ? 'self-auto' : ''} ${FOCUS_RING}`}
-            >
-              <View class={STYLE.radio}>
-                {STYLE.radioRing ? (
-                  <View class={STYLE.radioRing}>
-                    <View class={STYLE.radioDot} />
-                  </View>
-                ) : (
-                  <View class={STYLE.radioDot} />
-                )}
-              </View>
-              <ChoiceLabel
-                label={option().label}
-                description={option().description}
-              />
-            </Radio>
-          )}
-        </Each>
-      </BaseRadioGroup>
+      <RadioRows
+        label={props.label}
+        options={props.options}
+        value={field.get()}
+        onChange={(value) => field.set(value)}
+        disabled={props.disabled === true || (form?.disabled() ?? false)}
+        direction={props.direction}
+      />
     </PlainField>
+  );
+}
+
+/** The radios of a group without its label and error: `RadioGroup`'s,
+ * and an `AskCard` question's under its Markdown prompt. Internal. */
+export function RadioRows(props: {
+  /** The group's name for screen readers. */
+  label: string;
+  options: readonly RadioOption[];
+  value: string | null | undefined;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  direction?: 'column' | 'row';
+}): JSX.Element {
+  return (
+    <BaseRadioGroup
+      accessibilityLabel={props.label}
+      class={
+        props.direction === 'row'
+          ? 'flex-row flex-wrap gap-x-5 gap-y-2'
+          : 'gap-2'
+      }
+    >
+      <Each of={props.options} key={(option) => option.value}>
+        {(option) => (
+          <Radio
+            checked={props.value === option().value}
+            disabled={props.disabled || option().disabled}
+            onChange={() => props.onChange(option().value)}
+            accessibilityLabel={option().label}
+            class={`${STYLE.row} ${props.direction === 'row' ? 'self-auto' : ''} ${FOCUS_RING}`}
+          >
+            <View class={STYLE.radio}>
+              {STYLE.radioRing ? (
+                <View class={STYLE.radioRing}>
+                  <View class={STYLE.radioDot} />
+                </View>
+              ) : (
+                <View class={STYLE.radioDot} />
+              )}
+            </View>
+            <ChoiceLabel
+              label={option().label}
+              description={option().description}
+            />
+          </Radio>
+        )}
+      </Each>
+    </BaseRadioGroup>
   );
 }
 

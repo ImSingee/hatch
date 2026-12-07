@@ -48,6 +48,7 @@ const sections = [
   'Cards',
   'Feedback',
   'Navigation',
+  'Chat',
   'Patterns',
 ];
 
@@ -99,8 +100,10 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(out, `${name}.png`) });
 }
 
+/** Opens a section by its tab, whose name may end in its badge ("Data,
+ * 99+"). */
 async function section(page: Page, name: string): Promise<void> {
-  await page.getByRole('tab', { name, exact: true }).click();
+  await page.getByRole('tab', { name: new RegExp(`^${name}(, .+)?$`) }).click();
   await page.waitForTimeout(150);
 }
 
@@ -513,6 +516,47 @@ async function controlHeights(page: Page): Promise<string[]> {
   return found;
 }
 
+/**
+ * A finger swipes a conversation open and taps it while the row is still
+ * springing open: the row must spring all the way back. (A spring the tap
+ * interrupted once moved the row's offset under the closing one and left
+ * it shifted, its actions gone.)
+ */
+async function swipeRow(page: Page, prefix: string): Promise<void> {
+  await section(page, 'Chat');
+  const row = page.getByText('Sort the seed catalogue').first();
+  const box = await row.boundingBox();
+  if (!box) {
+    problems.push(`${prefix}: no conversation row to swipe`);
+    return;
+  }
+  const cdp = await page.context().newCDPSession(page);
+  const y = box.y + box.height / 2;
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+    });
+  await touch('touchStart', 350);
+  for (let step = 1; step <= 12; step += 1) {
+    await touch('touchMove', 350 - step * 20);
+    await page.waitForTimeout(16);
+  }
+  await touch('touchEnd');
+  await page.waitForTimeout(400);
+  await touch('touchStart', 120);
+  await page.waitForTimeout(60);
+  await touch('touchEnd');
+  await page.waitForTimeout(1500);
+  const x = (await row.boundingBox())?.x ?? Number.NaN;
+  if (Math.abs(x - box.x) > 1) {
+    problems.push(
+      `${prefix}: a tapped row stayed swiped (x ${x.toFixed(1)}, closed ${box.x})`,
+    );
+  }
+  await cdp.detach();
+}
+
 async function main(): Promise<void> {
   fs.mkdirSync(out, { recursive: true });
   const browser = await chromium.launch();
@@ -562,6 +606,13 @@ async function main(): Promise<void> {
             );
             if (platform === 'macos' && layout.name === 'desktop-1280')
               await sidebarToggle(page, prefix);
+          }
+          if (
+            layout.touch &&
+            accent === 'indigo' &&
+            (platform === 'ios' || platform === 'android')
+          ) {
+            await swipeRow(page, prefix);
           }
           if (layout.touch && accent === 'indigo') {
             const heights = await targets(page);

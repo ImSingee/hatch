@@ -1,6 +1,7 @@
-import { Scroll, Text, View, effect } from 'nsh';
+import { Scroll, Text, View, effect, keyboardFrame, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
+import { If } from '../core/control';
 import { byLook, look, mobileLook } from '../core/env';
 import { BarActionsContext } from '../core/overlay';
 import { SurfaceContext } from '../core/surface';
@@ -16,6 +17,7 @@ import {
 } from '../icons/icons.gen';
 import { IconButton } from '../input/Button';
 import {
+  BarBelowContext,
   BottomChromeContext,
   PageNavContext,
   SidebarToggleContext,
@@ -40,6 +42,12 @@ export type PageProps = {
   /** Hides the title row: for a page whose content starts with its own
    * heading, such as an empty state. Screen readers still read the title. */
   hideTitle?: boolean;
+  /** `false`: the page does not scroll. Its content fills the pane under
+   * the title row, in a column, kept clear of the bottom tab bar, the
+   * home indicator and the keyboard: for a screen that scrolls a part of
+   * its own, such as a chat's `ChatThread` above a pinned `Composer`.
+   * Default `true`. */
+  scroll?: boolean;
 };
 
 const WIDTH: Record<PageWidth, string> = {
@@ -113,6 +121,10 @@ export function SidebarToggleButton(): JSX.Element {
  * the page it leads to, the title in the middle, the actions at the end. On
  * Android every page has a top app bar. On macOS the title row starts with
  * the button that hides the `AppShell`'s sidebar.
+ *
+ * With `scroll={false}` the body does not scroll: the title stays in the
+ * bar (on iOS the inline title, never the large one) and the content fills
+ * the rest of the pane.
  */
 export function Page(props: PageProps): JSX.Element {
   const nav = PageNavContext();
@@ -133,8 +145,30 @@ export function Page(props: PageProps): JSX.Element {
       </ShellScopeContext.Provider>
     );
   }
-  const style = DESK_PAGE as NonNullable<typeof DESK_PAGE>;
-  const sidebar = SidebarToggleContext();
+  if (props.scroll === false) {
+    const sidebarToggle = SidebarToggleContext();
+    return (
+      <ShellScopeContext.Provider value={own}>
+        <View
+          class="flex-1 self-stretch bg-surface-window pt-[env(safe-area-inset-top)]"
+          accessibilityLabel={props.title}
+        >
+          {/* With its title hidden, the bar shows only for the sidebar's
+              button; else there is no bar. */}
+          <If when={!props.hideTitle || sidebarToggle?.available() === true}>
+            <View class="self-stretch border-b border-hairline">
+              <View
+                class={`${(DESK_PAGE as DeskPage).frame} ${WIDTH[props.width ?? 'default']}`}
+              >
+                <DeskTitleRow {...props} nav={nav} />
+              </View>
+            </View>
+          </If>
+          <FillBody page={props}>{props.children}</FillBody>
+        </View>
+      </ShellScopeContext.Provider>
+    );
+  }
   return (
     <ShellScopeContext.Provider value={own}>
       <Scroll
@@ -144,48 +178,106 @@ export function Page(props: PageProps): JSX.Element {
       >
         <View
           class={[
-            style.frame,
+            (DESK_PAGE as DeskPage).frame,
             WIDTH[props.width ?? 'default'],
             GAP[props.gap ?? 'xl'],
           ].join(' ')}
         >
-          {props.hideTitle ? (
-            sidebar?.available() ? (
-              <View class="flex-row">
-                <SidebarToggleButton />
-              </View>
-            ) : null
-          ) : (
-            <View class="flex-row flex-wrap items-start gap-3">
-              <SidebarToggleButton />
-              {nav?.canGoBack() ? (
-                <View class={style.backInset}>
-                  <IconButton
-                    icon={style.back}
-                    label="Back"
-                    onPress={nav.back}
-                  />
-                </View>
-              ) : null}
-              <View class="min-w-48 flex-1 gap-1">
-                <HeadingText level={1} class={style.title}>
-                  {props.title}
-                </HeadingText>
-                {props.description ? (
-                  <Text class={style.description}>{props.description}</Text>
-                ) : null}
-              </View>
-              {props.actions ? (
-                <View class="flex-row flex-wrap items-center gap-2">
-                  {props.actions}
-                </View>
-              ) : null}
-            </View>
-          )}
+          <DeskTitleRow {...props} nav={nav} />
           {props.children}
         </View>
       </Scroll>
     </ShellScopeContext.Provider>
+  );
+}
+
+type DeskPage = NonNullable<typeof DESK_PAGE>;
+
+/** The title row on the web and the desktops: the sidebar toggle, back,
+ * the title and its description, and the actions. */
+function DeskTitleRow(props: PageProps & { nav: PageNav | null }): JSX.Element {
+  const style = DESK_PAGE as DeskPage;
+  const sidebar = SidebarToggleContext();
+  return (
+    <>
+      {props.hideTitle ? (
+        sidebar?.available() ? (
+          <View class="flex-row">
+            <SidebarToggleButton />
+          </View>
+        ) : null
+      ) : (
+        <View class="flex-row flex-wrap items-start gap-3">
+          <SidebarToggleButton />
+          {props.nav?.canGoBack() ? (
+            <View class={style.backInset}>
+              <IconButton
+                icon={style.back}
+                label="Back"
+                onPress={props.nav.back}
+              />
+            </View>
+          ) : null}
+          <View class="min-w-48 flex-1 gap-1">
+            <HeadingText level={1} class={style.title}>
+              {props.title}
+            </HeadingText>
+            {props.description ? (
+              <Text class={style.description}>{props.description}</Text>
+            ) : null}
+          </View>
+          {props.actions ? (
+            <View class="flex-row flex-wrap items-center gap-2">
+              {props.actions}
+            </View>
+          ) : null}
+        </View>
+      )}
+    </>
+  );
+}
+
+/**
+ * The body of a page that does not scroll: its content in a column that
+ * takes the rest of the pane, then the room the bottom of the screen
+ * needs. While the software keyboard is up that is the keyboard's height,
+ * else the shell's bottom bar (iOS's floating tab bar) and the home
+ * indicator.
+ */
+function FillBody(props: {
+  page: PageProps;
+  children?: JSX.Element;
+}): JSX.Element {
+  const bottom = BottomChromeContext();
+  // A bar below the page (Android's and the web's bottom bar in an
+  // `AppShell`) holds the safe area under it, and the keyboard covers it
+  // first: the page keeps only the part of the keyboard above the bar.
+  const below = BarBelowContext();
+  return (
+    <View
+      class={`w-full flex-1 self-center ${WIDTH[props.page.width ?? 'default']}`}
+    >
+      {props.children}
+      <If
+        when={below() > 0}
+        else={
+          <If
+            when={keyboardFrame().height > 0}
+            else={
+              <View class="pb-[env(safe-area-inset-bottom)]">
+                <View class={bottom()} />
+              </View>
+            }
+          >
+            <View class="pb-[env(keyboard-inset-height)]" />
+          </If>
+        }
+      >
+        <View
+          style={{ height: Math.max(0, keyboardFrame().height - below()) }}
+        />
+      </If>
+    </View>
   );
 }
 
@@ -226,8 +318,25 @@ function BarActions(props: { children?: JSX.Element }): JSX.Element {
   );
 }
 
+/** The widest iOS back button, its label included (UIKit's back title
+ * stops near here), and the narrowest it gets beside a long title. */
+const IOS_BACK_MAX = 144;
+const IOS_BACK_MIN = 88;
+/** The bar's padding at the start, and the gap kept before the title. */
+const IOS_BAR_INSET = 8;
+const IOS_TITLE_GAP = 4;
+
+/** How wide the iOS back button may be in a bar `bar` points wide whose
+ * centred title is `title` points wide: as wide as it is anywhere
+ * (`IOS_BACK_MAX`) unless it would reach the title, then it stops before
+ * it, down to the start of the title's area. */
+export function iosBackWidth(bar: number, title: number): number {
+  const free = (bar - title) / 2 - IOS_BAR_INSET - IOS_TITLE_GAP;
+  return Math.max(IOS_BACK_MIN, Math.min(IOS_BACK_MAX, free));
+}
+
 /** iOS's back button: a chevron and the title of the page it leads to. */
-function IosBack(props: { nav: PageNav }): JSX.Element {
+function IosBack(props: { nav: PageNav; maxWidth: number }): JSX.Element {
   const label = () => props.nav.backLabel?.() ?? 'Back';
   return (
     <BaseButton
@@ -235,7 +344,9 @@ function IosBack(props: { nav: PageNav }): JSX.Element {
       // The same name as on every look; the title it shows is the hint.
       accessibilityLabel="Back"
       accessibilityHint={label()}
-      class={`h-11 max-w-36 flex-row items-center gap-0.5 rounded-(--radius-md) pr-2 active:opacity-50 ${FOCUS_RING}`}
+      // A long label truncates where it would run under the title.
+      style={{ maxWidth: props.maxWidth }}
+      class={`h-11 flex-row items-center gap-0.5 rounded-(--radius-md) pr-2 active:opacity-50 ${FOCUS_RING}`}
     >
       <Glyph icon={IconChevronLeft} size="2xl" color="primary-strong" />
       <Text class="shrink truncate text-ios-body font-regular text-primary-strong">
@@ -247,21 +358,40 @@ function IosBack(props: { nav: PageNav }): JSX.Element {
 
 function IosPage(props: PlatformPageProps): JSX.Element {
   const pushed = () => props.nav?.canGoBack() === true;
-  const bar = () => pushed() || props.actions !== undefined;
+  // A page that does not scroll has no large title to scroll away: it
+  // names itself in the bar, as a pushed page does.
+  const fill = props.scroll === false;
+  const inline = () => pushed() || fill;
+  const bar = () => inline() || props.actions !== undefined;
+  // The bar's width and its title's, which the back button keeps clear of.
+  const barWidth = signal(0);
+  const titleWidth = signal(0);
+  const backWidth = () =>
+    barWidth() > 0 ? iosBackWidth(barWidth(), titleWidth()) : IOS_BACK_MAX;
   return (
     <View class="flex-1 self-stretch bg-background">
       {bar() ? (
         <View class="pt-[env(safe-area-inset-top)]">
-          <View class="h-11 flex-row items-center px-2">
-            {pushed() && props.nav ? <IosBack nav={props.nav} /> : null}
-            {pushed() && !props.hideTitle ? (
+          <View
+            class="h-11 flex-row items-center px-2"
+            onLayout={(event) => barWidth.set(event.bounds.size.width)}
+          >
+            {pushed() && props.nav ? (
+              <IosBack nav={props.nav} maxWidth={backWidth()} />
+            ) : null}
+            {inline() && !props.hideTitle ? (
               <View class="absolute inset-y-0 left-24 right-24 items-center justify-center">
-                <HeadingText
-                  level={1}
-                  class="truncate text-ios-body font-semibold tracking-normal text-foreground"
+                <View
+                  class="max-w-full"
+                  onLayout={(event) => titleWidth.set(event.bounds.size.width)}
                 >
-                  {props.title}
-                </HeadingText>
+                  <HeadingText
+                    level={1}
+                    class="truncate text-ios-body font-semibold tracking-normal text-foreground"
+                  >
+                    {props.title}
+                  </HeadingText>
+                </View>
               </View>
             ) : null}
             <View class="flex-1" />
@@ -271,29 +401,40 @@ function IosPage(props: PlatformPageProps): JSX.Element {
       ) : (
         <View class="pt-[env(safe-area-inset-top)]" />
       )}
-      <PlatformBody page={props}>
-        {pushed() || props.hideTitle ? null : (
-          <View class={`gap-1 ${bar() ? '' : 'pt-3'}`}>
-            <HeadingText
-              level={1}
-              class="text-ios-large-title font-bold text-foreground text-balance"
-            >
-              {props.title}
-            </HeadingText>
-            {props.description ? (
-              <Text class="text-ios-subhead font-regular text-muted-foreground text-pretty">
-                {props.description}
-              </Text>
-            ) : null}
-          </View>
-        )}
-        {pushed() && props.description ? (
-          <Text class="pt-2 text-ios-subhead font-regular text-muted-foreground text-pretty">
-            {props.description}
-          </Text>
-        ) : null}
-        {props.children}
-      </PlatformBody>
+      {fill ? (
+        <>
+          {props.description ? (
+            <Text class="px-5 pb-2 text-ios-subhead font-regular text-muted-foreground text-pretty">
+              {props.description}
+            </Text>
+          ) : null}
+          <FillBody page={props}>{props.children}</FillBody>
+        </>
+      ) : (
+        <PlatformBody page={props}>
+          {pushed() || props.hideTitle ? null : (
+            <View class={`gap-1 ${bar() ? '' : 'pt-3'}`}>
+              <HeadingText
+                level={1}
+                class="text-ios-large-title font-bold text-foreground text-balance"
+              >
+                {props.title}
+              </HeadingText>
+              {props.description ? (
+                <Text class="text-ios-subhead font-regular text-muted-foreground text-pretty">
+                  {props.description}
+                </Text>
+              ) : null}
+            </View>
+          )}
+          {pushed() && props.description ? (
+            <Text class="pt-2 text-ios-subhead font-regular text-muted-foreground text-pretty">
+              {props.description}
+            </Text>
+          ) : null}
+          {props.children}
+        </PlatformBody>
+      )}
     </View>
   );
 }
@@ -326,14 +467,25 @@ function AndroidPage(props: PlatformPageProps): JSX.Element {
           {props.actions ? <BarActions>{props.actions}</BarActions> : null}
         </View>
       </View>
-      <PlatformBody page={props}>
-        {props.description ? (
-          <Text class="text-m3-body-md font-regular text-muted-foreground text-pretty">
-            {props.description}
-          </Text>
-        ) : null}
-        {props.children}
-      </PlatformBody>
+      {props.scroll === false ? (
+        <>
+          {props.description ? (
+            <Text class="px-5 pb-2 text-m3-body-md font-regular text-muted-foreground text-pretty">
+              {props.description}
+            </Text>
+          ) : null}
+          <FillBody page={props}>{props.children}</FillBody>
+        </>
+      ) : (
+        <PlatformBody page={props}>
+          {props.description ? (
+            <Text class="text-m3-body-md font-regular text-muted-foreground text-pretty">
+              {props.description}
+            </Text>
+          ) : null}
+          {props.children}
+        </PlatformBody>
+      )}
     </View>
   );
 }

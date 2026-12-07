@@ -108,3 +108,28 @@ all fault injection outcomes. Capture the answer HTTP payload/status and persist
 answer when checking single-choice/Other or duplicate-answer protection.
 Keep auth state and fixture secrets private under the ignored round runtime;
 upload only sanitized evidence. Stop only this round's services and database.
+
+## 10. @hatch/ui gallery verification
+
+Changes to `sdk-internal/ui` are verified in the gallery App
+(`sdk-internal/ui/gallery`), which shows every catalogue component on invented
+sample data. No Platform, database or auth is needed.
+
+Build: in `sdk-internal/ui/gallery`, run `<worktree>/node_modules/.bin/tsx
+prepare.ts` (copies `src` into `.hatch/sdk`; re-run after every library edit),
+then `nsh build app/main.tsx --release`. Serve the web player with
+`<worktree>/node_modules/.bin/tsx sdk-internal/ui/gallery/serve.ts <port>` from
+the worktree root. The player renders DOM, so Playwright can drive it; the
+`?platform=ios|android|macos|windows` query picks the look (default: web).
+Gallery sections are tabs or sidebar items; a tab's accessible name includes
+its badge (`Chat, 3`).
+
+Native macOS: `nsh run app/main.tsx --target macos` from the gallery directory;
+stop it by its port (`lsof -tiTCP:<port>`), never with pkill. iOS and Android
+need a Simulator or emulator, which only the user may approve.
+
+IME composition in the web player can be driven with CDP
+`Input.imeSetComposition` / `Input.insertText`. `sdk-internal/ui/gallery/check.ts
+<dir>` screenshots every section in every look and theme; it is a regression
+gate, not acceptance evidence on its own. Delete `.nsh/out` and scratch copies
+when done (the disk runs near full).

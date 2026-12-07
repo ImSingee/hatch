@@ -7,7 +7,7 @@ import { ShellScopeContext, claimTitle } from '../core/shell';
 import type { ShellScope } from '../core/shell';
 import { EmptyState, Stat } from '../display/Display';
 import type { EmptyStateProps, StatProps } from '../display/Display';
-import { List, ListItem } from '../display/List';
+import { List, ListItem, loadFirstPage } from '../display/List';
 import type { ListItemProps } from '../display/List';
 import { BODY, HeadingText, TITLE } from '../display/Text';
 import { IconArrowLeft, IconChevronLeft, IconSearch } from '../icons/icons.gen';
@@ -49,6 +49,16 @@ export type ListDetailPageProps<T> = {
   /** What shows when there are no items. */
   empty?: EmptyStateProps;
   loading?: boolean;
+  /** The list came near its end: load the next page of items (see
+   * `List`'s `onEndReached`). */
+  onEndReached?: () => void;
+  /** The next page is loading: a spinner after the rows, and
+   * `onEndReached` waits. */
+  loadingMore?: boolean;
+  /** `false`: the detail's page does not scroll and its content fills the
+   * pane (`Page`'s `scroll`), for a detail that scrolls a part of its own,
+   * such as a chat. Default `true`. */
+  detailScroll?: boolean;
 };
 
 /** A list page's two columns on a wide pane: on iOS and Android on the
@@ -75,6 +85,22 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   const selected = () =>
     props.items.find((item) => props.getKey(item) === selectedKey()) ?? null;
   const wide = () => paneWidth() >= WIDE_MIN;
+  // The empty state replaces the list, which is then not there to ask for
+  // the first page: the page asks instead.
+  loadFirstPage({
+    get items() {
+      return props.empty === undefined ? undefined : props.items;
+    },
+    get loading() {
+      return props.loading;
+    },
+    get loadingMore() {
+      return props.loadingMore;
+    },
+    get onEndReached() {
+      return props.onEndReached;
+    },
+  });
   const nav = PageNavContext();
   // Wide, the list column draws the page title itself: it names the App's
   // title until an item's page (one level deeper) is shown beside it.
@@ -107,6 +133,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       <If
         when={
           !props.loading &&
+          props.loadingMore !== true &&
           props.items.length === 0 &&
           props.empty !== undefined
         }
@@ -115,6 +142,8 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
             items={props.items}
             getKey={props.getKey}
             loading={props.loading}
+            onEndReached={props.onEndReached}
+            loadingMore={props.loadingMore}
             renderItem={(item) => (
               <ListItem
                 {...props.renderItem(item())}
@@ -138,7 +167,10 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       key={(item) => props.getKey(item)}
     >
       {(item) => (
-        <Page title={props.detailTitle(item())}>
+        <Page
+          title={props.detailTitle(item())}
+          scroll={props.detailScroll ?? true}
+        >
           {untracked(() => props.renderDetail(item))}
         </Page>
       )}
