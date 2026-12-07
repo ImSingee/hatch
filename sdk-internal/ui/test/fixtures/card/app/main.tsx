@@ -276,6 +276,14 @@ function App() {
               form={NOTE_FORM}
               labels={labels}
               answers={answers}
+              draft={
+                typeof params.draft === 'string'
+                  ? (JSON.parse(params.draft) as ReplyAnswers)
+                  : undefined
+              }
+              onChange={(given) =>
+                submitted.set(`draft ${JSON.stringify(given)}`)
+              }
               onSubmit={(given: ReplyAnswers) => {
                 submitted.set(JSON.stringify(given));
               }}

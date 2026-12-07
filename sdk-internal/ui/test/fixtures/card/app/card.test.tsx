@@ -338,6 +338,22 @@ test("keeps the head it is given over an answer's status", async () => {
   expect(edited.enabled('label:允许')).toBe(false);
 });
 
+test('starts again from the draft it reported, when shown again', async () => {
+  const app = await openCard('web', { example: 'reply' });
+  await app.type('label:Why', 'still thinking');
+  await app.waitFor('text:submitted: draft {"note":"still thinking"}');
+  // The same form made again (a recycled row) with what it reported.
+  const again = await openCard('web', {
+    example: 'reply',
+    draft: JSON.stringify({ note: 'still thinking' }),
+  });
+  expect(again.value('label:Why')).toBe('still thinking');
+  await again.press('label:Approve');
+  await again.waitFor(
+    'text:submitted: {"note":"still thinking","go":"approve"}',
+  );
+});
+
 test('asks a hand-written reply form with its own rules and words', async () => {
   const app = await openCard('web', { example: 'reply' });
   await app.press('label:Approve');

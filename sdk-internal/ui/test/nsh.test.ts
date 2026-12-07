@@ -138,7 +138,7 @@ describe.skipIf(!nsh)('with NSH', () => {
     const root = fixture('card');
     writeCardCases(path.join(root, 'app'));
     expect(run(['test', 'app/card.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*23 passed/,
+      /^ok\n[\s\S]*24 passed/,
     );
   }, 240_000);
 

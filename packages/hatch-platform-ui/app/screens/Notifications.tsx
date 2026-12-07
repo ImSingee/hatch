@@ -67,6 +67,7 @@ import {
   dayLabel,
   sourceLine,
 } from './notification-parts';
+import type { CardDraft } from './notification-parts';
 import type { NotificationsState } from './notifications-state';
 
 /** How long the newest must stay on screen before it counts as read. */
@@ -93,6 +94,10 @@ export type NotificationActions = {
   ) => (answers: ReplyAnswers) => Promise<void>;
   /** Asks, then deletes; whether it was deleted. */
   remove: (item: { id: string; headline: string }) => Promise<boolean>;
+  /** What the user entered in a card not answered yet, for the version
+   * and question it showed: a stream row that scrolled away is made again,
+   * and the detail shows the same card. */
+  draft: (item: Parameters<typeof contentKey>[0]) => CardDraft;
 };
 
 export function Notifications(props: {
@@ -140,14 +145,27 @@ export function Notifications(props: {
         );
   };
 
+  /** Drafts by `contentKey`: a new version, question or answer starts
+   * afresh. */
+  const drafts = new Map<string, ReplyAnswers>();
+
   const actions: NotificationActions = {
     state,
+    draft: (item) => {
+      const key = contentKey(item);
+      return {
+        draft: drafts.get(key) ?? null,
+        onChange: (answers) => drafts.set(key, answers),
+      };
+    },
     open: (id) => nav.push({ name: 'detail', id }),
     history: (id) => nav.push({ name: 'history', id }),
     openLink,
     submit: (id, round) => async (answers) => {
       try {
         await state.respond(id, round, answers);
+        for (const key of drafts.keys())
+          if (key.startsWith(`${id} `)) drafts.delete(key);
       } catch (error) {
         if (error instanceof UiError && error.code === 'conflict') {
           // Answered elsewhere, or a new question: the reload shows which.
@@ -659,6 +677,7 @@ function Entry(props: {
             ? actions.submit(item.id, item.replyRound)
             : undefined
         }
+        draft={awaiting && inline ? actions.draft(item) : undefined}
         onLinkPress={actions.openLink}
       />
       {awaiting && !inline ? (

@@ -196,6 +196,12 @@ export function asksInline(
 /** What a notification's content and question are: a row showing them is
  * built again only when this changes (an edit, a new question, an answer
  * or a recall), so a draft survives reloads and delivery updates. */
+/** A card's answers kept outside it while it is not answered. */
+export type CardDraft = {
+  draft: ReplyAnswers | null;
+  onChange: (answers: ReplyAnswers) => void;
+};
+
 export function contentKey(item: {
   id: string;
   revision: number;
@@ -244,6 +250,9 @@ export function NotificationBody(props: {
   answer: NotificationAnswer | null;
   editedAt: string | null;
   onSubmit?: (answers: ReplyAnswers) => Promise<void>;
+  /** The answers left in the card when it was last shown, and where they
+   * go as they change (`NotificationActions.draft`). */
+  draft?: CardDraft;
   onLinkPress: (href: string) => void;
   /** The text can be selected and copied (the detail). */
   selectable?: boolean;
@@ -264,6 +273,8 @@ export function NotificationBody(props: {
         })}
         labels={cardLabels()}
         onSubmit={props.onSubmit}
+        draft={props.draft?.draft}
+        onChange={props.draft?.onChange}
         onLinkPress={props.onLinkPress}
       />
     );

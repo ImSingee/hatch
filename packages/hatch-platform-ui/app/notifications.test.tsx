@@ -433,6 +433,24 @@ test('keeps the card asking when the instance refuses its answer as stale', asyn
   expect(app.shows('text:Confirm')).toBe(true);
 });
 
+test('keeps what a card was given outside its row, for the same card elsewhere', async () => {
+  const server = instance();
+  const app = await openNotifications(server);
+  await app.press('text:At dusk');
+  await app.type('label:Note for the gardener', 'Use the can');
+  // The detail draws the card anew, as a row that scrolled away is made
+  // again, and starts from what the row's card was given.
+  // The card's own Details button: the second row's.
+  await app.press('text:Details >> nth=1');
+  await app.waitFor('text:Deliveries (2)');
+  expect(app.value('label:Note for the gardener')).toBe('Use the can');
+  await app.press('text:Confirm');
+  await app.waitUntil(() => server.rpc('RespondToNotification').length === 1);
+  expect(server.rpc('RespondToNotification')[0]).toMatchObject({
+    answers: { slot: { value: 'dusk' }, note: { value: 'Use the can' } },
+  });
+});
+
 test('answers a reply form on the detail, and lists its deliveries', async () => {
   const server = instance();
   const app = await openNotifications(server);
@@ -643,7 +661,7 @@ test('pages earlier versions on from a history read again meanwhile', async () =
   await app.waitFor('text:Version 1 of the tomatoes.');
 });
 
-test('opens an App a notification links to, at its route', async () => {
+test('opens an App a notification links to, at its route, past a search', async () => {
   const server = instance();
   const app = await openNotifications(server, {
     host: host(['apps.open', 'apps.close'], {
@@ -651,6 +669,11 @@ test('opens an App a notification links to, at its route', async () => {
       'hatch.host.apps.close': {},
     }),
   });
+  // A search left in Apps that the linked App does not match.
+  await app.press('text:Apps');
+  await app.type('label:Search apps', 'compost');
+  await app.waitUntil(() => !app.shows('text:Seed swap'));
+  await app.press('text:Notifications');
   await app.press('text:Open link');
   await app.waitUntil(() =>
     app.host.calls().some((call) => call.name === 'hatch.host.apps.open'),
@@ -659,6 +682,9 @@ test('opens an App a notification links to, at its route', async () => {
     .calls()
     .find((entry) => entry.name === 'hatch.host.apps.open');
   expect(call?.data).toMatchObject({ slug: 'seed-swap', route: 'plots/3' });
+  // Shown, with the search cleared.
+  await app.waitFor('text:Seed swap');
+  expect(app.value('label:Search apps')).toBe('');
 });
 
 test('shows the notification of a push the user opened, first thing or later', async () => {

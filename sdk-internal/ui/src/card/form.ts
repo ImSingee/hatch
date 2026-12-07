@@ -5,7 +5,7 @@
  * notification answer shape, checked with the same rules, and reach the App
  * through `onSubmit`.
  */
-import { cleanup, computed, context, host, signal } from 'nsh';
+import { cleanup, computed, context, host, signal, untracked } from 'nsh';
 import type { Accessor } from 'nsh';
 import type { ContentTone } from './content/catalog.gen';
 import { parseHatchLink } from './content/deep-link.gen';
@@ -29,6 +29,11 @@ export type CardAnswerProps = {
   onSubmit?: (answers: ReplyAnswers) => void | Promise<void>;
   /** Called with the answers as people change them. */
   onChange?: (answers: ReplyAnswers) => void;
+  /** The answers a card shown again starts from, as `onChange` last gave
+   * them (a row of a list that scrolled away and back): its inputs show
+   * them, still editable, in place of the defaults. Read when the card is
+   * made. */
+  draft?: ReplyAnswers | null;
   /** An answer already given: the inputs show it read-only, and the status
    * becomes the chosen option's `thenStatus`. */
   answers?: ReplyAnswers | null;
@@ -167,7 +172,12 @@ export function createCardScope(
 ): CardScope {
   const registered = signal<(() => CardField)[]>([]);
   const submits = signal(0);
-  const draft = signal<ReplyAnswers>({});
+  /** Started from `draft`: it answers every question, defaults included,
+   * until a repeatable card is reset. */
+  const restored = signal(Boolean(untracked(() => props.draft)));
+  const draft = signal<ReplyAnswers>(
+    copyAnswers(untracked(() => props.draft) ?? {}),
+  );
   const touched = signal<ReadonlySet<string>>(new Set());
   const submitted = signal<ReplyAnswers | null>(null);
   const pending = signal(false);
@@ -219,11 +229,12 @@ export function createCardScope(
   /** The draft with the defaults of fields nobody touched. */
   const current = (): ReplyAnswers => {
     const reply = form();
-    const answers: ReplyAnswers = reply ? defaultAnswers(reply) : {};
+    const answers: ReplyAnswers =
+      reply && !restored() ? defaultAnswers(reply) : {};
     // Only the questions the card asks now: an input taken away keeps no
     // answer.
     const asked = new Set(reply?.fields.map((field) => field.id));
-    for (const id of touched()) {
+    for (const id of restored() ? asked : touched()) {
       if (!asked.has(id)) continue;
       const value = answerOf(draft(), id);
       if (value === undefined) delete answers[id];
@@ -265,6 +276,7 @@ export function createCardScope(
     }
     const done = () => {
       if (props.repeatable) {
+        restored.set(false);
         draft.set({});
         touched.set(new Set());
       } else if (form() === asked) {

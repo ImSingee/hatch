@@ -351,6 +351,8 @@ export function Apps(props: {
     untracked(() => {
       props.onLink?.();
       if (listed && listed.live && ctx.host.apps) {
+        // A search left in the list would hide it, and its detail with it.
+        query.set('');
         selected.set(listed.id);
         state.open(listed, link.route);
         actions.showAgain(listed, link.route);

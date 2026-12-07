@@ -364,6 +364,7 @@ function Content(props: { item: Detail; actions: NotificationActions }) {
         answer={item.response}
         editedAt={item.editedAt}
         onSubmit={open && inline ? submit : undefined}
+        draft={open && inline ? actions.draft(item) : undefined}
         onLinkPress={actions.openLink}
         selectable
       />
@@ -378,6 +379,8 @@ function Content(props: { item: Detail; actions: NotificationActions }) {
           form={item.reply}
           labels={cardLabels()}
           onSubmit={submit}
+          draft={actions.draft(item).draft}
+          onChange={actions.draft(item).onChange}
           onLinkPress={actions.openLink}
         />
       ) : null}
