@@ -23,7 +23,10 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { REPO_ROOT, WORKSPACE_ROOT } from '~agent/paths';
 import { AppError } from '~server/errors';
-import { NATIVE_PACKAGE_INPUT_DIR } from '~server/apps/native/nshpkg';
+import {
+  NATIVE_PACKAGE_INPUT_DIR,
+  NshpkgRefusedError,
+} from '~server/apps/native/nshpkg';
 import {
   signedPackage,
   type SignedPackageFacts,
@@ -164,9 +167,22 @@ export async function platformUiPackage(
       build,
     };
   };
-  const { signed } = options.bytes
-    ? await signedPackage(target)
-    : await signedPackage(target, { bytes: false });
+  const { signed } = await (
+    options.bytes
+      ? signedPackage(target)
+      : signedPackage(target, { bytes: false })
+  ).catch((error: unknown) => {
+    // An input that cannot be packed, or needs a newer NSH than this
+    // platform's: asking again changes nothing.
+    if (
+      error instanceof NshpkgRefusedError &&
+      (error.code === 'invalid_input' || error.code === 'input_too_new')
+    )
+      throw unavailable(
+        `its ${NATIVE_PACKAGE_INPUT_DIR} cannot be packed (${error.message})`,
+      );
+    throw error;
+  });
   await stillCurrent();
   return { ...description, ...signed, build };
 }

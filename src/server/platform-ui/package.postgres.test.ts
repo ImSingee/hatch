@@ -432,7 +432,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       ).toEqual([true, true]);
     }, 120_000);
 
-    it('serves nothing from a description that is not readable or names another id', async () => {
+    it('serves nothing from a description or input that is not readable, or names another id', async () => {
       fixture.credential = CREDENTIALS['api-key'];
       for (const [name, text] of [
         ['truncated', '{"format": 1, "nshAppId": "dev.ha'],
@@ -457,6 +457,27 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
           await failure(client.server.platformUi({ descriptionOnly: true })),
         ).toBe('PLATFORM_UI_UNAVAILABLE');
       }
+      // A package input that cannot be packed: nothing a retry fixes. Its
+      // digest is new, so the instance tries to sign it as another build.
+      const dir = path.join(dataDir, 'input-truncated');
+      await fs.cp(builds.A, dir, { recursive: true });
+      await fs.writeFile(
+        path.join(dir, 'native-package', 'package-input.json'),
+        '{"format": 1, "nshPack',
+      );
+      await fs.writeFile(
+        path.join(dir, 'platform-ui.json'),
+        JSON.stringify({
+          ...JSON.parse(
+            await fs.readFile(path.join(builds.A, 'platform-ui.json'), 'utf8'),
+          ),
+          inputDigest: 'f'.repeat(64),
+        }),
+      );
+      vi.stubEnv('HATCH_PLATFORM_UI_DIR', dir);
+      expect(
+        await failure(client.server.platformUi({ descriptionOnly: true })),
+      ).toBe('PLATFORM_UI_UNAVAILABLE');
     }, 120_000);
   },
 );

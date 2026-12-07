@@ -515,8 +515,9 @@ this order:
 1. **Bytes.** The downloaded bytes match `size` and `sha256`.
 2. **Signature.** The host opens the package in the same per-instance trust
    store it opens App packages with: the roots it trusts for this instance,
-   with the newest revocation list from `AppService/GetAppRuntimeTrust`
-   applied. The store refuses a bad signature, a release key the root did
+   with the newest revocation list it has applied from
+   `AppService/GetAppRuntimeTrust` (see "Revocation" for when it fetches
+   one). The store refuses a bad signature, a release key the root did
    not certify for this id or one that is revoked, a revoked package, a
    package for a newer NSH runtime than the host's, and a build older than
    one it accepted. It accepts an equal build, which is what a rotation
@@ -532,7 +533,7 @@ this order:
    minor than the host's only adds optional calls, which the UI checks in
    `capabilities` before it makes them.
 5. **Capabilities.** The capabilities the package's signed header declares
-   are within the host's grant ("The grant it runs under"). A package that
+   are within the host's built-in grant ("The grant it runs under"). A package that
    declares none, or more, is refused.
 
 After it starts, the UI checks the contract once more at `hello`. A UI that
@@ -578,17 +579,32 @@ signed-in engine is a new one.
 before it shows the UI:
 
 1. It starts the cached package for the instance at once, if one passes
-   the checks, and otherwise the built-in copy.
-2. In the background it asks with `description_only: true`, and fetches
-   the trust list with it, within a short budget of its own (about
+   the checks against the last revocation list it applied, and otherwise
+   the built-in copy.
+2. In the background it fetches the trust list and asks with
+   `description_only: true`, within a short budget of its own (about
    5 seconds; the cores' 30-second request timeout is a ceiling, not the
-   budget). If the `sha256` differs from what runs, it downloads and checks
-   the new package.
+   budget). It applies the trust list first. If the new list refuses the
+   running or cached package, it acts on the revocation (below) and asks
+   for the description again, so that a package the instance re-signed
+   after a rotation is downloaded even when the first description still
+   named the running one. If the `sha256` differs from what runs, it
+   downloads and checks the new package.
 3. A package that passes takes over at the next safe point: the next
    start, the next switch to this instance, or when the user is not in the
    middle of something (no chat being written, no App open) if the host can
    tell. Never under the user: a download that finishes mid-session does
    not replace the running UI.
+
+**Revocation.** A revocation list that refuses the running package, by
+its key or its digest, stops that engine as soon as the host applies the
+list, mid-session or not: a revoked package must not keep the user's
+session token. The host drops the cached package and starts the built-in
+copy, or a newly verified package. This is the one change that does not
+wait for a safe point. A revoked package can therefore run from a start
+until the background trust fetch lands, within the budget above while the
+instance is reachable. While it is not, the host runs on the last list it
+applied, as it does for App packages.
 
 **The instance's copy wins** whenever it passes the checks, even when it is
 older than the host's built-in copy: it is the UI that matches the
@@ -604,7 +620,8 @@ instance's API. Only the host contract decides whether it can run.
 | The engine failed to start the instance's package                                                               | the built-in copy                                         | drop it                 |
 
 A fallback changes the cache at once and the running UI only at a safe
-point (above): an answer that drops this origin's cache leaves the engine
+point (above), except a revocation, which stops the engine at once: an
+answer that drops this origin's cache leaves the engine
 already running untouched, and the next start or switch to this instance
 runs the built-in copy.
 
@@ -624,11 +641,14 @@ built-in copy to anything else.
   changing `packages/hatch-platform-ui`, or remove the directory to serve
   nothing (`PLATFORM_UI_UNAVAILABLE`).
 - The build counter lives in the database (`platform_config`
-  `platformUi.package`). Restoring an older backup lowers it, and hosts
-  that took a newer build refuse the lower ones and stay on their cached or
-  built-in copy until the counter passes the build they accepted. Each
-  change of the served UI raises it by one; to catch up at once, raise
-  `build` in that setting above the highest build hosts may have seen.
+  `platformUi.package`). Restoring an older backup lowers it. Hosts that
+  took a newer build refuse the lower ones and stay on their cached or
+  built-in copy until the counter reaches the build they accepted, and
+  they accept an equal build whichever UI it holds. So after restoring a
+  backup, and before starting the platform again, raise `build` in that
+  setting above the highest build hosts may have accepted, keeping its
+  `inputDigest`. With the platform stopped, no request takes the counter
+  meanwhile.
 
 ### The grant it runs under
 
@@ -645,8 +665,10 @@ more on a device than the host's own copy has. A host may narrow the grant
 for one instance's engine (for example `network.hosts` to that instance),
 never widen it.
 
-Check 5 refuses a package that declares more than the grant, so a host
-does not run a UI that expects something it would not get.
+Check 5 compares the package's declaration with this built-in grant,
+before any narrowing, and refuses a package that declares more, so a host
+does not run a UI that expects something it would not get. Narrowing
+applies only to the engine the host starts once the checks pass.
 
 A new grant the platform UI needs, such as `webview.runtimeOrigin` for the
 Desk's web widgets, reaches devices only with a host update: the grant
