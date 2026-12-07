@@ -36,7 +36,8 @@ if (values['sign-out']) {
 }
 
 const origin = instanceOrigin(values.origin);
-if (!origin) fail('Supply --origin as http(s)://host[:port].');
+if (!origin)
+  fail('Supply --origin as https://host[:port], or http:// on localhost.');
 if (!values.email) fail('Supply --email.');
 const password = process.env.HATCH_DEV_PASSWORD;
 if (!password) fail('Set HATCH_DEV_PASSWORD to the user’s password.');

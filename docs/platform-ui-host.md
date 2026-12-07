@@ -49,7 +49,9 @@ cd packages/hatch-platform-ui && nsh run app/dev.tsx
 ```
 
 The harness runs on the current platform; add `--target ios` (or `android`)
-to run it on a simulator. A refused token signs the harness out; sign in
+to run it on a simulator. The UI takes plain `http://` only on loopback, so
+on the Android emulator forward the port (`adb reverse tcp:3000 tcp:3000`)
+and keep `localhost` as the origin. A refused token signs the harness out; sign in
 again to continue.
 
 Tests:
@@ -115,14 +117,17 @@ The instance and the signed-in user. Request: `null`. Answer:
 
 ```ts
 {
-  origin: string; // http(s)://host[:port], no path
+  origin: string; // https://host[:port], no path (see below)
   token: string;  // a Better Auth session token, sent as Authorization: Bearer
   user: { id: string; name: string; email: string | null };
 } | null // null while signed out
 ```
 
 The UI keeps the token in memory only, never in storage. It sends no
-request while signed out.
+request while signed out. Every request carries the token, so the origin
+must be HTTPS; plain `http://` is taken only for `localhost`, `127.0.0.1`
+and `[::1]`, which never leave the device, as in the Mobile app. Any other
+`http://` origin is an invalid answer.
 
 #### `hatch.host.session.expired` (post)
 

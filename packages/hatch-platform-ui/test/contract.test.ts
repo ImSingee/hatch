@@ -90,14 +90,19 @@ describe('host contract', () => {
     ).toEqual(['camera.capture']);
   });
 
-  it('accepts an instance origin without a path, and a signed-out host', () => {
+  it('accepts an HTTPS instance origin without a path, and a signed-out host', () => {
     expect(instanceOrigin('https://Hatch.Example.test')).toBe(
       'https://hatch.example.test',
     );
     expect(instanceOrigin('http://localhost:3000/')).toBe(
       'http://localhost:3000',
     );
+    expect(instanceOrigin('http://[::1]:3000')).toBe('http://[::1]:3000');
     for (const bad of [
+      // The session token would cross the network in the clear.
+      'http://hatch.example.test',
+      'http://192.168.1.20:3000',
+      'http://localhost.example.test',
       'ftp://example.test',
       'https://example.test/app',
       'https://example.test?x=1',

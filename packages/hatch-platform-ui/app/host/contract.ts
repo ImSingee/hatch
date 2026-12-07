@@ -101,7 +101,7 @@ export type HostUser = { id: string; name: string; email: string | null };
 /** `session.get`'s answer, and `session.changed`'s payload; `null` while
  * signed out. */
 export type HostSession = {
-  /** `http(s)://host[:port]`, without a path. */
+  /** `https://host[:port]` (`http://` on loopback only), without a path. */
   origin: string;
   /** Sent as `Authorization: Bearer`; never stored by the UI. */
   token: string;
@@ -198,8 +198,14 @@ export function readHello(value: unknown): HelloResponse {
   };
 }
 
-/** The instance's origin, or `null` when `value` is not `http(s)://host`
- * with an optional port and nothing after it. */
+/** Hosts whose plain `http://` never leaves the device. */
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** The instance's origin, or `null` when `value` is not `https://host`
+ * (or `http://` on this device's loopback) with an optional port and
+ * nothing after it. Every request carries the session token, which plain
+ * HTTP over a network would give away, so the UI refuses it as the Mobile
+ * app does. */
 export function instanceOrigin(value: unknown): string | null {
   if (!text(value, 300)) return null;
   const match =
@@ -207,9 +213,11 @@ export function instanceOrigin(value: unknown): string | null {
       value,
     );
   if (!match) return null;
+  const host = match[2].toLowerCase();
+  if (match[1] === 'http' && !LOOPBACK.has(host)) return null;
   const port = match[3] ? Number(match[3].slice(1)) : null;
   if (port !== null && (port < 1 || port > 65535)) return null;
-  return `${match[1]}://${match[2].toLowerCase()}${match[3] ?? ''}`;
+  return `${match[1]}://${host}${match[3] ?? ''}`;
 }
 
 /** Reads `session.get`'s answer or `session.changed`'s payload. */
