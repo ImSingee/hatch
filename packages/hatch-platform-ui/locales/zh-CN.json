@@ -51,6 +51,7 @@
       "add": "固定 App",
       "addTitle": "固定 App",
       "addDescription": "固定的 App 会显示在这里，也会显示在你其他的 Hatch 客户端里。",
+      "addFailed": "无法加载可固定的 App",
       "nothingToAdd": "所有 App 都已固定。",
       "emptyTitle": "没有固定的 App",
       "emptyDescription": "固定最常用的 App，就能从这里打开。",

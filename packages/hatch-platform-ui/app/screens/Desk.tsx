@@ -286,6 +286,13 @@ function Pins(props: {
       Toast.error(t('desk.pins.pinFailed'), errorText(error));
     });
   };
+  /** Why the Apps to pin are not known: a first read failed. */
+  const toPinFailed = (): unknown =>
+    desk.appsFailed() && !desk.appsRead()
+      ? desk.appsFailed()
+      : desk.pinsFailed() && desk.pins() === null
+        ? desk.pinsFailed()
+        : null;
   const unpinned = () => {
     const pinned = new Set((desk.pins() ?? []).map((entry) => entry.appId));
     return desk
@@ -382,17 +389,18 @@ function Pins(props: {
         title={t('desk.pins.addTitle')}
         description={t('desk.pins.addDescription')}
       >
-        {desk.appsFailed() && !desk.appsRead() ? (
+        {/* Without the pins, it cannot tell which Apps are pinned. */}
+        {toPinFailed() !== null ? (
           <EmptyState
             icon={IconAlertTriangle}
-            title={t('apps.loadFailed')}
-            description={errorText(desk.appsFailed())}
+            title={t('desk.pins.addFailed')}
+            description={errorText(toPinFailed())}
             action={{
               label: t('app.retry'),
-              onPress: () => void desk.readApps(),
+              onPress: () => void desk.readToPin(),
             }}
           />
-        ) : !desk.appsRead() ? (
+        ) : !desk.appsRead() || desk.pins() === null ? (
           <Skeleton lines={3} />
         ) : unpinned().length === 0 ? (
           <EmptyState compact title={t('desk.pins.nothingToAdd')} />

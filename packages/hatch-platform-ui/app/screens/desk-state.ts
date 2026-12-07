@@ -156,8 +156,8 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     /** Reads the dashboard on show again (it changed, or a refresh). */
     readDetail,
 
-    /** Reads the Apps again, to pin one. */
-    readApps,
+    /** Reads the Apps and the pins again, to pin one. */
+    readToPin: () => Promise.all([readApps(), readPins()]),
 
     /** Shows the dashboard `id`. */
     select(id: string) {

@@ -501,7 +501,8 @@ dots and a switcher between dashboards, a refresh of every widget and the
 dashboard's automatic refresh interval (the presets the Web offers), and
 the pinned Apps, which open in the Apps section (at their route, unless
 the App runs already: it is shown where it is) and can be unpinned or
-added. Making dashboards, adding and removing widgets and
+added (the Apps offered to pin show once both the Apps and the pins are
+read, as only then is it known which are pinned). Making dashboards, adding and removing widgets and
 moving them stay on the Web Desk (or `hatch dashboard`): the Desk here
 shows what they made.
 

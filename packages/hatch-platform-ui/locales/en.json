@@ -51,6 +51,7 @@
       "add": "Pin an App",
       "addTitle": "Pin an App",
       "addDescription": "Pinned Apps show here and in your other Hatch apps.",
+      "addFailed": "Could not load the Apps to pin",
       "nothingToAdd": "Every App is pinned.",
       "emptyTitle": "No pinned Apps",
       "emptyDescription": "Pin the Apps you use most to open them from here.",

@@ -113,6 +113,8 @@ type Instance = {
   /** Listing the Apps takes this long, and fails while `appsFail`. */
   appsDelay: number;
   appsFail: boolean;
+  /** Listing the pins fails. */
+  pinsFail: boolean;
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -128,6 +130,7 @@ function instance(settings: Partial<Instance> = {}) {
     secondDelay: 0,
     appsDelay: 0,
     appsFail: false,
+    pinsFail: false,
     ...settings,
   };
   const summary = (id: string) => ({
@@ -169,6 +172,8 @@ function instance(settings: Partial<Instance> = {}) {
         state.every = Number(body.autoRefreshSeconds);
         return { dashboard: summary('d1') };
       case 'ListPins':
+        if (state.pinsFail)
+          return { status: 503, body: { code: 'unavailable' } };
         return {
           appPins: [
             {
@@ -416,11 +421,27 @@ test('lists the Apps to pin once they are read, or why they are not', async () =
   expect(app.shows('text:Every App is pinned.')).toBe(false);
   expect(app.shows('label:Loading')).toBe(true);
   await app.clock?.runFor(5000);
-  await app.waitFor('text:Could not load your Apps');
+  await app.waitFor('text:Could not load the Apps to pin');
   expect(app.shows('text:Every App is pinned.')).toBe(false);
   state.appsFail = false;
   await app.press('text:Try again');
   await app.waitFor('text:Seed swap');
+});
+
+// Without the pins, the sheet cannot tell which Apps are pinned already.
+test('offers no App to pin until the pins are read', async () => {
+  const { state, network } = instance({ pinsFail: true });
+  const app = await openDesk({ network, host: host() });
+  await app.waitFor('text:Could not load your pinned Apps');
+  await app.press('label:Pin an App');
+  await app.waitFor('text:Could not load the Apps to pin');
+  expect(app.shows('text:Seed swap')).toBe(false);
+  state.pinsFail = false;
+  await app.press('text:Try again >> nth=0');
+  await app.waitFor('text:Seed swap');
+  // Garden desk is pinned: the sheet offers only Seed swap.
+  const texts = app.texts();
+  expect(texts.slice(texts.indexOf('Pin an App'))).not.toContain('Garden desk');
 });
 
 test('shows why a widget stopped, and starts it again', async () => {
