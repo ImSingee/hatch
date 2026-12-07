@@ -26,6 +26,7 @@ import { usePalette, useStatus, useTheme } from './theme-context';
 const viaLabels: Record<string, string> = {
   push: 'from the notification',
   mobile: 'in the app',
+  desktop: 'in the desktop app',
   web: 'on the web',
   cli: 'from the CLI',
 };

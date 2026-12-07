@@ -43,7 +43,52 @@ export type CardAnswerProps = {
    * it the card opens links to other Apps (`hatch://app/<slug>#route`) and
    * shows other links as text. */
   onLinkPress?: (href: string) => void;
+  /** The card's own words, for a card shown in another language. */
+  labels?: Partial<CardLabels>;
 };
+
+/** What a card says itself: its submit button, the hints of a multiple
+ * choice and why it refused answers. */
+export type CardLabels = {
+  /** The submit button the card adds, when neither the App nor the form
+   * names it. */
+  submit: string;
+  /** Under a required text answer left blank. */
+  enterAnswer: string;
+  /** Under a required choice left unanswered. */
+  chooseAnswer: string;
+  /** Under a multiple choice that needs exactly `count` options. */
+  chooseExactly: (count: number) => string;
+  /** Under a multiple choice that needs `min` to `max` options. */
+  chooseBetween: (min: number, max: number) => string;
+  /** Under a text answer longer than `count` characters. */
+  maxCharacters: (count: number) => string;
+  /** Beside a multiple choice while it is answered: how many to pick. */
+  pickExactly: (count: number) => string;
+  pickBetween: (min: number, max: number) => string;
+  /** When `onSubmit` failed without a message. */
+  failed: string;
+  /** The title over a card that cannot be shown. */
+  invalidCard: string;
+};
+
+export const DEFAULT_CARD_LABELS: CardLabels = {
+  submit: 'Submit',
+  enterAnswer: 'Enter an answer.',
+  chooseAnswer: 'Choose an answer.',
+  chooseExactly: (count) => `Choose ${count}.`,
+  chooseBetween: (min, max) => `Choose ${min} to ${max}.`,
+  maxCharacters: (count) => `Use at most ${count} characters.`,
+  pickExactly: (count) => `Choose ${count}`,
+  pickBetween: (min, max) => `Choose ${min}–${max}`,
+  failed: 'Something went wrong.',
+  invalidCard: 'This card cannot be shown',
+};
+
+/** `labels` over the defaults. */
+export function cardLabels(labels?: Partial<CardLabels>): CardLabels {
+  return { ...DEFAULT_CARD_LABELS, ...labels };
+}
 
 export type CardMode = 'live' | 'answered' | 'preview';
 
@@ -79,26 +124,32 @@ export type CardScope = {
   registerSubmit(): void;
   /** Opens a link, or null when the card cannot open it. */
   linkAction(href: string): (() => void) | null;
+  /** The card's own words. */
+  labels: Accessor<CardLabels>;
 };
 
 export const CardContext = context<CardScope | null>(null);
 
 /** Why answers were refused, in words for under the field. */
-function problemText(form: ReplyForm, error: ReplyAnswerError): string {
+function problemText(
+  form: ReplyForm,
+  error: ReplyAnswerError,
+  labels: CardLabels,
+): string {
   const field = form.fields.find((entry) => entry.id === error.field);
   const reason = error.field
     ? error.message.slice(`answers.${error.field}: `.length)
     : error.message;
   if (field && reason === 'is required') {
-    return field.type === 'text' ? 'Enter an answer.' : 'Choose an answer.';
+    return field.type === 'text' ? labels.enterAnswer : labels.chooseAnswer;
   }
   if (field?.type === 'multiple' && reason.startsWith('select ')) {
     return field.minSelected === field.maxSelected
-      ? `Choose ${field.minSelected}.`
-      : `Choose ${field.minSelected} to ${field.maxSelected}.`;
+      ? labels.chooseExactly(field.minSelected)
+      : labels.chooseBetween(field.minSelected, field.maxSelected);
   }
   if (field?.type === 'text' && reason.startsWith('must be at most')) {
-    return `Use at most ${field.maxLength} characters.`;
+    return labels.maxCharacters(field.maxLength);
   }
   return `${reason[0]?.toUpperCase() ?? ''}${reason.slice(1)}.`;
 }
@@ -120,6 +171,7 @@ export function createCardScope(
   const touched = signal<ReadonlySet<string>>(new Set());
   const submitted = signal<ReplyAnswers | null>(null);
   const pending = signal(false);
+  const labels = () => cardLabels(props.labels);
   const error = signal<{ field: string | null; text: string } | null>(null);
 
   const built = computed(
@@ -189,7 +241,10 @@ export function createCardScope(
       return checked;
     } catch (caught) {
       if (!(caught instanceof ReplyAnswerError)) throw caught;
-      error.set({ field: caught.field, text: problemText(reply, caught) });
+      error.set({
+        field: caught.field,
+        text: problemText(reply, caught, labels()),
+      });
       return null;
     }
   };
@@ -205,7 +260,7 @@ export function createCardScope(
       // answer the card shows.
       result = props.onSubmit(copyAnswers(answers));
     } catch (caught) {
-      error.set({ field: null, text: messageOf(caught) });
+      error.set({ field: null, text: messageOf(caught, labels()) });
       return;
     }
     const done = () => {
@@ -225,7 +280,7 @@ export function createCardScope(
         },
         (caught: unknown) => {
           pending.set(false);
-          error.set({ field: null, text: messageOf(caught) });
+          error.set({ field: null, text: messageOf(caught, labels()) });
         },
       );
     } else {
@@ -291,7 +346,8 @@ export function createCardScope(
     },
     // The button the card adds: the App's label first. A card's own
     // `Submit` names itself.
-    submitLabel: () => props.submitLabel ?? form()?.submitLabel ?? 'Submit',
+    submitLabel: () =>
+      props.submitLabel ?? form()?.submitLabel ?? labels().submit,
     transition: () => {
       const shown = answered();
       if (!shown) return null;
@@ -324,6 +380,7 @@ export function createCardScope(
       cleanup(() => submits.set(submits() - 1));
     },
     linkAction: (href) => linkAction(href, props.onLinkPress),
+    labels,
   };
 }
 
@@ -336,10 +393,10 @@ function copyAnswers(answers: ReplyAnswers): ReplyAnswers {
   );
 }
 
-function messageOf(caught: unknown): string {
+function messageOf(caught: unknown, labels: CardLabels): string {
   if (caught instanceof Error && caught.message) return caught.message;
   if (typeof caught === 'string' && caught) return caught;
-  return 'Something went wrong.';
+  return labels.failed;
 }
 
 /**

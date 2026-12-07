@@ -15,14 +15,25 @@
  */
 
 // The card, and cards from markup or a tree.
-export { Card, CardMarkup, CardTree, Markdown, compileCard } from './card';
+export {
+  Card,
+  CardMarkup,
+  CardTree,
+  ContentTree,
+  Markdown,
+  ReplyCard,
+  compileCard,
+} from './card';
 export type {
+  CardHeadShown,
   CardMarkupProps,
   CardProps,
   CardTreeProps,
+  ContentTreeProps,
   MarkdownProps,
+  ReplyCardProps,
 } from './card';
-export type { CardAnswerProps } from './form';
+export type { CardAnswerProps, CardLabels } from './form';
 
 // Layout.
 export { Box, Collapse, Column, Divider, Grid, Row, Spacer } from './parts';
@@ -116,4 +127,9 @@ export type {
   StepState,
 } from './content/catalog.gen';
 export type { ContentIssue } from './content/compile.gen';
-export type { ReplyAnswers } from './content/reply.gen';
+export type {
+  ReplyAnswers,
+  ReplyField,
+  ReplyForm,
+  ReplyOption,
+} from './content/reply.gen';

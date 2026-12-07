@@ -2252,6 +2252,7 @@
   "notifications.timeline.answeredBy": "{{name}} {{via}}回复了「{{answer}}」",
   "notifications.timeline.via.web": "在网页上",
   "notifications.timeline.via.mobile": "在手机 App 上",
+  "notifications.timeline.via.desktop": "在桌面 App 上",
   "notifications.timeline.via.push": "在手机通知里",
   "notifications.timeline.via.cli": "通过 CLI ",
   "nav.notificationsUnread_one": "通知，{{count}} 条未读",

@@ -2254,6 +2254,7 @@ export type TranslationResource = {
   'notifications.timeline.answeredBy': '{{name}} answered “{{answer}}” {{via}}';
   'notifications.timeline.via.web': 'on the web';
   'notifications.timeline.via.mobile': 'in the phone app';
+  'notifications.timeline.via.desktop': 'in the desktop app';
   'notifications.timeline.via.push': 'from the phone notification';
   'notifications.timeline.via.cli': 'from the CLI';
   'nav.notificationsUnread_one': 'Notifications, {{count}} unread';

@@ -9,9 +9,11 @@ import type { JSX } from 'nsh';
 import { SurfaceContext } from '../core/surface';
 import { FieldErrorLine } from '../input/Field';
 import {
+  CARD_ROOT,
   CONTENT_TONES,
   cardHead,
   componentSpec,
+  hasInlineInputs,
   inlineText,
   isNode,
   nodeChildren,
@@ -37,8 +39,13 @@ import type {
   ContentIssue,
   JsonNode,
 } from './content/compile.gen';
-import { CardContext, createCardScope } from './form';
-import type { CardAnswerProps, CardTransition, CompiledForm } from './form';
+import { CardContext, cardLabels, createCardScope } from './form';
+import type {
+  CardAnswerProps,
+  CardLabels,
+  CardTransition,
+  CompiledForm,
+} from './form';
 import {
   Button,
   Buttons,
@@ -56,6 +63,7 @@ import type {
   OptionProps,
 } from './inputs';
 import { markdownToBlocks } from './markdown';
+import type { ReplyField, ReplyForm } from './content/reply.gen';
 import {
   Badge,
   Bold,
@@ -145,29 +153,49 @@ export function Card(props: CardProps): JSX.Element {
   );
 }
 
+/** The status and flag a card shows in its fixed places. */
+export type CardHeadShown = {
+  status: { label: string; tone: ContentTone } | null;
+  flag: string | null;
+};
+
 function CardFrame(
-  props: CardProps & { compiled: CompiledForm | null },
+  props: CardProps & {
+    compiled: CompiledForm | null;
+    /** Shown in place of the status, the answer's `thenStatus` and the
+     * flag. */
+    head?: CardHeadShown;
+    /** `false`: the content alone, without the card's frame and head (a
+     * Markdown notification). */
+    framed?: boolean;
+  },
 ): JSX.Element {
   const scope = createCardScope(props, () => props.compiled);
   const width = signal(Number.POSITIVE_INFINITY);
   const status = (): CardTransition | null =>
-    scope.transition() ??
-    (props.status
-      ? { label: props.status, tone: props.tone ?? 'neutral' }
-      : null);
+    props.head
+      ? props.head.status
+      : (scope.transition() ??
+        (props.status
+          ? { label: props.status, tone: props.tone ?? 'neutral' }
+          : null));
+  const flag = () =>
+    props.head
+      ? (props.head.flag ?? undefined)
+      : scope.mode() === 'answered'
+        ? null
+        : props.flag;
   return (
     <CardContext.Provider value={scope}>
       <CardWidthContext.Provider value={() => width()}>
         <SurfaceContext.Provider value="card">
           <View
-            class={FRAME}
+            class={props.framed === false ? 'gap-2.5' : FRAME}
             onLayout={(event) => width.set(event.bounds.size.width)}
           >
-            <CardHead
-              icon={props.icon}
-              status={status()}
-              flag={scope.mode() === 'answered' ? null : props.flag}
-            />
+            {props.framed === false ? null : (
+              <CardHead icon={props.icon} status={status()} flag={flag()} />
+            )}
             {props.children}
             {scope.mode() === 'live' && scope.needsSubmit() ? (
               <View class={width() < 400 ? 'items-stretch' : 'items-start'}>
@@ -480,8 +508,15 @@ function renderBlock(node: ContentNode): JSX.Element {
 
 /** The statuses a compiled card's options put on it, by field. */
 function compiledForm(card: CompiledCard): CompiledForm {
+  return { form: card.reply, transitions: treeTransitions(card.content) };
+}
+
+/** The statuses a tree's options put on its card, by field. */
+function treeTransitions(
+  content: ContentNode,
+): Map<string, Record<string, CardTransition>> {
   const transitions = new Map<string, Record<string, CardTransition>>();
-  for (const { node } of walkContent(card.content)) {
+  for (const { node } of walkContent(content)) {
     if (node.type !== 'Choice' && node.type !== 'Buttons') continue;
     const fieldId = propString(node, 'id');
     if (!fieldId) continue;
@@ -498,7 +533,7 @@ function compiledForm(card: CompiledCard): CompiledForm {
     }
     transitions.set(fieldId, options);
   }
-  return { form: card.reply, transitions };
+  return transitions;
 }
 
 /** A compiled card drawn whole. */
@@ -641,15 +676,22 @@ function CompiledSource(
       );
     }
     props.onError?.(compiled.issues);
-    return props.fallback ?? <InvalidCard issues={compiled.issues} />;
+    return (
+      props.fallback ?? (
+        <InvalidCard issues={compiled.issues} labels={props.labels} />
+      )
+    );
   };
   return <>{shown()}</>;
 }
 
-function InvalidCard(props: { issues: ContentIssue[] }): JSX.Element {
+function InvalidCard(props: {
+  issues: ContentIssue[];
+  labels?: Partial<CardLabels>;
+}): JSX.Element {
   return (
     <View class={FRAME}>
-      <Callout tone="danger" title="This card cannot be shown">
+      <Callout tone="danger" title={cardLabels(props.labels).invalidCard}>
         {props.issues
           .slice(0, 3)
           .map((issue) =>
@@ -663,4 +705,141 @@ function InvalidCard(props: { issues: ContentIssue[] }): JSX.Element {
       </Callout>
     </View>
   );
+}
+
+export type ContentTreeProps = CardAnswerProps & {
+  /** A notification's stored render tree: a `Card`, or the `Document` a
+   * Markdown notification compiles into. Drawn as stored, without
+   * compiling it again: a component a newer platform added shows its
+   * children, as the Desk and the phone show it. */
+  tree: ContentNode;
+  /** The notification's stored reply form, which the tree's inline inputs
+   * answer. Taken only when the tree has inputs: a form drawn below the
+   * content is a `ReplyCard`. */
+  form?: ReplyForm | null;
+  /** The status and flag in the card's fixed places, in place of the
+   * card's own and an answer's `thenStatus`: the notification's
+   * (`answeredCardHead`), which keeps the sender's status once they edited
+   * the card after the answer. */
+  head?: CardHeadShown;
+};
+
+/** A notification's content from its stored tree: a card in its frame,
+ * or a Markdown document's blocks. */
+export function ContentTree(props: ContentTreeProps): JSX.Element {
+  const shown = () => {
+    const tree = props.tree;
+    const card = tree.type === CARD_ROOT;
+    const head = cardHead(tree);
+    return (
+      <CardFrame
+        {...props}
+        compiled={{
+          form: card && hasInlineInputs(tree) ? (props.form ?? null) : null,
+          transitions: treeTransitions(tree),
+        }}
+        framed={card}
+        icon={head.icon ?? undefined}
+        status={head.status?.label}
+        tone={head.status?.tone}
+        flag={head.flag ?? undefined}
+        head={props.head}
+      >
+        {renderBlocks(nodeChildren(tree))}
+      </CardFrame>
+    );
+  };
+  return <>{shown()}</>;
+}
+
+export type ReplyCardProps = CardAnswerProps & {
+  /** A notification's reply form: its questions, drawn below the content
+   * of a notification whose content does not hold them. */
+  form: ReplyForm;
+};
+
+/** A notification's reply form as a card of questions: answered with the
+ * form's own rules (a hand-written form's fields are required unless they
+ * say not), its submit label, and its last row of buttons submitting. */
+export function ReplyCard(props: ReplyCardProps): JSX.Element {
+  return (
+    <CardFrame
+      {...props}
+      compiled={{ form: props.form, transitions: new Map() }}
+    >
+      <Each of={props.form.fields} key={(field) => field.id}>
+        {(field) => replyField(field())}
+      </Each>
+    </CardFrame>
+  );
+}
+
+function replyField(field: ReplyField): JSX.Element {
+  switch (field.type) {
+    case 'buttons':
+      return (
+        <Buttons
+          id={field.id}
+          label={field.label || undefined}
+          description={field.description}
+        >
+          <Each of={field.options} key={(option) => option.id}>
+            {(option) => (
+              <Button
+                id={option().id}
+                primary={option().primary}
+                destructive={option().destructive}
+              >
+                {option().label}
+              </Button>
+            )}
+          </Each>
+        </Buttons>
+      );
+    case 'single':
+    case 'multiple': {
+      const defaults =
+        field.type === 'multiple'
+          ? (field.default ?? [])
+          : field.default
+            ? [field.default]
+            : [];
+      return (
+        <Choice
+          id={field.id}
+          label={field.label}
+          description={field.description}
+          required={field.required}
+          multiple={field.type === 'multiple'}
+          min={field.type === 'multiple' ? field.minSelected : undefined}
+          max={field.type === 'multiple' ? field.maxSelected : undefined}
+        >
+          <Each of={field.options} key={(option) => option.id}>
+            {(option) => (
+              <Option
+                id={option().id}
+                note={option().note}
+                badge={option().badge}
+                default={defaults.includes(option().id)}
+              >
+                {option().label}
+              </Option>
+            )}
+          </Each>
+        </Choice>
+      );
+    }
+    case 'text':
+      return (
+        <Input
+          id={field.id}
+          label={field.label}
+          description={field.description}
+          placeholder={field.placeholder}
+          multiline={field.multiline}
+          maxLength={field.maxLength}
+          required={field.required}
+        />
+      );
+  }
 }

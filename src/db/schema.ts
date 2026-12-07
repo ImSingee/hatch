@@ -1886,7 +1886,12 @@ export const notificationDeliveries = snakeCase.table(
   ],
 );
 
-export type NotificationResponseVia = 'push' | 'mobile' | 'web' | 'cli';
+export type NotificationResponseVia =
+  | 'push'
+  | 'mobile'
+  | 'desktop'
+  | 'web'
+  | 'cli';
 
 /**
  * The answer to one round of a notification's reply form: one per round,

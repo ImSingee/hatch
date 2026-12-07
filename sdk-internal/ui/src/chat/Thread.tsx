@@ -1,5 +1,5 @@
-import { List as BaseList, Text, View } from 'nsh';
-import type { JSX } from 'nsh';
+import { List as BaseList, Text, View, effect, untracked } from 'nsh';
+import type { JSX, ListRef } from 'nsh';
 import { TextView } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook } from '../core/env';
@@ -29,6 +29,12 @@ export type ChatThreadProps<T> = {
   /** Shown in place of the messages while there are none: an
    * `EmptyState`, suggestions. */
   empty?: JSX.Element;
+  /** The keys of the messages on screen, oldest first, each time they
+   * change: whether the reader reached the newest, which they read. */
+  onViewable?: (keys: readonly string[]) => void;
+  /** Scrolls to a message, its top at the top of the thread: each new
+   * request (a new object) scrolls once, when that message is listed. */
+  scrollTo?: { key: string } | null;
 };
 
 /**
@@ -51,13 +57,46 @@ export function ChatThread<T>(props: ChatThreadProps<T>): JSX.Element {
   );
 }
 
+/** The list's scrolling, once it is mounted. */
+function listHandle() {
+  let list: ListRef | null = null;
+  return {
+    bind(ref: ListRef) {
+      list = ref;
+    },
+    scrollTo(index: number) {
+      list?.scrollToIndex({ index, animated: true });
+    },
+  };
+}
+
 function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
   const older = heldLoad(
     () => props.loadingOlder === true,
     () => props.onLoadOlder?.(),
   );
+  const list = listHandle();
+  // The request handled last: one waits until its message is listed.
+  let handled: { key: string } | null = null;
+  effect(() => {
+    const request = props.scrollTo ?? null;
+    const index = request
+      ? props.items.findIndex((item) => props.getKey(item) === request.key)
+      : -1;
+    if (!request || request === handled || index < 0) return;
+    handled = request;
+    untracked(() => list.scrollTo(index));
+  });
   return (
     <BaseList
+      ref={(node) => list.bind(node)}
+      onViewableItemsChange={({ viewableItems }) =>
+        props.onViewable?.(
+          [...viewableItems]
+            .sort((a, b) => a.index - b.index)
+            .map((token) => token.key),
+        )
+      }
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no list element; the role is its list.
       role="list"
       accessibilityLabel={props.label}

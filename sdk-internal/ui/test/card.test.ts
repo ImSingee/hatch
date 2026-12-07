@@ -34,6 +34,7 @@ const APP_PROPS: Record<string, readonly string[]> = {
     'submitLabel',
     'repeatable',
     'onLinkPress',
+    'labels',
   ],
   Button: ['onPress'],
 };

@@ -1,8 +1,16 @@
 import { Page, Stack, mount, signal } from '@hatch/ui';
 import * as Card from '@hatch/ui/card';
-import type { ReplyAnswers } from '@hatch/ui/card';
+import type { ContentNode, ReplyAnswers, ReplyForm } from '@hatch/ui/card';
 import { View, host } from 'nsh';
 import cases from './cases.json';
+import document from './document.json';
+
+type StoredCase = {
+  id: string;
+  markup: string;
+  content: ContentNode;
+  reply: ReplyForm | null;
+};
 
 /** What the App's `onSubmit` received, shown for the test to read. */
 const submitted = signal<string>('none');
@@ -158,12 +166,62 @@ function ComebackCard() {
   );
 }
 
+/** A hand-written reply form: a required note, then a row of buttons that
+ * submits it. */
+const NOTE_FORM: ReplyForm = {
+  fields: [
+    {
+      id: 'note',
+      type: 'text',
+      label: 'Why',
+      required: true,
+      multiline: false,
+      maxLength: 200,
+    },
+    {
+      id: 'go',
+      type: 'buttons',
+      label: '',
+      required: true,
+      options: [
+        { id: 'approve', label: 'Approve', primary: true },
+        { id: 'deny', label: 'Deny', destructive: true },
+      ],
+    },
+  ],
+  submitLabel: 'Submit',
+};
+
+/** A tree with a component this build does not know, as a newer platform
+ * may store one. */
+const NEWER: ContentNode = {
+  type: 'Card',
+  props: { status: 'New', tone: 'info' },
+  children: [
+    {
+      type: 'Sparkline3D',
+      children: [{ type: 'Text', children: ['Inside a newer component'] }],
+    },
+  ],
+};
+
 function App() {
   const params = host.available() ? host.params : {};
   const id = typeof params.example === 'string' ? params.example : '';
   const example = (cases as { id: string; markup: string }[]).find(
     (entry) => entry.id === id,
   );
+  const stored = (cases as StoredCase[]).find(
+    (entry) => `stored-${entry.id}` === id || `live-${entry.id}` === id,
+  );
+  const answers =
+    typeof params.answers === 'string'
+      ? (JSON.parse(params.answers) as ReplyAnswers)
+      : undefined;
+  const labels = {
+    chooseAnswer: '请选择一个答案。',
+    enterAnswer: '请输入回答。',
+  };
   return (
     <Page title="Card">
       <Stack>
@@ -183,6 +241,44 @@ function App() {
               source='<Card><Input id="name" label="Name" /></Card>'
               submitLabel="Save"
               onSubmit={() => {}}
+            />
+          ) : null}
+          {stored ? (
+            <Card.ContentTree
+              tree={stored.content}
+              form={stored.reply}
+              answers={answers}
+              labels={labels}
+              head={
+                typeof params.head === 'string'
+                  ? { status: { label: params.head, tone: 'info' }, flag: null }
+                  : undefined
+              }
+              onSubmit={
+                id.startsWith('live-')
+                  ? (given: ReplyAnswers) => {
+                      submitted.set(JSON.stringify(given));
+                    }
+                  : undefined
+              }
+              onLinkPress={(href) => submitted.set(`link ${href}`)}
+            />
+          ) : null}
+          {id === 'document' ? (
+            <Card.ContentTree
+              tree={document.content as ContentNode}
+              onLinkPress={(href) => submitted.set(`link ${href}`)}
+            />
+          ) : null}
+          {id === 'newer' ? <Card.ContentTree tree={NEWER} /> : null}
+          {id === 'reply' ? (
+            <Card.ReplyCard
+              form={NOTE_FORM}
+              labels={labels}
+              answers={answers}
+              onSubmit={(given: ReplyAnswers) => {
+                submitted.set(JSON.stringify(given));
+              }}
             />
           ) : null}
           {example ? (

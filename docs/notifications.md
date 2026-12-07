@@ -387,7 +387,8 @@ a `text` field the trimmed text. Unanswered optional fields are left out.
    has `(notification_id, round)` as primary key: a second answer to the same
    round is refused, while a later round takes its own.
 2. It stores the answer with the user, a name snapshot, where it was given
-   (`via`: `push`, `mobile`, `web`, `cli`) and, from a push, the device. It
+   (`via`: `push`, `mobile`, `desktop`, `web`, `cli`) and, from a push, the
+   device. It
    sets `responded_at` and increments the revision, recording the new value
    as `response_revision`.
 3. It re-queues only device deliveries, so phones replace the notification
@@ -404,9 +405,10 @@ a `text` field the trimmed text. Unanswered optional fields are left out.
 Answers come from:
 
 - The Web detail page (`respondToNotificationFn`, `via: web`).
-- `NotificationService.RespondToNotification` for the mobile app and the CLI
-  (`hatch notification respond`). The request names `via` (`mobile` or `cli`,
-  default `cli`); it is history only and changes no permission.
+- `NotificationService.RespondToNotification` for the mobile app, the
+  platform UI and the CLI (`hatch notification respond`). The request names
+  `via` (`mobile` for a phone or tablet, `desktop` for the desktop app, or
+  `cli`, the default); it is history only and changes no permission.
 - `POST /api/notifications/device-response`, a button or text reply on the
   notification itself. It is described in the phone section.
 

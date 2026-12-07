@@ -54,6 +54,7 @@ const CHANGE_LABELS: Record<VersionChange, string> = {
 const VIA: Record<string, string> = {
   web: 'on the web',
   mobile: 'in the app',
+  desktop: 'in the desktop app',
   push: 'from the notification',
   cli: 'from the CLI',
 };

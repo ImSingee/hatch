@@ -2,6 +2,7 @@ import { expect, open, test } from 'nsh/test';
 import type { AccessibilityNode, Platform } from 'nsh/test';
 import { compileCard } from '@hatch/ui/card';
 import cases from './cases.json';
+import document from './document.json';
 import markdown from './markdown.json';
 
 type Entry = { role: string; name: string; checked?: boolean };
@@ -270,4 +271,80 @@ test('reports a tree nested too deeply as the platform does', () => {
       },
     ],
   });
+});
+
+test('draws each stored tree as the platform stores it, without compiling it, on every look', async () => {
+  const stored = [
+    ...(cases as Case[]).map((entry) => ({
+      id: `stored-${entry.id}`,
+      outline: entry.outline,
+    })),
+    { id: 'document', outline: document.outline as Case['outline'] },
+  ];
+  for (const [platform, params] of LOOKS) {
+    for (const entry of stored) {
+      const app = await openCard(platform, { ...params, example: entry.id });
+      const where = `${entry.id} on ${params.platform ?? platform}`;
+      expect([where, outlineOf(app.accessibility('id:card'))]).toEqual([
+        where,
+        entry.outline.entries.filter((item) => item.role !== 'link'),
+      ]);
+      for (const link of entry.outline.entries.filter(
+        (item) => item.role === 'link',
+      )) {
+        await app.press(`text:${link.name}`);
+        expect([
+          where,
+          app.texts().some((text) => text.startsWith('submitted: link ')),
+        ]).toEqual([where, true]);
+      }
+      const shown = squeeze(app.texts().join(''));
+      const missing = entry.outline.texts.filter(
+        (text) => !shown.includes(squeeze(text)),
+      );
+      expect([where, missing]).toEqual([where, []]);
+    }
+  }
+});
+
+test('shows the children of a component a newer platform stored', async () => {
+  const app = await openCard('web', { example: 'newer' });
+  await app.waitFor('text:Inside a newer component');
+  expect(app.shows('text:New')).toBe(true);
+});
+
+test('answers a stored card with its stored form, in the words it is given', async () => {
+  const app = await openCard('web', { example: 'live-alert' });
+  await app.press('label:确认');
+  await app.waitFor('text:请选择一个答案。');
+  await app.press('label:回滚到 v11, 约 1 分钟');
+  await app.press('label:确认');
+  await app.waitFor('text:submitted: {"plan":"rollback"}');
+});
+
+test("keeps the head it is given over an answer's status", async () => {
+  const answered = await openCard('web', {
+    example: 'stored-perm',
+    answers: JSON.stringify({ decision: 'once' }),
+  });
+  await answered.waitFor('text:已批准一次');
+  const edited = await openCard('web', {
+    example: 'stored-perm',
+    answers: JSON.stringify({ decision: 'once' }),
+    head: 'Changed by the sender',
+  });
+  await edited.waitFor('text:Changed by the sender');
+  expect(edited.shows('text:已批准一次')).toBe(false);
+  expect(edited.enabled('label:允许')).toBe(false);
+});
+
+test('asks a hand-written reply form with its own rules and words', async () => {
+  const app = await openCard('web', { example: 'reply' });
+  await app.press('label:Approve');
+  await app.waitFor('text:请输入回答。');
+  expect(app.shows('text:submitted: none')).toBe(true);
+  await app.type('label:Why', 'looks good');
+  await app.press('label:Approve');
+  await app.waitFor('text:submitted: {"note":"looks good","go":"approve"}');
+  expect(app.enabled('label:Deny')).toBe(false);
 });

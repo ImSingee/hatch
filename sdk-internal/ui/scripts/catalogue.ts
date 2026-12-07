@@ -116,7 +116,14 @@ export const CARD_CATEGORIES: readonly {
 }[] = [
   {
     title: 'The card',
-    names: ['Card', 'CardMarkup', 'CardTree', 'compileCard'],
+    names: [
+      'Card',
+      'CardMarkup',
+      'CardTree',
+      'ContentTree',
+      'ReplyCard',
+      'compileCard',
+    ],
   },
   {
     title: 'Card layout',
