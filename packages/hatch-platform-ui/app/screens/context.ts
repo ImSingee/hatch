@@ -33,6 +33,8 @@ export function errorText(error: unknown): string {
       return t('error.notFound');
     case 'no_model':
       return t('error.noModel');
+    case 'model_unavailable':
+      return t('error.modelUnavailable');
     default:
       return t('error.generic');
   }

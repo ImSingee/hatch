@@ -174,7 +174,12 @@ export class Instance {
       }
     }
     if (!response.ok) {
-      const code = record(body) ? body.code : undefined;
+      // Connect errors name their code in the body, the run routes in a
+      // header.
+      const code =
+        (record(body) ? body.code : undefined) ??
+        response.headers.get('hatch-error-code') ??
+        undefined;
       const message =
         record(body) && typeof body.message === 'string'
           ? body.message

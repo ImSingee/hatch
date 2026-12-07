@@ -16,7 +16,7 @@ import {
 } from '@hatch/ui';
 import { cleanup, untracked } from 'nsh';
 import { Instance } from '../core/instance';
-import { keptOnceFound } from '../core/promises';
+import { sharedWhileRunning } from '../core/promises';
 import type { HostApi } from '../host/api';
 import { HostContractError } from '../host/contract';
 import type { HostSession } from '../host/contract';
@@ -65,7 +65,7 @@ function Signed(props: {
     instance,
     user: session.user,
     token: props.token,
-    model: keptOnceFound(() => instance.defaultModel()),
+    model: sharedWhileRunning(() => instance.defaultModel()),
   };
   return <Agent ctx={ctx} />;
 }

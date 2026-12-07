@@ -97,6 +97,7 @@
     "unauthenticated": "Your sign-in expired. Sign in again in the app.",
     "ambiguous": "Your message may have been sent. Check the chat before sending it again.",
     "noModel": "No model is set up on the instance. Add one in Settings on the web.",
+    "modelUnavailable": "The model this message was for is no longer available. Send it again to use the current default model.",
     "notFound": "This chat no longer exists.",
     "generic": "Something went wrong. Try again."
   }

@@ -6,6 +6,7 @@ import { batch, cleanup, computed, effect, signal, untracked } from 'nsh';
 import { UiError, UnauthenticatedError } from '../core/errors';
 import type { AskDraft } from '@hatch/ui';
 import type { MessageImage, RunCreated } from '../core/instance';
+import type { ModelSelection } from '../core/types';
 import { initialStreamState, reduceStreamEvent } from '../core/stream';
 import type { StreamState } from '../core/stream';
 import { askKey, liveItems, replySaved, storedItems } from '../core/transcript';
@@ -127,7 +128,11 @@ export function createChat(
   /** The draft last sent and its id: every send of an unchanged draft
    * carries the same id, so the instance takes it once; a changed draft is
    * a new message with a new id. */
-  let draft: { key: string; clientMessageId: string } | null = null;
+  let draft: {
+    key: string;
+    clientMessageId: string;
+    model: ModelSelection;
+  } | null = null;
   /** Files of a message whose send was ambiguous, by the id it went
    * under: a changed draft uploads them again, since one upload belongs to
    * one message. */
@@ -220,10 +225,12 @@ export function createChat(
     release(runId);
   }
 
-  /** The run is followed no more: the chat reads what the list sees
-   * change next. */
+  /** The run is followed no more: the chat reads a change the list saw
+   * meanwhile, and what it sees change next. */
   function release(runId: string) {
-    if (following === runId) following = null;
+    if (following !== runId) return;
+    following = null;
+    readPendingChange();
   }
 
   /** Follows a run's events, replaying them from the start, and
@@ -290,13 +297,22 @@ export function createChat(
   // A change the list saw that this chat did not make: another device
   // sent a message or started a run. A followed run's own reads (`settle`)
   // see what changed while it ran.
+  // One seen while a run is followed or a message is sent waits until
+  // that ends: the read it made may have come before the change.
   let seenChange = untracked(changed);
+  let changePending = false;
+  function readPendingChange() {
+    if (!changePending || following !== null || untracked(sending)) return;
+    changePending = false;
+    void open();
+  }
   effect(() => {
     const change = changed();
     untracked(() => {
       if (change === null || change === seenChange) return;
       seenChange = change;
-      if (following === null && !sending()) void open();
+      changePending = true;
+      readPendingChange();
     });
   });
 
@@ -500,14 +516,19 @@ export function createChat(
    */
   async function send(text: string): Promise<boolean> {
     if (sending() || running()) return false;
-    const model = await ctx.model();
-    if (!model) throw new UiError('no_model', 'The instance has no model.');
     sending.set(true);
     try {
       const included = untracked(uploads).filter(ready);
       const key = JSON.stringify([text, included.map((upload) => upload.id)]);
-      if (draft?.key !== key) draft = { key, clientMessageId: randomId() };
-      const { clientMessageId } = draft;
+      // A new draft takes the instance's current default model; an
+      // unchanged one goes again with its own, so it is the same message.
+      if (draft?.key !== key) {
+        const current = await ctx.model();
+        if (!current)
+          throw new UiError('no_model', 'The instance has no model.');
+        draft = { key, clientMessageId: randomId(), model: current };
+      }
+      const { clientMessageId, model } = draft;
       const files = included.filter((upload) => upload.storedId !== null);
       const message = {
         ...model,
@@ -518,9 +539,18 @@ export function createChat(
         ),
         clientMessageId,
       };
+      // The instance replays a send it took before it checks the model, so
+      // a model it no longer offers means this id never went through: the
+      // next send takes the current default under a new id.
+      const start = () =>
+        ctx.instance.createRun(sessionId, message).catch((error: unknown) => {
+          if (error instanceof UiError && error.code === 'model_unavailable')
+            draft = null;
+          throw error;
+        });
       let run: RunCreated | null;
       try {
-        run = await ctx.instance.createRun(sessionId, message);
+        run = await start();
       } catch (error) {
         if (!(error instanceof UiError && error.code === 'ambiguous_run'))
           throw error;
@@ -529,7 +559,7 @@ export function createChat(
         // the first send's outcome if it arrived, so this never sends it
         // twice, and tells whether it did.
         try {
-          run = await ctx.instance.createRun(sessionId, message);
+          run = await start();
         } catch (again) {
           if (again instanceof UiError && again.code === 'ambiguous_run') {
             for (const upload of files)
@@ -557,6 +587,7 @@ export function createChat(
       return true;
     } finally {
       sending.set(false);
+      readPendingChange();
     }
   }
 

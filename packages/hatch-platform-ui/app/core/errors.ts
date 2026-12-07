@@ -21,6 +21,8 @@ export type UiErrorCode =
   | 'cancelled'
   /** The instance has no model for a new message. */
   | 'no_model'
+  /** The instance no longer offers the model a message named. */
+  | 'model_unavailable'
   | 'server';
 
 export class UiError extends Error {
@@ -42,12 +44,15 @@ export class UnauthenticatedError extends UiError {
   }
 }
 
-/** The code of a Connect error (`{ code: "not_found" }`) or HTTP status. */
+/** The code of a Connect error (`{ code: "not_found" }`), a run route's
+ * `Hatch-Error-Code`, or the HTTP status. */
 export function errorCodeOf(
   status: number,
   connectCode?: unknown,
 ): UiErrorCode {
   switch (connectCode) {
+    case 'agent.modelUnavailable':
+      return 'model_unavailable';
     case 'unauthenticated':
       return 'unauthenticated';
     case 'permission_denied':

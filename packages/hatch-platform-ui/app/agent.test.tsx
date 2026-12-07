@@ -445,6 +445,68 @@ test('sends a photo as an image the model sees, once per message', async () => {
   await app.waitUntil(() => !app.shows('text:leaf.png'));
 });
 
+test('sends with the default model again once the one a draft took is disabled', async () => {
+  let defaultModel = 'm1';
+  const server = instance(
+    [quietChat()],
+    { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+    (body) => {
+      if (starts.length === 0) {
+        // The answer is lost, and meanwhile the model is disabled and
+        // another becomes the default.
+        defaultModel = 'm2';
+        starts.push(body);
+        return { body: '<html>Bad gateway</html>' };
+      }
+      starts.push(body);
+      return body.modelId === defaultModel
+        ? { body: { runId: 'r2', startedAt: at(6), userTurn: 1 } }
+        : {
+            status: 409,
+            headers: { 'hatch-error-code': 'agent.modelUnavailable' },
+            body: 'The selected Agent model is unavailable.',
+          };
+    },
+  );
+  const starts: Record<string, unknown>[] = [];
+  const post = server.network?.[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse | Promise<StubResponse>;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    host: host(),
+    network: {
+      ...server.network,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest) =>
+        request.url.endsWith('/GetModelCatalog')
+          ? {
+              body: {
+                providers: [{ id: 'p1', models: [{ modelId: defaultModel }] }],
+                defaultModel: { providerId: 'p1', modelId: defaultModel },
+              },
+            }
+          : post(request),
+    },
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.type('label:Message', 'Plant these.');
+  await app.press('label:Send');
+  // The resend of the lost send names its model, which is gone: that send
+  // never went through.
+  await app.waitUntil(() => starts.length === 2);
+  await app.press('label:Send');
+  await app.waitUntil(() => starts.length === 3);
+  const [lost, resent, sent] = starts;
+  expect(resent).toEqual(lost);
+  expect(lost.modelId).toBe('m1');
+  expect(sent.modelId).toBe('m2');
+  expect(sent.clientMessageId).not.toBe(lost.clientMessageId);
+  await app.waitUntil(() => app.value('label:Message') === '');
+});
+
 test('follows the run again once the host replaces a refused token', async () => {
   const chat: Chat = {
     ...quietChat(),

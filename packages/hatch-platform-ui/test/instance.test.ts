@@ -2,12 +2,12 @@
  * How the instance client ends requests: a deadline and a cancel hold until
  * the answer is read, a run whose answer broke off is never sent blindly
  * again, a deleted run's stream is told apart from a broken connection, a
- * refused token is the one the request carried, and a disposed client sends
- * nothing more.
+ * refused token is the one the request carried, a model the instance no
+ * longer offers is named, and a disposed client sends nothing more.
  */
 import { describe, expect, it } from 'vitest';
 import { Instance } from '../app/core/instance';
-import { keptOnceFound, oneAtATime } from '../app/core/promises';
+import { oneAtATime, sharedWhileRunning } from '../app/core/promises';
 
 const ORIGIN = 'https://hatch.example.test';
 
@@ -139,16 +139,39 @@ describe('instance requests', () => {
 });
 
 describe('the default model', () => {
-  it('looks again until the instance has one, then keeps it', async () => {
-    const answers = [null, { providerId: 'p1', modelId: 'm1' }];
+  it('is looked up again on each call, one look shared while it runs', async () => {
+    // An administrator switches the default between sends.
+    const answers = [
+      { providerId: 'p1', modelId: 'm1' },
+      { providerId: 'p1', modelId: 'm2' },
+    ];
     let looks = 0;
-    const model = keptOnceFound(async () => answers[looks++] ?? null);
-    expect(await model()).toBeNull();
+    const model = sharedWhileRunning(async () => answers[looks++] ?? null);
     const [first, second] = await Promise.all([model(), model()]);
     expect(first).toEqual({ providerId: 'p1', modelId: 'm1' });
     expect(second).toBe(first);
-    expect(await model()).toBe(first);
+    expect(await model()).toEqual({ providerId: 'p1', modelId: 'm2' });
     expect(looks).toBe(2);
+  });
+
+  it('names a model the instance no longer offers', async () => {
+    const { client } = instance(
+      () =>
+        new Response('The selected Agent model is unavailable.', {
+          status: 409,
+          headers: { 'hatch-error-code': 'agent.modelUnavailable' },
+        }),
+    );
+    await expect(
+      client.createRun('c1', {
+        providerId: 'p1',
+        modelId: 'm1',
+        text: 'Plan the garden.',
+        attachmentIds: [],
+        images: [],
+        clientMessageId: 'msg1',
+      }),
+    ).rejects.toMatchObject({ code: 'model_unavailable' });
   });
 });
 
