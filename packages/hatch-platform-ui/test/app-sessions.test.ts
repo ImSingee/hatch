@@ -107,7 +107,14 @@ describe('App sessions', () => {
     const after = settled(state, early.unmatched, 'a1');
     expect(after.reason).toBe('crashed');
     expect(sessionOf(after.state, 'a1')).toBeNull();
-    expect(after.unmatched.size).toBe(0);
+    // Another answer out at the same time that names s1 ends its App too.
+    const twice = opened(
+      opening(NO_APP_SESSIONS, 'b1', 4),
+      'b1',
+      4,
+      embedded('s1'),
+    ).state;
+    expect(settled(twice, early.unmatched, 'b1').reason).toBe('crashed');
     // A session the host still runs is left alone.
     const live = opened(
       opening(NO_APP_SESSIONS, 'a2', 2),
@@ -135,10 +142,18 @@ describe('App sessions', () => {
     expect(settled(late, many, 'a3').reason).toBe('crashed');
     expect(opensOut(opening(NO_APP_SESSIONS, 'a3', 3))).toBe(true);
     expect(opensOut(late)).toBe(false);
-    // An App that runs it ends at once.
+    // An App that runs it ends at once, and the end is kept for an answer
+    // still out that names the session too.
     const ran = hostEnded(live, NO_UNMATCHED_ENDS, 's2', 'evicted');
     expect(ran.appId).toBe('a2');
     expect(sessionOf(ran.state, 'a2')).toBeNull();
+    const handedOver = opened(
+      opening(ran.state, 'b2', 5),
+      'b2',
+      5,
+      embedded('s2'),
+    ).state;
+    expect(settled(handedOver, ran.unmatched, 'b2').reason).toBe('evicted');
   });
 
   it('brings a running App to the front, and closes what a late answer started', () => {
@@ -165,6 +180,11 @@ describe('App sessions', () => {
       state: closed,
       close: 's3',
     });
+    // The host ended s1 while it answered, and started s3: the App runs it.
+    const ended = hostEnded(state, NO_UNMATCHED_ENDS, 's1', 'evicted').state;
+    const kept = shownAgain(ended, 'a1', 's1', external('s3'), true);
+    expect(kept.close).toBeNull();
+    expect(sessionOf(kept.state, 'a1')).toMatchObject({ sessionId: 's3' });
     // Two presses answered out of order: the later answer moved the App to
     // s2, and the earlier one names s2 too. It stays: the App holds it.
     expect(shownAgain(replaced.state, 'a1', 's1', embedded('s2'))).toEqual({

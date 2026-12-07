@@ -348,11 +348,20 @@ test('keeps a running App that left the list, and says when the list could not b
   await app.press('label:Refresh');
   await app.waitFor('text:Could not refresh your Apps');
   expect(app.shows('text:Harvest log')).toBe(true);
-  // Deleted elsewhere while it runs: it stays until the user closes it.
-  listed = APPS.filter((entry) => entry.id !== 'a1');
+  // Every App deleted elsewhere while Seed swap runs: it stays until the
+  // user closes it.
+  listed = [];
   await app.press('text:Try again');
   await app.waitUntil(() => !app.shows('text:Could not refresh your Apps'));
+  expect(app.shows('text:Harvest log')).toBe(false);
   expect(app.shows('label:Seed swap, Running')).toBe(true);
+  // With only that App listed, a failed refresh still says so.
+  listed = null;
+  await app.press('label:Refresh');
+  await app.waitFor('text:Could not refresh your Apps');
+  listed = [];
+  await app.press('text:Try again');
+  await app.waitUntil(() => !app.shows('text:Could not refresh your Apps'));
   await app.press('text:Close');
   await app.waitUntil(() => !app.shows('label:Seed swap, Running'));
   expect(app.shows('text:Seed swap')).toBe(false);

@@ -2,13 +2,19 @@
  * The Apps screen's state against a host whose answers the test holds:
  * the orderings an NSH test cannot reach, since each of its steps waits
  * until the app is quiet. Opening an App waits for its close, Show again
- * runs once per App, a close that fails after the screen went is sent
- * again, and an App that left the list stays while its session runs.
+ * runs once per App and takes the session the host replaced meanwhile, a
+ * close that fails gives the App its session back unless another App or
+ * the host took it, and an App that left the list stays while its
+ * session runs or its close is out.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppSummary } from '../app/core/apps';
 import type { HostApps } from '../app/host/api';
-import type { AppsOpenResponse } from '../app/host/contract';
+import type {
+  AppsClosedEvent,
+  AppsClosedReason,
+  AppsOpenResponse,
+} from '../app/host/contract';
 import { createApps } from '../app/screens/apps-state';
 import type { Ctx } from '../app/screens/ctx';
 
@@ -23,6 +29,17 @@ vi.mock('nsh', () => ({
   },
   untracked: <T>(read: () => T) => read(),
 }));
+
+const HARVEST: AppSummary = {
+  id: 'a2',
+  slug: 'harvest-log',
+  name: 'Harvest log',
+  status: 'deployed',
+  updatedAt: '2026-12-07T08:00:00.000Z',
+  iconPath: null,
+  live: true,
+  runtime: 'web',
+};
 
 const SEEDS: AppSummary = {
   id: 'a1',
@@ -57,6 +74,7 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   const openAnswers: Promise<AppsOpenResponse>[] = [];
   const closeAnswers: Promise<void>[] = [];
   let sessions = 0;
+  let ends: (event: AppsClosedEvent) => void = () => undefined;
   const apps: HostApps = {
     open(request) {
       opens.push(request.appId);
@@ -73,7 +91,10 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
       closes.push(sessionId);
       return closeAnswers.shift() ?? Promise.resolve();
     },
-    onClosed: () => () => undefined,
+    onClosed(listener) {
+      ends = listener;
+      return () => undefined;
+    },
   };
   const ctx = {
     host: { apps },
@@ -84,7 +105,10 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
     },
   } as unknown as Ctx;
   const state = createApps(ctx);
-  return { state, opens, closes, openAnswers, closeAnswers };
+  /** The host ends `sessionId` (`apps.closed`). */
+  const end = (sessionId: string, reason: AppsClosedReason) =>
+    ends({ sessionId, reason });
+  return { state, opens, closes, openAnswers, closeAnswers, end };
 }
 
 let screens: ReturnType<typeof screen>[] = [];
@@ -141,6 +165,66 @@ describe('the Apps screen and its host', () => {
     });
   });
 
+  it('keeps the session the host replaced while Show again was out', async () => {
+    const { state, closes, openAnswers, end } = opened();
+    state.open(SEEDS);
+    await settle();
+
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise);
+    const shown = state.showAgain(SEEDS);
+    await settle();
+    // The host stops s1 and starts the App again for this request.
+    end('s1', 'evicted');
+    answer.resolve({ sessionId: 's9', presentation: 'external' });
+    await expect(shown).resolves.toEqual({
+      sessionId: 's9',
+      presentation: 'external',
+    });
+    expect(state.sessions().a1).toMatchObject({ sessionId: 's9' });
+    expect(state.ended().a1).toBeUndefined();
+    expect(closes).toEqual([]);
+  });
+
+  it('runs the App as before when its close failed while an open waited', async () => {
+    const { state, opens, closes, closeAnswers } = opened();
+    state.open(SEEDS);
+    await settle();
+
+    const close = held<void>();
+    closeAnswers.push(close.promise);
+    const closing = state.close(SEEDS);
+    state.open(SEEDS);
+    close.reject(new Error('The host is busy.'));
+    await expect(closing).rejects.toThrow('The host is busy.');
+    await settle();
+    // The waiting open gave way: the App still runs s1, and nothing else
+    // was asked of the host.
+    expect(state.sessions().a1).toMatchObject({ sessionId: 's1' });
+    expect(opens).toEqual(['a1']);
+    state.dispose();
+    expect(closes).toEqual(['s1', 's1']);
+  });
+
+  it('leaves a session another App took when a close of it failed', async () => {
+    const { state, closeAnswers, openAnswers } = opened(() => [SEEDS, HARVEST]);
+    state.open(SEEDS);
+    await settle();
+
+    const close = held<void>();
+    closeAnswers.push(close.promise);
+    const closing = state.close(SEEDS);
+    openAnswers.push(
+      Promise.resolve({ sessionId: 's1', presentation: 'external' }),
+    );
+    state.open(HARVEST);
+    await settle();
+    close.reject(new Error('The host is busy.'));
+    await expect(closing).rejects.toThrow('The host is busy.');
+    expect(state.sessions().a1).toBeUndefined();
+    expect(state.sessions().a2).toMatchObject({ sessionId: 's1' });
+  });
+
   it('closes a session again when its close failed after the screen went', async () => {
     const { state, closes, closeAnswers } = opened();
     state.open(SEEDS);
@@ -172,6 +256,18 @@ describe('the Apps screen and its host', () => {
     expect(state.departed()).toEqual([SEEDS]);
     await state.refresh();
     expect(state.departed()).toEqual([SEEDS]);
+
+    // A close out when the list is read again may still fail: the row
+    // stays until it settles.
+    const close = held<void>();
+    const { closeAnswers } = screens[screens.length - 1];
+    closeAnswers.push(close.promise);
+    const closing = state.close(SEEDS);
+    await state.refresh();
+    expect(state.departed()).toEqual([SEEDS]);
+    close.reject(new Error('The host is busy.'));
+    await expect(closing).rejects.toThrow('The host is busy.');
+    expect(state.sessions().a1).toMatchObject({ sessionId: 's1' });
 
     await state.close(SEEDS);
     await state.refresh();

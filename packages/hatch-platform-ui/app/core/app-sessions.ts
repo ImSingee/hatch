@@ -135,32 +135,41 @@ export function runningUnder(
   return current?.kind === 'running' && current.sessionId === sessionId;
 }
 
+/** The App that runs `sessionId`; `null` when none does. */
+export function holderOf(state: AppSessions, sessionId: string): string | null {
+  return (
+    Object.keys(state).find((id) => runningUnder(state, id, sessionId)) ?? null
+  );
+}
+
 /**
  * The host answered an open that brings the running `sessionId` to the
  * front (Show again). A session in the answer is the App's now; when it is
  * not `sessionId`, the host started another, and the old one is returned
- * in `close`. When the App no longer runs `sessionId` (closed, ended or
- * replaced meanwhile), the answer is stale and its session is returned in
- * `close` unless an App holds it, as `opened` returns an orphan. An error changes nothing: the App runs as
- * it did.
+ * in `close`. When the host ended `sessionId` while the answer was out
+ * (`replaced`) and the App has no session since, the answer's session is
+ * the App's. Otherwise, when the App no longer runs `sessionId` (closed,
+ * opened again), the answer is stale and its session is returned in
+ * `close` unless an App holds it, as `opened` returns an orphan. An error
+ * changes nothing: the App runs as it did.
  */
 export function shownAgain(
   state: AppSessions,
   appId: string,
   sessionId: string,
   answer: AppsOpenResponse,
+  replaced = false,
 ): { state: AppSessions; close: string | null } {
   if ('error' in answer) return { state, close: null };
+  if (replaced && sessionOf(state, appId) === null)
+    return { state: running(state, appId, answer), close: null };
   if (!runningUnder(state, appId, sessionId))
     // An App may hold the answer's session by now (an earlier answer gave
     // it): only a session nothing holds is closed.
     return {
       state,
-      close: Object.keys(state).some((id) =>
-        runningUnder(state, id, answer.sessionId),
-      )
-        ? null
-        : answer.sessionId,
+      close:
+        holderOf(state, answer.sessionId) === null ? answer.sessionId : null,
     };
   return {
     state: running(state, appId, answer),
@@ -194,7 +203,7 @@ export function closeApp(
   };
 }
 
-/** Sessions the host ended while no App held them, by id. */
+/** Sessions the host ended while an answer was out, by id. */
 export type UnmatchedEnds = ReadonlyMap<string, AppsClosedReason>;
 
 export const NO_UNMATCHED_ENDS: UnmatchedEnds = new Map();
@@ -202,10 +211,11 @@ export const NO_UNMATCHED_ENDS: UnmatchedEnds = new Map();
 /**
  * The host ended `sessionId` (`apps.closed`, or `apps.attach` found it
  * gone): the App that ran it has no session now, and is returned to say
- * why. A session no App holds is remembered: the answer that names it may
- * still be on its way (the App ended as it started), or a close that failed
- * ended it after all. The caller forgets them all once no open, Show again
- * or close is out (`NO_UNMATCHED_ENDS`), so none an answer needs is lost.
+ * why. The end is remembered whether or not an App held the session: an
+ * answer still on its way may name it (the App ended as it started, or the
+ * host handed it to another App), or a close that failed ended it after
+ * all. The caller forgets them all once no open, Show again or close is
+ * out (`NO_UNMATCHED_ENDS`), so none an answer needs is lost.
  */
 export function hostEnded(
   state: AppSessions,
@@ -213,33 +223,30 @@ export function hostEnded(
   sessionId: string,
   reason: AppsClosedReason,
 ): { state: AppSessions; unmatched: UnmatchedEnds; appId: string | null } {
-  const appId =
-    Object.keys(state).find((id) => runningUnder(state, id, sessionId)) ?? null;
-  if (appId !== null) return { state: without(state, appId), unmatched, appId };
+  const appId = holderOf(state, sessionId);
   const next = new Map(unmatched);
   next.set(sessionId, reason);
-  return { state, unmatched: next, appId: null };
+  return {
+    state: appId === null ? state : without(state, appId),
+    unmatched: next,
+    appId,
+  };
 }
 
 /** An answer gave the App a session the host had already ended (as
- * `hostEnded` remembered): the App has none, and `reason` says why. */
+ * `hostEnded` remembered): the App has none, and `reason` says why. The
+ * end stays remembered for any other answer that names the session. */
 export function settled(
   state: AppSessions,
   unmatched: UnmatchedEnds,
   appId: string,
-): {
-  state: AppSessions;
-  unmatched: UnmatchedEnds;
-  reason: AppsClosedReason | null;
-} {
+): { state: AppSessions; reason: AppsClosedReason | null } {
   const session = sessionOf(state, appId);
   const reason =
     session?.kind === 'running' ? unmatched.get(session.sessionId) : undefined;
   if (session?.kind !== 'running' || reason === undefined)
-    return { state, unmatched, reason: null };
-  const next = new Map(unmatched);
-  next.delete(session.sessionId);
-  return { state: without(state, appId), unmatched: next, reason };
+    return { state, reason: null };
+  return { state: without(state, appId), reason };
 }
 
 /** Whether an open is still out: its answer may name a session the host

@@ -10,6 +10,7 @@ import {
   NO_UNMATCHED_ENDS,
   closeApp,
   heldApps,
+  holderOf,
   hostEnded,
   needsOpen,
   openFailed,
@@ -104,7 +105,8 @@ export function createApps(ctx: Ctx) {
             list,
             untracked(apps),
             untracked(departed),
-            heldApps(untracked(sessions)),
+            // A close still out may fail and give the App its session back.
+            new Set([...heldApps(untracked(sessions)), ...closing.keys()]),
           ),
         );
         apps.set(list);
@@ -155,7 +157,6 @@ export function createApps(ctx: Ctx) {
     const next = settled(untracked(sessions), unmatched, appId);
     if (next.reason === null) return;
     sessions.set(next.state);
-    unmatched = next.unmatched;
     ended.set({ ...untracked(ended), [appId]: next.reason });
   };
 
@@ -264,11 +265,32 @@ export function createApps(ctx: Ctx) {
           return null;
         }
         const live = still();
-        const next = shownAgain(untracked(sessions), app.id, sessionId, answer);
+        // The host ended the session while it was asked to show it, and
+        // nothing has opened or closed the App since: a session the answer
+        // names replaces it.
+        const replaced =
+          sessionOf(untracked(sessions), app.id) === null &&
+          Object.hasOwn(untracked(ended), app.id);
+        const next = shownAgain(
+          untracked(sessions),
+          app.id,
+          sessionId,
+          answer,
+          replaced,
+        );
         sessions.set(next.state);
         if (next.close) void hostApps.close(next.close).catch(() => undefined);
+        const adopted =
+          !live &&
+          !('error' in answer) &&
+          runningUnder(untracked(sessions), app.id, answer.sessionId);
+        if (adopted) {
+          const rest = { ...untracked(ended) };
+          delete rest[app.id];
+          ended.set(rest);
+        }
         settle(app.id);
-        return live ? answer : null;
+        return live || adopted ? answer : null;
       } finally {
         showing.delete(app.id);
         forgetIfIdle();
@@ -293,10 +315,17 @@ export function createApps(ctx: Ctx) {
         // The screen went while the close was out: the cleanup did not see
         // the session, so it is closed once more here.
         if (disposed) void hostApps.close(sessionId).catch(() => undefined);
+        // The App runs its session still, unless the host ended it or
+        // handed it to another App meanwhile. An open the user started
+        // meanwhile waits for this close (`closing`), so it is the one
+        // that gives way: it asks the host nothing, and the App runs as
+        // before.
+        const now = sessionOf(untracked(sessions), app.id);
         if (
           !disposed &&
           before?.kind === 'running' &&
-          sessionOf(untracked(sessions), app.id) === null &&
+          (now === null || now.kind === 'opening') &&
+          holderOf(untracked(sessions), sessionId) === null &&
           !unmatched.has(sessionId)
         )
           sessions.set({ ...untracked(sessions), [app.id]: before });

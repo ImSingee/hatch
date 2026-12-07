@@ -38,6 +38,8 @@ export function inFlight(): {
   after: (key: string) => Promise<void>;
   /** Whether any work is still out. */
   busy: () => boolean;
+  /** The keys whose work is still out. */
+  keys: () => string[];
 } {
   const pending = new Map<string, Promise<void>>();
   return {
@@ -50,6 +52,7 @@ export function inFlight(): {
     },
     after: (key) => pending.get(key) ?? Promise.resolve(),
     busy: () => pending.size > 0,
+    keys: () => [...pending.keys()],
   };
 }
 

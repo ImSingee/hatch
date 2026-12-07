@@ -398,7 +398,8 @@ export function Apps(props: { ctx: Ctx }) {
       getKey={(app) => app.id}
       loading={loading()}
       notice={
-        loadFailed() && apps().length > 0
+        // Whenever rows show: an App kept while it runs is one too.
+        loadFailed() && (apps().length > 0 || shown().length > 0)
           ? {
               title: t('apps.refreshFailed'),
               description: errorText(loadFailed()),
