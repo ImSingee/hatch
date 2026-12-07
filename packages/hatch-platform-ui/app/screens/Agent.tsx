@@ -98,7 +98,7 @@ export function Agent(props: { ctx: Ctx }) {
     ctx.instance
       .listSessions({ limit: PAGE })
       .then((page) => {
-        list.set(refreshFirstPage(list(), page));
+        list.set(refreshFirstPage(list(), page, selected()));
         saveRead(withBaseline(read(), page.sessions, new Date().toISOString()));
         markOpenSeen();
         loadFailed.set(null);
@@ -115,14 +115,23 @@ export function Agent(props: { ctx: Ctx }) {
     const cursor = list().nextCursor;
     if (!cursor || loadingMore() || loading()) return;
     loadingMore.set(true);
+    let stale = false;
     ctx.instance
       .listSessions({ limit: PAGE, cursor })
-      .then((page) => list.set(appendPage(list(), page)))
+      .then((page) => {
+        const next = appendPage(list(), page, cursor);
+        if (next) list.set(next);
+        else stale = true;
+      })
       .catch((error) => {
         if (!isCancelled(error))
           Toast.error(t('agent.loadFailed'), errorText(error));
       })
-      .finally(() => loadingMore.set(false));
+      .finally(() => {
+        loadingMore.set(false);
+        // A refresh moved the list's end meanwhile: read on from there.
+        if (stale) more();
+      });
   };
 
   Storage.getItem(storageKey)

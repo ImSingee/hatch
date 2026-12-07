@@ -40,8 +40,17 @@ function merge(
   return [...byId.values()].sort(order);
 }
 
-/** Appends the next page. */
-export function appendPage(list: SessionList, page: SessionList): SessionList {
+/**
+ * Appends the page read from `from`. A page asked for before a refresh
+ * moved the list's end no longer follows on from it (chats may lie
+ * between): `null`, and the list pages on from where it ends now.
+ */
+export function appendPage(
+  list: SessionList,
+  page: SessionList,
+  from: string | null,
+): SessionList | null {
+  if (list.nextCursor !== from) return null;
   return {
     sessions: merge(list.sessions, page.sessions),
     nextCursor: page.nextCursor,
@@ -57,11 +66,13 @@ export function appendPage(list: SessionList, page: SessionList): SessionList {
  * the page reaches them: it carries a row unchanged since they were read.
  * Below such a row no chat can have come in (new and changed chats go to
  * the top); without one, chats may lie between, and the list pages on
- * from the fresh page.
+ * from the fresh page. The open chat (`open`) stays listed all the same
+ * when the page cannot have dropped it as deleted, so it stays open.
  */
 export function refreshFirstPage(
   list: SessionList,
   page: SessionList,
+  open: string | null = null,
 ): SessionList {
   const carried = new Set(page.sessions.map((row) => row.id));
   const oldest = page.sessions.at(-1);
@@ -71,7 +82,16 @@ export function refreshFirstPage(
   const reaches = page.sessions.some(
     (row) => before.get(row.id) === row.updatedAt,
   );
-  if (!reaches) return { ...page };
+  if (!reaches) {
+    const kept = list.sessions.filter(
+      (row) =>
+        row.id === open && !carried.has(row.id) && order(oldest, row) < 0,
+    );
+    return {
+      sessions: merge(page.sessions, kept),
+      nextCursor: page.nextCursor,
+    };
+  }
   const older = list.sessions.filter(
     (row) => !carried.has(row.id) && order(oldest, row) < 0,
   );

@@ -512,6 +512,35 @@ test('reads the open chat again when another device changes it', async () => {
   await app.waitFor('text:Three so far.');
 });
 
+test('keeps the open chat and its draft while new chats push it off the first page', async () => {
+  const chats = [quietChat()];
+  const server = instance(chats);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.type('label:Message', 'Half a thought');
+  // Another device makes more chats than the first page holds.
+  chats.unshift(
+    ...Array.from({ length: 31 }, (_, index) => ({
+      id: `n${index}`,
+      title: `New ${index}`,
+      updatedAt: at(50 - index),
+    })),
+  );
+  await app.clock?.runFor(10_000);
+  await app.waitFor('text:New 0');
+  expect(app.shows('text:Swapped.')).toBe(true);
+  expect(app.value('label:Message')).toBe('Half a thought');
+});
+
 test('follows a run started elsewhere after one that saved no reply', async () => {
   const chat: Chat = {
     ...quietChat(),

@@ -37,10 +37,11 @@ const ids = (list: SessionList) => list.sessions.map((row) => row.id);
 
 describe('chat pages', () => {
   it('keeps one row per chat, its newest, as a chat moves while paging', () => {
-    let list = appendPage(EMPTY_LIST, {
-      sessions: [chat('e', 50), chat('d', 40)],
-      nextCursor: 'p2',
-    });
+    let list = appendPage(
+      EMPTY_LIST,
+      { sessions: [chat('e', 50), chat('d', 40)], nextCursor: 'p2' },
+      null,
+    )!;
     // `b` changed after the first page loaded: a refresh brings it to the
     // top and pushes `d` past the first page, where it stays listed.
     list = refreshFirstPage(list, {
@@ -50,24 +51,30 @@ describe('chat pages', () => {
     expect(ids(list)).toEqual(['b', 'e', 'd']);
     expect(list.nextCursor).toBe('p2');
     // The next page (keyset after `d`) still carries `b`'s old copy.
-    list = appendPage(list, {
-      sessions: [chat('c', 30), chat('b', 20), chat('a', 10)],
-      nextCursor: null,
-    });
+    list = appendPage(
+      list,
+      {
+        sessions: [chat('c', 30), chat('b', 20), chat('a', 10)],
+        nextCursor: null,
+      },
+      'p2',
+    )!;
     expect(ids(list)).toEqual(['b', 'e', 'd', 'c', 'a']);
     expect(list.sessions[0].updatedAt).toBe(at(55));
     expect(list.nextCursor).toBeNull();
   });
 
   it('refreshes the first page without losing later pages', () => {
-    let list = appendPage(EMPTY_LIST, {
-      sessions: [chat('d', 40), chat('c', 30)],
-      nextCursor: 'p2',
-    });
-    list = appendPage(list, {
-      sessions: [chat('b', 20), chat('a', 10)],
-      nextCursor: 'p3',
-    });
+    let list = appendPage(
+      EMPTY_LIST,
+      { sessions: [chat('d', 40), chat('c', 30)], nextCursor: 'p2' },
+      null,
+    )!;
+    list = appendPage(
+      list,
+      { sessions: [chat('b', 20), chat('a', 10)], nextCursor: 'p3' },
+      'p2',
+    )!;
     // `d` was deleted elsewhere; `x` is new.
     list = refreshFirstPage(list, {
       sessions: [chat('x', 45), chat('c', 30)],
@@ -86,22 +93,61 @@ describe('chat pages', () => {
   });
 
   it('pages on from a fresh first page that does not reach the loaded rows', () => {
-    // The whole list is loaded.
-    let list = appendPage(EMPTY_LIST, {
-      sessions: [chat('b', 20), chat('a', 10)],
-      nextCursor: null,
-    });
+    // The whole list is loaded, and `a` is open.
+    const list = appendPage(
+      EMPTY_LIST,
+      {
+        sessions: [chat('c', 30), chat('b', 20), chat('a', 10)],
+        nextCursor: null,
+      },
+      null,
+    )!;
     // Another device made more chats than a page holds: the fresh page
-    // carries none of `b` and `a`, and chats lie between them.
+    // carries none of the loaded chats, and chats lie between them.
     const created = Array.from({ length: 3 }, (_, index) =>
       chat(`n${index}`, 50 - index),
     );
+    const fresh = { sessions: created, nextCursor: 'after-n2' };
+    expect(ids(refreshFirstPage(list, fresh))).toEqual(['n0', 'n1', 'n2']);
+    // The open chat stays listed, so it stays open; paging fills in the
+    // chats between.
+    const kept = refreshFirstPage(list, fresh, 'a');
+    expect(ids(kept)).toEqual(['n0', 'n1', 'n2', 'a']);
+    expect(kept.nextCursor).toBe('after-n2');
+    // An open chat the page would show, but does not, was deleted.
+    expect(
+      ids(
+        refreshFirstPage(
+          list,
+          { sessions: [chat('c', 30), chat('a', 10)], nextCursor: 'after-a' },
+          'b',
+        ),
+      ),
+    ).toEqual(['c', 'a']);
+  });
+
+  it('drops a page asked for before a refresh moved the end of the list', () => {
+    let list = appendPage(
+      EMPTY_LIST,
+      { sessions: [chat('b', 20), chat('a', 10)], nextCursor: 'after-a' },
+      null,
+    )!;
+    // The page after `a` is asked for; meanwhile a refresh brings in more
+    // new chats than a page holds, and the list now ends at `n2`.
     list = refreshFirstPage(list, {
-      sessions: created,
+      sessions: [chat('n0', 50), chat('n1', 49), chat('n2', 48)],
       nextCursor: 'after-n2',
     });
-    expect(ids(list)).toEqual(['n0', 'n1', 'n2']);
-    expect(list.nextCursor).toBe('after-n2');
+    const late = { sessions: [chat('z', 5)], nextCursor: null };
+    expect(appendPage(list, late, 'after-a')).toBeNull();
+    // Read on from where the list ends now, the page joins it.
+    expect(
+      appendPage(
+        list,
+        { sessions: [chat('b', 20), chat('a', 10)], nextCursor: 'after-a' },
+        'after-n2',
+      )?.nextCursor,
+    ).toBe('after-a');
   });
 });
 
