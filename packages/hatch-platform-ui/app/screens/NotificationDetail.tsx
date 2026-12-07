@@ -4,7 +4,7 @@
  * and where it was delivered. It follows the platform events, so an edit,
  * an answer elsewhere or a delivery shows as it happens.
  */
-import { View, cleanup } from 'nsh';
+import { View, cleanup, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Badge,
@@ -37,6 +37,7 @@ import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import type { NotificationActions } from './Notifications';
 import {
+  Drafted,
   NotificationBody,
   answerText,
   asksInline,
@@ -358,6 +359,7 @@ function Content(props: { item: Detail; actions: NotificationActions }) {
   const inline = asksInline(item.content, item.reply);
   const open = Boolean(item.reply && !item.response && !item.recalledAt);
   const submit = actions.submit(item.id, item.replyRound);
+  const draft = open ? actions.draft(item) : undefined;
   return (
     <Stack gap="md" align="stretch">
       <NotificationBody
@@ -365,7 +367,7 @@ function Content(props: { item: Detail; actions: NotificationActions }) {
         answer={item.response}
         editedAt={item.editedAt}
         onSubmit={open && inline ? submit : undefined}
-        draft={open && inline ? actions.draft(item) : undefined}
+        draft={inline ? draft : undefined}
         onLinkPress={actions.openLink}
         selectable
       />
@@ -376,14 +378,18 @@ function Content(props: { item: Detail; actions: NotificationActions }) {
           </Text>
         </Card>
       ) : open && !inline && item.reply ? (
-        <CardUi.ReplyCard
-          form={item.reply}
-          labels={cardLabels()}
-          onSubmit={submit}
-          draft={actions.draft(item).draft}
-          onChange={actions.draft(item).onChange}
-          onLinkPress={actions.openLink}
-        />
+        <Drafted draft={draft}>
+          {() => (
+            <CardUi.ReplyCard
+              form={item.reply!}
+              labels={cardLabels()}
+              onSubmit={submit}
+              draft={draft ? untracked(draft.draft) : undefined}
+              onChange={draft?.onChange}
+              onLinkPress={actions.openLink}
+            />
+          )}
+        </Drafted>
       ) : null}
     </Stack>
   );

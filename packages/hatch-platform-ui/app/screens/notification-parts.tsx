@@ -4,9 +4,10 @@
  * title and text otherwise), its answer, and the words for its states, in
  * the user's language.
  */
-import { locale } from 'nsh';
+import { locale, untracked } from 'nsh';
+import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
-import { Card, Heading, Stack, Text } from '@hatch/ui';
+import { Card, Each, Heading, Stack, Text, memo } from '@hatch/ui';
 import type { BadgeProps } from '@hatch/ui';
 import * as CardUi from '@hatch/ui/card';
 import type { CardLabels } from '@hatch/ui/card';
@@ -193,15 +194,21 @@ export function asksInline(
   return Boolean(content && reply && hasInlineInputs(content));
 }
 
+/** A card's answers kept outside it while it is not answered, shared by
+ * every card that shows the same version and question. */
+export type CardDraft = {
+  /** The answers entered so far, or `null`. */
+  draft: () => ReplyAnswers | null;
+  onChange: (answers: ReplyAnswers) => void;
+  /** How many changes the other cards made since this draft was taken: a
+   * card is made again from the draft when it moves, so the stream's card
+   * shows what was entered on the detail. */
+  elsewhere: () => number;
+};
+
 /** What a notification's content and question are: a row showing them is
  * built again only when this changes (an edit, a new question, an answer
  * or a recall), so a draft survives reloads and delivery updates. */
-/** A card's answers kept outside it while it is not answered. */
-export type CardDraft = {
-  draft: ReplyAnswers | null;
-  onChange: (answers: ReplyAnswers) => void;
-};
-
 export function contentKey(item: {
   id: string;
   revision: number;
@@ -258,25 +265,30 @@ export function NotificationBody(props: {
   selectable?: boolean;
 }) {
   const shown = props.shown;
+  const draft = props.draft;
   const tree = shown.format !== 'text' ? shown.content : null;
   if (tree) {
     const content = (
-      <CardUi.ContentTree
-        tree={tree}
-        form={shown.reply}
-        answers={props.answer?.answers ?? null}
-        head={answeredCardHead({
-          content: tree,
-          answers: props.answer?.answers,
-          respondedAt: props.answer?.respondedAt,
-          editedAt: props.editedAt,
-        })}
-        labels={cardLabels()}
-        onSubmit={props.onSubmit}
-        draft={props.draft?.draft}
-        onChange={props.draft?.onChange}
-        onLinkPress={props.onLinkPress}
-      />
+      <Drafted draft={draft}>
+        {() => (
+          <CardUi.ContentTree
+            tree={tree}
+            form={shown.reply}
+            answers={props.answer?.answers ?? null}
+            head={answeredCardHead({
+              content: tree,
+              answers: props.answer?.answers,
+              respondedAt: props.answer?.respondedAt,
+              editedAt: props.editedAt,
+            })}
+            labels={cardLabels()}
+            onSubmit={props.onSubmit}
+            draft={draft ? untracked(draft.draft) : undefined}
+            onChange={draft?.onChange}
+            onLinkPress={props.onLinkPress}
+          />
+        )}
+      </Drafted>
     );
     return tree.type === 'Card' ? content : <Card>{content}</Card>;
   }
@@ -293,4 +305,18 @@ export function NotificationBody(props: {
       </Stack>
     </Card>
   );
+}
+
+/**
+ * A card that takes a shared draft: made again from it when another card
+ * changed it, as a card reads its draft only when it is made.
+ */
+export function Drafted(props: {
+  draft: CardDraft | undefined;
+  children: () => JSX.Element;
+}) {
+  const draft = props.draft;
+  const render = props.children;
+  const moved = memo(() => (draft ? draft.elsewhere() : 0));
+  return <Each of={[moved()]}>{() => untracked(render)}</Each>;
 }

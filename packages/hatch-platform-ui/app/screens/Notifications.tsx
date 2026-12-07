@@ -160,14 +160,35 @@ export function Notifications(props: {
   /** Drafts by `contentKey`: a new version, question or answer starts
    * afresh. */
   const drafts = new Map<string, ReplyAnswers>();
+  const counter = () => signal(0);
+  /** How many times each draft changed, for the cards that show it. */
+  const changes = new Map<string, ReturnType<typeof counter>>();
+  const changesOf = (key: string) => {
+    let count = changes.get(key);
+    if (!count) {
+      count = counter();
+      changes.set(key, count);
+    }
+    return count;
+  };
 
   const actions: NotificationActions = {
     state,
     draft: (item) => {
       const key = contentKey(item);
+      const count = changesOf(key);
+      const taken = untracked(count);
+      let own = 0;
       return {
-        draft: drafts.get(key) ?? null,
-        onChange: (answers) => drafts.set(key, answers),
+        draft: () => drafts.get(key) ?? null,
+        onChange: (answers) => {
+          drafts.set(key, answers);
+          // Counted as its own before the count moves: the card that
+          // made the change is not made again under the user's hands.
+          own += 1;
+          count.set(untracked(count) + 1);
+        },
+        elsewhere: () => count() - taken - own,
       };
     },
     open: (id) => nav.push({ name: 'detail', id }),
@@ -748,6 +769,7 @@ function Entry(props: {
   const { item, actions } = props;
   const inline = asksInline(item.content, item.reply);
   const awaiting = Boolean(item.reply && !item.response && !item.recalledAt);
+  const draft = awaiting && inline ? actions.draft(item) : undefined;
   const headline = notificationHeadline(item);
   const menu: MenuEntry[] = [
     {
@@ -812,7 +834,7 @@ function Entry(props: {
             ? actions.submit(item.id, item.replyRound)
             : undefined
         }
-        draft={awaiting && inline ? actions.draft(item) : undefined}
+        draft={draft}
         onLinkPress={actions.openLink}
       />
       {awaiting && !inline ? (

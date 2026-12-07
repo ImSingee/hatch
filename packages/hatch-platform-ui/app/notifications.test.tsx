@@ -471,10 +471,18 @@ test('keeps what a card was given outside its row, for the same card elsewhere',
   await app.press('text:Details >> nth=1');
   await app.waitFor('text:Deliveries (2)');
   expect(app.value('label:Note for the gardener')).toBe('Use the can');
+  // Changed there and left unsent, the row's card shows the change too.
+  await app.press('text:Now');
+  await app.type('label:Note for the gardener', ' and the hose');
+  const note = app.value('label:Note for the gardener');
+  expect(note).toContain('the hose');
+  await app.back();
+  await app.waitFor('text:4 unread below');
+  expect(app.value('label:Note for the gardener')).toBe(note);
   await app.press('text:Confirm');
   await app.waitUntil(() => server.rpc('RespondToNotification').length === 1);
   expect(server.rpc('RespondToNotification')[0]).toMatchObject({
-    answers: { slot: { value: 'dusk' }, note: { value: 'Use the can' } },
+    answers: { slot: { value: 'now' }, note: { value: note } },
   });
 });
 

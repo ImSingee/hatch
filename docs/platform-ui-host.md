@@ -71,7 +71,8 @@ Tests:
   past a reload that no longer lists the first unread ones, and taking out
   only deleted notifications the instance counted as unread), marking read only while the
   stream and its newest row show, answering inline and on the detail, a
-  draft that survives a reload and an edit that redraws the card, delete
+  draft that survives a reload, carries to the detail and back to the
+  stream changed there, and an edit that redraws the card, delete
   (here and elsewhere, under a page pushed meanwhile), versions, App links,
   push settings with and without `hatch.host.push`, an opened push before
   and after the section showed, and the phone's tab badge.
