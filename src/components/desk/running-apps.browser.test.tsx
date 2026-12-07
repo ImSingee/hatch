@@ -46,6 +46,11 @@ const fixtures = vi.hoisted(() => ({
   detailReads: new Map<string, number>(),
   /** A slug now owned by another App than `id-<slug>`. */
   owners: new Map<string, string>(),
+  /**
+   * Old slug to the slug its App was renamed to; the old slug keeps reaching
+   * the App unless `owners` gives it to another App.
+   */
+  renamed: new Map<string, string>(),
   rootRoute: null as AnyRootRoute | null,
 }));
 
@@ -54,6 +59,8 @@ const NAMES: Record<string, string> = {
   ledger: 'Ledger',
   garden: 'Garden',
   'native-tasks': 'Tasks',
+  // Notes renamed (`renameNotes`): a rename keeps the name.
+  journal: 'Notes',
 };
 
 function appDetail(slug: string): AppDetail {
@@ -110,11 +117,22 @@ vi.mock('~server/apps', () => {
     getAppBySlug: async ({ data: slug }: { data: string }) => {
       fixtures.detailReads.set(slug, (fixtures.detailReads.get(slug) ?? 0) + 1);
       await fixtures.detailWaits.get(slug);
-      return NAMES[slug] ? appDetail(slug) : null;
+      const current = fixtures.owners.has(slug)
+        ? slug
+        : (fixtures.renamed.get(slug) ?? slug);
+      return NAMES[current] ? appDetail(current) : null;
     },
     getAppDeploymentRevision: async ({ data: appId }: { data: string }) =>
       fixtures.revisions.get(appId.replace(/^id-/, '')) ?? 'r1',
-    listApps: async () => Object.keys(NAMES).map(appDetail),
+    // `journal` is Notes after `renameNotes`, and lists only then.
+    listApps: async () =>
+      Object.keys(NAMES)
+        .filter((slug) =>
+          fixtures.renamed.has('notes')
+            ? slug !== 'notes' || fixtures.owners.has('notes')
+            : slug !== 'journal',
+        )
+        .map(appDetail),
     getAppDocFn: unused,
     getAppOps: unused,
     getDeploymentBuildLog: unused,
@@ -325,6 +343,7 @@ beforeEach(() => {
   fixtures.detailWaits.clear();
   fixtures.detailReads.clear();
   fixtures.owners.clear();
+  fixtures.renamed.clear();
   limit = 12;
   backgroundTimeoutMs = 600_000;
   clock = 0;
@@ -960,4 +979,103 @@ test('a reused slug opens its new App, not the renamed App still running', async
   await expect.element(page.getByText('Backend-only app')).toBeVisible();
   expect(old!.isConnected).toBe(false);
   expect(framesOf('notes')).toBe(0);
+});
+
+/** Notes is renamed to `journal` elsewhere (another tab, the CLI). */
+function renameNotes() {
+  fixtures.renamed.set('notes', 'journal');
+  fixtures.owners.set('journal', 'id-notes');
+}
+
+test('a page loaded at an old slug moves to the App under its current slug', async () => {
+  renameNotes();
+
+  const { router } = await renderDesk('/app/notes#/inbox');
+
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe('/app/journal'),
+  );
+  expect(router.state.location.hash).toBe('/inbox');
+  expect((await loaded('journal')).location.hash).toBe('#/inbox');
+  expect(framesOf('notes')).toBe(0);
+});
+
+test('reloading an App renamed in another tab reloads it at its new address', async () => {
+  const { router } = await renderDesk('/app/notes#/drafts');
+  const notes = await loaded('notes');
+  renameNotes();
+
+  await page.getByRole('button', { name: 'Reload app' }).click();
+
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe('/app/journal'),
+  );
+  expect(router.state.location.hash).toBe('/drafts');
+  expect((await loaded('journal')).location.hash).toBe('#/drafts');
+  expect(placementOf('journal')).toBe('front');
+  expect(frameOf('notes')).toBeNull();
+  expect(notes.closed).toBe(true);
+  expect(dockTile('Notes').elements()).toHaveLength(1);
+});
+
+test('a running App renamed in another tab follows the rename and keeps its screen', async () => {
+  const { router } = await renderDesk('/app/notes#/drafts');
+  const notes = await loaded('notes');
+  const draft = notes.document.createElement('textarea');
+  notes.document.body.append(draft);
+  draft.value = 'Unsaved draft';
+  await router.navigate({ to: '/agent' });
+  renameNotes();
+
+  // A link still names the old slug (a pin, a notification, history).
+  await router.navigate({ to: '/app/$appSlug', params: { appSlug: 'notes' } });
+
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe('/app/journal'),
+  );
+  await vi.waitFor(() => expect(placementOf('notes')).toBe('front'));
+  // The same frame, still at the old address, which still reaches it.
+  expect(frameOf('notes')!.contentWindow).toBe(notes);
+  expect(draft.value).toBe('Unsaved draft');
+  expect(router.state.location.hash).toBe('/drafts');
+  expect(dockTile('Notes').elements()).toHaveLength(1);
+  expect(framesOf('journal')).toBe(0);
+});
+
+test('an App beside reloads at its new address without moving the page in front', async () => {
+  const { router } = await renderDesk('/app/notes');
+  await loaded('notes');
+  await router.navigate({ to: '/agent' });
+  await dockMenu('Notes', 'Open beside');
+  await vi.waitFor(() => expect(placementOf('notes')).toBe('beside'));
+  renameNotes();
+
+  await page.getByRole('button', { name: 'Reload app' }).click();
+
+  await loaded('journal');
+  expect(placementOf('journal')).toBe('beside');
+  expect(frameOf('notes')).toBeNull();
+  expect(router.state.location.pathname).toBe('/agent');
+  // Its links name the current slug.
+  expect(
+    windowOf('journal')!
+      .querySelector('a[aria-label="Manage"]')!
+      .getAttribute('href'),
+  ).toBe('/app/journal/manage');
+});
+
+test('reloading a renamed App whose deployment cannot run stops its window', async () => {
+  const { router } = await renderDesk('/app/notes');
+  const notes = await loaded('notes');
+  renameNotes();
+  // Its latest deployment dropped the frontend.
+  fixtures.frontendless.add('journal');
+
+  await page.getByRole('button', { name: 'Reload app' }).click();
+
+  await expect.element(page.getByText('Backend-only app')).toBeVisible();
+  expect(router.state.location.pathname).toBe('/app/journal');
+  expect(framesOf('notes')).toBe(0);
+  expect(framesOf('journal')).toBe(0);
+  expect(notes.closed).toBe(true);
 });

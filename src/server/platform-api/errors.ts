@@ -19,6 +19,7 @@ const definitions = {
   FORBIDDEN: [Code.PermissionDenied, 403, 'Cross-origin request denied.'],
   NOT_FOUND: [Code.NotFound, 404, 'Resource not found.'],
   CONFLICT: [Code.Aborted, 409, 'Resource conflict.'],
+  APP_SLUG_TAKEN: [Code.AlreadyExists, 409, 'Another App has this slug.'],
   RESOURCE_GENERATION_CONFLICT: [
     Code.Aborted,
     409,
@@ -118,6 +119,7 @@ export type PublicErrorCode = keyof typeof definitions;
 
 /** `AppError.code`s that are public codes too. */
 const DOMAIN_CODES = {
+  'app.slug.taken': 'APP_SLUG_TAKEN',
   'deployments.commitNotOnMaster': 'COMMIT_NOT_ON_MASTER',
   'nativePackages.appNotDeployed': 'APP_NOT_DEPLOYED',
   'nativePackages.appNotNative': 'APP_NOT_NATIVE',

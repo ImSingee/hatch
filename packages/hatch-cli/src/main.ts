@@ -12,6 +12,7 @@ import { parseAiCommand, runAi } from './ai';
 import { parseNativeGrantsCommand, runNativeGrants } from './native-grants';
 import { parseDeploymentsCommand, runDeployments } from './deployments';
 import { parseDocsCommand, runDocs } from './docs';
+import { parseRenameCommand, runRename } from './rename';
 import {
   NATIVE_PACKAGE_OPERATIONS,
   parseNativePackageCommand,
@@ -99,6 +100,8 @@ try {
     parseNativeGrantsCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'deployments')
     parseDeploymentsCommand(args, offset);
+  if (!showHelp && name === 'app' && args[offset + 1] === 'rename')
+    parseRenameCommand(args, offset);
   if (
     !showHelp &&
     name === 'app' &&
@@ -156,6 +159,8 @@ try {
     await runNativeGrants(args, offset, controller.signal);
   else if (name === 'app' && operation === 'deployments')
     await runDeployments(args, offset, controller.signal);
+  else if (name === 'app' && operation === 'rename')
+    await runRename(args, offset, controller.signal);
   else if (
     name === 'image-model' ||
     name === 'image' ||

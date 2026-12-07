@@ -151,6 +151,12 @@ const definitions: readonly CliCommandDefinition[] = [
     description: 'Activate a previous App deployment.',
   },
   {
+    path: ['app', 'rename'],
+    usage: 'app rename <id-or-slug> --slug <new-slug> [--json]',
+    description:
+      "Change the App's slug, the name in its /app/<slug> address (lowercase letters, digits and hyphens, starting with a letter or digit, at most 64 characters). Nothing is rebuilt, but the App's URLs change: links, pins and dashboard widgets follow the new slug, open desks re-read widget addresses, and an App window still open at the old address moves to the new one when it next reloads. The old slug keeps reaching the App until another App takes it; the App is addressed by its id or new slug from then on (the old slug exits 5 with NOT_FOUND here). Prints {id, slug, previousSlug, changed}; renaming to the current slug changes nothing (changed is false). A slug another App holds exits 6 with APP_SLUG_TAKEN; a malformed --slug exits 2 with invalid_arguments before any request.",
+  },
+  {
     path: ['git-credential'],
     usage: 'git-credential <get|store|erase>',
     description:

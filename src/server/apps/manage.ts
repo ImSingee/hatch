@@ -54,7 +54,7 @@ import {
 import { closeDataRealtime } from './data-table/realtime';
 import { ensureAppRunning, killApp, setKeepAlive, stopApp } from './runtime';
 import { reloadScheduler } from './scheduler';
-import { appSlugExists } from './access';
+import { appSlugExists, claimAppSlug } from './access';
 
 async function pathExists(p: string): Promise<boolean> {
   try {
@@ -289,11 +289,14 @@ async function setAppArchivedInner(
  * (technical APIs and storage are keyed off the immutable `id`). Enforces shape
  * and uniqueness; the unique index on `slug` is the final backstop against
  * races.
+ *
+ * The old slug keeps reaching the App (`app_slug_history`) until another App
+ * takes it. `previousSlug` equals `slug` when nothing changed.
  */
 export async function renameAppSlug(
   id: string,
   rawSlug: string,
-): Promise<{ slug: string }> {
+): Promise<{ slug: string; previousSlug: string }> {
   const slug = rawSlug.trim();
   if (slug.length > APP_SLUG_MAX_LENGTH) {
     throw new AppError(
@@ -311,28 +314,76 @@ export async function renameAppSlug(
     );
   }
 
-  const app = await db.query.apps.findFirst({
-    where: { id },
-    columns: { id: true, slug: true },
-  });
-  if (!app) throw appNotFound(id);
-  if (app.slug === slug) return { slug };
-
   // Slugs are unique only within the human-facing URL namespace. App ids are
-  // addressed independently at every technical boundary.
-  if (await appSlugExists(slug, id)) {
-    throw new AppError(`Slug "${slug}" is already in use.`, 409, {
+  // addressed independently at every technical boundary. A slug another App
+  // left behind is free: taking it ends that App's old address.
+  const taken = () =>
+    new AppError(`Slug "${slug}" is already in use.`, 409, {
       code: 'app.slug.taken',
       params: { slug },
     });
-  }
 
-  await db.update(schema.apps).set({ slug }).where(eq(schema.apps.id, id));
+  // A missing App is a 404 whatever its requested slug; the transaction
+  // re-reads it under a lock.
+  if (
+    !(await db.query.apps.findFirst({ where: { id }, columns: { id: true } }))
+  )
+    throw appNotFound(id);
+  // Fails fast; the unique index settles a race for the slug.
+  if (await appSlugExists(slug, id)) throw taken();
+
+  let previousSlug: string;
+  try {
+    previousSlug = await db.transaction(async (tx) => {
+      // Read the slug being left under a row lock: two concurrent renames of
+      // one App must each record the slug the other left, not the same one.
+      const [app] = await tx
+        .select({ slug: schema.apps.slug })
+        .from(schema.apps)
+        .where(eq(schema.apps.id, id))
+        .for('update');
+      if (!app) throw appNotFound(id);
+      if (app.slug === slug) return slug;
+
+      await tx.update(schema.apps).set({ slug }).where(eq(schema.apps.id, id));
+      await claimAppSlug(tx, slug);
+      await tx
+        .insert(schema.appSlugHistory)
+        .values({ slug: app.slug, appId: id })
+        .onConflictDoUpdate({
+          target: schema.appSlugHistory.slug,
+          set: { appId: id, renamedAt: new Date() },
+        });
+      return app.slug;
+    });
+  } catch (error) {
+    // Another App took the slug between the check and the update.
+    if (isSlugConflict(error)) throw taken();
+    throw error;
+  }
+  if (previousSlug === slug) return { slug, previousSlug };
   // Dashboards name each widget's App by slug, and a native widget's player
   // page lives under it: an open desk re-reads them, or its widgets would
   // restart at the old address, which no longer resolves.
   publishPlatformEvent({ type: 'dashboards.updated' });
-  return { slug };
+  return { slug, previousSlug };
+}
+
+/** Two renames racing for one slug: the unique index decides. */
+function isSlugConflict(error: unknown): boolean {
+  const cause =
+    error && typeof error === 'object' && 'cause' in error && error.cause
+      ? error.cause
+      : error;
+  // postgres.js names the index `constraint_name`; PGlite `constraint`.
+  const { code, constraint, constraint_name } = (cause ?? {}) as {
+    code?: unknown;
+    constraint?: unknown;
+    constraint_name?: unknown;
+  };
+  return (
+    code === '23505' && (constraint_name ?? constraint) === 'apps_slug_idx'
+  );
 }
 
 /**

@@ -117,6 +117,15 @@ describe('PushRegistrar', () => {
     expect(registered[1].apnsToken).toBe('fedcba9876543210fedcba9876543210');
   });
 
+  it('registers the longer tokens APNs issues to simulators', async () => {
+    const { registrar, api, registered } = setup();
+    await registrar.enable(origin, api);
+    await registrar.refresh(origin, api, 'ab'.repeat(128));
+    expect(registered[1].apnsToken).toBe('ab'.repeat(128));
+    await registrar.refresh(origin, api, 'ab'.repeat(256));
+    expect(registered[2].apnsToken).toBe('ab'.repeat(256));
+  });
+
   it('never registers when alerts are denied or push is off', async () => {
     const denied = setup(false);
     await expect(denied.registrar.enable(origin, denied.api)).resolves.toBe(

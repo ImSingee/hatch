@@ -120,13 +120,18 @@ export type CommitIo = {
   /** Sends what the field holds, if it can be sent. */
   send: () => void;
   /**
-   * The software keyboard shows: some field has the focus. Only a guess
-   * where the keyboard's height cannot be read (see
-   * `sendAfterComposition`).
+   * The software keyboard shows: some field has the focus. The keyboard's
+   * height is the only sign of a focused field NSH gives (0.7.0 has no
+   * query for the focused input; `onFocusIn` sees only its own subtree).
    */
   keyboardShown: () => boolean;
   /** Runs `run` after `ms` milliseconds; returns what cancels it. */
   after: (ms: number, run: () => void) => () => void;
+  /**
+   * The field may get the focus back once the send is made, so the
+   * keyboard stays. Not on NSH's web runtime (`sendAfterComposition`).
+   */
+  refocus: boolean;
 };
 
 /**
@@ -138,13 +143,14 @@ export type CommitIo = {
  * the focus back only if no field took it meanwhile (the keyboard is
  * down): a field the user moved to keeps it.
  *
- * Known limit: the keyboard's height is the only sign of a focused field
- * NSH gives (0.7.0 has no query for the focused input; `onFocusIn` sees
- * only its own subtree). In an Android WebView that resizes as a whole
- * under the keyboard, the page reads a height of 0 with the keyboard up,
- * so a timed-out send there takes the focus back even from a field the
- * user moved to within `COMMIT_WAIT_MS`. It needs a composition that never
- * reports its end, the rare case the timeout covers.
+ * On NSH's web runtime (a browser on an Android device, or the Mobile
+ * app's WebView) the focus stays off the field (`refocus` is false), and
+ * the keyboard goes down until the user taps the field. The press reaches
+ * the App before the browser has finished the tap that made it, and a
+ * field focused before the tap ends gets the keyboard's composition back:
+ * Gboard writes the pinyin it composed into the emptied field, ready to be
+ * sent twice. The App cannot see the tap end, which can come hundreds of
+ * milliseconds after the press on a busy phone, so no wait is safe.
  */
 export function sendAfterComposition(io: CommitIo) {
   let cancel: (() => void) | null = null;
@@ -155,7 +161,7 @@ export function sendAfterComposition(io: CommitIo) {
       cancel = io.after(COMMIT_WAIT_MS, () => {
         cancel = null;
         io.send();
-        if (!io.keyboardShown()) io.focus();
+        if (io.refocus && !io.keyboardShown()) io.focus();
       });
       io.blur();
     },
@@ -166,7 +172,7 @@ export function sendAfterComposition(io: CommitIo) {
       cancel = null;
       // The committed text reached the field before the end.
       io.send();
-      io.focus();
+      if (io.refocus) io.focus();
     },
     /** The composer goes away: a send still waiting never happens. */
     cancel() {

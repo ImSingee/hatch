@@ -728,6 +728,14 @@ function nativeGrantsView(value: AppNativeGrants | undefined) {
 }
 export type AppNativeGrantsView = ReturnType<typeof nativeGrantsView>;
 
+/** `app rename`: the App, its slug now and before; `changed` is explicit. */
+export type AppRenameView = {
+  id: string;
+  slug: string;
+  previousSlug: string;
+  changed: boolean;
+};
+
 function appAiDefaultView(value: AppAiDefault | undefined) {
   const entry = required(value);
   return {
@@ -1782,6 +1790,18 @@ export function cliClient(transport: Transport) {
           const result = await apps.rotateAppWebhookSecret(input);
           return { appId: result.appId, secret: result.secret };
         },
+      },
+      rename: async (input: {
+        id: string;
+        slug: string;
+      }): Promise<AppRenameView> => {
+        const result = await apps.renameApp(input);
+        return {
+          id: result.id,
+          slug: result.slug,
+          previousSlug: result.previousSlug,
+          changed: result.changed,
+        };
       },
       native: {
         list: async (input: { id: string }) =>

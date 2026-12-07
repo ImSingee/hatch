@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isNotFound, useRouter } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { movedAppHref } from '~components/apps/app-address';
 import { AppGlyph } from '~components/apps/app-glyph';
 import { canRunApp } from '~components/apps/app-view-policy';
 import { AppWindowToolbar } from '~components/apps/app-window-toolbar';
@@ -111,6 +112,28 @@ export function RunningApps({ besideShown }: { besideShown: boolean }) {
   ));
 }
 
+/**
+ * Carries a running App over to the slug a fresh read of its old one found
+ * (it was renamed, maybe in another tab): its session, its cached details
+ * and, in front, the host URL. Returns the slug it runs under now.
+ */
+function useFollowRename() {
+  const store = useAppSessionStore();
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  return (slug: string, app: AppDetail) => {
+    if (app.slug === slug) return slug;
+    const front = store.getSnapshot().front === slug;
+    queryClient.setQueryData(appViewQueryOptions(app.slug).queryKey, app);
+    store.followRename(slug, { appId: app.id, slug: app.slug });
+    const moved = front
+      ? movedAppHref(router.state.location.href, slug, app.slug)
+      : null;
+    if (moved !== null) void router.navigate({ href: moved, replace: true });
+    return app.slug;
+  };
+}
+
 function SessionWindow({
   session,
   placement,
@@ -120,6 +143,7 @@ function SessionWindow({
 }) {
   const store = useAppSessionStore();
   const queryClient = useQueryClient();
+  const followRename = useFollowRename();
   const { slug, revision } = session;
   const { data: app, error } = useQuery(appViewQueryOptions(slug));
 
@@ -135,6 +159,16 @@ function SessionWindow({
   useEffect(() => {
     if (gone) store.quit(slug);
   }, [gone, store, slug]);
+
+  // Renamed: its old slug still reaches it, so a read of it says where it
+  // went. Follow it rather than stop it, keeping the running frame.
+  const renamed = Boolean(app && !gone && app.slug !== slug);
+  const follow = useEffectEvent(() => {
+    if (app) followRename(slug, app);
+  });
+  useEffect(() => {
+    if (renamed) follow();
+  }, [renamed]);
 
   useEffect(() => {
     // An App started without its details (restored beside after a reload)
@@ -191,6 +225,7 @@ function RunningAppWindow({
   const store = useAppSessionStore();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const followRename = useFollowRename();
   const surface = useRef<AppSurfaceHandle>(null);
   const placementAtReload = useLatestCommitted(placement);
   const [reloading, setReloading] = useState(false);
@@ -267,6 +302,8 @@ function RunningAppWindow({
         if (front) await router.invalidate();
         return;
       }
+      // Renamed, maybe in another tab: reload under the current slug.
+      const current = followRename(slug, fresh);
       // The user may have hidden this window while its details were loading:
       // replacing or stopping the frame now would discard the state this
       // shield protects. Leave the running revision alone so the update
@@ -275,11 +312,11 @@ function RunningAppWindow({
       // A reload applies the live deployment: one that cannot run here stops
       // the App (in front, its page then says why).
       if (!canRunApp(fresh)) {
-        store.quit(slug);
+        store.quit(current);
         return;
       }
-      const renamed = session.frameSlug !== slug;
-      store.reloaded(slug, fresh.deploymentRevision);
+      const renamed = session.frameSlug !== current;
+      store.reloaded(current, fresh.deploymentRevision);
       setRuntime(fresh.frontendRuntime);
       // A renamed App's frame source changes, which loads it afresh anyway.
       if (!renamed) surface.current?.reload();

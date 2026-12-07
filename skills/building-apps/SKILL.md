@@ -36,7 +36,9 @@ Do not import generated files or execution modules from the manifest.
    provided and ask only for missing fields; if both are provided, skip `ask`.
    The slug is the human-facing `/app/<slug>` segment. Use at most 64
    characters: lowercase letters, digits, and hyphens, starting with a letter
-   or digit. Hatch generates a
+   or digit. To change it later, run
+   `hatch app rename <id> --slug <new-slug> --json`; the old address keeps
+   reaching the App until another App takes that slug. Hatch generates a
    separate immutable id for the repository, data relations, and technical
    `/api/app/<id>/...` URLs.
    After both are confirmed, create it with `timeout_seconds: 900`:

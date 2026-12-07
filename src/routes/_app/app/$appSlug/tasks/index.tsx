@@ -1,6 +1,6 @@
 import { Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { Link, createFileRoute, notFound } from '@tanstack/react-router';
+import { Link, createFileRoute } from '@tanstack/react-router';
 import {
   IconClock,
   IconHandClick,
@@ -22,14 +22,10 @@ import { useI18n } from '~i18n';
 import { formatRelativeTime } from '~lib/format';
 import { appTasksQueryOptions } from '~queries/app-tasks';
 import type { AppTaskView } from '~server/app-tasks';
-import { getAppBySlug } from '~server/apps';
+import { loadAppPage } from '~components/apps/app-address';
 
 export const Route = createFileRoute('/_app/app/$appSlug/tasks/')({
-  loader: async ({ params }) => {
-    const app = await getAppBySlug({ data: params.appSlug });
-    if (!app) throw notFound();
-    return app;
-  },
+  loader: ({ params, location }) => loadAppPage(params.appSlug, location),
   component: TasksPage,
 });
 

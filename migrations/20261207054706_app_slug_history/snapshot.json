@@ -1,0 +1,170 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "58da37c9-7548-4f21-993c-6a39f8068133",
+  "prevIds": ["ca5039dc-8e05-400e-ae2b-3e0b3a241d42"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "app_slug_history"],
+      "writes": [
+        "s|tbl|public.app_slug_history",
+        "n|tbl|public.app_slug_history",
+        "e|tbl|public.app_slug_history",
+        "n|rel|public.app_slug_history",
+        "n|type|public.app_slug_history",
+        "n|rel|public.app_slug_history_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "app_slug_history",
+        "app_slug_history_app_idx"
+      ],
+      "writes": [
+        "s|idx|public.app_slug_history_app_idx",
+        "n|idx|public.app_slug_history_app_idx",
+        "e|idx|public.app_slug_history_app_idx",
+        "n|rel|public.app_slug_history_app_idx"
+      ],
+      "reads": [
+        "n|tbl|public.app_slug_history",
+        "n|sch|public",
+        "n|col|public.app_slug_history.app_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "app_slug_history"],
+      "writes": [
+        "s|fk|public.app_slug_history.app_slug_history_app_id_apps_id_fkey",
+        "n|fk|public.app_slug_history.app_slug_history_app_id_apps_id_fkey",
+        "e|fk|public.app_slug_history.app_slug_history_app_id_apps_id_fkey",
+        "n|con|public.app_slug_history.app_slug_history_app_id_apps_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.app_slug_history",
+        "n|sch|public",
+        "n|tbl|public.apps",
+        "n|sch|public",
+        "n|col|public.app_slug_history.app_id",
+        "n|col|public.apps.id",
+        "e|uniqueness|public.apps.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "app_slug_history",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_slug_history",
+        "name": "slug",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_slug_history",
+        "name": "app_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_slug_history",
+        "name": "renamed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_slug_history",
+        "name": "app_slug_history_app_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "app_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_slug_history",
+        "name": "app_slug_history_app_id_apps_id_fkey",
+        "nameExplicit": false,
+        "columns": ["app_id"],
+        "schemaTo": "public",
+        "tableTo": "apps",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_slug_history",
+        "name": "app_slug_history_pkey",
+        "columns": ["slug"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}
