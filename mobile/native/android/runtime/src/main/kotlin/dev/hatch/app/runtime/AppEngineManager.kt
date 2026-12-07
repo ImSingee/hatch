@@ -659,6 +659,8 @@ object AppEngineManager {
                 // App's turn and its download or verification, which can take
                 // a while: the grant is decided on the App as it is now.
                 val app = session.client().describeApp(spec.appId)
+                // Archived meanwhile: its records stay, but it no longer runs.
+                if (app.archived) throw PlatformException("failed_precondition", "APP_ARCHIVED", "This App is archived.")
                 if (!app.nativeGrants.holds(spec.capability)) {
                     throw PlatformException(
                         "permission_denied",

@@ -14,8 +14,12 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 
 class GlanceActionCallbackTest {
     private val glanceId = object : GlanceId {}
@@ -93,5 +97,29 @@ class GlanceActionCallbackTest {
             )
         val result = runBlocking { dispatcher.await(GlanceActionRequest("app1", "water.add", GlanceActionSource.Widget("water"))) }
         assertEquals(GlanceActionResult.Ok, result)
+    }
+
+    /** A caller that stops waiting gives the tap up: the App, still loading, never starts, and the engine stops. */
+    @Test
+    fun cancellingTheWaitGivesTheTapUp() {
+        var runApp: ((() -> Unit) -> Boolean)? = null
+        var stops = 0
+        val dispatcher =
+            GlanceActionDispatcher(
+                launcher = { _: HeadlessEngineSpec, gate, _ ->
+                    runApp = gate
+                    HeadlessEngine { stops += 1 }
+                },
+                timeoutMillis = 5_000,
+            )
+        runBlocking {
+            val waiting = launch { dispatcher.await(GlanceActionRequest("app1", "water.add", GlanceActionSource.Widget("water"))) }
+            yield()
+            waiting.cancelAndJoin()
+        }
+        var ran = false
+        assertFalse(runApp!! { ran = true })
+        assertFalse(ran)
+        assertEquals(1, stops)
     }
 }

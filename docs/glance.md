@@ -100,7 +100,9 @@ unknown fields, and use the default for an unknown value.
   text, and `primary` and the hues the ramp shade that reads on its
   surfaces (`glanceThemeColors` in `packages/hatch-design-tokens`). The
   interpreters carry the built-in `desk` and `desk-dark` values for a shell
-  that has not read the user's theme.
+  that has not read the user's theme. A button is a capsule filled with its
+  color (opaque); its label and icon are white or black, whichever reads
+  better on it, which is at least 4.5:1 on any color.
 - **Icons** are drawn from their SVG path data on a 24-point grid as a
   2-point stroke with round caps and joins, scaled to the icon size.
 
@@ -206,7 +208,7 @@ receives `(appId, actionId, source)`, where `source` is
   fails, or after 25 s; calls the App queued before it stopped are refused.
 - The App must still hold that capability when it starts: the shell reads
   the App again after loading its package and refuses the tap if the grant
-  was revoked (or the deployment changed) meanwhile.
+  was revoked, the App was archived or its deployment changed meanwhile.
 - In the App, `onGlanceAction(handler)` from `@hatch/app/native` runs the
   handler when the engine was started for a tap and answers for it.
 - A tap runs App code with the signed-in user's credentials, so nothing runs

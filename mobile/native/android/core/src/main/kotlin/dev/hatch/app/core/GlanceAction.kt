@@ -204,10 +204,18 @@ class GlanceActionDispatcher(
 
         /** `ok: false` from the App. */
         const val ACTION_FAILED = "action_failed"
+
+        /** The tap was given up (its caller stopped waiting). */
+        const val CANCELLED = "cancelled"
     }
 
-    /** Runs `request`; `done` hears how it ended, once, on whichever thread ended it. */
-    fun dispatch(request: GlanceActionRequest, done: (GlanceActionResult) -> Unit) {
+    /**
+     * Runs `request`; `done` hears how it ended, once, on whichever thread
+     * ended it. The returned function gives the tap up (it ends as
+     * [CANCELLED], and its App does not start if it has not yet); after the
+     * tap ended it does nothing.
+     */
+    fun dispatch(request: GlanceActionRequest, done: (GlanceActionResult) -> Unit): () -> Unit {
         val requestId = requestIds()
         val attempt = Attempt(done)
         val doneCall = request.doneCall
@@ -243,9 +251,10 @@ class GlanceActionDispatcher(
                 }
             } catch (error: Exception) {
                 attempt.finish(GlanceActionResult.Failed("unavailable", error.message ?: error.toString()))
-                return
+                return {}
             }
         attempt.started(engine)
+        return { attempt.finish(GlanceActionResult.Failed(CANCELLED, "The tap was given up.")) }
     }
 
     /** One tap: its result, its engine and its timer, under one lock. */

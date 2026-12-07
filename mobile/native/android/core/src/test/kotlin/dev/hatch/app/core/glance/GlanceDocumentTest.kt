@@ -250,6 +250,23 @@ class GlanceDocumentTest {
         assertEquals(0.0, document.gauge(GlanceNode.Gauge(value = 5.0, min = 10.0, max = 0.0)))
     }
 
+    /** A filled button's label reads at 4.5:1 or better on every theme color, and on any color. */
+    @Test
+    fun aButtonLabelReadsOnItsColor() {
+        for (theme in listOf(GlanceTheme.LIGHT, GlanceTheme.DARK)) {
+            for (color in GlanceColor.entries) {
+                val fill = theme.argb(color)
+                assertTrue(GlanceTheme.contrast(GlanceTheme.labelOn(fill), fill) >= 4.5, color.id)
+            }
+        }
+        for (step in 0..255) {
+            for (fill in listOf(step * 0x010101, (step shl 16) or 0x8000, (step shl 8) or (255 - step))) {
+                val opaque = fill or GlanceTheme.BLACK
+                assertTrue(GlanceTheme.contrast(GlanceTheme.labelOn(opaque), opaque) >= 4.5, Integer.toHexString(opaque))
+            }
+        }
+    }
+
     @Test
     fun theThemeGivesEveryColor() {
         assertEquals(0xFF1E2230.toInt(), GlanceTheme.LIGHT.argb(GlanceColor.FOREGROUND))

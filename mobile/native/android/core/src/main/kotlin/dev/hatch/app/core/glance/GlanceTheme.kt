@@ -36,6 +36,29 @@ class GlanceTheme private constructor(private val colors: Map<GlanceColor, Int>)
             )
         }
 
+        const val WHITE: Int = -0x1
+        const val BLACK: Int = -0x1000000
+
+        /**
+         * White or black, whichever reads better on `argb` (taken as opaque):
+         * a label on a filled button. One of them is at least 4.5:1 on any color.
+         */
+        fun labelOn(argb: Int): Int = if (contrast(WHITE, argb) >= contrast(BLACK, argb)) WHITE else BLACK
+
+        /** The WCAG contrast ratio of two colors, 1 to 21 (alpha ignored). */
+        fun contrast(a: Int, b: Int): Double {
+            val (la, lb) = luminance(a) to luminance(b)
+            return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+        }
+
+        private fun luminance(argb: Int): Double {
+            fun linear(channel: Int): Double {
+                val c = channel / 255.0
+                return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear((argb shr 16) and 0xFF) + 0.7152 * linear((argb shr 8) and 0xFF) + 0.0722 * linear(argb and 0xFF)
+        }
+
         /** `#RRGGBB` or `#RRGGBBAA` (CSS order) as ARGB; null for anything else. */
         fun parseHex(text: String): Int? {
             if (!text.startsWith("#") || (text.length != 7 && text.length != 9)) return null

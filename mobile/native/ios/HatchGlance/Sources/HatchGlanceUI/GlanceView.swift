@@ -360,12 +360,21 @@
                     intent: GlanceActionIntent(appId: context.appId, actionId: node.action, source: context.source)
                 ) { label }
                 .buttonStyle(.borderedProminent)
-                .tint(context.color(node.resolvedColor))
+                // The capsule is filled with the color, opaque: its label is
+                // white or black, whichever reads at 4.5:1 or better on it.
+                .tint(fill.color)
+                .foregroundStyle(fill.label.color)
                 // Whatever of the label fits, VoiceOver reads all of it.
                 .accessibilityLabel(Text(node.label))
             #else
                 label
             #endif
+        }
+
+        private var fill: GlanceRGBA {
+            var color = context.theme.color(node.resolvedColor)
+            color.alpha = 1
+            return color
         }
 
         /// A long label wraps to a second line and then shrinks a little

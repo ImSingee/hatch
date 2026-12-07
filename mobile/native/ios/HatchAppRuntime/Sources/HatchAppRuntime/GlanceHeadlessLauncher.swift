@@ -125,6 +125,11 @@ extension AppEngineManager {
             // Nothing below waits: once these hold, the App runs.
             guard engine.running, self.session === session else { throw CancellationError() }
             try Task.checkCancellation()
+            // Archived meanwhile: its records stay, but it no longer runs.
+            guard !app.archived else {
+                throw PlatformError(
+                    code: "failed_precondition", publicCode: "APP_ARCHIVED", message: "This App is archived.")
+            }
             guard app.nativeGrants.holds(capability) else {
                 throw PlatformError(
                     code: "permission_denied",

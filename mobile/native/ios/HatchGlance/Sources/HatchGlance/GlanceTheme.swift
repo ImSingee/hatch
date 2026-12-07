@@ -34,6 +34,31 @@ public struct GlanceRGBA: Hashable, Sendable {
     }
 }
 
+extension GlanceRGBA {
+    public static let white = GlanceRGBA(red: 1, green: 1, blue: 1)
+    public static let black = GlanceRGBA(red: 0, green: 0, blue: 0)
+
+    /// White or black, whichever reads better on this color (taken as
+    /// opaque): a label on a filled button. One of them is at least 4.5:1 on
+    /// any color.
+    public var label: GlanceRGBA {
+        contrast(with: .white) >= contrast(with: .black) ? .white : .black
+    }
+
+    /// The WCAG contrast ratio of two colors, 1 to 21 (alpha ignored).
+    public func contrast(with other: GlanceRGBA) -> Double {
+        let (a, b) = (luminance, other.luminance)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    private var luminance: Double {
+        func linear(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    }
+}
+
 /// The colors a glance draws with, for one appearance (light or dark): the
 /// device's current Hatch theme, resolved by the shell. `foreground` and
 /// `muted` are its text colors, `destructive` its error text, and `primary`

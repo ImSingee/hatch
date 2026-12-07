@@ -283,6 +283,10 @@ private class Drawing(
     @Composable
     private fun ButtonNode(node: GlanceNode.Button, modifier: GlanceModifier) {
         val action = actionRunCallback<GlanceActionCallback>(GlanceActionKeys.parameters(appId, node.action, source))
+        // The capsule is filled with the color, opaque, as on iOS: its label
+        // is white or black, whichever reads at 4.5:1 or better on it.
+        val fill = argb(node.color) or HatchGlanceTheme.BLACK
+        val label = HatchGlanceTheme.labelOn(fill)
         // Whatever of the label fits, TalkBack reads all of it.
         Box(
             modifier = modifier.clickable(action).semantics { contentDescription = node.label },
@@ -292,12 +296,12 @@ private class Drawing(
             Row(
                 modifier =
                     GlanceModifier
-                        .background(provider(node.color, BUTTON_ALPHA))
+                        .background(ColorProvider(Color(fill)))
                         .cornerRadius(BUTTON_RADIUS_DP.dp)
                         .padding(horizontal = GlanceSpace.LG.points.dp, vertical = GlanceSpace.SM.points.dp + 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                node.icon?.let { iconImage(it, argb(node.color), BUTTON_ICON_DP) }?.let {
+                node.icon?.let { iconImage(it, label, BUTTON_ICON_DP) }?.let {
                     Image(it, contentDescription = null, modifier = GlanceModifier.size(BUTTON_ICON_DP.dp))
                     Spacer(GlanceModifier.width(GlanceSpace.SM.points.dp))
                 }
@@ -305,7 +309,9 @@ private class Drawing(
                 // cannot shrink text to fit.
                 Text(
                     node.label,
-                    style = textStyle(GlanceTextStyle.FOOTNOTE, GlanceWeight.SEMIBOLD, node.color),
+                    style =
+                        textStyle(GlanceTextStyle.FOOTNOTE, GlanceWeight.SEMIBOLD, node.color)
+                            .copy(color = ColorProvider(Color(label))),
                     maxLines = BUTTON_LINES,
                 )
             }
@@ -314,7 +320,6 @@ private class Drawing(
 
     companion object {
         const val TRACK_ALPHA = 0.2f
-        const val BUTTON_ALPHA = 0.16f
         const val BUTTON_RADIUS_DP = 16
         const val BUTTON_ICON_DP = 16
         const val BUTTON_LINES = 2

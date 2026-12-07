@@ -114,6 +114,26 @@ final class GlanceDocumentTests: XCTestCase {
         XCTAssertFalse(newer.isSupported)
     }
 
+    /// A filled button's label reads at 4.5:1 or better on every theme color, and on any color.
+    func testAButtonLabelReadsOnItsColor() {
+        for dark in [false, true] {
+            let theme = GlanceTheme.builtIn(dark: dark)
+            for name in GlanceColor.allCases {
+                let fill = theme.color(name)
+                XCTAssertGreaterThanOrEqual(fill.label.contrast(with: fill), 4.5, "\(name) (dark: \(dark))")
+            }
+        }
+        for step in 0...255 {
+            let value = Double(step) / 255
+            for fill in [
+                GlanceRGBA(red: value, green: value, blue: value), GlanceRGBA(red: value, green: 0.5, blue: 0),
+                GlanceRGBA(red: 0, green: value, blue: 1 - value),
+            ] {
+                XCTAssertGreaterThanOrEqual(fill.label.contrast(with: fill), 4.5)
+            }
+        }
+    }
+
     func testDefaults() {
         XCTAssertEqual(GlanceStack(axis: .h).resolvedAlign, .start)
         XCTAssertEqual(GlanceStack(axis: .z).resolvedAlign, .center)

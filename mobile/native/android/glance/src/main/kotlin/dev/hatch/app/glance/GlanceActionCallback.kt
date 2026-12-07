@@ -94,8 +94,12 @@ class GlanceActionCallback : ActionCallback {
     }
 }
 
-/** Runs `request` and waits for how it ended. */
+/**
+ * Runs `request` and waits for how it ended. Cancelling the wait gives the
+ * tap up: its App does not start if it has not yet, and its engine stops.
+ */
 suspend fun GlanceActionDispatcher.await(request: GlanceActionRequest): GlanceActionResult =
     suspendCancellableCoroutine { continuation ->
-        dispatch(request) { result -> if (continuation.isActive) continuation.resume(result) }
+        val giveUp = dispatch(request) { result -> if (continuation.isActive) continuation.resume(result) }
+        continuation.invokeOnCancellation { giveUp() }
     }
