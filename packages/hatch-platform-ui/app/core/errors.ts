@@ -1,0 +1,74 @@
+/**
+ * Failures the screens tell apart. `code` is stable; the screens translate
+ * it, never the message, which is for logs.
+ */
+export type UiErrorCode =
+  /** No answer: offline, refused, timed out. */
+  | 'network'
+  /** The instance refused the token: the host signs in again. */
+  | 'unauthenticated'
+  | 'forbidden'
+  | 'not_found'
+  | 'conflict'
+  /** The instance refused the request as it was. */
+  | 'invalid'
+  /** The instance answered something the UI cannot read. */
+  | 'invalid_response'
+  /** A run request whose answer was lost: the run may have started. */
+  | 'ambiguous_run'
+  /** The event stream broke off; reconnect to resume. */
+  | 'stream_interrupted'
+  | 'cancelled'
+  /** The instance has no model for a new message. */
+  | 'no_model'
+  | 'server';
+
+export class UiError extends Error {
+  constructor(
+    readonly code: UiErrorCode,
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = 'UiError';
+  }
+}
+
+/** The code of a Connect error (`{ code: "not_found" }`) or HTTP status. */
+export function errorCodeOf(
+  status: number,
+  connectCode?: unknown,
+): UiErrorCode {
+  switch (connectCode) {
+    case 'unauthenticated':
+      return 'unauthenticated';
+    case 'permission_denied':
+      return 'forbidden';
+    case 'not_found':
+      return 'not_found';
+    case 'aborted':
+    case 'already_exists':
+    case 'failed_precondition':
+      return 'conflict';
+    case 'invalid_argument':
+    case 'out_of_range':
+      return 'invalid';
+    case 'unavailable':
+    case 'deadline_exceeded':
+      return 'network';
+  }
+  if (status === 401) return 'unauthenticated';
+  if (status === 403) return 'forbidden';
+  if (status === 404) return 'not_found';
+  if (status === 409) return 'conflict';
+  if (status === 400 || status === 413 || status === 422) return 'invalid';
+  return 'server';
+}
+
+export function abortError(): UiError {
+  return new UiError('cancelled', 'Cancelled.');
+}
+
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortError();
+}

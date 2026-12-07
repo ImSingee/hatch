@@ -91,7 +91,7 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it('opens list items, follows their changes and keeps them across resizes', () => {
     expect(run(['test', 'app/patterns.test.tsx'], fixture('patterns'))).toMatch(
-      /^ok\n[\s\S]*4 passed/,
+      /^ok\n[\s\S]*5 passed/,
     );
   }, 240_000);
 

@@ -1,0 +1,327 @@
+/**
+ * A chat: the thread of messages, the Agent's live reply and its question,
+ * and the composer with attachments. It fills its pane (`ListDetailPage`'s
+ * `detailScroll={false}`).
+ */
+import { t } from 'nsh/i18n';
+import {
+  AskCard,
+  AttachmentStrip,
+  ChatMessage,
+  ChatThread,
+  Composer,
+  EmptyState,
+  IconAlertTriangle,
+  IconCamera,
+  IconFile,
+  IconMessages,
+  IconPaperclip,
+  IconPhoto,
+  If,
+  Menu,
+  Text,
+  Toast,
+  signal,
+} from '@hatch/ui';
+import type { AskDraft, Attachment } from '@hatch/ui';
+import type { ChatItem, NoticeKind, Step } from '../core/transcript';
+import type { PickSource } from '../host/api';
+import { createChat } from './chat-state';
+import type { Upload } from './chat-state';
+import type { Ctx } from './context';
+import { errorText } from './context';
+
+function noticeText(notice: NoticeKind, detail: string | null): string {
+  switch (notice) {
+    case 'compacting':
+      return t('chat.compacting');
+    case 'compacted':
+      return t('chat.compacted');
+    case 'compact_failed':
+      return t('chat.compactFailed');
+    case 'stopped':
+      return t('chat.stopped');
+    case 'failed':
+      return detail ? t('chat.failedWith', { detail }) : t('chat.failed');
+    case 'cut_short':
+      return t('chat.cutShort');
+    case 'needs_environment':
+      return t('chat.needsEnvironment', { detail: detail ?? '' });
+    case 'reconnecting':
+      return t('chat.reconnecting');
+  }
+}
+
+/** The name of a tool the platform Agent has, in the user's language. */
+function knownTool(name: string): string | null {
+  switch (name) {
+    case 'list_files':
+      return t('chat.tool.list_files');
+    case 'read_file':
+      return t('chat.tool.read_file');
+    case 'edit_file':
+      return t('chat.tool.edit_file');
+    case 'write_file':
+      return t('chat.tool.write_file');
+    case 'run_command':
+      return t('chat.tool.run_command');
+    case 'download_attachment':
+      return t('chat.tool.download_attachment');
+    case 'list_apps':
+      return t('chat.tool.list_apps');
+    case 'get_app':
+      return t('chat.tool.get_app');
+    case 'checkout_app':
+      return t('chat.tool.checkout_app');
+    case 'create_app':
+      return t('chat.tool.create_app');
+    case 'deploy_app':
+      return t('chat.tool.deploy_app');
+    case 'rollback_app':
+      return t('chat.tool.rollback_app');
+    case 'query_app_db':
+      return t('chat.tool.query_app_db');
+    case 'query_app_data_table':
+      return t('chat.tool.query_app_data_table');
+    case 'query_app_kv':
+      return t('chat.tool.query_app_kv');
+    case 'report_deployed_apps':
+      return t('chat.tool.report_deployed_apps');
+    case 'web_search':
+      return t('chat.tool.web_search');
+    case 'web_fetch':
+      return t('chat.tool.web_fetch');
+    case 'ask':
+      return t('chat.tool.ask');
+    case 'request_env':
+      return t('chat.tool.request_env');
+    default:
+      return null;
+  }
+}
+
+/** A step's name, as the Web UI names it: what the call is for, else the
+ * tool's own name, else the one the instance sent, else its id. */
+function stepLabel(step: Step): string {
+  if (step.kind === 'thinking') return t('chat.thinking');
+  return step.purpose ?? knownTool(step.name) ?? step.label ?? step.name;
+}
+
+/** Steps as a Markdown list: each tool or thinking, and how it went. */
+function stepsText(steps: readonly Step[]): string {
+  return steps
+    .map((step) => {
+      const label = stepLabel(step);
+      const state =
+        step.state === 'running'
+          ? ` · ${t('chat.stepRunning')}`
+          : step.state === 'failed'
+            ? ` · ${t('chat.stepFailed')}`
+            : '';
+      return `- \`${label.replace(/`/g, "'")}\`${state}`;
+    })
+    .join('\n');
+}
+
+function megabytes(size: number): string {
+  return t('chat.size', {
+    size: (Math.max(size, 1) / (1024 * 1024)).toFixed(1),
+  });
+}
+
+function attachmentOf(upload: Upload): Attachment {
+  return {
+    id: upload.id,
+    name: upload.name,
+    kind: upload.image ? 'image' : 'file',
+    detail: megabytes(upload.size),
+    ...(upload.failed
+      ? {
+          error:
+            upload.failed === 'too_large'
+              ? t('chat.tooLarge')
+              : t('chat.uploadFailed'),
+        }
+      : upload.storedId
+        ? {}
+        : { progress: upload.progress }),
+  };
+}
+
+const SOURCE_LABEL: Record<PickSource, () => string> = {
+  photos: () => t('chat.photos'),
+  files: () => t('chat.files'),
+  camera: () => t('chat.camera'),
+};
+const SOURCE_ICON = {
+  photos: IconPhoto,
+  files: IconFile,
+  camera: IconCamera,
+};
+
+export function Chat(props: {
+  ctx: Ctx;
+  sessionId: string;
+  /** The chat changed: the list reads it again. */
+  onChange: () => void;
+}) {
+  const chat = createChat(props.ctx, props.sessionId, props.onChange);
+  // Kept here, not in the card: the thread remakes a row that scrolled far
+  // away.
+  const drafts = signal<Record<string, AskDraft>>({});
+  const openUrl = (url: string) => {
+    props.ctx.host.openUrl(url).catch((error) => {
+      Toast.error(errorText(error));
+    });
+  };
+  const pick = (source: PickSource) => {
+    props.ctx.host.pick(source).then(
+      (files) => chat.attach(files),
+      (error) => Toast.error(errorText(error)),
+    );
+  };
+
+  const renderItem = (item: () => ChatItem) => {
+    // A row keeps its kind; the props read `item()` as a reply streams.
+    const kind = item().kind;
+    if (kind === 'user') {
+      const user = item() as Extract<ChatItem, { kind: 'user' }>;
+      const files: Attachment[] = [
+        ...user.files.map((name, index) => ({
+          id: `f${index}`,
+          name,
+          kind: 'file' as const,
+        })),
+        ...Array.from({ length: user.images }, (_, index) => ({
+          id: `i${index}`,
+          name: t('chat.image'),
+          kind: 'image' as const,
+        })),
+      ];
+      return (
+        // oxlint-disable-next-line jsx-a11y/aria-role -- `ChatMessage` takes who wrote the message, not an ARIA role.
+        <ChatMessage role="user" text={user.text}>
+          {files.length ? <AttachmentStrip attachments={files} /> : undefined}
+        </ChatMessage>
+      );
+    }
+    if (kind === 'ask') {
+      const ask = () => item() as Extract<ChatItem, { kind: 'ask' }>;
+      return (
+        <AskCard
+          title={t('chat.askTitle')}
+          questions={ask().questions}
+          answers={chat.answers()[ask().askId]}
+          disabled={ask().answered && !chat.answers()[ask().askId]}
+          draft={drafts()[ask().askId] ?? {}}
+          onDraftChange={(next) =>
+            drafts.set({ ...drafts(), [ask().askId]: next })
+          }
+          submitting={chat.answering()}
+          onSubmit={(given) => {
+            chat.answer(ask().askId, given).catch((error) => {
+              Toast.error(errorText(error));
+            });
+          }}
+          labels={{
+            submit: t('chat.askSubmit'),
+            other: t('chat.askOther'),
+            otherAnswer: t('chat.askOtherAnswer'),
+          }}
+        />
+      );
+    }
+    if (kind === 'steps') {
+      return (
+        <ChatMessage
+          // oxlint-disable-next-line jsx-a11y/aria-role -- `ChatMessage` takes who wrote the message, not an ARIA role.
+          role="agent"
+          text={stepsText(
+            (item() as Extract<ChatItem, { kind: 'steps' }>).steps,
+          )}
+        />
+      );
+    }
+    if (kind === 'notice') {
+      const notice = () => item() as Extract<ChatItem, { kind: 'notice' }>;
+      return (
+        <Text tone="muted">{noticeText(notice().notice, notice().detail)}</Text>
+      );
+    }
+    const agent = () => item() as Extract<ChatItem, { kind: 'agent' }>;
+    return (
+      <ChatMessage
+        // oxlint-disable-next-line jsx-a11y/aria-role -- `ChatMessage` takes who wrote the message, not an ARIA role.
+        role="agent"
+        text={agent().text}
+        streaming={agent().streaming}
+        onLinkPress={openUrl}
+      />
+    );
+  };
+
+  return (
+    <If
+      when={chat.detail() !== null || chat.loadError() === null}
+      else={
+        <EmptyState
+          icon={IconAlertTriangle}
+          title={t('chat.loadFailed')}
+          description={errorText(chat.loadError())}
+          action={{ label: t('app.retry'), onPress: () => void chat.reload() }}
+        />
+      }
+    >
+      <ChatThread
+        label={t('chat.label')}
+        items={chat.items()}
+        getKey={(item) => item.key}
+        renderItem={renderItem}
+        empty={
+          <If when={chat.detail() !== null}>
+            <EmptyState
+              icon={IconMessages}
+              tone="accent"
+              title={t('chat.emptyTitle')}
+              description={t('chat.emptyDescription')}
+            />
+          </If>
+        }
+      />
+      <Composer
+        label={t('chat.message')}
+        placeholder={t('chat.placeholder')}
+        running={chat.running()}
+        onStop={() => {
+          chat.stop().catch((error) => Toast.error(errorText(error)));
+        }}
+        attachments={chat.uploads().map(attachmentOf)}
+        onRemoveAttachment={chat.removeUpload}
+        disabled={chat.detail() === null}
+        tools={
+          <Menu
+            label={t('chat.attach')}
+            icon={IconPaperclip}
+            items={props.ctx.host.sources().map((source) => ({
+              label: SOURCE_LABEL[source](),
+              icon: SOURCE_ICON[source],
+              onSelect: () => pick(source),
+            }))}
+          />
+        }
+        onSend={(text) =>
+          chat.send(text).catch((error) => {
+            Toast.error(errorText(error));
+            return false;
+          })
+        }
+        labels={{
+          send: t('chat.send'),
+          stop: t('chat.stop'),
+          attach: t('chat.attach'),
+          remove: (name) => t('chat.remove', { name }),
+        }}
+      />
+    </If>
+  );
+}

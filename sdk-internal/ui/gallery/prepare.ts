@@ -38,11 +38,18 @@ const WIDGET_GRANT = ['hatch.widget.refreshable', 'hatch.widget.refreshed'];
 /**
  * `widgets`: the App has native widgets, so its root also gets
  * `@hatch/app/widget` (from `sdk-internal/app/src/widget.ts`) and the
- * widget grant, as a deploy gives such an App.
+ * widget grant, as a deploy gives such an App. `capabilities`: the whole
+ * `nsh.json` grant instead of an App's, for a root that is not an App (the
+ * platform UI).
  */
 export function prepareAppRoot(
   root: string,
-  app: { id: string; name: string; widgets?: boolean },
+  app: {
+    id: string;
+    name: string;
+    widgets?: boolean;
+    capabilities?: Record<string, unknown>;
+  },
 ): void {
   const target = path.join(root, '.hatch/sdk/@hatch/ui');
   fs.rmSync(target, { recursive: true, force: true });
@@ -70,7 +77,7 @@ export function prepareAppRoot(
     version: '1.0.0',
     build: 1,
     appearance: 'light',
-    capabilities: {
+    capabilities: app.capabilities ?? {
       host: [...HOST_GRANT, ...(app.widgets ? WIDGET_GRANT : [])],
     },
     theme: read('theme.json'),

@@ -1,0 +1,166 @@
+/**
+ * The chat list: pages merged as they load, and what is unread on this
+ * device.
+ *
+ * `ListSessions` pages newest first by `updatedAt`. A chat that changes
+ * while the list pages moves to the top: a later page may carry it again,
+ * or its newer copy may arrive by a refresh of the first page. The list
+ * keeps one row per chat, its newest copy, in the instance's order.
+ */
+import type { SessionSummary } from './types';
+
+export type SessionList = {
+  sessions: SessionSummary[];
+  /** The next page's cursor; `null` once every page loaded. */
+  nextCursor: string | null;
+};
+
+export const EMPTY_LIST: SessionList = { sessions: [], nextCursor: null };
+
+function newer(a: SessionSummary, b: SessionSummary): boolean {
+  return Date.parse(a.updatedAt) > Date.parse(b.updatedAt);
+}
+
+/** Newest first, as the instance orders them (`updatedAt`, then id). */
+function order(a: SessionSummary, b: SessionSummary): number {
+  const byTime = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+  if (byTime) return byTime;
+  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+}
+
+function merge(
+  rows: readonly SessionSummary[],
+  incoming: readonly SessionSummary[],
+): SessionSummary[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  for (const row of incoming) {
+    const known = byId.get(row.id);
+    if (!known || !newer(known, row)) byId.set(row.id, row);
+  }
+  return [...byId.values()].sort(order);
+}
+
+/** Appends the next page. */
+export function appendPage(list: SessionList, page: SessionList): SessionList {
+  return {
+    sessions: merge(list.sessions, page.sessions),
+    nextCursor: page.nextCursor,
+  };
+}
+
+/**
+ * Takes a fresh first page in. The rows it carries replace theirs; rows it
+ * does not carry stay when they are older than its last row (later pages
+ * loaded before), and go when they would sit among its rows (they were
+ * deleted, or changed and are newer, which the first page would show).
+ * The cursor is kept while older pages stay loaded.
+ */
+export function refreshFirstPage(
+  list: SessionList,
+  page: SessionList,
+): SessionList {
+  const carried = new Set(page.sessions.map((row) => row.id));
+  const oldest = page.sessions.at(-1);
+  // Without a next page the first page is the whole list.
+  if (!oldest || page.nextCursor === null) return { ...page };
+  const older = list.sessions.filter(
+    (row) => !carried.has(row.id) && order(oldest, row) < 0,
+  );
+  const loadedPastFirst = older.length > 0;
+  return {
+    sessions: merge(page.sessions, older),
+    nextCursor: loadedPastFirst ? list.nextCursor : page.nextCursor,
+  };
+}
+
+/** Drops a chat this device deleted. */
+export function removeSession(list: SessionList, id: string): SessionList {
+  return { ...list, sessions: list.sessions.filter((row) => row.id !== id) };
+}
+
+/**
+ * Per chat, the `updatedAt` this device last showed it at. A chat is
+ * unread when the instance changed it after that, and it is not open.
+ * `baseline`: chats changed at or before it were never unread here (set on
+ * the first sync, so a new device starts with nothing unread).
+ */
+export type ReadState = {
+  baseline: string | null;
+  seen: Record<string, string>;
+};
+
+export const EMPTY_READ_STATE: ReadState = { baseline: null, seen: {} };
+
+/** At most this many chats keep a mark; the oldest marks go first. */
+const MAX_MARKS = 500;
+
+export function isUnread(state: ReadState, row: SessionSummary): boolean {
+  if (state.baseline === null) return false;
+  const seen = state.seen[row.id] ?? state.baseline;
+  return Date.parse(row.updatedAt) > Date.parse(seen);
+}
+
+/** Marks a chat read as of `updatedAt` (never moving a mark back). */
+export function markSeen(
+  state: ReadState,
+  id: string,
+  updatedAt: string,
+): ReadState {
+  const current = state.seen[id];
+  if (current && Date.parse(current) >= Date.parse(updatedAt)) return state;
+  const seen = { ...state.seen, [id]: updatedAt };
+  const ids = Object.keys(seen);
+  if (ids.length > MAX_MARKS) {
+    ids
+      .sort((a, b) => Date.parse(seen[a]) - Date.parse(seen[b]))
+      .slice(0, ids.length - MAX_MARKS)
+      .forEach((stale) => delete seen[stale]);
+  }
+  return { ...state, seen };
+}
+
+/** The first sync on this device: nothing listed so far is unread. */
+export function withBaseline(
+  state: ReadState,
+  rows: readonly SessionSummary[],
+  now: string,
+): ReadState {
+  if (state.baseline !== null) return state;
+  const latest = rows.reduce(
+    (time, row) =>
+      Date.parse(row.updatedAt) > Date.parse(time) ? row.updatedAt : time,
+    now,
+  );
+  return { ...state, baseline: latest };
+}
+
+/** Reads a stored read state; anything unreadable starts over. */
+export function readReadState(text: string | null): ReadState {
+  if (!text) return EMPTY_READ_STATE;
+  try {
+    const value = JSON.parse(text) as unknown;
+    if (typeof value !== 'object' || value === null) return EMPTY_READ_STATE;
+    const { baseline, seen } = value as Record<string, unknown>;
+    if (
+      (baseline !== null &&
+        (typeof baseline !== 'string' ||
+          !Number.isFinite(Date.parse(baseline)))) ||
+      typeof seen !== 'object' ||
+      seen === null ||
+      Array.isArray(seen)
+    )
+      return EMPTY_READ_STATE;
+    const marks: Record<string, string> = {};
+    for (const [id, time] of Object.entries(seen))
+      if (typeof time === 'string' && Number.isFinite(Date.parse(time)))
+        marks[id] = time;
+    return { baseline, seen: marks };
+  } catch {
+    return EMPTY_READ_STATE;
+  }
+}
+
+/** The storage key of an instance's read state (one per user there). */
+export function readStateKey(origin: string, userId: string): string {
+  return `hatch.platform-ui.read:${origin}:${userId}`;
+}

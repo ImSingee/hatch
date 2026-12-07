@@ -1,4 +1,4 @@
-import { Scroll, Text, View, signal, untracked } from 'nsh';
+import { Scroll, Text, View, computed, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Each, If } from '../core/control';
 import { WIDE_MIN, byLook, look, mobileLook, paneWidth } from '../core/env';
@@ -19,6 +19,32 @@ import { Card } from '../layout/Card';
 import { Page, SidebarToggleButton } from '../layout/Page';
 import { Grid, Row } from '../layout/Stack';
 import { PageNavContext } from '../navigation/nav-context';
+
+/** Every prop of a list page's row, which it passes one by one: a new
+ * `ListItem` prop must be passed there too. */
+type RowProps = Omit<ListItemProps, 'onPress' | 'selected'>;
+const ROW_PROPS = [
+  'title',
+  'description',
+  'icon',
+  'avatar',
+  'value',
+  'badge',
+  'control',
+  'disabled',
+  'actions',
+  'status',
+  'swipeActions',
+  'menu',
+] as const satisfies readonly (keyof RowProps)[];
+// Fails to type-check when `RowProps` has a key `ROW_PROPS` lacks.
+const ROW_PROPS_COMPLETE: Exclude<
+  keyof RowProps,
+  (typeof ROW_PROPS)[number]
+> extends never
+  ? true
+  : never = true;
+void ROW_PROPS_COMPLETE;
 
 export type ListDetailPageProps<T> = {
   title: string;
@@ -144,13 +170,29 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
             loading={props.loading}
             onEndReached={props.onEndReached}
             loadingMore={props.loadingMore}
-            renderItem={(item) => (
-              <ListItem
-                {...props.renderItem(item())}
-                selected={inColumn && selectedKey() === props.getKey(item())}
-                onPress={() => select(props.getKey(item()))}
-              />
-            )}
+            renderItem={(item) => {
+              // A row stays while its item changes (`getKey`): each prop
+              // reads the item's latest row, which a spread would not.
+              const row = computed(() => props.renderItem(item()));
+              return (
+                <ListItem
+                  title={row().title}
+                  description={row().description}
+                  icon={row().icon}
+                  avatar={row().avatar}
+                  value={row().value}
+                  badge={row().badge}
+                  control={row().control}
+                  disabled={row().disabled}
+                  actions={row().actions}
+                  status={row().status}
+                  swipeActions={row().swipeActions}
+                  menu={row().menu}
+                  selected={inColumn && selectedKey() === props.getKey(item())}
+                  onPress={() => select(props.getKey(item()))}
+                />
+              );
+            }}
           />
         }
       >

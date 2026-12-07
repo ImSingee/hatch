@@ -35,3 +35,12 @@ test('follows the items as the search filters them', async () => {
   expect(app.shows('text:Bed 2')).toBe(true);
   expect(app.shows('text:Bed 0')).toBe(false);
 });
+
+test('updates a row as its item changes', async () => {
+  const app = await open('./main.tsx');
+  await app.setViewport(1200, 800);
+  await app.press('Bed 1');
+  expect(app.shows('text:Watered')).toBe(false);
+  await app.press('Water bed 1');
+  await app.waitFor('text:Watered');
+});

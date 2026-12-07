@@ -1,0 +1,337 @@
+/**
+ * What a chat shows, row by row: the stored transcript (`GetSession`
+ * messages), then the reply of the run the UI follows, live from its event
+ * stream. A run's messages are saved when it ends, so while it works the
+ * transcript holds the user's message and the stream holds the reply; once
+ * the saved reply is in the transcript the live one gives way to it.
+ */
+import type { StreamState } from './stream';
+import type { AskQuestion, JsonValue } from './types';
+import { record } from './types';
+
+export type StepState = 'running' | 'done' | 'failed';
+/** A step: thinking, or a tool call. `purpose` is what the call says it is
+ * for (`run_command`); `label` is the name the instance gave the tool while
+ * it ran (live only). */
+export type Step =
+  | { kind: 'thinking'; state: StepState }
+  | {
+      kind: 'tool';
+      name: string;
+      purpose: string | null;
+      label: string | null;
+      state: StepState;
+    };
+
+/** What a call says it is for, from its arguments. */
+function purposeOf(args: JsonValue | undefined): string | null {
+  if (!record(args) || typeof args.purpose !== 'string') return null;
+  return args.purpose.replace(/\s+/g, ' ').trim() || null;
+}
+
+/** Why a reply ended early, or what happened along the way. */
+export type NoticeKind =
+  | 'compacting'
+  | 'compacted'
+  | 'compact_failed'
+  | 'stopped'
+  | 'failed'
+  | 'cut_short'
+  | 'needs_environment'
+  /** The live reply's connection broke; it resumes where it stopped. */
+  | 'reconnecting';
+
+export type ChatItem =
+  | {
+      kind: 'user';
+      key: string;
+      text: string;
+      /** Names of the files sent with it. */
+      files: string[];
+      images: number;
+    }
+  | { kind: 'agent'; key: string; text: string; streaming: boolean }
+  /** Tool calls and thinking, in a row of their own. */
+  | { kind: 'steps'; key: string; steps: Step[] }
+  | { kind: 'notice'; key: string; notice: NoticeKind; detail: string | null }
+  | {
+      kind: 'ask';
+      key: string;
+      askId: string;
+      questions: AskQuestion[];
+      /** The run took an answer, or this device sent one. */
+      answered: boolean;
+    };
+
+const ATTACHMENT_NOTE =
+  /\n*<hatch_attachments>[\s\S]*?<\/hatch_attachments>\s*$/;
+
+function parts(message: Record<string, JsonValue>): JsonValue[] {
+  return Array.isArray(message.content)
+    ? message.content
+    : typeof message.content === 'string'
+      ? [{ type: 'text', text: message.content }]
+      : [];
+}
+
+/** A user message's text: what the composer held (mentions as `@name`),
+ * else its stored text without the attachment note the instance added. */
+function userText(message: Record<string, JsonValue>): string {
+  const composed = Array.isArray(message.composerContent)
+    ? message.composerContent
+    : [];
+  const source = composed.length ? composed : parts(message);
+  return source
+    .map((part) => {
+      if (!record(part)) return '';
+      if (part.type === 'text' && typeof part.text === 'string')
+        return part.text.replace(ATTACHMENT_NOTE, '');
+      if (typeof part.id === 'string' && typeof part.name === 'string')
+        return `@${part.name}`;
+      return '';
+    })
+    .join('')
+    .trim();
+}
+
+function fileNames(value: JsonValue | undefined): string[] {
+  return Array.isArray(value)
+    ? value.flatMap((item) =>
+        record(item) && typeof item.name === 'string' ? [item.name] : [],
+      )
+    : [];
+}
+
+/** Tool results by the call they answer. */
+function resultsByCall(messages: JsonValue[]): Map<string, boolean> {
+  const results = new Map<string, boolean>();
+  for (const message of messages)
+    if (
+      record(message) &&
+      message.role === 'toolResult' &&
+      typeof message.toolCallId === 'string'
+    )
+      results.set(message.toolCallId, message.isError === true);
+  return results;
+}
+
+/**
+ * Collects rows, joining consecutive steps into one row. A row's key names
+ * its kind and what it shows (a message part, a stream block, a question),
+ * never its position: a thread keeps a row's kind by its key, and rows come
+ * and go above others (an answered question, a saved reply).
+ */
+class Rows {
+  readonly items: ChatItem[] = [];
+  private steps: Step[] | null = null;
+
+  constructor(private readonly prefix: string) {}
+
+  /** A step of the steps row that `id`, its first step, names. */
+  step(id: string, step: Step): void {
+    if (!this.steps) {
+      this.steps = [];
+      this.items.push({
+        kind: 'steps',
+        key: rowKey(this.prefix, 'steps', id),
+        steps: this.steps,
+      });
+    }
+    this.steps.push(step);
+  }
+
+  push(id: string, item: DistributiveOmit<ChatItem, 'key'>): void {
+    this.steps = null;
+    this.items.push({
+      ...item,
+      key: rowKey(this.prefix, item.kind, id),
+    } as ChatItem);
+  }
+}
+
+function rowKey(prefix: string, kind: ChatItem['kind'], id: string): string {
+  return `${prefix}${kind}/${id}`;
+}
+
+/** The key of a run's open question, from its stream or, before the stream
+ * reaches it, from the chat. */
+export function askKey(runId: string, askId: string): string {
+  return rowKey(`${runId}:`, 'ask', askId);
+}
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
+
+/** The rows of the stored transcript. */
+export function storedItems(messages: JsonValue[]): ChatItem[] {
+  const rows = new Rows('m:');
+  const results = resultsByCall(messages);
+  messages.forEach((message, index) => {
+    if (!record(message)) return;
+    if (message.role === 'user') {
+      const images = parts(message).filter(
+        (part) => record(part) && part.type === 'image',
+      ).length;
+      const text = userText(message);
+      const files = fileNames(message.attachments);
+      if (text || files.length || images)
+        rows.push(`${index}`, { kind: 'user', text, files, images });
+    } else if (message.role === 'assistant') {
+      parts(message).forEach((part, at) => {
+        const id = `${index}.${at}`;
+        if (!record(part)) return;
+        if (part.type === 'text' && typeof part.text === 'string') {
+          if (part.text.trim())
+            rows.push(id, { kind: 'agent', text: part.text, streaming: false });
+        } else if (part.type === 'thinking') {
+          rows.step(id, { kind: 'thinking', state: 'done' });
+        } else if (part.type === 'toolCall' && typeof part.name === 'string') {
+          const failed =
+            typeof part.id === 'string' ? results.get(part.id) : undefined;
+          rows.step(id, {
+            kind: 'tool',
+            name: part.name,
+            purpose: purposeOf(part.arguments),
+            label: null,
+            state: failed === undefined ? 'done' : failed ? 'failed' : 'done',
+          });
+        }
+      });
+      const end = `${index}.end`;
+      if (message.stopReason === 'length')
+        rows.push(end, { kind: 'notice', notice: 'cut_short', detail: null });
+      else if (message.stopReason === 'error')
+        rows.push(end, {
+          kind: 'notice',
+          notice: 'failed',
+          detail:
+            typeof message.errorMessage === 'string'
+              ? message.errorMessage
+              : null,
+        });
+      else if (message.stopReason === 'aborted')
+        rows.push(end, { kind: 'notice', notice: 'stopped', detail: null });
+    } else if (message.role === 'compactionSummary') {
+      rows.push(`${index}`, {
+        kind: 'notice',
+        notice: 'compacted',
+        detail: null,
+      });
+    }
+  });
+  return rows.items;
+}
+
+/** The rows of a live reply, keyed by its run so they keep their rows as it
+ * streams. `answered`: this device sent an answer to the open question. */
+export function liveItems(
+  runId: string,
+  state: StreamState,
+  answered: ReadonlySet<string>,
+): ChatItem[] {
+  const rows = new Rows(`${runId}:`);
+  const tools = new Map(state.tools.map((tool) => [tool.id, tool]));
+  const last = state.blocks.length - 1;
+  state.blocks.forEach((block, index) => {
+    const id = `${index}`;
+    switch (block.kind) {
+      case 'text':
+        if (block.text)
+          rows.push(id, {
+            kind: 'agent',
+            text: block.text,
+            streaming: !state.terminal && index === last,
+          });
+        break;
+      case 'thinking':
+        rows.step(id, {
+          kind: 'thinking',
+          state: !state.terminal && index === last ? 'running' : 'done',
+        });
+        break;
+      case 'tool': {
+        const tool = tools.get(block.id);
+        if (tool)
+          rows.step(id, {
+            kind: 'tool',
+            name: tool.name,
+            purpose: purposeOf(tool.args),
+            label: tool.label || null,
+            state: !tool.done
+              ? state.terminal
+                ? 'failed'
+                : 'running'
+              : tool.isError
+                ? 'failed'
+                : 'done',
+          });
+        break;
+      }
+      case 'compact':
+        rows.push(id, {
+          kind: 'notice',
+          notice:
+            block.status === 'running'
+              ? 'compacting'
+              : block.status === 'done'
+                ? 'compacted'
+                : 'compact_failed',
+          detail: null,
+        });
+        break;
+      case 'steer':
+        rows.push(id, {
+          kind: 'user',
+          text: block.text,
+          files: block.attachments.map((file) => file.name),
+          images: block.imageCount,
+        });
+        break;
+    }
+  });
+  if (state.pendingAsk)
+    rows.push(state.pendingAsk.askId, {
+      kind: 'ask',
+      askId: state.pendingAsk.askId,
+      questions: state.pendingAsk.questions,
+      answered: answered.has(state.pendingAsk.askId),
+    });
+  if (state.pendingEnv)
+    rows.push(`env:${state.pendingEnv.requestId}`, {
+      kind: 'notice',
+      notice: 'needs_environment',
+      detail: state.pendingEnv.reason || null,
+    });
+  if (state.terminal === 'cancelled')
+    rows.push('end', { kind: 'notice', notice: 'stopped', detail: null });
+  else if (state.terminal === 'error')
+    rows.push('end', { kind: 'notice', notice: 'failed', detail: state.error });
+  else if (state.terminal === 'done' && state.stopReason === 'length')
+    rows.push('end', { kind: 'notice', notice: 'cut_short', detail: null });
+  return rows.items;
+}
+
+function role(message: JsonValue): string | undefined {
+  if (!record(message)) return undefined;
+  // A message steered into a running run belongs to that run's reply.
+  return message.role === 'user' && message.steered === true
+    ? 'steered'
+    : typeof message.role === 'string'
+      ? message.role
+      : undefined;
+}
+
+/** Whether the transcript holds a reply to the given (zero-based) user
+ * turn: the live reply of that turn's run can give way to it. */
+export function replySaved(messages: JsonValue[], userTurn: number): boolean {
+  let turn = -1;
+  for (const message of messages) {
+    const kind = role(message);
+    if (kind === 'user') {
+      turn += 1;
+      if (turn > userTurn) return false;
+    } else if (kind === 'assistant' && turn === userTurn) return true;
+  }
+  return false;
+}

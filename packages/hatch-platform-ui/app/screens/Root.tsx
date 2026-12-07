@@ -1,0 +1,164 @@
+/**
+ * The platform UI: it connects to its host, then shows the signed-in
+ * user's instance. Each entry (`main.tsx`, `dev.tsx`) passes its host.
+ */
+import { t } from 'nsh/i18n';
+import {
+  Each,
+  EmptyState,
+  IconAlertTriangle,
+  IconLogin,
+  If,
+  Page,
+  Skeleton,
+  Stack,
+  signal,
+} from '@hatch/ui';
+import { untracked } from 'nsh';
+import { Instance } from '../core/instance';
+import { keptUntilFailure } from '../core/promises';
+import type { HostApi } from '../host/api';
+import { HostContractError } from '../host/contract';
+import type { HostSession } from '../host/contract';
+import { Agent } from './Agent';
+import type { Ctx } from './context';
+
+type State =
+  | { kind: 'connecting' }
+  | { kind: 'incompatible' }
+  | { kind: 'failed' }
+  | { kind: 'ready'; host: HostApi; session: HostSession };
+
+/** `report`, once per token: requests that fail together with the same
+ * token report it once. */
+function oncePerToken(report: (token: string) => void) {
+  let reported: string | null = null;
+  return (token: string) => {
+    if (reported === token) return;
+    reported = token;
+    report(token);
+  };
+}
+
+/** The screens for one user on one instance: built again when the host
+ * signs in as someone else or to another instance. A new token for the
+ * same user (`token()`) keeps them. */
+function Signed(props: {
+  host: HostApi;
+  session: NonNullable<HostSession>;
+  token: () => string;
+}) {
+  const { host, session } = props;
+  const expired = oncePerToken((token) =>
+    host.sessionExpired({ origin: session.origin, token }),
+  );
+  const instance = new Instance({
+    origin: session.origin,
+    token: props.token,
+    onUnauthenticated: () => expired(props.token()),
+  });
+  const ctx: Ctx = {
+    host,
+    instance,
+    user: session.user,
+    model: keptUntilFailure(() => instance.defaultModel()),
+  };
+  return <Agent ctx={ctx} />;
+}
+
+export function Root(props: { connect: () => Promise<HostApi> }) {
+  const state = signal<State>({ kind: 'connecting' });
+  const connect = () => {
+    state.set({ kind: 'connecting' });
+    props
+      .connect()
+      .then(async (host) => {
+        host.onSessionChanged((session) =>
+          state.set({ kind: 'ready', host, session }),
+        );
+        state.set({ kind: 'ready', host, session: await host.session() });
+      })
+      .catch((error) => {
+        console.warn(`platform-ui: the host did not connect: ${String(error)}`);
+        state.set({
+          kind:
+            error instanceof HostContractError && error.code === 'incompatible'
+              ? 'incompatible'
+              : 'failed',
+        });
+      });
+  };
+  connect();
+
+  /** The session the screens show, by who and where. */
+  const signedIn = () => {
+    const current = state();
+    return current.kind === 'ready' && current.session
+      ? { host: current.host, session: current.session }
+      : null;
+  };
+  const identity = () => {
+    const current = signedIn();
+    return current
+      ? `${current.session.origin} ${current.session.user.id}`
+      : null;
+  };
+
+  return (
+    <>
+      {/* One `Signed` per user and instance, built once: a function child
+          of `If` without a parameter is live content, rebuilt by every
+          signal its build reads. */}
+      <Each of={identity() === null ? [] : [identity() as string]}>
+        {() =>
+          untracked(() => {
+            const current = signedIn();
+            return current ? (
+              <Signed
+                host={current.host}
+                session={current.session}
+                token={() => signedIn()?.session.token ?? current.session.token}
+              />
+            ) : undefined;
+          })
+        }
+      </Each>
+      <If when={state().kind === 'connecting'}>
+        <Page title={t('app.connecting')} hideTitle>
+          <Stack gap="md">
+            <Skeleton />
+            <Skeleton />
+            <Skeleton />
+          </Stack>
+        </Page>
+      </If>
+      <If when={state().kind === 'ready' && !signedIn()}>
+        <Page title={t('app.signedOutTitle')} hideTitle>
+          <EmptyState
+            icon={IconLogin}
+            title={t('app.signedOutTitle')}
+            description={t('app.signedOutDescription')}
+          />
+        </Page>
+      </If>
+      <If when={state().kind === 'incompatible' || state().kind === 'failed'}>
+        <Page title={t('app.hostErrorTitle')} hideTitle>
+          <EmptyState
+            icon={IconAlertTriangle}
+            title={
+              state().kind === 'incompatible'
+                ? t('app.incompatibleTitle')
+                : t('app.hostErrorTitle')
+            }
+            description={
+              state().kind === 'incompatible'
+                ? t('app.incompatibleDescription')
+                : t('app.hostErrorDescription')
+            }
+            action={{ label: t('app.retry'), onPress: connect }}
+          />
+        </Page>
+      </If>
+    </>
+  );
+}

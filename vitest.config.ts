@@ -90,6 +90,7 @@ export default defineConfig({
             'mobile/src/**/*.test.ts',
             'scripts/**/*.test.ts',
             'sdk-internal/ui/test/**/*.test.ts',
+            'packages/hatch-platform-ui/test/**/*.test.ts',
           ],
           exclude: ['src/**/*.browser.{test,spec}.{ts,tsx}'],
         },

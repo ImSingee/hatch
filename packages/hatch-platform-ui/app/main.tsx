@@ -1,0 +1,9 @@
+/**
+ * The platform UI as a native host embeds it: the host answers the
+ * `hatch.host.*` calls (`host/contract.ts`, `docs/platform-ui-host.md`).
+ */
+import { mount } from '@hatch/ui';
+import { connectHost } from './host/bridge';
+import { Root } from './screens/Root';
+
+mount(() => <Root connect={connectHost} />);

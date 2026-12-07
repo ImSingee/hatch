@@ -1,0 +1,387 @@
+/**
+ * The instance, as the platform UI reaches it: Connect JSON at `/api/rpc`
+ * for chats, and the Agent run routes under `/api/agent` (create, cancel,
+ * answer, attachments and the event stream), as the Mobile app does
+ * (`docs/platform-api.md`). Every request carries the user's session token
+ * as `Authorization: Bearer`; a refused token is reported once through
+ * `onUnauthenticated`, so the host can sign in again.
+ */
+import { UiError, errorCodeOf, throwIfAborted } from './errors';
+import { streamRunEvents } from './stream';
+import type { StreamOptions, StreamResult } from './stream';
+import {
+  readDefaultModel,
+  readSessionDetail,
+  readSessionPage,
+  record,
+} from './types';
+import type {
+  AskAnswer,
+  ModelSelection,
+  SessionDetail,
+  SessionPage,
+  StoredAttachment,
+} from './types';
+
+export type InstanceOptions = {
+  origin: string;
+  /** The current token: the host may replace it while the UI runs. */
+  token: () => string;
+  /** The instance refused the token. */
+  onUnauthenticated?: () => void;
+  /** Defaults to the global `fetch`. */
+  fetch?: typeof fetch;
+};
+
+export type RunCreated = {
+  runId: string;
+  startedAt: string;
+  userTurn: number | null;
+};
+
+export type NewMessage = ModelSelection & {
+  text: string;
+  attachmentIds: string[];
+  /** The same for every send of one draft: the instance sends it once. */
+  clientMessageId: string;
+};
+
+const REQUEST_TIMEOUT_MS = 30_000;
+
+function pathId(id: string): string {
+  if (!/^[A-Za-z0-9_-]{1,256}$/.test(id))
+    throw new UiError('invalid', 'Invalid id.');
+  return id;
+}
+
+export class Instance {
+  readonly origin: string;
+  private readonly token: () => string;
+  private readonly fetcher: typeof fetch;
+  private readonly onUnauthenticated?: () => void;
+
+  constructor(options: InstanceOptions) {
+    this.origin = options.origin;
+    this.token = options.token;
+    this.fetcher = options.fetch ?? ((input, init) => fetch(input, init));
+    this.onUnauthenticated = options.onUnauthenticated;
+  }
+
+  /** One request; a 401 is reported and thrown as `unauthenticated`. */
+  private async send(
+    path: string,
+    init: RequestInit & { timeoutMs?: number },
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const outer = init.signal;
+    const abort = () => controller.abort();
+    outer?.addEventListener('abort', abort, { once: true });
+    const timer =
+      init.timeoutMs === 0
+        ? undefined
+        : setTimeout(abort, init.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    try {
+      throwIfAborted(outer ?? undefined);
+      let response: Response;
+      try {
+        response = await this.fetcher(`${this.origin}${path}`, {
+          ...init,
+          signal: controller.signal,
+          headers: {
+            ...(init.headers as Record<string, string> | undefined),
+            authorization: `Bearer ${this.token()}`,
+          },
+        });
+      } catch (error) {
+        throwIfAborted(outer ?? undefined);
+        throw new UiError(
+          'network',
+          `The instance did not answer: ${String((error as Error)?.message ?? error)}`,
+        );
+      }
+      if (response.status === 401) {
+        this.onUnauthenticated?.();
+        throw new UiError('unauthenticated', 'Sign in again.', 401);
+      }
+      return response;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      outer?.removeEventListener('abort', abort);
+    }
+  }
+
+  private async json(response: Response): Promise<unknown> {
+    const text = await response.text();
+    let body: unknown = null;
+    if (text) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        if (response.ok)
+          throw new UiError(
+            'invalid_response',
+            'The instance sent an unreadable answer.',
+            response.status,
+          );
+      }
+    }
+    if (!response.ok) {
+      const code = record(body) ? body.code : undefined;
+      const message =
+        record(body) && typeof body.message === 'string'
+          ? body.message
+          : record(body) && typeof body.error === 'string'
+            ? body.error
+            : `HTTP ${response.status}`;
+      throw new UiError(
+        errorCodeOf(response.status, code),
+        message,
+        response.status,
+      );
+    }
+    return body;
+  }
+
+  /** A Connect unary call in JSON. */
+  async rpc(
+    service: string,
+    method: string,
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.json(
+      await this.send(`/api/rpc/hatch.platform.v1.${service}/${method}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'connect-protocol-version': '1',
+        },
+        body: JSON.stringify(input),
+        signal,
+      }),
+    );
+  }
+
+  private async post(
+    path: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.json(
+      await this.send(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal,
+      }),
+    );
+  }
+
+  async listSessions(
+    page: { limit: number; cursor?: string | null },
+    signal?: AbortSignal,
+  ): Promise<SessionPage> {
+    return readSessionPage(
+      await this.rpc(
+        'AgentService',
+        'ListSessions',
+        { limit: page.limit, ...(page.cursor ? { cursor: page.cursor } : {}) },
+        signal,
+      ),
+    );
+  }
+
+  async session(id: string, signal?: AbortSignal): Promise<SessionDetail> {
+    return readSessionDetail(
+      await this.rpc('AgentService', 'GetSession', { id }, signal),
+    );
+  }
+
+  /** A new, empty chat with the model it starts with; its id. */
+  async createSession(
+    model: ModelSelection,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const answer = await this.rpc(
+      'AgentService',
+      'CreateSession',
+      { providerId: model.providerId, modelId: model.modelId },
+      signal,
+    );
+    const id = record(answer) ? answer.id : undefined;
+    if (typeof id !== 'string' || !id)
+      throw new UiError('invalid_response', 'The instance sent no chat.');
+    return id;
+  }
+
+  async renameSession(
+    id: string,
+    title: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.rpc('AgentService', 'RenameSession', { id, title }, signal);
+  }
+
+  async deleteSession(id: string, signal?: AbortSignal): Promise<void> {
+    await this.rpc('AgentService', 'DeleteSession', { id }, signal);
+  }
+
+  async defaultModel(signal?: AbortSignal): Promise<ModelSelection | null> {
+    return readDefaultModel(
+      await this.rpc('AgentService', 'GetModelCatalog', {}, signal),
+    );
+  }
+
+  /**
+   * Starts a run with a message. A request whose answer is lost may have
+   * started it: that is `ambiguous_run`, and the caller reads the chat
+   * before sending again. `null`: an earlier send of the same message
+   * (`clientMessageId`) is waiting in the chat's queue; nothing started.
+   */
+  async createRun(
+    sessionId: string,
+    message: NewMessage,
+    signal?: AbortSignal,
+  ): Promise<RunCreated | null> {
+    let answer: unknown;
+    try {
+      answer = await this.post(
+        '/api/agent/runs',
+        {
+          sessionId,
+          providerId: message.providerId,
+          modelId: message.modelId,
+          clientMessageId: message.clientMessageId,
+          content: message.text ? [{ type: 'text', text: message.text }] : [],
+          attachmentIds: message.attachmentIds,
+        },
+        signal,
+      );
+    } catch (error) {
+      if (
+        error instanceof UiError &&
+        (error.code === 'network' || error.code === 'invalid_response')
+      )
+        throw new UiError(
+          'ambiguous_run',
+          'The run may have started. Read the chat before sending again.',
+        );
+      throw error;
+    }
+    if (record(answer) && answer.queued === true) return null;
+    if (
+      !record(answer) ||
+      typeof answer.runId !== 'string' ||
+      !/^[A-Za-z0-9_-]{1,256}$/.test(answer.runId) ||
+      typeof answer.startedAt !== 'string'
+    )
+      throw new UiError(
+        'ambiguous_run',
+        'The instance sent an invalid run. Read the chat before sending again.',
+      );
+    return {
+      runId: answer.runId,
+      startedAt: answer.startedAt,
+      userTurn: typeof answer.userTurn === 'number' ? answer.userTurn : null,
+    };
+  }
+
+  async cancelRun(runId: string, signal?: AbortSignal): Promise<void> {
+    await this.post(`/api/agent/runs/${pathId(runId)}/cancel`, {}, signal);
+  }
+
+  async answerRun(
+    runId: string,
+    askId: string,
+    answers: AskAnswer[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.post(
+      `/api/agent/runs/${pathId(runId)}/answer`,
+      { askId, answers },
+      signal,
+    );
+  }
+
+  /**
+   * Uploads a file for the next message of a chat. Retrying the same file
+   * uses the same `attachmentId`. `onProgress` gets the bytes sent so far.
+   */
+  async uploadAttachment(
+    sessionId: string,
+    attachmentId: string,
+    file: {
+      name: string;
+      type: string;
+      size: number;
+      stream: () => ReadableStream<Uint8Array>;
+    },
+    onProgress?: (sent: number) => void,
+    signal?: AbortSignal,
+  ): Promise<StoredAttachment> {
+    let sent = 0;
+    const source = file.stream().getReader();
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const { done, value } = await source.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        sent += value.byteLength;
+        onProgress?.(sent);
+        controller.enqueue(value);
+      },
+      cancel(reason) {
+        return source.cancel(reason);
+      },
+    });
+    const answer = await this.json(
+      await this.send(
+        `/api/agent/sessions/${pathId(sessionId)}/attachments/${pathId(attachmentId)}`,
+        {
+          method: 'PUT',
+          body,
+          // A streamed body (NSH and browsers need it said).
+          ...({ duplex: 'half' } as Record<string, unknown>),
+          headers: {
+            'content-type': file.type || 'application/octet-stream',
+            'x-attachment-name': encodeURIComponent(file.name),
+          },
+          signal,
+          timeoutMs: 0,
+        },
+      ),
+    );
+    const stored = record(answer) ? answer.attachment : undefined;
+    if (
+      !record(stored) ||
+      typeof stored.id !== 'string' ||
+      typeof stored.name !== 'string'
+    )
+      throw new UiError('invalid_response', 'The instance sent no attachment.');
+    return {
+      id: stored.id,
+      name: stored.name,
+      mimeType: typeof stored.mimeType === 'string' ? stored.mimeType : '',
+      size: typeof stored.size === 'number' ? stored.size : file.size,
+    };
+  }
+
+  /** Follows a run's events from `after` over one connection. */
+  async streamRun(
+    runId: string,
+    options: StreamOptions,
+  ): Promise<StreamResult> {
+    const after = options.after ?? 0;
+    const response = await this.send(
+      `/api/agent/runs/${pathId(runId)}/events?after=${after}`,
+      {
+        headers: { accept: 'text/event-stream' },
+        signal: options.signal,
+        timeoutMs: options.headerTimeoutMs ?? REQUEST_TIMEOUT_MS,
+      },
+    );
+    return streamRunEvents(response, options);
+  }
+}
