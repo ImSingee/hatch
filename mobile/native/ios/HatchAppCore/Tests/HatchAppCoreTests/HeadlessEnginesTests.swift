@@ -124,7 +124,9 @@ final class HeadlessEnginesTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
         XCTAssertEqual(launcher.codes, ["unauthenticated"])
         XCTAssertEqual(engines.count, 0)
-        XCTAssertEqual(launcher.handle?.stops, 1)
+        // The run may end before the dispatcher holds the engine; it stops it then.
+        let stopped = await until { launcher.handle?.stops == 1 }
+        XCTAssertTrue(stopped)
         // A released engine's tap has its outcome: ending again tells it nothing.
         engines.endAll(code: "unauthenticated", message: "Signed out of this instance.")
         XCTAssertEqual(launcher.codes, ["unauthenticated"])
