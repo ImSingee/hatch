@@ -1169,6 +1169,28 @@ placement; `BAD_REQUEST` (2) for a size the widget does not support, named in
 the message; `CONFLICT` (6) for a widget that is already on the dashboard or
 deleting the last dashboard.
 
+## Agent chats
+
+```sh
+hatch agent session list --json
+hatch agent session list --app my-app --limit 20 --cursor <next-cursor> --json
+hatch agent session rename <chat-id> --title 'Trip planner'
+hatch agent session delete <chat-id> --yes
+```
+
+Chats are shared by every user of the instance. `agent session list` prints
+each chat's `id`, `title`, `appIds`, `providerId`, `modelId`, `messageCount`,
+`updatedAt` and `activity`: `working` (a run is working), `needs_input` (a run
+waits for an answer or an environment value), `failed` (the latest run failed
+or was interrupted and none is working) or `idle`. `--app` keeps the chats
+associated with one App, named by id or current slug; an unknown App is
+`NOT_FOUND` (5). Chats come newest activity first; a chat with new activity
+moves to the top, so it can be missing from later pages of a walk that started
+before. `delete` stops a working run first and removes the chat's
+messages, runs, uploaded attachments and Runner workspace; it needs `--yes`.
+A Run cannot delete the chat it runs in (`CONFLICT`, 6). Reading a transcript,
+starting a chat and sending messages are not CLI commands yet.
+
 ## Preferences
 
 ```sh

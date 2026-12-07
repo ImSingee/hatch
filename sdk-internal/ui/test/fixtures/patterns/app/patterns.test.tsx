@@ -35,3 +35,19 @@ test('follows the items as the search filters them', async () => {
   expect(app.shows('text:Bed 2')).toBe(true);
   expect(app.shows('text:Bed 0')).toBe(false);
 });
+
+test('updates a row as its item changes, keeping its control', async () => {
+  const app = await open('./main.tsx');
+  await app.setViewport(1200, 800);
+  await app.type('label:Note for bed 1', 'Shady corner');
+  await app.press('Bed 1');
+  expect(app.shows('text:Watered')).toBe(false);
+  await app.press('Water bed 1');
+  await app.waitFor('text:Watered');
+  expect(app.value('label:Note for bed 1')).toBe('Shady corner');
+  // A row that gains a control shows it.
+  expect(app.shows('label:Note for bed 2')).toBe(false);
+  await app.press('Bed 2');
+  await app.press('Water bed 2');
+  await app.waitFor('label:Note for bed 2');
+});

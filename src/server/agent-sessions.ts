@@ -10,9 +10,10 @@ import { createServerFn } from '@tanstack/react-start';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, schema } from '~/db';
-import { cancelAgentRun, getActiveAgentRun } from './agent-runs';
-import { deleteAgentSessionAttachments } from './agent-attachments';
-import { broadcastSessionWorkspaceCleanup } from './agent-runner/hub';
+import {
+  deleteAgentSession,
+  renameAgentSession,
+} from './agent-session-actions';
 import { authMiddleware } from './auth';
 
 export type { SessionSummary, SessionDetail } from './agent-session-store';
@@ -57,10 +58,7 @@ export const renameSession = createServerFn({ method: 'POST' })
     z.object({ id: z.string(), title: z.string().min(1) }).parse(data),
   )
   .handler(async ({ data }) => {
-    await db
-      .update(schema.agentSessions)
-      .set({ title: data.title.trim() })
-      .where(eq(schema.agentSessions.id, data.id));
+    await renameAgentSession(data.id, data.title);
     return { ok: true };
   });
 
@@ -87,16 +85,6 @@ export const deleteSession = createServerFn({ method: 'POST' })
   .middleware([authMiddleware])
   .validator((data: { id: string }) => z.object({ id: z.ulid() }).parse(data))
   .handler(async ({ data }) => {
-    // Abort (and wait for) any in-flight run first. Otherwise the deletion
-    // cascades the run rows while its model/tool execution keeps going in the
-    // background — still running shell commands, deploys, etc. after the chat is
-    // gone — and late event inserts would hit already-deleted rows.
-    const active = await getActiveAgentRun(data.id);
-    if (active) await cancelAgentRun(active.id);
-    await db
-      .delete(schema.agentSessions)
-      .where(eq(schema.agentSessions.id, data.id));
-    broadcastSessionWorkspaceCleanup(data.id);
-    await deleteAgentSessionAttachments(data.id);
+    await deleteAgentSession(data.id);
     return { ok: true };
   });

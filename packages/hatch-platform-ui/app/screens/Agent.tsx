@@ -1,0 +1,411 @@
+/**
+ * The Agent's chats: a paged list (unread and status marks, rename and
+ * delete from a swipe or the context menu) beside the open chat on wide
+ * panes, before it on narrow ones (`ListDetailPage`).
+ */
+import { Storage, cleanup, computed, effect, untracked } from 'nsh';
+import { t } from 'nsh/i18n';
+import {
+  AlertDialog,
+  Button,
+  Dialog,
+  Each,
+  IconAlertTriangle,
+  IconMessages,
+  IconPencil,
+  IconPlus,
+  IconTrash,
+  IconButton,
+  ListDetailPage,
+  TextField,
+  Toast,
+  signal,
+} from '@hatch/ui';
+import type { ListItemProps } from '@hatch/ui';
+import { UiError } from '../core/errors';
+import { oneAtATime } from '../core/promises';
+import {
+  EMPTY_LIST,
+  EMPTY_READ_STATE,
+  appendPage,
+  isUnread,
+  markSeen,
+  readReadState,
+  readStateKey,
+  refreshFirstPage,
+  removeSession,
+  withBaseline,
+  withCreated,
+} from '../core/sessions';
+import type { ReadState, SessionList } from '../core/sessions';
+import type { SessionSummary } from '../core/types';
+import { Chat } from './Chat';
+import { createChat } from './chat-state';
+import type { ChatState } from './chat-state';
+import type { Ctx } from './context';
+import { errorText, isCancelled, shortTime } from './context';
+
+/** Chats per page. */
+const PAGE = 30;
+/** How often the first page is read again: the list follows runs and
+ * other devices. */
+const REFRESH_MS = 10_000;
+/** The longest title the instance takes. */
+const MAX_TITLE = 200;
+
+type Row = SessionSummary & { unread: boolean };
+
+function status(row: Row): ListItemProps['status'] {
+  switch (row.activity) {
+    case 'working':
+      return { tone: 'accent', label: t('agent.working') };
+    case 'needs_input':
+      return { tone: 'warning', label: t('agent.needsInput') };
+    case 'failed':
+      return { tone: 'danger', label: t('agent.failed') };
+    default:
+      return undefined;
+  }
+}
+
+export function Agent(props: { ctx: Ctx }) {
+  const { ctx } = props;
+  const list = signal<SessionList>(EMPTY_LIST);
+  const loading = signal(true);
+  const loadingMore = signal(false);
+  const loadFailed = signal<unknown>(null);
+  const read = signal<ReadState>(EMPTY_READ_STATE);
+  const selected = signal<string | null>(null);
+  const renaming = signal<Row | null>(null);
+  const title = signal('');
+  const saving = signal(false);
+  const creating = signal(false);
+  const storageKey = readStateKey(ctx.instance.origin, ctx.user.id);
+  let readLoaded = false;
+
+  /** What storage holds, so an unchanged state (each list refresh) is not
+   * written again. */
+  const stored = signal<string | null>(null);
+  const saveRead = (next: ReadState) => {
+    read.set(next);
+    if (!readLoaded) return;
+    const text = JSON.stringify(next);
+    if (text === untracked(stored)) return;
+    stored.set(text);
+    Storage.setItem(storageKey, text).catch(() => {
+      // A full storage keeps this session's marks only.
+      stored.set(null);
+    });
+  };
+
+  /** The open chat is read up to its latest change. */
+  const markOpenSeen = () => {
+    const open = selected();
+    const row = list().sessions.find((session) => session.id === open);
+    if (row) saveRead(markSeen(read(), row.id, row.updatedAt));
+  };
+
+  const refresh = oneAtATime(() =>
+    ctx.instance
+      .listSessions({ limit: PAGE })
+      .then((page) => {
+        list.set(refreshFirstPage(list(), page, selected()));
+        saveRead(withBaseline(read(), page.sessions));
+        markOpenSeen();
+        loadFailed.set(null);
+      })
+      .catch((error) => {
+        if (!isCancelled(error)) loadFailed.set(error);
+      })
+      .finally(() => {
+        loading.set(false);
+      }),
+  );
+
+  const more = () => {
+    const cursor = list().nextCursor;
+    if (!cursor || loadingMore() || loading()) return;
+    loadingMore.set(true);
+    let stale = false;
+    ctx.instance
+      .listSessions({ limit: PAGE, cursor })
+      .then((page) => {
+        const next = appendPage(list(), page, cursor);
+        if (next) list.set(next);
+        else stale = true;
+      })
+      .catch((error) => {
+        if (!isCancelled(error))
+          Toast.error(t('agent.loadFailed'), errorText(error));
+      })
+      .finally(() => {
+        loadingMore.set(false);
+        // A refresh moved the list's end meanwhile: read on from there.
+        if (stale) more();
+      });
+  };
+
+  Storage.getItem(storageKey)
+    .then((text) => {
+      stored.set(text);
+      read.set(readReadState(text));
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      readLoaded = true;
+      void refresh();
+    });
+  const timer = setInterval(() => void refresh(), REFRESH_MS);
+  cleanup(() => clearInterval(timer));
+
+  const select = (id: string | null) => {
+    // Leaving a chat marks what it showed as read.
+    markOpenSeen();
+    selected.set(id);
+    markOpenSeen();
+  };
+
+  const startRename = (row: Row) => {
+    title.set(row.title);
+    renaming.set(row);
+  };
+  const saveRename = async () => {
+    const row = renaming();
+    const next = title().trim();
+    if (!row || !next) return;
+    // The chat as this device last listed it, and what it had seen.
+    const before = list().sessions.find((session) => session.id === row.id);
+    const seenBefore = read();
+    saving.set(true);
+    try {
+      await ctx.instance.renameSession(row.id, next.slice(0, MAX_TITLE));
+      renaming.set(null);
+      await refresh();
+      // A rename changes the chat: what was read stays read, when nothing
+      // but the rename changed (another device may have added a reply).
+      const renamed = list().sessions.find((session) => session.id === row.id);
+      if (
+        before &&
+        renamed &&
+        !isUnread(seenBefore, before) &&
+        renamed.messageCount === before.messageCount &&
+        renamed.activity === before.activity
+      )
+        saveRead(markSeen(read(), row.id, renamed.updatedAt));
+    } catch (error) {
+      Toast.error(t('agent.renameFailed'), errorText(error));
+    } finally {
+      saving.set(false);
+    }
+  };
+
+  const remove = async (row: Row) => {
+    const confirmed = await AlertDialog.confirm({
+      title: t('agent.deleteTitle', {
+        title: row.title || t('agent.untitled'),
+      }),
+      description: t('agent.deleteDescription'),
+      confirmLabel: t('agent.delete'),
+      cancelLabel: t('agent.cancel'),
+      destructive: true,
+    });
+    if (!confirmed) return;
+    try {
+      await ctx.instance.deleteSession(row.id);
+    } catch (error) {
+      if (!(error instanceof UiError && error.code === 'not_found')) {
+        Toast.error(t('agent.deleteFailed'), errorText(error));
+        return;
+      }
+      // Gone already: it leaves the list all the same. An instance from
+      // before chats could be deleted answers an unknown method the same
+      // way, so the chat is read to tell the two apart.
+      try {
+        await ctx.instance.session(row.id);
+        Toast.error(t('agent.deleteFailed'), t('agent.deleteUnsupported'));
+        return;
+      } catch (gone) {
+        if (!(gone instanceof UiError && gone.code === 'not_found')) {
+          Toast.error(t('agent.deleteFailed'), errorText(gone));
+          return;
+        }
+      }
+    }
+    if (selected() === row.id) selected.set(null);
+    list.set(removeSession(list(), row.id));
+    Toast.success(t('agent.deleted'));
+    // A read of the list may have been out since before the deletion:
+    // wait for one made after it, so the chat does not come back.
+    await refresh();
+    list.set(removeSession(list(), row.id));
+  };
+
+  const create = async () => {
+    if (creating()) return;
+    creating.set(true);
+    try {
+      const model = await ctx.model();
+      if (!model) throw new UiError('no_model', 'The instance has no model.');
+      const id = await ctx.instance.createSession(model);
+      await refresh();
+      // Listed even when that read failed, so the new chat opens.
+      list.set(withCreated(list(), id, model));
+      select(id);
+    } catch (error) {
+      Toast.error(t('agent.createFailed'), errorText(error));
+    } finally {
+      creating.set(false);
+    }
+  };
+
+  /** The open chat's state lives here, beside the layout: `ListDetailPage`
+   * builds the detail view again when the pane crosses the wide/narrow
+   * width, and the draft, its attachments and the followed run stay. It
+   * goes when another chat opens or the chat leaves the list. */
+  const openId = computed(() => {
+    const id = selected();
+    return id !== null && list().sessions.some((row) => row.id === id)
+      ? id
+      : null;
+  });
+  const opened = signal<{ id: string; chat: ChatState } | null>(null);
+  effect(() => {
+    const id = openId();
+    untracked(() => {
+      if (id === null) return opened.set(null);
+      const chat = createChat(
+        ctx,
+        id,
+        () => void refresh(),
+        () => {
+          const summary = list().sessions.find((session) => session.id === id);
+          return summary ? `${summary.updatedAt} ${summary.activity}` : null;
+        },
+      );
+      opened.set({ id, chat });
+    });
+  });
+
+  const chatOf = (id: string): ChatState[] => {
+    const open = opened();
+    return open?.id === id ? [open.chat] : [];
+  };
+
+  const rows = (): Row[] =>
+    list().sessions.map((row) => ({
+      ...row,
+      unread: row.id !== selected() && isUnread(read(), row),
+    }));
+
+  return (
+    <>
+      <ListDetailPage
+        title={t('agent.title')}
+        actions={
+          <IconButton
+            icon={IconPlus}
+            label={t('agent.newChat')}
+            disabled={creating()}
+            onPress={() => void create()}
+          />
+        }
+        items={rows()}
+        getKey={(row) => row.id}
+        loading={loading()}
+        loadingMore={loadingMore()}
+        onEndReached={more}
+        selectedKey={selected()}
+        onSelect={select}
+        empty={
+          loadFailed() && list().sessions.length === 0
+            ? {
+                icon: IconAlertTriangle,
+                title: t('agent.loadFailed'),
+                description: errorText(loadFailed()),
+                action: {
+                  label: t('app.retry'),
+                  onPress: () => void refresh(),
+                },
+              }
+            : {
+                icon: IconMessages,
+                title: t('agent.emptyTitle'),
+                description: t('agent.emptyDescription'),
+                action: {
+                  label: t('agent.newChat'),
+                  onPress: () => void create(),
+                },
+              }
+        }
+        renderItem={(row) => ({
+          title: row.title || t('agent.untitled'),
+          value: shortTime(row.updatedAt),
+          status: status(row),
+          badge: row.unread
+            ? { label: t('agent.unread'), tone: 'accent' }
+            : undefined,
+          swipeActions: [
+            {
+              label: t('agent.rename'),
+              icon: IconPencil,
+              onPress: () => startRename(row),
+            },
+            {
+              label: t('agent.delete'),
+              icon: IconTrash,
+              destructive: true,
+              onPress: () => void remove(row),
+            },
+          ],
+          menu: [
+            {
+              label: t('agent.rename'),
+              icon: IconPencil,
+              onSelect: () => startRename(row),
+            },
+            'separator',
+            {
+              label: t('agent.delete'),
+              icon: IconTrash,
+              destructive: true,
+              onSelect: () => void remove(row),
+            },
+          ],
+        })}
+        detailTitle={(row) => row.title || t('agent.untitled')}
+        detailScroll={false}
+        renderDetail={(row) => (
+          <Each of={chatOf(row().id)}>
+            {(chat) => <Chat ctx={ctx} chat={chat()} />}
+          </Each>
+        )}
+      />
+      <Dialog
+        open={renaming() !== null}
+        onOpenChange={(open) => {
+          if (!open) renaming.set(null);
+        }}
+        title={t('agent.renameTitle')}
+        // The dialog closes itself (its close button, the sheet's Cancel,
+        // Escape), so Save is its only action.
+        actions={
+          <Button
+            label={t('agent.save')}
+            kind="primary"
+            loading={saving()}
+            disabled={!title().trim()}
+            onPress={() => void saveRename()}
+          />
+        }
+      >
+        <TextField
+          label={t('agent.titleLabel')}
+          value={title()}
+          onChange={(value) => title.set(value)}
+          onSubmit={() => void saveRename()}
+          maxLength={MAX_TITLE}
+        />
+      </Dialog>
+    </>
+  );
+}

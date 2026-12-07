@@ -1,0 +1,104 @@
+/**
+ * The native host, over `hatch.host.*` (`contract.ts`): what the built-in
+ * bundle (`main.tsx`) runs with.
+ */
+import { host, openUrl } from 'nsh';
+import { linkNotOpened } from '../core/errors';
+import type { HostApi, LocalFile, PickSource } from './api';
+import {
+  HOST_CALLS,
+  HOST_CONTRACT_MAJOR,
+  HOST_CONTRACT_MINOR,
+  HOST_EVENTS,
+  HostContractError,
+  readCameraCapture,
+  readHello,
+  readSession,
+  readUrlOpen,
+} from './contract';
+import type { HelloRequest, SessionExpired, UrlOpenRequest } from './contract';
+import { base64Bytes, pickFiles, pickPhotos, streamOf } from './picker';
+
+/** The UI bundle's version, sent with `hello`. */
+export const UI_VERSION = '0.1.0';
+
+const CALL_TIMEOUT_MS = 15_000;
+
+/** Says hello and returns the host, or throws a `HostContractError`. */
+export async function connectHost(): Promise<HostApi> {
+  if (!host.available())
+    throw new HostContractError(
+      'incompatible',
+      'No app hosts this UI: run app/dev.tsx to try it on its own.',
+    );
+  const request: HelloRequest = {
+    contract: { major: HOST_CONTRACT_MAJOR, minor: HOST_CONTRACT_MINOR },
+    ui: UI_VERSION,
+  };
+  const hello = readHello(
+    await host.call(HOST_CALLS.hello, request, { timeout: CALL_TIMEOUT_MS }),
+  );
+  const can = (capability: string) =>
+    (hello.capabilities as string[]).includes(capability);
+  return {
+    hello,
+    async session() {
+      return readSession(
+        await host.call(HOST_CALLS.sessionGet, null, {
+          timeout: CALL_TIMEOUT_MS,
+        }),
+      );
+    },
+    onSessionChanged(listener) {
+      return host.on(HOST_EVENTS.sessionChanged, (payload) => {
+        try {
+          listener(readSession(payload));
+        } catch (error) {
+          console.warn(
+            `platform-ui: ignored a session change: ${String(error)}`,
+          );
+        }
+      });
+    },
+    sessionExpired(expired: SessionExpired) {
+      host.post(HOST_CALLS.sessionExpired, expired);
+    },
+    async openUrl(url) {
+      const { opened } = can('url.open')
+        ? readUrlOpen(
+            await host.call(
+              HOST_CALLS.urlOpen,
+              { url, mode: 'browser' } satisfies UrlOpenRequest,
+              { timeout: CALL_TIMEOUT_MS },
+            ),
+          )
+        : await openUrl(url);
+      if (!opened) throw linkNotOpened();
+    },
+    sources() {
+      return can('camera.capture')
+        ? ['photos', 'camera', 'files']
+        : ['photos', 'files'];
+    },
+    async pick(source: PickSource): Promise<LocalFile[]> {
+      if (source === 'photos') return pickPhotos();
+      if (source === 'files') return pickFiles();
+      // The user may take a while to frame a photo.
+      const photo = readCameraCapture(
+        await host.call(HOST_CALLS.cameraCapture, null, { timeout: 0 }),
+      );
+      if (!photo) return [];
+      const bytes = base64Bytes(photo.data);
+      return [
+        {
+          name: photo.name,
+          type: photo.type,
+          size: bytes.byteLength,
+          image: true,
+          photo: true,
+          stream: () => streamOf(bytes),
+        },
+      ];
+    },
+  };
+}

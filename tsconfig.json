@@ -10,6 +10,10 @@
     "sdk-internal/ui/scripts/**/*.ts",
     "sdk-internal/ui/test/*.ts",
     "sdk-internal/ui/gallery/*.ts",
+    // The platform UI's pure modules come in through its tests; its TSX is
+    // checked by `nsh check` (`packages/hatch-platform-ui/test/nsh.test.ts`).
+    "packages/hatch-platform-ui/scripts/*.ts",
+    "packages/hatch-platform-ui/test/*.ts",
     "vite.config.ts",
     "vitest.config.ts",
     "vitest.browser.config.ts",

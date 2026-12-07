@@ -1,5 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JsonObject } from '~/db/schema';
+
+const dataDir = await mkdtemp(path.join(tmpdir(), 'hatch-agent-sessions-'));
+process.env.HATCH_DATA_DIR = dataDir;
 
 vi.mock('@tanstack/react-start', () => ({
   createServerFn: () => {
@@ -27,7 +40,14 @@ vi.mock('~/db', async () => {
 vi.mock('./auth', () => ({ authMiddleware: {} }));
 
 const { db, schema } = await import('~/db');
-const { getSession, listSessions } = await import('./agent-sessions');
+const { getSession, listSessions, renameSession } =
+  await import('./agent-sessions');
+const { deleteAgentSession } = await import('./agent-session-actions');
+const { agentAttachmentStoreDir } = await import('~agent/paths');
+
+afterAll(async () => {
+  await rm(dataDir, { recursive: true, force: true });
+});
 
 beforeEach(async () => {
   await db.delete(schema.agentSessions);
@@ -182,6 +202,27 @@ describe('Agent session App projections', () => {
     expect(session?.runs).toEqual([]);
   });
 
+  it('reports a chat whose latest run failed or was interrupted as failed', async () => {
+    await db
+      .insert(schema.agentRuns)
+      .values([
+        run('session-new', 'run-new-failed', 0, 'failed', 10, 11),
+        run('session-new', 'run-new-interrupted', 1, 'interrupted', 20, 21),
+        run('session-old', 'run-old-interrupted', 0, 'interrupted', 10, 11),
+        run('session-old', 'run-old-completed', 1, 'completed', 20, 21),
+      ]);
+
+    const sessions = await listSessions({ data: {} });
+
+    // Only the newest run counts: an interruption a later run answered is
+    // over.
+    expect(sessions.map(({ id, activity }) => ({ id, activity }))).toEqual([
+      { id: 'session-new', activity: 'failed' },
+      { id: 'session-old', activity: 'idle' },
+      { id: 'session-unrelated', activity: 'idle' },
+    ]);
+  });
+
   it('filters by one App while preserving all App ids on each match', async () => {
     await expect(
       listSessions({ data: { appId: 'app-b' } }),
@@ -191,5 +232,44 @@ describe('Agent session App projections', () => {
     await expect(
       listSessions({ data: { appId: 'missing-app' } }),
     ).resolves.toEqual([]);
+  });
+});
+
+describe('Agent session rename and delete', () => {
+  it('rejects a title that trimming empties and keeps the stored title', async () => {
+    for (const title of ['   ', '\u00a0', '\u3000\u2028\ufeff'])
+      await expect(
+        renameSession({ data: { id: 'session-old', title } }),
+      ).rejects.toMatchObject({ status: 400 });
+    expect(
+      await db.query.agentSessions.findFirst({
+        where: { id: 'session-old' },
+        columns: { title: true },
+      }),
+    ).toEqual({ title: 'Older session' });
+  });
+
+  it('removes files only under the id of the chat it deleted', async () => {
+    const live = '01kbz8m3q4r5s6t7v8w9x0y1z2';
+    await db.insert(schema.agentSessions).values({ id: live, title: 'Live' });
+    // On a case-insensitive file system both ids name the same directory.
+    const caseVariant = live.toUpperCase();
+    const files = [
+      path.join(agentAttachmentStoreDir(live), 'live-attachment'),
+      path.join(agentAttachmentStoreDir(caseVariant), 'variant-attachment'),
+    ];
+    for (const file of files) {
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, 'bytes');
+    }
+
+    await expect(deleteAgentSession(caseVariant)).resolves.toBe(false);
+
+    for (const file of files)
+      await expect(readFile(file, 'utf8')).resolves.toBe('bytes');
+    await expect(deleteAgentSession(live)).resolves.toBe(true);
+    await expect(readdir(agentAttachmentStoreDir(live))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 });

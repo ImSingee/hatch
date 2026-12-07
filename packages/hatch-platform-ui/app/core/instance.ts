@@ -1,0 +1,493 @@
+/**
+ * The instance, as the platform UI reaches it: Connect JSON at `/api/rpc`
+ * for chats, and the Agent run routes under `/api/agent` (create, cancel,
+ * answer, attachments and the event stream), as the Mobile app does
+ * (`docs/platform-api.md`). Every request carries the user's session token
+ * as `Authorization: Bearer`; a refused token is reported once through
+ * `onUnauthenticated`, so the host can sign in again.
+ */
+import {
+  UiError,
+  UnauthenticatedError,
+  abortError,
+  errorCodeOf,
+  throwIfAborted,
+} from './errors';
+import { streamRunEvents } from './stream';
+import type { StreamOptions, StreamResult } from './stream';
+import {
+  readDefaultModel,
+  readSessionDetail,
+  readSessionPage,
+  record,
+} from './types';
+import type {
+  AskAnswer,
+  ModelSelection,
+  SessionDetail,
+  SessionPage,
+  StoredAttachment,
+} from './types';
+
+export type InstanceOptions = {
+  origin: string;
+  /** The current token: the host may replace it while the UI runs. */
+  token: () => string;
+  /** The instance refused `token`, the one the request carried (the host
+   * may have replaced it meanwhile). */
+  onUnauthenticated?: (token: string) => void;
+  /** Defaults to the global `fetch`. */
+  fetch?: typeof fetch;
+};
+
+export type RunCreated = {
+  runId: string;
+  startedAt: string;
+  userTurn: number | null;
+};
+
+/** A photo the model sees, as the run API takes it. */
+export type MessageImage = { data: string; mimeType: string };
+
+export type NewMessage = ModelSelection & {
+  text: string;
+  attachmentIds: string[];
+  images: MessageImage[];
+  /** The same for every send of one draft: the instance sends it once. */
+  clientMessageId: string;
+};
+
+const REQUEST_TIMEOUT_MS = 30_000;
+/** An upload's deadline: a minute for its answer, plus the time its file
+ * takes at a slow connection's rate. The runtime reports no transport
+ * progress (a file stream may hand over the whole file as one chunk), so a
+ * large file gets longer, and a stalled upload still ends. */
+const UPLOAD_ANSWER_MS = 60_000;
+const UPLOAD_MIN_BYTES_PER_MS = 16; // 16 KB/s
+export function uploadDeadlineMs(size: number): number {
+  return (
+    UPLOAD_ANSWER_MS + Math.ceil(Math.max(0, size) / UPLOAD_MIN_BYTES_PER_MS)
+  );
+}
+
+/** A URL's origin as the URL standard writes it; `null` when unreadable. */
+function originOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+function pathId(id: string): string {
+  if (!/^[A-Za-z0-9_-]{1,256}$/.test(id))
+    throw new UiError('invalid', 'Invalid id.');
+  return id;
+}
+
+export class Instance {
+  readonly origin: string;
+  private readonly token: () => string;
+  private readonly fetcher: typeof fetch;
+  private readonly onUnauthenticated?: (token: string) => void;
+
+  constructor(options: InstanceOptions) {
+    this.origin = options.origin;
+    this.token = options.token;
+    this.fetcher = options.fetch ?? ((input, init) => fetch(input, init));
+    this.onUnauthenticated = options.onUnauthenticated;
+  }
+
+  /** Requests that have not finished, so `dispose` can end them. */
+  private readonly pending = new Set<AbortController>();
+  private disposed = false;
+
+  /** Ends every request in flight and refuses new ones: the user signed
+   * out or the host switched user or instance. */
+  dispose(): void {
+    this.disposed = true;
+    for (const controller of this.pending) controller.abort();
+    this.pending.clear();
+  }
+
+  /**
+   * One request, read by `read` while its deadline and cancellation still
+   * hold, so a server that sends headers and then stalls cannot leave it
+   * pending. A 401 is reported and thrown as `unauthenticated`; a transport
+   * failure, before or after the headers, is `network`, and an abort by the
+   * caller (or `dispose`) is `cancelled`.
+   */
+  private async request<T>(
+    path: string,
+    init: RequestInit & {
+      timeoutMs?: number;
+    },
+    read: (response: Response) => Promise<T>,
+  ): Promise<T> {
+    if (this.disposed) throw abortError();
+    const controller = new AbortController();
+    const outer = init.signal;
+    const abort = () => controller.abort();
+    outer?.addEventListener('abort', abort, { once: true });
+    this.pending.add(controller);
+    const timer =
+      init.timeoutMs === 0
+        ? undefined
+        : setTimeout(abort, init.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    const stopped = () => this.disposed || Boolean(outer?.aborted);
+    // Read once: a 401 reports the token this request carried.
+    const token = this.token();
+    try {
+      throwIfAborted(outer ?? undefined);
+      let response: Response;
+      try {
+        response = await this.fetcher(`${this.origin}${path}`, {
+          ...init,
+          signal: controller.signal,
+          headers: {
+            ...(init.headers as Record<string, string> | undefined),
+            authorization: `Bearer ${token}`,
+          },
+          // The token goes to the instance only: never through a redirect,
+          // a cookie or a cache.
+          redirect: 'error',
+          credentials: 'omit',
+          cache: 'no-store',
+        });
+      } catch (error) {
+        if (stopped()) throw abortError();
+        throw new UiError(
+          'network',
+          `The instance did not answer: ${String((error as Error)?.message ?? error)}`,
+        );
+      }
+      // For a runtime that follows redirects anyway.
+      if (
+        response.redirected ||
+        (response.url !== '' &&
+          response.url !== undefined &&
+          originOf(response.url) !== originOf(this.origin)) ||
+        (response.status >= 300 && response.status < 400)
+      ) {
+        void response.body?.cancel().catch(() => undefined);
+        throw new UiError(
+          'redirect_blocked',
+          'The instance tried to redirect a request.',
+          response.status,
+        );
+      }
+      if (response.status === 401) {
+        void response.body?.cancel().catch(() => undefined);
+        if (!stopped()) this.onUnauthenticated?.(token);
+        throw new UnauthenticatedError(token);
+      }
+      try {
+        return await read(response);
+      } catch (error) {
+        if (stopped()) throw abortError();
+        if (error instanceof UiError) throw error;
+        throw new UiError(
+          'network',
+          `The answer broke off: ${String((error as Error)?.message ?? error)}`,
+          response.status,
+        );
+      }
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      outer?.removeEventListener('abort', abort);
+      this.pending.delete(controller);
+    }
+  }
+
+  /** A JSON answer, or the error a failed one names. */
+  private async json(response: Response): Promise<unknown> {
+    const text = await response.text();
+    let body: unknown = null;
+    if (text) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        if (response.ok)
+          throw new UiError(
+            'invalid_response',
+            'The instance sent an unreadable answer.',
+            response.status,
+          );
+      }
+    }
+    if (!response.ok) {
+      // Connect errors name their code in the body, the run routes in a
+      // header.
+      const code =
+        (record(body) ? body.code : undefined) ??
+        response.headers.get('hatch-error-code') ??
+        undefined;
+      const message =
+        record(body) && typeof body.message === 'string'
+          ? body.message
+          : record(body) && typeof body.error === 'string'
+            ? body.error
+            : `HTTP ${response.status}`;
+      throw new UiError(
+        errorCodeOf(response.status, code),
+        message,
+        response.status,
+      );
+    }
+    return body;
+  }
+
+  /** A Connect unary call in JSON. */
+  async rpc(
+    service: string,
+    method: string,
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      `/api/rpc/hatch.platform.v1.${service}/${method}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'connect-protocol-version': '1',
+        },
+        body: JSON.stringify(input),
+        signal,
+      },
+      (response) => this.json(response),
+    );
+  }
+
+  private async post(
+    path: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      path,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal,
+      },
+      (response) => this.json(response),
+    );
+  }
+
+  async listSessions(
+    page: { limit: number; cursor?: string | null },
+    signal?: AbortSignal,
+  ): Promise<SessionPage> {
+    return readSessionPage(
+      await this.rpc(
+        'AgentService',
+        'ListSessions',
+        { limit: page.limit, ...(page.cursor ? { cursor: page.cursor } : {}) },
+        signal,
+      ),
+    );
+  }
+
+  async session(id: string, signal?: AbortSignal): Promise<SessionDetail> {
+    return readSessionDetail(
+      await this.rpc('AgentService', 'GetSession', { id }, signal),
+    );
+  }
+
+  /** A new, empty chat with the model it starts with; its id. */
+  async createSession(
+    model: ModelSelection,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const answer = await this.rpc(
+      'AgentService',
+      'CreateSession',
+      { providerId: model.providerId, modelId: model.modelId },
+      signal,
+    );
+    const id = record(answer) ? answer.id : undefined;
+    if (typeof id !== 'string' || !id)
+      throw new UiError('invalid_response', 'The instance sent no chat.');
+    return id;
+  }
+
+  async renameSession(
+    id: string,
+    title: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.rpc('AgentService', 'RenameSession', { id, title }, signal);
+  }
+
+  async deleteSession(id: string, signal?: AbortSignal): Promise<void> {
+    await this.rpc('AgentService', 'DeleteSession', { id }, signal);
+  }
+
+  async defaultModel(signal?: AbortSignal): Promise<ModelSelection | null> {
+    return readDefaultModel(
+      await this.rpc('AgentService', 'GetModelCatalog', {}, signal),
+    );
+  }
+
+  /**
+   * Starts a run with a message. A request whose answer is lost may have
+   * started it: that is `ambiguous_run`, and the caller reads the chat
+   * before sending again. `null`: an earlier send of the same message
+   * (`clientMessageId`) is waiting in the chat's queue; nothing started.
+   */
+  async createRun(
+    sessionId: string,
+    message: NewMessage,
+    signal?: AbortSignal,
+  ): Promise<RunCreated | null> {
+    let answer: unknown;
+    try {
+      answer = await this.post(
+        '/api/agent/runs',
+        {
+          sessionId,
+          providerId: message.providerId,
+          modelId: message.modelId,
+          clientMessageId: message.clientMessageId,
+          content: message.text ? [{ type: 'text', text: message.text }] : [],
+          attachmentIds: message.attachmentIds,
+          ...(message.images.length ? { images: message.images } : {}),
+        },
+        signal,
+      );
+    } catch (error) {
+      if (
+        error instanceof UiError &&
+        (error.code === 'network' || error.code === 'invalid_response')
+      )
+        throw new UiError(
+          'ambiguous_run',
+          'The run may have started. Read the chat before sending again.',
+        );
+      throw error;
+    }
+    if (record(answer) && answer.queued === true) return null;
+    if (
+      !record(answer) ||
+      typeof answer.runId !== 'string' ||
+      !/^[A-Za-z0-9_-]{1,256}$/.test(answer.runId) ||
+      typeof answer.startedAt !== 'string'
+    )
+      throw new UiError(
+        'ambiguous_run',
+        'The instance sent an invalid run. Read the chat before sending again.',
+      );
+    return {
+      runId: answer.runId,
+      startedAt: answer.startedAt,
+      userTurn: typeof answer.userTurn === 'number' ? answer.userTurn : null,
+    };
+  }
+
+  async cancelRun(runId: string, signal?: AbortSignal): Promise<void> {
+    await this.post(`/api/agent/runs/${pathId(runId)}/cancel`, {}, signal);
+  }
+
+  async answerRun(
+    runId: string,
+    askId: string,
+    answers: AskAnswer[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.post(
+      `/api/agent/runs/${pathId(runId)}/answer`,
+      { askId, answers },
+      signal,
+    );
+  }
+
+  /**
+   * Uploads a file for the next message of a chat. Retrying the same file
+   * uses the same `attachmentId`. `onProgress` gets the bytes sent so far.
+   */
+  async uploadAttachment(
+    sessionId: string,
+    attachmentId: string,
+    file: {
+      name: string;
+      type: string;
+      size: number;
+      stream: () => ReadableStream<Uint8Array>;
+    },
+    onProgress?: (sent: number) => void,
+    signal?: AbortSignal,
+  ): Promise<StoredAttachment> {
+    let sent = 0;
+    const source = file.stream().getReader();
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const { done, value } = await source.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        sent += value.byteLength;
+        onProgress?.(sent);
+        controller.enqueue(value);
+      },
+      cancel(reason) {
+        return source.cancel(reason);
+      },
+    });
+    const answer = await this.request(
+      `/api/agent/sessions/${pathId(sessionId)}/attachments/${pathId(attachmentId)}`,
+      {
+        method: 'PUT',
+        body,
+        // A streamed body (NSH and browsers need it said).
+        ...({ duplex: 'half' } as Record<string, unknown>),
+        headers: {
+          'content-type': file.type || 'application/octet-stream',
+          'x-attachment-name': encodeURIComponent(file.name),
+        },
+        signal,
+        timeoutMs: uploadDeadlineMs(file.size),
+      },
+      (response) => this.json(response),
+    );
+    const stored = record(answer) ? answer.attachment : undefined;
+    if (
+      !record(stored) ||
+      typeof stored.id !== 'string' ||
+      typeof stored.name !== 'string'
+    )
+      throw new UiError('invalid_response', 'The instance sent no attachment.');
+    return {
+      id: stored.id,
+      name: stored.name,
+      mimeType: typeof stored.mimeType === 'string' ? stored.mimeType : '',
+      size: typeof stored.size === 'number' ? stored.size : file.size,
+    };
+  }
+
+  /** Follows a run's events from `after` over one connection. */
+  async streamRun(
+    runId: string,
+    options: StreamOptions,
+  ): Promise<StreamResult> {
+    const after = options.after ?? 0;
+    // The deadline covers the headers; the stream has its own idle
+    // watchdog. A refused stream (a deleted run: 404) is read as the error
+    // it names, so the caller can tell it from a broken connection.
+    const response = await this.request(
+      `/api/agent/runs/${pathId(runId)}/events?after=${after}`,
+      {
+        headers: { accept: 'text/event-stream' },
+        signal: options.signal,
+        timeoutMs: options.headerTimeoutMs ?? REQUEST_TIMEOUT_MS,
+      },
+      async (response) => {
+        if (!response.ok) await this.json(response);
+        return response;
+      },
+    );
+    return streamRunEvents(response, options);
+  }
+}

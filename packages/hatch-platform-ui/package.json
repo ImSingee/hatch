@@ -1,0 +1,9 @@
+{
+  "name": "@hatch/platform-ui",
+  "private": true,
+  "type": "module",
+  "description": "The Hatch platform UI on NSH, embedded by the native hosts.",
+  "peerDependencies": {
+    "nsh": "0.7.0"
+  }
+}

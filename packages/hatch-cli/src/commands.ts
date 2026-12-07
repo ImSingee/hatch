@@ -641,6 +641,25 @@ const definitions: readonly CliCommandDefinition[] = [
       'Reorder your App pins or your dashboard order. Repeat the flag in the new order; listed items move to the front and unlisted ones keep their relative order after them. Prints the complete new order.',
   },
   {
+    path: ['agent', 'session', 'list'],
+    usage:
+      'agent session list [--app <id-or-slug>] [--limit <n>] [--cursor <cursor>]',
+    description:
+      'List Agent chats, newest activity first: id, title, appIds (Apps the chat worked on), providerId and modelId (null until picked), messageCount, updatedAt and activity (working: a run is working; needs_input: a run waits for an answer or an environment value; failed: the latest run failed or was interrupted and none is working; idle). Chats are shared by every user of the instance. --app keeps chats associated with that App, named by id or current slug; an unknown App fails with NOT_FOUND. Without --limit, lists every chat; --limit (1-100) prints one page and a nextCursor to pass as --cursor; no nextCursor means the last page. A chat with new activity moves to the top, so it can be missing from later pages; list again from the start to see it.',
+  },
+  {
+    path: ['agent', 'session', 'rename'],
+    usage: 'agent session rename <chat-id> --title <text>',
+    description:
+      'Rename an Agent chat. The title is trimmed and takes at most 200 characters. Prints the chat id and its new title.',
+  },
+  {
+    path: ['agent', 'session', 'delete'],
+    usage: 'agent session delete <chat-id> --yes',
+    description:
+      'Permanently delete an Agent chat: a working run is stopped first, then its messages, runs, uploaded attachments and Runner workspace are removed. Cannot be undone, so --yes is required. A Run cannot delete the chat it runs in. Apps the chat built are kept.',
+  },
+  {
     path: ['dashboard', 'list'],
     usage: 'dashboard list [--limit <n>] [--cursor <cursor>]',
     description:
@@ -985,6 +1004,8 @@ export const commandGroups: Readonly<Record<string, string>> = {
   image: 'Generate images.',
   theme: 'Show or change your theme, and manage the shared theme library.',
   pin: 'Manage your navigation pins for Apps and dashboards.',
+  agent: 'Manage Agent chats.',
+  'agent session': 'List, rename and delete Agent chats.',
   dashboard: 'Manage dashboards.',
   'dashboard widget': 'Add, arrange and remove dashboard widgets.',
   preferences: 'Show or change personal preferences.',
