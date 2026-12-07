@@ -62,6 +62,7 @@ import { Route as ApiImagesCandidatesCandidateIdRouteImport } from './routes/api
 import { Route as ApiNotificationsChannelChannelIdRouteImport } from './routes/api/notifications/channel/$channelId'
 import { Route as ApiUsersUserIdAvatarRouteImport } from './routes/api/users/$userId/avatar'
 import { Route as AppAppSlugEmbedSplatRouteImport } from './routes/app/$appSlug/embed/$'
+import { Route as MobileWidgetDashboardIdPlacementIdRouteImport } from './routes/mobile/widget/$dashboardId/$placementId'
 import { Route as AppAppAppSlugTasksIndexRouteImport } from './routes/_app/app/$appSlug/tasks/index'
 import { Route as AppAppAppSlugTasksTaskNameRouteImport } from './routes/_app/app/$appSlug/tasks/$taskName'
 import { Route as ApiAgentRunsRunIdAnswerRouteImport } from './routes/api/agent/runs/$runId/answer'
@@ -364,6 +365,12 @@ const AppAppSlugEmbedSplatRoute = AppAppSlugEmbedSplatRouteImport.update({
   path: '/app/$appSlug/embed/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MobileWidgetDashboardIdPlacementIdRoute =
+  MobileWidgetDashboardIdPlacementIdRouteImport.update({
+    id: '/mobile/widget/$dashboardId/$placementId',
+    path: '/mobile/widget/$dashboardId/$placementId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AppAppAppSlugTasksIndexRoute = AppAppAppSlugTasksIndexRouteImport.update({
   id: '/app/$appSlug/tasks/',
   path: '/app/$appSlug/tasks/',
@@ -570,6 +577,7 @@ export interface FileRoutesByFullPath {
   '/api/notifications/channel/$channelId': typeof ApiNotificationsChannelChannelIdRouteWithChildren
   '/api/users/$userId/avatar': typeof ApiUsersUserIdAvatarRoute
   '/app/$appSlug/embed/$': typeof AppAppSlugEmbedSplatRoute
+  '/mobile/widget/$dashboardId/$placementId': typeof MobileWidgetDashboardIdPlacementIdRoute
   '/app/$appSlug/': typeof AppAppAppSlugIndexRoute
   '/notifications/log/': typeof AppNotificationsLogIndexRoute
   '/app/$appSlug/tasks/$taskName': typeof AppAppAppSlugTasksTaskNameRoute
@@ -648,6 +656,7 @@ export interface FileRoutesByTo {
   '/api/notifications/channel/$channelId': typeof ApiNotificationsChannelChannelIdRouteWithChildren
   '/api/users/$userId/avatar': typeof ApiUsersUserIdAvatarRoute
   '/app/$appSlug/embed/$': typeof AppAppSlugEmbedSplatRoute
+  '/mobile/widget/$dashboardId/$placementId': typeof MobileWidgetDashboardIdPlacementIdRoute
   '/app/$appSlug': typeof AppAppAppSlugIndexRoute
   '/notifications/log': typeof AppNotificationsLogIndexRoute
   '/app/$appSlug/tasks/$taskName': typeof AppAppAppSlugTasksTaskNameRoute
@@ -732,6 +741,7 @@ export interface FileRoutesById {
   '/api/notifications/channel/$channelId': typeof ApiNotificationsChannelChannelIdRouteWithChildren
   '/api/users/$userId/avatar': typeof ApiUsersUserIdAvatarRoute
   '/app/$appSlug/embed/$': typeof AppAppSlugEmbedSplatRoute
+  '/mobile/widget/$dashboardId/$placementId': typeof MobileWidgetDashboardIdPlacementIdRoute
   '/_app/app/$appSlug/': typeof AppAppAppSlugIndexRoute
   '/_app/notifications/log/': typeof AppNotificationsLogIndexRoute
   '/_app/app/$appSlug/tasks/$taskName': typeof AppAppAppSlugTasksTaskNameRoute
@@ -816,6 +826,7 @@ export interface FileRouteTypes {
     | '/api/notifications/channel/$channelId'
     | '/api/users/$userId/avatar'
     | '/app/$appSlug/embed/$'
+    | '/mobile/widget/$dashboardId/$placementId'
     | '/app/$appSlug/'
     | '/notifications/log/'
     | '/app/$appSlug/tasks/$taskName'
@@ -894,6 +905,7 @@ export interface FileRouteTypes {
     | '/api/notifications/channel/$channelId'
     | '/api/users/$userId/avatar'
     | '/app/$appSlug/embed/$'
+    | '/mobile/widget/$dashboardId/$placementId'
     | '/app/$appSlug'
     | '/notifications/log'
     | '/app/$appSlug/tasks/$taskName'
@@ -977,6 +989,7 @@ export interface FileRouteTypes {
     | '/api/notifications/channel/$channelId'
     | '/api/users/$userId/avatar'
     | '/app/$appSlug/embed/$'
+    | '/mobile/widget/$dashboardId/$placementId'
     | '/_app/app/$appSlug/'
     | '/_app/notifications/log/'
     | '/_app/app/$appSlug/tasks/$taskName'
@@ -1036,6 +1049,7 @@ export interface RootRouteChildren {
   ApiNotificationsChannelChannelIdRoute: typeof ApiNotificationsChannelChannelIdRouteWithChildren
   ApiUsersUserIdAvatarRoute: typeof ApiUsersUserIdAvatarRoute
   AppAppSlugEmbedSplatRoute: typeof AppAppSlugEmbedSplatRoute
+  MobileWidgetDashboardIdPlacementIdRoute: typeof MobileWidgetDashboardIdPlacementIdRoute
   ApiAgentSessionsSessionIdAutoRetryRoute: typeof ApiAgentSessionsSessionIdAutoRetryRoute
   ApiAgentSessionsSessionIdPendingRoute: typeof ApiAgentSessionsSessionIdPendingRouteWithChildren
   ApiAppRuntimeNshVersionSplatRoute: typeof ApiAppRuntimeNshVersionSplatRoute
@@ -1424,6 +1438,13 @@ declare module '@tanstack/react-router' {
       path: '/app/$appSlug/embed/$'
       fullPath: '/app/$appSlug/embed/$'
       preLoaderRoute: typeof AppAppSlugEmbedSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mobile/widget/$dashboardId/$placementId': {
+      id: '/mobile/widget/$dashboardId/$placementId'
+      path: '/mobile/widget/$dashboardId/$placementId'
+      fullPath: '/mobile/widget/$dashboardId/$placementId'
+      preLoaderRoute: typeof MobileWidgetDashboardIdPlacementIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/app/$appSlug/tasks/': {
@@ -1842,6 +1863,8 @@ const rootRouteChildren: RootRouteChildren = {
     ApiNotificationsChannelChannelIdRouteWithChildren,
   ApiUsersUserIdAvatarRoute: ApiUsersUserIdAvatarRoute,
   AppAppSlugEmbedSplatRoute: AppAppSlugEmbedSplatRoute,
+  MobileWidgetDashboardIdPlacementIdRoute:
+    MobileWidgetDashboardIdPlacementIdRoute,
   ApiAgentSessionsSessionIdAutoRetryRoute:
     ApiAgentSessionsSessionIdAutoRetryRoute,
   ApiAgentSessionsSessionIdPendingRoute:

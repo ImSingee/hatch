@@ -120,14 +120,15 @@ export function createApps(ctx: Ctx) {
    * the App is read for it (`GetApp`), as the Mobile app does. */
   const requestFor = async (
     app: AppSummary,
+    route = '',
   ): Promise<
     AppsOpenRequest | Extract<AppsOpenResponse, { error: unknown }>
   > => {
-    const listed = openRequest(app);
+    const listed = openRequest(app, route);
     if (listed) return listed;
     const detail = await ctx.instance.app(app.id);
     return (
-      openRequest(detail) ?? {
+      openRequest(detail, route) ?? {
         error: {
           code: detail.live ? 'no_frontend' : 'not_deployed',
           message: '',
@@ -209,8 +210,9 @@ export function createApps(ctx: Ctx) {
     held,
     refresh,
 
-    /** Asks the host to run the App, unless it runs or is opening. */
-    open(app: AppSummary) {
+    /** Asks the host to run the App at `route` (`''` its home), unless it
+     * runs or is opening. */
+    open(app: AppSummary, route = '') {
       if (!hostApps || !app.live) return;
       if (!needsOpen(untracked(sessions), app.id)) return;
       const attempt = ++attempts;
@@ -224,7 +226,7 @@ export function createApps(ctx: Ctx) {
         !disposed && openingUnder(untracked(sessions), app.id, attempt);
       void track(hostApps, app.id, (cleanup) =>
         earlier
-          .then(() => (current() ? requestFor(app) : null))
+          .then(() => (current() ? requestFor(app, route) : null))
           .then((request) =>
             !request || !current()
               ? null

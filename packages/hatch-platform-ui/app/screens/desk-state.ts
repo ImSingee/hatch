@@ -34,6 +34,8 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   const pins = signal<PinnedApp[] | null>(null);
   const pinsFailed = signal<unknown>(null);
   const apps = signal<AppSummary[]>([]);
+  /** When the Desk last read everything: its greeting and date follow. */
+  const now = signal(new Date());
   const iconReader = createIcons(instance);
   const widgets = createWidgets(ctx.host);
   let disposed = false;
@@ -110,6 +112,7 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   );
 
   return {
+    hostApps: ctx.host.apps,
     dashboards,
     loading,
     loadFailed,
@@ -119,12 +122,14 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     pins,
     pinsFailed,
     apps,
+    now,
     icons: iconReader.icons,
     widgets,
 
     /** Reads everything again: the dashboards, the one on show, the pins
      * and the Apps. */
     async refresh() {
+      now.set(new Date());
       await readList();
       await Promise.all([readDetail(), readPins(), readApps()]);
     },

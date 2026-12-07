@@ -6,7 +6,7 @@
  * the browser). Apps keep running while another one shows, until the user
  * closes them or the host ends them (`apps.closed`).
  */
-import { View, cleanup, computed, locale, untracked } from 'nsh';
+import { View, cleanup, computed, effect, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -28,8 +28,8 @@ import {
 import type { BadgeProps, ListItemProps } from '@hatch/ui';
 import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
-import { appPageUrl, shownApps } from '../core/apps';
-import type { AppSummary } from '../core/apps';
+import { appPageUrl, shownApps, targetApp } from '../core/apps';
+import type { AppSummary, AppTarget } from '../core/apps';
 import { createApps } from './apps-state';
 import { AttachedSurface } from './surface';
 import type { AppsState } from './apps-state';
@@ -244,7 +244,12 @@ function Detail(props: { app: () => AppSummary; actions: AppActions }) {
   );
 }
 
-export function Apps(props: { ctx: Ctx }) {
+export function Apps(props: {
+  ctx: Ctx;
+  /** An App another screen asked to open, newest first; `at` tells one
+   * request from the next. */
+  request?: () => (AppTarget & { at: number }) | null;
+}) {
   const { ctx } = props;
   const state = createApps(ctx);
   cleanup(() => state.dispose());
@@ -295,6 +300,26 @@ export function Apps(props: { ctx: Ctx }) {
       : null;
     if (app) state.open(app);
   };
+
+  // Once the list is read, an App another screen asked for opens here.
+  let handled = 0;
+  effect(() => {
+    const wanted = props.request?.();
+    if (!wanted || wanted.at === handled || loading()) return;
+    handled = wanted.at;
+    untracked(() => {
+      const app = targetApp([...apps(), ...departed()], wanted);
+      if (!app) {
+        Toast.error(
+          t('apps.openFailedTitle', { name: wanted.slug }),
+          t('apps.error.notFound'),
+        );
+        return;
+      }
+      selected.set(app.id);
+      state.open(app, wanted.route);
+    });
+  });
 
   const rowActions = (
     app: AppSummary,

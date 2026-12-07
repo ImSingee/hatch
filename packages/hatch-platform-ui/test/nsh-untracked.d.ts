@@ -6,4 +6,8 @@
  */
 declare module 'nsh' {
   export function untracked<T>(read: () => T): T;
+  /** What a component returns (`host/api.ts`'s `Surface`). */
+  export namespace JSX {
+    type Element = unknown;
+  }
 }
