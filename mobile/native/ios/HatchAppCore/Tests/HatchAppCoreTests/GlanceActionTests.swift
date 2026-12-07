@@ -41,6 +41,11 @@ final class GlanceActionTests: XCTestCase {
                 waiting.forEach { $0.resume() }
             }
 
+            /// Whether it opens within `timeout`.
+            func opens(within timeout: TimeInterval) async -> Bool {
+                await GlanceActionTests.eventually(within: timeout) { self.lock.withLock { self.open } }
+            }
+
             func wait() async {
                 await withCheckedContinuation { continuation in
                     let ready: Bool = lock.withLock {
@@ -289,7 +294,8 @@ final class GlanceActionTests: XCTestCase {
         let launcher = FakeLauncher(handOver: handOver)
         launcher.starting = { _ in appStarted.release() }
         let run = Task { await GlanceActionDispatcher(launcher: launcher, timeout: 30).run(widgetTap) }
-        await appStarted.wait()
+        let began = await appStarted.opens(within: 5)
+        XCTAssertTrue(began, "the App never started")
         run.cancel()
         let outcome = await run.value
         XCTAssertEqual(outcome, .failed)
