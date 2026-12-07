@@ -90,6 +90,12 @@ majors it serves and the optional calls it implements.
   call. The library calls below are not versioned and may still come.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so an older host keeps working.
+- Within 1.1, both copies now ignore a session for another origin than the
+  first one the engine received: a `session.changed` event or `session.get`
+  answer for another instance leaves the UI signed out and sends that
+  instance nothing ("One instance per engine"). A host that switched
+  instances by sending such a session to a running engine sees a sign-out
+  instead; it stops that engine and starts one for the other instance.
 - A change that breaks a call or a payload takes a new major. A host may
   serve two majors while UIs move over.
 
@@ -525,18 +531,23 @@ this order:
    to `hello` (see "Contract version"). The minor does not matter. A newer
    minor than the host's only adds optional calls, which the UI checks in
    `capabilities` before it makes them.
+5. **Capabilities.** The capabilities the package's signed header declares
+   are within the host's grant ("The grant it runs under"). A package that
+   declares none, or more, is refused.
 
 After it starts, the UI checks the contract once more at `hello`. A UI that
 refuses the host there ("Update the app") counts as a failed check.
 
-The phone cores in `mobile/native` implement steps 1, 3 and 4, in Swift
+The phone cores in `mobile/native` implement steps 1, 3, 4 and 5, in Swift
 (`HatchAppCore`) and Kotlin (`dev.hatch.app.core`).
 `PlatformClient.describePlatformUi` and `downloadPlatformUi` fetch the
 package and check its bytes. `downloadPlatformUi` returns the description
 and the bytes and writes nothing: the host writes them to a staging file,
 opens that in the trust store, runs `PlatformUiCheck`, and moves it into
 its cache only when every check passed. `PlatformUiCheck.refusal` takes what the trust
-store read from the package and makes the identity and contract checks.
+store read from the package, the bytes it verified and the host's grant, and
+makes the identity, contract and capability checks; it reads the
+declaration from the package header, which the verified signature covers.
 Step 2 is the NSH trust store, which App packages already use. A host still
 has to wire these into its start-up, cache and fallback. The desktop host has
 no shared core for this yet.
@@ -585,12 +596,12 @@ instance's API. Only the host contract decides whether it can run.
 
 **Fallback**, without telling the user:
 
-| What happened                                                                                          | Run                                                       | The cached package      |
-| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | ----------------------- |
-| `PLATFORM_UI_UNAVAILABLE`, or `unimplemented` (an instance older than the method)                      | the built-in copy                                         | drop it for this origin |
-| The instance unreachable, a timeout, a broken stream, `PLATFORM_UI_CHANGED` or another retryable error | the cached package if it passes the checks, else built-in | keep it                 |
-| A check failed (bytes, signature, identity, host contract), or the UI refused the host at `hello`      | the cached package if it still passes, else built-in      | drop it if it fails too |
-| The engine failed to start the instance's package                                                      | the built-in copy                                         | drop it                 |
+| What happened                                                                                                   | Run                                                       | The cached package      |
+| --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------- |
+| `PLATFORM_UI_UNAVAILABLE`, or `unimplemented` (an instance older than the method)                               | the built-in copy                                         | drop it for this origin |
+| The instance unreachable, a timeout, a broken stream, `PLATFORM_UI_CHANGED` or another retryable error          | the cached package if it passes the checks, else built-in | keep it                 |
+| A check failed (bytes, signature, identity, host contract, capabilities), or the UI refused the host at `hello` | the cached package if it still passes, else built-in      | drop it if it fails too |
+| The engine failed to start the instance's package                                                               | the built-in copy                                         | drop it                 |
 
 A fallback changes the cache at once and the running UI only at a safe
 point (above): an answer that drops this origin's cache leaves the engine
@@ -618,6 +629,32 @@ built-in copy to anything else.
   built-in copy until the counter passes the build they accepted. Each
   change of the served UI raises it by one; to catch up at once, raise
   `build` in that setting above the highest build hosts may have seen.
+
+### The grant it runs under
+
+A host runs both copies of the platform UI under an explicit NSH grant
+that the host owns: the `capabilities` of its own built-in copy's
+`nsh.json`, which is `platformUiCapabilities()` in `scripts/prepare.ts` as
+the host was built from it. The host keeps that grant with the built-in
+copy. It never starts the platform UI without a grant, because NSH then
+gives a package everything it declared, and it never uses the served
+package's declaration as the grant. NSH lets a package do only what both
+its declaration and the grant allow. So an instance, even one that signs a
+package declaring files, processes or the clipboard, cannot give its UI
+more on a device than the host's own copy has. A host may narrow the grant
+for one instance's engine (for example `network.hosts` to that instance),
+never widen it.
+
+Check 5 refuses a package that declares more than the grant, so a host
+does not run a UI that expects something it would not get.
+
+A new grant the platform UI needs, such as `webview.runtimeOrigin` for the
+Desk's web widgets, reaches devices only with a host update: the grant
+comes from the source the host was built from. Such a change goes with a
+host contract minor, since the host also has to serve what the grant is
+for. An instance whose package declares a grant the host lacks fails
+check 5. The host then runs its cached package if that still passes, else
+the built-in copy. It never runs the newer package without that grant.
 
 ### What the platform UI may do
 

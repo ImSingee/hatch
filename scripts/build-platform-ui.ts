@@ -25,6 +25,7 @@ import {
   PLATFORM_UI_NSH_APP_ID,
   platformUiVersion,
 } from '../packages/hatch-platform-ui/scripts/identity.ts';
+import { grantExcess } from '../packages/hatch-platform-ui/scripts/grant.ts';
 import {
   PLATFORM_UI_ROOT,
   platformUiCapabilities,
@@ -76,41 +77,6 @@ function copySources(root: string): void {
       filter: (source) =>
         !/(^|[/\\])(\.nsh|tsconfig\.json|instance\.gen\.ts)$/.test(source),
     });
-}
-
-/** Grants nothing: absent, `false`, or empty all the way down. */
-function grantsNothing(value: unknown): boolean {
-  if (value === undefined || value === null || value === false) return true;
-  if (Array.isArray(value)) return value.length === 0;
-  return (
-    typeof value === 'object' &&
-    Object.values(value as object).every(grantsNothing)
-  );
-}
-
-/** Whether two capability grants allow the same, whatever their spelling. */
-function sameGrant(a: unknown, b: unknown): boolean {
-  if (grantsNothing(a) && grantsNothing(b)) return true;
-  if (Array.isArray(a) || Array.isArray(b))
-    return (
-      Array.isArray(a) &&
-      Array.isArray(b) &&
-      a.length === b.length &&
-      a.every((item, i) => sameGrant(item, b[i]))
-    );
-  if (
-    a !== null &&
-    b !== null &&
-    typeof a === 'object' &&
-    typeof b === 'object'
-  )
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) =>
-      sameGrant(
-        (a as Record<string, unknown>)[key],
-        (b as Record<string, unknown>)[key],
-      ),
-    );
-  return a === b;
 }
 
 export async function buildPlatformUi(
@@ -181,7 +147,8 @@ export async function buildPlatformUi(
     // `nsh publish` writes the grant in its own form: it fills in empty
     // lists and leaves out `false` (`{ runtimeOrigin: true }` becomes
     // `{ hosts: [], runtimeOrigin: true }`). Read what it declared, require
-    // it to grant exactly what `nsh.json` asked, and check the package
+    // it to grant exactly what `nsh.json` asked (a section counts by being
+    // there, even empty), and check the package
     // against that, so any spelling of a grant reaches the signed package.
     const [declared] = (
       await runNshpkg<{
@@ -192,9 +159,12 @@ export async function buildPlatformUi(
       throw new Error(
         `nsh publish wrote a package that does not verify: ${declared?.error}`,
       );
-    if (!sameGrant(capabilities, declared.capabilities))
+    const more = grantExcess(declared.capabilities, capabilities);
+    const less = grantExcess(capabilities, declared.capabilities);
+    if (more || less)
       throw new Error(
-        `nsh.json grants ${JSON.stringify(capabilities)}, but nsh publish declared ${JSON.stringify(declared.capabilities)}.`,
+        `nsh publish declared other capabilities than nsh.json grants (${more ? `more at ${more}` : `less at ${less}`}): ` +
+          `${JSON.stringify(declared.capabilities)}, not ${JSON.stringify(capabilities)}.`,
       );
     const expected = path.join(work, 'capabilities.json');
     fs.writeFileSync(expected, JSON.stringify(declared.capabilities));

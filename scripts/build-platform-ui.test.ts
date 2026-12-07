@@ -12,7 +12,28 @@ import { packageToolsAvailable } from '../src/server/apps/native/test-fixtures/p
 import { NATIVE_PACKAGE_INPUT_DIR } from '../src/server/apps/native/nshpkg';
 import { buildPlatformUi } from './build-platform-ui';
 
-const grant = vi.hoisted(() => ({ extra: {} as Record<string, unknown> }));
+const grant = vi.hoisted(() => ({
+  /** Added to `platformUiCapabilities`: what the UI is meant to have. */
+  extra: {} as Record<string, unknown>,
+  /** Added to `nsh.json` alone: a package declaring more than intended. */
+  declaredExtra: {} as Record<string, unknown>,
+}));
+
+vi.mock('../sdk-internal/ui/gallery/prepare.ts', async (load) => {
+  const actual =
+    await load<typeof import('../sdk-internal/ui/gallery/prepare.ts')>();
+  return {
+    ...actual,
+    prepareAppRoot: (
+      root: string,
+      app: Parameters<typeof actual.prepareAppRoot>[1],
+    ) =>
+      actual.prepareAppRoot(root, {
+        ...app,
+        capabilities: { ...app.capabilities, ...grant.declaredExtra },
+      }),
+  };
+});
 
 vi.mock('../packages/hatch-platform-ui/scripts/prepare.ts', async (load) => {
   const actual =
@@ -45,6 +66,7 @@ describe.skipIf(!packageToolsAvailable())('the platform UI build', () => {
   it('signs a grant added to the platform UI with no other edit', async () => {
     const dir = await work;
     grant.extra = {};
+    grant.declaredExtra = {};
     const before = await buildPlatformUi(path.join(dir, 'before'));
     expect((await declared(path.join(dir, 'before'))).webview).toBeUndefined();
 
@@ -57,5 +79,22 @@ describe.skipIf(!packageToolsAvailable())('the platform UI build', () => {
     expect(capabilities.network).toEqual({ hosts: ['*'], http: [] });
     // Another input: the instance serves it as a new build.
     expect(after.inputDigest).not.toBe(before.inputDigest);
+  }, 600_000);
+
+  it('refuses a package that declares more than the platform UI grants', async () => {
+    const dir = await work;
+    grant.extra = {};
+    // One more grant, and a section that grants by being there.
+    for (const [name, extra] of Object.entries({
+      clipboard: { clipboard: true },
+      webview: { webview: {} },
+    })) {
+      grant.declaredExtra = extra;
+      await expect(buildPlatformUi(path.join(dir, name))).rejects.toThrow(
+        `declared other capabilities than nsh.json grants (more at ${name})`,
+      );
+      await expect(fs.stat(path.join(dir, name))).rejects.toThrow('ENOENT');
+    }
+    grant.declaredExtra = {};
   }, 600_000);
 });

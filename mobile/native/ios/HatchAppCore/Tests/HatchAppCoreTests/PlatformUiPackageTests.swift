@@ -73,11 +73,13 @@ final class PlatformUiPackageTests: XCTestCase {
 
     func testStartsOnlyThePlatformUiItWasDescribedOnAContractTheHostServes() throws {
         let info = try described()
-        func refusal(_ id: String = PlatformUiPackageInfo.nshAppId, _ signed: String? = nil, hosts: ClosedRange<Int> = 1...1)
-            -> PlatformUiRefusal?
-        {
+        func refusal(
+            _ id: String = PlatformUiPackageInfo.nshAppId, _ signed: String? = nil, hosts: ClosedRange<Int> = 1...1,
+            package: Data? = nil
+        ) -> PlatformUiRefusal? {
             PlatformUiCheck.refusal(
-                verifiedId: id, verifiedVersion: signed ?? version, described: info, hostMajors: hosts)
+                verifiedId: id, verifiedVersion: signed ?? version, described: info, hostMajors: hosts,
+                package: package ?? Self.package(declaring: Self.grant), hostGrant: Self.grant)
         }
         XCTAssertNil(refusal())
         XCTAssertNil(refusal(hosts: 1...2))
@@ -87,6 +89,74 @@ final class PlatformUiPackageTests: XCTestCase {
         XCTAssertEqual(refusal(PlatformUiPackageInfo.nshAppId, "0.1.0+hostapi.1.0.30741956de20"), .versionMismatch)
         // A host that serves only contract 2.
         XCTAssertEqual(refusal(hosts: 2...2), .unsupportedContract(major: 1))
+        // Signed by the instance, declaring more than the host grants the platform UI.
+        var widened = Self.grant
+        widened["fs"] = ["read": ["/"], "write": []]
+        XCTAssertEqual(refusal(package: Self.package(declaring: widened)), .exceedsGrant(path: "fs.read"))
+        widened = Self.grant
+        widened["webview"] = [String: Any]()
+        XCTAssertEqual(refusal(package: Self.package(declaring: widened)), .exceedsGrant(path: "webview"))
+        // Declaring less is fine: an older UI.
+        XCTAssertNil(refusal(package: Self.package(declaring: ["host": ["hatch.host.hello"]])))
+        // No declaration lets a package do anything; an unreadable header says nothing.
+        XCTAssertEqual(refusal(package: Self.package(declaring: nil)), .undeclaredCapabilities)
+        XCTAssertEqual(refusal(package: Data("not a package".utf8)), .undeclaredCapabilities)
+    }
+
+    /// The grant of the host's built-in copy, as `platformUiCapabilities` writes it.
+    static let grant: [String: Any] = [
+        "network": ["hosts": ["*"], "http": []],
+        "process": ["execute": [], "exit": false, "env": []],
+        "fs": ["read": [], "write": []],
+        "statusBar": false,
+        "clipboard": false,
+        "picker": true,
+        "host": ["hatch.host.hello", "hatch.theme.get"],
+        "openUrl": ["schemes": ["https", "http", "mailto"]],
+    ]
+
+    /// A package laid out as NSH 0.7.0 writes one: `NSHP`, format 1, the
+    /// header's length, the header, the files, a signature.
+    static func package(declaring capabilities: Any?) -> Data {
+        var header: [String: Any] = ["app": ["id": PlatformUiPackageInfo.nshAppId], "files": []]
+        if let capabilities { header["capabilities"] = capabilities }
+        let json = try! JSONSerialization.data(withJSONObject: header)
+        var bytes = Data("NSHP".utf8) + Data([1, 0, 0, 0])
+        withUnsafeBytes(of: UInt32(json.count).littleEndian) { bytes.append(contentsOf: $0) }
+        return bytes + json + Data(count: 64)
+    }
+
+    func testReadsGrantsAsTheBuildDoes() {
+        // The vectors of `packages/hatch-platform-ui/test/grant.test.ts`.
+        let vectors: [(Any?, String?)] = [
+            (Self.grant, nil),
+            (["network": ["hosts": ["*"]], "host": ["hatch.host.hello"], "picker": true], nil),
+            (["fs": ["read": []], "process": ["exit": false]], nil),
+            (["network": ["hosts": ["instance.example.test"]]], nil),
+            (["clipboard": true], "clipboard"),
+            (["statusBar": true], "statusBar"),
+            (["fs": ["read": ["/"]]], "fs.read"),
+            (["process": ["execute": ["sh"]]], "process.execute"),
+            (["host": ["hatch.host.hello", "hatch.rpc"]], "host"),
+            (["openUrl": ["schemes": ["https", "file"]]], "openUrl.schemes"),
+            (["webview": [String: Any]()], "webview"),
+            (["webview": ["hosts": []]], "webview"),
+            (["webview": ["hosts": [], "runtimeOrigin": true]], "webview"),
+            (nil, "capabilities"),
+            ([Any](), "capabilities"),
+        ]
+        for (declared, excess) in vectors {
+            XCTAssertEqual(
+                PlatformUiCheck.grantExcess(declared: declared, grant: Self.grant), excess, "\(String(describing: declared))")
+        }
+        XCTAssertEqual(
+            PlatformUiCheck.grantExcess(
+                declared: ["network": ["hosts": ["*"]]], grant: ["network": ["hosts": ["instance.example.test"]]]),
+            "network.hosts")
+        XCTAssertEqual(
+            PlatformUiCheck.grantExcess(
+                declared: ["webview": ["hosts": [], "runtimeOrigin": true]], grant: ["webview": ["hosts": []]]),
+            "webview.runtimeOrigin")
     }
 
     func testReadsTheHostContractASignedVersionNames() {

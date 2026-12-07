@@ -7,6 +7,7 @@
  * back. Every credential may fetch it. Built and signed with the real pinned
  * `nsh` and `hatch-nshpkg`.
  */
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createConnectTransport } from '@connectrpc/connect-web';
@@ -271,6 +272,42 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       expect(
         await failure(client.server.platformUi({ descriptionOnly: true })),
       ).toBe('UNAUTHORIZED');
+    }, 120_000);
+
+    it('hashes a package file once for descriptions, and again once it changes', async () => {
+      vi.stubEnv('HATCH_PLATFORM_UI_DIR', builds.A);
+      const first = await served.platformUiPackage({ bytes: false });
+      const dir = served.platformUiPackagesDir();
+      const name = (await fs.readdir(dir)).find(
+        (entry) =>
+          entry.startsWith(`${first.build}-`) && entry.endsWith('.nshpkg'),
+      );
+      const file = path.join(dir, name!);
+      const original = await fs.readFile(file);
+      const open = vi.spyOn(fs, 'open');
+      const opened = () => open.mock.calls.some(([target]) => target === file);
+      try {
+        // A description alone reads nothing it already hashed.
+        const again = await served.platformUiPackage({ bytes: false });
+        expect(again.sha256).toBe(first.sha256);
+        expect(opened()).toBe(false);
+
+        // The file was written again (packed anew): hashed again.
+        const changed = Buffer.concat([original, Buffer.from([0])]);
+        await fs.writeFile(file, changed);
+        const rehashed = await served.platformUiPackage({ bytes: false });
+        expect(opened()).toBe(true);
+        expect(rehashed).toMatchObject({
+          sha256: createHash('sha256').update(changed).digest('hex'),
+          size: changed.length,
+        });
+      } finally {
+        open.mockRestore();
+        await fs.writeFile(file, original);
+      }
+      expect((await served.platformUiPackage({ bytes: false })).sha256).toBe(
+        first.sha256,
+      );
     }, 120_000);
 
     it('signs it with a rotated release key, and stops verifying a revoked one', async () => {
