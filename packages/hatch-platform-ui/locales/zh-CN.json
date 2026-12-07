@@ -44,7 +44,7 @@
       "noHostTitle": "这台设备上不显示",
       "noHostDescription": "打开它的 App，或在网页端桌面上查看这个小组件。",
       "unknownRuntime": "这里无法显示",
-      "unknownRuntimeDescription": "更新 App 后即可查看这个小组件。"
+      "unknownRuntimeDescription": "更新客户端后即可查看这个小组件。"
     },
     "pins": {
       "title": "固定的 App",

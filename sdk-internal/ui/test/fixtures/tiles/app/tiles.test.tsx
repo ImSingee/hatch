@@ -49,3 +49,30 @@ test('shows the page and picks another, and shows no dots for one page', async (
   await app.waitUntil(() => !app.shows('label:Page 1 of 1'));
   expect(app.shows('label:Page 2 of 3')).toBe(false);
 });
+
+test('keeps the page shown in view among more dots than fit', async () => {
+  const app = await open('./main.tsx', { width: 320, height: 900 });
+  await app.waitFor('text:On page 1');
+  const first = app.layout('label:Page 1 of 3');
+  if (!first) throw new Error('no dots');
+  // Few dots: in the middle.
+  expect(near(first.x + (3 * first.width + 2 * 4) / 2 - 160)).toBe(true);
+  await app.press('Many pages');
+  await app.waitFor('text:On page 20');
+  await app.waitUntil(() => {
+    const last = app.layout('label:Page 20 of 20');
+    return Boolean(last && last.x >= 0 && last.x + last.width <= 320);
+  });
+  // The others scroll to.
+  await app.press('label:Page 1 of 20');
+  await app.waitFor('text:On page 1');
+});
+
+test("keeps a card's content as its title changes", async () => {
+  const app = await open('./main.tsx');
+  await app.type('label:Note', 'Basil');
+  await app.press('Rename');
+  await app.waitFor('text:Kitchen herbs');
+  // Made again, the field would be empty.
+  expect(app.value('label:Note')).toBe('Basil');
+});

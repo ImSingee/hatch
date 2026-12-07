@@ -103,6 +103,16 @@ type Instance = {
   harvestNative: boolean;
   /** The second dashboard's name. */
   secondName: string;
+  /** The counter widget's name, and its App's. */
+  counterName: string;
+  appName: string;
+  /** Reading the first dashboard fails. */
+  firstFails: boolean;
+  /** Reading the second dashboard takes this long, in milliseconds. */
+  secondDelay: number;
+  /** Listing the Apps takes this long, and fails while `appsFail`. */
+  appsDelay: number;
+  appsFail: boolean;
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -112,6 +122,12 @@ function instance(settings: Partial<Instance> = {}) {
     one: false,
     harvestNative: false,
     secondName: 'Greenhouse',
+    counterName: 'Counter',
+    appName: 'Garden desk',
+    firstFails: false,
+    secondDelay: 0,
+    appsDelay: 0,
+    appsFail: false,
     ...settings,
   };
   const summary = (id: string) => ({
@@ -127,6 +143,8 @@ function instance(settings: Partial<Instance> = {}) {
         };
       case 'GetDashboard': {
         const id = String(body.id);
+        if (id === 'd1' && state.firstFails)
+          return { status: 503, body: { code: 'unavailable' } };
         const detail = DASHBOARDS[id] as
           | { widgets: { id: string; runtime: string }[] }
           | undefined;
@@ -134,11 +152,14 @@ function instance(settings: Partial<Instance> = {}) {
           ? {
               detail: {
                 ...detail,
-                widgets: detail.widgets.map((entry) =>
-                  entry.id === 'p2' && state.harvestNative
-                    ? { ...entry, runtime: 'native' }
-                    : entry,
-                ),
+                widgets: detail.widgets.map((entry) => ({
+                  ...entry,
+                  appName: state.appName,
+                  ...(entry.id === 'p2' && state.harvestNative
+                    ? { runtime: 'native' }
+                    : {}),
+                  ...(entry.id === 'p1' ? { name: state.counterName } : {}),
+                })),
                 dashboard: summary(id),
               },
             }
@@ -198,8 +219,20 @@ function instance(settings: Partial<Instance> = {}) {
         request.url,
       )?.[1];
       if (!method) return { status: 404, body: { code: 'not_found' } };
-      const answer = rpc(method, JSON.parse(request.body ?? '{}'));
-      return 'status' in answer ? (answer as StubResponse) : { body: answer };
+      const body = JSON.parse(request.body ?? '{}');
+      if (method === 'ListApps')
+        return {
+          delay: state.appsDelay,
+          ...(state.appsFail
+            ? { status: 503, body: { code: 'unavailable' } }
+            : { body: rpc(method, body) }),
+        };
+      const answer = rpc(method, body);
+      const delay =
+        method === 'GetDashboard' && body.id === 'd2' ? state.secondDelay : 0;
+      return 'status' in answer
+        ? (answer as StubResponse)
+        : { body: answer, delay };
     },
     [`GET ${ORIGIN}/*`]: (): StubResponse => ({
       status: 404,
@@ -327,6 +360,67 @@ test('stops native widgets a moment after the Desk leaves the screen', async () 
   // Back on the Desk, it runs again.
   await app.press('label:Desk');
   await app.waitUntil(() => widgetOpens(app).length === 2);
+});
+
+test('stops native widgets a moment after the app goes to the background', async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host(), clock: {} });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.setLifecycle('background');
+  await app.clock?.runFor(1600);
+  expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
+    { sessionId: 'w1' },
+  ]);
+  await app.setLifecycle('active');
+  await app.waitUntil(() => widgetOpens(app).length === 2);
+});
+
+test('names a widget card as its widget and App are named now', async () => {
+  const { state, network } = instance();
+  const app = await openDesk({ network, host: host() });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  state.counterName = 'Tally';
+  state.appName = 'Garden board';
+  await app.press('label:Refresh widgets');
+  await app.waitFor('text:Tally');
+  expect(app.shows('text:Counter')).toBe(false);
+  expect(app.shows('label:Open Garden board')).toBe(true);
+  // The same session: the card was not made again.
+  expect(widgetOpens(app)).toHaveLength(1);
+});
+
+test('shows a dashboard loading after another failed to load', async () => {
+  const { network } = instance({ firstFails: true, secondDelay: 5000 });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1400,
+    height: 900,
+    network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('text:Could not load this dashboard');
+  await app.press('label:Greenhouse');
+  await app.clock?.runFor(100);
+  expect(app.shows('text:Could not load this dashboard')).toBe(false);
+  expect(app.shows('label:Loading')).toBe(true);
+  await app.clock?.runFor(5000);
+  await app.waitFor('text:Harvest');
+});
+
+test('lists the Apps to pin once they are read, or why they are not', async () => {
+  const { state, network } = instance({ appsFail: true, appsDelay: 5000 });
+  const app = await openDesk({ network, host: host(), clock: {} });
+  await app.press('label:Pin an App');
+  await app.waitFor('text:Pinned Apps show here and in your other Hatch apps.');
+  expect(app.shows('text:Every App is pinned.')).toBe(false);
+  expect(app.shows('label:Loading')).toBe(true);
+  await app.clock?.runFor(5000);
+  await app.waitFor('text:Could not load your Apps');
+  expect(app.shows('text:Every App is pinned.')).toBe(false);
+  state.appsFail = false;
+  await app.press('text:Try again');
+  await app.waitFor('text:Seed swap');
 });
 
 test('shows why a widget stopped, and starts it again', async () => {

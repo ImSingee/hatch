@@ -185,17 +185,21 @@ function NativeWidget(props: { desk: DeskState; widget: DeskWidget }) {
   );
 }
 
-/** One widget's card: its name, its App, and what it shows. */
+/** One widget's card: its name, its App, and what it shows. The card is
+ * made for a placement and the way its App draws it; names follow reads. */
 function WidgetCard(props: {
   desk: DeskState;
   ctx: Ctx;
-  widget: DeskWidget;
+  widget: () => DeskWidget;
   place: () => TilePlace;
   dashboardId: string;
   refreshTick: () => number;
   openApp: (target: AppTarget) => void;
 }) {
-  const { widget, desk } = props;
+  const { desk } = props;
+  const widget = untracked(props.widget);
+  const name = () => props.widget().name;
+  const appName = () => props.widget().appName;
   /** A web widget says whether it refreshes. */
   const web = signal({ refreshable: false, refreshing: false });
   const webRefresh = signal(0);
@@ -207,12 +211,14 @@ function WidgetCard(props: {
     widget.runtime === 'native'
       ? desk.widgets.refreshState(widget.id)
       : { supported: web().refreshable, busy: web().refreshing };
-  const open = () =>
-    props.openApp({ appId: widget.appId, slug: widget.appSlug, route: '' });
+  const open = () => {
+    const now = props.widget();
+    props.openApp({ appId: now.appId, slug: now.appSlug, route: '' });
+  };
   return (
     <Card
-      title={widget.name}
-      description={widget.appName}
+      title={name()}
+      description={appName()}
       padding="sm"
       gap="sm"
       actions={
@@ -223,7 +229,7 @@ function WidgetCard(props: {
               label={
                 state().busy
                   ? t('desk.widget.refreshing')
-                  : t('desk.widget.refresh', { name: widget.name })
+                  : t('desk.widget.refresh', { name: name() })
               }
               disabled={state().busy}
               onPress={refresh}
@@ -231,7 +237,7 @@ function WidgetCard(props: {
           ) : null}
           <IconButton
             icon={IconExternalLink}
-            label={t('desk.widget.open', { app: widget.appName })}
+            label={t('desk.widget.open', { app: appName() })}
             onPress={open}
           />
         </Row>
@@ -376,7 +382,19 @@ function Pins(props: {
         title={t('desk.pins.addTitle')}
         description={t('desk.pins.addDescription')}
       >
-        {unpinned().length === 0 ? (
+        {desk.appsFailed() && !desk.appsRead() ? (
+          <EmptyState
+            icon={IconAlertTriangle}
+            title={t('apps.loadFailed')}
+            description={errorText(desk.appsFailed())}
+            action={{
+              label: t('app.retry'),
+              onPress: () => void desk.readApps(),
+            }}
+          />
+        ) : !desk.appsRead() ? (
+          <Skeleton lines={3} />
+        ) : unpinned().length === 0 ? (
           <EmptyState compact title={t('desk.pins.nothingToAdd')} />
         ) : (
           <List
@@ -515,7 +533,11 @@ export function Desk(props: {
   );
   const grid = memo(() => {
     const detail = shown();
-    if (detail === null) return desk.detailFailed() ? 'none' : 'loading';
+    if (detail === null) {
+      // Another dashboard's failure: this one is still loading.
+      const failed = desk.detailFailed();
+      return failed && failed.id === desk.current()?.id ? 'none' : 'loading';
+    }
     return detail.widgets.length === 0 ? 'empty' : 'grid';
   });
 
@@ -630,7 +652,7 @@ export function Desk(props: {
                         <WidgetCard
                           desk={desk}
                           ctx={ctx}
-                          widget={untracked(entry).widget}
+                          widget={() => entry().widget}
                           place={() => placeOf(untracked(entry).widget.id)}
                           dashboardId={untracked(desk.current)?.id ?? ''}
                           refreshTick={refreshTick}

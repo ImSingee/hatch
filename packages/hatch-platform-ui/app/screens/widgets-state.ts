@@ -177,9 +177,11 @@ export function createWidgets(host: {
     const request = widgetOpenRequest(want.widget, want.units);
     const current = () =>
       !disposed && openingUnder(untracked(sessions), placement, attempt);
+    /** Closes of sessions the answer named that no one holds: part of
+     * this open's work, so a later open waits for them too. */
+    const closes: Promise<unknown>[] = [];
     const orphan = (sessionId: string) => {
-      const done = hostApps.close(sessionId).catch(() => undefined);
-      outstanding.track(placement, done);
+      closes.push(hostApps.close(sessionId).catch(() => undefined));
     };
     const work = outstanding
       .after(placement)
@@ -224,7 +226,8 @@ export function createWidgets(host: {
           openFailed(untracked(sessions), placement, attempt, String(error)),
         );
       });
-    outstanding.track(placement, work);
+    const all = () => Promise.all(closes);
+    outstanding.track(placement, work.then(all, all));
     void outstanding.after(placement).then(forgetIfIdle);
   };
 

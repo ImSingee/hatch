@@ -5,6 +5,7 @@ import {
   Page,
   Stack,
   Text,
+  TextField,
   Tile,
   TileGrid,
   mount,
@@ -13,6 +14,7 @@ import {
 
 function App() {
   const columns = signal(12);
+  const bed = signal('Herbs');
   const page = signal(0);
   const pages = signal(3);
   return (
@@ -20,6 +22,14 @@ function App() {
       <Stack>
         <Button label="Four columns" onPress={() => columns.set(4)} />
         <Button label="One page" onPress={() => pages.set(1)} />
+        <Button label="Rename" onPress={() => bed.set('Kitchen herbs')} />
+        <Button
+          label="Many pages"
+          onPress={() => {
+            pages.set(20);
+            page.set(19);
+          }}
+        />
         <TileGrid columns={columns()}>
           <Tile x={0} y={0} w={2} h={1}>
             <Card title="North" onPress={() => undefined} />
@@ -37,6 +47,9 @@ function App() {
           onSelect={(index) => page.set(index)}
         />
         <Text>{`On page ${page() + 1}`}</Text>
+        <Card title={bed()}>
+          <TextField label="Note" />
+        </Card>
       </Stack>
     </Page>
   );

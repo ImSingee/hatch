@@ -443,7 +443,7 @@ A segmented control that switches between views of the same content. With `conte
 
 #### PageDots
 
-One dot per page, the current one filled: where you are among pages swiped or picked one at a time, such as dashboards.
+One dot per page, the current one filled: where you are among pages swiped or picked one at a time, such as dashboards. More dots than fit scroll, and the current one is kept in view.
 
 | Prop               | Type                                       | Description                                                      |
 | ------------------ | ------------------------------------------ | ---------------------------------------------------------------- |

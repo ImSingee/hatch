@@ -79,10 +79,11 @@ describe('Desk data', () => {
       ['p2', 'web'],
       ['p3', null],
     ]);
-    // A wide placement is moved back onto the grid, and a tall one cut.
+    // A wide placement is moved back onto the grid, and a tall one cut;
+    // the others rise as far as it lets them.
     expect(placesAt(detail, 'desktop').map(({ place }) => place)).toEqual([
       { x: 6, y: 0, w: 6, h: 2 },
-      { x: 0, y: 2, w: 4, h: 1 },
+      { x: 0, y: 0, w: 4, h: 1 },
       { x: 4, y: 2, w: 4, h: 100 },
     ]);
     expect(
@@ -98,6 +99,37 @@ describe('Desk data', () => {
     expect(breakpointOf(1200)).toBe('desktop');
     expect(breakpointOf(700)).toBe('tablet');
     expect(breakpointOf(390)).toBe('mobile');
+  });
+
+  // A stored layout keeps the rows of widgets it no longer shows (removed,
+  // or of an App that is gone); the Web closes the gaps, and so does the
+  // Desk.
+  it('closes the gaps widgets left above the others, as the Web does', () => {
+    const detail = readDashboardDetail({
+      detail: {
+        dashboard: { id: 'd1', name: 'Beds', pinned: true },
+        widgets: [widget('b'), widget('c'), widget('d')],
+        layouts: {
+          desktop: [
+            { id: 'a', x: 0, y: 0, w: 12, h: 3 },
+            { id: 'b', x: 0, y: 3, w: 12, h: 3 },
+            { id: 'c', x: 0, y: 8, w: 6, h: 2 },
+            { id: 'd', x: 6, y: 9, w: 6, h: 2 },
+          ],
+        },
+        revision: 1,
+      },
+    });
+    expect(
+      placesAt(detail, 'desktop').map(({ widget: entry, place }) => [
+        entry.id,
+        place,
+      ]),
+    ).toEqual([
+      ['b', { x: 0, y: 0, w: 12, h: 3 }],
+      ['c', { x: 0, y: 3, w: 6, h: 2 }],
+      ['d', { x: 6, y: 3, w: 6, h: 2 }],
+    ]);
   });
 
   it('lists pins without those of archived Apps, each with its route', () => {

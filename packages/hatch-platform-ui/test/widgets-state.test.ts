@@ -65,6 +65,8 @@ function held<T>() {
 const settle = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };
+/** Every chain of answers already given runs to its end. */
+const drain = () => new Promise((done) => setTimeout(done, 0));
 
 function wanted(
   ...entries: [DeskWidget, WidgetUnits][]
@@ -75,13 +77,14 @@ function wanted(
 }
 
 /** A host that runs widgets; opens answer `s1`, `s2`… unless an answer
- * is held. */
+ * is held, and closes settle at once unless one is held. */
 function widgetHost() {
   const opens: AppsOpenRequest[] = [];
   const closes: string[] = [];
   const unitPosts: [string, WidgetUnits][] = [];
   const refreshes: [string, string][] = [];
   const answers: Promise<AppsOpenResponse>[] = [];
+  const closing: Promise<void>[] = [];
   let next = 0;
   const ignore = () => undefined;
   const listeners: {
@@ -107,8 +110,9 @@ function widgetHost() {
       );
     },
     attach: async () => true,
-    async close(sessionId) {
+    close(sessionId) {
       closes.push(sessionId);
+      return closing.shift() ?? Promise.resolve();
     },
     onClosed(listener) {
       listeners.closed = listener;
@@ -143,6 +147,7 @@ function widgetHost() {
     unitPosts,
     refreshes,
     answers,
+    closing,
     listeners,
     state: createWidgets({ apps, widgets }),
   };
@@ -197,6 +202,26 @@ describe('Desk widgets', () => {
     await settle();
     expect(host.closes).toEqual(['s9']);
     expect(host.state.view('p1')).toEqual({ kind: 'idle' });
+  });
+
+  it('opens a widget again only after the session a stale answer named is closed', async () => {
+    const host = widgetHost();
+    const answer = held<AppsOpenResponse>();
+    const close = held<void>();
+    host.answers.push(answer.promise);
+    host.closing.push(close.promise);
+    host.state.sync(wanted([WEATHER, { w: 4, h: 2 }]));
+    await settle();
+    host.state.sync(new Map());
+    host.state.sync(wanted([WEATHER, { w: 4, h: 2 }]));
+    answer.resolve({ sessionId: 's9', presentation: 'embedded' });
+    await drain();
+    expect(host.closes).toEqual(['s9']);
+    // The host may hand back a session that close would end.
+    expect(host.opens).toHaveLength(1);
+    close.resolve();
+    await drain();
+    expect(host.opens).toHaveLength(2);
   });
 
   it('keeps what a widget said before the answer that named its session', async () => {

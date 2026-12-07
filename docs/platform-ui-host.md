@@ -329,10 +329,12 @@ before.
 
 The UI listens for `hatch.host.apps.closed` before its first `apps.open`.
 
-The dev harness (`app/dev/mock-host.tsx`) answers `apps.open` and
-`apps.close` without `apps.attach`: it opens the instance's App page in the
-browser and answers an `external` session per App, with a new id for every
-session it starts.
+The dev harness (`app/dev/mock-host.tsx`) opens an App's page on the
+instance in the browser and answers an `external` session per App, with a
+new id for every session it starts. Its `apps.attach` takes only widget
+sessions, which it draws as stand-ins that start, take units and refresh
+(`widgets`). It never sends `apps.closed` or `apps.navigate`: the NSH tests
+(`app/apps.test.tsx`, `app/desk.test.tsx`) play those.
 
 ##### Desk widgets (1.2, capability `widgets`)
 
@@ -388,7 +390,9 @@ The UI's rules, which the host can rely on:
 An App session (an App or a widget) may ask to open an App with
 `hatch.nav.open`; the host passes it on as the event `apps.navigate`
 `{ sessionId, slug, route }` (1.2). The UI opens the App in its Apps
-section at that route; an App that runs already is only shown.
+section at that route; an App that runs already is only shown, where it is
+(the contract has no call to move a running session to a route). A pinned
+App opens the same way.
 
 `web` widgets need no host support. The UI shows each in an NSH
 `WebView` of its own in the card, signed in with a handoff
@@ -407,7 +411,10 @@ window: the view sends `hatch:widget-refresh` and `hatch:widget-units`
 latest in `window.hatchWidgetState` for a script that comes later). A view
 that lands anywhere else (the sign-in page, when the session ended), or
 whose page reports nothing within 30 seconds, shows the failure, and
-**Try again** signs in afresh. One view per widget lets web and native
+**Try again** signs in afresh. NSH's `WebView` reports no HTTP status, so
+reaching the completion page's address counts as signed in even when the
+instance answered there with an error; the widget's page then lands on the
+sign-in page, or reports nothing and fails after the 30 seconds. One view per widget lets web and native
 widgets share the grid; each handoff signs the view in to the user's own
 session and adds none. The built-in `nsh.json` grants
 `webview.runtimeOrigin` for this.
@@ -487,11 +494,14 @@ App's row shows a status dot and can be closed.
 
 The Desk follows the Web Desk and the Mobile home: a greeting and the
 date, the widgets of one dashboard at a time on the grid of the width on
-show (the first pinned dashboard unless the user picked another), page
+show (the first pinned dashboard unless the user picked another), moved up
+into the rows left empty as the Web's grid does (a stored layout keeps the
+rows of widgets it no longer shows), page
 dots and a switcher between dashboards, a refresh of every widget and the
 dashboard's automatic refresh interval (the presets the Web offers), and
-the pinned Apps, which open in the Apps section at their route and can be
-unpinned or added. Making dashboards, adding and removing widgets and
+the pinned Apps, which open in the Apps section (at their route, unless
+the App runs already: it is shown where it is) and can be unpinned or
+added. Making dashboards, adding and removing widgets and
 moving them stay on the Web Desk (or `hatch dashboard`): the Desk here
 shows what they made.
 

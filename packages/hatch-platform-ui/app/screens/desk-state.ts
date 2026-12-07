@@ -34,6 +34,9 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   const pins = signal<PinnedApp[] | null>(null);
   const pinsFailed = signal<unknown>(null);
   const apps = signal<AppSummary[]>([]);
+  /** Whether the Apps were read: until then none can be pinned. */
+  const appsRead = signal(false);
+  const appsFailed = signal<unknown>(null);
   /** When the Desk last read everything: its greeting and date follow. */
   const now = signal(new Date());
   const iconReader = createIcons(instance);
@@ -115,10 +118,14 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
       .then((list) => {
         if (disposed) return;
         apps.set(list);
+        appsRead.set(true);
+        appsFailed.set(null);
         iconReader.read(list);
       })
       // The pins show their monograms without the list.
-      .catch(() => undefined),
+      .catch((error) => {
+        if (!disposed && !isCancelled(error)) appsFailed.set(error);
+      }),
   );
 
   return {
@@ -132,6 +139,8 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     pins,
     pinsFailed,
     apps,
+    appsRead,
+    appsFailed,
     now,
     icons: iconReader.icons,
     widgets,
@@ -146,6 +155,9 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
 
     /** Reads the dashboard on show again (it changed, or a refresh). */
     readDetail,
+
+    /** Reads the Apps again, to pin one. */
+    readApps,
 
     /** Shows the dashboard `id`. */
     select(id: string) {

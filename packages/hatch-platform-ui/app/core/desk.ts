@@ -204,7 +204,9 @@ export function readDashboardDetail(value: unknown): DashboardDetail {
  * Where each widget sits at `breakpoint`. The instance lays every widget
  * out at every breakpoint; one it did not is put below the others, a
  * column wide on a phone and a third of the width elsewhere, so no widget
- * goes missing.
+ * goes missing. Then the gaps close as on the Web (`compactDashboardLayout`
+ * in `src/lib/dashboard-layout.ts`, which the Web and Mobile grids follow):
+ * a stored layout keeps the rows of widgets it no longer shows.
  */
 export function placesAt(
   detail: DashboardDetail,
@@ -233,7 +235,40 @@ export function placesAt(
       bottom += place.h;
       return { widget, place };
     });
-  return [...laid, ...unlaid];
+  return compact([...laid, ...unlaid]);
+}
+
+type Placed = { widget: DeskWidget; place: TilePlace };
+
+const overlaps = (a: TilePlace, b: TilePlace) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Moves every widget up until it meets the top or another widget, in
+ * order of row, column and id; the entries keep their order. */
+function compact(entries: Placed[]): Placed[] {
+  const order = [...entries].sort(
+    (a, b) =>
+      a.place.y - b.place.y ||
+      a.place.x - b.place.x ||
+      a.widget.id.localeCompare(b.widget.id),
+  );
+  const done: TilePlace[] = [];
+  const moved = new Map<string, TilePlace>();
+  for (const { widget, place } of order) {
+    let y = place.y;
+    while (
+      y > 0 &&
+      !done.some((other) => overlaps({ ...place, y: y - 1 }, other))
+    )
+      y -= 1;
+    const next = { ...place, y };
+    done.push(next);
+    moved.set(widget.id, next);
+  }
+  return entries.map(({ widget, place }) => ({
+    widget,
+    place: moved.get(widget.id) ?? place,
+  }));
 }
 
 /** The dashboard to show: the one the user picked while it is listed,
