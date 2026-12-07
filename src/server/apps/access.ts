@@ -1,6 +1,6 @@
 /** Server-only: authorize runtime serving of a deployed app's built assets. */
 import { appCompatibility, type AppCompatibility } from '~/app-compatibility';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, schema, type DB } from '~/db';
 import type { AppCapabilities } from '~/db/schema';
 import {
@@ -18,16 +18,23 @@ import {
  */
 export async function appIdForSlug(slug: string): Promise<string | null> {
   if (!isValidAppSlug(slug)) return null;
-  const app = await db.query.apps.findFirst({
-    where: { slug },
-    columns: { id: true },
-  });
-  if (app) return app.id;
-  const previous = await db.query.appSlugHistory.findFirst({
-    where: { slug },
-    columns: { appId: true },
-  });
-  return previous?.appId ?? null;
+  // One statement, so one snapshot: a reader racing a rename (back to an old
+  // slug, say) sees the slug either before or after it moved, never neither.
+  const { apps, appSlugHistory } = schema;
+  const [match] = await db
+    .select({ id: apps.id, rank: sql<number>`0`.as('rank') })
+    .from(apps)
+    .where(eq(apps.slug, slug))
+    .unionAll(
+      db
+        .select({ id: appSlugHistory.appId, rank: sql<number>`1`.as('rank') })
+        .from(appSlugHistory)
+        .where(eq(appSlugHistory.slug, slug)),
+    )
+    // The App that holds the slug now beats the one that left it.
+    .orderBy(sql`rank`)
+    .limit(1);
+  return match?.id ?? null;
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];

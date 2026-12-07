@@ -54,4 +54,25 @@ describe.skipIf(!adminUrl)('App slug rename on PostgreSQL', () => {
     for (const slug of ['s0', ...targets])
       await expect(access.appIdForSlug(slug)).resolves.toBe('app-a');
   });
+
+  it('never loses a slug to a reader while an App is renamed back and forth', async () => {
+    const { db, schema } = platform;
+    await db.insert(schema.apps).values({ id: 'app-b', slug: 'b0', name: 'B' });
+    await manage.renameAppSlug('app-b', 'b1');
+
+    let renaming = true;
+    const misses: string[] = [];
+    const reader = (async () => {
+      while (renaming)
+        for (const slug of ['b0', 'b1'])
+          if ((await access.appIdForSlug(slug)) !== 'app-b') misses.push(slug);
+    })();
+    // Each rename goes back to the slug the App just left.
+    for (let i = 0; i < 60; i++)
+      await manage.renameAppSlug('app-b', i % 2 ? 'b1' : 'b0');
+    renaming = false;
+    await reader;
+
+    expect(misses).toEqual([]);
+  });
 });

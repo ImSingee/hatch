@@ -323,6 +323,12 @@ export async function renameAppSlug(
       params: { slug },
     });
 
+  // A missing App is a 404 whatever its requested slug; the transaction
+  // re-reads it under a lock.
+  if (
+    !(await db.query.apps.findFirst({ where: { id }, columns: { id: true } }))
+  )
+    throw appNotFound(id);
   // Fails fast; the unique index settles a race for the slug.
   if (await appSlugExists(slug, id)) throw taken();
 

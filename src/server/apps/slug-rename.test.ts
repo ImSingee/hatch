@@ -79,17 +79,23 @@ describe('renameAppSlug', () => {
     await expect(renameAppSlug('missing', 'third')).rejects.toMatchObject({
       status: 404,
     });
+    // A deleted App (another tab) is not found, even for a slug in use.
+    await expect(renameAppSlug('missing', 'second')).rejects.toMatchObject({
+      status: 404,
+    });
 
     await expect(appIdForSlug('first')).resolves.toBe('app-a');
     expect(mocks.publishPlatformEvent).not.toHaveBeenCalled();
   });
 
-  it('accepts an App id as a slug: ids and slugs are separate namespaces', async () => {
+  it("accepts another App's id as a slug: ids and slugs are separate namespaces", async () => {
     await addApp('app-a', 'old-slug');
+    await addApp('app-b', 'b-slug');
 
-    await expect(renameAppSlug('app-a', 'app-a')).resolves.toMatchObject({
-      slug: 'app-a',
+    await expect(renameAppSlug('app-a', 'app-b')).resolves.toMatchObject({
+      slug: 'app-b',
     });
+    await expect(appIdForSlug('app-b')).resolves.toBe('app-a');
   });
 });
 
