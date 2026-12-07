@@ -26,6 +26,8 @@ export { Card, Divider, Section } from './layout/Card';
 export type { CardProps, DividerProps, SectionProps } from './layout/Card';
 export { Grid, Row, Stack } from './layout/Stack';
 export type { GridProps, RowProps, StackProps } from './layout/Stack';
+export { Tile, TileGrid } from './layout/TileGrid';
+export type { TileGridProps, TileProps } from './layout/TileGrid';
 
 // Navigation.
 export { AppShell } from './navigation/AppShell';
@@ -38,6 +40,8 @@ export type {
 } from './navigation/NavStack';
 export { Tabs } from './navigation/Tabs';
 export type { TabItem, TabsProps } from './navigation/Tabs';
+export { PageDots } from './navigation/PageDots';
+export type { PageDotsProps } from './navigation/PageDots';
 
 // Input.
 export { Button, IconButton } from './input/Button';

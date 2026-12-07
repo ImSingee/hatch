@@ -359,6 +359,28 @@ Children in equal columns that follow the pane's width.
 | `compactColumns` | `1 \| 2`           | Columns in a compact pane; default 1. Two suit small tiles such as `Stat`s.                |
 | `gap`            | `Space`            | Default `lg` (16 points).                                                                  |
 
+#### TileGrid
+
+Tiles placed by column and row on a grid of equal columns and 80-point rows, such as a dashboard's widgets.
+
+| Prop                 | Type          | Description                                                                                                       |
+| -------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `children`           | `JSX.Element` | The grid's `Tile`s.                                                                                               |
+| `columns` (required) | `number`      | Columns across the grid, 1 to 12. Tiles are placed in these columns; one wider than the grid is cut to its width. |
+| `gap`                | `Space`       | Space between tiles; default `lg` (16 points).                                                                    |
+
+#### Tile
+
+One tile of a `TileGrid`: its content (one element, such as a `Card`) fills the area it spans.
+
+| Prop           | Type          | Description                  |
+| -------------- | ------------- | ---------------------------- |
+| `children`     | `JSX.Element` | The content.                 |
+| `x` (required) | `number`      | The first column, from 0.    |
+| `y` (required) | `number`      | The first row, from 0.       |
+| `w` (required) | `number`      | Columns spanned, at least 1. |
+| `h` (required) | `number`      | Rows spanned, 1 to 100.      |
+
 #### Card
 
 A white sheet that groups related content. Inside an App, cards sit flat on the window body with a hairline, as grouped content does in Desk windows.
@@ -418,6 +440,17 @@ A segmented control that switches between views of the same content. With `conte
 | `defaultValue`     | `string`               | The id selected at first, when the App does not control it.          |
 | `onChange`         | `(id: string) => void` | Called with the new value as the user changes it.                    |
 | `fullWidth`        | `boolean`              | Stretches the tabs across the width, each the same size.             |
+
+#### PageDots
+
+One dot per page, the current one filled: where you are among pages swiped or picked one at a time, such as dashboards.
+
+| Prop               | Type                                       | Description                                                      |
+| ------------------ | ------------------------------------------ | ---------------------------------------------------------------- |
+| `count` (required) | `number`                                   | How many pages there are. With fewer than two, nothing shows.    |
+| `index` (required) | `number`                                   | The page shown, from 0.                                          |
+| `onSelect`         | `(index: number) => void`                  | Shows page `index`. Without it the dots only show where you are. |
+| `pageLabel`        | `(index: number, count: number) => string` | Each dot's name for screen readers; default `Page 2 of 5`.       |
 
 ### Input
 
