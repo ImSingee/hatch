@@ -279,8 +279,13 @@ shell grants.
 
 **Keys.** The instance has a root key and a release key the root certifies
 for `dev.hatch.app.*`, for ten years of signing (a package signed in that
-window stays valid after it). They are created when the first native
-deployment goes live, in `<HATCH_DATA_DIR>/keys/` (the directory `0700`, the
+window stays valid after it). The same release key signs the platform UI
+package the instance serves to the native hosts, under
+`dev.hatch.app.platform-ui`, an id no App's package can have
+([Platform UI and its host](platform-ui-host.md#the-instances-package)). The
+keys are created when the first package is signed (a native deployment goes
+live, or a host asks for the platform UI package), in
+`<HATCH_DATA_DIR>/keys/` (the directory `0700`, the
 secret keys `0600`), as one set generated beside its place and moved there in
 one rename under an advisory lock, so platform processes racing to create it
 end with one set and a set that exists is never replaced. No secret key leaves
@@ -362,7 +367,9 @@ data named by its build, deployment and release key. Only
 request (or the next activation) for an App packs its live input again with
 the new key, at the same build number, and removes the copy the old key
 signed. Shells accept a build equal to the one they hold, so the re-signed
-package replaces the old one without looking like a rollback. A bulk pass
+package replaces the old one without looking like a rollback. The platform
+UI package (`GetPlatformUiPackage`, under
+`<HATCH_DATA_DIR>/platform-ui-packages/`) is re-signed the same way. A bulk pass
 would sign packages for Apps nobody opens, and would race activations that
 the on-demand path already handles. Nothing is lost by waiting: the old key's
 packages stay valid until that key is revoked.

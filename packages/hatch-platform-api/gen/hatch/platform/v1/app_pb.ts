@@ -3877,7 +3877,8 @@ export const RuntimeRevocationsSchema: GenMessage<RuntimeRevocations> =
  */
 export type AppRuntimeTrust = Message<'hatch.platform.v1.AppRuntimeTrust'> & {
   /**
-   * False until the first native deployment goes live, which creates the
+   * False until the first package is signed (a native deployment goes
+   * live, or a host asks for the platform UI package), which creates the
    * instance's keys; the other fields are empty until then.
    *
    * @generated from field: bool initialized = 1;

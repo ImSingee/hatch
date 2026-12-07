@@ -22,6 +22,7 @@ validators are in `app/host/contract.ts`; keep the two in step.
 | `locales/`               | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                   |
 | `scripts/prepare.ts`     | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored). |
 | `scripts/dev-sign-in.ts` | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                        |
+| `scripts/identity.ts`    | The package's NSH id and the version string that signs its host contract (see "The instance's package").                       |
 
 The package is an NSH app root, not a pnpm workspace member. Each entry
 picks its host adapter, so the harness's credential code never reaches the
@@ -389,6 +390,155 @@ and Android. The Apps list follows the Mobile app's: archived Apps left
 out, by name, searchable, an App without a live deployment marked
 (building, deploy failed, not deployed) and opening to say so; a running
 App's row shows a status dot and can be closed.
+
+## The instance's package
+
+A host carries a built-in copy of the platform UI, and each instance serves
+a copy that matches its own version, signed by the instance. A host prefers
+the instance's copy and falls back to the built-in one. Sign-in and the
+instance picker always run the built-in copy.
+
+### What the instance serves
+
+The instance's build (`pnpm build:platform-ui`, part of `pnpm build` and
+the Docker image) runs `nsh publish` on `app/main.tsx` and keeps the
+package's files unsigned in `dist/platform-ui/`. The platform packs and
+signs them on request, as it does an App's live package
+(`src/server/platform-ui/package.ts`, `docs/app-native-runtime.md`
+"Signed packages"):
+
+- **Id `dev.hatch.app.platform-ui`**, the same on every instance and in
+  the built-in copy, so both copies share the UI's storage on a device
+  (unread markers). It is under `dev.hatch.app.*`, so the release key that
+  signs App packages signs it. No App can have it: an App's NSH id is
+  letters and digits after `dev.hatch.app.`, and this one has a `-`
+  (`scripts/identity.ts`).
+- **Signed by the active release key**, on the first request after the key
+  changes. After a rotation the next request is signed with the new key, at
+  the same build. After a revocation the old key's package stops verifying,
+  and the next request is signed with the active key.
+- **Version** `<release>+hostapi.<major>.<minor>.<commit>`, for example
+  `0.1.0+hostapi.1.1.30741956de20` (`dev` for a build without a commit,
+  such as a plain `docker build`). `hostapi` is the contract in
+  `app/host/contract.ts` that the UI was built for. The package header
+  signs the version, so a host reads the contract from the verified package.
+- **Build** is the instance's own counter. It grows by one whenever the
+  instance serves another package, including after the instance is rolled
+  back to an older release. A host therefore never sees an older build from
+  an instance it trusts.
+- **Capabilities**: exactly `platformUiCapabilities()` in
+  `scripts/prepare.ts`, the grant of the built-in copy. The build refuses a
+  package that declares anything else.
+
+### Fetching it
+
+`hatch.platform.v1.ServerService/GetPlatformUiPackage` is a Connect
+server-streaming method at `<origin>/api/rpc`. It accepts any valid
+credential; a host sends its session token as `Authorization: Bearer`.
+The first message is `package`, the description below. The following
+messages are `chunk`s of the package bytes, in order. With
+`description_only: true` the stream ends after the description. The
+`hatch server platform-ui` CLI command reads the same RPC.
+
+| Field                  | Meaning                                                                                 |
+| ---------------------- | --------------------------------------------------------------------------------------- |
+| `nshAppId`             | `dev.hatch.app.platform-ui`.                                                            |
+| `version`              | As above; the package header signs the same string.                                     |
+| `build`                | The build number; it never goes back on one instance.                                   |
+| `hostApi`              | `{major, minor}`, the contract it was built for: it runs on a host that serves `major`. |
+| `commit`, `commitTime` | The instance build's revision, as `GetServerInfo` reports it (absent without one).      |
+| `nshVersion`           | The NSH release it was built with; it needs this runtime or newer.                      |
+| `sha256`, `size`       | Of the whole package. The SHA-256 is its identity in revocation lists and caches.       |
+| `keyId`                | The release key that signed it (see `GetAppRuntimeTrust`).                              |
+| `bytecode`             | Whether it carries bytecode for `nshVersion`'s runtime.                                 |
+
+An instance built without the package answers `PLATFORM_UI_UNAVAILABLE`
+(`failed_precondition`). An instance older than this method answers
+`unimplemented`.
+
+### Verifying it
+
+A host starts the instance's package only after every check passes, in
+this order:
+
+1. **Bytes.** The downloaded bytes match `size` and `sha256`.
+2. **Signature.** The host opens the package in the same per-instance trust
+   store it opens App packages with: the roots it trusts for this instance,
+   with the newest revocation list from `AppService/GetAppRuntimeTrust`
+   applied. The store refuses a bad signature, a release key the root did
+   not certify for this id or one that is revoked, a revoked package, a
+   package for a newer NSH runtime than the host's, and a build older than
+   one it accepted. It accepts an equal build, which is what a rotation
+   re-signs. The id is the same on every instance, so trust state never
+   crosses instances: one instance's builds say nothing about another's.
+3. **Identity.** The verified package's id is exactly
+   `dev.hatch.app.platform-ui`, and its version equals the description's
+   `version`. The version reads as
+   `<release>+hostapi.<major>.<minor>.<commit>`, and its `major` and
+   `minor` equal `hostApi`.
+4. **Host contract.** The host serves `major`, the same rule the UI applies
+   to `hello` (see "Contract version"). The minor does not matter. A newer
+   minor than the host's only adds optional calls, which the UI checks in
+   `capabilities` before it makes them.
+
+After it starts, the UI checks the contract once more at `hello`. A UI that
+refuses the host there ("Update the app") counts as a failed check.
+
+The phone cores in `mobile/native` implement steps 1, 3 and 4, in Swift
+(`HatchAppCore`) and Kotlin (`dev.hatch.app.core`).
+`PlatformClient.describePlatformUi` and `downloadPlatformUi` fetch the
+package and check its bytes. `PlatformUiCheck.refusal` takes what the trust
+store read from the package and makes the identity and contract checks.
+Step 2 is the NSH trust store, which App packages already use. A host still
+has to wire these into its start-up, cache and fallback. The desktop host has
+no shared core for this yet.
+
+### Caching it
+
+- Keep the last package that passed every check, with its description,
+  per instance (the instance's origin). Keep it in the host's own cache
+  directory, never shared with another instance.
+- At each start, ask with `description_only: true` and compare `sha256`.
+  If it equals the cached package's, start the cached package; otherwise
+  download the package and check it again.
+- Open the cached package in the trust store every time it starts. A
+  revocation list applied since the download refuses a package whose key
+  or digest it names.
+- Replace the cached package only with one that passed every check. Never
+  delete the cached package because a download failed.
+
+### When the host runs the built-in copy
+
+The host starts the built-in copy, and says nothing to the user, when:
+
+- **No instance is signed in.** Sign-in and the instance picker always run
+  the built-in copy: before sign-in there is no credential to fetch with and
+  no trust to verify against. The built-in copy also covers switching
+  instances and signing out.
+- **The fetch failed**: the instance is unreachable, the request timed out,
+  the instance answered `PLATFORM_UI_UNAVAILABLE` or `unimplemented`, or the
+  stream broke off. Use the cached package for this instance if there is
+  one; otherwise use the built-in copy.
+- **A check failed** (bytes, signature, identity or host contract), or the
+  UI refused the host at `hello`. Use the built-in copy, and keep the cached
+  package only if it still passes every check.
+- **The engine failed to start** the instance's package.
+
+The host may fetch again later, for example on the next start or after
+`session.changed`. It never starts an unverified package, and it never
+falls back from the built-in copy to anything else.
+
+### What the platform UI may do
+
+Both copies get the `hatch.host.*` calls, which carry the user's session
+token. The host answers them only for an engine it started as the platform
+UI, from the built-in copy or from a package that passed the checks above.
+It decides this from how it started the engine, never from the
+capabilities a package declares. An App package is never the platform UI:
+a host refuses an App package whose id is `dev.hatch.app.platform-ui`, and
+App engines get no `hatch.host.*` calls. The instance is the authority for
+the account in either case. It can already act as the user, so serving
+the UI that holds the user's token gives it nothing new.
 
 ## Known gaps
 

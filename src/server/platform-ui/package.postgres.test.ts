@@ -1,0 +1,348 @@
+/**
+ * The platform UI package an instance serves, on a real PostgreSQL server:
+ * built from `packages/hatch-platform-ui` by the instance's build, signed by
+ * the release key that signs App packages, verifying against the same root
+ * before and after a key rotation and refused once its key is revoked, with
+ * a build number that never goes back, also when the instance is rolled
+ * back. Every credential may fetch it. Built and signed with the real pinned
+ * `nsh` and `hatch-nshpkg`.
+ */
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { createConnectTransport } from '@connectrpc/connect-web';
+import postgres from 'postgres';
+import { ulid } from 'ulid';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { PublicApiContext } from '../platform-api/auth';
+import { NSH_VERSION } from '../apps/native/nsh-toolchain';
+import { packageToolsAvailable } from '../apps/native/test-fixtures/package-source';
+import {
+  PLATFORM_UI_NSH_APP_ID,
+  readPlatformUiVersion,
+} from '../../../packages/hatch-platform-ui/scripts/identity';
+import { platformUiCapabilities } from '../../../packages/hatch-platform-ui/scripts/prepare';
+
+const adminUrl = process.env.HATCH_POSTGRES_TEST_DATABASE_URL;
+
+const fixture = vi.hoisted(() => ({
+  credential: undefined as PublicApiContext | undefined,
+}));
+const dataDir = await vi.hoisted(async () => {
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(`${tmpdir()}/hatch-platform-ui-pg-`);
+  process.env.HATCH_DATA_DIR = `${dir}/data`;
+  return dir;
+});
+
+vi.mock('../platform-api/auth', async () => {
+  const { publicApiError } = await import('../platform-api/errors');
+  return {
+    authenticatePublicApi: async () => {
+      if (!fixture.credential) throw publicApiError('UNAUTHORIZED');
+      return fixture.credential;
+    },
+  };
+});
+
+const user = { id: 'u1', email: 'owner@example.test', name: 'Owner' };
+const CREDENTIALS: Record<string, PublicApiContext> = {
+  session: {
+    run: null,
+    session: { id: 's1', expiresAt: new Date(Date.now() + 60_000) },
+    status: {
+      authenticated: true,
+      credentialType: 'session',
+      authority: 'platform',
+      expiresAt: null,
+      user,
+    },
+  },
+  'api-key': {
+    run: null,
+    status: {
+      authenticated: true,
+      credentialType: 'api-key',
+      authority: 'platform',
+      expiresAt: null,
+      user,
+      key: { id: 'k1', name: null },
+    },
+  },
+  run: {
+    run: { runId: 'r1', sessionId: 'as1', runnerId: 'rn1' },
+  } as PublicApiContext,
+};
+
+type Verified = {
+  ok: boolean;
+  error?: string;
+  app?: { id: string; name: string; version: string; build: number };
+  capabilities?: unknown;
+  keyId?: string;
+};
+
+describe.skipIf(!adminUrl || !packageToolsAvailable())(
+  'The platform UI package on PostgreSQL',
+  () => {
+    const database = `hatch_platform_ui_${process.pid}_${Date.now()}`;
+    let admin: postgres.Sql;
+    let platform: typeof import('~/db');
+    let keys: typeof import('../apps/native/signing-keys');
+    let nshpkg: typeof import('../apps/native/nshpkg');
+    let served: typeof import('./package');
+    let client: ReturnType<
+      typeof import('../../../packages/hatch-cli/src/client').cliClient
+    >;
+    /** Two instance builds of different commits. */
+    const builds = {
+      A: path.join(dataDir, 'build-a'),
+      B: path.join(dataDir, 'build-b'),
+    };
+
+    /** The public error code a call fails with, as the CLI reads it. */
+    async function failure(call: Promise<unknown>): Promise<string | null> {
+      const { publicError } =
+        await import('../../../packages/hatch-cli/src/client');
+      return call.then(
+        () => null,
+        (error: unknown) => publicError(error).code,
+      );
+    }
+
+    /** Download what the instance serves now into a file. */
+    async function download(name: string) {
+      const result = await client.server.platformUi({
+        descriptionOnly: false,
+      });
+      const file = path.join(dataDir, name);
+      await fs.writeFile(file, result.bytes);
+      return { ...result, file };
+    }
+
+    /** Verify `files` in order as a host trusting the instance's root
+     * would, keeping the builds it accepted in `state`. */
+    async function verify(state: string, ...files: string[]) {
+      const trust = await client.apps.nativePackage.trust();
+      const root = path.join(dataDir, `root-${ulid()}.pub`);
+      await fs.writeFile(root, trust.roots[0]!.publicKey);
+      const revocations = path.join(dataDir, `revocations-${ulid()}.json`);
+      await fs.writeFile(revocations, trust.revocations!.signed);
+      const { results } = await nshpkg.runNshpkg<{ results: Verified[] }>([
+        'verify',
+        '--root',
+        root,
+        '--revocations',
+        revocations,
+        '--state',
+        path.join(dataDir, state),
+        ...files,
+      ]);
+      return results;
+    }
+
+    beforeAll(async () => {
+      admin = postgres(adminUrl!, { max: 1, onnotice: () => {} });
+      await admin.unsafe(`create database "${database}"`);
+      const target = new URL(adminUrl!);
+      target.pathname = `/${database}`;
+      vi.stubEnv('DATABASE_URL', target.toString());
+      vi.stubEnv('SECRET', 'platform-ui-test-secret-at-least-32-characters');
+      vi.stubEnv('APP_URL', 'https://hatch.example.test');
+      const { runMigrations } = await import('~/db/migrate');
+      await runMigrations();
+      platform = await import('~/db');
+      keys = await import('../apps/native/signing-keys');
+      nshpkg = await import('../apps/native/nshpkg');
+      served = await import('./package');
+      const { buildPlatformUi } =
+        await import('../../../scripts/build-platform-ui');
+      for (const [label, out] of Object.entries(builds)) {
+        vi.stubEnv('HATCH_BUILD_COMMIT', label.toLowerCase().repeat(40));
+        vi.stubEnv('HATCH_BUILD_COMMIT_TIME', '2026-12-08T00:00:00Z');
+        await buildPlatformUi(out);
+      }
+      vi.stubEnv('HATCH_BUILD_COMMIT', '');
+      vi.stubEnv('HATCH_BUILD_COMMIT_TIME', '');
+      const { handlePlatformApiRequest } = await import('../platform-api/http');
+      const { cliClient } =
+        await import('../../../packages/hatch-cli/src/client');
+      client = cliClient(
+        createConnectTransport({
+          baseUrl: 'https://hatch.example.test/api/rpc',
+          useBinaryFormat: true,
+          fetch: async (input, init) =>
+            handlePlatformApiRequest(new Request(input, init)),
+        }),
+      );
+    }, 600_000);
+
+    afterAll(async () => {
+      await platform?.db.$client.end({ timeout: 1 });
+      await admin?.unsafe(`drop database if exists "${database}" with (force)`);
+      await admin?.end();
+      await fs.rm(dataDir, { recursive: true, force: true });
+      vi.unstubAllEnvs();
+    }, 30_000);
+
+    it('serves the signed package to every credential, and its description alone', async () => {
+      // An instance built without it says so.
+      vi.stubEnv('HATCH_PLATFORM_UI_DIR', path.join(dataDir, 'missing'));
+      fixture.credential = CREDENTIALS.session;
+      expect(
+        await failure(client.server.platformUi({ descriptionOnly: true })),
+      ).toBe('PLATFORM_UI_UNAVAILABLE');
+
+      vi.stubEnv('HATCH_PLATFORM_UI_DIR', builds.A);
+      // No native App was deployed: the first request creates the keys.
+      expect(await keys.readSigningKeys()).toBeNull();
+      const files: string[] = [];
+      for (const credential of ['session', 'api-key', 'run']) {
+        fixture.credential = CREDENTIALS[credential];
+        const {
+          package: description,
+          file,
+          bytes,
+        } = await download(`served-${credential}.nshpkg`);
+        files.push(file);
+        const state = (await keys.readSigningKeys())!;
+        expect(description).toEqual({
+          nshAppId: PLATFORM_UI_NSH_APP_ID,
+          version: `0.1.0+hostapi.${description.hostApi.major}.${description.hostApi.minor}.aaaaaaaaaaaa`,
+          build: 1,
+          hostApi: { major: 1, minor: expect.any(Number) },
+          commit: 'a'.repeat(40),
+          commitTime: '2026-12-08T00:00:00Z',
+          nshVersion: NSH_VERSION,
+          sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+          size: bytes.length,
+          keyId: state.activeReleaseKeyId,
+          bytecode: true,
+        });
+        // The signed version names the same host contract.
+        expect(readPlatformUiVersion(description.version)?.hostApi).toEqual(
+          description.hostApi,
+        );
+        // The description alone, for a host comparing its cached copy.
+        const alone = await client.server.platformUi({ descriptionOnly: true });
+        expect(alone.bytes.length).toBe(0);
+        expect(alone.package).toEqual(description);
+      }
+      // Every process serves the same bytes for a build and key.
+      expect(
+        new Set(await Promise.all(files.map((f) => fs.readFile(f, 'hex'))))
+          .size,
+      ).toBe(1);
+
+      // A host trusting the instance's root (the App packages' trust)
+      // accepts it: the platform UI's id, name, version and capabilities.
+      const [result] = await verify('host-trust', files[0]!);
+      expect(result).toMatchObject({
+        ok: true,
+        app: {
+          id: PLATFORM_UI_NSH_APP_ID,
+          name: 'Hatch',
+          build: 1,
+        },
+      });
+      expect(result!.capabilities).toEqual(platformUiCapabilities());
+
+      fixture.credential = undefined;
+      expect(
+        await failure(client.server.platformUi({ descriptionOnly: true })),
+      ).toBe('UNAUTHORIZED');
+    }, 120_000);
+
+    it('signs it with a rotated release key, and stops verifying a revoked one', async () => {
+      fixture.credential = CREDENTIALS['api-key'];
+      vi.stubEnv('HATCH_PLATFORM_UI_DIR', builds.A);
+      const before = await download('before-rotation.nshpkg');
+      const oldKey = before.package.keyId;
+
+      // A plain rotation: the next request is signed with the new key at
+      // the same build, which a host that accepted the old one takes, and
+      // the old key's package keeps verifying.
+      const rotation = await client.apps.nativePackage.rotateKey({
+        revokePrevious: false,
+      });
+      const rotated = await download('rotated.nshpkg');
+      expect(rotated.package).toMatchObject({
+        build: before.package.build,
+        keyId: rotation.keyId,
+      });
+      expect(rotated.package.sha256).not.toBe(before.package.sha256);
+      expect(
+        (await verify('rotation-trust', before.file, rotated.file)).map(
+          (result) => [result.ok, result.keyId, result.app?.build],
+        ),
+      ).toEqual([
+        [true, oldKey, before.package.build],
+        [true, rotation.keyId, before.package.build],
+      ]);
+      expect(await fs.readdir(served.platformUiPackagesDir())).toEqual([
+        `${rotated.package.build}-${(await readInputDigest(builds.A)).slice(0, 16)}-${rotation.keyId}.nshpkg`,
+      ]);
+
+      // A key that leaked: rotate and revoke it in one step. Its packages
+      // are refused under the new revocation list; the new one verifies.
+      const replaced = await client.apps.nativePackage.rotateKey({
+        revokePrevious: true,
+      });
+      expect(replaced).toMatchObject({
+        previousKeyId: rotation.keyId,
+        previousRevoked: true,
+      });
+      const resigned = await download('resigned.nshpkg');
+      expect(resigned.package.keyId).toBe(replaced.keyId);
+      expect(
+        (await verify('revocation-trust', rotated.file, resigned.file)).map(
+          (result) => result.ok,
+        ),
+      ).toEqual([false, true]);
+    }, 120_000);
+
+    it('never serves an older build, also after the instance rolls back', async () => {
+      fixture.credential = CREDENTIALS.run;
+      const builds_: number[] = [];
+      const files: string[] = [];
+      for (const [step, dir] of [
+        ['a', builds.A],
+        ['b', builds.B],
+        ['a-again', builds.A],
+      ] as const) {
+        vi.stubEnv('HATCH_PLATFORM_UI_DIR', dir);
+        const { package: description, file } = await download(
+          `rollback-${step}.nshpkg`,
+        );
+        builds_.push(description.build);
+        files.push(file);
+      }
+      const first = builds_[0]!;
+      expect(builds_).toEqual([first, first + 1, first + 2]);
+      // A host accepts each in turn: the rolled-back UI is a newer build.
+      expect(
+        (await verify(`rollback-trust-${ulid()}`, ...files)).map((result) => [
+          result.ok,
+          result.app?.version.endsWith('.aaaaaaaaaaaa')
+            ? 'A'
+            : result.app?.version.endsWith('.bbbbbbbbbbbb')
+              ? 'B'
+              : '?',
+        ]),
+      ).toEqual([
+        [true, 'A'],
+        [true, 'B'],
+        [true, 'A'],
+      ]);
+      // Only the build served now is kept.
+      expect(await fs.readdir(served.platformUiPackagesDir())).toHaveLength(1);
+    }, 120_000);
+  },
+);
+
+async function readInputDigest(dir: string): Promise<string> {
+  const description = JSON.parse(
+    await fs.readFile(path.join(dir, 'platform-ui.json'), 'utf8'),
+  ) as { inputDigest: string };
+  return description.inputDigest;
+}

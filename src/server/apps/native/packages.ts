@@ -145,11 +145,35 @@ function carriesBytecode(bytes: Buffer): boolean {
 
 const packing = new Map<string, Promise<void>>();
 
+/**
+ * A package input to sign: `stem` names its build and source (a deployment,
+ * an input digest), and the release key's id completes the file name in
+ * `dir`, so each key signs its own file.
+ */
+export type PackTarget = {
+  dir: string;
+  stem: string;
+  inputDir: string;
+  nshAppId: string;
+  appVersion: string;
+  build: number;
+};
+
+/** A signed package, as `signedPackage` read it. */
+export type SignedPackage = {
+  sha256: string;
+  size: number;
+  /** Id of the release key that signed it. */
+  keyId: string;
+  /** Whether it carries bytecode. */
+  bytecode: boolean;
+  bytes: Buffer;
+};
+
 /** Pack and sign `file` unless it exists; the first one written wins. */
 async function ensurePackage(
-  appId: string,
   file: string,
-  live: Awaited<ReturnType<typeof liveInput>>,
+  target: PackTarget,
   key: ReturnType<typeof activeReleaseKeyFiles>,
 ): Promise<void> {
   const exists = await fs
@@ -166,13 +190,13 @@ async function ensurePackage(
         await runNshpkg([
           'pack',
           '--input',
-          live.inputDir,
+          target.inputDir,
           '--id',
-          nshAppId(appId),
+          target.nshAppId,
           '--app-version',
-          NATIVE_PACKAGE_APP_VERSION,
+          target.appVersion,
           '--build',
-          String(live.build),
+          String(target.build),
           '--key',
           key.secret,
           '--cert',
@@ -225,23 +249,20 @@ async function pruneOthers(
 }
 
 /**
- * The signed package of `appId`'s live deployment, made now if missing.
- * Creates the instance's signing keys the first time.
+ * The package `resolve` names, packed and signed with the active release
+ * key now if it was not yet. Creates the instance's signing keys the first
+ * time. `resolve` runs again when what it names changed while packing.
  */
-export async function liveNativePackage(
-  appId: string,
-): Promise<LiveNativePackage> {
+export async function signedPackage<T extends PackTarget>(
+  resolve: () => Promise<T>,
+): Promise<{ target: T; signed: SignedPackage }> {
   for (let attempt = 1; ; attempt++) {
-    const live = await liveInput(appId);
+    const target = await resolve();
     const state = await ensureSigningKeys();
     const key = activeReleaseKeyFiles(state);
-    const dir = appNativePackagesDir(appId);
-    const file = path.join(
-      dir,
-      `${live.build}-${live.deploymentId}-${key.id}.nshpkg`,
-    );
+    const file = path.join(target.dir, `${target.stem}-${key.id}.nshpkg`);
     try {
-      await ensurePackage(appId, file, live, key);
+      await ensurePackage(file, target, key);
     } catch (error) {
       // A rotation that revoked this key deleted its secret while the
       // package was being signed with it: sign with the key active now. A
@@ -254,32 +275,57 @@ export async function liveNativePackage(
     try {
       bytes = await fs.readFile(file);
     } catch (error) {
-      // A newer activation (here or on another process) pruned this build
-      // between packing and reading: serve what is live now.
+      // A newer build (here or on another process) pruned this one between
+      // packing and reading: serve what is current now.
       if ((error as NodeJS.ErrnoException).code === 'ENOENT' && attempt < 5)
         continue;
       throw error;
     }
     const keys = state.releaseKeys.map((release) => release.id);
     await pruneOthers(
-      dir,
-      live.build,
+      target.dir,
+      target.build,
       path.basename(file),
       new Set(keys.slice(0, keys.indexOf(key.id))),
     );
     return {
-      appId,
-      deploymentId: live.deploymentId,
-      version: live.version,
-      build: live.build,
-      nshVersion: live.nshVersion,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-      size: bytes.length,
-      keyId: key.id,
-      bytecode: carriesBytecode(bytes),
-      bytes,
+      target,
+      signed: {
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+        size: bytes.length,
+        keyId: key.id,
+        bytecode: carriesBytecode(bytes),
+        bytes,
+      },
     };
   }
+}
+
+/**
+ * The signed package of `appId`'s live deployment, made now if missing.
+ * Creates the instance's signing keys the first time.
+ */
+export async function liveNativePackage(
+  appId: string,
+): Promise<LiveNativePackage> {
+  const { target: live, signed } = await signedPackage(async () => {
+    const live = await liveInput(appId);
+    return {
+      ...live,
+      dir: appNativePackagesDir(appId),
+      stem: `${live.build}-${live.deploymentId}`,
+      nshAppId: nshAppId(appId),
+      appVersion: NATIVE_PACKAGE_APP_VERSION,
+    };
+  });
+  return {
+    appId,
+    deploymentId: live.deploymentId,
+    version: live.version,
+    build: live.build,
+    nshVersion: live.nshVersion,
+    ...signed,
+  };
 }
 
 /**

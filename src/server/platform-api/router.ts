@@ -60,6 +60,7 @@ import { builderConfigured, builderStatus } from '~server/apps/builders';
 import { NSH_VERSION } from '~server/apps/native/nsh-toolchain';
 import { registerAppDeploymentApi } from './app-deployments';
 import { registerAppPackageApi } from './app-packages';
+import { getPlatformUiPackage } from './platform-ui-package';
 import { registerAppNativeGrantApi } from './app-native-grants';
 import { registerAppGlanceApi } from './app-glance';
 import { renameAppSlug, rollbackAppToVersion } from '~server/apps/manage';
@@ -1107,6 +1108,7 @@ export function registerPlatformApi(
       },
       builder: await builderStatus(),
     }),
+    getPlatformUiPackage,
   });
   router.service(PinService, {
     listPins: async (input, context) => {

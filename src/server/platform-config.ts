@@ -56,6 +56,20 @@ const appAiDefaultsSchema = z.object({
 });
 export type AppAiDefaults = z.infer<typeof appAiDefaultsSchema>;
 
+/**
+ * The platform UI package's build number and the package input it was
+ * raised for (`~server/platform-ui/package`): the number grows whenever the
+ * instance serves another input, so hosts never see an older build.
+ */
+const platformUiPackageSchema = z.object({
+  build: z.number().int().min(0),
+  inputDigest: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable(),
+});
+export type PlatformUiPackageState = z.infer<typeof platformUiPackageSchema>;
+
 type ConfigEntry<T> = {
   schema: z.ZodType<T>;
   /** Value used when no row exists (fresh install / key never written). */
@@ -110,6 +124,10 @@ const REGISTRY = {
     schema: appAiDefaultsSchema,
     fallback: { chatModelId: null, imageModelId: null },
   } satisfies ConfigEntry<AppAiDefaults>,
+  'platformUi.package': {
+    schema: platformUiPackageSchema,
+    fallback: { build: 0, inputDigest: null },
+  } satisfies ConfigEntry<PlatformUiPackageState>,
 } as const;
 
 export type PlatformConfigKey = keyof typeof REGISTRY;

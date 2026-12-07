@@ -12,8 +12,29 @@ const rejected = (...args: string[]) => {
 
 it('maps server info with the global flags', () => {
   expect(
-    parseServerCommand(['server', 'info', '--json', '--profile', 'w'], 0).flags,
-  ).toMatchObject({ json: true, profile: 'w' });
+    parseServerCommand(['server', 'info', '--json', '--profile', 'w'], 0),
+  ).toMatchObject({
+    command: { kind: 'info' },
+    flags: { json: true, profile: 'w' },
+  });
+});
+
+it('maps server platform-ui to a description or a download', () => {
+  expect(
+    parseServerCommand(['server', 'platform-ui', '--json'], 0),
+  ).toMatchObject({
+    command: { kind: 'platform-ui', out: undefined, force: false },
+    flags: { json: true },
+  });
+  expect(
+    parseServerCommand(
+      ['server', 'platform-ui', '--out', 'ui.nshpkg', '--force', '--json'],
+      0,
+    ).command,
+  ).toEqual({ kind: 'platform-ui', out: 'ui.nshpkg', force: true });
+  expect(
+    parseServerCommand(['server', 'platform-ui', '--out', '-'], 0).command,
+  ).toEqual({ kind: 'platform-ui', out: '-', force: false });
 });
 
 it('rejects unusable input before any request', () => {
@@ -22,6 +43,15 @@ it('rejects unusable input before any request', () => {
     ['server', 'status'],
     ['server', 'info', 'extra'],
     ['server', 'info', '--commit', 'abc'],
+    ['server', 'platform-ui', 'extra'],
+    ['server', 'platform-ui', '--force'],
+    ['server', 'platform-ui', '--out', ''],
+    ['server', 'platform-ui', '--out', '-', '--json'],
+    ['server', 'platform-ui', '--out', '-', '--force'],
+    ['server', 'platform-ui', '--description-only'],
+    ['server', 'platform-ui', '--timeout', '0'],
   ])
-    expect(rejected(...args)).toMatchObject({ code: 'invalid_arguments' });
+    expect(rejected(...args)).toMatchObject({
+      code: expect.stringMatching(/^invalid_(arguments|timeout)$/),
+    });
 });
