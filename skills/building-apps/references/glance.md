@@ -46,13 +46,14 @@ export const deliveryLock = (
 - Components: `Text` (`style` caption, footnote, body, headline, title,
   largeTitle; `weight`; `color`; `lines` 1-4; `align`; `monospacedDigits`),
   `Image` (`icon` from a fixed set of Tabler icon names, `size` sm/md/lg),
-  `HStack` / `VStack` / `ZStack` (`spacing`, `align`, `padding`: none, xs,
-  sm, md, lg, xl), `Spacer`, `Progress` (0-1), `Gauge` (`min`, `max`) and
+  `HStack` / `VStack` / `ZStack` (`spacing` and `padding`: none, xs, sm, md,
+  lg, xl; `align`: start, center, end), `Spacer`, `Progress` (0-1), `Gauge` (`min`, `max`) and
   `Button` (`action`, label between the tags). Colors: foreground, muted,
   primary, destructive, red, orange, amber, green, teal, blue, violet, pink;
   they follow the user's theme.
-- `bind="<key>"` shows `data[key]`; send new `data` to change values
-  without resending layouts. Keep layouts small: 64 nodes per layout, depth
+- `bind="<key>"` shows `data[key]`. A Live Activity `update` can send new
+  `data` alone; a widget `update` replaces the whole document, so it resends
+  the layouts with the new data. Keep layouts small: 64 nodes per layout, depth
   8, 200 characters of text, 32 data keys.
 - Widgets: a layout per size, `small`, `medium`, `large` (a missing size
   shows the first of these that exists). Live Activities: `lock` (required),
@@ -81,7 +82,8 @@ await glance.liveActivities.end({ key: 'order-1042' });
 ```
 
 - A widget's document is stored; phones draw it when the widget reloads.
-- A Live Activity reaches every signed-in iPhone. `update` and `end` replace
+- A Live Activity starts on every signed-in iPhone whose notifications are
+  on and that has given a push-to-start token. `update` and `end` replace
   only the parts they give. The whole push must fit 4096 bytes; a larger
   one fails with `GLANCE_PUSH_TOO_LARGE` and nothing changes. iOS ends an
   activity 8 hours after it starts.

@@ -545,6 +545,9 @@ class Checker {
           const max = typeof value.max === 'number' ? value.max : 1;
           if (!(max > min))
             this.fail(`${path}.max`, 'must be greater than min');
+          // Interpreters normalize by max - min, which must stay finite.
+          else if (!Number.isFinite(max - min))
+            this.fail(`${path}.max`, 'is too far from min');
         }
         if (value.value === undefined && value.bind === undefined) {
           this.fail(path, `${type} needs value or bind`);
@@ -639,6 +642,33 @@ function checkData(checker: Checker, data: unknown, path: string) {
  * limits. Returns the document as sent (it is already normalized: the
  * validator adds nothing) or the problems, each with a JSON path.
  */
+/** A surrogate without its pair. */
+const UNPAIRED_SURROGATE =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/** The path of the first key or string jsonb cannot store, if any. */
+function unstorableString(value: unknown, path: string): string | null {
+  const bad = (text: string) =>
+    text.includes('\u0000') || UNPAIRED_SURROGATE.test(text);
+  if (typeof value === 'string') return bad(value) ? path : null;
+  if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) {
+      const found = unstorableString(item, `${path}[${index}]`);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (isRecord(value)) {
+    for (const [key, item] of Object.entries(value)) {
+      const at = path === '$' ? key : `${path}.${key}`;
+      if (bad(key)) return at;
+      const found = unstorableString(item, at);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 export function validateGlanceDocument(
   value: unknown,
   surface: GlanceSurface,
@@ -705,6 +735,15 @@ export function validateGlanceDocument(
         `must be an App route starting with / (at most ${GLANCE_LIMITS.routeLength} characters)`,
       );
     }
+  }
+  // PostgreSQL's jsonb refuses U+0000 and unpaired surrogates: refuse them
+  // here, where the App learns which value, not as a failed write.
+  const unstorable = unstorableString(value, '$');
+  if (unstorable) {
+    checker.fail(
+      unstorable,
+      'contains U+0000 or an unpaired surrogate (a string cut inside an emoji)',
+    );
   }
   if (
     checker.issues.length === 0 &&

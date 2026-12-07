@@ -1834,7 +1834,7 @@ export function cliClient(transport: Transport) {
         }) => {
           const page = await apps.listAppGlanceWidgets(input);
           return {
-            appId: input.id,
+            appId: page.appId,
             widgets: page.widgets.map((widget) => ({
               widgetId: widget.widgetId,
               document: widget.document ?? null,

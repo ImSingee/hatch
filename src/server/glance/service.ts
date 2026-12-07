@@ -307,6 +307,7 @@ async function pushToStartTargets(now: Date) {
     .select({
       token: tokens.pushToStartToken,
       environment: destinations.apnsEnvironment,
+      destinationId: destinations.id,
     })
     .from(tokens)
     .innerJoin(destinations, eq(destinations.id, tokens.destinationId))
@@ -318,45 +319,73 @@ async function updateTargets(activityId: string, now: Date) {
   const tokens = schema.appLiveActivityTokens;
   const destinations = schema.notificationDestinations;
   return db
-    .select({ token: tokens.token, environment: destinations.apnsEnvironment })
+    .select({
+      token: tokens.token,
+      environment: destinations.apnsEnvironment,
+      destinationId: destinations.id,
+    })
     .from(tokens)
     .innerJoin(destinations, eq(destinations.id, tokens.destinationId))
     .innerJoin(schema.session, eq(schema.session.id, destinations.sessionId))
     .where(and(eq(tokens.activityId, activityId), liveDevice(now)));
 }
 
+/** A push target with the device it was registered for. */
+type DeviceTarget = GlancePushTarget & { destinationId: string };
+
 function usable(
-  rows: { token: string | null; environment: string | null }[],
-): GlancePushTarget[] {
+  rows: {
+    token: string | null;
+    environment: string | null;
+    destinationId: string;
+  }[],
+): DeviceTarget[] {
   return rows.flatMap((row) =>
     row.token &&
     (row.environment === 'sandbox' || row.environment === 'production')
-      ? [{ token: row.token, environment: row.environment }]
+      ? [
+          {
+            token: row.token,
+            environment: row.environment,
+            destinationId: row.destinationId,
+          },
+        ]
       : [],
   );
 }
 
-/** Push, then forget the tokens APNs says are gone. */
+/**
+ * Push, then forget the tokens APNs says are gone: only the registration
+ * that was sent, since the token may have moved to another device (or
+ * environment) while the push was out.
+ */
 async function fanOut(
   kind: 'start' | 'update',
-  targets: GlancePushTarget[],
+  targets: DeviceTarget[],
   body: string,
   deps: GlancePushDeps,
 ): Promise<GlanceDelivery> {
   const outcomes = await sendLiveActivityPushes(targets, body, deps);
-  const dead = targets
-    .filter((_, index) => outcomes[index] === 'dead')
-    .map((target) => target.token);
-  for (const token of dead) {
+  const dead = targets.filter((_, index) => outcomes[index] === 'dead');
+  for (const { token, destinationId } of dead) {
     if (kind === 'start') {
+      const tokens = schema.notificationGlanceTokens;
       await db
-        .update(schema.notificationGlanceTokens)
+        .update(tokens)
         .set({ pushToStartToken: null })
-        .where(eq(schema.notificationGlanceTokens.pushToStartToken, token));
+        .where(
+          and(
+            eq(tokens.destinationId, destinationId),
+            eq(tokens.pushToStartToken, token),
+          ),
+        );
     } else {
+      const tokens = schema.appLiveActivityTokens;
       await db
-        .delete(schema.appLiveActivityTokens)
-        .where(eq(schema.appLiveActivityTokens.token, token));
+        .delete(tokens)
+        .where(
+          and(eq(tokens.destinationId, destinationId), eq(tokens.token, token)),
+        );
     }
   }
   return delivery(outcomes);
@@ -513,8 +542,10 @@ async function changeActivity(
         409,
       );
     }
+    // Strictly after the current version, so a change is never stamped as
+    // the start itself (catch-ups compare the two).
     const at = new Date(
-      Math.max(clock(deps).getTime(), current.updatedAt.getTime()),
+      Math.max(clock(deps).getTime(), current.updatedAt.getTime() + 1),
     );
     const next = change(current, at);
     const merged: ActivityRow = { ...current, ...next.set, updatedAt: at };
@@ -709,7 +740,7 @@ export async function endLiveActivityAsOperator(
 async function deviceDestination(sessionId: string) {
   const destination = await db.query.notificationDestinations.findFirst({
     where: { sessionId, type: 'device' },
-    columns: { id: true, apnsEnvironment: true, enabled: true },
+    columns: { id: true },
   });
   if (!destination) {
     throw glanceError(
@@ -851,19 +882,29 @@ export async function registerLiveActivityToken(
     return row;
   });
   if (value === null) return;
+  const ended = activity.state === 'ended';
   const changed =
-    activity.state === 'ended' ||
-    activity.updatedAt.getTime() > activity.startedAt.getTime();
-  const environment = destination.apnsEnvironment;
-  // A device whose notifications are off gets no pushes, catch-ups included.
-  if (!changed || !environment || !destination.enabled) return;
+    ended || activity.updatedAt.getTime() > activity.startedAt.getTime();
+  if (!changed) return;
+  // Read after the wait for the lock: notifications turned off meanwhile
+  // mean no catch-up either.
+  const current = await db.query.notificationDestinations.findFirst({
+    where: { id: destination.id },
+    columns: { enabled: true, apnsEnvironment: true },
+  });
+  const environment = current?.apnsEnvironment;
+  if (!current?.enabled || !environment) return;
   const encoded = encodeLiveActivityPayload(
-    liveActivityPayload(
-      activity.state === 'ended' ? 'end' : 'update',
-      pushState(activity),
-      { now },
-    ),
+    liveActivityPayload(ended ? 'end' : 'update', pushState(activity), {
+      // The version's own time: a later change's push must not be older.
+      now: ended ? now : activity.updatedAt,
+    }),
   );
   if (!encoded.fits) return;
-  await fanOut('update', [{ token: value, environment }], encoded.body, deps);
+  await fanOut(
+    'update',
+    [{ token: value, environment, destinationId: destination.id }],
+    encoded.body,
+    deps,
+  );
 }

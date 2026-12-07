@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -27,6 +28,19 @@ describe.skipIf(!adminUrl)('Live Activities on PostgreSQL', () => {
     const url = new URL(adminUrl!);
     url.pathname = `/${database}`;
     vi.stubEnv('DATABASE_URL', url.toString());
+    // Keys of its own, so the instance's APNs settings cannot change which
+    // environments a push may use; the sender is injected anyway.
+    for (const environment of ['SANDBOX', 'PRODUCTION']) {
+      vi.stubEnv(`HATCH_APNS_${environment}_KEY_ID`, 'KEY1234567');
+      vi.stubEnv(
+        `HATCH_APNS_${environment}_PRIVATE_KEY`,
+        generateKeyPairSync('ec', { namedCurve: 'P-256' })
+          .privateKey.export({ format: 'pem', type: 'pkcs8' })
+          .toString(),
+      );
+    }
+    vi.stubEnv('HATCH_APNS_TEAM_ID', 'TEAM123456');
+    vi.stubEnv('HATCH_APNS_TOPIC', 'app.hatch.mobile');
     const { runMigrations } = await import('~/db/migrate');
     await runMigrations();
     platform = await import('~/db');

@@ -132,6 +132,28 @@ describe('glance documents', () => {
       'data.ok',
     ]);
   });
+
+  it('refuses what PostgreSQL cannot store and spans that overflow', () => {
+    const emoji = '😀';
+    const layout = (node: GlanceNode) => ({ v: 1, layouts: { small: node } });
+    // A whole emoji is fine; one cut in half, or U+0000, is not.
+    expect(paths(layout(text(`ok ${emoji}`)), 'widget')).toEqual([]);
+    expect(paths(layout(text(`cut ${emoji.slice(0, 1)}`)), 'widget')).toEqual([
+      'layouts.small.text',
+    ]);
+    expect(
+      paths({ ...layout(text('x')), data: { note: 'a\u0000b' } }, 'widget'),
+    ).toEqual(['data.note']);
+    expect(
+      paths(
+        layout({ type: 'gauge', value: 0, min: -1e308, max: 1e308 }),
+        'widget',
+      ),
+    ).toEqual(['layouts.small.max']);
+    expect(
+      paths(layout({ type: 'gauge', value: 50, min: 0, max: 100 }), 'widget'),
+    ).toEqual([]);
+  });
 });
 
 describe('the interpreters’ generated glance assets', () => {

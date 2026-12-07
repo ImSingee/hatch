@@ -1406,6 +1406,8 @@ message ListAppGlanceWidgetsResponse {
   repeated AppGlanceWidget widgets = 1;
   // Set when more widgets follow.
   optional string next_cursor = 2;
+  // The App's id, also when the request named it by slug.
+  string app_id = 3;
 }
 
 message AppLiveActivity {

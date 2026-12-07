@@ -309,6 +309,10 @@ describe('the App glance endpoints', () => {
     });
     expect(next.widgets.map((widget) => widget.widgetId)).toEqual(['water']);
     expect(next.nextCursor).toBeNull();
+    // A wrong signature is refused while the same call would succeed.
+    const forged = await call('widgets/update', widgetInput, 'another-secret');
+    expect(forged.status).toBe(403);
+    expect(await errorOf(forged)).toBe('FORBIDDEN');
 
     // Granted but not declared by the live deployment: not in effect.
     await db
@@ -323,9 +327,6 @@ describe('the App glance endpoints', () => {
     expect(await errorOf(await call('widgets/remove', { id: 'water' }))).toBe(
       'GLANCE_NOT_GRANTED',
     );
-    expect(
-      (await call('widgets/update', widgetInput, 'another-secret')).status,
-    ).toBe(403);
     expect(pushes).toEqual([]);
   });
 
@@ -499,6 +500,67 @@ describe('Live Activities', () => {
     const stamps = pushes.map((push) => JSON.parse(push.payload).aps.timestamp);
     expect(stamps).toHaveLength(2);
     expect(stamps[1]).toBeGreaterThanOrEqual(stamps[0]);
+  });
+
+  it('catch up a token after an update in the same millisecond as the start', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    const at = new Date('2026-12-07T10:00:00Z');
+    const fixed = { ...deps, now: () => at };
+    const { activity } = await glance.startLiveActivity(
+      APP,
+      startInput(),
+      fixed,
+    );
+    await glance.updateLiveActivity(
+      APP,
+      { id: activity.id, data: { ...DELIVERY.data, eta: '1 min' } },
+      fixed,
+    );
+    pushes = [];
+    await glance.registerLiveActivityToken(
+      's1',
+      { activityId: activity.id, token: TOKEN.a },
+      fixed,
+    );
+    expect(pushes.map((push) => push.deviceToken)).toEqual([TOKEN.a]);
+    expect(JSON.parse(pushes[0].payload).aps['content-state'].data.eta).toBe(
+      '1 min',
+    );
+  });
+
+  it('forget a dead token only for the device it was sent to', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    const { activity } = await glance.startLiveActivity(
+      APP,
+      startInput(),
+      deps,
+    );
+    await glance.registerLiveActivityToken('s1', {
+      activityId: activity.id,
+      token: TOKEN.a,
+    });
+    // While the sandbox push is out, the token moves to another device;
+    // the sandbox answer is about the old registration only.
+    const moving = async (request: ApnsSendRequest) => {
+      await glance.registerLiveActivityToken(
+        's2',
+        { activityId: activity.id, token: TOKEN.a },
+        deps,
+      );
+      pushes.push(request);
+      return { status: 410, reason: 'Unregistered' } as ApnsSendResult;
+    };
+    await glance.updateLiveActivity(
+      APP,
+      { id: activity.id, data: { ...DELIVERY.data, eta: '2 min' } },
+      { send: moving },
+    );
+    expect(
+      (await db.query.appLiveActivityTokens.findMany()).map((row) => [
+        row.destinationId,
+        row.token,
+      ]),
+    ).toEqual([['d2', TOKEN.a]]);
   });
 
   it('refuse a push over 4096 bytes before storing anything', async () => {

@@ -54,11 +54,13 @@ export function glanceDeliveryMessage(delivery: GlanceDelivery) {
 export function registerAppGlanceApi(router: ConnectRouter): void {
   router.rpc(AppService.method.listAppGlanceWidgets, async (input) => {
     try {
-      const page = await listGlanceWidgets(await appId(input.id), {
+      const id = await appId(input.id);
+      const page = await listGlanceWidgets(id, {
         limit: input.limit,
         cursor: input.cursor,
       });
       return {
+        appId: id,
         widgets: page.widgets.map((widget) => ({
           widgetId: widget.widgetId,
           document: widget.document as unknown as JsonObject,

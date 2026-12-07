@@ -172,9 +172,10 @@ SDK): `GLANCE_NOT_GRANTED` (403), `GLANCE_INVALID_REQUEST` and
 - `start` takes a `key` (unique among the App's active activities), the
   layouts (`lock` required), data, route, the required `alert`, and
   optionally `staleAt` and `relevance` (0-100). `update` and `end` name the
-  activity by `id` or `key`; each of `layouts`, `data` and `route` given
-  replaces the current one and is kept when omitted (`route: null` clears
-  it). `end` may set `dismissAt`.
+  activity by `id` or `key`; each of `layouts` and `data` given replaces the
+  current one and is kept when omitted. Only `update` takes `route`
+  (`route: null` clears it), `staleAt` and `relevance`; `end` may set
+  `dismissAt`.
 - Each call that pushes answers with `delivery`: iOS devices addressed,
   pushes APNs accepted and pushes that failed, and `android: "unsupported"`.
 - iOS ends an activity 8 hours after it started; the platform then lists it
@@ -233,9 +234,11 @@ priority 10):
   `content-state`, an `alert` (iOS requires one to start) and
   `input-push-token: 1`, which asks iOS 18 and later for the activity's
   update token.
-- Every push carries the activity's whole current state (`stale-date` and
-  `relevance-score` included), so a device that missed one still shows the
-  latest. `end` carries `dismissal-date` when the App set `dismissAt`.
+- Every push carries the activity's whole current document as
+  `content-state`, so a device that missed one still shows the latest.
+  `start` and `update` add `stale-date` and `relevance-score` when they are
+  set; `end` carries neither, and carries `dismissal-date` when the App set
+  `dismissAt`.
 - **update** and **end** go to each activity's own update token, which the
   device registers after the activity starts. A token registered after an
   update or an end immediately receives the current state.
