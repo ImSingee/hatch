@@ -541,6 +541,58 @@ test('keeps the open chat and its draft while new chats push it off the first pa
   expect(app.value('label:Message')).toBe('Half a thought');
 });
 
+test('keeps the draft as the window crosses the wide/narrow width', async () => {
+  const server = instance([quietChat()]);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.type('label:Message', 'Half a thought');
+  // Narrow, the chat is a page pushed over the list; wide again, beside it.
+  await app.setViewport(600, 760);
+  await app.waitFor('text:Swapped.');
+  expect(app.value('label:Message')).toBe('Half a thought');
+  await app.setViewport(1100, 760);
+  await app.waitFor('text:Swapped.');
+  expect(app.value('label:Message')).toBe('Half a thought');
+});
+
+test('stops following a chat once another one opens', async () => {
+  const running: Chat = {
+    ...quietChat(),
+    activity: 'working',
+    activeRun: { id: 'r2', status: 'running', startedAt: at(6), userTurn: 0 },
+  };
+  const other: Chat = { id: 'c2', title: 'Compost', updatedAt: at(4) };
+  // The stream breaks off each time before the run ends.
+  const server = instance([running, other], {
+    r2: () => sse([{ seq: 1, event: { type: 'assistant_start' } }]),
+  });
+  const streamReads = () =>
+    app.requests().filter((request) => request.url.includes('/runs/r2/'))
+      .length;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => streamReads() > 0);
+  await app.press('text:Compost');
+  await app.clock?.runFor(1_000);
+  const reads = streamReads();
+  await app.clock?.runFor(30_000);
+  expect(streamReads()).toBe(reads);
+});
+
 test('follows a run started elsewhere after one that saved no reply', async () => {
   const chat: Chat = {
     ...quietChat(),

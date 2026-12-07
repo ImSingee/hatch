@@ -3,12 +3,13 @@
  * delete from a swipe or the context menu) beside the open chat on wide
  * panes, before it on narrow ones (`ListDetailPage`).
  */
-import { Storage, cleanup } from 'nsh';
+import { Storage, cleanup, computed, effect, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
   Button,
   Dialog,
+  Each,
   IconAlertTriangle,
   IconMessages,
   IconPencil,
@@ -38,6 +39,8 @@ import {
 import type { ReadState, SessionList } from '../core/sessions';
 import type { SessionSummary } from '../core/types';
 import { Chat } from './Chat';
+import { createChat } from './chat-state';
+import type { ChatState } from './chat-state';
 import type { Ctx } from './context';
 import { errorText, isCancelled, shortTime } from './context';
 
@@ -217,6 +220,39 @@ export function Agent(props: { ctx: Ctx }) {
     }
   };
 
+  /** The open chat's state lives here, beside the layout: `ListDetailPage`
+   * builds the detail view again when the pane crosses the wide/narrow
+   * width, and the draft, its attachments and the followed run stay. It
+   * goes when another chat opens or the chat leaves the list. */
+  const openId = computed(() => {
+    const id = selected();
+    return id !== null && list().sessions.some((row) => row.id === id)
+      ? id
+      : null;
+  });
+  const opened = signal<{ id: string; chat: ChatState } | null>(null);
+  effect(() => {
+    const id = openId();
+    untracked(() => {
+      if (id === null) return opened.set(null);
+      const chat = createChat(
+        ctx,
+        id,
+        () => void refresh(),
+        () => {
+          const summary = list().sessions.find((session) => session.id === id);
+          return summary ? `${summary.updatedAt} ${summary.activity}` : null;
+        },
+      );
+      opened.set({ id, chat });
+    });
+  });
+
+  const chatOf = (id: string): ChatState[] => {
+    const open = opened();
+    return open?.id === id ? [open.chat] : [];
+  };
+
   const rows = (): Row[] =>
     list().sessions.map((row) => ({
       ...row,
@@ -301,20 +337,9 @@ export function Agent(props: { ctx: Ctx }) {
         detailTitle={(row) => row.title || t('agent.untitled')}
         detailScroll={false}
         renderDetail={(row) => (
-          <Chat
-            ctx={ctx}
-            sessionId={row().id}
-            onChange={() => void refresh()}
-            changed={() => {
-              const id = row().id;
-              const summary = list().sessions.find(
-                (session) => session.id === id,
-              );
-              return summary
-                ? `${summary.updatedAt} ${summary.activity}`
-                : null;
-            }}
-          />
+          <Each of={chatOf(row().id)}>
+            {(chat) => <Chat ctx={ctx} chat={chat()} />}
+          </Each>
         )}
       />
       <Dialog

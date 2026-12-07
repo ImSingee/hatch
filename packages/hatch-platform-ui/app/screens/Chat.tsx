@@ -21,13 +21,12 @@ import {
   Menu,
   Text,
   Toast,
-  signal,
 } from '@hatch/ui';
-import type { AskDraft, Attachment } from '@hatch/ui';
+import type { Attachment } from '@hatch/ui';
 import type { ChatItem, NoticeKind, Step } from '../core/transcript';
 import type { PickSource } from '../host/api';
-import { createChat, ready } from './chat-state';
-import type { Upload } from './chat-state';
+import { ready } from './chat-state';
+import type { ChatState, Upload } from './chat-state';
 import type { Ctx } from './context';
 import { errorText } from './context';
 
@@ -161,23 +160,13 @@ const SOURCE_ICON = {
   camera: IconCamera,
 };
 
-export function Chat(props: {
-  ctx: Ctx;
-  sessionId: string;
-  /** The chat changed: the list reads it again. */
-  onChange: () => void;
-  /** Its latest change as the list read it (see `createChat`). */
-  changed?: () => string | null;
-}) {
-  const chat = createChat(
-    props.ctx,
-    props.sessionId,
-    props.onChange,
-    props.changed,
-  );
-  // Kept here, not in the card: the thread remakes a row that scrolled far
-  // away.
-  const drafts = signal<Record<string, AskDraft>>({});
+/** The view of a chat whose state (`createChat`) its owner keeps, so the
+ * view can be built again without losing a draft or the followed run. */
+export function Chat(props: { ctx: Ctx; chat: ChatState }) {
+  const { chat } = props;
+  // Kept in the chat, not in the card: the thread remakes a row that
+  // scrolled far away.
+  const drafts = chat.askDrafts;
   const openUrl = (url: string) => {
     props.ctx.host.openUrl(url).catch((error) => {
       Toast.error(errorText(error));
@@ -300,6 +289,8 @@ export function Chat(props: {
       <Composer
         label={t('chat.message')}
         placeholder={t('chat.placeholder')}
+        value={chat.text()}
+        onChange={(value) => chat.text.set(value)}
         running={chat.running()}
         onStop={() => {
           chat.stop().catch((error) => Toast.error(errorText(error)));

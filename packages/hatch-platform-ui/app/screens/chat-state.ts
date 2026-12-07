@@ -4,6 +4,7 @@
  */
 import { batch, cleanup, computed, effect, signal, untracked } from 'nsh';
 import { UiError, UnauthenticatedError } from '../core/errors';
+import type { AskDraft } from '@hatch/ui';
 import type { MessageImage, RunCreated } from '../core/instance';
 import { initialStreamState, reduceStreamEvent } from '../core/stream';
 import type { StreamState } from '../core/stream';
@@ -115,6 +116,11 @@ export function createChat(
   const answering = signal(false);
   const uploads = signal<Upload[]>([]);
   const sending = signal(false);
+  /** What is typed in the composer, and the answers drafted to each
+   * question: kept with the chat, not its view, which the layout rebuilds
+   * when the pane crosses the wide/narrow width. */
+  const text = signal('');
+  const askDrafts = signal<Record<string, AskDraft>>({});
   let alive = true;
   let following: string | null = null;
   let controller: AbortController | null = null;
@@ -565,6 +571,8 @@ export function createChat(
     answering,
     uploads,
     sending,
+    text,
+    askDrafts,
     reload: open,
     answer,
     stop,
