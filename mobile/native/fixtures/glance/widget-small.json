@@ -1,0 +1,54 @@
+{
+  "v": 1,
+  "layouts": {
+    "small": {
+      "type": "stack",
+      "axis": "v",
+      "spacing": "sm",
+      "padding": "md",
+      "children": [
+        {
+          "type": "stack",
+          "axis": "h",
+          "spacing": "xs",
+          "align": "center",
+          "children": [
+            {
+              "type": "image",
+              "icon": "droplet",
+              "size": "sm",
+              "color": "blue"
+            },
+            {
+              "type": "text",
+              "text": "Water",
+              "style": "caption",
+              "color": "muted"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "bind": "glasses",
+          "text": "0",
+          "style": "title",
+          "weight": "bold",
+          "monospacedDigits": true
+        },
+        {
+          "type": "spacer"
+        },
+        {
+          "type": "progress",
+          "bind": "goal",
+          "color": "blue"
+        }
+      ]
+    }
+  },
+  "data": {
+    "glasses": "5 of 8",
+    "goal": 0.625
+  },
+  "route": "/today"
+}

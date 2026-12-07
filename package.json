@@ -40,6 +40,7 @@
     "drizzle:studio": "drizzle-kit studio",
     "platform-api:generate": "tsx scripts/generate-platform-api.ts",
     "platform-api:check": "tsx scripts/generate-platform-api.ts --check",
+    "glance:generate": "tsx scripts/generate-glance.ts",
     "mobile:start": "pnpm --dir mobile start",
     "mobile:check": "pnpm --dir mobile check:types",
     "mobile:test": "pnpm --dir mobile test",

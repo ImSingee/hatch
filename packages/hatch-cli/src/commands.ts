@@ -287,7 +287,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['app', 'native', 'list'],
     usage: 'app native list <id-or-slug> [--json]',
     description:
-      "List the native capabilities (device features such as health, widget or media) the App's live deployment declares in app.native, with the platform's catalog version. Each carries state granted (declared and granted: native shells let the App use it), ungranted (declared, not granted) or undeclared (a grant kept from a deployment that declared it; not in effect), sensitive (each device also asks its user before the App uses it), the declared params, and for a grant its params, the params in effect (granted and declared), grantedAt and grantedBy (a user id, or agent for the platform Agent). native is false when the live deployment has no native frontend.",
+      "List the native capabilities (device features such as health, widget or media) the App's live deployment declares in app.native, with the platform's catalog version. Each carries state granted (declared and granted: native shells let the App use it), ungranted (declared, not granted), lapsed (granted, but none of the granted param values is declared any more; not in effect) or undeclared (a grant kept from a deployment that declared it; not in effect), sensitive (each device also asks its user before the App uses it), the declared params, and for a grant its params, the params in effect (granted and declared), grantedAt and grantedBy (a user id, or agent for the platform Agent). native is false when the live deployment has no native frontend.",
   },
   {
     path: ['app', 'native', 'grant'],
@@ -301,6 +301,26 @@ const definitions: readonly CliCommandDefinition[] = [
     usage: 'app native revoke <id-or-slug> <capability> [--json]',
     description:
       "Revoke a native capability's grant; a capability without one is left as it is. Side effect: native shells stop giving the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps it until then. Prints the App's capabilities.",
+  },
+  {
+    path: ['app', 'glance', 'widgets'],
+    usage:
+      'app glance widgets <id-or-slug> [--limit <1-100>] [--cursor <next-cursor>] [--json]',
+    description:
+      "List the home-screen widget layouts the App's backend stored with @hatch/app/glance (widgets.update), one per widget id in id order, with the glance document devices draw (its layouts per size: small, medium, large; data; route) and updatedAt. Pages hold --limit widgets (default 50); pass the printed nextCursor as --cursor for the next page. Read-only. The App changes them itself; it needs the widget native capability declared and granted. The list is empty while the App is archived or that grant is not in effect; the layouts are kept and listed again once it is.",
+  },
+  {
+    path: ['app', 'glance', 'activities'],
+    usage:
+      'app glance activities <id-or-slug> [--state active|ended|all] [--limit <1-100>] [--cursor <next-cursor>] [--json]',
+    description:
+      "List the App's Live Activities, newest first: id, the App's key, state (active or ended; iOS ends an activity 8 hours after it started, and it is then listed as ended), the current glance document, staleAt, relevance, dismissAt, startedAt, updatedAt and endedAt. --state defaults to active; all lists both. Pages hold --limit activities (default 50); pass the printed nextCursor as --cursor for the next page. Read-only.",
+  },
+  {
+    path: ['app', 'glance', 'end'],
+    usage: 'app glance end <id-or-slug> <activity-id> [--json]',
+    description:
+      "End an active Live Activity of the App. Side effect: the end is pushed to the iOS devices that hold the activity's update token and are enabled and signed in (an accepted push does not mean the device showed it); its last content stays on the lock screen until iOS removes it, and the App can no longer update it. Needs no native grant, so activities can be ended after the grant is revoked. Prints the activity and where the push went (iOS devices addressed, sent, failed; Android is always unsupported). Refused with LIVE_ACTIVITY_ENDED when it has already ended, NOT_FOUND for an unknown id.",
   },
   {
     path: ['app', 'kv', 'list'],
@@ -991,6 +1011,8 @@ export const commandGroups: Readonly<Record<string, string>> = {
   'app ai': "Choose the models Apps' AI roles use and read an App's AI calls.",
   'app native':
     'List, grant and revoke the native capabilities an App declares.',
+  'app glance':
+    "Inspect an App's widget layouts and Live Activities, and end an activity.",
   'app kv': 'Read and write App key-value data.',
   'app data-table': 'Inspect and change App data tables.',
   'app db': 'Query App databases.',

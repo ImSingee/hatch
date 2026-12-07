@@ -109,6 +109,16 @@ const definitions = {
     400,
     'The params go beyond what the live deployment declares.',
   ],
+  DEVICE_NOT_REGISTERED: [
+    Code.FailedPrecondition,
+    409,
+    'Register this device for notifications (RegisterDevice) first.',
+  ],
+  LIVE_ACTIVITY_ENDED: [
+    Code.FailedPrecondition,
+    409,
+    'The Live Activity has ended.',
+  ],
   GATEWAY_TIMEOUT: [
     Code.DeadlineExceeded,
     504,
@@ -131,6 +141,8 @@ const DOMAIN_CODES = {
   'nativeGrants.unknownCapability': 'NATIVE_CAPABILITY_UNKNOWN',
   'nativeGrants.notDeclared': 'NATIVE_CAPABILITY_NOT_DECLARED',
   'nativeGrants.paramsNotDeclared': 'NATIVE_CAPABILITY_PARAMS_NOT_DECLARED',
+  DEVICE_NOT_REGISTERED: 'DEVICE_NOT_REGISTERED',
+  GLANCE_ACTIVITY_ENDED: 'LIVE_ACTIVITY_ENDED',
 } as const satisfies Record<string, PublicErrorCode>;
 
 export function publicApiError(code: PublicErrorCode, message?: string) {

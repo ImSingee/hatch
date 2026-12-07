@@ -582,7 +582,9 @@ What the shared key does and does not protect:
   alert plus `h: { v: 1, kid, c }` where `c` is AES-256-GCM in CryptoKit
   combined layout (nonce ‖ ciphertext ‖ tag) with AAD `hatch-push-v1|<kid>`,
   and set `mutable-content: 1` so the Notification Service Extension decrypts
-  it. Apple sees no notification text from Hatch.
+  it. Apple sees no notification text from Hatch. Live Activity pushes are the
+  exception: ActivityKit draws their content itself, so it travels in plaintext
+  ([glance.md](glance.md#live-activities-on-ios)).
 - The extension only authenticates pushes that invoke it. A push marked
   `mutable-content` that it cannot decrypt is shown as coming from an
   unverified source, without sender text. iOS runs the extension only when the

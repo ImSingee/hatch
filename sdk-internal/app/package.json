@@ -43,6 +43,14 @@
       "types": "./dist/apps.d.ts",
       "default": "./dist/apps.js"
     },
+    "./glance": {
+      "types": "./dist/glance.d.ts",
+      "default": "./dist/glance.js"
+    },
+    "./glance/jsx-runtime": {
+      "types": "./dist/glance-jsx-runtime.d.ts",
+      "default": "./dist/glance-jsx-runtime.js"
+    },
     "./native": {
       "types": "./dist/native.d.ts",
       "default": "./dist/native.js"

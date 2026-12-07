@@ -542,6 +542,27 @@ revoking. The second gate of sensitive capabilities, each device user's
 consent, is kept on the device and changed only in the shell's settings: it is
 bound to the device, so it has no CLI command. No Agent Tool is added.
 
+## App widgets and Live Activities: CLI only, no Agent Tool
+
+`hatch app glance widgets|activities|end` calls `AppService/ListAppGlanceWidgets`,
+`ListAppLiveActivities` and `EndAppLiveActivity`, which use the same
+`src/server/glance/service.ts` service as the App runtime endpoints under
+`/api/app/<id>/glance/` that the App's backend calls with
+`@hatch/app/glance`. There is no Web UI for them yet; the CLI is the whole
+operator surface: the stored widget layouts with their documents (while
+the App may use widgets), the Live
+Activities with state, content and times, both lists paged, and ending one. Sessions,
+API keys and Run JWTs have the same authority, and ending needs no native
+grant. No Agent Tool is added.
+
+Two operations are named exceptions, bound to the caller's native login
+session: `NotificationService/RegisterGlanceTokens` (the device's Live
+Activity push-to-start and widget push tokens) and
+`RegisterLiveActivityToken` (one activity's update token on the device).
+Like `RegisterDevice`, they register the calling phone's own APNs tokens
+beside its notification destination, which a CLI or a Run has none of, so
+they have no CLI command. The CLI never prints device tokens.
+
 ## Known gaps
 
 `AgentService` (model catalog, reading a chat's transcript, starting a chat)

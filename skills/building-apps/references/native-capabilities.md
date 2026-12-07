@@ -50,6 +50,9 @@ app: {
   asks: the declaration does nothing until the capability is granted.
 - No capability is implemented in the shells yet. Declare one only when the
   user asks for it, and build the App so it works without it (below).
+- `widget` and `live-activity` are used from the backend:
+  [Home-screen widgets and Live Activities](glance.md). The platform side
+  works today; phones draw them once the shells ship their interpreters.
 
 ## Granting
 
@@ -93,8 +96,8 @@ if (await native.supports('health')) {
 - `native.call(id, method, args)` calls a capability (each capability
   documents its methods when it lands). It fails with code
   `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` when `supports(id)` is false; an
-  unknown method fails with `unimplemented`, and a capability's own errors
-  keep their codes.
+  unknown method fails with `ERR_NSH_HOST_ERROR` (no handler of that name),
+  and a capability's own errors keep their codes.
 - A capability's native components render nothing in an App that does not
   hold it.
 

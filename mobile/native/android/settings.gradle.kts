@@ -1,6 +1,7 @@
 // Hatch's native App runtime on Android, built on its own for its tests
-// (`core`: JVM unit tests; `runtime`: engine tests on a device). The Expo
-// app includes the same two projects (see mobile/plugins).
+// (`core`: JVM unit tests; `runtime`: engine tests on a device; `glance`:
+// the glance interpreter's JVM unit tests). The Expo app includes `core` and
+// `runtime` (see mobile/plugins).
 pluginManagement {
     repositories {
         google()
@@ -11,6 +12,7 @@ pluginManagement {
         id("com.android.library") version "9.2.1"
         id("org.jetbrains.kotlin.android") version "2.2.10"
         id("org.jetbrains.kotlin.jvm") version "2.2.10"
+        id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
     }
 }
 
@@ -33,3 +35,5 @@ include(":hatch-app-core")
 project(":hatch-app-core").projectDir = file("core")
 include(":hatch-app-runtime")
 project(":hatch-app-runtime").projectDir = file("runtime")
+include(":hatch-app-glance")
+project(":hatch-app-glance").projectDir = file("glance")

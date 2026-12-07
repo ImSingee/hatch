@@ -1,0 +1,89 @@
+{
+  "v": 1,
+  "layouts": {
+    "medium": {
+      "type": "stack",
+      "axis": "h",
+      "spacing": "md",
+      "padding": "lg",
+      "align": "center",
+      "children": [
+        {
+          "type": "gauge",
+          "bind": "load",
+          "min": 0,
+          "max": 100,
+          "label": "CPU",
+          "color": "amber"
+        },
+        {
+          "type": "stack",
+          "axis": "v",
+          "spacing": "xs",
+          "children": [
+            {
+              "type": "text",
+              "text": "Build server",
+              "style": "headline",
+              "weight": "semibold",
+              "lines": 1
+            },
+            {
+              "type": "text",
+              "bind": "status",
+              "text": "unknown",
+              "style": "footnote",
+              "color": "muted",
+              "lines": 2,
+              "align": "start"
+            },
+            {
+              "type": "stack",
+              "axis": "z",
+              "align": "center",
+              "children": [
+                {
+                  "type": "image",
+                  "icon": "circle-check",
+                  "size": "lg",
+                  "color": "green"
+                },
+                {
+                  "type": "text",
+                  "text": "OK",
+                  "style": "caption",
+                  "weight": "bold",
+                  "color": "foreground"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "spacer",
+          "size": "sm"
+        },
+        {
+          "type": "button",
+          "label": "Restart",
+          "action": "server.restart",
+          "icon": "refresh",
+          "color": "destructive"
+        }
+      ]
+    },
+    "large": {
+      "type": "text",
+      "bind": "missing",
+      "text": "Fallback text",
+      "style": "largeTitle",
+      "align": "center"
+    }
+  },
+  "data": {
+    "load": 42.5,
+    "status": "Idle since 09:12",
+    "healthy": true,
+    "note": null
+  }
+}

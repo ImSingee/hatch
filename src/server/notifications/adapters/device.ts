@@ -4,6 +4,7 @@ import { getPlatformEnv } from '~/env';
 import type { NotificationApnsEnvironment } from '~/db/schema';
 import {
   APNS_ORIGINS,
+  apnsTokenIsDead,
   invalidateProviderToken,
   sendApnsRequest,
   type ApnsSendRequest,
@@ -39,12 +40,6 @@ const PUSH_EXPIRY_MS = 24 * 60 * 60_000;
 export const LOWEST_PRIORITY_RESULT =
   'Not pushed: lowest-priority notifications only appear in history.';
 
-/** APNs rejections meaning this token will never work again. */
-const DEAD_TOKEN_REASONS = new Set([
-  'BadDeviceToken',
-  'Unregistered',
-  'DeviceTokenNotForTopic',
-]);
 /** APNs rejections caused by this instance's credentials or configuration. */
 const CREDENTIAL_REASONS = new Set([
   'InvalidProviderToken',
@@ -67,7 +62,7 @@ export function classifyApnsResult(result: ApnsSendResult): DeliveryOutcome {
   }
   const reason = result.reason ?? 'Unknown';
   const error = `APNs rejected the push (${result.status} ${reason}).`;
-  if (result.status === 410 || DEAD_TOKEN_REASONS.has(reason)) {
+  if (apnsTokenIsDead(result)) {
     return {
       kind: 'fail',
       httpStatus: result.status,

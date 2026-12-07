@@ -53,6 +53,16 @@ service NotificationService {
   // groups; RegisterDevice from the same session turns it back on.
   rpc UnregisterDevice(UnregisterDeviceRequest) returns (UnregisterDeviceResponse);
   rpc GetCurrentDevice(GetCurrentDeviceRequest) returns (GetCurrentDeviceResponse);
+  // The calling device's glance push tokens (`docs/glance.md`): the Live
+  // Activity push-to-start token and the widget push token. An unset field
+  // keeps the stored token; an empty one clears it. A token another device
+  // held moves here. Needs this session's RegisterDevice first; bound to the
+  // caller's native login session.
+  rpc RegisterGlanceTokens(RegisterGlanceTokensRequest) returns (RegisterGlanceTokensResponse);
+  // The calling device's update token for one Live Activity; an empty token
+  // forgets it. When the activity changed after it started, the token gets
+  // its current state at once. Bound to the caller's native login session.
+  rpc RegisterLiveActivityToken(RegisterLiveActivityTokenRequest) returns (RegisterLiveActivityTokenResponse);
 
   rpc ListGroups(ListGroupsRequest) returns (ListGroupsResponse);
   rpc CreateGroup(CreateGroupRequest) returns (CreateGroupResponse);
@@ -839,6 +849,22 @@ message RegisterDeviceRequest {
 message RegisterDeviceResponse {
   NotificationDestination destination = 1;
 }
+
+message RegisterGlanceTokensRequest {
+  // Hex; ActivityKit's push-to-start token for `HatchGlanceAttributes`.
+  optional string push_to_start_token = 1 [(buf.validate.field).string.pattern = "^([0-9a-fA-F]{16,512})?$"];
+  // Hex; WidgetKit's push token (iOS 26 and later).
+  optional string widget_push_token = 2 [(buf.validate.field).string.pattern = "^([0-9a-fA-F]{16,512})?$"];
+}
+message RegisterGlanceTokensResponse {}
+
+message RegisterLiveActivityTokenRequest {
+  // The platform's activity id (`HatchGlanceAttributes.activityId`).
+  string activity_id = 1 [(buf.validate.field).string.pattern = "^[0-9A-Za-z]{26}$"];
+  // Hex; the activity's push token. Empty forgets it.
+  string token = 2 [(buf.validate.field).string.pattern = "^([0-9a-fA-F]{16,512})?$"];
+}
+message RegisterLiveActivityTokenResponse {}
 
 message UnregisterDeviceRequest {}
 message UnregisterDeviceResponse {}

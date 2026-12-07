@@ -212,6 +212,9 @@ describe('App Hatch SDK materialization', () => {
       '@hatch/app': './sdk/@hatch/app/dist/app.js',
       '@hatch/app/data': './sdk/@hatch/app/dist/data.js',
       '@hatch/app/data/react': './sdk/@hatch/app/dist/data-react.js',
+      '@hatch/app/glance': './sdk/@hatch/app/dist/glance.js',
+      '@hatch/app/glance/jsx-runtime':
+        './sdk/@hatch/app/dist/glance-jsx-runtime.js',
       '@hatch/app/notifications': './sdk/@hatch/app/dist/notifications.js',
       '@hatch/app/storage': './sdk/@hatch/app/dist/storage.js',
       '@hatch/app/storage/react': './sdk/@hatch/app/dist/storage-react.js',

@@ -38,6 +38,8 @@ import {
   type GetAppRpcReferenceResponse,
   CreateAppRequestSchema,
   AppService,
+  type AppLiveActivity,
+  type GlanceDelivery,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/app_pb';
 import {
   AgentService,
@@ -727,6 +729,35 @@ function nativeGrantsView(value: AppNativeGrants | undefined) {
   };
 }
 export type AppNativeGrantsView = ReturnType<typeof nativeGrantsView>;
+
+function liveActivityView(value: AppLiveActivity | undefined) {
+  const activity = required(value);
+  return {
+    id: activity.id,
+    key: activity.key ?? null,
+    state: activity.state,
+    document: activity.document ?? null,
+    staleAt: activity.staleAt ?? null,
+    relevance: activity.relevance ?? null,
+    dismissAt: activity.dismissAt ?? null,
+    startedAt: activity.startedAt,
+    updatedAt: activity.updatedAt,
+    endedAt: activity.endedAt ?? null,
+  };
+}
+export type LiveActivityView = ReturnType<typeof liveActivityView>;
+
+function glanceDeliveryView(value: GlanceDelivery | undefined) {
+  const delivery = required(value);
+  return {
+    ios: {
+      devices: delivery.iosDevices,
+      sent: delivery.iosSent,
+      failed: delivery.iosFailed,
+    },
+    android: delivery.android,
+  };
+}
 
 /** `app rename`: the App, its slug now and before; `changed` is explicit. */
 export type AppRenameView = {
@@ -1830,6 +1861,43 @@ export function cliClient(transport: Transport) {
           ),
         revoke: async (input: { id: string; capability: string }) =>
           nativeGrantsView((await apps.revokeNativeCapability(input)).grants),
+      },
+      glance: {
+        widgets: async (input: {
+          id: string;
+          limit?: number;
+          cursor?: string;
+        }) => {
+          const page = await apps.listAppGlanceWidgets(input);
+          return {
+            appId: page.appId,
+            widgets: page.widgets.map((widget) => ({
+              widgetId: widget.widgetId,
+              document: widget.document ?? null,
+              updatedAt: widget.updatedAt,
+            })),
+            nextCursor: page.nextCursor ?? null,
+          };
+        },
+        activities: async (input: {
+          id: string;
+          state?: 'active' | 'ended';
+          limit?: number;
+          cursor?: string;
+        }) => {
+          const page = await apps.listAppLiveActivities(input);
+          return {
+            activities: page.activities.map(liveActivityView),
+            nextCursor: page.nextCursor ?? null,
+          };
+        },
+        end: async (input: { id: string; activityId: string }) => {
+          const result = await apps.endAppLiveActivity(input);
+          return {
+            activity: liveActivityView(result.activity),
+            delivery: glanceDeliveryView(result.delivery),
+          };
+        },
       },
       ai: {
         show: async (input: { id: string }) =>

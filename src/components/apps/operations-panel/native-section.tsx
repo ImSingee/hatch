@@ -187,6 +187,24 @@ function CapabilityRow({
   );
 }
 
+/**
+ * Whether the App's page shows the native capabilities section: when the
+ * grants list has entries (also for a web App that keeps grants from a
+ * native deployment), or when the read failed for an App whose live
+ * deployment runs a native frontend or declares `app.native`. A web App that
+ * never declared any shows nothing, not an error.
+ */
+export function nativeSectionShown(
+  view: NativeGrantsView | null | undefined,
+  readFailed: boolean,
+  app: { runtime?: string; native?: readonly unknown[] } | null | undefined,
+): boolean {
+  if (view?.capabilities.length) return true;
+  return (
+    readFailed && (app?.runtime === 'native' || Boolean(app?.native?.length))
+  );
+}
+
 /** Native capabilities the App declares, and which of them are granted. */
 export function NativeSection({
   appId,

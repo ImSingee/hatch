@@ -2,26 +2,34 @@ package dev.hatch.app.runtime
 
 import android.app.Activity
 import android.app.Application
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.View
 import android.view.ViewGroup
 import com.longbridge.nsh.NshCacheOptions
 import com.longbridge.nsh.NshPackage
 import com.longbridge.nsh.NshTrust
 import com.longbridge.nsh.NshView
+import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.BridgeShell
 import dev.hatch.app.core.EngineSetup
 import dev.hatch.app.core.HandOff
+import dev.hatch.app.core.HeadlessEngine
+import dev.hatch.app.core.HeadlessEngineLauncher
+import dev.hatch.app.core.HeadlessEngineSpec
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
+import dev.hatch.app.core.HttpCancellation
 import dev.hatch.app.core.InstanceKey
 import dev.hatch.app.core.Json
+import dev.hatch.app.core.NativeGrants
 import dev.hatch.app.core.PackageHasher
 import dev.hatch.app.core.PackageLoad
 import dev.hatch.app.core.PackageRefusedException
@@ -32,16 +40,20 @@ import dev.hatch.app.core.TrustDirectory
 import dev.hatch.app.core.TrustRefresh
 import dev.hatch.app.core.TrustStore
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.app.core.cancelledBy
+import dev.hatch.app.core.whileUnlocked
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 
 class Sha256Hasher : PackageHasher {
     private val digest = MessageDigest.getInstance("SHA-256")
@@ -154,7 +166,9 @@ object AppEngineManager {
 
         fun credential(): String? = if (active) token else null
 
-        fun client(): PlatformClient = PlatformClient(origin, ::credential, transport)
+        /** A client for this instance; its requests end early once `cancellation` (if any) is cancelled. */
+        fun client(cancellation: HttpCancellation? = null): PlatformClient =
+            PlatformClient(origin, ::credential, cancellation?.let { transport.cancelledBy(it) } ?: transport)
 
         /**
          * Runs `block` with the instance's trust store, first brought up to the
@@ -189,6 +203,13 @@ object AppEngineManager {
     private val main = Handler(Looper.getMainLooper())
     /** Package loads: downloads and verification, which can take a while. */
     private val loads = Executors.newFixedThreadPool(2) { Thread(it, "hatch-app-load").apply { isDaemon = true } }
+    /**
+     * The package loads of glance taps, apart from [loads]: a tap waiting
+     * for its App's package (another load of it holds the App's lock) never
+     * keeps the user from opening other Apps.
+     */
+    private val headlessLoads =
+        Executors.newFixedThreadPool(2) { Thread(it, "hatch-glance-load").apply { isDaemon = true } }
     /** Short host calls (RPC, data queries and changes). */
     private val calls = Executors.newFixedThreadPool(4) { Thread(it, "hatch-app-call").apply { isDaemon = true } }
     /** `hatch.data.events` long polls, which wait up to 25 s each: apart, so they never hold up the rest. */
@@ -200,6 +221,8 @@ object AppEngineManager {
     private const val POLL_QUEUE = 8
     /** How long `hatch.nav.open` waits for the main thread to hand the request on. */
     private const val OPEN_APP_WAIT_MILLIS = 5_000L
+    /** How often a load waiting for its App's package checks that it is still wanted. */
+    private const val PACKAGE_WAIT_CHECK_MILLIS = 200L
     private val trustDirectories = mutableMapOf<String, TrustDirectory<StoreOf>>()
 
     /** The one trust store per instance directory, for the life of the process. */
@@ -219,7 +242,7 @@ object AppEngineManager {
 
     private val transport = UrlConnectionTransport()
     /** One package load per App at a time: they share its cache directory. */
-    private val packageLocks = mutableMapOf<String, Any>()
+    private val packageLocks = mutableMapOf<String, ReentrantLock>()
     private val engines = mutableMapOf<String, Engine>()
     /**
      * Where each App is shown now; kept when its engine stops, so an App
@@ -230,7 +253,8 @@ object AppEngineManager {
     private var ledger: RunLedger? = null
     private var application: Application? = null
     private var started = 0
-    private var session: Session? = null
+    /** Read off the main thread too, when a glance tap starts a headless engine. */
+    @Volatile private var session: Session? = null
     private var themeJson: String? = null
     private var lastVisible = emptySet<String>()
     private val waitCheck = Runnable { scheduleWait() }
@@ -309,6 +333,10 @@ object AppEngineManager {
             return
         }
         stopAll()
+        for (engine in headless.toList()) {
+            stopHeadless(engine)
+            engine.failed("unauthenticated", "The instance was signed out.")
+        }
         containers.clear()
         listeners.clear()
         ledger().reset()
@@ -393,82 +421,112 @@ object AppEngineManager {
         return engine.state
     }
 
+    /** A verified package, the deployment it is, and the description it came with. */
+    private class LoadedApp(val pkg: NshPackage, val deploymentId: String, val app: AppDescription)
+
+    /**
+     * Describes `appId` and opens its live package (the cached one, or else a
+     * download), verified with the session's trust store. Blocks: off the
+     * main thread. The package is the caller's to run or close. Throws
+     * [CancellationException] once `isCurrent` says the load is no longer
+     * wanted: checked while it waits for the App's turn, which another load
+     * of the App can hold for a whole download, and before it verifies.
+     * Its requests go through `client`, which can give them up early.
+     */
+    private fun loadPackage(
+        session: Session,
+        appId: String,
+        cacheRoot: File,
+        client: PlatformClient = session.client(),
+        isCurrent: () -> Boolean = { true },
+    ): LoadedApp {
+        var app = client.describeApp(appId)
+        if (app.archived) throw PlatformException("failed_precondition", "APP_ARCHIVED", "This App is archived.")
+        if (app.runtime != "native") {
+            throw PlatformException("failed_precondition", "APP_NOT_NATIVE", "This App has a web frontend.")
+        }
+        val lock = synchronized(packageLocks) { packageLocks.getOrPut(appId) { ReentrantLock() } }
+        while (!lock.tryLock(PACKAGE_WAIT_CHECK_MILLIS, TimeUnit.MILLISECONDS)) {
+            if (!isCurrent()) throw CancellationException("The load of $appId was given up.")
+        }
+        val (pkg, deploymentId) =
+            try {
+                if (!isCurrent()) throw CancellationException("The load of $appId was given up.")
+                val packages = File(cacheRoot, "packages/$appId")
+                val cached = app.packageBuild?.let { File(packages, "$it.nshpkg") }?.takeIf { it.exists() }
+                val described = app
+                // A cached package the store refuses (its release key was
+                // revoked, or it is older than one the store accepted) is
+                // replaced by the live package at once, once.
+                val loaded =
+                    try {
+                        PackageLoad.open(
+                            cached = cached,
+                            download = {
+                                val target = File(packages, "download-${UUID.randomUUID()}.nshpkg")
+                                val downloaded =
+                                    try {
+                                        client.downloadPackage(appId, target, Sha256Hasher())
+                                    } catch (error: Exception) {
+                                        target.delete()
+                                        throw error
+                                    }
+                                val named = File(packages, "${downloaded.build}.nshpkg")
+                                Files.move(
+                                    target.toPath(),
+                                    named.toPath(),
+                                    StandardCopyOption.REPLACE_EXISTING,
+                                    StandardCopyOption.ATOMIC_MOVE,
+                                )
+                                // Only the live build is kept.
+                                packages.listFiles()?.filter { it != named }?.forEach { it.delete() }
+                                // The package is the live one now: describe that deployment.
+                                var live = described
+                                if (downloaded.deploymentId != described.deploymentId) {
+                                    live = client.describeApp(appId)
+                                    if (live.deploymentId != downloaded.deploymentId) {
+                                        throw PlatformException("unavailable", message = "The App changed while it opened. Try again.")
+                                    }
+                                }
+                                named to (downloaded.deploymentId to live)
+                            },
+                            open = { file ->
+                                if (!isCurrent()) throw CancellationException("The load of $appId was given up.")
+                                session.withTrust(client) { trust ->
+                                    try {
+                                        trust.openPackage(file)
+                                    } catch (error: NshPackage.RefusedException) {
+                                        throw PackageRefusedException(error.message ?: "The package was refused.")
+                                    }
+                                }
+                            },
+                            discard = { it.delete() },
+                        )
+                    } catch (error: PackageRefusedException) {
+                        throw PlatformException("failed_precondition", message = error.message ?: "The package was refused.")
+                    }
+                val opened = loaded.pkg
+                var deploymentId = app.deploymentId ?: ""
+                loaded.downloaded?.let { (downloadedDeployment, live) ->
+                    deploymentId = downloadedDeployment
+                    app = live
+                }
+                opened to deploymentId
+            } finally {
+                lock.unlock()
+            }
+        return LoadedApp(pkg, deploymentId, app)
+    }
+
     private fun load(engine: Engine, route: String, accountDirectory: File, cacheRoot: File) {
         try {
-            val session = engine.session
-            val client = session.client()
-            var app = client.describeApp(engine.appId)
-            if (app.archived) throw PlatformException("failed_precondition", "APP_ARCHIVED", "This App is archived.")
-            if (app.runtime != "native") {
-                throw PlatformException("failed_precondition", "APP_NOT_NATIVE", "This App has a web frontend.")
-            }
-            val lock = synchronized(packageLocks) { packageLocks.getOrPut(engine.appId) { Any() } }
-            val (pkg, deploymentId) =
-                synchronized(lock) {
-                    val packages = File(cacheRoot, "packages/${engine.appId}")
-                    val cached = app.packageBuild?.let { File(packages, "$it.nshpkg") }?.takeIf { it.exists() }
-                    val described = app
-                    // A cached package the store refuses (its release key was
-                    // revoked, or it is older than one the store accepted) is
-                    // replaced by the live package at once, once.
-                    val loaded =
-                        try {
-                            PackageLoad.open(
-                                cached = cached,
-                                download = {
-                                    val target = File(packages, "download-${UUID.randomUUID()}.nshpkg")
-                                    val downloaded =
-                                        try {
-                                            client.downloadPackage(engine.appId, target, Sha256Hasher())
-                                        } catch (error: Exception) {
-                                            target.delete()
-                                            throw error
-                                        }
-                                    val named = File(packages, "${downloaded.build}.nshpkg")
-                                    Files.move(
-                                        target.toPath(),
-                                        named.toPath(),
-                                        StandardCopyOption.REPLACE_EXISTING,
-                                        StandardCopyOption.ATOMIC_MOVE,
-                                    )
-                                    // Only the live build is kept.
-                                    packages.listFiles()?.filter { it != named }?.forEach { it.delete() }
-                                    // The package is the live one now: describe that deployment.
-                                    var live = described
-                                    if (downloaded.deploymentId != described.deploymentId) {
-                                        live = client.describeApp(engine.appId)
-                                        if (live.deploymentId != downloaded.deploymentId) {
-                                            throw PlatformException("unavailable", message = "The App changed while it opened. Try again.")
-                                        }
-                                    }
-                                    named to (downloaded.deploymentId to live)
-                                },
-                                open = { file ->
-                                    session.withTrust(client) { trust ->
-                                        try {
-                                            trust.openPackage(file)
-                                        } catch (error: NshPackage.RefusedException) {
-                                            throw PackageRefusedException(error.message ?: "The package was refused.")
-                                        }
-                                    }
-                                },
-                                discard = { it.delete() },
-                            )
-                        } catch (error: PackageRefusedException) {
-                            throw PlatformException("failed_precondition", message = error.message ?: "The package was refused.")
-                        }
-                    val opened = loaded.pkg
-                    var deploymentId = app.deploymentId ?: ""
-                    loaded.downloaded?.let { (downloadedDeployment, live) ->
-                        deploymentId = downloadedDeployment
-                        app = live
-                    }
-                    opened to deploymentId
-                }
+            val loaded = loadPackage(engine.session, engine.appId, cacheRoot)
+            val pkg = loaded.pkg
+            val app = loaded.app
             // The grants of the description the package came with: NSH's grant
             // is fixed for the engine's life, so a change applies on its next start.
             val grants = app.nativeGrants
-            val scope = AppScope.of(engine.appId, deploymentId, app.rpcMethods, app.hasData, grants)!!
+            val scope = AppScope.of(engine.appId, loaded.deploymentId, app.rpcMethods, app.hasData, grants)!!
             val build = pkg.build.toInt()
             main.post {
                 if (engines[engine.appId] !== engine) {
@@ -494,12 +552,15 @@ object AppEngineManager {
         } catch (error: Exception) {
             main.post {
                 if (engines[engine.appId] !== engine) return@post
-                val failure = error as? PlatformException
-                engine.moveTo(
-                    AppEngineState.Failed(failure?.publicCode ?: failure?.code ?: "unavailable", error.message ?: error.toString())
-                )
+                engine.moveTo(AppEngineState.Failed(failureCode(error), error.message ?: error.toString()))
             }
         }
+    }
+
+    /** The code an App's failure to open reports: the platform's public code, its Connect code, or `unavailable`. */
+    private fun failureCode(error: Exception): String {
+        val failure = error as? PlatformException
+        return failure?.publicCode ?: failure?.code ?: "unavailable"
     }
 
     private fun install(engine: Engine, setup: EngineSetup) {
@@ -508,16 +569,40 @@ object AppEngineManager {
         view.setErrorListener { message ->
             main.post { if (engines[engine.appId] === engine) engine.moveTo(AppEngineState.Failed("app_error", message)) }
         }
-        val bridge = engine.bridge
-        for (name in bridge.hostCalls) {
+        // A call an opened App queued is the user's own doing: it is made
+        // even if the App closes meanwhile.
+        handleHostCalls(view, engine.session, engine.bridge.hostCalls, { true }) { name, data ->
+            engine.bridge.call(name, data)
+        }
+    }
+
+    /**
+     * Answers each of `names` off the main thread with `answer`, while
+     * `session` lasts and the engine is `running` (checked on the worker).
+     */
+    private fun handleHostCalls(
+        view: NshView,
+        session: Session,
+        names: List<String>,
+        running: () -> Boolean,
+        answer: (String, Any?) -> Map<String, Any?>,
+    ) {
+        for (name in names) {
             val pool = if (name == "hatch.data.events") polls else calls
             view.handle(name) { data, reply ->
                 try {
                     pool.execute {
-                        // A call queued before its session ended is not made.
                         reply.resolve(
-                            if (engine.session.active) bridge.call(name, data)
-                            else HostBridge.refuse("unauthenticated", "Sign in to this instance again.")
+                            when {
+                                // A call queued before its session ended is not made.
+                                !session.active ->
+                                    HostBridge.refuse("unauthenticated", "Sign in to this instance again.")
+                                // Nor one queued before a headless engine stopped: a
+                                // glance tap that ended (timed out, say) changes no
+                                // data after the fact. A call already made goes on.
+                                !running() -> HostBridge.refuse("unavailable", "The App stopped.")
+                                else -> answer(name, data)
+                            }
                         )
                     }
                 } catch (_: RejectedExecutionException) {
@@ -525,6 +610,212 @@ object AppEngineManager {
                 }
             }
         }
+    }
+
+    /**
+     * An engine with no window, started for one job (a glance tap): apart
+     * from the Apps the user opened, so it counts toward no limit, has no
+     * route or visibility, and never replaces or stops one of them. Its view
+     * changes on the main thread.
+     */
+    private class Headless(
+        val appId: String,
+        val session: Session,
+        val failed: (String, String) -> Unit,
+        deadlineNanos: Long?,
+    ) {
+        /** On the main thread. */
+        var view: NshView? = null
+        /**
+         * Set on any thread the moment the engine is given up (its handle
+         * stopped it, or the session changed), before its teardown reaches
+         * the main thread: from then on its package does not start and its
+         * queued host calls are not made.
+         */
+        @Volatile var stopped = false
+            private set
+
+        /**
+         * Ends the requests of its package load (a download can take 120 s)
+         * when it stops, and keeps them from waiting to connect past the tap.
+         */
+        val requests = HttpCancellation(deadlineNanos)
+
+        /** Gives the engine up, on any thread; its teardown is the main thread's. */
+        fun stop() {
+            stopped = true
+            requests.cancel()
+        }
+    }
+
+    private val headless = mutableSetOf<Headless>()
+
+    /**
+     * Starts engines with no window in `context`'s application, for glance
+     * taps (`GlanceActionDispatcher`). Each runs its App's live package for
+     * the signed-in instance, as an opened App does, with the spec's params
+     * and exactly the base host calls and the spec's handlers; the App must
+     * hold the spec's capability. An App starts only while the device is
+     * unlocked, checked again as it starts: a load can outlast the unlock
+     * the tap began with. A device whose lock state cannot be read counts as
+     * locked.
+     */
+    fun headlessLauncher(context: Context): HeadlessEngineLauncher {
+        val application = context.applicationContext
+        return HeadlessEngineLauncher { spec, runApp, failed -> startHeadless(application, spec, runApp, failed) }
+            .whileUnlocked { application.getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: true }
+    }
+
+    private fun startHeadless(
+        context: Context,
+        spec: HeadlessEngineSpec,
+        runApp: (start: () -> Unit) -> Boolean,
+        failed: (String, String) -> Unit,
+    ): HeadlessEngine {
+        val session = session ?: throw PlatformException("unauthenticated", message = "Sign in to this instance again.")
+        require(AppScope.isAppId(spec.appId)) { "${spec.appId} is not an App id." }
+        val engine = Headless(spec.appId, session, failed, spec.deadlineNanos)
+        main.post { if (!engine.stopped) headless.add(engine) }
+        val cacheRoot = cacheRoot(context, session.origin)
+        headlessLoads.execute {
+            // The tap ended while this waited for a worker.
+            if (engine.stopped) return@execute
+            var unclaimed: NshPackage? = null
+            // Stopping the engine ends these requests too: a tap that ended
+            // does not hold a load worker for the rest of a download.
+            val client = session.client(engine.requests)
+            try {
+                val loaded = loadPackage(session, spec.appId, cacheRoot, client) { !engine.stopped && session.active }
+                unclaimed = loaded.pkg
+                // The description the package came with was read before the
+                // App's turn and its download or verification, which can take
+                // a while: the grant is decided on the App as it is now.
+                val app = client.describeApp(spec.appId)
+                // Archived meanwhile: its records stay, but it no longer runs.
+                if (app.archived) throw PlatformException("failed_precondition", "APP_ARCHIVED", "This App is archived.")
+                if (!app.nativeGrants.holds(spec.capability)) {
+                    throw PlatformException(
+                        "permission_denied",
+                        "ERR_ACCESS_DENIED",
+                        "This App does not hold the native capability ${spec.capability}.",
+                    )
+                }
+                // Its rules (RPC methods, data) are the loaded deployment's.
+                if ((app.deploymentId ?: "") != loaded.deploymentId) {
+                    throw PlatformException("unavailable", message = "The App changed while it opened. Try again.")
+                }
+                val current = LoadedApp(loaded.pkg, loaded.deploymentId, app)
+                unclaimed = null
+                main.post { runHeadless(context, engine, spec, current, cacheRoot, runApp, failed) }
+            } catch (error: Exception) {
+                unclaimed?.close()
+                if (!engine.stopped) failed(failureCode(error), error.message ?: error.toString())
+            }
+        }
+        return HeadlessEngine {
+            // At once, so a start or host call already queued sees it, and
+            // its load's requests end; the view is torn down on the main thread.
+            engine.stop()
+            main.post { stopHeadless(engine) }
+        }
+    }
+
+    /**
+     * Runs the loaded package in a view of its own, laid out at the screen's
+     * size: NSH starts an engine only once its view has a size, and this one
+     * is never attached to a window.
+     */
+    private fun runHeadless(
+        context: Context,
+        engine: Headless,
+        spec: HeadlessEngineSpec,
+        loaded: LoadedApp,
+        cacheRoot: File,
+        runApp: (start: () -> Unit) -> Boolean,
+        failed: (String, String) -> Unit,
+    ) {
+        val pkg = loaded.pkg
+        if (engine.stopped || !engine.session.active) {
+            pkg.close()
+            if (!engine.session.active) failed("unauthenticated", "Sign in to this instance again.")
+            return
+        }
+        var ran = false
+        try {
+            val app = loaded.app
+            val view = NshView(context)
+            engine.view = view
+            // The base host calls answer as in any engine, for this App's
+            // backend and data; no native capability's calls but the spec's.
+            val scope = AppScope.of(spec.appId, loaded.deploymentId, app.rpcMethods, app.hasData, NativeGrants.NONE)!!
+            val shell = HeadlessShell(engine.session)
+            val bridge = HostBridge(engine.session.origin, scope, engine.session::credential, transport, shell)
+            val base = EngineSetup.of("android", "", pkg.build.toInt(), spec.appId, engine.session.accountDirectory, cacheRoot, NativeGrants.NONE)
+            view.apply(base.copy(grant = spec.grant, params = base.params + spec.params))
+            view.setErrorListener { message -> failed("app_error", message) }
+            val running = { !engine.stopped }
+            handleHostCalls(view, engine.session, bridge.hostCalls, running) { name, data -> bridge.call(name, data) }
+            handleHostCalls(view, engine.session, spec.handlers.keys.toList(), running) { name, data ->
+                spec.handlers.getValue(name).call(data)
+            }
+            val metrics = context.resources.displayMetrics
+            val width = maxOf(1, metrics.widthPixels)
+            val height = maxOf(1, metrics.heightPixels)
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+            )
+            view.layout(0, 0, width, height)
+            // The handle may have stopped it from another thread meanwhile.
+            if (engine.stopped) {
+                pkg.close()
+                stopHeadless(engine)
+                return
+            }
+            // The tap may have ended too: `runApp` runs the package only if
+            // it has not, and holds back an end that comes while it starts.
+            if (!runApp { ran = true; view.runPackage(pkg) }) {
+                pkg.close()
+                stopHeadless(engine)
+            }
+        } catch (error: Exception) {
+            // Set up but never run: the package is still ours to close.
+            if (!ran) pkg.close()
+            stopHeadless(engine)
+            failed("unavailable", error.message ?: error.toString())
+        }
+    }
+
+    /** Stops `engine` and tears its view down; on the main thread, any number of times. */
+    private fun stopHeadless(engine: Headless) {
+        engine.stop()
+        headless.remove(engine)
+        engine.view?.destroy()
+        engine.view = null
+    }
+
+    /**
+     * Tells the host app the instance refused the credential, if `session` is
+     * still the one signed in: a call that went out before the user switched
+     * instances (or signed in again) says nothing about the session now.
+     */
+    private fun unauthorized(session: Session) {
+        main.post { if (session === this.session) delegate?.unauthorized() }
+    }
+
+    /** A headless engine's shell: no title, route or other App to show. */
+    private class HeadlessShell(private val session: Session) : BridgeShell {
+        override fun themeJson(): String? = currentTheme
+
+        override fun setTitle(title: String?) {}
+
+        override fun setRoute(route: String) {}
+
+        override fun openApp(slug: String, route: String): Boolean = false
+
+        override fun unauthorized() = unauthorized(session)
+
+        override fun deploymentStale() {}
     }
 
     /** Shows `appId`'s engine in `container`; the engine keeps its last size until the container has one. */
@@ -696,7 +987,7 @@ object AppEngineManager {
         }
 
         override fun unauthorized() {
-            main.post { delegate?.unauthorized() }
+            engine?.let { unauthorized(it.session) }
         }
 
         override fun deploymentStale() {

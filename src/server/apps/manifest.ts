@@ -423,6 +423,14 @@ export function aiUrl(id: string): string {
   return `${appBasePath(id)}/ai`;
 }
 
+/**
+ * Per-app glance endpoint base (widgets and Live Activities), called by the
+ * backend with HMAC.
+ */
+export function glanceUrl(id: string): string {
+  return `${appBasePath(id)}/glance`;
+}
+
 /** Public inbound webhook URL (token appended at call time as `?secret=`). */
 export function webhookUrl(id: string): string {
   return `${appBasePath(id)}/hook`;

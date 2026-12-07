@@ -6,6 +6,7 @@
 /ios/**/.swiftpm/
 /ios/**/Package.resolved
 /android/.gradle/
+/android/.kotlin/
 /android/**/build/
 /android/local.properties
 /ios/RuntimeTests/Fixtures/

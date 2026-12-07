@@ -645,8 +645,11 @@ generic feature; no App ever needs a shell build of its own.
   when both hold; `native.call(id, method, args)` fails with
   `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` without calling the shell when it is
   false, and reports a call NSH or the shell refused as not held or not
-  offered the same way. Other failures (an unknown method answers
-  `unimplemented`, a handler's own error) reach the App as they are.
+  offered the same way. Other failures reach the App as they are: a
+  handler's own error, and an unknown method of a capability the App can
+  use, which NSH refuses with `ERR_NSH_HOST_ERROR` before any shell code
+  runs (every shell registers each method by its exact name; NSH has no
+  prefix handlers).
 - **Device consent.** Sensitive capabilities (`health`, `device-http`,
   `alarm`, and `media` when it declares `capture`) also need the consent of
   the device's user, per App and device: the shell asks before the App first

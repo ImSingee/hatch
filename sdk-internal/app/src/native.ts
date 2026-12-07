@@ -185,14 +185,81 @@ export async function nativeSupports(): Promise<string[]> {
   return (await nativeSupport()).capabilities;
 }
 
+/** Where a glance button was tapped. */
+export type GlanceActionSource =
+  | { kind: 'widget'; widgetId: string }
+  | { kind: 'activity'; activityId: string };
+
+/** A tap on a widget's or Live Activity's button (`@hatch/app/glance`). */
+export type GlanceAction = {
+  requestId: string;
+  /** The button's `action`. */
+  actionId: string;
+  source: GlanceActionSource;
+};
+
+function glanceSource(value: unknown): GlanceActionSource | null {
+  const source = value as Record<string, unknown> | null;
+  if (source?.kind === 'widget' && typeof source.widgetId === 'string')
+    return { kind: 'widget', widgetId: source.widgetId };
+  if (source?.kind === 'activity' && typeof source.activityId === 'string')
+    return { kind: 'activity', activityId: source.activityId };
+  return null;
+}
+
+/**
+ * The glance button tap this engine was started for, or `null`. The shell
+ * starts a fresh engine without a window for each tap.
+ */
+export function glanceAction(): GlanceAction | null {
+  if (host.params.surface !== 'glance-action') return null;
+  const action = host.params.glanceAction as Record<string, unknown> | null;
+  const source = glanceSource(action?.source);
+  return action &&
+    typeof action.requestId === 'string' &&
+    typeof action.actionId === 'string' &&
+    source
+    ? { requestId: action.requestId, actionId: action.actionId, source }
+    : null;
+}
+
+/**
+ * When this engine was started for a glance button tap, runs `handler` and
+ * then tells the shell it is done, which stops the engine (the shell stops
+ * it anyway after 25 seconds). Returns whether it was started for one: call
+ * it first thing, and skip rendering when it returns `true`. A handler that
+ * throws reports the tap as failed.
+ */
+export function onGlanceAction(
+  handler: (action: GlanceAction) => void | Promise<void>,
+): boolean {
+  const action = glanceAction();
+  if (!action) return false;
+  const capability =
+    action.source.kind === 'widget' ? 'widget' : 'live-activity';
+  const done = (ok: boolean) =>
+    callHost(`hatch.native.${capability}.actionDone`, {
+      requestId: action.requestId,
+      ok,
+    }).catch(() => undefined);
+  void Promise.resolve()
+    .then(() => handler(action))
+    .then(
+      () => done(true),
+      () => done(false),
+    );
+  return true;
+}
+
 /** NSH's code for a feature this platform does not provide. */
 export const FEATURE_UNAVAILABLE = 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM';
 
 /**
  * Codes of a capability call refused because the App does not hold the
  * capability (NSH or the shell: `ERR_ACCESS_DENIED`) or the shell does not
- * offer it. Anything else, such as `unimplemented` for an unknown method or
- * a handler's own error, is the App's to see.
+ * offer it. Anything else, such as NSH's `ERR_NSH_HOST_ERROR` for an unknown
+ * method (no handler of that name) or a handler's own error, is the App's to
+ * see.
  */
 const UNAVAILABLE = new Set(['ERR_ACCESS_DENIED', FEATURE_UNAVAILABLE]);
 
@@ -213,8 +280,8 @@ export const native = {
    * Rejects with a `HostCallError` whose code is
    * `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` when `supports(id)` is false or
    * the shell refused the call as not held or not offered; other failures
-   * (`unimplemented` for an unknown method, the handler's own error) keep
-   * their code.
+   * (`ERR_NSH_HOST_ERROR` for an unknown method, the handler's own error)
+   * keep their code.
    */
   async call<T extends object>(
     id: string,

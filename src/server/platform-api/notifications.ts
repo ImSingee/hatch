@@ -79,6 +79,10 @@ import {
   type NotificationReader,
 } from '~server/notifications/read-state';
 import { publicApiError } from './errors';
+import {
+  registerGlanceTokens,
+  registerLiveActivityToken,
+} from '~server/glance/service';
 import { publicApiContext } from './context';
 
 const none = <T>(value: T | null | undefined) => value ?? undefined;
@@ -585,6 +589,20 @@ export function registerNotificationApi(router: ConnectRouter) {
       getCurrentDevice: async (_input, context) => {
         const view = await currentDevice(sessionOf(context).sessionId);
         return { destination: view ? destination(view) : undefined };
+      },
+      registerGlanceTokens: async (input, context) => {
+        await registerGlanceTokens(sessionOf(context).sessionId, {
+          pushToStartToken: input.pushToStartToken,
+          widgetPushToken: input.widgetPushToken,
+        });
+        return {};
+      },
+      registerLiveActivityToken: async (input, context) => {
+        await registerLiveActivityToken(sessionOf(context).sessionId, {
+          activityId: input.activityId,
+          token: input.token,
+        });
+        return {};
       },
 
       listGroups: async () => ({

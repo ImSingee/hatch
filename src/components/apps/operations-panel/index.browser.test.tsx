@@ -8,6 +8,7 @@ import { OperationsPanel } from './index';
 
 const fixtures = vi.hoisted(() => ({
   ops: null as AppOps | null,
+  manifest: null as unknown,
   nativeGrants: vi.fn<() => Promise<unknown>>(),
   deleteDatabase:
     vi.fn<
@@ -85,7 +86,7 @@ vi.mock('~queries/apps', () => ({
   }),
   normalizedManifestQueryOptions: (id: string) => ({
     queryKey: ['test-app-manifest', id],
-    queryFn: async () => null,
+    queryFn: async () => fixtures.manifest,
   }),
 }));
 
@@ -161,6 +162,7 @@ async function renderPanel(ops: AppOps) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fixtures.manifest = null;
   fixtures.nativeGrants.mockResolvedValue(null);
   fixtures.deleteDatabase.mockImplementation(async () => {
     if (fixtures.ops) {
@@ -437,6 +439,9 @@ test('keeps a failed Data Table deletion open for retry', async () => {
 });
 
 test('shows a failed native capabilities read with a retry', async () => {
+  fixtures.manifest = {
+    app: { runtime: 'native', native: [{ id: 'widget' }] },
+  };
   fixtures.nativeGrants
     .mockRejectedValueOnce(new Error('instance unreachable'))
     .mockResolvedValue({
@@ -465,6 +470,20 @@ test('shows a failed native capabilities read with a retry', async () => {
   await expect
     .element(screen.getByRole('button', { name: 'Grant Home widgets' }))
     .toBeVisible();
+});
+
+test('shows no native capabilities error for an App that never declared any', async () => {
+  fixtures.nativeGrants.mockRejectedValue(new Error('instance unreachable'));
+  const screen = await renderPanel(appOps(true));
+
+  await expect
+    .element(screen.getByText('Persistent storage', { exact: true }))
+    .toBeVisible();
+  await expect.poll(() => fixtures.nativeGrants.mock.calls.length).toBe(1);
+  // Let the failed read settle and render.
+  await fixtures.nativeGrants.mock.results[0]?.value.catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(screen.getByRole('alert').query()).toBeNull();
 });
 
 test('keeps the native capabilities list when a later read fails', async () => {

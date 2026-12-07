@@ -118,6 +118,21 @@ service AppService {
   // Revoke a native capability's grant; revoking one without a grant
   // changes nothing. Shells apply it when they next start the App.
   rpc RevokeNativeCapability(RevokeNativeCapabilityRequest) returns (RevokeNativeCapabilityResponse);
+  // The widget layouts the App's backend stored (`@hatch/app/glance`), one
+  // per widget id, as devices draw them, by widget id. Empty while the App
+  // is archived or its `widget` grant is not in effect; the layouts are
+  // kept and listed again once it is. Read-only.
+  rpc ListAppGlanceWidgets(ListAppGlanceWidgetsRequest) returns (ListAppGlanceWidgetsResponse);
+  // The App's Live Activities, newest first. Activities iOS has ended (8
+  // hours after they started) are listed as ended. Read-only.
+  rpc ListAppLiveActivities(ListAppLiveActivitiesRequest) returns (ListAppLiveActivitiesResponse);
+  // End an active Live Activity of the App and push the end to the iOS
+  // devices that hold its update token and are enabled and signed in;
+  // `delivery` says how many APNs accepted. An accepted push does not mean
+  // the device showed it. The last content stays on the lock screen until
+  // iOS removes it. Needs no native grant, so activities can be ended after
+  // the grant is revoked.
+  rpc EndAppLiveActivity(EndAppLiveActivityRequest) returns (EndAppLiveActivityResponse);
 }
 
 message ListAppsRequest {}
@@ -1365,4 +1380,106 @@ message RevokeNativeCapabilityRequest {
 
 message RevokeNativeCapabilityResponse {
   AppNativeGrants grants = 1;
+}
+
+// A widget layout an App's backend stored (`docs/glance.md`).
+message AppGlanceWidget {
+  // The App's widget id.
+  string widget_id = 1;
+  // The glance document devices draw.
+  google.protobuf.Struct document = 2;
+  // RFC 3339.
+  string updated_at = 3;
+}
+
+message ListAppGlanceWidgetsRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  // 1-100; default 50.
+  optional uint32 limit = 2 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 100
+  }];
+  // `next_cursor` of the previous page.
+  optional string cursor = 3 [(buf.validate.field).string.pattern = "^[a-z][a-z0-9-]{0,39}$"];
+}
+
+message ListAppGlanceWidgetsResponse {
+  repeated AppGlanceWidget widgets = 1;
+  // Set when more widgets follow.
+  optional string next_cursor = 2;
+  // The App's id, also when the request named it by slug.
+  string app_id = 3;
+}
+
+message AppLiveActivity {
+  string id = 1;
+  // The App's own name for it.
+  optional string key = 2;
+  // "active" or "ended".
+  string state = 3;
+  // The current glance document.
+  google.protobuf.Struct document = 4;
+  // RFC 3339: when iOS shows the content as out of date.
+  optional string stale_at = 5;
+  // 0-100: which of the App's activities the Dynamic Island prefers.
+  optional double relevance = 6;
+  // RFC 3339: when iOS removes the ended activity.
+  optional string dismiss_at = 7;
+  string started_at = 8;
+  string updated_at = 9;
+  optional string ended_at = 10;
+}
+
+message ListAppLiveActivitiesRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  // "active" or "ended"; unset lists both.
+  optional string state = 2 [(buf.validate.field).string = {
+    in: [
+      "active",
+      "ended"
+    ]
+  }];
+  // 1-100; default 50.
+  optional uint32 limit = 3 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 100
+  }];
+  // `next_cursor` of the previous page.
+  optional string cursor = 4 [(buf.validate.field).string.pattern = "^[0-9A-Za-z]{26}$"];
+}
+
+message ListAppLiveActivitiesResponse {
+  repeated AppLiveActivity activities = 1;
+  // Set when more activities follow.
+  optional string next_cursor = 2;
+}
+
+// Where a Live Activity push went.
+message GlanceDelivery {
+  // iOS devices addressed, pushes APNs accepted, and pushes that failed.
+  uint32 ios_devices = 1;
+  uint32 ios_sent = 2;
+  uint32 ios_failed = 3;
+  // Always "unsupported": Android has no Live Activity and the platform no
+  // FCM.
+  string android = 4;
+}
+
+message EndAppLiveActivityRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  string activity_id = 2 [(buf.validate.field).string.pattern = "^[0-9A-Za-z]{26}$"];
+}
+
+message EndAppLiveActivityResponse {
+  AppLiveActivity activity = 1;
+  GlanceDelivery delivery = 2;
 }

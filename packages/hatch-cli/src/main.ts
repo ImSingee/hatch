@@ -10,6 +10,7 @@ import { runBackend } from './backend';
 import { parseTaskCommand, runTask } from './task';
 import { parseAiCommand, runAi } from './ai';
 import { parseNativeGrantsCommand, runNativeGrants } from './native-grants';
+import { parseGlanceCommand, runGlance } from './glance';
 import { parseDeploymentsCommand, runDeployments } from './deployments';
 import { parseDocsCommand, runDocs } from './docs';
 import { parseRenameCommand, runRename } from './rename';
@@ -98,6 +99,8 @@ try {
     parseAiCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'native')
     parseNativeGrantsCommand(args, offset);
+  if (!showHelp && name === 'app' && args[offset + 1] === 'glance')
+    parseGlanceCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'deployments')
     parseDeploymentsCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'rename')
@@ -157,6 +160,8 @@ try {
     await runAi(args, offset, controller.signal);
   else if (name === 'app' && operation === 'native')
     await runNativeGrants(args, offset, controller.signal);
+  else if (name === 'app' && operation === 'glance')
+    await runGlance(args, offset, controller.signal);
   else if (name === 'app' && operation === 'deployments')
     await runDeployments(args, offset, controller.signal);
   else if (name === 'app' && operation === 'rename')
