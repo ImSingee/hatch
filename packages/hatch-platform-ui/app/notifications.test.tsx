@@ -179,6 +179,9 @@ type Server = {
   refuseAnswers?: boolean;
   /** The versions' pages, where a test pages them. */
   revisions?: (request: Record<string, unknown>) => StubResponse;
+  /** The next read of the App answers this late, in real time (the
+   * network's, which a test step does not wait for). */
+  appDelay?: number;
 };
 
 function instance(unread = 4): Server {
@@ -226,8 +229,11 @@ function instance(unread = 4): Server {
               ],
             },
           };
-        case 'GetApp':
+        case 'GetApp': {
+          const delay = server.appDelay ?? 0;
+          server.appDelay = 0;
           return {
+            delay,
             body: {
               resource: {
                 id: 'a1',
@@ -239,6 +245,7 @@ function instance(unread = 4): Server {
               },
             },
           };
+        }
         case 'ListNotifications':
           return { body: { notifications: [...server.items].reverse() } };
         case 'GetNotification': {
@@ -552,8 +559,9 @@ test('marks nothing read while the section or the stream is hidden', async () =>
   });
 });
 
-test('deletes a notification from its detail after asking', async () => {
-  const server = instance();
+test('deletes a notification from its detail after asking, and unmarks it', async () => {
+  // It is the first of two unread.
+  const server = instance(2);
   const app = await openNotifications(server);
   await app.press('label:More for “Pick the beans?”');
   // The menu's, after the four notifications' own buttons.
@@ -567,6 +575,8 @@ test('deletes a notification from its detail after asking', async () => {
   await app.waitUntil(() => server.rpc('DeleteNotification').length === 1);
   expect(server.rpc('DeleteNotification')[0]).toEqual({ id: 'n3' });
   await app.waitUntil(() => !app.shows('text:Pick the beans?'));
+  // The one left unread is marked, and counted, alone.
+  await app.waitFor('text:1 unread below');
 });
 
 test('shows earlier versions with what changed', async () => {
@@ -685,6 +695,33 @@ test('opens an App a notification links to, at its route, past a search', async 
   // Shown, with the search cleared.
   await app.waitFor('text:Seed swap');
   expect(app.value('label:Search apps')).toBe('');
+});
+
+test('opens a linked route once the App that was opening runs', async () => {
+  const server = instance();
+  const app = await openNotifications(server, {
+    host: host(['apps.open', 'apps.close'], {
+      'hatch.host.apps.open': { sessionId: 's1' },
+      'hatch.host.apps.close': {},
+    }),
+  });
+  // The App is still opening (its read answers late) when the link opens.
+  server.appDelay = 2_000;
+  await app.press('text:Apps');
+  await app.press('text:Seed swap');
+  await app.press('text:Notifications');
+  await app.press('text:Open link');
+  await app.waitUntil(
+    () =>
+      app.host.calls().filter((call) => call.name === 'hatch.host.apps.open')
+        .length === 2,
+    { timeout: 10_000 },
+  );
+  const calls = app.host
+    .calls()
+    .filter((call) => call.name === 'hatch.host.apps.open');
+  expect(calls[0]?.data).toMatchObject({ slug: 'seed-swap', route: '' });
+  expect(calls[1]?.data).toMatchObject({ slug: 'seed-swap', route: 'plots/3' });
 });
 
 test('shows the notification of a push the user opened, first thing or later', async () => {

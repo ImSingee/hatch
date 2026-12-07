@@ -241,6 +241,35 @@ type OpenGroups = {
 /** Where the unread notifications started when the section showed. */
 type Opened = { firstUnreadId: string | null; count: number };
 
+/**
+ * What was unread when the section showed, less the notifications deleted
+ * since (here or elsewhere) between the stream `before` and `after`, both
+ * oldest first. `older`: pages before `before` are not loaded, so where
+ * the first unread one is not in it, it is older than all of them.
+ */
+function withoutDeleted(
+  opened: Opened,
+  before: readonly NotificationSummary[],
+  after: readonly NotificationSummary[],
+  older: boolean,
+): Opened {
+  if (opened.firstUnreadId === null) return opened;
+  const start = before.findIndex((item) => item.id === opened.firstUnreadId);
+  if (start === -1 && !older) return opened;
+  const kept = new Set(after.map((item) => item.id));
+  const unread = before.slice(Math.max(start, 0));
+  const gone = unread.filter((item) => !kept.has(item.id)).length;
+  if (gone === 0) return opened;
+  const first =
+    start === -1
+      ? opened.firstUnreadId
+      : (unread.find((item) => kept.has(item.id))?.id ?? null);
+  return {
+    firstUnreadId: first,
+    count: Math.max(opened.count - gone, 0),
+  };
+}
+
 function Stream(props: {
   actions: NotificationActions;
   section: () => boolean;
@@ -274,6 +303,19 @@ function Stream(props: {
       });
       jumped.set(false);
       state.clearMarkers();
+    });
+  });
+
+  // A notification deleted meanwhile is no longer among the unread ones.
+  let listed: readonly NotificationSummary[] = [];
+  effect(() => {
+    const now = state.items();
+    untracked(() => {
+      const before = listed;
+      listed = now;
+      const marked = opened();
+      if (marked)
+        opened.set(withoutDeleted(marked, before, now, state.hasEarlier()));
     });
   });
 

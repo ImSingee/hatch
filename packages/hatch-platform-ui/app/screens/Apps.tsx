@@ -348,6 +348,11 @@ export function Apps(props: {
     const link = props.link?.();
     if (!link || loading()) return;
     const listed = apps().find((app) => app.slug === link.slug);
+    // An App still opening takes no route yet: the link waits until its
+    // session runs (Show again goes there) or the open failed (opened
+    // again, at the route).
+    if (listed && sessionOf(state.sessions(), listed.id)?.kind === 'opening')
+      return;
     untracked(() => {
       props.onLink?.();
       if (listed && listed.live && ctx.host.apps) {
