@@ -773,6 +773,45 @@ describe('Live Activities', () => {
     }
   });
 
+  it("keep an activity's times on the clock while its pushes step ahead", async () => {
+    await seed(['live-activity'], ['live-activity']);
+    const start = new Date('2026-12-07T10:00:00Z');
+    const { activity } = await glance.startLiveActivity(APP, startInput(), {
+      ...deps,
+      now: () => start,
+    });
+    await glance.registerLiveActivityToken(
+      's1',
+      { activityId: activity.id, token: TOKEN.a },
+      { ...deps, now: () => start },
+    );
+    pushes = [];
+    // Three updates and the end within the same second.
+    const changedAt = new Date(start.getTime() + 100);
+    const fixed = { ...deps, now: () => changedAt };
+    const results = [];
+    for (const eta of ['3 min', '2 min', '1 min']) {
+      results.push(
+        await glance.updateLiveActivity(
+          APP,
+          { id: activity.id, data: { ...DELIVERY.data, eta } },
+          fixed,
+        ),
+      );
+    }
+    results.push(await glance.endLiveActivity(APP, { id: activity.id }, fixed));
+    const stamps = pushes.map((push) => JSON.parse(push.payload).aps.timestamp);
+    expect(stamps).toEqual([1, 2, 3, 4].map((s) => start.getTime() / 1000 + s));
+    for (const result of results) {
+      expect(result.activity.updatedAt).toBe(changedAt.toISOString());
+    }
+    expect(results.at(-1)!.activity.endedAt).toBe(changedAt.toISOString());
+    const [listed] = (await glance.listLiveActivities(APP, {}, changedAt))
+      .activities;
+    expect(listed.updatedAt).toBe(changedAt.toISOString());
+    expect(listed.endedAt).toBe(changedAt.toISOString());
+  });
+
   it('catch up a token after an update in the same millisecond as the start', async () => {
     await seed(['live-activity'], ['live-activity']);
     const at = new Date('2026-12-07T10:00:00Z');
@@ -975,7 +1014,10 @@ describe('Live Activities', () => {
     const after = new Date(start.getTime() + lifetime + 1);
     const [listed] = (await glance.listLiveActivities(APP, {}, after))
       .activities;
-    expect(Date.parse(listed.updatedAt)).toBeGreaterThan(lastUpdate * 1000);
+    // Its times are when iOS ended it, not its push timestamp.
+    const ended = new Date(start.getTime() + lifetime).toISOString();
+    expect(listed.endedAt).toBe(ended);
+    expect(listed.updatedAt).toBe(ended);
   });
 
   it('refuse a push over 4096 bytes before storing anything', async () => {
