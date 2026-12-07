@@ -105,6 +105,19 @@ const rootScope: ShellScope = {
 
 export const ShellScopeContext = context<ShellScope>(rootScope);
 
+/**
+ * Whether the content that calls it is on screen: its `AppShell` section is
+ * the selected one and its page the top one of its `NavStack`. Call it while
+ * the component is made; read the function it returns (reactive) when the
+ * content does something only a person looking at it should cause, such as
+ * marking what it shows as read. A hidden section stays mounted and keeps
+ * running.
+ */
+export function onScreen(): () => boolean {
+  const scope = ShellScopeContext();
+  return () => scope.active();
+}
+
 type TitleClaim = { depth: number; order: number; title: () => string };
 
 const claims = signal<readonly TitleClaim[]>([]);

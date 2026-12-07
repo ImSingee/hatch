@@ -8,6 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Instance, uploadDeadlineMs } from '../app/core/instance';
 import {
+  inFlight,
   newestAnswers,
   oneAtATime,
   sharedWhileRunning,
@@ -240,6 +241,34 @@ describe('instance requests', () => {
       code: 'cancelled',
     });
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe('opening an App again while it closes', () => {
+  it('waits for the close, however it ends', async () => {
+    const closing = inFlight();
+    let fail: (error: Error) => void = () => undefined;
+    closing.track(
+      'a1',
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    expect(closing.busy()).toBe(true);
+    let reopened = false;
+    const reopen = closing.after('a1').then(() => {
+      reopened = true;
+    });
+    // Another App has no close out.
+    await closing.after('a2');
+    await Promise.resolve();
+    expect(reopened).toBe(false);
+    fail(new Error('The host is busy.'));
+    await reopen;
+    expect(reopened).toBe(true);
+    // Nothing out once it settled.
+    expect(closing.busy()).toBe(false);
+    await expect(closing.after('a1')).resolves.toBeUndefined();
   });
 });
 

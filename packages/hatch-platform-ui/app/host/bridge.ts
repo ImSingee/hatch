@@ -11,18 +11,29 @@ import {
   HOST_CONTRACT_MINOR,
   HOST_EVENTS,
   HostContractError,
+  readAppsAttach,
+  readAppsClosed,
+  readAppsOpen,
   readCameraCapture,
   readHello,
   readSession,
   readUrlOpen,
 } from './contract';
-import type { HelloRequest, SessionExpired, UrlOpenRequest } from './contract';
+import type {
+  AppsAttachRequest,
+  AppsCloseRequest,
+  HelloRequest,
+  SessionExpired,
+  UrlOpenRequest,
+} from './contract';
 import { base64Bytes, pickFiles, pickPhotos, streamOf } from './picker';
 
 /** The UI bundle's version, sent with `hello`. */
 export const UI_VERSION = '0.1.0';
 
 const CALL_TIMEOUT_MS = 15_000;
+/** `apps.open` may download and verify a package first. */
+const APP_OPEN_TIMEOUT_MS = 120_000;
 
 /** Says hello and returns the host, or throws a `HostContractError`. */
 export async function connectHost(): Promise<HostApi> {
@@ -40,8 +51,44 @@ export async function connectHost(): Promise<HostApi> {
   );
   const can = (capability: string) =>
     (hello.capabilities as string[]).includes(capability);
+  const apps: HostApi['apps'] =
+    can('apps.open') && can('apps.close')
+      ? {
+          async open(request) {
+            return readAppsOpen(
+              await host.call(HOST_CALLS.appsOpen, request, {
+                timeout: APP_OPEN_TIMEOUT_MS,
+              }),
+            );
+          },
+          attach: can('apps.attach')
+            ? async (sessionId, viewId) =>
+                readAppsAttach(
+                  await host.call(
+                    HOST_CALLS.appsAttach,
+                    { sessionId, viewId } satisfies AppsAttachRequest,
+                    { timeout: CALL_TIMEOUT_MS },
+                  ),
+                ).attached
+            : null,
+          async close(sessionId) {
+            await host.call(
+              HOST_CALLS.appsClose,
+              { sessionId } satisfies AppsCloseRequest,
+              { timeout: CALL_TIMEOUT_MS },
+            );
+          },
+          onClosed(listener) {
+            return host.on(HOST_EVENTS.appsClosed, (payload) => {
+              const event = readAppsClosed(payload);
+              if (event) listener(event);
+            });
+          },
+        }
+      : null;
   return {
     hello,
+    apps,
     async session() {
       return readSession(
         await host.call(HOST_CALLS.sessionGet, null, {

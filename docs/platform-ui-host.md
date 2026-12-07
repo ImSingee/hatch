@@ -4,7 +4,8 @@
 written in NSH TSX with `@hatch/ui`. A native app (the desktop, iOS and
 Android shells) embeds it as a built-in bundle and answers the `hatch.host.*`
 calls below; the UI talks to the instance itself, as the Mobile app does.
-This first slice has the Agent screens: the chat list and a chat.
+It has two sections: the Agent (the chat list and a chat) and the
+instance's Apps, which the host runs.
 
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
@@ -16,8 +17,8 @@ validators are in `app/host/contract.ts`; keep the two in step.
 | `app/main.tsx`           | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                   |
 | `app/dev.tsx`            | The dev harness: the same screens with a mock host (`app/dev/mock-host.ts`) signed in to a local instance.                     |
 | `app/host/`              | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                             |
-| `app/core/`              | Instance access (Connect JSON, run routes, the event stream), chat state and the transcript.                                   |
-| `app/screens/`           | `Root` (host and sign-in state), `Agent` (list and detail), `Chat`.                                                            |
+| `app/core/`              | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.               |
+| `app/screens/`           | `Root` (host and sign-in state, the sections), `Agent` (list and detail), `Chat`, `Apps` (list and the open App).              |
 | `locales/`               | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                   |
 | `scripts/prepare.ts`     | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored). |
 | `scripts/dev-sign-in.ts` | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                        |
@@ -61,8 +62,13 @@ Tests:
   answering a question and following the reply, contract and sign-out
   refusals. `test/nsh.test.ts` runs it, and `nsh check` on both entries, from
   Vitest in a fresh copy.
+- `nsh test app/apps.test.tsx` plays a host that runs Apps: opening an
+  App into the host's view and closing it, the host ending a session, the
+  host's open errors, a host without Apps, the tab bar on phones, and the
+  instance origin and chat links as NSH's own `URL` writes them.
 - The other `test/*.test.ts` files are unit tests of the contract
-  validators, the transcript, session paging and locale parity.
+  validators, App session state, the transcript, session paging and
+  locale parity.
 
 `nsh test --target ios|macos` cannot play a host, so screenshots on a real
 host come from `app/dev.tsx` against a local instance.
@@ -72,7 +78,13 @@ host come from `app/dev.tsx` against a local instance.
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements.
 
-- **Major 1**, minor 0. A host that serves no range including 1 gets no
+- **Major 1**, minor 1. Minor 1 finalized the App session calls
+  (`apps.*`). It added fields to `apps.open`'s request, its error answer
+  and `presentation`, all readable by a host written for 1.0. It also
+  redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
+  names it by the `viewId` prop of the `HatchAppSurface` component and
+  adds the `attached` answer. No 1.0 host implemented `apps.attach`, so no
+  host reads the old target. A host that serves no range including 1 gets no
   screens: the UI shows "Update the app" and makes no other `hatch.host.*`
   call. The library calls below are not versioned and may still come.
 - A minor version adds calls or fields. The UI calls an optional method only
@@ -100,7 +112,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 0 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 1 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -129,7 +141,11 @@ The instance and the signed-in user. Request: `null`. Answer:
 ```
 
 The UI keeps the token in memory only, never in storage. It sends no
-request while signed out. Every request carries the token, so the origin
+request while signed out. It writes the origin as the URL standard writes
+an origin (`new URL(origin).origin`: lower case, no default port, an IPv4
+address in dotted decimal, an IPv6 address compressed), so `https://127.1`
+and `https://127.0.0.1` are one instance, and compares every other origin
+(a response's, a link's) written the same way. Every request carries the token, so the origin
 must be HTTPS; plain `http://` is taken only for `localhost`, `127.0.0.1`
 and `[::1]`, which never leave the device, as in the Mobile app. Any other
 `http://` origin is an invalid answer.
@@ -138,8 +154,12 @@ and `[::1]`, which never leave the device, as in the Mobile app. Any other
 
 The instance refused the token (HTTP 401). Payload:
 `{ origin: string; token: string }`, the refused pair, posted once per
-token. The host signs in again (or signs out) and sends
-`hatch.host.session.changed`.
+token. `origin` is the normalized origin (see `session.get`), which may be
+spelled differently from the one the host sent: a host matches the post by
+`token`, the session's own secret, and compares origins only after
+normalizing its own the same way (for example Rust's `url` crate,
+`Url::origin().ascii_serialization()`). The host signs in again (or signs
+out) and sends `hatch.host.session.changed`.
 
 ### Optional
 
@@ -154,8 +174,11 @@ Mobile app decides): an absolute `https:`, `http:`, `mailto:` or `tel:`
 URL, with a relative link resolved against the instance origin. It never
 asks for another scheme (`javascript:`, `data:`, `file:` and the like), a
 web address carrying a user name or password, an address whose path stays
-percent-encoded after decoding, or the instance's sign-in handoff
-(`/api/auth/handoffs/`). A host may still refuse a link it does not open.
+percent-encoded after decoding, or the sign-in handoff
+(`/api/auth/handoffs/`) on the instance's host, over `http` or `https` and
+any port, with the host's trailing dots dropped and an IPv4-mapped IPv6
+address read as its IPv4 one. A host may still refuse a link it does not
+open.
 
 #### `hatch.host.camera.capture` (capability `camera.capture`)
 
@@ -175,22 +198,148 @@ The UI shows a photo it cannot send as such on its chip. Photos and files
 always use NSH `Picker` inside the engine; files are uploaded as
 attachments, and files over 25 MB are refused, as the instance does.
 
-#### `hatch.host.apps.open`, `apps.attach`, `apps.close` (capabilities `apps.open`, `apps.attach`, `apps.close`)
+#### App sessions: `hatch.host.apps.open`, `apps.attach`, `apps.close`
 
-Running an App from the platform UI. These are defined for the Apps slice;
-this slice does not call them.
+Capabilities `apps.open`, `apps.attach` and `apps.close`. The host runs
+Apps: a `native` App on its NSH runtime from the signed package it fetches
+and verifies itself (`AppService.GetAppPackage`, `GetAppRuntimeTrust`,
+`GetApp` for the grants), a `web` App in a web view it signs in with its
+own credentials (a sign-in handoff, as the Mobile app opens
+`/app/<slug>/embed/`). The UI never builds an App address with a token or
+a handoff in it. Each App session is one engine (or web view) that the
+host's session manager owns: it outlives the views that show it, until the
+UI or the user closes it or the host ends it.
 
-- `apps.open`: `{ appId: string; route: string }` → `{ sessionId: string }`.
-- `apps.attach`: `{ sessionId: string; viewId: string }`. Shows the running
-  App session in the host view with that `id`, which the UI renders.
-- `apps.close`: `{ sessionId: string }`.
+The UI lists Apps with `AppService.ListApps` and opens only one with a live
+deployment. The list names no frontend runtime, so opening reads the App
+with `AppService.GetApp` first (as the Mobile app does); a live App without
+a frontend has nothing to open, and the UI says so without asking the host. Without `apps.open` and `apps.close`, the Apps screen offers
+**Open in browser** instead, which opens the instance's App page
+(`<origin>/app/<slug>/`, which signs in on its own) with `url.open`.
+
+`apps.open` runs an App, or finds the session that already runs it for that
+`surface` and signed-in user: opening a running App again answers its
+session (and brings a window of its own to the front). The UI opens an App
+when the user picks it, keeps it running while another one shows, and asks
+again after a session ended. Request:
+
+```ts
+{
+  appId: string;
+  slug: string; // as the instance listed it: the web player's address
+  name: string; // for the host's own messages and window titles
+  runtime: 'native' | 'web'; // the live deployment's, from `GetApp`
+  surface: 'app'; // `widget:<id>` is reserved for the Desk (below)
+  route: string; // the App's own route; '' for its home
+}
+```
+
+A 1.0 request had `appId` and `route` only; a host reads one without the
+other fields as an `app` surface of an App it looks up itself. The host
+checks `runtime` again from what it loads, and always runs the live
+deployment: the package's first message (`AppPackage`) names its
+deployment and build, so no deployment or build is sent.
+
+Answer, after the App started (or failed to), with no time limit on the
+host's side; the UI waits up to two minutes:
+
+```ts
+| { sessionId: string; presentation?: 'embedded' | 'external' }
+| { error: { code: string; message?: string } }
+```
+
+- `sessionId` names one session for its whole life. Opening an App that
+  runs answers its session's id (open is idempotent); a new session gets
+  an id the host has never answered before, so never the id of a session
+  that ended. The UI matches `apps.closed` and late answers by id, and
+  would end the wrong session if an id came back.
+- `presentation: 'embedded'` (the default, and 1.0's only answer): the UI
+  shows the session in its own view with `apps.attach`. `'external'`: the
+  host shows it itself, in a window of its own or the browser, and the UI
+  says so with **Show again** (another `apps.open`) and **Close**.
+- `error.code` is one of the codes below, or one a later minor adds; the UI
+  shows a general failure for a code it does not know, and the message only
+  in logs. Errors go in the answer because NSH's `host.call` passes only a
+  message, under one fixed code, when a handler throws.
+
+| Code                   | When                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| `not_found`            | The instance has no such App for the signed-in user.                                                   |
+| `not_deployed`         | The App has no live deployment.                                                                        |
+| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser. |
+| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                       |
+| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                       |
+| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version) or is older than it runs.      |
+| `too_many`             | The host runs as many App sessions as it allows (the macOS shell runs 12).                             |
+
+There is no "grant needed" error. Native capability grants are not a
+condition of opening: the host grants NSH what the live deployment
+declares and the user granted (`frontend.nativeGrants` from `GetApp`), and
+an App calling an ungranted capability gets `ERR_ACCESS_DENIED` from NSH
+(`docs/app-native-runtime.md`, Granting and Delivery).
+
+`apps.attach` shows a running session in a view the UI renders: the native
+component the host registers as `HatchAppSurface`
+(`APP_SURFACE_COMPONENT`, NSH `nativeComponent`; Swift
+`NshAppView.register(component:)`, Java `NshView.registerComponent`, the
+desktop `ComponentFactory`), with one prop, `viewId`, a random id per view.
+Request `{ sessionId: string; viewId: string }`, sent once the view is laid
+out; answer `{ attached: boolean }`. The host moves the session's view into
+that component (and out of any view it showed in before), as the A25
+spike's component factory does. When the component goes away (another App
+shows, the pane switches between wide and narrow), the host only removes
+the session's view from it; the session keeps running, and the UI attaches
+it again to the next view. Leaving the Apps section does not remove the
+component: the section stays mounted and hidden, the session's view stays
+in it, hidden with it, and returning to the section shows it again with no
+new `apps.attach`. `attached: false`
+means the session has ended: the UI shows the App as closed and opens it
+again when the user asks. An answer without `attached` (a 1.0 host's,
+`null` included) reads as attached. A failed call (a timeout, a refusal)
+says nothing of the session: the UI keeps it, says it cannot show the App
+here, and offers to try again (a new view and `apps.attach`) or to close
+it. Without `apps.attach` every session is
+`external`. A host that answers the call before its component got its
+`viewId` keeps the request until it does. Where no host registered the
+component (`nsh run`), NSH renders an empty view.
+
+`apps.close` ends a session: `{ sessionId: string }`, answer ignored.
+Closing a session that has ended changes nothing. The UI closes a session
+when the user closes the App, when an open it no longer waits for
+answers late (the user closed the App meanwhile), and every session it
+opened when the user signs out or the host switches user or instance.
+An open for an App goes out only once the UI's earlier `apps.open` and
+`apps.close` calls for that App, and the closes it sent for their
+answers, have settled. A host may therefore answer an open with the
+session it runs, and the UI never ends that session with a close it sent
+before.
+
+The UI listens for `hatch.host.apps.closed` before its first `apps.open`.
+
+The dev harness (`app/dev/mock-host.ts`) answers `apps.open` and
+`apps.close` without `apps.attach`: it opens the instance's App page in the
+browser and answers an `external` session per App, with a new id for every
+session it starts.
+
+##### Desk widgets (next slice)
+
+The platform UI's Desk will run each `native` widget as an App session of
+its own, with `surface: 'widget:<id>'` and the same `apps.open`,
+`apps.attach` and `apps.close`. The host then starts the App's package with
+`host.params.surface` set to that value and `host.params.units` to the
+widget's grid units (`{ w, h }`), and sends `hatch.widget.units` and
+`hatch.widget.refresh` to that engine as the card resizes or the user
+refreshes it (`docs/app-native-runtime.md`). Widget sessions run only while
+the Desk shows them, do not count toward `too_many`, and are attached to a
+`HatchAppSurface` inside each card. The fields this needs (the units, and
+a refresh call from the UI) come with that slice in a later minor version.
 
 ### Events
 
-| Event                        | Payload                                                                                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `hatch.host.session.changed` | The `session.get` answer: a new token for the same user keeps the screens; another user or instance rebuilds them; `null` signs out. |
-| `hatch.host.apps.closed`     | `{ sessionId: string; reason: 'closed' \| 'crashed' }`. Not used yet.                                                                |
+| Event                        | Payload                                                                                                                                                                                                        |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hatch.host.session.changed` | The `session.get` answer: a new token for the same user keeps the screens; another user or instance rebuilds them; `null` signs out.                                                                           |
+| `hatch.host.apps.closed`     | `{ sessionId: string; reason: string }`: a session ended. `reason` is `closed`, `crashed`, `evicted` (the host stopped it to run another) or `signed_out`; the UI reads a reason it does not know as `closed`. |
 
 ### Library calls
 
@@ -212,7 +361,12 @@ known only at run time; the host may narrow it to the signed-in origin.
 - Connect JSON at `/api/rpc` (with `connect-protocol-version: 1`):
   `AgentService.ListSessions` (paged with `limit` and `cursor`, with each
   chat's `activity`), `GetSession`, `CreateSession`, `RenameSession`,
-  `DeleteSession`, `GetModelCatalog`.
+  `DeleteSession`, `GetModelCatalog`, `AppService.ListApps` (every App at
+  once: the method has no paging, so the list does not page) and `GetApp`
+  (an App's frontend runtime, read when it opens).
+- App icons from the authenticated icon route `ListApps` names
+  (`/api/app/<id>/icon?v=<key>&size=64`), shown as `data:` URLs because an
+  image URL cannot carry the token.
 - The run routes under `/api/agent/*`, which the Mobile app also uses:
   start a run, cancel it, answer a question, upload attachments, and follow
   the event stream (`GET /api/agent/runs/:id/events?after=<seq>`), which
@@ -225,11 +379,16 @@ baseline, so a fresh install shows nothing as unread.
 
 ## Navigation
 
-The Agent section is one `ListDetailPage`: the chat list and the open chat
-side by side on wide windows, and a pushed page on narrow ones. Each
-platform's look comes from `@hatch/ui`. Row actions are a context menu on
-desktop and web, and swipe actions on iOS and Android. There is no
-`AppShell` yet, because this slice has one section.
+The sections, Agent and Apps, are an `AppShell`: a sidebar on wide panes,
+iOS's floating tab bar and Android's navigation bar on phones, tabs at the
+top in a narrow desktop window. Each section is one `ListDetailPage`: the
+list and the open chat or App side by side on wide windows, and a pushed
+page on narrow ones. Each platform's look comes from `@hatch/ui`. Row
+actions are a context menu on desktop and web, and swipe actions on iOS
+and Android. The Apps list follows the Mobile app's: archived Apps left
+out, by name, searchable, an App without a live deployment marked
+(building, deploy failed, not deployed) and opening to say so; a running
+App's row shows a status dot and can be closed.
 
 ## Known gaps
 
@@ -252,4 +411,6 @@ Not in this slice:
 - answering an environment-value request (shown as a notice);
 - retry;
 - choosing a model other than the default;
-- notifications, Apps, Desk and settings.
+- notifications, Desk (its widgets: see above) and settings;
+- an App's details and management (deployments, grants, data), and
+  reloading a running App.

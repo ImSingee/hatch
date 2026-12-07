@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const LOCALES = path.join(ROOT, 'locales');
 /** Values that stay the same in every language: product names. */
-const SAME_EVERYWHERE = new Set(['agent.title', 'chat.size']);
+const SAME_EVERYWHERE = new Set(['agent.title', 'app.name', 'chat.size']);
 
 type Tree = { [key: string]: string | Tree };
 

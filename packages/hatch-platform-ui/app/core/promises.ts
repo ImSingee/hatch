@@ -30,6 +30,36 @@ export function oneAtATime<T>(load: () => Promise<T>): () => Promise<T> {
 
 const ended = () => undefined;
 
+/** Work in flight by key (an App's open, Show again or close):
+ * `after(key)` resolves once all the work `track` gave for the key so far
+ * has settled, however it ended, and at once when there is none. */
+export function inFlight(): {
+  track: (key: string, work: Promise<unknown>) => void;
+  after: (key: string) => Promise<void>;
+  /** Whether any work is still out. */
+  busy: () => boolean;
+  /** The keys whose work is still out. */
+  keys: () => string[];
+} {
+  const pending = new Map<string, Promise<void>>();
+  return {
+    track(key, work) {
+      // After the key's earlier work too, and out of the map before
+      // `after` resolves: work run then sees it done.
+      const settled: Promise<void> = Promise.all([
+        pending.get(key),
+        work.then(ended, ended),
+      ]).then(() => {
+        if (pending.get(key) === settled) pending.delete(key);
+      });
+      pending.set(key, settled);
+    },
+    after: (key) => pending.get(key) ?? Promise.resolve(),
+    busy: () => pending.size > 0,
+    keys: () => [...pending.keys()],
+  };
+}
+
 /** Calls of `load` whose answers never go back in time: an answer counts
  * unless one from a call started after it already did, so reads that keep
  * overlapping still show each newer answer as it comes. A failure counts

@@ -103,6 +103,7 @@ export const CATEGORIES: readonly {
       'If',
       'Each',
       'createNavStack',
+      'onScreen',
     ],
   },
 ];

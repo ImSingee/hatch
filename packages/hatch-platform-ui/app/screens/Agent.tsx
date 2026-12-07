@@ -19,6 +19,7 @@ import {
   ListDetailPage,
   TextField,
   Toast,
+  onScreen,
   signal,
 } from '@hatch/ui';
 import type { ListItemProps } from '@hatch/ui';
@@ -81,6 +82,9 @@ export function Agent(props: { ctx: Ctx }) {
   const saving = signal(false);
   const creating = signal(false);
   const storageKey = readStateKey(ctx.instance.origin, ctx.user.id);
+  /** False while another section (Apps) shows: the Agent stays mounted and
+   * refreshes, but nobody sees the open chat. */
+  const shown = onScreen();
   let readLoaded = false;
 
   /** What storage holds, so an unchanged state (each list refresh) is not
@@ -98,9 +102,10 @@ export function Agent(props: { ctx: Ctx }) {
     });
   };
 
-  /** The open chat is read up to its latest change. */
+  /** The open chat is read up to its latest change, while it shows. */
   const markOpenSeen = () => {
-    const open = selected();
+    if (!untracked(shown)) return;
+    const open = untracked(selected);
     const row = list().sessions.find((session) => session.id === open);
     if (row) saveRead(markSeen(read(), row.id, row.updatedAt));
   };
@@ -157,6 +162,10 @@ export function Agent(props: { ctx: Ctx }) {
     });
   const timer = setInterval(() => void refresh(), REFRESH_MS);
   cleanup(() => clearInterval(timer));
+  // Back to the Agent: what the open chat shows now is seen.
+  effect(() => {
+    if (shown()) untracked(markOpenSeen);
+  });
 
   const select = (id: string | null) => {
     // Leaving a chat marks what it showed as read.

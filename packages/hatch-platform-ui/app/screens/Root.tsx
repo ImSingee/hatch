@@ -4,10 +4,13 @@
  */
 import { t } from 'nsh/i18n';
 import {
+  AppShell,
   Each,
   EmptyState,
   IconAlertTriangle,
+  IconApps,
   IconLogin,
+  IconMessages,
   If,
   Page,
   Skeleton,
@@ -21,6 +24,7 @@ import type { HostApi } from '../host/api';
 import { HostContractError } from '../host/contract';
 import type { HostSession } from '../host/contract';
 import { Agent } from './Agent';
+import { Apps } from './Apps';
 import type { Ctx } from './context';
 
 type State =
@@ -67,7 +71,26 @@ function Signed(props: {
     token: props.token,
     model: sharedWhileRunning(() => instance.defaultModel()),
   };
-  return <Agent ctx={ctx} />;
+  // A tab bar on phones, a sidebar on wide panes, as each platform has it.
+  return (
+    <AppShell
+      title={t('app.name')}
+      sections={[
+        {
+          id: 'agent',
+          label: t('agent.title'),
+          icon: IconMessages,
+          content: () => <Agent ctx={ctx} />,
+        },
+        {
+          id: 'apps',
+          label: t('apps.title'),
+          icon: IconApps,
+          content: () => <Apps ctx={ctx} />,
+        },
+      ]}
+    />
+  );
 }
 
 export function Root(props: { connect: () => Promise<HostApi> }) {

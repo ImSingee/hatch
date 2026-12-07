@@ -11,7 +11,7 @@
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 0;
+export const HOST_CONTRACT_MINOR = 1;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -23,9 +23,11 @@ export const HOST_CALLS = {
   sessionExpired: 'hatch.host.session.expired',
   /** Opens a link: in the browser or the host's own web view. */
   urlOpen: 'hatch.host.url.open',
-  /** App sessions, defined for the Apps slice and not used yet. */
+  /** Starts (or finds) an App session: the host runs the App. */
   appsOpen: 'hatch.host.apps.open',
+  /** Shows a running App session in a view the UI renders. */
   appsAttach: 'hatch.host.apps.attach',
+  /** Ends an App session. */
   appsClose: 'hatch.host.apps.close',
   /** Takes a photo with the camera, for an attachment. */
   cameraCapture: 'hatch.host.camera.capture',
@@ -116,19 +118,104 @@ export type SessionExpired = { origin: string; token: string };
 export type UrlOpenRequest = { url: string; mode: 'browser' | 'inApp' };
 export type UrlOpenResponse = { opened: boolean };
 
-/** `apps.open`: starts an App session, at a route of its own. */
-export type AppsOpenRequest = { appId: string; route: string };
-export type AppsOpenResponse = { sessionId: string };
-/** `apps.attach`: shows a running App session in the view the UI names
- * (`viewId`, the `id` of a host view the UI renders). */
-export type AppsAttachRequest = { sessionId: string; viewId: string };
-/** `apps.close`: ends an App session. */
-export type AppsCloseRequest = { sessionId: string };
-/** `apps.closed`'s payload. */
-export type AppsClosedEvent = {
-  sessionId: string;
-  reason: 'closed' | 'crashed';
+/** How an App's live deployment shows its frontend: on the host's NSH
+ * runtime from the signed package, or as a web page. */
+export type AppRuntime = 'native' | 'web';
+
+/** Where an App session shows. `app`: the App's own screen. Desk widgets
+ * will open `widget:<id>` sessions (see `docs/platform-ui-host.md`); this
+ * UI does not send them yet. */
+export type AppSurface = 'app' | `widget:${string}`;
+
+/** `apps.open`: runs an App, or finds the session that already runs it for
+ * this `surface`. Contract 1.0 defined `appId` and `route` only; the other
+ * fields came in 1.1, and a host reads a request without them as an `app`
+ * surface of an App it looks up itself. */
+export type AppsOpenRequest = {
+  appId: string;
+  /** The App's slug, as the instance listed it: the web player's address
+   * (`/app/<slug>/embed/`) and a name for the host's own messages. */
+  slug: string;
+  /** The App's name, for the host's own messages and window titles. */
+  name: string;
+  /** How the live deployment runs, as the instance listed it. The host
+   * checks it again from what it loads (`GetApp`, the package). */
+  runtime: AppRuntime;
+  surface: AppSurface;
+  /** Where the App opens: its own route, `''` for its home. */
+  route: string;
 };
+
+/** Why `apps.open` did not start the App. An open set: the UI shows a
+ * generic failure for a code it does not know. */
+export type AppsOpenErrorCode =
+  /** The instance has no such App for the signed-in user. */
+  | 'not_found'
+  /** The App has no live deployment to run. */
+  | 'not_deployed'
+  /** The host cannot show this runtime (a web App on a host without a web
+   * view, a native App on one without the App runtime). */
+  | 'unsupported_runtime'
+  /** The signed package did not arrive: the instance failed, the network
+   * broke off. Trying again may help. */
+  | 'package_unavailable'
+  /** The package failed verification: a bad signature, a revoked key. */
+  | 'untrusted_package'
+  /** The package needs a newer host (its NSH release or its App
+   * compatibility version), or is older than the host still runs. */
+  | 'incompatible_package'
+  /** The host runs as many App sessions as it allows. */
+  | 'too_many'
+  | (string & {});
+
+export type AppsOpenResponse =
+  | {
+      sessionId: string;
+      /** `embedded`: the UI shows the session in a view of its own
+       * (`apps.attach`). `external`: the host shows it itself (a window of
+       * its own, the browser). Defaults to `embedded`. */
+      presentation: 'embedded' | 'external';
+    }
+  | { error: { code: AppsOpenErrorCode; message: string } };
+
+/** `apps.attach`: shows a running App session in the view the UI names:
+ * the `viewId` of a `HatchAppSurface` native component the UI renders
+ * (`APP_SURFACE_COMPONENT`). The host moves the session's view there and
+ * out of any view it showed in before. */
+export type AppsAttachRequest = { sessionId: string; viewId: string };
+/** `false` when the session has ended: the UI opens the App again. A 1.0
+ * host defined no answer: one without `attached` (`null` included) reads
+ * as attached. */
+export type AppsAttachResponse = { attached: boolean };
+/** `apps.close`: ends an App session; ending one that has ended already
+ * changes nothing. */
+export type AppsCloseRequest = { sessionId: string };
+/** Why an App session ended. Hosts may send others: the UI reads a reason
+ * it does not know as `closed` (`readAppsClosed`). */
+export type AppsClosedReason =
+  /** The user closed it outside this UI, or the UI asked (`apps.close`). */
+  | 'closed'
+  /** Its engine stopped: an error, a heap limit, a timeout. */
+  | 'crashed'
+  /** The host stopped it to run another App. */
+  | 'evicted'
+  /** The host signed out or switched user or instance. */
+  | 'signed_out';
+
+const CLOSED_REASONS: readonly AppsClosedReason[] = [
+  'closed',
+  'crashed',
+  'evicted',
+  'signed_out',
+];
+/** `apps.closed`'s payload. */
+export type AppsClosedEvent = { sessionId: string; reason: AppsClosedReason };
+
+/** The name of the native component a host registers for `apps.attach`:
+ * a view that shows whichever App session the host attaches to its
+ * `viewId`, and nothing before that. Where no host registered it (`nsh
+ * run`), NSH renders an empty view. */
+export const APP_SURFACE_COMPONENT = 'HatchAppSurface';
 
 /** `camera.capture`: one photo, or `null` when the user cancelled. */
 export type CameraCaptureResponse = {
@@ -198,32 +285,38 @@ export function readHello(value: unknown): HelloResponse {
   };
 }
 
-/** Hosts whose plain `http://` never leaves the device. */
+/** Hosts whose plain `http://` never leaves the device, as the URL
+ * standard writes them. */
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-/** The instance's origin, or `null` when `value` is not `https://host`
- * (or `http://` on this device's loopback) with an optional port and
- * nothing after it. Every request carries the session token, which plain
- * HTTP over a network would give away, so the UI refuses it as the Mobile
- * app does. */
+/** The instance's origin as the URL standard writes it (`new URL(value)
+ * .origin`: lower case, no default port, an IPv4 address in dotted decimal,
+ * an IPv6 address compressed), or `null` when `value` is not
+ * `https://host` (or `http://` on this device's loopback) with an optional
+ * port and nothing after it. Every request carries the session token,
+ * which plain HTTP over a network would give away, so the UI refuses it as
+ * the Mobile app does. Every origin the UI compares (a response's, a
+ * link's) is written the same way, so `https://127.1` and
+ * `https://127.0.0.1` are one instance. */
 export function instanceOrigin(value: unknown): string | null {
   if (!text(value, 300)) return null;
-  const match =
-    /^(https?):\/\/([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?\/?$/.exec(
+  if (
+    !/^https?:\/\/([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?\/?$/i.test(
       value,
-    );
-  if (!match) return null;
-  const host = match[2].toLowerCase();
-  if (match[1] === 'http' && !LOOPBACK.has(host)) return null;
-  const port = match[3] ? Number(match[3].slice(1)) : null;
-  if (port !== null && (port < 1 || port > 65535)) return null;
-  // As fetch writes it (and a response's URL): no default port, no
-  // leading zeros.
-  const shown =
-    port === null || port === (match[1] === 'https' ? 443 : 80)
-      ? ''
-      : `:${port}`;
-  return `${match[1]}://${host}${shown}`;
+    )
+  )
+    return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  const origin = url.origin;
+  if (!origin || origin === 'null' || url.pathname !== '/') return null;
+  if (url.protocol === 'http:' && !LOOPBACK.has(url.hostname)) return null;
+  return origin;
 }
 
 /** Reads `session.get`'s answer or `session.changed`'s payload. */
@@ -251,6 +344,55 @@ export function readUrlOpen(value: unknown): UrlOpenResponse {
   if (!record(value) || typeof value.opened !== 'boolean')
     throw invalid('url.open answer');
   return { opened: value.opened };
+}
+
+/** Reads `apps.open`'s answer. A 1.0 host answers `{ sessionId }`
+ * alone: an embedded session. A `null` field is absent, as Swift and
+ * Kotlin encoders write optional fields. */
+export function readAppsOpen(value: unknown): AppsOpenResponse {
+  if (!record(value)) throw invalid('apps.open answer');
+  if (value.error !== undefined && value.error !== null) {
+    if (!record(value.error) || !text(value.error.code, 100))
+      throw invalid('apps.open error');
+    const { message } = value.error;
+    return {
+      error: {
+        code: value.error.code,
+        message: typeof message === 'string' ? message.slice(0, 2000) : '',
+      },
+    };
+  }
+  if (!text(value.sessionId, 200)) throw invalid('App session');
+  const presentation = value.presentation ?? undefined;
+  if (
+    presentation !== undefined &&
+    presentation !== 'embedded' &&
+    presentation !== 'external'
+  )
+    throw invalid('App session presentation');
+  return {
+    sessionId: value.sessionId,
+    presentation: presentation ?? 'embedded',
+  };
+}
+
+/** Reads `apps.attach`'s answer. A 1.0 host's answer has no `attached`
+ * (it may be `null`): attached. */
+export function readAppsAttach(value: unknown): AppsAttachResponse {
+  if (value === null || value === undefined) return { attached: true };
+  if (!record(value)) throw invalid('apps.attach answer');
+  if (value.attached === undefined) return { attached: true };
+  if (typeof value.attached !== 'boolean') throw invalid('apps.attach answer');
+  return { attached: value.attached };
+}
+
+/** Reads `apps.closed`'s payload; `null` when it names no session. */
+export function readAppsClosed(value: unknown): AppsClosedEvent | null {
+  if (!record(value) || !text(value.sessionId, 200)) return null;
+  return {
+    sessionId: value.sessionId,
+    reason: CLOSED_REASONS.find((known) => known === value.reason) ?? 'closed',
+  };
 }
 
 /** Reads `camera.capture`'s answer. */
