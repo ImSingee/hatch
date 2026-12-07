@@ -1,0 +1,220 @@
+import Foundation
+
+/// Where a glance button was tapped: a widget (by the App's widget id) or a
+/// Live Activity (by the platform's activity id).
+public enum GlanceActionSource: Equatable, Sendable {
+    case widget(String)
+    case activity(String)
+
+    /// The native capability whose `actionDone` call answers the tap.
+    public var capability: String {
+        switch self {
+        case .widget: return "widget"
+        case .activity: return "live-activity"
+        }
+    }
+
+    /// `host.params.glanceAction.source`.
+    public var params: [String: Any] {
+        switch self {
+        case .widget(let id): return ["kind": "widget", "widgetId": id]
+        case .activity(let id): return ["kind": "activity", "activityId": id]
+        }
+    }
+}
+
+/// A glance button's tap, to run in the App without opening it
+/// (`docs/glance.md`, Taps).
+public struct GlanceActionRequest: Equatable, Sendable {
+    public static let surface = "glance-action"
+
+    public let appId: String
+    public let actionId: String
+    public let source: GlanceActionSource
+
+    public init(appId: String, actionId: String, source: GlanceActionSource) {
+        self.appId = appId
+        self.actionId = actionId
+        self.source = source
+    }
+
+    /// The host call the App answers with: `hatch.native.widget.actionDone`
+    /// or `hatch.native.live-activity.actionDone`. The engine started for
+    /// the tap is granted this one name.
+    public var doneCall: String { "hatch.native.\(source.capability).actionDone" }
+
+    /// What the engine's `host.params` add for the tap: the App reads them,
+    /// not `lifecycle()`, to know it runs headless.
+    public func engineParams(requestId: String) -> [String: Any] {
+        [
+            "surface": Self.surface,
+            "glanceAction": ["requestId": requestId, "actionId": actionId, "source": source.params] as [String: Any],
+        ]
+    }
+}
+
+extension HostCalls {
+    /// The grant of a headless engine: the base host calls and `names` (a
+    /// glance tap's done call), and no capability prefixes. The engine
+    /// answers one request; it gets the one name that answers it.
+    public static func grant(adding names: [String]) -> String {
+        let document = ["host": Self.names + names]
+        // Strings only: serializing them cannot fail.
+        let data = try! JSONSerialization.data(withJSONObject: document, options: [.withoutEscapingSlashes])
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// A host call an engine answers: NSH's decoded JSON in, an envelope out.
+public typealias HeadlessHostCall = @Sendable (_ args: Any?) async -> [String: Any]
+
+/// A running engine with no window.
+public protocol HeadlessEngineHandle: AnyObject, Sendable {
+    /// Stops the engine and releases it; safe to call more than once.
+    func stop() async
+}
+
+/// Starts an App's engine with no window: what each runtime supplies.
+public protocol HeadlessEngineLauncher: Sendable {
+    /// Starts `appId`'s live package with `params` added to its
+    /// `host.params`, its grant extended by the names of `handlers`, and
+    /// `handlers` registered; returns once the engine runs. Throws when the
+    /// App cannot start (no session, not native, a refused package).
+    func start(appId: String, params: [String: Any], handlers: [String: HeadlessHostCall]) async throws
+        -> HeadlessEngineHandle
+}
+
+public enum GlanceActionOutcome: Equatable, Sendable {
+    /// The App answered `{ ok: true }`.
+    case ok
+    /// The App answered `{ ok: false }`, or its engine could not start.
+    case failed
+    /// The App did not answer in time.
+    case timedOut
+}
+
+/// Runs glance taps: one fresh headless engine per tap, stopped when the App
+/// answers for the request or after the timeout.
+public final class GlanceActionDispatcher: Sendable {
+    public static let timeout: TimeInterval = 25
+
+    private let launcher: HeadlessEngineLauncher
+    private let timeout: TimeInterval
+    private let makeRequestId: @Sendable () -> String
+
+    public init(
+        launcher: HeadlessEngineLauncher, timeout: TimeInterval = GlanceActionDispatcher.timeout,
+        makeRequestId: @escaping @Sendable () -> String = { UUID().uuidString }
+    ) {
+        self.launcher = launcher
+        self.timeout = timeout
+        self.makeRequestId = makeRequestId
+    }
+
+    public func run(_ request: GlanceActionRequest) async -> GlanceActionOutcome {
+        let requestId = makeRequestId()
+        let waiter = Waiter()
+        let done: HeadlessHostCall = { args in
+            guard let input = args as? [String: Any], let answered = input["requestId"] as? String,
+                let ok = input["ok"], JSON.isBool(ok), let value = ok as? Bool
+            else {
+                return HostBridge.refuse("invalid_argument", "\(request.doneCall) needs { requestId, ok }.")
+            }
+            // Another request's answer (a stale engine's) changes nothing here.
+            guard answered == requestId else {
+                return HostBridge.refuse("not_found", "No glance action \(answered) is waiting.")
+            }
+            waiter.finish(value ? .ok : .failed)
+            return ["ok": true]
+        }
+        let timer = Task {
+            try? await Task.sleep(nanoseconds: UInt64(max(0, timeout) * 1_000_000_000))
+            if !Task.isCancelled { waiter.finish(.timedOut) }
+        }
+        // The engine starts beside the wait, so the timeout and cancellation
+        // hold while its package loads; one that starts after the run ended
+        // is stopped as soon as it does.
+        let engine = EngineSlot()
+        let launch = Task {
+            do {
+                let handle = try await launcher.start(
+                    appId: request.appId, params: request.engineParams(requestId: requestId),
+                    handlers: [request.doneCall: done])
+                if !engine.attach(handle) { await handle.stop() }
+            } catch {
+                waiter.finish(.failed)
+            }
+        }
+        let outcome = await withTaskCancellationHandler {
+            await waiter.outcome()
+        } onCancel: {
+            waiter.finish(.failed)
+        }
+        timer.cancel()
+        if let handle = engine.conclude() {
+            await handle.stop()
+        } else if outcome == .timedOut || Task.isCancelled {
+            // Still starting: it stops when it does.
+            launch.cancel()
+        } else {
+            // The App answered (or the start failed) while `start` was
+            // returning: its engine is stopped before the run ends.
+            await launch.value
+        }
+        return outcome
+    }
+
+    /// The engine of one run, which may start after the run ended.
+    private final class EngineSlot: @unchecked Sendable {
+        private let lock = NSLock()
+        private var handle: HeadlessEngineHandle?
+        private var concluded = false
+
+        /// Keeps `handle` for the run; false when the run already ended
+        /// (the caller stops it).
+        func attach(_ handle: HeadlessEngineHandle) -> Bool {
+            lock.withLock {
+                guard !concluded else { return false }
+                self.handle = handle
+                return true
+            }
+        }
+
+        /// Ends the run: the engine to stop, if it started.
+        func conclude() -> HeadlessEngineHandle? {
+            lock.withLock {
+                concluded = true
+                defer { handle = nil }
+                return handle
+            }
+        }
+    }
+
+    /// The first outcome wins; later ones are ignored.
+    private final class Waiter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var result: GlanceActionOutcome?
+        private var continuation: CheckedContinuation<GlanceActionOutcome, Never>?
+
+        func finish(_ outcome: GlanceActionOutcome) {
+            let waiting: CheckedContinuation<GlanceActionOutcome, Never>? = lock.withLock {
+                guard result == nil else { return nil }
+                result = outcome
+                defer { continuation = nil }
+                return continuation
+            }
+            waiting?.resume(returning: outcome)
+        }
+
+        func outcome() async -> GlanceActionOutcome {
+            await withCheckedContinuation { continuation in
+                let ready: GlanceActionOutcome? = lock.withLock {
+                    if let result { return result }
+                    self.continuation = continuation
+                    return nil
+                }
+                if let ready { continuation.resume(returning: ready) }
+            }
+        }
+    }
+}

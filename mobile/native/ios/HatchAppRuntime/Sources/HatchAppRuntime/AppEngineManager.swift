@@ -189,8 +189,8 @@ public final class AppEngineManager {
     public static let shared = AppEngineManager()
 
     public weak var delegate: AppEngineHostDelegate?
-    private var session: EngineSession?
-    private let transport = URLSessionTransport()
+    private(set) var session: EngineSession?
+    let transport = URLSessionTransport()
     /// Apps whose package is being fetched or opened: one load per App at a
     /// time, since they share its cache directory.
     private var packageBusy: Set<String> = []
@@ -205,6 +205,9 @@ public final class AppEngineManager {
     private var waitTimer: Timer?
     private var themeJSON: String?
     private var observers: [NSObjectProtocol] = []
+    /// Engines started with no window for glance taps, by id: never shown,
+    /// not counted in the running Apps, stopped by their handle.
+    var headless: [UUID: HeadlessEngine] = [:]
 
     init() {
         ledger = RunLedger(
@@ -222,7 +225,7 @@ public final class AppEngineManager {
 
     // MARK: - Session
 
-    private func cacheRoot(_ origin: URL) -> URL {
+    func cacheRoot(_ origin: URL) -> URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("hatch-apps/\(InstanceKey.of(origin))", isDirectory: true)
     }
@@ -236,6 +239,7 @@ public final class AppEngineManager {
             return
         }
         stopAll()
+        for engine in Array(headless.values) { engine.release() }
         containers = [:]
         listeners = [:]
         ledger.reset()
@@ -333,81 +337,97 @@ public final class AppEngineManager {
         }
     }
 
-    private func load(_ engine: AppEngine, route: String, accountDirectory: URL, cacheRoot: URL) async {
-        let client = engine.session.client(transport)
-        do {
-            var app = try await client.describeApp(engine.appId)
-            if app.archived {
-                throw PlatformError(
-                    code: "failed_precondition", publicCode: "APP_ARCHIVED", message: "This App is archived.")
-            }
-            guard app.runtime == "native" else {
-                throw PlatformError(
-                    code: "failed_precondition", publicCode: "APP_NOT_NATIVE",
-                    message: "This App has a web frontend.")
-            }
-            await acquirePackage(engine.appId)
-            defer { releasePackage(engine.appId) }
-            guard engines[engine.appId] === engine else { return }
-            let packages = cacheRoot.appendingPathComponent("packages/\(engine.appId)", isDirectory: true)
-            let cached = app.packageBuild.map { packages.appendingPathComponent("\($0).nshpkg") }
-                .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
-            let described = app
-            // A cached package the store refuses (its release key was revoked,
-            // or it is older than one the store accepted) is replaced by the
-            // live package at once, once.
-            let loaded = try await PackageLoad.open(
-                cached: cached,
-                download: { () async throws -> (URL, (deploymentId: String, app: AppDescription)) in
-                    let target = packages.appendingPathComponent("download-\(UUID().uuidString).nshpkg")
-                    let downloaded: AppPackageInfo
+    /// What an engine of `appId` runs: the live package (the cached one when
+    /// it is the live build), verified in the instance's trust store, and the
+    /// description of the deployment it came from. One load per App at a
+    /// time; throws `CancellationError` once `isCurrent` says the engine it
+    /// is for is gone.
+    func openPackage(
+        appId: String, session: EngineSession, cacheRoot: URL, isCurrent: () -> Bool
+    ) async throws -> (package: NshPackage, deploymentId: String, app: AppDescription) {
+        let client = session.client(transport)
+        var app = try await client.describeApp(appId)
+        if app.archived {
+            throw PlatformError(
+                code: "failed_precondition", publicCode: "APP_ARCHIVED", message: "This App is archived.")
+        }
+        guard app.runtime == "native" else {
+            throw PlatformError(
+                code: "failed_precondition", publicCode: "APP_NOT_NATIVE",
+                message: "This App has a web frontend.")
+        }
+        await acquirePackage(appId)
+        defer { releasePackage(appId) }
+        guard isCurrent() else { throw CancellationError() }
+        let packages = cacheRoot.appendingPathComponent("packages/\(appId)", isDirectory: true)
+        let cached = app.packageBuild.map { packages.appendingPathComponent("\($0).nshpkg") }
+            .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        let described = app
+        // A cached package the store refuses (its release key was revoked,
+        // or it is older than one the store accepted) is replaced by the
+        // live package at once, once.
+        let loaded = try await PackageLoad.open(
+            cached: cached,
+            download: { () async throws -> (URL, (deploymentId: String, app: AppDescription)) in
+                let target = packages.appendingPathComponent("download-\(UUID().uuidString).nshpkg")
+                let downloaded: AppPackageInfo
+                do {
+                    downloaded = try await client.downloadPackage(
+                        appId: appId, to: target, hasher: SHA256Hasher())
+                } catch {
+                    try? FileManager.default.removeItem(at: target)
+                    throw error
+                }
+                let named = packages.appendingPathComponent("\(downloaded.build).nshpkg")
+                if FileManager.default.fileExists(atPath: named.path) {
+                    _ = try FileManager.default.replaceItemAt(named, withItemAt: target)
+                } else {
+                    try FileManager.default.moveItem(at: target, to: named)
+                }
+                // Only the live build is kept.
+                for old in (try? FileManager.default.contentsOfDirectory(
+                    at: packages, includingPropertiesForKeys: nil)) ?? []
+                where old.lastPathComponent != named.lastPathComponent {
+                    try? FileManager.default.removeItem(at: old)
+                }
+                // The package is the live one now: describe that deployment.
+                var live = described
+                if downloaded.deploymentId != described.deploymentId {
+                    live = try await client.describeApp(appId)
+                    guard live.deploymentId == downloaded.deploymentId else {
+                        throw PlatformError(
+                            code: "unavailable", message: "The App changed while it opened. Try again.")
+                    }
+                }
+                return (named, (downloaded.deploymentId, live))
+            },
+            open: { file -> NshPackage in
+                guard isCurrent() else { throw CancellationError() }
+                return try await session.withTrust(client) { trust in
                     do {
-                        downloaded = try await client.downloadPackage(
-                            appId: engine.appId, to: target, hasher: SHA256Hasher())
+                        return try await trust.openPackage(at: file)
                     } catch {
-                        try? FileManager.default.removeItem(at: target)
-                        throw error
+                        throw PackageRefused("\(error)")
                     }
-                    let named = packages.appendingPathComponent("\(downloaded.build).nshpkg")
-                    if FileManager.default.fileExists(atPath: named.path) {
-                        _ = try FileManager.default.replaceItemAt(named, withItemAt: target)
-                    } else {
-                        try FileManager.default.moveItem(at: target, to: named)
-                    }
-                    // Only the live build is kept.
-                    for old in (try? FileManager.default.contentsOfDirectory(
-                        at: packages, includingPropertiesForKeys: nil)) ?? []
-                    where old.lastPathComponent != named.lastPathComponent {
-                        try? FileManager.default.removeItem(at: old)
-                    }
-                    // The package is the live one now: describe that deployment.
-                    var live = described
-                    if downloaded.deploymentId != described.deploymentId {
-                        live = try await client.describeApp(engine.appId)
-                        guard live.deploymentId == downloaded.deploymentId else {
-                            throw PlatformError(
-                                code: "unavailable", message: "The App changed while it opened. Try again.")
-                        }
-                    }
-                    return (named, (downloaded.deploymentId, live))
-                },
-                open: { file -> NshPackage in
-                    guard engines[engine.appId] === engine else { throw CancellationError() }
-                    return try await engine.session.withTrust(client) { trust in
-                        do {
-                            return try await trust.openPackage(at: file)
-                        } catch {
-                            throw PackageRefused("\(error)")
-                        }
-                    }
-                },
-                discard: { try? FileManager.default.removeItem(at: $0) })
-            let package = loaded.package
-            var deploymentId = app.deploymentId ?? ""
-            if let downloaded = loaded.downloaded {
-                deploymentId = downloaded.deploymentId
-                app = downloaded.app
+                }
+            },
+            discard: { try? FileManager.default.removeItem(at: $0) })
+        var deploymentId = app.deploymentId ?? ""
+        if let downloaded = loaded.downloaded {
+            deploymentId = downloaded.deploymentId
+            app = downloaded.app
+        }
+        return (loaded.package, deploymentId, app)
+    }
+
+    private func load(_ engine: AppEngine, route: String, accountDirectory: URL, cacheRoot: URL) async {
+        do {
+            let opened = try await openPackage(appId: engine.appId, session: engine.session, cacheRoot: cacheRoot) {
+                engines[engine.appId] === engine
             }
+            let package = opened.package
+            let app = opened.app
+            let deploymentId = opened.deploymentId
             guard engines[engine.appId] === engine else { return }
             let build = Int(package.info.build)
             // The grants of the description the package came with: NSH's
