@@ -93,6 +93,8 @@ async function readAll(
 const SETTLE_DELAYS_MS = [0, 1000, 2000, 4000, 8000];
 /** Waits between reconnects of a broken event stream. */
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 5000, 10_000];
+/** Waits before reading a chat again after a read of a change failed. */
+const CHANGE_RETRY_DELAYS_MS = [2000, 5000, 15_000, 30_000];
 
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -348,13 +350,40 @@ export function createChat(
   // sent a message or started a run. A followed run's own reads (`settle`)
   // see what changed while it ran.
   // One seen while a run is followed or a message is sent waits until
-  // that ends: the read it made may have come before the change.
+  // that ends: the read it made may have come before the change. A read
+  // that fails is made again after a while: the list reports the change
+  // only once.
   let seenChange = untracked(changed);
   let changePending = false;
+  let changeRetries = 0;
+  let changeRetrying = false;
   function readPendingChange() {
-    if (!changePending || following !== null || untracked(sending)) return;
+    if (
+      !changePending ||
+      changeRetrying ||
+      following !== null ||
+      untracked(sending)
+    )
+      return;
     changePending = false;
-    void open();
+    void open().then(() => {
+      if (!alive) return;
+      if (untracked(loadError) === null) {
+        changeRetries = 0;
+        return;
+      }
+      changePending = true;
+      changeRetrying = true;
+      const delay =
+        CHANGE_RETRY_DELAYS_MS[
+          Math.min(changeRetries, CHANGE_RETRY_DELAYS_MS.length - 1)
+        ];
+      changeRetries += 1;
+      void sleep(delay).then(() => {
+        changeRetrying = false;
+        if (alive) readPendingChange();
+      });
+    });
   }
   effect(() => {
     const change = changed();

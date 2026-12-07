@@ -685,6 +685,49 @@ test('reads the open chat again when another device changes it', async () => {
   await app.waitFor('text:Three so far.');
 });
 
+test('reads a change another device made again after the read failed', async () => {
+  const chat = quietChat();
+  const server = instance([chat]);
+  const post = server.network?.[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse | Promise<StubResponse>;
+  let failReads = 0;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: {
+      ...server.network,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest) => {
+        if (request.url.endsWith('/GetSession') && failReads > 0) {
+          failReads -= 1;
+          return { status: 503, body: 'Unavailable' };
+        }
+        return post(request);
+      },
+    },
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  chat.messages = [
+    ...(chat.messages ?? []),
+    { role: 'user', content: [{ type: 'text', text: 'Any sprouts?' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'Three so far.' }] },
+  ];
+  chat.updatedAt = at(9);
+  // The read the list's change starts fails, and so does the first retry.
+  failReads = 2;
+  await app.clock?.runFor(10_000);
+  expect(app.shows('text:Three so far.')).toBe(false);
+  // The list sees no further change; the chat reads itself again.
+  await app.clock?.runFor(10_000);
+  await app.waitFor('text:Three so far.');
+  expect(failReads).toBe(0);
+});
+
 test('keeps the open chat and its draft while new chats push it off the first page', async () => {
   const chats = [quietChat()];
   const server = instance(chats);
