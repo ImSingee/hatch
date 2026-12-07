@@ -206,9 +206,9 @@ public final class AppEngineManager {
     private var waitTimer: Timer?
     private var themeJSON: String?
     private var observers: [NSObjectProtocol] = []
-    /// Engines started with no window for glance taps, by id: never shown,
-    /// not counted in the running Apps, stopped by their handle.
-    var headless: [UUID: HeadlessEngine] = [:]
+    /// Engines started with no window for glance taps: never shown, not
+    /// counted in the running Apps, stopped by their handle.
+    let headless = HeadlessEngines()
 
     init() {
         ledger = RunLedger(
@@ -241,9 +241,7 @@ public final class AppEngineManager {
         }
         stopAll()
         // A tap waiting on one of these ends now, not at its timeout.
-        for engine in Array(headless.values) {
-            engine.end(code: "unauthenticated", message: "Signed out of this instance.")
-        }
+        headless.endAll(code: "unauthenticated", message: "Signed out of this instance.")
         containers = [:]
         listeners = [:]
         ledger.reset()

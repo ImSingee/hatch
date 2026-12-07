@@ -132,6 +132,12 @@ export type GlanceActivity = {
   id: string;
   key: string | null;
   state: 'active' | 'ended';
+  /**
+   * ISO 8601, by the platform's clock: when it started, last changed and
+   * ended. An activity iOS ended after 8 hours ended 8 hours after its
+   * start, or at its last change if one written after that waited for it;
+   * an ended activity's `updatedAt` equals its `endedAt`.
+   */
   startedAt: string;
   updatedAt: string;
   endedAt: string | null;

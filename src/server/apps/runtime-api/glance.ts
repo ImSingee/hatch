@@ -1,6 +1,5 @@
 import { db } from '~/db';
 import { assertSupportedDeployment } from '~server/apps/compatibility';
-import { effectiveNativeGrants } from '~server/apps/native/grants';
 import { AppError } from '~server/errors';
 import { readCappedText } from '~server/http-body';
 import {
@@ -10,7 +9,9 @@ import {
 } from '~server/secrets';
 import {
   endLiveActivity,
+  glanceCapabilityStanding,
   removeGlanceWidget,
+  type GlanceCapability,
   startLiveActivity,
   updateGlanceWidget,
   updateLiveActivity,
@@ -38,7 +39,7 @@ const ACTIONS = {
 } as const satisfies Record<
   string,
   {
-    capability: 'widget' | 'live-activity';
+    capability: GlanceCapability;
     run: (appId: string, input: unknown) => Promise<unknown>;
   }
 >;
@@ -103,16 +104,11 @@ export async function handleGlanceRequest({
   // The body can arrive long after the request began (a draining backend
   // may send it slowly): the App and its live deployment are read now, so a
   // redeploy or archive meanwhile decides the request.
-  const app = await db.query.apps.findFirst({
-    where: { id: parsed.id },
-    columns: { id: true, status: true, currentDeploymentId: true },
-  });
-  if (!app || app.status === 'archived' || !app.currentDeploymentId) {
-    return failure(404, 'NOT_FOUND', 'Not found');
-  }
+  const standing = await glanceCapabilityStanding(parsed.id, action.capability);
+  if (!standing) return failure(404, 'NOT_FOUND', 'Not found');
 
   try {
-    await assertSupportedDeployment(app.currentDeploymentId);
+    await assertSupportedDeployment(standing.deploymentId);
   } catch (error) {
     return failure(
       503,
@@ -121,15 +117,7 @@ export async function handleGlanceRequest({
     );
   }
 
-  const deployment = await db.query.deployments.findFirst({
-    where: { id: app.currentDeploymentId, appId: app.id },
-    columns: { manifestNormalized: true },
-  });
-  const grants = await effectiveNativeGrants(
-    app.id,
-    deployment?.manifestNormalized,
-  );
-  if (!grants.some((grant) => grant.capability === action.capability)) {
+  if (!standing.inEffect) {
     return failure(
       403,
       'GLANCE_NOT_GRANTED',
@@ -144,7 +132,7 @@ export async function handleGlanceRequest({
     return failure(400, 'GLANCE_INVALID_REQUEST', 'Body must be JSON');
   }
   try {
-    return Response.json(await action.run(app.id, json));
+    return Response.json(await action.run(parsed.id, json));
   } catch (error) {
     if (error instanceof AppError) {
       return failure(error.status, error.code ?? 'ERROR', error.message);

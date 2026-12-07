@@ -80,21 +80,25 @@ async function lockTokens(tx: Tx, values: (string | null | undefined)[]) {
   }
 }
 
+export type GlanceCapability = 'widget' | 'live-activity';
+
 /**
- * Whether the App may use `capability` now: it is not archived and its live
- * deployment has the capability in effect (declared and granted). Read on
- * every use, so a revoke, a redeploy or an archive takes effect at once.
+ * The App's standing for `capability` now: null when it is missing,
+ * archived or has no live deployment; otherwise that deployment and whether
+ * the capability is in effect there (declared and granted). Read on every
+ * use, so a revoke, a redeploy or an archive takes effect at once. The App
+ * glance endpoints and the operator and device paths all decide by it.
  */
-export async function glanceCapabilityInEffect(
+export async function glanceCapabilityStanding(
   appId: string,
-  capability: 'widget' | 'live-activity',
-): Promise<boolean> {
+  capability: GlanceCapability,
+): Promise<{ deploymentId: string; inEffect: boolean } | null> {
   const app = await db.query.apps.findFirst({
     where: { id: appId },
     columns: { status: true, currentDeploymentId: true },
   });
   if (!app || app.status === 'archived' || !app.currentDeploymentId) {
-    return false;
+    return null;
   }
   const deployment = await db.query.deployments.findFirst({
     where: { id: app.currentDeploymentId, appId },
@@ -104,7 +108,18 @@ export async function glanceCapabilityInEffect(
     appId,
     deployment?.manifestNormalized,
   );
-  return grants.some((grant) => grant.capability === capability);
+  return {
+    deploymentId: app.currentDeploymentId,
+    inEffect: grants.some((grant) => grant.capability === capability),
+  };
+}
+
+/** Whether the App may use `capability` now (see `glanceCapabilityStanding`). */
+export async function glanceCapabilityInEffect(
+  appId: string,
+  capability: GlanceCapability,
+): Promise<boolean> {
+  return (await glanceCapabilityStanding(appId, capability))?.inEffect ?? false;
 }
 
 /** ================== views ================== */
@@ -299,18 +314,22 @@ export async function removeGlanceWidget(
 }
 
 /**
- * Activities iOS has ended by now are ended here too. The end is a new
- * version, a second after the last one at least (as `changeActivity`
+ * Activities iOS has ended by now are ended here too, as of the moment iOS
+ * ended them (or their last change, if one was written later), so
+ * `endedAt` and `updatedAt` agree. The end is a new version: its push
+ * timestamp is a second after the last one at least (as `changeActivity`
  * stamps changes), so its push is never older than an update a device got.
  */
 async function endExpiredActivities(appId: string, now: Date): Promise<void> {
   const activities = schema.appLiveActivities;
+  const endedAt = sql`greatest(${activities.startedAt} + interval '8 hours', ${activities.updatedAt})`;
   await db
     .update(activities)
     .set({
       state: 'ended',
-      endedAt: sql`${activities.startedAt} + interval '8 hours'`,
-      updatedAt: sql`greatest(${now.toISOString()}::timestamptz, ${activities.updatedAt} + interval '1 second')`,
+      endedAt,
+      updatedAt: endedAt,
+      pushAt: sql`greatest(${now.toISOString()}::timestamptz, ${activities.pushAt} + interval '1 second')`,
     })
     .where(
       and(
@@ -523,7 +542,7 @@ export async function startLiveActivity(
   try {
     [row] = await db
       .insert(schema.appLiveActivities)
-      .values({ ...draft, startedAt: now, updatedAt: now })
+      .values({ ...draft, startedAt: now, updatedAt: now, pushAt: now })
       .returning();
   } catch (error) {
     if (isUniqueViolation(error)) {
@@ -561,6 +580,7 @@ function draftRow(
     startedAt: now,
     updatedAt: now,
     endedAt: null,
+    pushAt: now,
     ...draft,
   };
 }
@@ -600,15 +620,18 @@ function refWhere(appId: string, ref: ActivityRef) {
  * Change an activity under a row lock, then push its new state. `change`
  * returns the new column values and the push event; it throws to refuse.
  *
- * The change's time is read under the lock and always moves on by at least
- * a second: iOS shows the push with the newest `timestamp`, which APNs
- * takes in whole seconds, and Apple does not say what it does with two
+ * The change's time (`updatedAt`, and `endedAt` for an end) is the clock,
+ * read under the lock. Its push `timestamp` (`pushAt`) always moves on by
+ * at least a second: iOS shows the push with the newest `timestamp`, which
+ * APNs takes in whole seconds, and Apple does not say what it does with two
  * equal ones (or promise delivery order). So every change of an activity
  * carries a later timestamp than the one before, in the order the changes
  * were written, not the order their requests began. The bound: an App that
- * changes one activity more than once a second gets timestamps ahead of
- * the clock, by one second for each change beyond that rate; they fall
- * back to the clock once the App slows down.
+ * changes one activity more than once a second gets push timestamps ahead
+ * of the clock, by one second for each change beyond that rate. The lead
+ * shrinks only by the seconds the App leaves without a change, so the
+ * stamps meet the clock again once it has left as many as it ran ahead.
+ * Only pushes carry these stamps; the activity's own times stay the clock.
  */
 async function changeActivity(
   appId: string,
@@ -648,19 +671,26 @@ async function changeActivity(
         409,
       );
     }
-    // A whole second after the current version: its push timestamp is
+    const wall = clock(deps).getTime();
+    // Never before the last change, whatever another server's clock said.
+    const at = new Date(Math.max(wall, current.updatedAt.getTime()));
+    // A whole second after the current version's push: its timestamp is
     // greater, and a change is never stamped as the start itself (catch-ups
     // compare the two).
-    const at = new Date(
-      Math.max(clock(deps).getTime(), current.updatedAt.getTime() + 1000),
-    );
+    const pushAt = new Date(Math.max(wall, current.pushAt.getTime() + 1000));
     const next = change(current, at);
-    const merged: ActivityRow = { ...current, ...next.set, updatedAt: at };
+    const set = { ...next.set, updatedAt: at, pushAt };
+    const merged: ActivityRow = { ...current, ...set };
     // Refuse before writing: the push must fit.
-    const encoded = encodedPush(next.event, pushState(merged), at, next.alert);
+    const encoded = encodedPush(
+      next.event,
+      pushState(merged),
+      pushAt,
+      next.alert,
+    );
     const [written] = await tx
       .update(schema.appLiveActivities)
-      .set({ ...next.set, updatedAt: at })
+      .set(set)
       .where(eq(schema.appLiveActivities.id, current.id))
       .returning();
     return { row: written, body: encoded };
@@ -1017,7 +1047,7 @@ export async function registerLiveActivityToken(
   if (value === null) return;
   const ended = activity.state === 'ended';
   const changed =
-    ended || activity.updatedAt.getTime() > activity.startedAt.getTime();
+    ended || activity.pushAt.getTime() > activity.startedAt.getTime();
   if (!changed) return;
   if (
     !ended &&
@@ -1038,8 +1068,8 @@ export async function registerLiveActivityToken(
       // Never before the version's own time: a later change's push must
       // not be older.
       now: ended
-        ? new Date(Math.max(now.getTime(), activity.updatedAt.getTime()))
-        : activity.updatedAt,
+        ? new Date(Math.max(now.getTime(), activity.pushAt.getTime()))
+        : activity.pushAt,
     }),
   );
   if (!encoded.fits) return;
