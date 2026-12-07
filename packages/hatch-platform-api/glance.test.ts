@@ -1,0 +1,146 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { glanceIconFiles } from '../../scripts/generate-glance';
+import {
+  GLANCE_LIMITS,
+  type GlanceNode,
+  type GlanceSurface,
+  validateGlanceDocument,
+} from './glance';
+
+const root = path.resolve(import.meta.dirname, '../..');
+const fixture = (name: string): unknown =>
+  JSON.parse(
+    readFileSync(
+      path.join(root, 'mobile/native/fixtures/glance', name),
+      'utf8',
+    ),
+  );
+
+const paths = (value: unknown, surface: GlanceSurface) => {
+  const result = validateGlanceDocument(value, surface);
+  return result.ok ? [] : result.issues.map((issue) => issue.path);
+};
+
+const text = (value: string): GlanceNode => ({ type: 'text', text: value });
+
+describe('glance documents', () => {
+  it('accepts the shared fixtures for their surface', () => {
+    for (const name of ['widget-small.json', 'widget-every-node.json']) {
+      expect(paths(fixture(name), 'widget')).toEqual([]);
+    }
+    expect(paths(fixture('activity-delivery.json'), 'live-activity')).toEqual(
+      [],
+    );
+    for (const name of [
+      'activity-push-start.json',
+      'activity-push-update.json',
+      'activity-push-end.json',
+    ]) {
+      const payload = fixture(name) as { aps: { 'content-state': unknown } };
+      expect(paths(payload.aps['content-state'], 'live-activity')).toEqual([]);
+    }
+  });
+
+  it('refuses what interpreters would skip, naming each place', () => {
+    expect(paths(fixture('forward-unknown.json'), 'widget')).toEqual([
+      'layouts.small.shadow',
+      'layouts.small.children[0].type',
+      'layouts.small.children[1].sparkle',
+      'layouts.small.children[2].icon',
+      'layouts.accessoryCircular',
+    ]);
+  });
+
+  it('keeps widget and Live Activity families apart', () => {
+    const widget = { v: 1, layouts: { lock: text('x') } };
+    expect(paths(widget, 'widget')).toEqual(['layouts.lock']);
+    expect(
+      paths({ v: 1, layouts: { small: text('x') } }, 'live-activity'),
+    ).toEqual(['layouts.lock', 'layouts.small']);
+  });
+
+  it('enforces depth, node and size limits', () => {
+    let deep: GlanceNode = text('leaf');
+    for (let i = 0; i < GLANCE_LIMITS.depth; i += 1) {
+      deep = { type: 'stack', axis: 'v', children: [deep] };
+    }
+    expect(paths({ v: 1, layouts: { small: deep } }, 'widget')).toContain(
+      `layouts.small${'.children[0]'.repeat(GLANCE_LIMITS.depth)}`,
+    );
+
+    const wide: GlanceNode = {
+      type: 'stack',
+      axis: 'v',
+      children: Array.from({ length: GLANCE_LIMITS.nodesPerLayout }, () =>
+        text('x'),
+      ),
+    };
+    expect(paths({ v: 1, layouts: { small: wide } }, 'widget')).toEqual([
+      'layouts.small',
+    ]);
+
+    const big = {
+      v: 1,
+      layouts: { small: text('x') },
+      data: Object.fromEntries(
+        Array.from({ length: GLANCE_LIMITS.dataKeys }, (_, i) => [
+          `k${i}`,
+          'y'.repeat(GLANCE_LIMITS.textLength),
+        ]),
+      ),
+    };
+    expect(paths(big, 'live-activity')).toEqual([
+      'layouts.lock',
+      'layouts.small',
+    ]);
+    expect(paths(big, 'widget')).toEqual([]);
+    const larger = {
+      ...big,
+      layouts: {
+        small: { type: 'stack', axis: 'v', children: [text('x'.repeat(200))] },
+        medium: {
+          type: 'stack',
+          axis: 'v',
+          children: Array(60).fill(text('m'.repeat(200))),
+        },
+      },
+    };
+    expect(paths(larger, 'widget')).toEqual(['$']);
+  });
+
+  it('checks binds, actions and values', () => {
+    const layout: GlanceNode = {
+      type: 'stack',
+      axis: 'h',
+      children: [
+        { type: 'text', bind: '9lives' } as GlanceNode,
+        { type: 'progress', value: 1.5 },
+        { type: 'gauge', value: 3, min: 5, max: 5 },
+        { type: 'button', label: 'Go', action: 'Go Now' },
+        { type: 'spacer' },
+      ],
+    };
+    expect(
+      paths({ v: 1, layouts: { small: layout }, data: { ok: {} } }, 'widget'),
+    ).toEqual([
+      'layouts.small.children[0].bind',
+      'layouts.small.children[1].value',
+      'layouts.small.children[2].max',
+      'layouts.small.children[3].action',
+      'data.ok',
+    ]);
+  });
+});
+
+describe('the interpreters’ generated glance assets', () => {
+  it('match the icon catalog and the built-in themes', () => {
+    for (const [file, contents] of Object.entries(glanceIconFiles())) {
+      expect(
+        readFileSync(path.join(root, file), 'utf8'),
+        `${file} is stale: run pnpm glance:generate`,
+      ).toBe(contents);
+    }
+  });
+});
