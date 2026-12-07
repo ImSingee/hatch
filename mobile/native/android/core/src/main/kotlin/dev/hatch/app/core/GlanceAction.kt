@@ -308,6 +308,16 @@ class GlanceActionDispatcher(
                 }
                 if (stopped) return
                 stopped = true
+                // Handed over while the App starts: stopped once the start
+                // returns, with the end it holds back.
+                if (starting) {
+                    val end = deferred
+                    deferred = {
+                        stop(started)
+                        end?.invoke()
+                    }
+                    return
+                }
             }
             stop(started)
         }

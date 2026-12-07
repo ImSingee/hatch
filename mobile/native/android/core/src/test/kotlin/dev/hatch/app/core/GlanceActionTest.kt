@@ -1,5 +1,8 @@
 package dev.hatch.app.core
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -206,6 +209,45 @@ class GlanceActionTest {
         }
         assertEquals(listOf<GlanceActionResult>(GlanceActionResult.TimedOut), results)
         assertEquals(1, launcher.stops)
+    }
+
+    /**
+     * An engine handed over while its App starts, after the tap ended during
+     * that start, is stopped only once the start returned.
+     */
+    @Test
+    fun anEngineHandedOverWhileTheAppStartsIsStoppedAfterTheStart() {
+        val timer = ManualTimer()
+        val results = mutableListOf<GlanceActionResult>()
+        val fired = CountDownLatch(1)
+        val dispatched = CountDownLatch(1)
+        var stopsDuringStart = -1
+        lateinit var starter: Thread
+        val launcher =
+            FakeLauncher { _ ->
+                val gate = runApp!!
+                // The App starts on another thread, as on the main thread.
+                starter =
+                    thread {
+                        gate {
+                            timer.fire()
+                            fired.countDown()
+                            // The engine is handed over meanwhile.
+                            assertTrue(dispatched.await(5, TimeUnit.SECONDS))
+                            stopsDuringStart = stops
+                        }
+                    }
+                // The handle is returned only once the tap timed out.
+                assertTrue(fired.await(5, TimeUnit.SECONDS))
+            }
+        GlanceActionDispatcher(launcher, timer, timeoutMillis = 25_000, requestIds = { "req-1" }).dispatch(widgetTap) {
+            results.add(it)
+        }
+        dispatched.countDown()
+        starter.join(5_000)
+        assertEquals(0, stopsDuringStart)
+        assertEquals(1, launcher.stops)
+        assertEquals(listOf<GlanceActionResult>(GlanceActionResult.TimedOut), results)
     }
 
     /** The App can answer while its engine is still starting: the engine stops as soon as it is handed over. */
