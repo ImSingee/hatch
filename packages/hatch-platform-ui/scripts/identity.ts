@@ -36,24 +36,29 @@ export const PLATFORM_UI_HOST_API: HostApiVersion = {
 // ASCII classes, as the Swift and Kotlin cores read it.
 const PRODUCT = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/;
 const COMMIT = /^[0-9a-f]{12}$/;
+/** Build metadata a release version may carry (`1.2.3+build.7`). */
+const BUILD_METADATA = /\+[0-9A-Za-z.-]+$/;
 
 /**
  * The package's version: `<product>+hostapi.<major>.<minor>.<commit>`, with
  * the first 12 digits of the commit it was built from or `dev`. The package
  * header signs it, so a host reads the contract from a verified package
- * before it starts it.
+ * before it starts it. A release version's own build metadata
+ * (`1.2.3+build.7`, which `pnpm release:set-version` accepts) is dropped:
+ * semver has one `+`, and this one carries the host contract.
  */
 export function platformUiVersion(
   product: string,
   commit: string | null,
   hostApi: HostApiVersion = PLATFORM_UI_HOST_API,
 ): string {
-  if (!PRODUCT.test(product))
+  const release = product.replace(BUILD_METADATA, '');
+  if (!PRODUCT.test(release))
     throw new Error(`${product} is not a release version such as 1.2.0.`);
   const short = commit ? commit.slice(0, 12) : 'dev';
   if (short !== 'dev' && !COMMIT.test(short))
     throw new Error(`${commit} is not a commit SHA.`);
-  return `${product}+hostapi.${hostApi.major}.${hostApi.minor}.${short}`;
+  return `${release}+hostapi.${hostApi.major}.${hostApi.minor}.${short}`;
 }
 
 /** Reads a version `platformUiVersion` wrote; `null` for any other. */

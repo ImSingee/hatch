@@ -413,6 +413,11 @@ account:
   package (or the built-in copy where it falls back), or the built-in copy
   for the picker and sign-in. The same holds for the built-in copy once it
   has received a session.
+- Stopping an engine ends the App sessions it opened (`apps.open`), as
+  `apps.close` would. An `apps.open` whose App session the host creates
+  after the stop is ended at once and answered to no one: no App session
+  outlives the engine that asked for it, and none reaches another
+  instance's engine.
 - Switching user on the same instance needs no new engine: the instance is
   already the authority for both accounts, and the UI keys what it stores by
   origin and user. `session.changed` with the other user rebuilds the
@@ -450,7 +455,9 @@ signs them on request, as it does an App's live package
   and the next request is signed with the active key.
 - **Version** `<release>+hostapi.<major>.<minor>.<commit>`, for example
   `0.1.0+hostapi.1.1.30741956de20` (`dev` for a build without a commit,
-  such as a plain `docker build`). `hostapi` is the contract in
+  such as a plain `docker build`). `<release>` is the product version
+  without its build metadata (a release `1.2.3+build.7` gives `1.2.3`), so
+  the version has one `+`. `hostapi` is the contract in
   `app/host/contract.ts` that the UI was built for. The package header
   signs the version, so a host reads the contract from the verified package.
 - **Build** is the instance's own counter. It grows by one whenever the
@@ -581,6 +588,11 @@ instance's API. Only the host contract decides whether it can run.
 | The instance unreachable, a timeout, a broken stream, `PLATFORM_UI_CHANGED` or another retryable error | the cached package if it passes the checks, else built-in | keep it                 |
 | A check failed (bytes, signature, identity, host contract), or the UI refused the host at `hello`      | the cached package if it still passes, else built-in      | drop it if it fails too |
 | The engine failed to start the instance's package                                                      | the built-in copy                                         | drop it                 |
+
+A fallback changes the cache at once and the running UI only at a safe
+point (above): an answer that drops this origin's cache leaves the engine
+already running untouched, and the next start or switch to this instance
+runs the built-in copy.
 
 `PLATFORM_UI_CHANGED` means the instance began serving another build while
 answering (a rolling upgrade); asking again gets the newer one. The host

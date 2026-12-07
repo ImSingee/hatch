@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { parseServerCommand } from './server';
 
@@ -56,3 +58,46 @@ it('rejects unusable input before any request', () => {
     code: 'invalid_timeout',
   });
 });
+
+it('rejects bad input inside an Agent Run before it renews the Run credential', async () => {
+  // The Runner's renewal endpoint is unreachable: input checked first fails
+  // as itself (exit 2), not as unavailable Run credentials (exit 3).
+  const result = await new Promise<{ code: number; stdout: string }>(
+    (resolve) => {
+      execFile(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          'packages/hatch-cli/src/main.ts',
+          '--json',
+          'server',
+          'platform-ui',
+          '--force',
+        ],
+        {
+          cwd: fileURLToPath(new URL('../../../', import.meta.url)),
+          env: {
+            ...process.env,
+            HATCH_CLI_URL: 'http://127.0.0.1:9',
+            HATCH_CLI_TOKEN: 'run-token',
+            HATCH_CLI_API_KEY: undefined,
+            HATCH_CLI_RUN_ENDPOINT: 'http://127.0.0.1:9/credential',
+            HATCH_CLI_RUN_SECRET: 'a'.repeat(64),
+          },
+          timeout: 15_000,
+        },
+        (error, stdout) =>
+          resolve({
+            code: typeof error?.code === 'number' ? error.code : 0,
+            stdout,
+          }),
+      );
+    },
+  );
+  expect(result.code).toBe(2);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    ok: false,
+    error: { code: 'invalid_arguments' },
+  });
+}, 20_000);

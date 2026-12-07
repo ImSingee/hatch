@@ -54,6 +54,17 @@ describe('the platform UI package version', () => {
     });
   });
 
+  it('drops the build metadata of a release version, which semver allows once', () => {
+    const version = platformUiVersion('1.2.3+build.7', null);
+    expect(version).toBe(
+      `1.2.3+hostapi.${PLATFORM_UI_HOST_API.major}.${PLATFORM_UI_HOST_API.minor}.dev`,
+    );
+    expect(readPlatformUiVersion(version)?.product).toBe('1.2.3');
+    expect(() => platformUiVersion('1.2.3+', null)).toThrow(
+      'is not a release version',
+    );
+  });
+
   it('reads no other version as a platform UI version', () => {
     for (const version of [
       '1.0.0',

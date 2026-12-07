@@ -25,7 +25,7 @@ import { parsePreferencesCommand, runPreferences } from './preferences';
 import { runNotification } from './notifications';
 import { runImage } from './image';
 import { runTheme } from './theme';
-import { runServer } from './server';
+import { parseServerCommand, runServer } from './server';
 import { parseModelCommand, runModel } from './model';
 import { parseProviderCommand, runProvider } from './provider';
 import { runDashboard } from './dashboard';
@@ -90,6 +90,7 @@ try {
     parsePreferencesCommand(args, offset);
   if (!showHelp && name === 'model') parseModelCommand(args, offset);
   if (!showHelp && name === 'provider') parseProviderCommand(args, offset);
+  if (!showHelp && name === 'server') parseServerCommand(args, offset);
   // Reject malformed task arguments locally, before any network request.
   if (!showHelp && name === 'app' && args[offset + 1] === 'task')
     parseTaskCommand(args, offset);
