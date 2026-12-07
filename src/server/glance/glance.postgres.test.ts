@@ -9,6 +9,8 @@ const layouts = (text: string) => ({
   lock: { type: 'text', text },
 });
 const alert = { title: 'Order', body: 'On its way.' };
+/** Signed-in devices `d1`… with sessions `s1`…. */
+const DEVICES = [1, 2, 3, 4];
 
 /**
  * Live Activity writes race over the production driver's pool: one active
@@ -45,35 +47,54 @@ describe.skipIf(!adminUrl)('Live Activities on PostgreSQL', () => {
     await runMigrations();
     platform = await import('~/db');
     glance = await import('./service');
-    await platform.db.insert(platform.schema.apps).values({
+    const { schema, db } = platform;
+    await db.insert(schema.apps).values({
       id: APP,
       slug: APP,
       name: 'Glance',
       status: 'deployed',
+      currentDeploymentId: `${APP}-deployment`,
     });
-    const { schema, db } = platform;
+    await db.insert(schema.deployments).values({
+      id: `${APP}-deployment`,
+      appId: APP,
+      version: 1,
+      compatibilityVersion: 2,
+      status: 'deployed',
+      manifestNormalized: {
+        id: APP,
+        name: 'Glance',
+        app: { runtime: 'native', native: [{ id: 'live-activity' }] },
+        backend: { entry: 'backend/main.ts' },
+      },
+    });
+    await db
+      .insert(schema.appNativeGrants)
+      .values({ appId: APP, capability: 'live-activity', grantedBy: 'agent' });
     await db
       .insert(schema.user)
       .values({ id: 'u1', name: 'Ada', email: 'ada@glance.test' });
-    await db.insert(schema.session).values({
-      id: 's1',
-      token: 's1-token',
-      userId: 'u1',
-      expiresAt: new Date(Date.now() + 3600_000),
-      updatedAt: new Date(),
-    });
-    await db.insert(schema.notificationDestinations).values({
-      id: 'd1',
-      type: 'device',
-      name: 'Phone',
-      sessionId: 's1',
-      userId: 'u1',
-      platform: 'ios',
-      apnsToken: 'ab'.repeat(32),
-      apnsEnvironment: 'sandbox',
-      e2eKeyId: 'key-d1-0000',
-      e2eKeyCiphertext: 'ciphertext',
-    });
+    for (const device of DEVICES) {
+      await db.insert(schema.session).values({
+        id: `s${device}`,
+        token: `s${device}-token`,
+        userId: 'u1',
+        expiresAt: new Date(Date.now() + 3600_000),
+        updatedAt: new Date(),
+      });
+      await db.insert(schema.notificationDestinations).values({
+        id: `d${device}`,
+        type: 'device',
+        name: `Phone ${device}`,
+        sessionId: `s${device}`,
+        userId: 'u1',
+        platform: 'ios',
+        apnsToken: `a${device}`.repeat(32),
+        apnsEnvironment: 'sandbox',
+        e2eKeyId: `key-d${device}-0000`,
+        e2eKeyCiphertext: 'ciphertext',
+      });
+    }
   }, 60_000);
 
   afterAll(async () => {
@@ -205,6 +226,47 @@ describe.skipIf(!adminUrl)('Live Activities on PostgreSQL', () => {
         ),
       ]);
       expect(pushed).toContain(`${token}:${round}`);
+    }
+  });
+
+  it('registers one token from several devices at once without a conflict', async () => {
+    // The same phone signed in on several sessions (or a token iOS moved)
+    // registers concurrently: each registration takes the token from the
+    // others, so exactly one device ends up holding it and none fails.
+    const { activity } = await glance.startLiveActivity(APP, {
+      layouts: layouts('tokens'),
+      alert,
+    });
+    for (let round = 0; round < 20; round += 1) {
+      const token = `e${round.toString(16)}`.padStart(3, '0').repeat(32);
+      const outcomes = await Promise.allSettled(
+        DEVICES.flatMap((device) => [
+          glance.registerGlanceTokens(`s${device}`, {
+            pushToStartToken: token,
+            widgetPushToken: token,
+          }),
+          glance.registerLiveActivityToken(`s${device}`, {
+            activityId: activity.id,
+            token,
+          }),
+        ]),
+      );
+      expect(outcomes.map(codeOf)).toEqual(
+        Array(DEVICES.length * 2).fill('ok'),
+      );
+      const { db } = platform;
+      const starts = await db.query.notificationGlanceTokens.findMany({
+        where: { pushToStartToken: token },
+      });
+      const widgets = await db.query.notificationGlanceTokens.findMany({
+        where: { widgetPushToken: token },
+      });
+      const updates = await db.query.appLiveActivityTokens.findMany({
+        where: { token },
+      });
+      expect([starts.length, widgets.length, updates.length]).toEqual([
+        1, 1, 1,
+      ]);
     }
   });
 });

@@ -119,7 +119,9 @@ service AppService {
   // changes nothing. Shells apply it when they next start the App.
   rpc RevokeNativeCapability(RevokeNativeCapabilityRequest) returns (RevokeNativeCapabilityResponse);
   // The widget layouts the App's backend stored (`@hatch/app/glance`), one
-  // per widget id, as devices draw them, by widget id. Read-only.
+  // per widget id, as devices draw them, by widget id. Empty while the App
+  // is archived or its `widget` grant is not in effect; the layouts are
+  // kept and listed again once it is. Read-only.
   rpc ListAppGlanceWidgets(ListAppGlanceWidgetsRequest) returns (ListAppGlanceWidgetsResponse);
   // The App's Live Activities, newest first. Activities iOS has ended (8
   // hours after they started) are listed as ended. Read-only.

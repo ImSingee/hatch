@@ -548,7 +548,8 @@ bound to the device, so it has no CLI command. No Agent Tool is added.
 `src/server/glance/service.ts` service as the App runtime endpoints under
 `/api/app/<id>/glance/` that the App's backend calls with
 `@hatch/app/glance`. There is no Web UI for them yet; the CLI is the whole
-operator surface: the stored widget layouts with their documents, the Live
+operator surface: the stored widget layouts with their documents (while
+the App may use widgets), the Live
 Activities with state, content and times, both lists paged, and ending one. Sessions,
 API keys and Run JWTs have the same authority, and ending needs no native
 grant. No Agent Tool is added.

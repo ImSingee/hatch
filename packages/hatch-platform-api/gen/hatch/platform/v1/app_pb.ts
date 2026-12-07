@@ -5177,7 +5177,9 @@ export const AppService: GenService<{
   };
   /**
    * The widget layouts the App's backend stored (`@hatch/app/glance`), one
-   * per widget id, as devices draw them, by widget id. Read-only.
+   * per widget id, as devices draw them, by widget id. Empty while the App
+   * is archived or its `widget` grant is not in effect; the layouts are
+   * kept and listed again once it is. Read-only.
    *
    * @generated from rpc hatch.platform.v1.AppService.ListAppGlanceWidgets
    */

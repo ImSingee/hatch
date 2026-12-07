@@ -9,6 +9,7 @@ import { and, asc, desc, eq, gt, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, schema } from '~/db';
 import type { JsonObject } from '~/db/schema';
+import { effectiveNativeGrants } from '~server/apps/native/grants';
 import { AppError } from '~server/errors';
 import {
   GLANCE_ACTIVITY_KEY,
@@ -42,6 +43,57 @@ const TOKEN = /^[0-9a-f]{16,512}$/i;
 
 function glanceError(code: string, message: string, status = 400): AppError {
   return new AppError(message, status, { code });
+}
+
+/**
+ * Advisory-lock namespace for the (int, int) form of pg_advisory_xact_lock,
+ * keyed by a device token. Namespaces 1-11 are taken elsewhere (see
+ * `platform-config.ts`, `theme-settings.ts`, `native/signing-keys.ts`).
+ */
+const GLANCE_TOKEN_LOCK_NS = 12;
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Serialize registrations of one token: each clears the token from other
+ * rows before storing it, which two concurrent registrations would both
+ * pass before either stored it. Locks in a fixed order, so two calls with
+ * the same two tokens cannot deadlock.
+ */
+async function lockTokens(tx: Tx, values: (string | null | undefined)[]) {
+  const tokens = [...new Set(values.filter((value) => !!value))].sort();
+  for (const value of tokens) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(${GLANCE_TOKEN_LOCK_NS}, hashtext(${value}))`,
+    );
+  }
+}
+
+/**
+ * Whether the App may use `capability` now: it is not archived and its live
+ * deployment has the capability in effect (declared and granted). Read on
+ * every use, so a revoke, a redeploy or an archive takes effect at once.
+ */
+export async function glanceCapabilityInEffect(
+  appId: string,
+  capability: 'widget' | 'live-activity',
+): Promise<boolean> {
+  const app = await db.query.apps.findFirst({
+    where: { id: appId },
+    columns: { status: true, currentDeploymentId: true },
+  });
+  if (!app || app.status === 'archived' || !app.currentDeploymentId) {
+    return false;
+  }
+  const deployment = await db.query.deployments.findFirst({
+    where: { id: app.currentDeploymentId, appId },
+    columns: { manifestNormalized: true },
+  });
+  const grants = await effectiveNativeGrants(
+    appId,
+    deployment?.manifestNormalized,
+  );
+  return grants.some((grant) => grant.capability === capability);
 }
 
 /** ================== views ================== */
@@ -499,10 +551,15 @@ function refWhere(appId: string, ref: ActivityRef) {
  * Change an activity under a row lock, then push its new state. `change`
  * returns the new column values and the push event; it throws to refuse.
  *
- * The change's time is read under the lock and never goes back: iOS drops
- * a push whose `timestamp` is older than the content it shows, so pushes
- * must be stamped in the order their states were written, not in the
- * order their requests began.
+ * The change's time is read under the lock and always moves on by at least
+ * a second: iOS shows the push with the newest `timestamp`, which APNs
+ * takes in whole seconds, and Apple does not say what it does with two
+ * equal ones (or promise delivery order). So every change of an activity
+ * carries a later timestamp than the one before, in the order the changes
+ * were written, not the order their requests began. The bound: an App that
+ * changes one activity more than once a second gets timestamps ahead of
+ * the clock, by one second for each change beyond that rate; they fall
+ * back to the clock once the App slows down.
  */
 async function changeActivity(
   appId: string,
@@ -542,10 +599,11 @@ async function changeActivity(
         409,
       );
     }
-    // Strictly after the current version, so a change is never stamped as
-    // the start itself (catch-ups compare the two).
+    // A whole second after the current version: its push timestamp is
+    // greater, and a change is never stamped as the start itself (catch-ups
+    // compare the two).
     const at = new Date(
-      Math.max(clock(deps).getTime(), current.updatedAt.getTime() + 1),
+      Math.max(clock(deps).getTime(), current.updatedAt.getTime() + 1000),
     );
     const next = change(current, at);
     const merged: ActivityRow = { ...current, ...next.set, updatedAt: at };
@@ -643,7 +701,12 @@ export async function endLiveActivity(
 
 export const GLANCE_PAGE_MAX = 100;
 
-/** An App's stored widget layouts by widget id; `cursor` is the last id. */
+/**
+ * An App's widget layouts by widget id; `cursor` is the last id. Only while
+ * the App may use widgets: an archived App's, or one whose `widget` grant
+ * is revoked or no longer declared, are kept but not listed, and come back
+ * with the grant (as grants themselves do across deploys).
+ */
 export async function listGlanceWidgets(
   appId: string,
   options: { limit?: number; cursor?: string } = {},
@@ -651,6 +714,9 @@ export async function listGlanceWidgets(
   const limit = Math.min(Math.max(options.limit ?? 50, 1), GLANCE_PAGE_MAX);
   if (options.cursor !== undefined && !GLANCE_WIDGET_ID.test(options.cursor)) {
     throw glanceError('GLANCE_INVALID_REQUEST', 'cursor is not a widget id.');
+  }
+  if (!(await glanceCapabilityInEffect(appId, 'widget'))) {
+    return { widgets: [], nextCursor: null };
   }
   const widgets = schema.appGlanceWidgets;
   const rows = await db
@@ -785,6 +851,7 @@ export async function registerGlanceTokens(
       : null;
   }
   await db.transaction(async (tx) => {
+    await lockTokens(tx, [values.pushToStartToken, values.widgetPushToken]);
     if (values.pushToStartToken) {
       await tx
         .update(tokens)
@@ -826,6 +893,11 @@ export async function registerGlanceTokens(
  * serialized with `changeActivity`: a change that commits first is read
  * here and caught up, and a change that waits for this registration finds
  * the token among its targets.
+ *
+ * An activity past iOS's 8 hours is ended first, so its catch-up is the
+ * end. An update catch-up needs the App active with `live-activity` in
+ * effect, like the App's own updates; an end goes regardless, like an
+ * operator's end, since it only takes the activity down.
  */
 export async function registerLiveActivityToken(
   sessionId: string,
@@ -840,7 +912,13 @@ export async function registerLiveActivityToken(
   const activityId = input.activityId.toLowerCase();
   const value = input.token ? token(input.token, 'token') : null;
   const tokens = schema.appLiveActivityTokens;
+  const owner = await db.query.appLiveActivities.findFirst({
+    where: { id: activityId },
+    columns: { appId: true },
+  });
+  if (owner) await endExpiredActivities(owner.appId, now);
   const activity = await db.transaction(async (tx) => {
+    await lockTokens(tx, [value]);
     const [row] = await tx
       .select()
       .from(schema.appLiveActivities)
@@ -886,6 +964,12 @@ export async function registerLiveActivityToken(
   const changed =
     ended || activity.updatedAt.getTime() > activity.startedAt.getTime();
   if (!changed) return;
+  if (
+    !ended &&
+    !(await glanceCapabilityInEffect(activity.appId, 'live-activity'))
+  ) {
+    return;
+  }
   // Read after the wait for the lock: notifications turned off meanwhile
   // mean no catch-up either.
   const current = await db.query.notificationDestinations.findFirst({
@@ -896,8 +980,11 @@ export async function registerLiveActivityToken(
   if (!current?.enabled || !environment) return;
   const encoded = encodeLiveActivityPayload(
     liveActivityPayload(ended ? 'end' : 'update', pushState(activity), {
-      // The version's own time: a later change's push must not be older.
-      now: ended ? now : activity.updatedAt,
+      // Never before the version's own time: a later change's push must
+      // not be older.
+      now: ended
+        ? new Date(Math.max(now.getTime(), activity.updatedAt.getTime()))
+        : activity.updatedAt,
     }),
   );
   if (!encoded.fits) return;

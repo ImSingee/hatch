@@ -185,7 +185,10 @@ SDK): `GLANCE_NOT_GRANTED` (403), `GLANCE_INVALID_REQUEST` and
 
 Operators read and end them with `hatch app glance widgets|activities|end`
 (`AppService/ListAppGlanceWidgets`, `ListAppLiveActivities`,
-`EndAppLiveActivity`). Ending needs no grant.
+`EndAppLiveActivity`). Ending needs no grant. Widget layouts are listed (and
+will be served to devices) only while the App may use widgets: an archived
+App's, or one whose `widget` grant is revoked or no longer declared, are
+kept but not listed, and come back with the grant.
 
 ## Taps
 
@@ -255,7 +258,17 @@ priority 10):
   `dismissAt`.
 - **update** and **end** go to each activity's own update token, which the
   device registers after the activity starts. A token registered after an
-  update or an end immediately receives the current state.
+  update or an end immediately receives the current state: an update only
+  while the App is active with `live-activity` in effect, an end always
+  (like an operator's end, it only takes the activity down). An activity
+  past iOS's 8 hours is ended first, so its late token gets the end.
+- Each change of an activity carries a later `timestamp` than the one
+  before, in the order the changes were written: APNs takes whole seconds,
+  iOS shows the push with the newest timestamp, and Apple does not say what
+  it does with two equal ones. So each change moves the activity's time on
+  by at least a second; an App that changes one activity more than once a
+  second gets timestamps ahead of the clock by one second for each change
+  beyond that rate, until it slows down.
 - `mobile/native/fixtures/glance/activity-push-*.json` are payloads exactly
   as the platform builds them; the interpreter's tests decode them.
 

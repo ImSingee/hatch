@@ -111,9 +111,19 @@ async function seed(native: string[], grants: string[]) {
       e2eKeyCiphertext: 'ciphertext',
     })),
   );
+  await seedApp(APP, SECRET, native, grants);
+}
+
+/** An App with a live deployment declaring `native`, holding `grants`. */
+async function seedApp(
+  app: string,
+  secret: string,
+  native: string[],
+  grants: string[],
+) {
   await db.insert(schema.apps).values({
-    id: APP,
-    slug: APP,
+    id: app,
+    slug: app,
     name: 'Glance App',
     status: 'deployed',
     capabilities: {
@@ -125,17 +135,17 @@ async function seed(native: string[], grants: string[]) {
       webhook: false,
       kv: false,
     },
-    signingSecret: SECRET,
-    currentDeploymentId: `${APP}-deployment`,
+    signingSecret: secret,
+    currentDeploymentId: `${app}-deployment`,
   });
   await db.insert(schema.deployments).values({
-    id: `${APP}-deployment`,
-    appId: APP,
+    id: `${app}-deployment`,
+    appId: app,
     version: 1,
     compatibilityVersion: 2,
     status: 'deployed',
     manifestNormalized: {
-      id: APP,
+      id: app,
       name: 'Glance App',
       app: { runtime: 'native', native: native.map((id) => ({ id })) },
       backend: { entry: 'backend/main.ts' },
@@ -144,16 +154,16 @@ async function seed(native: string[], grants: string[]) {
   for (const capability of grants) {
     await db
       .insert(schema.appNativeGrants)
-      .values({ appId: APP, capability, grantedBy: 'agent' });
+      .values({ appId: app, capability, grantedBy: 'agent' });
   }
 }
 
-function call(action: string, payload: unknown, secret = SECRET) {
+function call(action: string, payload: unknown, secret = SECRET, app = APP) {
   const body = JSON.stringify(payload);
   const timestamp = String(Date.now());
   return handleGlanceRequest({
     request: new Request(
-      `https://hatch.example.test/api/app/${APP}/glance/${action}`,
+      `https://hatch.example.test/api/app/${app}/glance/${action}`,
       {
         method: 'POST',
         headers: {
@@ -165,6 +175,43 @@ function call(action: string, payload: unknown, secret = SECRET) {
     ),
   });
 }
+
+/** A signed call whose body arrives only after `meanwhile` ran. */
+function callSlowly(
+  action: string,
+  payload: unknown,
+  meanwhile: () => Promise<void>,
+) {
+  const body = JSON.stringify(payload);
+  const timestamp = String(Date.now());
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      await meanwhile();
+      controller.enqueue(new TextEncoder().encode(body));
+      controller.close();
+    },
+  });
+  return handleGlanceRequest({
+    request: new Request(
+      `https://hatch.example.test/api/app/${APP}/glance/${action}`,
+      {
+        method: 'POST',
+        headers: {
+          'x-hatch-timestamp': timestamp,
+          'x-hatch-signature': hatchSignature(SECRET, timestamp, body),
+        },
+        body: stream,
+        duplex: 'half',
+      } as RequestInit,
+    ),
+  });
+}
+
+const archive = (app: string) =>
+  db
+    .update(schema.apps)
+    .set({ status: 'archived' })
+    .where(eq(schema.apps.id, app));
 
 async function errorOf(response: Response) {
   return ((await response.json()) as { error: { code: string } }).error.code;
@@ -286,12 +333,12 @@ describe('the APNs request', () => {
 describe('the App glance endpoints', () => {
   it('decide on the live deployment after the body arrived', async () => {
     await seed(['widget'], ['widget']);
-    const body = JSON.stringify(widgetInput);
-    const timestamp = String(Date.now());
     // The App is redeployed without the capability while its request's
     // body is still in flight.
-    const stream = new ReadableStream<Uint8Array>({
-      async pull(controller) {
+    const response = await callSlowly(
+      'widgets/update',
+      widgetInput,
+      async () => {
         await db.insert(schema.deployments).values({
           id: `${APP}-deployment-2`,
           appId: APP,
@@ -309,27 +356,89 @@ describe('the App glance endpoints', () => {
           .update(schema.apps)
           .set({ currentDeploymentId: `${APP}-deployment-2` })
           .where(eq(schema.apps.id, APP));
-        controller.enqueue(new TextEncoder().encode(body));
-        controller.close();
       },
-    });
-    const response = await handleGlanceRequest({
-      request: new Request(
-        `https://hatch.example.test/api/app/${APP}/glance/widgets/update`,
-        {
-          method: 'POST',
-          headers: {
-            'x-hatch-timestamp': timestamp,
-            'x-hatch-signature': hatchSignature(SECRET, timestamp, body),
-          },
-          body: stream,
-          duplex: 'half',
-        } as RequestInit,
-      ),
-    });
+    );
     expect(response.status).toBe(403);
     expect(await errorOf(response)).toBe('GLANCE_NOT_GRANTED');
     expect(await db.query.appGlanceWidgets.findMany()).toEqual([]);
+  });
+
+  it('refuse an archived App, also one archived while its body arrived', async () => {
+    await seed(['widget'], ['widget']);
+    const late = await callSlowly('widgets/update', widgetInput, async () => {
+      await archive(APP);
+    });
+    expect(late.status).toBe(404);
+    expect(await db.query.appGlanceWidgets.findMany()).toEqual([]);
+    const archived = await call('widgets/update', widgetInput);
+    expect(archived.status).toBe(404);
+    expect(await errorOf(archived)).toBe('NOT_FOUND');
+    expect(await db.query.appGlanceWidgets.findMany()).toEqual([]);
+  });
+
+  it('keep each App to its own widgets and activities', async () => {
+    const both = ['widget', 'live-activity'];
+    await seed(both, both);
+    const OTHER = 'other-app';
+    const OTHER_SECRET = 'other-signing-secret';
+    await seedApp(OTHER, OTHER_SECRET, both, both);
+    expect(
+      (await call('widgets/update', widgetInput, OTHER_SECRET, OTHER)).status,
+    ).toBe(200);
+    const started = await call(
+      'live-activities/start',
+      startInput({ key: 'shared' }),
+      OTHER_SECRET,
+      OTHER,
+    );
+    const { activity } = (await started.json()) as { activity: { id: string } };
+
+    // The first App, signing correctly, names the other App's records.
+    const late = { data: { ...DELIVERY.data, eta: 'never' } };
+    for (const [action, payload] of [
+      ['live-activities/update', { id: activity.id, ...late }],
+      ['live-activities/update', { key: 'shared', ...late }],
+      ['live-activities/end', { id: activity.id }],
+      ['live-activities/end', { key: 'shared' }],
+    ] as const) {
+      const response = await call(action, payload);
+      expect(response.status).toBe(404);
+      expect(await errorOf(response)).toBe('GLANCE_ACTIVITY_NOT_FOUND');
+    }
+    const removed = await call('widgets/remove', { id: widgetInput.id });
+    expect(await removed.json()).toEqual({ removed: false });
+    expect((await glance.listGlanceWidgets(APP)).widgets).toEqual([]);
+    expect((await glance.listLiveActivities(APP, {})).activities).toEqual([]);
+
+    // The other App's are untouched.
+    expect(
+      (await glance.listGlanceWidgets(OTHER)).widgets.map((w) => w.widgetId),
+    ).toEqual([widgetInput.id]);
+    const [theirs] = (await glance.listLiveActivities(OTHER, {})).activities;
+    expect(theirs).toMatchObject({
+      id: activity.id,
+      state: 'active',
+      document: { data: DELIVERY.data },
+    });
+  });
+
+  it('list widget layouts only while the App may use widgets', async () => {
+    await seed(['widget'], ['widget']);
+    expect((await call('widgets/update', widgetInput)).status).toBe(200);
+    const listed = async () =>
+      (await glance.listGlanceWidgets(APP)).widgets.map((w) => w.widgetId);
+    expect(await listed()).toEqual(['water']);
+
+    await db.delete(schema.appNativeGrants);
+    expect(await listed()).toEqual([]);
+    // Granted again: the layouts the App stored come back.
+    await db
+      .insert(schema.appNativeGrants)
+      .values({ appId: APP, capability: 'widget', grantedBy: 'agent' });
+    expect(await listed()).toEqual(['water']);
+
+    await archive(APP);
+    expect(await listed()).toEqual([]);
   });
 
   it('need the capability declared and granted, checked on every call', async () => {
@@ -522,6 +631,99 @@ describe('Live Activities', () => {
     expect(pushes).toEqual([]);
   });
 
+  it('skip devices whose notifications are off', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    await glance.registerGlanceTokens('s1', { pushToStartToken: TOKEN.start1 });
+    await glance.registerGlanceTokens('s2', { pushToStartToken: TOKEN.start2 });
+    const first = await glance.startLiveActivity(APP, startInput(), deps);
+    for (const [session, token] of [
+      ['s1', TOKEN.a],
+      ['s2', TOKEN.b],
+    ] as const) {
+      await glance.registerLiveActivityToken(session, {
+        activityId: first.activity.id,
+        token,
+      });
+    }
+    await db
+      .update(schema.notificationDestinations)
+      .set({ enabled: false })
+      .where(eq(schema.notificationDestinations.id, 'd2'));
+    pushes = [];
+
+    const second = await glance.startLiveActivity(APP, startInput(), deps);
+    expect(second.delivery.ios).toEqual({ devices: 1, sent: 1, failed: 0 });
+    expect(pushes.map((push) => push.deviceToken)).toEqual([TOKEN.start1]);
+    pushes = [];
+    const updated = await glance.updateLiveActivity(
+      APP,
+      { id: first.activity.id, data: { ...DELIVERY.data, eta: '1 min' } },
+      deps,
+    );
+    expect(updated.delivery.ios).toEqual({ devices: 1, sent: 1, failed: 0 });
+    expect(pushes.map((push) => push.deviceToken)).toEqual([TOKEN.a]);
+  });
+
+  it('catch up a late token only while the App may still update it', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    const started = async () => {
+      const { activity } = await glance.startLiveActivity(
+        APP,
+        startInput(),
+        deps,
+      );
+      await glance.updateLiveActivity(
+        APP,
+        { id: activity.id, data: { ...DELIVERY.data, eta: '1 min' } },
+        deps,
+      );
+      pushes = [];
+      return activity.id;
+    };
+    const register = (activityId: string, token: string) =>
+      glance.registerLiveActivityToken('s1', { activityId, token }, deps);
+
+    // Revoked: the token is kept for an operator's end, but gets nothing.
+    const revoked = await started();
+    await db.delete(schema.appNativeGrants);
+    await register(revoked, TOKEN.a);
+    expect(pushes).toEqual([]);
+    expect(
+      (await db.query.appLiveActivityTokens.findMany()).map((row) => row.token),
+    ).toEqual([TOKEN.a]);
+    await db
+      .insert(schema.appNativeGrants)
+      .values({ appId: APP, capability: 'live-activity', grantedBy: 'agent' });
+
+    // Archived: nothing either.
+    const archived = await started();
+    await archive(APP);
+    await register(archived, TOKEN.b);
+    expect(pushes).toEqual([]);
+  });
+
+  it('end an activity past 8 hours before catching a late token up', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    const start = new Date('2026-12-07T10:00:00Z');
+    const { activity } = await glance.startLiveActivity(APP, startInput(), {
+      ...deps,
+      now: () => start,
+    });
+    pushes = [];
+    const later = new Date(start.getTime() + 9 * 3600_000);
+    await glance.registerLiveActivityToken(
+      's1',
+      { activityId: activity.id, token: TOKEN.a },
+      { ...deps, now: () => later },
+    );
+    const row = await db.query.appLiveActivities.findFirst({
+      where: { id: activity.id },
+    });
+    expect(row?.state).toBe('ended');
+    expect(pushes.map((push) => push.deviceToken)).toEqual([TOKEN.a]);
+    expect(JSON.parse(pushes[0].payload).aps.event).toBe('end');
+  });
+
   it('stamp pushes in the order the changes were written', async () => {
     await seed(['live-activity'], ['live-activity']);
     const start = new Date('2026-12-07T10:00:00Z');
@@ -545,9 +747,20 @@ describe('Live Activities', () => {
         { ...deps, now: () => new Date(start.getTime() + at) },
       );
     }
+    // Two more changes within one second of the clock.
+    for (const eta of ['3 min', '2 min']) {
+      await glance.updateLiveActivity(
+        APP,
+        { id: activity.id, data: { ...DELIVERY.data, eta } },
+        { ...deps, now: () => new Date(start.getTime() + 20_100) },
+      );
+    }
     const stamps = pushes.map((push) => JSON.parse(push.payload).aps.timestamp);
-    expect(stamps).toHaveLength(2);
-    expect(stamps[1]).toBeGreaterThanOrEqual(stamps[0]);
+    expect(stamps).toHaveLength(4);
+    // Each later than the one before: iOS keeps the newest timestamp.
+    for (let index = 1; index < stamps.length; index += 1) {
+      expect(stamps[index]).toBeGreaterThan(stamps[index - 1]);
+    }
   });
 
   it('catch up a token after an update in the same millisecond as the start', async () => {

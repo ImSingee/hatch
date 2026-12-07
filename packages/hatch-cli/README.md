@@ -953,7 +953,9 @@ the `widget` or `live-activity` native capability and it is granted (see
 
 `app glance widgets` prints `{ appId, widgets, nextCursor }` in widget id
 order; each widget has `widgetId`, `document` (the glance document devices
-draw: `v`, `layouts` per size, `data`, `route`) and `updatedAt`. `app glance activities` prints
+draw: `v`, `layouts` per size, `data`, `route`) and `updatedAt`. The list
+is empty while the App is archived or its `widget` grant is not in effect;
+the layouts are kept and listed again once it is. `app glance activities` prints
 `{ activities, nextCursor }`, newest first; each activity has `id`, `key`,
 `state` (`active` or `ended`; iOS ends an activity 8 hours after it started),
 `document`, `staleAt`, `relevance`, `dismissAt`, `startedAt`, `updatedAt` and
