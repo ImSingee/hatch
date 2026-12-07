@@ -56,6 +56,12 @@ export function createApps(ctx: Ctx) {
   let disposed = false;
   /** Sessions the host ended while no App held them (`hostEnded`). */
   let unmatched = NO_UNMATCHED_ENDS;
+  /** Running sessions the host could not attach to this UI's view
+   * (`apps.attach` failed): they still run, and show so until the user
+   * tries again or closes them. */
+  const unattached = signal<ReadonlySet<string>>(new Set());
+  /** Apps whose Show again is out: one at a time per App. */
+  const showing = new Set<string>();
   const iconQueue: string[] = [];
   let iconReaders = 0;
 
@@ -151,6 +157,7 @@ export function createApps(ctx: Ctx) {
     loadFailed,
     sessions,
     ended,
+    unattached,
     icons,
     refresh,
 
@@ -208,25 +215,31 @@ export function createApps(ctx: Ctx) {
      * (closed, ended) or the screen went; `null` then. */
     async showAgain(app: AppSummary): Promise<AppsOpenResponse | null> {
       const current = sessionOf(untracked(sessions), app.id);
-      if (!hostApps || current?.kind !== 'running') return null;
+      if (!hostApps || current?.kind !== 'running' || showing.has(app.id))
+        return null;
       const { sessionId } = current;
       const still = () =>
         !disposed && runningUnder(untracked(sessions), app.id, sessionId);
-      const request = await requestFor(app);
-      if (!still()) return null;
-      if ('error' in request) return request;
-      const answer = await hostApps.open(request);
-      if (disposed) {
-        if (!('error' in answer))
-          void hostApps.close(answer.sessionId).catch(() => undefined);
-        return null;
+      showing.add(app.id);
+      try {
+        const request = await requestFor(app);
+        if (!still()) return null;
+        if ('error' in request) return request;
+        const answer = await hostApps.open(request);
+        if (disposed) {
+          if (!('error' in answer))
+            void hostApps.close(answer.sessionId).catch(() => undefined);
+          return null;
+        }
+        const live = still();
+        const next = shownAgain(untracked(sessions), app.id, sessionId, answer);
+        sessions.set(next.state);
+        if (next.close) void hostApps.close(next.close).catch(() => undefined);
+        settle(app.id);
+        return live ? answer : null;
+      } finally {
+        showing.delete(app.id);
       }
-      const live = still();
-      const next = shownAgain(untracked(sessions), app.id, sessionId, answer);
-      sessions.set(next.state);
-      if (next.close) void hostApps.close(next.close).catch(() => undefined);
-      settle(app.id);
-      return live ? answer : null;
     },
 
     /** The user closed the App. When the host could not close it, the App
@@ -257,6 +270,19 @@ export function createApps(ctx: Ctx) {
       end(sessionId, 'closed');
     },
 
+    /** `apps.attach` failed: the session may still run, so it stays this
+     * UI's (Close and the cleanup reach it) and says it cannot show. */
+    attachFailed(sessionId: string) {
+      unattached.set(new Set([...untracked(unattached), sessionId]));
+    },
+
+    /** The user asks to attach the session again. */
+    retryAttach(sessionId: string) {
+      const rest = new Set(untracked(unattached));
+      rest.delete(sessionId);
+      unattached.set(rest);
+    },
+
     /** Signed out, or another user or instance: this UI's Apps end too. */
     dispose() {
       disposed = true;
@@ -270,14 +296,17 @@ export function createApps(ctx: Ctx) {
 
 /**
  * Attaches the session to the host's view `viewId` once, when the view is
- * laid out (`onLayout`), and calls `onGone` when the host no longer has
- * the session; nothing after `stop` (the view went).
+ * laid out (`onLayout`). Calls `onGone` when the host answers that it no
+ * longer has the session, and `onFailed` when the call failed (a timeout, a
+ * refusal): that says nothing of the session. Nothing after `stop` (the
+ * view went).
  */
 export function attacher(
   sessionId: string,
   viewId: string,
   attach: (sessionId: string, viewId: string) => Promise<boolean>,
   onGone: (sessionId: string) => void,
+  onFailed: (sessionId: string) => void,
 ): { onLayout: () => void; stop: () => void } {
   let asked = false;
   let current = true;
@@ -292,7 +321,7 @@ export function attacher(
         .catch((error) => {
           if (!current) return;
           console.warn(`platform-ui: apps.attach failed: ${String(error)}`);
-          onGone(sessionId);
+          onFailed(sessionId);
         });
     },
     stop() {

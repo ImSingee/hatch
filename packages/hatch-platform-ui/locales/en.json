@@ -140,6 +140,8 @@
     "openFailedTitle": "Could not open %{name}",
     "openElsewhereTitle": "%{name} is open in its own window",
     "openElsewhereDescription": "The app shows it outside this screen. Show it again, or close it here.",
+    "attachFailedTitle": "Could not show %{name} here",
+    "attachFailedDescription": "It is still running. Try again, or close it.",
     "error": {
       "notFound": "This App no longer exists, or you cannot open it.",
       "notDeployed": "This App has no live deployment.",

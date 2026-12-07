@@ -280,7 +280,11 @@ shows, the pane switches between wide and narrow, the section is left),
 the host only removes the session's view from it; the session keeps
 running, and the UI attaches it again to the next view. `attached: false`
 means the session has ended: the UI shows the App as closed and opens it
-again when the user asks. Without `apps.attach` every session is
+again when the user asks. An answer without `attached` (a 1.0 host's,
+`null` included) reads as attached. A failed call (a timeout, a refusal)
+says nothing of the session: the UI keeps it, says it cannot show the App
+here, and offers to try again (a new view and `apps.attach`) or to close
+it. Without `apps.attach` every session is
 `external`. A host that answers the call before its component got its
 `viewId` keeps the request until it does. Where no host registered the
 component (`nsh run`), NSH renders an empty view.

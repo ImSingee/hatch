@@ -140,6 +140,8 @@
     "openFailedTitle": "无法打开 %{name}",
     "openElsewhereTitle": "%{name} 已在单独的窗口中打开",
     "openElsewhereDescription": "应用把它显示在这个页面之外。可以再次显示，或在这里关闭。",
+    "attachFailedTitle": "无法在这里显示 %{name}",
+    "attachFailedDescription": "它仍在运行。可以重试，或把它关闭。",
     "error": {
       "notFound": "这个 App 已不存在，或你无法打开它。",
       "notDeployed": "这个 App 没有上线的部署。",

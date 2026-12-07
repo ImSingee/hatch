@@ -139,9 +139,9 @@ export function runningUnder(
  * The host answered an open that brings the running `sessionId` to the
  * front (Show again). A session in the answer is the App's now; when it is
  * not `sessionId`, the host started another, and the old one is returned
- * in `close`. When the App no longer runs `sessionId` (closed or ended
- * meanwhile), the answer is stale and its session is returned in `close`,
- * as `opened` returns an orphan. An error changes nothing: the App runs as
+ * in `close`. When the App no longer runs `sessionId` (closed, ended or
+ * replaced meanwhile), the answer is stale and its session is returned in
+ * `close` unless an App holds it, as `opened` returns an orphan. An error changes nothing: the App runs as
  * it did.
  */
 export function shownAgain(
@@ -152,7 +152,16 @@ export function shownAgain(
 ): { state: AppSessions; close: string | null } {
   if ('error' in answer) return { state, close: null };
   if (!runningUnder(state, appId, sessionId))
-    return { state, close: answer.sessionId };
+    // An App may hold the answer's session by now (an earlier answer gave
+    // it): only a session nothing holds is closed.
+    return {
+      state,
+      close: Object.keys(state).some((id) =>
+        runningUnder(state, id, answer.sessionId),
+      )
+        ? null
+        : answer.sessionId,
+    };
   return {
     state: running(state, appId, answer),
     close: answer.sessionId === sessionId ? null : sessionId,

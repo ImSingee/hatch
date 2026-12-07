@@ -211,15 +211,21 @@ describe('host contract', () => {
     ])
       expect(() => readAppsOpen(bad)).toThrow(HostContractError);
     expect(readAppsAttach({ attached: false })).toEqual({ attached: false });
-    expect(() => readAppsAttach({})).toThrow(HostContractError);
+    // 1.0 defined no answer: one without `attached` is attached.
+    expect(readAppsAttach(null)).toEqual({ attached: true });
+    expect(readAppsAttach({})).toEqual({ attached: true });
+    for (const bad of ['yes', { attached: 'no' }])
+      expect(() => readAppsAttach(bad)).toThrow(HostContractError);
     expect(readAppsClosed({ sessionId: 's1', reason: 'evicted' })).toEqual({
       sessionId: 's1',
       reason: 'evicted',
     });
-    expect(readAppsClosed({ sessionId: 's1' })).toEqual({
-      sessionId: 's1',
-      reason: 'closed',
-    });
+    // A reason the UI does not know, or none, is `closed`.
+    for (const reason of [undefined, 'suspended'])
+      expect(readAppsClosed({ sessionId: 's1', reason })).toEqual({
+        sessionId: 's1',
+        reason: 'closed',
+      });
     expect(readAppsClosed({ reason: 'closed' })).toBeNull();
     expect(
       readHello(

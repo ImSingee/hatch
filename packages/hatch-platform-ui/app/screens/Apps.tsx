@@ -90,6 +90,7 @@ function AttachedSurface(props: {
   sessionId: string;
   attach: (sessionId: string, viewId: string) => Promise<boolean>;
   onGone: (sessionId: string) => void;
+  onFailed: (sessionId: string) => void;
 }) {
   const viewId = `hatch-app-${randomId()}`;
   const once = attacher(
@@ -97,6 +98,7 @@ function AttachedSurface(props: {
     viewId,
     props.attach,
     props.onGone,
+    props.onFailed,
   );
   cleanup(() => once.stop());
   return (
@@ -123,7 +125,7 @@ type AppActions = {
 function Detail(props: { app: () => AppSummary; actions: AppActions }) {
   const { app } = props;
   const { state, open, close, showAgain, inBrowser } = props.actions;
-  const { hostApps, sessions, ended } = state;
+  const { hostApps, sessions, ended, unattached } = state;
   const name = () => app().name;
   const session = () => sessionOf(sessions(), app().id);
   const view = computed((): string => {
@@ -133,8 +135,10 @@ function Detail(props: { app: () => AppSummary; actions: AppActions }) {
     const now = session();
     if (now === null) return `closed:${ended()[current.id] ?? ''}`;
     if (now.kind !== 'running') return now.kind;
-    return now.presentation === 'external' || !hostApps.attach
-      ? `external:${now.sessionId}`
+    if (now.presentation === 'external' || !hostApps.attach)
+      return `external:${now.sessionId}`;
+    return unattached().has(now.sessionId)
+      ? `unattached:${now.sessionId}`
       : `embedded:${now.sessionId}`;
   });
   const build = (key: string) => {
@@ -232,6 +236,22 @@ function Detail(props: { app: () => AppSummary; actions: AppActions }) {
             }}
           />
         );
+      case 'unattached':
+        return (
+          <EmptyState
+            icon={IconAlertTriangle}
+            title={t('apps.attachFailedTitle', { name: name() })}
+            description={t('apps.attachFailedDescription')}
+            action={{
+              label: t('app.retry'),
+              onPress: () => state.retryAttach(rest),
+            }}
+            secondaryAction={{
+              label: t('apps.close'),
+              onPress: () => close(untracked(app)),
+            }}
+          />
+        );
       default:
         return hostApps?.attach ? (
           <>
@@ -248,6 +268,7 @@ function Detail(props: { app: () => AppSummary; actions: AppActions }) {
               sessionId={rest}
               attach={hostApps.attach}
               onGone={state.gone}
+              onFailed={state.attachFailed}
             />
           </>
         ) : undefined;

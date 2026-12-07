@@ -183,13 +183,15 @@ export type AppsOpenResponse =
  * (`APP_SURFACE_COMPONENT`). The host moves the session's view there and
  * out of any view it showed in before. */
 export type AppsAttachRequest = { sessionId: string; viewId: string };
-/** `false` when the session has ended: the UI opens the App again. */
+/** `false` when the session has ended: the UI opens the App again. A 1.0
+ * host defined no answer: one without `attached` (`null` included) reads
+ * as attached. */
 export type AppsAttachResponse = { attached: boolean };
 /** `apps.close`: ends an App session; ending one that has ended already
  * changes nothing. */
 export type AppsCloseRequest = { sessionId: string };
-/** Why an App session ended. An open set: the UI reads a reason it does
- * not know as `closed`. */
+/** Why an App session ended. Hosts may send others: the UI reads a reason
+ * it does not know as `closed` (`readAppsClosed`). */
 export type AppsClosedReason =
   /** The user closed it outside this UI, or the UI asked (`apps.close`). */
   | 'closed'
@@ -198,8 +200,14 @@ export type AppsClosedReason =
   /** The host stopped it to run another App. */
   | 'evicted'
   /** The host signed out or switched user or instance. */
-  | 'signed_out'
-  | (string & {});
+  | 'signed_out';
+
+const CLOSED_REASONS: readonly AppsClosedReason[] = [
+  'closed',
+  'crashed',
+  'evicted',
+  'signed_out',
+];
 /** `apps.closed`'s payload. */
 export type AppsClosedEvent = { sessionId: string; reason: AppsClosedReason };
 
@@ -367,10 +375,13 @@ export function readAppsOpen(value: unknown): AppsOpenResponse {
   };
 }
 
-/** Reads `apps.attach`'s answer. */
+/** Reads `apps.attach`'s answer. A 1.0 host's answer has no `attached`
+ * (it may be `null`): attached. */
 export function readAppsAttach(value: unknown): AppsAttachResponse {
-  if (!record(value) || typeof value.attached !== 'boolean')
-    throw invalid('apps.attach answer');
+  if (value === null || value === undefined) return { attached: true };
+  if (!record(value)) throw invalid('apps.attach answer');
+  if (value.attached === undefined) return { attached: true };
+  if (typeof value.attached !== 'boolean') throw invalid('apps.attach answer');
   return { attached: value.attached };
 }
 
@@ -379,7 +390,7 @@ export function readAppsClosed(value: unknown): AppsClosedEvent | null {
   if (!record(value) || !text(value.sessionId, 200)) return null;
   return {
     sessionId: value.sessionId,
-    reason: text(value.reason, 100) ? value.reason : 'closed',
+    reason: CLOSED_REASONS.find((known) => known === value.reason) ?? 'closed',
   };
 }
 

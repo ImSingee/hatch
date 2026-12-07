@@ -151,6 +151,12 @@ describe('App sessions', () => {
       state: closed,
       close: 's3',
     });
+    // Two presses answered out of order: the later answer moved the App to
+    // s2, and the earlier one names s2 too. It stays: the App holds it.
+    expect(shownAgain(replaced.state, 'a1', 's1', embedded('s2'))).toEqual({
+      state: replaced.state,
+      close: null,
+    });
     // An error leaves the App running as it was.
     const refused = shownAgain(state, 'a1', 's1', {
       error: { code: 'too_many', message: '' },

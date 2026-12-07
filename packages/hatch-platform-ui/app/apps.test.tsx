@@ -275,6 +275,31 @@ test('asks nothing more of an App closed while Show again reads it', async () =>
   ]);
 });
 
+test('keeps an App whose view the host could not attach, and attaches it again', async () => {
+  let refuse = true;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.attach', 'apps.close'], {
+      'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+      'hatch.host.apps.attach': () => {
+        if (refuse) throw new Error('The host timed out.');
+        return { attached: true };
+      },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  await app.press('text:Seed swap');
+  // A failed call says nothing of the session: it still runs, and is kept.
+  await app.waitFor('text:Could not show Seed swap here');
+  expect(app.shows('label:Seed swap, Running')).toBe(true);
+  refuse = false;
+  await app.press('text:Try again');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  expect(calls(app, 'apps.attach')[1].data).toMatchObject({ sessionId: 's1' });
+  expect(app.shows('text:Could not show Seed swap here')).toBe(false);
+  expect(calls(app, 'apps.open').length).toBe(1);
+  expect(calls(app, 'apps.close')).toEqual([]);
+});
+
 test('keeps an App running when the host could not close it', async () => {
   let fail = true;
   const app = await openApps({
