@@ -68,7 +68,7 @@ class GlanceActionCallbackTest {
     fun awaitingADispatchReturnsHowTheTapEnded() {
         val dispatcher =
             GlanceActionDispatcher(
-                launcher = { spec: HeadlessEngineSpec, _ ->
+                launcher = { spec: HeadlessEngineSpec, _, _ ->
                     val requestId = (spec.params["glanceAction"] as Map<*, *>)["requestId"]
                     spec.handlers.values.single().call(mapOf("requestId" to requestId, "ok" to true))
                     HeadlessEngine {}

@@ -30,10 +30,16 @@ class GlanceActionTest {
     private class FakeLauncher(private val onStart: FakeLauncher.(HeadlessEngineSpec) -> Unit = {}) : HeadlessEngineLauncher {
         val specs = mutableListOf<HeadlessEngineSpec>()
         var failed: ((String, String) -> Unit)? = null
+        var mayRun: (() -> Boolean)? = null
         var stops = 0
 
-        override fun start(spec: HeadlessEngineSpec, failed: (code: String, message: String) -> Unit): HeadlessEngine {
+        override fun start(
+            spec: HeadlessEngineSpec,
+            mayRun: () -> Boolean,
+            failed: (code: String, message: String) -> Unit,
+        ): HeadlessEngine {
             specs.add(spec)
+            this.mayRun = mayRun
             this.failed = failed
             onStart(spec)
             return HeadlessEngine { stops += 1 }
@@ -162,6 +168,19 @@ class GlanceActionTest {
         assertEquals(1, launcher.stops)
     }
 
+    /** The launcher asks just before the App runs: a tap that timed out first never starts its App. */
+    @Test
+    fun anAppWhoseTapTimedOutBeforeItRanNeverRuns() {
+        val timer = ManualTimer()
+        val launcher = FakeLauncher()
+        val results = run(launcher, timer)
+        assertTrue(launcher.mayRun!!())
+        timer.fire()
+        assertEquals(listOf<GlanceActionResult>(GlanceActionResult.TimedOut), results)
+        assertEquals(false, launcher.mayRun!!())
+        assertEquals(1, launcher.stops)
+    }
+
     /** The App can answer while its engine is still starting: the engine stops as soon as it is handed over. */
     @Test
     fun anAnswerBeforeTheEngineIsHandedOverStillStopsIt() {
@@ -176,7 +195,7 @@ class GlanceActionTest {
     @Test
     fun aLauncherThatCannotStartFailsTheTap() {
         val timer = ManualTimer()
-        val results = run({ _, _ -> error("No session.") }, timer)
+        val results = run({ _, _, _ -> error("No session.") }, timer)
         assertEquals(GlanceActionResult.Failed("unavailable", "No session."), results.single())
         assertTrue(timer.pending.isEmpty())
     }

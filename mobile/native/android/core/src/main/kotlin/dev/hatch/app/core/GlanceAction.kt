@@ -138,8 +138,19 @@ fun interface HeadlessEngineLauncher {
      * background. `failed` is told (once, on any thread) when the engine
      * cannot start or the App fails; a launcher may also throw when it
      * cannot even begin.
+     *
+     * The launcher asks `mayRun` on the thread that runs the App, right
+     * before any of the App's code runs and with nothing in between, and
+     * does not run it when the answer is false. The answer is false once
+     * the job has ended (it timed out or was given up): a job's end and its
+     * App's start are decided under one lock, so an App whose job ended
+     * first never runs.
      */
-    fun start(spec: HeadlessEngineSpec, failed: (code: String, message: String) -> Unit): HeadlessEngine
+    fun start(
+        spec: HeadlessEngineSpec,
+        mayRun: () -> Boolean,
+        failed: (code: String, message: String) -> Unit,
+    ): HeadlessEngine
 }
 
 /** Runs a task after a delay; the returned function cancels it. */
@@ -226,7 +237,9 @@ class GlanceActionDispatcher(
             )
         val engine =
             try {
-                launcher.start(spec) { code, message -> attempt.finish(GlanceActionResult.Failed(code, message)) }
+                launcher.start(spec, attempt::mayRun) { code, message ->
+                    attempt.finish(GlanceActionResult.Failed(code, message))
+                }
             } catch (error: Exception) {
                 attempt.finish(GlanceActionResult.Failed("unavailable", error.message ?: error.toString()))
                 return
@@ -241,6 +254,13 @@ class GlanceActionDispatcher(
         private var engine: HeadlessEngine? = null
         private var stopped = false
         private var cancelTimer: (() -> Unit)? = null
+
+        /**
+         * Whether the App may start: only while the tap has not ended. Under
+         * the lock that ends it, so a tap that ended (its timeout included)
+         * never starts its App, and an App that started did so before the end.
+         */
+        fun mayRun(): Boolean = synchronized(lock) { result == null }
 
         fun timer(cancel: () -> Unit) {
             val finished = synchronized(lock) { (result != null).also { if (!it) cancelTimer = cancel } }

@@ -87,9 +87,16 @@ public protocol HeadlessEngineLauncher: Sendable {
     /// longer holds the native `capability` the tap came from (a revoked
     /// grant), before any of its code runs; once it runs, `failed` hears
     /// (on any thread) when the App fails.
+    ///
+    /// The launcher asks `mayRun` on the thread that runs the App, right
+    /// before any of the App's code runs and with nothing in between (no
+    /// `await`), and does not run it when the answer is false. The answer is
+    /// false once the run has ended (it timed out or was cancelled): a run's
+    /// end and its App's start are decided under one lock, so an App whose
+    /// run ended first never runs.
     func start(
         appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
-        failed: @escaping HeadlessEngineFailure
+        mayRun: @escaping @Sendable () -> Bool, failed: @escaping HeadlessEngineFailure
     ) async throws -> HeadlessEngineHandle
 }
 
@@ -150,7 +157,7 @@ public final class GlanceActionDispatcher: Sendable {
                 let handle = try await launcher.start(
                     appId: request.appId, capability: request.source.capability,
                     params: request.engineParams(requestId: requestId), handlers: [request.doneCall: done],
-                    failed: { _, _ in waiter.finish(.failed) })
+                    mayRun: { waiter.isOpen }, failed: { _, _ in waiter.finish(.failed) })
                 if !engine.attach(handle) { await handle.stop() }
             } catch {
                 waiter.finish(.failed)
@@ -168,8 +175,9 @@ public final class GlanceActionDispatcher: Sendable {
             // Still starting, or (the App answered or failed while `start`
             // was returning) about to return: the run ends now, within its
             // deadline, and the launch stops the engine as soon as it has
-            // one. Cancelling it keeps a start that is still loading from
-            // running the App at all.
+            // one. The launcher's `mayRun` keeps a start that is still
+            // loading from running the App at all; cancelling the launch
+            // ends its loading early.
             launch.cancel()
         }
         return outcome
@@ -206,6 +214,12 @@ public final class GlanceActionDispatcher: Sendable {
         private let lock = NSLock()
         private var result: GlanceActionOutcome?
         private var continuation: CheckedContinuation<GlanceActionOutcome, Never>?
+
+        /// Whether the run has no outcome yet: the App may start only then.
+        /// Under the lock `finish` takes, so a run that ended (its timeout
+        /// included) never starts its App, and an App that started did so
+        /// before the end.
+        var isOpen: Bool { lock.withLock { result == nil } }
 
         func finish(_ outcome: GlanceActionOutcome) {
             let waiting: CheckedContinuation<GlanceActionOutcome, Never>? = lock.withLock {
