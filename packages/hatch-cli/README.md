@@ -938,6 +938,39 @@ declare it), `APP_NOT_DEPLOYED` and `APP_NOT_NATIVE` exit 6;
 `NATIVE_CAPABILITY_PARAMS_NOT_DECLARED` (params beyond the declared ones) and
 `NATIVE_CAPABILITY_UNKNOWN` exit 2.
 
+## App widgets and Live Activities
+
+```sh
+hatch app glance widgets my-app --json
+hatch app glance activities my-app --state all --limit 20 --json
+hatch app glance end my-app <activity-id>
+```
+
+A native App's backend stores home-screen widget layouts and starts,
+updates and ends Live Activities with `@hatch/app/glance`, once it declares
+the `widget` or `live-activity` native capability and it is granted (see
+`docs/glance.md`). These commands are the operator's view.
+
+`app glance widgets` prints `{ appId, widgets }`; each widget has
+`widgetId`, `document` (the glance document devices draw: `v`, `layouts` per
+size, `data`, `route`) and `updatedAt`. `app glance activities` prints
+`{ activities, nextCursor }`, newest first; each activity has `id`, `key`,
+`state` (`active` or `ended`; iOS ends an activity 8 hours after it started),
+`document`, `staleAt`, `relevance`, `dismissAt`, `startedAt`, `updatedAt` and
+`endedAt`. `--state` defaults to `active` (`all` lists both); pass
+`nextCursor` as `--cursor` for the next page of `--limit` activities
+(default 50, at most 100). `app glance end` ends an active activity on every
+signed-in iOS device that holds its update token, and prints `{ activity,
+delivery }` with `delivery.ios` `{ devices, sent, failed }` and
+`delivery.android` `unsupported` (Android has no Live Activity). Ending needs
+no grant. Device tokens are never printed.
+
+Errors: a missing App or activity id, a malformed activity id or cursor, an
+unknown `--state`, a `--limit` outside 1-100, and `--state`, `--limit` or
+`--cursor` outside `activities` exit 2 with `invalid_arguments` before any
+request. An unknown App or activity exits 5 with `NOT_FOUND`;
+`LIVE_ACTIVITY_ENDED` (already ended) exits 6.
+
 ## App icons and image generation
 
 ```sh

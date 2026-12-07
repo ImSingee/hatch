@@ -303,6 +303,25 @@ const definitions: readonly CliCommandDefinition[] = [
       "Revoke a native capability's grant; a capability without one is left as it is. Side effect: native shells stop giving the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps it until then. Prints the App's capabilities.",
   },
   {
+    path: ['app', 'glance', 'widgets'],
+    usage: 'app glance widgets <id-or-slug> [--json]',
+    description:
+      "List the home-screen widget layouts the App's backend stored with @hatch/app/glance (widgets.update), one per widget id, with the glance document devices draw (its layouts per size: small, medium, large; data; route) and updatedAt. Read-only. The App changes them itself; it needs the widget native capability declared and granted.",
+  },
+  {
+    path: ['app', 'glance', 'activities'],
+    usage:
+      'app glance activities <id-or-slug> [--state active|ended|all] [--limit <1-100>] [--cursor <next-cursor>] [--json]',
+    description:
+      "List the App's Live Activities, newest first: id, the App's key, state (active or ended; iOS ends an activity 8 hours after it started, and it is then listed as ended), the current glance document, staleAt, relevance, dismissAt, startedAt, updatedAt and endedAt. --state defaults to active; all lists both. Pages hold --limit activities (default 50); pass the printed nextCursor as --cursor for the next page. Read-only.",
+  },
+  {
+    path: ['app', 'glance', 'end'],
+    usage: 'app glance end <id-or-slug> <activity-id> [--json]',
+    description:
+      "End an active Live Activity of the App. Side effect: every signed-in iOS device holding the activity's update token gets an end push; its last content stays on the lock screen until iOS removes it, and the App can no longer update it. Needs no native grant, so activities can be ended after the grant is revoked. Prints the activity and where the push went (iOS devices addressed, sent, failed; Android is always unsupported). Refused with LIVE_ACTIVITY_ENDED when it has already ended, NOT_FOUND for an unknown id.",
+  },
+  {
     path: ['app', 'kv', 'list'],
     usage:
       'app kv list <app-id> [--cursor <key>] [--limit <count>] [--reveal-secrets]',
@@ -972,6 +991,8 @@ export const commandGroups: Readonly<Record<string, string>> = {
   'app ai': "Choose the models Apps' AI roles use and read an App's AI calls.",
   'app native':
     'List, grant and revoke the native capabilities an App declares.',
+  'app glance':
+    "Inspect an App's widget layouts and Live Activities, and end an activity.",
   'app kv': 'Read and write App key-value data.',
   'app data-table': 'Inspect and change App data tables.',
   'app db': 'Query App databases.',

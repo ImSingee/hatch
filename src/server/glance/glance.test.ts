@@ -250,7 +250,7 @@ describe('glance pushes', () => {
 describe('the APNs request', () => {
   const received: http2.IncomingHttpHeaders[] = [];
   const apns = http2.createServer();
-  apns.on('stream', (stream, headers) => {
+  apns.on('stream', (stream: http2.ServerHttp2Stream, headers) => {
     received.push(headers);
     stream.resume();
     stream.on('end', () => {
