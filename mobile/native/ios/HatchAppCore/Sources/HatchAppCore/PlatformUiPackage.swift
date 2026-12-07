@@ -141,25 +141,22 @@ public enum PlatformUiCheck {
             if allowed.contains(jsonKey("*")) { return nil }
             return declared.allSatisfy { allowed.contains(jsonKey($0)) } ? nil : here
         }
-        guard let declared = declared as? NSObject, let grant = grant as? NSObject,
-            isBool(declared) == isBool(grant), declared.isEqual(grant)
-        else { return here }
-        return nil
-    }
-
-    private static func isBool(_ value: Any?) -> Bool {
-        guard let number = value as? NSNumber else { return false }
-        return CFGetTypeID(number) == CFBooleanGetTypeID()
+        if let declared, JSON.isBool(declared) {
+            guard let grant, JSON.isBool(grant), (declared as? Bool) == (grant as? Bool) else { return here }
+            return nil
+        }
+        if let declared = declared as? String { return (grant as? String) == declared ? nil : here }
+        if let grant, !JSON.isBool(grant), let declared = declared as? NSNumber, let grant = grant as? NSNumber {
+            return declared == grant ? nil : here
+        }
+        return here
     }
 
     /// Absent, null, `false` or an empty list.
     private static func grantsNothing(_ value: Any?) -> Bool {
-        switch value {
-        case nil, is NSNull: return true
-        case let list as [Any]: return list.isEmpty
-        case let number as NSNumber: return isBool(number) && !number.boolValue
-        default: return false
-        }
+        guard let value, !(value is NSNull) else { return true }
+        if let list = value as? [Any] { return list.isEmpty }
+        return JSON.isBool(value) && (value as? Bool) == false
     }
 
     private static func jsonKey(_ value: Any) -> String {
