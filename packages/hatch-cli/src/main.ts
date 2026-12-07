@@ -30,6 +30,7 @@ import { parseModelCommand, runModel } from './model';
 import { parseProviderCommand, runProvider } from './provider';
 import { runDashboard } from './dashboard';
 import { runPin } from './pin';
+import { parseAgentCommand, runAgent } from './agent';
 import { publicError } from './client';
 import { refreshRunEnvironment } from './run-credential';
 import { CliError } from './error';
@@ -110,6 +111,8 @@ try {
     NATIVE_PACKAGE_OPERATIONS.includes(args[offset + 1])
   )
     parseNativePackageCommand(args, offset);
+  const agentCommand =
+    !showHelp && name === 'agent' ? parseAgentCommand(args, offset) : undefined;
   if (!showHelp && !offline)
     await refreshRunEnvironment(process.env, controller.signal);
   if (showHelp) {
@@ -182,6 +185,7 @@ try {
   else if (name === 'provider')
     await runProvider(args, offset, controller.signal);
   else if (name === 'pin') await runPin(args, offset, controller.signal);
+  else if (agentCommand) await runAgent(agentCommand, controller.signal);
   else if (name === 'dashboard')
     await runDashboard(args, offset, controller.signal);
   else if (name === 'preferences')

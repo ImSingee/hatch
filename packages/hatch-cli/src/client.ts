@@ -41,6 +41,10 @@ import {
   type AppLiveActivity,
   type GlanceDelivery,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/app_pb';
+import {
+  AgentService,
+  type AgentSessionSummary,
+} from '../../hatch-platform-api/gen/hatch/platform/v1/agent_pb';
 import { AuthService } from '../../hatch-platform-api/gen/hatch/platform/v1/auth_pb';
 import {
   ImageService,
@@ -941,6 +945,7 @@ export function cliClient(transport: Transport) {
   const servers = createClient(ServerService, transport);
   const models = createClient(ModelService, transport);
   const pins = createClient(PinService, transport);
+  const agent = createClient(AgentService, transport);
   const dashboards = createClient(DashboardService, transport);
   const preferences = createClient(PreferenceService, transport);
   const providers = createClient(ProviderService, transport);
@@ -961,7 +966,38 @@ export function cliClient(transport: Transport) {
   ): { language: string | null } => ({
     language: required(value).language ?? null,
   });
+  /** Only the fields the CLI documents; a newer server's extras pass by. */
+  const sessionView = (session: AgentSessionSummary) => ({
+    id: session.id,
+    title: session.title,
+    appIds: session.appIds,
+    providerId: session.providerId ?? null,
+    modelId: session.modelId ?? null,
+    messageCount: session.messageCount,
+    updatedAt: session.updatedAt,
+    activity: session.activity,
+  });
   return {
+    agentSessions: {
+      list: async (
+        page: { limit: number; cursor?: string },
+        appId?: string,
+      ) => {
+        const result = await agent.listSessions({ ...page, appId });
+        return {
+          sessions: result.sessions.map(sessionView),
+          ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+        };
+      },
+      rename: async (id: string, title: string) => {
+        await agent.renameSession({ id, title });
+        return { id, title };
+      },
+      delete: async (id: string) => {
+        await agent.deleteSession({ id });
+        return { id, deleted: true };
+      },
+    },
     dashboards: {
       list: async (page: { limit: number; cursor?: string }) => {
         const result = await dashboards.listDashboards(page);

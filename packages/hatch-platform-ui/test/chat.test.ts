@@ -1,0 +1,526 @@
+/**
+ * A chat's rows: the stored transcript, a live reply folded from its event
+ * stream across reconnects, the open question, and what the instance's
+ * Connect JSON leaves out.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  SseParser,
+  initialStreamState,
+  reduceStreamEvent,
+  streamRunEvents,
+} from '../app/core/stream';
+import type { AgentStreamEvent, StreamState } from '../app/core/stream';
+import { liveItems, replySaved, storedItems } from '../app/core/transcript';
+import { readSessionDetail, readSessionPage } from '../app/core/types';
+import type { JsonValue } from '../app/core/types';
+import { UiError } from '../app/core/errors';
+import { formatAttachmentPrompt } from '../../../src/agent/attachments';
+
+function fold(events: AgentStreamEvent[], from = initialStreamState()) {
+  return events.reduce<StreamState>(
+    (state, event, index) =>
+      reduceStreamEvent(state, { seq: from.lastSeq + index + 1, event }),
+    from,
+  );
+}
+
+function sse(packets: { seq: number; event: AgentStreamEvent }[]): string {
+  return packets
+    .map((packet) => `data: ${JSON.stringify(packet)}\n\n`)
+    .join('');
+}
+
+function response(body: string, chunk = 7): Response {
+  const bytes = new TextEncoder().encode(body);
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let index = 0; index < bytes.length; index += chunk)
+          controller.enqueue(bytes.slice(index, index + chunk));
+        controller.close();
+      },
+    }),
+    { headers: { 'content-type': 'text/event-stream' } },
+  );
+}
+
+const ask: AgentStreamEvent = {
+  type: 'ask',
+  askId: 'a1',
+  questions: [
+    {
+      id: 'q1',
+      prompt: 'Which **platforms**?',
+      allowMultiple: false,
+      options: [
+        { id: 'o1', label: 'Phone' },
+        { id: 'o2', label: 'Desktop' },
+      ],
+    },
+  ],
+};
+
+describe('live reply', () => {
+  it('streams text, steps and a question into rows that keep their keys and kinds', () => {
+    const early = fold([
+      { type: 'assistant_start' },
+      { type: 'text', delta: 'Let me ' },
+    ]);
+    const later = fold(
+      [
+        { type: 'text', delta: 'check.' },
+        { type: 'tool_start', id: 't1', name: 'ask', args: {} },
+        ask,
+      ],
+      early,
+    );
+    const first = liveItems('r1', early, new Set());
+    const rows = liveItems('r1', later, new Set());
+    expect(first).toEqual([
+      { kind: 'agent', key: 'r1:agent/0', text: 'Let me ', streaming: true },
+    ]);
+    expect(rows).toEqual([
+      {
+        kind: 'agent',
+        key: 'r1:agent/0',
+        text: 'Let me check.',
+        streaming: false,
+      },
+      {
+        kind: 'steps',
+        key: 'r1:steps/1',
+        steps: [
+          {
+            kind: 'tool',
+            name: 'ask',
+            purpose: null,
+            label: null,
+            state: 'running',
+          },
+        ],
+      },
+      {
+        kind: 'ask',
+        key: 'r1:ask/a1',
+        askId: 'a1',
+        questions: (ask as { questions: unknown }).questions,
+        answered: false,
+      },
+    ]);
+    expect(liveItems('r1', later, new Set(['a1'])).at(-1)).toMatchObject({
+      answered: true,
+    });
+    // The run took the answer: the question goes, the step ends.
+    const answered = fold(
+      [
+        { type: 'ask_answered', askId: 'a1' },
+        { type: 'tool_end', id: 't1', name: 'ask', isError: false },
+        { type: 'text', delta: 'Thanks.' },
+        { type: 'done' },
+      ],
+      later,
+    );
+    const after = liveItems('r1', answered, new Set());
+    expect(after.map((row) => row.kind)).toEqual(['agent', 'steps', 'agent']);
+    // A thread keeps a row's kind by its key: the reply after the question
+    // must not take the question's key.
+    const kinds = new Map(rows.map((row) => [row.key, row.kind]));
+    for (const row of after)
+      expect(kinds.get(row.key) ?? row.kind).toBe(row.kind);
+    expect(after.map((row) => row.key)).not.toContain('r1:ask/a1');
+    expect(answered.terminal).toBe('done');
+  });
+
+  it('replays from the last event it showed without repeating one', () => {
+    const state = fold([
+      { type: 'assistant_start' },
+      { type: 'text', delta: 'Hello' },
+    ]);
+    // A reconnect after seq 2 that also resends seq 2.
+    const resumed = [
+      { seq: 2, event: { type: 'text', delta: 'Hello' } },
+      { seq: 3, event: { type: 'text', delta: ' there' } },
+    ] as const;
+    const next = resumed.reduce(
+      (current, packet) => reduceStreamEvent(current, packet),
+      state,
+    );
+    expect(next.text).toBe('Hello there');
+    expect(next.lastSeq).toBe(3);
+  });
+
+  it('ends a stopped, failed or cut-short reply with a notice', () => {
+    const stopped = fold([
+      { type: 'text', delta: 'Wor' },
+      { type: 'cancelled' },
+    ]);
+    expect(liveItems('r', stopped, new Set()).at(-1)).toMatchObject({
+      kind: 'notice',
+      notice: 'stopped',
+    });
+    expect(
+      liveItems(
+        'r',
+        fold([{ type: 'error', message: 'Out of credit' }]),
+        new Set(),
+      ),
+    ).toEqual([
+      {
+        kind: 'notice',
+        key: 'r:notice/end',
+        notice: 'failed',
+        detail: 'Out of credit',
+      },
+    ]);
+    expect(
+      liveItems(
+        'r',
+        fold([
+          { type: 'text', delta: 'Long' },
+          { type: 'done', stopReason: 'length' },
+        ]),
+        new Set(),
+      ).at(-1),
+    ).toMatchObject({ notice: 'cut_short' });
+    // A tool still running when the run ended did not finish.
+    const cut = fold([
+      { type: 'tool_start', id: 't', name: 'bash', args: {} },
+      { type: 'cancelled' },
+    ]);
+    expect(liveItems('r', cut, new Set())[0]).toMatchObject({
+      steps: [{ kind: 'tool', name: 'bash', state: 'failed' }],
+    });
+  });
+
+  it('reads a stream split anywhere, and refuses a gap', async () => {
+    const packets = [
+      { seq: 1, event: { type: 'assistant_start' } },
+      { seq: 2, event: { type: 'text', delta: 'Grüße 👋' } },
+      { seq: 3, event: { type: 'done' } },
+    ] as { seq: number; event: AgentStreamEvent }[];
+    const seen: number[] = [];
+    const result = await streamRunEvents(
+      response(`: hi\n\n${sse(packets)}`, 3),
+      {
+        onEvent: (packet) => seen.push(packet.seq),
+      },
+    );
+    expect(result).toEqual({ reason: 'terminal', lastSeq: 3 });
+    expect(seen).toEqual([1, 2, 3]);
+    const parsed: string[] = [];
+    const parser = new SseParser((data) => parsed.push(data));
+    const text = new TextEncoder().encode('data: a\r\ndata: b\r\n\r\n');
+    for (const byte of text) parser.push(new Uint8Array([byte]));
+    expect(parsed).toEqual(['a\nb']);
+    await expect(
+      streamRunEvents(response(sse([packets[0], packets[2]])), {
+        onEvent: () => undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_response' });
+    // A connection that closes before the end resumes from its last event.
+    expect(
+      await streamRunEvents(response(sse(packets.slice(0, 2))), {
+        onEvent: () => undefined,
+      }),
+    ).toEqual({ reason: 'disconnected', lastSeq: 2 });
+  });
+});
+
+const NOTES = { id: 'f1', name: 'notes.txt', mimeType: 'text/plain', size: 12 };
+
+describe('stored transcript', () => {
+  const messages: JsonValue[] = [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          // As the instance stores it: the text, then the note its files add.
+          text: formatAttachmentPrompt('Plan a trip planner', [NOTES]),
+        },
+      ],
+      attachments: [NOTES],
+    },
+    {
+      role: 'assistant',
+      content: [
+        { type: 'thinking', thinking: 'Hmm' },
+        { type: 'toolCall', id: 'c1', name: 'read', arguments: {} },
+        {
+          type: 'toolCall',
+          id: 'c2',
+          name: 'run_command',
+          arguments: { purpose: ' Run\n the tests ', command: 'pnpm test' },
+        },
+      ],
+      stopReason: 'toolUse',
+    },
+    { role: 'toolResult', toolCallId: 'c1', toolName: 'read', isError: false },
+    {
+      role: 'toolResult',
+      toolCallId: 'c2',
+      toolName: 'run_command',
+      isError: true,
+    },
+    {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Here is a **plan**.' }],
+      stopReason: 'length',
+    },
+    {
+      role: 'user',
+      content: [{ type: 'text', text: 'stored' }],
+      composerContent: [
+        { type: 'text', text: 'Change ' },
+        { type: 'mention', id: 'app1', name: 'Trips' },
+      ],
+    },
+  ];
+
+  it('shows messages, joined steps, files and mentions', () => {
+    expect(storedItems(messages)).toEqual([
+      {
+        kind: 'user',
+        key: 'm:user/0',
+        text: 'Plan a trip planner',
+        files: ['notes.txt'],
+        images: 0,
+      },
+      {
+        kind: 'steps',
+        key: 'm:steps/1.0',
+        steps: [
+          { kind: 'thinking', state: 'done' },
+          {
+            kind: 'tool',
+            name: 'read',
+            purpose: null,
+            label: null,
+            state: 'done',
+          },
+          // What the command is for, to show in place of its tool.
+          {
+            kind: 'tool',
+            name: 'run_command',
+            purpose: 'Run the tests',
+            label: null,
+            state: 'failed',
+          },
+        ],
+      },
+      {
+        kind: 'agent',
+        key: 'm:agent/4.0',
+        text: 'Here is a **plan**.',
+        streaming: false,
+      },
+      {
+        kind: 'notice',
+        key: 'm:notice/4.end',
+        notice: 'cut_short',
+        detail: null,
+      },
+      {
+        kind: 'user',
+        key: 'm:user/5',
+        text: 'Change @Trips',
+        files: [],
+        images: 0,
+      },
+    ]);
+  });
+
+  it('says why a run that saved no reply ended', () => {
+    const run = (userTurn: number, status: 'failed' | 'completed') => ({
+      id: `r${userTurn}`,
+      status,
+      userTurn,
+      startedAt: '2026-12-07T09:00:00.000Z',
+      completedAt: '2026-12-07T09:01:00.000Z',
+      error: status === 'failed' ? 'The Runner went away.' : null,
+    });
+    // Turn 0 has its reply; turn 1's run failed before saving one.
+    const rows = storedItems(messages, [run(0, 'failed'), run(1, 'failed')]);
+    expect(rows.filter((row) => row.kind === 'notice').at(-1)).toEqual({
+      kind: 'notice',
+      key: 'm:notice/5.run',
+      notice: 'failed',
+      detail: 'The Runner went away.',
+    });
+    expect(rows.at(-1)?.key).toBe('m:notice/5.run');
+    expect(rows.some((row) => row.key === 'm:notice/0.run')).toBe(false);
+    expect(
+      storedItems(messages, [run(1, 'completed')]).some(
+        (row) => row.key === 'm:notice/5.run',
+      ),
+    ).toBe(false);
+  });
+
+  it('puts a failure under the message that started its turn', () => {
+    // Turn 0 took a steered message; turn 1's run failed before replying.
+    const steered: JsonValue[] = [
+      { role: 'user', content: [{ type: 'text', text: 'Plan it.' }] },
+      {
+        role: 'user',
+        steered: true,
+        content: [{ type: 'text', text: 'Shorter.' }],
+      },
+      { role: 'assistant', content: [{ type: 'text', text: 'Planned.' }] },
+      { role: 'user', content: [{ type: 'text', text: 'Build it.' }] },
+    ];
+    const rows = storedItems(steered, [
+      {
+        id: 'r1',
+        status: 'failed',
+        userTurn: 1,
+        startedAt: '2026-12-07T09:00:00.000Z',
+        completedAt: null,
+        error: 'No Runner.',
+      },
+    ]);
+    expect(rows.map((row) => row.key)).toEqual([
+      'm:user/0',
+      'm:user/1',
+      'm:agent/2.0',
+      'm:user/3',
+      'm:notice/3.run',
+    ]);
+  });
+
+  it('knows when a turn’s reply is saved, past steered messages', () => {
+    expect(replySaved(messages, 0)).toBe(true);
+    expect(replySaved(messages, 1)).toBe(false);
+    expect(
+      replySaved(
+        [
+          { role: 'user', content: 'a' },
+          { role: 'user', content: 'steer', steered: true },
+          { role: 'assistant', content: [] },
+        ],
+        0,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('instance answers', () => {
+  it('fills in what Connect JSON leaves out', () => {
+    expect(
+      readSessionDetail({
+        session: {
+          id: 'c1',
+          title: 'Trip planner',
+          updatedAt: '2026-12-07T05:57:44.940Z',
+          pending: {},
+        },
+      }),
+    ).toEqual({
+      id: 'c1',
+      title: 'Trip planner',
+      providerId: null,
+      modelId: null,
+      updatedAt: '2026-12-07T05:57:44.940Z',
+      messages: [],
+      activeRun: null,
+      runs: [],
+    });
+    expect(
+      readSessionDetail({
+        session: {
+          id: 'c1',
+          updatedAt: '2026-12-07T05:57:44.940Z',
+          activeRun: {
+            id: 'r1',
+            status: 'blocked',
+            startedAt: '2026-12-07T05:57:44.940Z',
+            pendingAsk: {
+              askId: 'a1',
+              // An empty prompt and label are left out, as proto defaults.
+              questions: [{ id: 'q1', options: [{ id: 'o1' }] }],
+            },
+          },
+          runs: [
+            {
+              id: 'r1',
+              status: 'blocked',
+              startedAt: '2026-12-07T05:57:44.940Z',
+            },
+          ],
+        },
+      }).activeRun,
+    ).toMatchObject({
+      userTurn: null,
+      answeredAskId: null,
+      pendingEnvRequest: null,
+      pendingAsk: {
+        askId: 'a1',
+        questions: [
+          {
+            id: 'q1',
+            prompt: '',
+            allowMultiple: false,
+            options: [{ id: 'o1', label: '' }],
+          },
+        ],
+      },
+    });
+    expect(readSessionPage({})).toEqual({ sessions: [], nextCursor: null });
+    expect(
+      readSessionPage({
+        sessions: [
+          {
+            id: 'c1',
+            updatedAt: '2026-12-07T05:57:44.940Z',
+            activity: 'archived',
+          },
+        ],
+      }).sessions[0],
+    ).toMatchObject({
+      title: '',
+      messageCount: 0,
+      appIds: [],
+      activity: 'idle',
+    });
+    for (const bad of [
+      { sessions: [{ id: 'c1' }] },
+      { sessions: [{ id: '', updatedAt: '2026-12-07T05:57:44.940Z' }] },
+      { sessions: {} },
+    ])
+      expect(() => readSessionPage(bad)).toThrow(UiError);
+  });
+});
+
+describe('a user message', () => {
+  it('shows what was typed, dropping only the note its files added', () => {
+    const typed =
+      'Explain this XML:\n<hatch_attachments>literal</hatch_attachments>';
+    const texts = storedItems([
+      { role: 'user', content: [{ type: 'text', text: typed }] },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: formatAttachmentPrompt(typed, [NOTES]) },
+        ],
+        attachments: [NOTES],
+      },
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'ignored' }],
+        composerContent: [{ type: 'text', text: typed }],
+      },
+    ]).flatMap((item) => (item.kind === 'user' ? [item.text] : []));
+    expect(texts).toEqual([typed, typed, typed]);
+  });
+});
+
+describe('a run that ends', () => {
+  it('closes a compaction it left open as not finished', () => {
+    const state = fold([
+      { type: 'assistant_start' },
+      { type: 'compact', reason: 'threshold', phase: 'start' },
+      { type: 'cancelled' },
+    ]);
+    expect(state.blocks).toEqual([{ kind: 'compact', status: 'failed' }]);
+  });
+});

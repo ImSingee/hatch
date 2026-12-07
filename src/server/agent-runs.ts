@@ -515,7 +515,8 @@ async function appendEvent(
 
 type FinishedRun = { finished: boolean; autoRetryAt: Date | null };
 
-function isAutoRetryStatus(status: AgentRunStatus): boolean {
+/** A run that ended in failure (`AGENT_AUTO_RETRY_STATUSES`). */
+export function isAutoRetryStatus(status: AgentRunStatus): boolean {
   return (AGENT_AUTO_RETRY_STATUSES as readonly string[]).includes(status);
 }
 

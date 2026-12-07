@@ -80,9 +80,10 @@ export type ActiveRun = {
   answeredAskId?: string | null;
   pendingEnvRequest: PendingEnv | null;
 };
+// Mobile does not show `activity` yet.
 export type SessionSummary = Omit<
   Plain<RpcSessionSummary>,
-  'providerId' | 'modelId'
+  'providerId' | 'modelId' | 'activity'
 > & {
   providerId: string | null;
   modelId: string | null;
