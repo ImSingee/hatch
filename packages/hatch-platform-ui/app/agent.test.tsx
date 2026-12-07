@@ -852,6 +852,38 @@ test('reads the open chat again when another device changes it', async () => {
   await app.waitFor('text:Three so far.');
 });
 
+test('keeps a reply unread while the Apps section shows', async () => {
+  const chat = quietChat();
+  const server = instance([chat]);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  const seen = () => JSON.parse(app.storage()[READ_KEY]).seen[chat.id];
+  expect(seen()).toBe(at(5));
+  await app.press('label:Apps');
+  const lists = () =>
+    app.requests().filter((request) => request.url.endsWith('/ListSessions'))
+      .length;
+  const before = lists();
+  chat.updatedAt = at(9);
+  // The hidden Agent still reads the chats every ten seconds.
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => lists() > before);
+  await app.wait(100);
+  expect(seen()).toBe(at(5));
+  // Back to the Agent, the open chat shows what it has: it is read.
+  await app.press('label:Agent');
+  await app.waitUntil(() => seen() === at(9));
+});
+
 test('reads a change another device made again after the read failed', async () => {
   const chat = quietChat();
   const server = instance([chat]);

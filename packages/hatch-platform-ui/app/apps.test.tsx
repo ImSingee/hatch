@@ -61,7 +61,8 @@ const APPS = [
 
 const RUNTIMES: Record<string, string> = { a1: 'native', a2: 'web' };
 
-function network(): OpenOptions['network'] {
+/** The stand-in instance; `getAppDelay` says how long `GetApp` takes. */
+function network(getAppDelay: () => number = () => 0): OpenOptions['network'] {
   return {
     [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
       if (request.url.endsWith('/hatch.platform.v1.AppService/ListApps'))
@@ -71,6 +72,7 @@ function network(): OpenOptions['network'] {
         const app = APPS.find((entry) => entry.id === id);
         return app
           ? {
+              delay: getAppDelay(),
               body: {
                 resource: {
                   ...app,
@@ -248,6 +250,53 @@ test('says why the host could not open an App, and tries again', async () => {
   await app.press('text:Show again');
   await app.waitUntil(() => calls(app, 'apps.open').length === 3);
   expect(calls(app, 'apps.close')).toEqual([]);
+});
+
+test('asks nothing more of an App closed while Show again reads it', async () => {
+  let slow = false;
+  const app = await openApps({
+    clock: {},
+    network: network(() => (slow ? 5_000 : 0)),
+    host: host(['apps.open', 'apps.close'], {
+      'hatch.host.apps.open': { sessionId: 's1', presentation: 'external' },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Seed swap is open in its own window');
+  slow = true;
+  await app.press('text:Show again');
+  await app.press('text:Close');
+  await app.waitFor('text:Seed swap is closed');
+  await app.clock?.runFor(5_000);
+  expect(calls(app, 'apps.open').length).toBe(1);
+  expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
+    { sessionId: 's1' },
+  ]);
+});
+
+test('keeps an App running when the host could not close it', async () => {
+  let fail = true;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.close'], {
+      'hatch.host.apps.open': { sessionId: 's1', presentation: 'external' },
+      'hatch.host.apps.close': () => {
+        if (fail) throw new Error('The host is busy.');
+        return null;
+      },
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Seed swap is open in its own window');
+  await app.press('text:Close');
+  await app.waitFor('text:Could not close the App');
+  // Close still reaches it, and the cleanup would too.
+  expect(app.shows('text:Seed swap is open in its own window')).toBe(true);
+  expect(app.shows('label:Seed swap, Running')).toBe(true);
+  fail = false;
+  await app.press('text:Close');
+  await app.waitFor('text:Seed swap is closed');
+  expect(calls(app, 'apps.close').length).toBe(2);
 });
 
 test('opens an App in the browser where the host runs no Apps', async () => {

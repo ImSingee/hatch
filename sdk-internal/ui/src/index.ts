@@ -9,6 +9,7 @@ export { computed as memo, effect, resource, signal } from 'nsh';
 export { Each, If } from './core/control';
 export type { EachProps, IfProps } from './core/control';
 export { mount } from './core/mount';
+export { onScreen } from './core/shell';
 export type {
   Action,
   Align,

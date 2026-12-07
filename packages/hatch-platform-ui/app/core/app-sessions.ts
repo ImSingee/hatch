@@ -3,9 +3,14 @@
  * App: opening, running (with the host's session id) or failed. Pure, so
  * the rules below are unit-tested: an answer to an open the user has since
  * closed (or opened again) never brings the session back, and the session
- * it started is handed back to be closed; a session the host ended leaves.
+ * it started is handed back to be closed; a session the host ended leaves,
+ * even when the host said so before the answer that named it.
  */
-import type { AppsOpenErrorCode, AppsOpenResponse } from '../host/contract';
+import type {
+  AppsClosedReason,
+  AppsOpenErrorCode,
+  AppsOpenResponse,
+} from '../host/contract';
 
 export type AppSession =
   | { kind: 'opening'; attempt: number }
@@ -90,8 +95,17 @@ export function opened(
           orphan: null,
         };
   if (stale) return { state, orphan: answer.sessionId };
-  // A host may hand back a session another App's entry holds: it is the
-  // host's to know, and only one entry keeps it.
+  return { state: running(state, appId, answer), orphan: null };
+}
+
+/** The App runs `answer`'s session. A host may hand back a session another
+ * App's entry holds: it is the host's to know, and only one entry keeps
+ * it. */
+function running(
+  state: AppSessions,
+  appId: string,
+  answer: Exclude<AppsOpenResponse, { error: unknown }>,
+): AppSessions {
   const next = Object.fromEntries(
     Object.entries(state).filter(
       ([id, session]) =>
@@ -101,15 +115,47 @@ export function opened(
     ),
   );
   return {
-    state: {
-      ...next,
-      [appId]: {
-        kind: 'running',
-        sessionId: answer.sessionId,
-        presentation: answer.presentation,
-      },
+    ...next,
+    [appId]: {
+      kind: 'running',
+      sessionId: answer.sessionId,
+      presentation: answer.presentation,
     },
-    orphan: null,
+  };
+}
+
+/** Whether the App still runs `sessionId`: not closed, ended or opened
+ * again since. */
+export function runningUnder(
+  state: AppSessions,
+  appId: string,
+  sessionId: string,
+): boolean {
+  const current = sessionOf(state, appId);
+  return current?.kind === 'running' && current.sessionId === sessionId;
+}
+
+/**
+ * The host answered an open that brings the running `sessionId` to the
+ * front (Show again). A session in the answer is the App's now; when it is
+ * not `sessionId`, the host started another, and the old one is returned
+ * in `close`. When the App no longer runs `sessionId` (closed or ended
+ * meanwhile), the answer is stale and its session is returned in `close`,
+ * as `opened` returns an orphan. An error changes nothing: the App runs as
+ * it did.
+ */
+export function shownAgain(
+  state: AppSessions,
+  appId: string,
+  sessionId: string,
+  answer: AppsOpenResponse,
+): { state: AppSessions; close: string | null } {
+  if ('error' in answer) return { state, close: null };
+  if (!runningUnder(state, appId, sessionId))
+    return { state, close: answer.sessionId };
+  return {
+    state: running(state, appId, answer),
+    close: answer.sessionId === sessionId ? null : sessionId,
   };
 }
 
@@ -139,17 +185,57 @@ export function closeApp(
   };
 }
 
-/** The host ended `sessionId` (`apps.closed`, or `apps.attach` found it
- * gone): its App has no session. */
-export function sessionEnded(
+/** Sessions the host ended while no App held them, by id, oldest first. */
+export type UnmatchedEnds = ReadonlyMap<string, AppsClosedReason>;
+
+export const NO_UNMATCHED_ENDS: UnmatchedEnds = new Map();
+
+/** How many ended sessions no App held are remembered. */
+const UNMATCHED_ENDS = 32;
+
+/**
+ * The host ended `sessionId` (`apps.closed`, or `apps.attach` found it
+ * gone): the App that ran it has no session now, and is returned to say
+ * why. A session no App holds is remembered (the latest few): the answer
+ * that names it may still be on its way (the App ended as it started), or
+ * a close that failed ended it after all.
+ */
+export function hostEnded(
   state: AppSessions,
+  unmatched: UnmatchedEnds,
   sessionId: string,
-): AppSessions {
-  const entry = Object.entries(state).find(
-    ([, session]) =>
-      session.kind === 'running' && session.sessionId === sessionId,
-  );
-  return entry ? without(state, entry[0]) : state;
+  reason: AppsClosedReason,
+): { state: AppSessions; unmatched: UnmatchedEnds; appId: string | null } {
+  const appId =
+    Object.keys(state).find((id) => runningUnder(state, id, sessionId)) ?? null;
+  if (appId !== null) return { state: without(state, appId), unmatched, appId };
+  const next = new Map(unmatched);
+  next.delete(sessionId);
+  next.set(sessionId, reason);
+  if (next.size > UNMATCHED_ENDS)
+    next.delete(next.keys().next().value as string);
+  return { state, unmatched: next, appId: null };
+}
+
+/** An answer gave the App a session the host had already ended (as
+ * `hostEnded` remembered): the App has none, and `reason` says why. */
+export function settled(
+  state: AppSessions,
+  unmatched: UnmatchedEnds,
+  appId: string,
+): {
+  state: AppSessions;
+  unmatched: UnmatchedEnds;
+  reason: AppsClosedReason | null;
+} {
+  const session = sessionOf(state, appId);
+  const reason =
+    session?.kind === 'running' ? unmatched.get(session.sessionId) : undefined;
+  if (session?.kind !== 'running' || reason === undefined)
+    return { state, unmatched, reason: null };
+  const next = new Map(unmatched);
+  next.delete(session.sessionId);
+  return { state: without(state, appId), unmatched: next, reason };
 }
 
 /** The sessions that run: what the UI closes when it goes away. */

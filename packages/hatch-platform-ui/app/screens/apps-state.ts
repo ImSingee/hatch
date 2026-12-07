@@ -8,14 +8,19 @@ import { untracked } from 'nsh';
 import { signal } from '@hatch/ui';
 import {
   NO_APP_SESSIONS,
+  NO_UNMATCHED_ENDS,
   closeApp,
+  hostEnded,
   needsOpen,
   openFailed,
   opened,
   opening,
   openingUnder,
   runningSessions,
-  sessionEnded,
+  runningUnder,
+  sessionOf,
+  settled,
+  shownAgain,
 } from '../core/app-sessions';
 import type { AppSessions } from '../core/app-sessions';
 import { openRequest } from '../core/apps';
@@ -49,6 +54,8 @@ export function createApps(ctx: Ctx) {
   const icons = signal<Readonly<Record<string, string | null>>>({});
   let attempts = 0;
   let disposed = false;
+  /** Sessions the host ended while no App held them (`hostEnded`). */
+  let unmatched = NO_UNMATCHED_ENDS;
   const iconQueue: string[] = [];
   let iconReaders = 0;
 
@@ -114,13 +121,20 @@ export function createApps(ctx: Ctx) {
   /** The App whose session `sessionId` was: it has none now, because of
    * `reason`. */
   const end = (sessionId: string, reason: AppsClosedReason) => {
-    const before = untracked(sessions);
-    const entry = Object.entries(before).find(
-      ([, session]) =>
-        session.kind === 'running' && session.sessionId === sessionId,
-    );
-    sessions.set(sessionEnded(before, sessionId));
-    if (entry) ended.set({ ...untracked(ended), [entry[0]]: reason });
+    const next = hostEnded(untracked(sessions), unmatched, sessionId, reason);
+    sessions.set(next.state);
+    unmatched = next.unmatched;
+    if (next.appId) ended.set({ ...untracked(ended), [next.appId]: reason });
+  };
+
+  /** Applies an `apps.closed` that came before the answer which gave the
+   * App its session. */
+  const settle = (appId: string) => {
+    const next = settled(untracked(sessions), unmatched, appId);
+    if (next.reason === null) return;
+    sessions.set(next.state);
+    unmatched = next.unmatched;
+    ended.set({ ...untracked(ended), [appId]: next.reason });
   };
 
   void refresh();
@@ -170,6 +184,7 @@ export function createApps(ctx: Ctx) {
           sessions.set(next.state);
           if (next.orphan)
             void hostApps.close(next.orphan).catch(() => undefined);
+          settle(app.id);
         })
         .catch((error) => {
           if (disposed) return;
@@ -188,18 +203,53 @@ export function createApps(ctx: Ctx) {
     },
 
     /** Opening a running App again brings it to the front, where the
-     * host shows it on its own. */
+     * host shows it on its own. Nothing is asked, and an answer changes
+     * nothing but is closed, once the App no longer runs that session
+     * (closed, ended) or the screen went; `null` then. */
     async showAgain(app: AppSummary): Promise<AppsOpenResponse | null> {
-      if (!hostApps) return null;
+      const current = sessionOf(untracked(sessions), app.id);
+      if (!hostApps || current?.kind !== 'running') return null;
+      const { sessionId } = current;
+      const still = () =>
+        !disposed && runningUnder(untracked(sessions), app.id, sessionId);
       const request = await requestFor(app);
-      return 'error' in request ? request : hostApps.open(request);
+      if (!still()) return null;
+      if ('error' in request) return request;
+      const answer = await hostApps.open(request);
+      if (disposed) {
+        if (!('error' in answer))
+          void hostApps.close(answer.sessionId).catch(() => undefined);
+        return null;
+      }
+      const live = still();
+      const next = shownAgain(untracked(sessions), app.id, sessionId, answer);
+      sessions.set(next.state);
+      if (next.close) void hostApps.close(next.close).catch(() => undefined);
+      settle(app.id);
+      return live ? answer : null;
     },
 
-    /** The user closed the App. */
+    /** The user closed the App. When the host could not close it, the App
+     * runs as before (Close and the cleanup still reach it), unless the
+     * host ended it meanwhile or the App opened again. */
     async close(app: AppSummary): Promise<void> {
+      const before = sessionOf(untracked(sessions), app.id);
       const next = closeApp(untracked(sessions), app.id);
       sessions.set(next.state);
-      if (next.close) await hostApps?.close(next.close);
+      if (!next.close || !hostApps) return;
+      const sessionId = next.close;
+      try {
+        await hostApps.close(sessionId);
+      } catch (error) {
+        if (
+          !disposed &&
+          before?.kind === 'running' &&
+          sessionOf(untracked(sessions), app.id) === null &&
+          !unmatched.has(sessionId)
+        )
+          sessions.set({ ...untracked(sessions), [app.id]: before });
+        throw error;
+      }
     },
 
     /** `apps.attach` found the session gone: the App shows as closed. */

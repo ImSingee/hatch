@@ -1084,6 +1084,12 @@ The state of a `NavStack`: its routes, with `push`, `pop`, `popToRoot`, `replace
 
 `createNavStack(routes: R[]): NavStackState<R>`
 
+#### onScreen
+
+Whether the content that calls it is on screen: its `AppShell` section is the selected one and its page the top one of its `NavStack`. Call it while the component is made; read the function it returns (reactive) when the content does something only a person looking at it should cause, such as marking what it shows as read. A hidden section stays mounted and keeps running.
+
+`onScreen(): () => boolean`
+
 ### Cards (`@hatch/ui/card`)
 
 The cards notifications show, for an App to compose in TSX or to show from markup. The names are the card markup's tags: import them as one namespace, `import * as Card from '@hatch/ui/card'`, and write `<Card.Card>`, `<Card.Title>`. Props are the markup's attributes in camelCase (`then-status` is `thenStatus`).

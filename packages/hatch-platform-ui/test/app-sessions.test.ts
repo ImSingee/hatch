@@ -7,14 +7,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   NO_APP_SESSIONS,
+  NO_UNMATCHED_ENDS,
   closeApp,
+  hostEnded,
   needsOpen,
   openFailed,
   opened,
   opening,
   runningSessions,
-  sessionEnded,
   sessionOf,
+  settled,
+  shownAgain,
 } from '../app/core/app-sessions';
 import {
   openRequest,
@@ -41,8 +44,10 @@ describe('App sessions', () => {
     expect(needsOpen(state, 'a1')).toBe(false);
     expect(runningSessions(state)).toEqual(['s1']);
     // Another session id changes nothing.
-    expect(sessionEnded(state, 's9')).toBe(state);
-    state = sessionEnded(state, 's1');
+    expect(hostEnded(state, NO_UNMATCHED_ENDS, 's9', 'closed').state).toBe(
+      state,
+    );
+    state = hostEnded(state, NO_UNMATCHED_ENDS, 's1', 'closed').state;
     expect(sessionOf(state, 'a1')).toBeNull();
     expect(needsOpen(state, 'a1')).toBe(true);
   });
@@ -89,6 +94,68 @@ describe('App sessions', () => {
       code: 'too_many',
       message: 'At most 12 Apps.',
     });
+  });
+
+  it('ends an App whose session the host ended before the open answered', () => {
+    let state = opening(NO_APP_SESSIONS, 'a1', 1);
+    // The App crashed as it started: the event overtakes the answer.
+    const early = hostEnded(state, NO_UNMATCHED_ENDS, 's1', 'crashed');
+    expect(early.appId).toBeNull();
+    state = opened(early.state, 'a1', 1, embedded('s1')).state;
+    const after = settled(state, early.unmatched, 'a1');
+    expect(after.reason).toBe('crashed');
+    expect(sessionOf(after.state, 'a1')).toBeNull();
+    expect(after.unmatched.size).toBe(0);
+    // A session the host still runs is left alone.
+    const live = opened(
+      opening(NO_APP_SESSIONS, 'a2', 2),
+      'a2',
+      2,
+      embedded('s2'),
+    ).state;
+    expect(settled(live, early.unmatched, 'a2').reason).toBeNull();
+    // What the host ended is remembered only for the latest few sessions.
+    let many = NO_UNMATCHED_ENDS;
+    for (let index = 0; index < 40; index++)
+      many = hostEnded(NO_APP_SESSIONS, many, `x${index}`, 'closed').unmatched;
+    expect(many.size).toBe(32);
+    expect(many.has('x0')).toBe(false);
+    expect(many.has('x39')).toBe(true);
+    // An App that runs it ends at once.
+    const ran = hostEnded(live, NO_UNMATCHED_ENDS, 's2', 'evicted');
+    expect(ran.appId).toBe('a2');
+    expect(sessionOf(ran.state, 'a2')).toBeNull();
+  });
+
+  it('brings a running App to the front, and closes what a late answer started', () => {
+    const external = (sessionId: string) =>
+      ({ sessionId, presentation: 'external' }) as const;
+    const state = opened(
+      opening(NO_APP_SESSIONS, 'a1', 1),
+      'a1',
+      1,
+      external('s1'),
+    ).state;
+    // The host's own session again: nothing to close.
+    expect(shownAgain(state, 'a1', 's1', external('s1'))).toEqual({
+      state,
+      close: null,
+    });
+    // The host started another: the App runs it, the old one is closed.
+    const replaced = shownAgain(state, 'a1', 's1', embedded('s2'));
+    expect(sessionOf(replaced.state, 'a1')).toMatchObject({ sessionId: 's2' });
+    expect(replaced.close).toBe('s1');
+    // Closed while the host answered: the answer's session is closed.
+    const closed = closeApp(state, 'a1').state;
+    expect(shownAgain(closed, 'a1', 's1', external('s3'))).toEqual({
+      state: closed,
+      close: 's3',
+    });
+    // An error leaves the App running as it was.
+    const refused = shownAgain(state, 'a1', 's1', {
+      error: { code: 'too_many', message: '' },
+    });
+    expect(refused).toEqual({ state, close: null });
   });
 
   it('closes what runs, and only that', () => {
