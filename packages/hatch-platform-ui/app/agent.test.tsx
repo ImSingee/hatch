@@ -512,6 +512,83 @@ test('reads the open chat again when another device changes it', async () => {
   await app.waitFor('text:Three so far.');
 });
 
+test('follows a run started elsewhere after one that saved no reply', async () => {
+  const chat: Chat = {
+    ...quietChat(),
+    activity: 'working',
+    activeRun: { id: 'r2', status: 'running', startedAt: at(6), userTurn: 1 },
+    runs: [{ id: 'r2', status: 'running', startedAt: at(6), userTurn: 1 }],
+  };
+  chat.messages = [
+    ...(chat.messages ?? []),
+    { role: 'user', content: [{ type: 'text', text: 'Swap again.' }] },
+  ];
+  const server = instance([chat], {
+    r2: () => {
+      // It fails before it answers: no reply is saved.
+      chat.activeRun = undefined;
+      chat.activity = 'failed';
+      chat.runs = [
+        {
+          id: 'r2',
+          status: 'failed',
+          startedAt: at(6),
+          userTurn: 1,
+          error: 'The Runner went away.',
+        },
+      ];
+      return sse([
+        { seq: 1, event: { type: 'error', message: 'The Runner went away.' } },
+      ]);
+    },
+    r3: () => {
+      // It answers and saves its reply as it ends.
+      chat.messages = [
+        ...(chat.messages ?? []),
+        {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Second try worked.' }],
+        },
+      ];
+      chat.activeRun = undefined;
+      chat.activity = 'idle';
+      chat.runs = [
+        ...(chat.runs ?? []),
+        { id: 'r3', status: 'completed', startedAt: at(8), userTurn: 1 },
+      ];
+      return sse([
+        { seq: 1, event: { type: 'assistant_start' } },
+        { seq: 2, event: { type: 'text', delta: 'Second try worked.' } },
+        { seq: 3, event: { type: 'done' } },
+      ]);
+    },
+  });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:The run failed: The Runner went away.');
+  // The chat looks for the reply for a while, then stops waiting.
+  await app.clock?.runFor(20_000);
+  // Another device starts a run.
+  chat.activeRun = {
+    id: 'r3',
+    status: 'running',
+    startedAt: at(8),
+    userTurn: 1,
+  };
+  chat.activity = 'working';
+  chat.updatedAt = at(8);
+  await app.clock?.runFor(10_000);
+  await app.waitFor('text:Second try worked.');
+});
+
 test('shows no screens to a host on another contract, or signed out', async () => {
   const { network } = instance([]);
   const newer = await open('./main.tsx', {

@@ -204,13 +204,20 @@ export function createChat(
       }
       const run = next.runs.find((entry) => entry.id === runId);
       if (!run || replySaved(next.messages, run.userTurn)) {
-        if (following === runId) {
-          following = null;
-          live.set(null);
-        }
+        if (following === runId) live.set(null);
+        release(runId);
         return;
       }
     }
+    // No reply came (the run failed or stopped before it answered): its
+    // ending stays shown, and the chat follows what happens next.
+    release(runId);
+  }
+
+  /** The run is followed no more: the chat reads what the list sees
+   * change next. */
+  function release(runId: string) {
+    if (following === runId) following = null;
   }
 
   /** Follows a run's events, replaying them from the start, and
@@ -275,7 +282,8 @@ export function createChat(
   }
 
   // A change the list saw that this chat did not make: another device
-  // sent a message or started a run.
+  // sent a message or started a run. A followed run's own reads (`settle`)
+  // see what changed while it ran.
   let seenChange = untracked(changed);
   effect(() => {
     const change = changed();
