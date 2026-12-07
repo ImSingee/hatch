@@ -312,7 +312,7 @@ function RunningAppWindow({
       // A reload applies the live deployment: one that cannot run here stops
       // the App (in front, its page then says why).
       if (!canRunApp(fresh)) {
-        store.quit(slug);
+        store.quit(current);
         return;
       }
       const renamed = session.frameSlug !== current;

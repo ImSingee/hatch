@@ -314,13 +314,6 @@ export async function renameAppSlug(
     );
   }
 
-  const app = await db.query.apps.findFirst({
-    where: { id },
-    columns: { id: true, slug: true },
-  });
-  if (!app) throw appNotFound(id);
-  if (app.slug === slug) return { slug, previousSlug: slug };
-
   // Slugs are unique only within the human-facing URL namespace. App ids are
   // addressed independently at every technical boundary. A slug another App
   // left behind is free: taking it ends that App's old address.
@@ -329,10 +322,23 @@ export async function renameAppSlug(
       code: 'app.slug.taken',
       params: { slug },
     });
+
+  // Fails fast; the unique index settles a race for the slug.
   if (await appSlugExists(slug, id)) throw taken();
 
+  let previousSlug: string;
   try {
-    await db.transaction(async (tx) => {
+    previousSlug = await db.transaction(async (tx) => {
+      // Read the slug being left under a row lock: two concurrent renames of
+      // one App must each record the slug the other left, not the same one.
+      const [app] = await tx
+        .select({ slug: schema.apps.slug })
+        .from(schema.apps)
+        .where(eq(schema.apps.id, id))
+        .for('update');
+      if (!app) throw appNotFound(id);
+      if (app.slug === slug) return slug;
+
       await tx.update(schema.apps).set({ slug }).where(eq(schema.apps.id, id));
       await claimAppSlug(tx, slug);
       await tx
@@ -342,17 +348,19 @@ export async function renameAppSlug(
           target: schema.appSlugHistory.slug,
           set: { appId: id, renamedAt: new Date() },
         });
+      return app.slug;
     });
   } catch (error) {
     // Another App took the slug between the check and the update.
     if (isSlugConflict(error)) throw taken();
     throw error;
   }
+  if (previousSlug === slug) return { slug, previousSlug };
   // Dashboards name each widget's App by slug, and a native widget's player
   // page lives under it: an open desk re-reads them, or its widgets would
   // restart at the old address, which no longer resolves.
   publishPlatformEvent({ type: 'dashboards.updated' });
-  return { slug, previousSlug: app.slug };
+  return { slug, previousSlug };
 }
 
 /** Two renames racing for one slug: the unique index decides. */

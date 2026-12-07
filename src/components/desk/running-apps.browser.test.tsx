@@ -1063,3 +1063,19 @@ test('an App beside reloads at its new address without moving the page in front'
       .getAttribute('href'),
   ).toBe('/app/journal/manage');
 });
+
+test('reloading a renamed App whose deployment cannot run stops its window', async () => {
+  const { router } = await renderDesk('/app/notes');
+  const notes = await loaded('notes');
+  renameNotes();
+  // Its latest deployment dropped the frontend.
+  fixtures.frontendless.add('journal');
+
+  await page.getByRole('button', { name: 'Reload app' }).click();
+
+  await expect.element(page.getByText('Backend-only app')).toBeVisible();
+  expect(router.state.location.pathname).toBe('/app/journal');
+  expect(framesOf('notes')).toBe(0);
+  expect(framesOf('journal')).toBe(0);
+  expect(notes.closed).toBe(true);
+});
