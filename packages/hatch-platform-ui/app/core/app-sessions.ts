@@ -194,20 +194,18 @@ export function closeApp(
   };
 }
 
-/** Sessions the host ended while no App held them, by id, oldest first. */
+/** Sessions the host ended while no App held them, by id. */
 export type UnmatchedEnds = ReadonlyMap<string, AppsClosedReason>;
 
 export const NO_UNMATCHED_ENDS: UnmatchedEnds = new Map();
 
-/** How many ended sessions no App held are remembered. */
-const UNMATCHED_ENDS = 32;
-
 /**
  * The host ended `sessionId` (`apps.closed`, or `apps.attach` found it
  * gone): the App that ran it has no session now, and is returned to say
- * why. A session no App holds is remembered (the latest few): the answer
- * that names it may still be on its way (the App ended as it started), or
- * a close that failed ended it after all.
+ * why. A session no App holds is remembered: the answer that names it may
+ * still be on its way (the App ended as it started), or a close that failed
+ * ended it after all. The caller forgets them all once no open, Show again
+ * or close is out (`NO_UNMATCHED_ENDS`), so none an answer needs is lost.
  */
 export function hostEnded(
   state: AppSessions,
@@ -219,10 +217,7 @@ export function hostEnded(
     Object.keys(state).find((id) => runningUnder(state, id, sessionId)) ?? null;
   if (appId !== null) return { state: without(state, appId), unmatched, appId };
   const next = new Map(unmatched);
-  next.delete(sessionId);
   next.set(sessionId, reason);
-  if (next.size > UNMATCHED_ENDS)
-    next.delete(next.keys().next().value as string);
   return { state, unmatched: next, appId: null };
 }
 
@@ -245,6 +240,12 @@ export function settled(
   const next = new Map(unmatched);
   next.delete(session.sessionId);
   return { state: without(state, appId), unmatched: next, reason };
+}
+
+/** Whether an open is still out: its answer may name a session the host
+ * already ended. */
+export function opensOut(state: AppSessions): boolean {
+  return Object.values(state).some((session) => session.kind === 'opening');
 }
 
 /** The sessions that run: what the UI closes when it goes away. */

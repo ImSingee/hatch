@@ -14,6 +14,7 @@ import {
   openFailed,
   opened,
   opening,
+  opensOut,
   runningSessions,
   sessionOf,
   settled,
@@ -114,13 +115,25 @@ describe('App sessions', () => {
       embedded('s2'),
     ).state;
     expect(settled(live, early.unmatched, 'a2').reason).toBeNull();
-    // What the host ended is remembered only for the latest few sessions.
-    let many = NO_UNMATCHED_ENDS;
-    for (let index = 0; index < 40; index++)
+    // However many other sessions end meanwhile, the answer still finds
+    // its own: they are kept until nothing is out (the caller forgets them).
+    let many = hostEnded(
+      opening(NO_APP_SESSIONS, 'a3', 3),
+      NO_UNMATCHED_ENDS,
+      's3',
+      'crashed',
+    ).unmatched;
+    for (let index = 0; index < 100; index++)
       many = hostEnded(NO_APP_SESSIONS, many, `x${index}`, 'closed').unmatched;
-    expect(many.size).toBe(32);
-    expect(many.has('x0')).toBe(false);
-    expect(many.has('x39')).toBe(true);
+    const late = opened(
+      opening(NO_APP_SESSIONS, 'a3', 3),
+      'a3',
+      3,
+      embedded('s3'),
+    ).state;
+    expect(settled(late, many, 'a3').reason).toBe('crashed');
+    expect(opensOut(opening(NO_APP_SESSIONS, 'a3', 3))).toBe(true);
+    expect(opensOut(late)).toBe(false);
     // An App that runs it ends at once.
     const ran = hostEnded(live, NO_UNMATCHED_ENDS, 's2', 'evicted');
     expect(ran.appId).toBe('a2');

@@ -16,6 +16,7 @@ import {
   opened,
   opening,
   openingUnder,
+  opensOut,
   runningSessions,
   runningUnder,
   sessionOf,
@@ -25,7 +26,7 @@ import {
 import type { AppSessions } from '../core/app-sessions';
 import { openRequest } from '../core/apps';
 import type { AppSummary } from '../core/apps';
-import { oneAtATime } from '../core/promises';
+import { inFlight, oneAtATime } from '../core/promises';
 import { UiError } from '../core/errors';
 import type {
   AppsClosedReason,
@@ -62,6 +63,9 @@ export function createApps(ctx: Ctx) {
   const unattached = signal<ReadonlySet<string>>(new Set());
   /** Apps whose Show again is out: one at a time per App. */
   const showing = new Set<string>();
+  /** Closes still out, by App: opening the App again waits for its close,
+   * which could otherwise end the session the host hands back. */
+  const closing = inFlight();
   const iconQueue: string[] = [];
   let iconReaders = 0;
 
@@ -131,6 +135,7 @@ export function createApps(ctx: Ctx) {
     sessions.set(next.state);
     unmatched = next.unmatched;
     if (next.appId) ended.set({ ...untracked(ended), [next.appId]: reason });
+    forgetIfIdle();
   };
 
   /** Applies an `apps.closed` that came before the answer which gave the
@@ -141,6 +146,18 @@ export function createApps(ctx: Ctx) {
     sessions.set(next.state);
     unmatched = next.unmatched;
     ended.set({ ...untracked(ended), [appId]: next.reason });
+  };
+
+  /** Once no answer is out (an open, a Show again, a close), no ended
+   * session can be named again: they are forgotten. */
+  const forgetIfIdle = () => {
+    if (
+      unmatched.size > 0 &&
+      !opensOut(untracked(sessions)) &&
+      showing.size === 0 &&
+      !closing.busy()
+    )
+      unmatched = NO_UNMATCHED_ENDS;
   };
 
   void refresh();
@@ -170,7 +187,9 @@ export function createApps(ctx: Ctx) {
       const rest = { ...untracked(ended) };
       delete rest[app.id];
       ended.set(rest);
-      requestFor(app)
+      closing
+        .after(app.id)
+        .then(() => requestFor(app))
         .then((request) =>
           // Closed, opened again or gone while the App was read: nothing
           // to ask the host.
@@ -206,7 +225,8 @@ export function createApps(ctx: Ctx) {
                 : 'failed',
             ),
           );
-        });
+        })
+        .finally(forgetIfIdle);
     },
 
     /** Opening a running App again brings it to the front, where the
@@ -239,6 +259,7 @@ export function createApps(ctx: Ctx) {
         return live ? answer : null;
       } finally {
         showing.delete(app.id);
+        forgetIfIdle();
       }
     },
 
@@ -251,9 +272,15 @@ export function createApps(ctx: Ctx) {
       sessions.set(next.state);
       if (!next.close || !hostApps) return;
       const sessionId = next.close;
+      const done = hostApps.close(sessionId);
+      closing.track(app.id, done);
+      void closing.after(app.id).then(forgetIfIdle);
       try {
-        await hostApps.close(sessionId);
+        await done;
       } catch (error) {
+        // The screen went while the close was out: the cleanup did not see
+        // the session, so it is closed once more here.
+        if (disposed) void hostApps.close(sessionId).catch(() => undefined);
         if (
           !disposed &&
           before?.kind === 'running' &&
