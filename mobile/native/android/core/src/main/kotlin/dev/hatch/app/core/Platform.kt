@@ -6,6 +6,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Base64
+import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -17,7 +18,46 @@ data class HttpRequest(
     val headers: Map<String, String> = emptyMap(),
     val body: ByteArray? = null,
     val timeoutMillis: Long = 30_000,
+    /** Gives the request up before its timeout; null: only the timeout ends it. */
+    val cancellation: HttpCancellation? = null,
 )
+
+/**
+ * Gives up the requests that carry it, once they are no longer wanted:
+ * [cancel] cuts off a request in flight (its connection is closed) and makes
+ * a later one fail at once, both with [CancellationException].
+ */
+class HttpCancellation {
+    private val lock = Any()
+    private var cancelled = false
+    private val actions = mutableListOf<() -> Unit>()
+
+    val isCancelled: Boolean
+        get() = synchronized(lock) { cancelled }
+
+    /** Cancels; calling it again does nothing. */
+    fun cancel() {
+        val run =
+            synchronized(lock) {
+                if (cancelled) return
+                cancelled = true
+                actions.toList().also { actions.clear() }
+            }
+        for (action in run) action()
+    }
+
+    /** Runs `action` once on [cancel], at once if it was cancelled; the returned function forgets it. */
+    fun onCancel(action: () -> Unit): () -> Unit {
+        synchronized(lock) {
+            if (!cancelled) {
+                actions.add(action)
+                return { synchronized(lock) { actions.remove(action) } }
+            }
+        }
+        action()
+        return {}
+    }
+}
 
 class HttpResponse(val status: Int, val headers: Map<String, String> = emptyMap(), val body: ByteArray = ByteArray(0))
 
@@ -40,9 +80,27 @@ interface HttpTransport {
     }
 }
 
-/** The instance over HttpURLConnection: no cookies, no cache, no redirects. */
+/** This transport, with every request given up by `cancellation`. */
+fun HttpTransport.cancelledBy(cancellation: HttpCancellation): HttpTransport {
+    val transport = this
+    return object : HttpTransport {
+        override fun send(request: HttpRequest): HttpResponse = transport.send(request.copy(cancellation = cancellation))
+
+        override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean): HttpResponse =
+            transport.lines(request.copy(cancellation = cancellation), deadlineMillis, line)
+    }
+}
+
+/**
+ * The instance over HttpURLConnection: no cookies, no cache, no redirects.
+ * A request's [HttpCancellation] closes its connection, which ends a blocked
+ * write or read at once; a cancel while the connection is still being made
+ * takes effect once it is made (or its connect timeout, the request's
+ * timeout, passes).
+ */
 class UrlConnectionTransport : HttpTransport {
-    private fun open(request: HttpRequest): HttpURLConnection {
+    /** Runs `use` on a connection for `request`, sent and closed again here. */
+    private fun <T> connect(request: HttpRequest, use: (HttpURLConnection) -> T): T {
         val connection = URL(request.url).openConnection() as HttpURLConnection
         connection.requestMethod = request.method
         connection.instanceFollowRedirects = false
@@ -50,16 +108,28 @@ class UrlConnectionTransport : HttpTransport {
         connection.connectTimeout = request.timeoutMillis.toInt()
         connection.readTimeout = request.timeoutMillis.toInt()
         for ((name, value) in request.headers) connection.setRequestProperty(name, value)
-        request.body?.let { body ->
-            connection.doOutput = true
-            try {
-                connection.outputStream.use { it.write(body) }
-            } catch (error: IOException) {
-                connection.disconnect()
-                throw error
+        val cancellation = request.cancellation
+        // Closed on the watchdog's thread: the cancel may come from the main
+        // thread, which must not do network I/O.
+        val forget = cancellation?.onCancel { watchdog.execute { connection.disconnect() } } ?: {}
+        val givenUp = { CancellationException("The request was given up.") }
+        if (request.body != null) connection.doOutput = true
+        try {
+            if (cancellation != null) {
+                if (cancellation.isCancelled) throw givenUp()
+                connection.connect()
+                // A cancel while it connected closed nothing yet.
+                if (cancellation.isCancelled) throw givenUp()
             }
+            request.body?.let { body -> connection.outputStream.use { it.write(body) } }
+            return use(connection)
+        } catch (error: IOException) {
+            if (cancellation?.isCancelled == true) throw givenUp().apply { initCause(error) }
+            throw error
+        } finally {
+            forget()
+            connection.disconnect()
         }
-        return connection
     }
 
     private fun headers(connection: HttpURLConnection): Map<String, String> =
@@ -67,20 +137,18 @@ class UrlConnectionTransport : HttpTransport {
             .filter { it.key != null && it.value.isNotEmpty() }
             .associate { it.key.lowercase() to it.value.joinToString(", ") }
 
-    override fun send(request: HttpRequest): HttpResponse {
-        val connection = open(request)
-        try {
+    override fun send(request: HttpRequest): HttpResponse =
+        connect(request) { connection ->
             val status = connection.responseCode
             val stream = if (status >= 400) connection.errorStream else connection.inputStream
             val body = stream?.use { input -> ByteArrayOutputStream().also { input.copyTo(it) }.toByteArray() }
-            return HttpResponse(status, headers(connection), body ?: ByteArray(0))
-        } finally {
-            connection.disconnect()
+            HttpResponse(status, headers(connection), body ?: ByteArray(0))
         }
-    }
 
-    override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean): HttpResponse {
-        val connection = open(request)
+    override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean): HttpResponse =
+        connect(request) { connection -> readLines(connection, deadlineMillis, line) }
+
+    private fun readLines(connection: HttpURLConnection, deadlineMillis: Long, line: (String) -> Boolean): HttpResponse {
         // A blocked read checks no interruption: closing the connection at the
         // deadline is what ends it (the server's heartbeats keep it alive).
         val expired = AtomicBoolean(false)

@@ -66,13 +66,17 @@ extension GlanceRGBA {
 public struct GlanceTheme: Hashable, Sendable {
     public var colors: [GlanceColor: GlanceRGBA]
 
-    /// Every color of `colors` that names a glance color with a valid hex
-    /// value, the rest from `fallback`. A shell passes the user's theme
-    /// (`glanceThemeColors` in `packages/hatch-design-tokens`) here.
+    /// Every color of `colors` that names a glance color with a valid,
+    /// opaque hex value, the rest from `fallback`. A shell passes the user's
+    /// theme (`glanceThemeColors` in `packages/hatch-design-tokens`) here.
+    /// Theme colors are opaque: a translucent one (`#FFFFFF00`) would draw
+    /// text that does not read, so it is ignored.
     public init(colors: [String: String], fallback: GlanceTheme) {
         var resolved = fallback.colors
         for (name, hex) in colors {
-            if let color = GlanceColor(rawValue: name), let rgba = GlanceRGBA(hex: hex) { resolved[color] = rgba }
+            if let color = GlanceColor(rawValue: name), let rgba = GlanceRGBA(hex: hex), rgba.alpha >= 1 {
+                resolved[color] = rgba
+            }
         }
         self.colors = resolved
     }

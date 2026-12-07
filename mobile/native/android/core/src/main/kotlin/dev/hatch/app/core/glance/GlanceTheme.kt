@@ -19,12 +19,17 @@ class GlanceTheme private constructor(private val colors: Map<GlanceColor, Int>)
 
         /**
          * A theme from color names to hex (`#RRGGBB` or `#RRGGBBAA`), such as
-         * the user's theme; a missing or malformed color keeps the built-in
-         * one for its scheme.
+         * the user's theme. Theme colors are opaque: a missing or malformed
+         * color, or one that is not fully opaque, keeps the built-in one for
+         * its scheme.
          */
         fun of(hex: Map<String, String>, dark: Boolean): GlanceTheme {
             val base = builtIn(dark)
-            return GlanceTheme(GlanceColor.entries.associateWith { hex[it.id]?.let(::parseHex) ?: base.argb(it) })
+            return GlanceTheme(
+                GlanceColor.entries.associateWith { color ->
+                    hex[color.id]?.let(::parseHex)?.takeIf { it ushr 24 == 0xFF } ?: base.argb(color)
+                }
+            )
         }
 
         private fun builtIn(scheme: String): GlanceTheme {

@@ -16,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -119,6 +120,35 @@ class GlanceActionCallbackTest {
         }
         var ran = false
         assertFalse(runApp!! { ran = true })
+        assertFalse(ran)
+        assertEquals(1, stops)
+    }
+
+    /**
+     * The wait is tied to the tap before its engine starts: a wait cancelled
+     * while the launcher is still starting the engine keeps the App from
+     * starting, and the engine stops once.
+     */
+    @Test
+    fun cancellingTheWaitWhileTheEngineStartsGivesTheTapUp() {
+        lateinit var waiting: Job
+        var admitted: Boolean? = null
+        var ran = false
+        var stops = 0
+        val dispatcher =
+            GlanceActionDispatcher(
+                launcher = { _: HeadlessEngineSpec, runApp, _ ->
+                    waiting.cancel()
+                    admitted = runApp { ran = true }
+                    HeadlessEngine { stops += 1 }
+                },
+                timeoutMillis = 5_000,
+            )
+        runBlocking {
+            waiting = launch { dispatcher.await(GlanceActionRequest("app1", "water.add", GlanceActionSource.Widget("water"))) }
+            waiting.join()
+        }
+        assertEquals(false, admitted)
         assertFalse(ran)
         assertEquals(1, stops)
     }

@@ -303,13 +303,23 @@ final class GlanceDocumentTests: XCTestCase {
         }
         XCTAssertEqual(
             GlanceTheme.builtIn(dark: false).color(.primary),
-            GlanceRGBA(red: 0x3F / 255, green: 0x51 / 255, blue: 0xC7 / 255))
-        let user = GlanceThemes(colors: ["dark": ["primary": "#FF000080", "sparkle": "#FFFFFF", "muted": "nope"]])
-        XCTAssertEqual(user.dark.color(.primary), GlanceRGBA(red: 1, green: 0, blue: 0, alpha: 128.0 / 255))
+            GlanceRGBA(red: 0x35 / 255, green: 0x44 / 255, blue: 0xA7 / 255))
+        let user = GlanceThemes(colors: [
+            "dark": ["primary": "#FF0000", "teal": "#00FF00FF", "sparkle": "#FFFFFF", "muted": "nope"]
+        ])
+        XCTAssertEqual(user.dark.color(.primary), GlanceRGBA(red: 1, green: 0, blue: 0))
+        XCTAssertEqual(user.dark.color(.teal), GlanceRGBA(red: 0, green: 1, blue: 0))
         XCTAssertEqual(user.dark.color(.muted), GlanceTheme.builtIn(dark: true).color(.muted))
         XCTAssertEqual(user.light, GlanceTheme.builtIn(dark: false))
         XCTAssertEqual(GlanceRGBA(hex: "#0f0"), GlanceRGBA(red: 0, green: 1, blue: 0))
         XCTAssertNil(GlanceRGBA(hex: "#12345"))
         XCTAssertNil(GlanceRGBA(hex: "#GGGGGG"))
+    }
+
+    func testATranslucentThemeColorKeepsTheBuiltInOne() {
+        // Invisible or faded text otherwise: theme colors are opaque.
+        let user = GlanceThemes(colors: ["light": ["foreground": "#FFFFFF00", "primary": "#3F51C7FE"]])
+        XCTAssertEqual(user.light, GlanceTheme.builtIn(dark: false))
+        XCTAssertEqual(GlanceRGBA(hex: "#FFFFFF00")?.alpha, 0)
     }
 }

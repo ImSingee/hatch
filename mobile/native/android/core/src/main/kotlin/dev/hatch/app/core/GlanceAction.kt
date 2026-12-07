@@ -1,6 +1,8 @@
 package dev.hatch.app.core
 
 import java.util.UUID
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
@@ -154,6 +156,29 @@ fun interface HeadlessEngineLauncher {
     ): HeadlessEngine
 }
 
+/**
+ * This launcher, but an App starts only while the device is unlocked.
+ * `locked` is read again just before the App starts: a tap that began on an
+ * unlocked device can wait for its package while the device locks. A tap
+ * whose App would start on a locked device fails as
+ * [GlanceActionDispatcher.DEVICE_LOCKED] instead.
+ */
+fun HeadlessEngineLauncher.whileUnlocked(locked: () -> Boolean): HeadlessEngineLauncher =
+    HeadlessEngineLauncher { spec, runApp, failed ->
+        start(
+            spec,
+            { app ->
+                if (locked()) {
+                    failed(GlanceActionDispatcher.DEVICE_LOCKED, "The device is locked.")
+                    false
+                } else {
+                    runApp(app)
+                }
+            },
+            failed,
+        )
+    }
+
 /** Runs a task after a delay; the returned function cancels it. */
 fun interface TimeoutScheduler {
     fun schedule(delayMillis: Long, task: Runnable): () -> Unit
@@ -197,6 +222,12 @@ class GlanceActionDispatcher(
     private val scheduler: TimeoutScheduler = TimeoutScheduler.DEFAULT,
     private val timeoutMillis: Long = TIMEOUT_MILLIS,
     private val requestIds: () -> String = { UUID.randomUUID().toString() },
+    /**
+     * Where a timed-out tap's engine is stopped and its `done` told. The
+     * scheduler's thread only records the timeout, so a slow `done` never
+     * holds up another tap's timeout.
+     */
+    private val timeoutDelivery: Executor = TIMEOUT_DELIVERY,
 ) {
     companion object {
         /** How long an App has to answer a tap, from the tap. */
@@ -207,17 +238,34 @@ class GlanceActionDispatcher(
 
         /** The tap was given up (its caller stopped waiting). */
         const val CANCELLED = "cancelled"
+
+        /** The device was locked when the App was to start. */
+        const val DEVICE_LOCKED = "device_locked"
+
+        private val TIMEOUT_DELIVERY: Executor by lazy {
+            Executors.newCachedThreadPool { Thread(it, "hatch-glance-timed-out").apply { isDaemon = true } }
+        }
     }
 
     /**
-     * Runs `request`; `done` hears how it ended, once, on whichever thread
-     * ended it. The returned function gives the tap up (it ends as
-     * [CANCELLED], and its App does not start if it has not yet); after the
-     * tap ended it does nothing.
+     * Runs `request`; `done` hears how it ended, once: on whichever thread
+     * ended it, or for a timeout on [timeoutDelivery]. The returned function
+     * gives the tap up (it ends as [CANCELLED], and its App does not start
+     * if it has not yet); after the tap ended it does nothing. `ready` gets
+     * the same function before the engine starts, so a caller can give the
+     * tap up while the launcher is still starting it; a tap given up in
+     * `ready` starts nothing.
      */
-    fun dispatch(request: GlanceActionRequest, done: (GlanceActionResult) -> Unit): () -> Unit {
+    fun dispatch(
+        request: GlanceActionRequest,
+        ready: (giveUp: () -> Unit) -> Unit = {},
+        done: (GlanceActionResult) -> Unit,
+    ): () -> Unit {
         val requestId = requestIds()
         val attempt = Attempt(done)
+        val giveUp = { attempt.finish(GlanceActionResult.Failed(CANCELLED, "The tap was given up.")) }
+        ready(giveUp)
+        if (attempt.ended) return giveUp
         val doneCall = request.doneCall
         val handler = HostCallHandler { args ->
             val input = args as? Map<*, *>
@@ -236,7 +284,7 @@ class GlanceActionDispatcher(
                 }
             }
         }
-        attempt.timer(scheduler.schedule(timeoutMillis) { attempt.finish(GlanceActionResult.TimedOut) })
+        attempt.timer(scheduler.schedule(timeoutMillis) { attempt.finish(GlanceActionResult.TimedOut, timeoutDelivery) })
         val spec =
             HeadlessEngineSpec(
                 appId = request.appId,
@@ -255,10 +303,10 @@ class GlanceActionDispatcher(
                 // is `unavailable`.
                 val code = (error as? PlatformException)?.let { it.publicCode ?: it.code } ?: "unavailable"
                 attempt.finish(GlanceActionResult.Failed(code, error.message ?: error.toString()))
-                return {}
+                return giveUp
             }
         attempt.started(engine)
-        return { attempt.finish(GlanceActionResult.Failed(CANCELLED, "The tap was given up.")) }
+        return giveUp
     }
 
     /** One tap: its result, its engine and its timer, under one lock. */
@@ -272,6 +320,9 @@ class GlanceActionDispatcher(
         /** True while the App's start runs; an end meanwhile waits in [deferred]. */
         private var starting = false
         private var deferred: (() -> Unit)? = null
+
+        val ended: Boolean
+            get() = synchronized(lock) { result != null }
 
         /**
          * Runs `start` (the App's start) unless the tap has ended. The check
@@ -326,7 +377,13 @@ class GlanceActionDispatcher(
             stop(started)
         }
 
-        fun finish(next: GlanceActionResult) {
+        /**
+         * Ends the tap with `next` unless it has ended. The result is
+         * recorded at once; the engine's stop and `done` run on `deliver`
+         * when given, else on this thread (after the App's start returns,
+         * if it is starting).
+         */
+        fun finish(next: GlanceActionResult, deliver: Executor? = null) {
             val end: () -> Unit
             synchronized(lock) {
                 if (result != null) return
@@ -345,7 +402,7 @@ class GlanceActionDispatcher(
                     return
                 }
             }
-            end()
+            if (deliver != null) deliver.execute(end) else end()
         }
 
         private fun stop(engine: HeadlessEngine) {

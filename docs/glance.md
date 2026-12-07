@@ -105,7 +105,9 @@ unknown fields, and use the default for an unknown value.
   interpreters carry the built-in `desk` and `desk-dark` values for a shell
   that has not read the user's theme. A button is a capsule filled with its
   color (opaque); its label and icon are white or black, whichever reads
-  better on it, which is at least 4.5:1 on any color.
+  better on it, which is at least 4.5:1 on any color. Theme colors are
+  opaque: a user theme color that is not (`#FFFFFF00`, say) is ignored and
+  the built-in one is drawn, on both platforms.
 - **Icons** are drawn from their SVG path data on a 24-point grid as a
   2-point stroke with round caps and joins, scaled to the icon size.
 
@@ -221,6 +223,11 @@ receives `(appId, actionId, source)`, where `source` is
   on a locked device: iOS asks to unlock first (the intent's
   `authenticationPolicy` is `.requiresAuthentication`), and Android drops a
   tap while the device is locked.
+- Android checks the lock again just before the App starts, because a tap
+  that began on an unlocked device can wait for its package while the
+  device locks. A tap whose App would start on a locked device fails as
+  `device_locked`; a device whose lock state cannot be read counts as
+  locked.
 - The shell starts the App only through the dispatcher, which runs the
   start unless the tap has ended and holds back an end (a timeout, say) that
   comes while the App starts. A tap that already timed out or was given up
@@ -228,7 +235,13 @@ receives `(appId, actionId, source)`, where `source` is
 - On iOS the dispatcher runs one engine per App at a time, so a repeated
   tap waits for the one before it, and two engines in all (each has its own
   heap). A tap waits for its turn within its 25 s; one that times out or is
-  given up while it waits starts nothing.
+  given up while it waits, for its turn or for another load of its App's
+  package, starts nothing and gives its turn back at once.
+- Ending a tap on Android (it timed out, was given up, or the user signed
+  out) also ends its package load's requests, so a stalled download is cut
+  off at once. A request still opening its connection ends once connected,
+  or at its connect timeout (30 s for describing the App, 120 s for the
+  download).
 - After the App answers, the iOS engine runs on for 0.25 s before it stops,
   so work the App started but did not await can finish; that is no promise,
   and Apps await their writes before they answer.
@@ -317,6 +330,19 @@ platform's Live Activity calls report Android as `unsupported`, and the
 Kotlin core says so (`GlanceLiveActivities.supported`). The Android
 headless launcher (`AppEngineManager` in the runtime) has no automated test;
 the tap router it plugs into does.
+
+Glance drops a container's children past its tenth, and shares a row's or
+column's free room equally among the children that spread along it (it has
+no other weights). A stack of more than 10 children is drawn with nested
+stacks: the children that spread along it stay its own children, and the
+runs of other children between them become nested stacks of their
+content's size, so the free room is shared as in one stack. When the
+spreading children and those runs come to more than 10, they are grouped by
+ten, and each group that spreads gets one share of the free room however
+many spreading children it holds, so the layout can differ from iOS.
+
+A gauge's ring is a bitmap, so the gauge tells TalkBack its label, if any,
+and its percentage in the device's locale.
 
 ## Who receives a Live Activity
 

@@ -288,12 +288,19 @@ class GlanceDocumentTest {
             assertEquals(0xFF, GlanceTheme.LIGHT.argb(color) ushr 24, color.id)
             assertEquals(0xFF, GlanceTheme.DARK.argb(color) ushr 24, color.id)
         }
-        val user = GlanceTheme.of(mapOf("primary" to "#112233", "blue" to "#11223380", "muted" to "grey"), dark = true)
+        val user =
+            GlanceTheme.of(
+                mapOf("primary" to "#112233", "green" to "#445566FF", "blue" to "#11223380", "red" to "#FFFFFF00", "muted" to "grey"),
+                dark = true,
+            )
         assertEquals(0xFF112233.toInt(), user.argb(GlanceColor.PRIMARY))
-        assertEquals(0x80112233.toInt(), user.argb(GlanceColor.BLUE))
-        // What the user's theme leaves out or gets wrong keeps the built-in color.
-        assertEquals(GlanceTheme.DARK.argb(GlanceColor.MUTED), user.argb(GlanceColor.MUTED))
+        assertEquals(0xFF445566.toInt(), user.argb(GlanceColor.GREEN))
+        // What the user's theme leaves out or gets wrong keeps the built-in
+        // color, and so does a color that is not opaque: theme colors are.
+        assertEquals(GlanceTheme.DARK.argb(GlanceColor.BLUE), user.argb(GlanceColor.BLUE))
         assertEquals(GlanceTheme.DARK.argb(GlanceColor.RED), user.argb(GlanceColor.RED))
+        assertEquals(GlanceTheme.DARK.argb(GlanceColor.MUTED), user.argb(GlanceColor.MUTED))
+        assertEquals(GlanceTheme.DARK.argb(GlanceColor.ORANGE), user.argb(GlanceColor.ORANGE))
         assertNull(GlanceTheme.parseHex("#12345"))
         assertNull(GlanceTheme.parseHex("#GGGGGG"))
         assertNull(GlanceTheme.parseHex("112233"))

@@ -2,6 +2,7 @@ package dev.hatch.app.runtime
 
 import android.app.Activity
 import android.app.Application
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Bundle
@@ -25,6 +26,7 @@ import dev.hatch.app.core.HeadlessEngineLauncher
 import dev.hatch.app.core.HeadlessEngineSpec
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
+import dev.hatch.app.core.HttpCancellation
 import dev.hatch.app.core.InstanceKey
 import dev.hatch.app.core.Json
 import dev.hatch.app.core.NativeGrants
@@ -38,6 +40,8 @@ import dev.hatch.app.core.TrustDirectory
 import dev.hatch.app.core.TrustRefresh
 import dev.hatch.app.core.TrustStore
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.app.core.cancelledBy
+import dev.hatch.app.core.whileUnlocked
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -162,7 +166,9 @@ object AppEngineManager {
 
         fun credential(): String? = if (active) token else null
 
-        fun client(): PlatformClient = PlatformClient(origin, ::credential, transport)
+        /** A client for this instance; its requests end early once `cancellation` (if any) is cancelled. */
+        fun client(cancellation: HttpCancellation? = null): PlatformClient =
+            PlatformClient(origin, ::credential, cancellation?.let { transport.cancelledBy(it) } ?: transport)
 
         /**
          * Runs `block` with the instance's trust store, first brought up to the
@@ -425,14 +431,15 @@ object AppEngineManager {
      * [CancellationException] once `isCurrent` says the load is no longer
      * wanted: checked while it waits for the App's turn, which another load
      * of the App can hold for a whole download, and before it verifies.
+     * Its requests go through `client`, which can give them up early.
      */
     private fun loadPackage(
         session: Session,
         appId: String,
         cacheRoot: File,
+        client: PlatformClient = session.client(),
         isCurrent: () -> Boolean = { true },
     ): LoadedApp {
-        val client = session.client()
         var app = client.describeApp(appId)
         if (app.archived) throw PlatformException("failed_precondition", "APP_ARCHIVED", "This App is archived.")
         if (app.runtime != "native") {
@@ -621,6 +628,16 @@ object AppEngineManager {
          * queued host calls are not made.
          */
         @Volatile var stopped = false
+            private set
+
+        /** Ends the requests of its package load (a download can take 120 s) when it stops. */
+        val requests = HttpCancellation()
+
+        /** Gives the engine up, on any thread; its teardown is the main thread's. */
+        fun stop() {
+            stopped = true
+            requests.cancel()
+        }
     }
 
     private val headless = mutableSetOf<Headless>()
@@ -630,11 +647,15 @@ object AppEngineManager {
      * taps (`GlanceActionDispatcher`). Each runs its App's live package for
      * the signed-in instance, as an opened App does, with the spec's params
      * and exactly the base host calls and the spec's handlers; the App must
-     * hold the spec's capability.
+     * hold the spec's capability. An App starts only while the device is
+     * unlocked, checked again as it starts: a load can outlast the unlock
+     * the tap began with. A device whose lock state cannot be read counts as
+     * locked.
      */
     fun headlessLauncher(context: Context): HeadlessEngineLauncher {
         val application = context.applicationContext
         return HeadlessEngineLauncher { spec, runApp, failed -> startHeadless(application, spec, runApp, failed) }
+            .whileUnlocked { application.getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: true }
     }
 
     private fun startHeadless(
@@ -652,13 +673,16 @@ object AppEngineManager {
             // The tap ended while this waited for a worker.
             if (engine.stopped) return@execute
             var unclaimed: NshPackage? = null
+            // Stopping the engine ends these requests too: a tap that ended
+            // does not hold a load worker for the rest of a download.
+            val client = session.client(engine.requests)
             try {
-                val loaded = loadPackage(session, spec.appId, cacheRoot) { !engine.stopped && session.active }
+                val loaded = loadPackage(session, spec.appId, cacheRoot, client) { !engine.stopped && session.active }
                 unclaimed = loaded.pkg
                 // The description the package came with was read before the
                 // App's turn and its download or verification, which can take
                 // a while: the grant is decided on the App as it is now.
-                val app = session.client().describeApp(spec.appId)
+                val app = client.describeApp(spec.appId)
                 // Archived meanwhile: its records stay, but it no longer runs.
                 if (app.archived) throw PlatformException("failed_precondition", "APP_ARCHIVED", "This App is archived.")
                 if (!app.nativeGrants.holds(spec.capability)) {
@@ -681,9 +705,9 @@ object AppEngineManager {
             }
         }
         return HeadlessEngine {
-            // At once, so a start or host call already queued sees it; the
-            // view is torn down on the main thread.
-            engine.stopped = true
+            // At once, so a start or host call already queued sees it, and
+            // its load's requests end; the view is torn down on the main thread.
+            engine.stop()
             main.post { stopHeadless(engine) }
         }
     }
@@ -756,7 +780,7 @@ object AppEngineManager {
 
     /** Stops `engine` and tears its view down; on the main thread, any number of times. */
     private fun stopHeadless(engine: Headless) {
-        engine.stopped = true
+        engine.stop()
         headless.remove(engine)
         engine.view?.destroy()
         engine.view = null

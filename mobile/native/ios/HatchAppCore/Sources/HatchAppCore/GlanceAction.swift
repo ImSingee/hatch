@@ -159,7 +159,8 @@ public final class GlanceActionDispatcher: Sendable {
     private let launcher: HeadlessEngineLauncher
     private let timeout: TimeInterval
     private let drain: TimeInterval
-    private let gate: EngineGate
+    /// The engines' turns: one per App and `engines` in all. Internal for tests.
+    let gate: TurnGate
     private let makeRequestId: @Sendable () -> String
 
     public init(
@@ -170,7 +171,7 @@ public final class GlanceActionDispatcher: Sendable {
         self.launcher = launcher
         self.timeout = timeout
         self.drain = drain
-        self.gate = EngineGate(limit: max(1, engines))
+        self.gate = TurnGate(limit: engines)
         self.makeRequestId = makeRequestId
     }
 
@@ -201,28 +202,35 @@ public final class GlanceActionDispatcher: Sendable {
         // turn is given back once the engine is stopped, or never started.
         let engine = EngineSlot()
         let appId = request.appId
-        let launch = Task {
-            do {
-                try await gate.acquire(appId)
-            } catch {
-                return waiter.finish(.failed)
-            }
-            do {
-                let handle = try await launcher.start(
-                    appId: appId, capability: request.source.capability,
-                    params: request.engineParams(requestId: requestId), handlers: [request.doneCall: done],
-                    runApp: { start in waiter.runApp(start) }, failed: { _, _ in waiter.finish(.failed) })
-                if !engine.attach(handle) {
-                    await handle.stop()
-                    gate.release(appId)
+        let launcher = self.launcher
+        let (outcome, launch) = await withTaskCancellationHandler {
+            () async -> (GlanceActionOutcome, Task<Void, Never>?) in
+            // The launch starts only once a cancellation ends the run (so one
+            // that comes later keeps its App from running), and not at all
+            // if the run already ended (cancelled before it began, or timed
+            // out): such a run takes no turn and loads nothing.
+            guard waiter.ready == nil else { return (await waiter.outcome(), nil) }
+            let launch = Task {
+                do {
+                    try await gate.acquire(appId)
+                } catch {
+                    return waiter.finish(.failed)
                 }
-            } catch {
-                gate.release(appId)
-                waiter.finish(.failed)
+                do {
+                    let handle = try await launcher.start(
+                        appId: appId, capability: request.source.capability,
+                        params: request.engineParams(requestId: requestId), handlers: [request.doneCall: done],
+                        runApp: { start in waiter.runApp(start) }, failed: { _, _ in waiter.finish(.failed) })
+                    if !engine.attach(handle) {
+                        await handle.stop()
+                        gate.release(appId)
+                    }
+                } catch {
+                    gate.release(appId)
+                    waiter.finish(.failed)
+                }
             }
-        }
-        let outcome = await withTaskCancellationHandler {
-            await waiter.outcome()
+            return (await waiter.outcome(), launch)
         } onCancel: {
             waiter.finish(.failed)
         }
@@ -240,76 +248,9 @@ public final class GlanceActionDispatcher: Sendable {
             // one. The launcher's `runApp` keeps a start that is still
             // loading from running the App at all; cancelling the launch
             // ends its loading early.
-            launch.cancel()
+            launch?.cancel()
         }
         return outcome
-    }
-
-    /// Turns to run an engine: one per App at a time and `limit` in all,
-    /// first come first served among the Apps that may run. Internal for
-    /// tests.
-    final class EngineGate: @unchecked Sendable {
-        private struct Waiting {
-            let id: UUID
-            let appId: String
-            let continuation: CheckedContinuation<Void, Error>
-        }
-
-        private let lock = NSLock()
-        private let limit: Int
-        private var running: Set<String> = []
-        private var queue: [Waiting] = []
-
-        init(limit: Int) { self.limit = limit }
-
-        /// Waits for `appId`'s turn; throws if the task is cancelled first.
-        /// Each turn taken must be given back with `release`.
-        func acquire(_ appId: String) async throws {
-            let id = UUID()
-            try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    lock.lock()
-                    guard !Task.isCancelled else {
-                        lock.unlock()
-                        return continuation.resume(throwing: CancellationError())
-                    }
-                    queue.append(Waiting(id: id, appId: appId, continuation: continuation))
-                    let admitted = admitLocked()
-                    lock.unlock()
-                    admitted.forEach { $0.resume() }
-                }
-            } onCancel: {
-                let withdrawn: Waiting? = lock.withLock {
-                    guard let index = queue.firstIndex(where: { $0.id == id }) else { return nil }
-                    return queue.remove(at: index)
-                }
-                withdrawn?.continuation.resume(throwing: CancellationError())
-            }
-        }
-
-        func release(_ appId: String) {
-            lock.lock()
-            running.remove(appId)
-            let admitted = admitLocked()
-            lock.unlock()
-            admitted.forEach { $0.resume() }
-        }
-
-        /// Takes turns for the waiting that may run now. Under `lock`.
-        private func admitLocked() -> [CheckedContinuation<Void, Error>] {
-            var admitted: [CheckedContinuation<Void, Error>] = []
-            var index = 0
-            while index < queue.count && running.count < limit {
-                guard !running.contains(queue[index].appId) else {
-                    index += 1
-                    continue
-                }
-                let next = queue.remove(at: index)
-                running.insert(next.appId)
-                admitted.append(next.continuation)
-            }
-            return admitted
-        }
     }
 
     /// The engine of one run, which may start after the run ended.

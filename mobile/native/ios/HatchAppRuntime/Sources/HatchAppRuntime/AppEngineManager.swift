@@ -191,10 +191,11 @@ public final class AppEngineManager {
     public weak var delegate: AppEngineHostDelegate?
     private(set) var session: EngineSession?
     let transport = URLSessionTransport()
-    /// Apps whose package is being fetched or opened: one load per App at a
-    /// time, since they share its cache directory.
-    private var packageBusy: Set<String> = []
-    private var packageWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    /// Turns to fetch or open an App's package: one load per App at a time,
+    /// since they share its cache directory. A load whose task is cancelled
+    /// while it waits (a glance tap that gave up, a stopped engine) leaves
+    /// the queue at once and keeps no turn.
+    private let packageTurns = TurnGate()
     private var engines: [String: AppEngine] = [:]
     /// Where each App is shown now; kept when its engine stops, so an App
     /// stopped while its page stayed open starts again when the app returns.
@@ -321,30 +322,11 @@ public final class AppEngineManager {
         return engine.state
     }
 
-    private func acquirePackage(_ appId: String) async {
-        if packageBusy.contains(appId) {
-            await withCheckedContinuation { packageWaiters[appId, default: []].append($0) }
-        } else {
-            packageBusy.insert(appId)
-        }
-    }
-
-    private func releasePackage(_ appId: String) {
-        if var waiting = packageWaiters[appId], !waiting.isEmpty {
-            // The next load takes the App's turn as this one hands it over.
-            let next = waiting.removeFirst()
-            packageWaiters[appId] = waiting.isEmpty ? nil : waiting
-            next.resume()
-        } else {
-            packageBusy.remove(appId)
-        }
-    }
-
     /// What an engine of `appId` runs: the live package (the cached one when
     /// it is the live build), verified in the instance's trust store, and the
     /// description of the deployment it came from. One load per App at a
     /// time; throws `CancellationError` once `isCurrent` says the engine it
-    /// is for is gone.
+    /// is for is gone, or when the task is cancelled while it waits its turn.
     func openPackage(
         appId: String, session: EngineSession, cacheRoot: URL, isCurrent: () -> Bool
     ) async throws -> (package: NshPackage, deploymentId: String, app: AppDescription) {
@@ -359,8 +341,9 @@ public final class AppEngineManager {
                 code: "failed_precondition", publicCode: "APP_NOT_NATIVE",
                 message: "This App has a web frontend.")
         }
-        await acquirePackage(appId)
-        defer { releasePackage(appId) }
+        try await packageTurns.acquire(appId)
+        defer { packageTurns.release(appId) }
+        // A turn handed over as the task was cancelled is given back here.
         guard isCurrent() else { throw CancellationError() }
         let packages = cacheRoot.appendingPathComponent("packages/\(appId)", isDirectory: true)
         let cached = app.packageBuild.map { packages.appendingPathComponent("\($0).nshpkg") }

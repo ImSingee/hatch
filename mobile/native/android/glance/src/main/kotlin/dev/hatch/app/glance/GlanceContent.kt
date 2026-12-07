@@ -45,6 +45,7 @@ import dev.hatch.app.core.glance.GlanceNode
 import dev.hatch.app.core.glance.GlanceSpace
 import dev.hatch.app.core.glance.GlanceTextStyle
 import dev.hatch.app.core.glance.GlanceWeight
+import java.text.NumberFormat
 import dev.hatch.app.core.glance.GlanceTheme as HatchGlanceTheme
 
 /** Draws an icon: `(name, color as ARGB, size in dp)`; null draws nothing. */
@@ -71,10 +72,11 @@ typealias GlanceGaugeImage = (fraction: Float, argb: Int, sizeDp: Int) -> ImageP
  * - Spacing between a stack's children is padding (on a box around an
  *   image, gauge or button, whose size and background it would eat into;
  *   added to a fixed spacer's size), and a stack of more
- *   than 10 children is drawn as nested stacks of up to 10: Glance drops
+ *   than 10 children is drawn with nested stacks ([chunked]): Glance drops
  *   a container's children past its tenth.
- * - The gauge is a ring bitmap ([gaugeImage]) with its label in the middle;
- *   icons are bitmaps of their path data ([iconImage]).
+ * - The gauge is a ring bitmap ([gaugeImage]) with its label in the middle,
+ *   and tells TalkBack its label and percentage; icons are bitmaps of their
+ *   path data ([iconImage]).
  * - `monospacedDigits` needs nothing: Android's system font has digits of
  *   equal width. `semibold` is drawn as Glance's medium weight.
  * - Choices the format leaves open follow the iOS interpreter
@@ -274,10 +276,20 @@ private class Drawing(
         )
     }
 
+    /**
+     * The ring and its label. The ring is a bitmap, so the box tells TalkBack
+     * the value: the label, if any, and the percentage in the device's locale.
+     */
     @Composable
     private fun GaugeNode(node: GlanceNode.Gauge, modifier: GlanceModifier) {
-        val ring = gaugeImage(document.gauge(node).toFloat(), argb(node.color), GAUGE_DP)
-        Box(modifier = modifier.size(GAUGE_DP.dp), contentAlignment = Alignment.Center) {
+        val fraction = document.gauge(node)
+        val ring = gaugeImage(fraction.toFloat(), argb(node.color), GAUGE_DP)
+        val percent = NumberFormat.getPercentInstance().format(fraction)
+        val description = node.label?.let { "$it, $percent" } ?: percent
+        Box(
+            modifier = modifier.size(GAUGE_DP.dp).semantics { contentDescription = description },
+            contentAlignment = Alignment.Center,
+        ) {
             ring?.let { Image(provider = it, contentDescription = null, modifier = GlanceModifier.fillMaxSize()) }
             node.label?.let {
                 Text(it, style = textStyle(GlanceTextStyle.CAPTION, GlanceWeight.MEDIUM, GlanceColor.FOREGROUND), maxLines = 1)
@@ -389,11 +401,42 @@ private fun spans(node: GlanceNode, axis: GlanceAxis? = null): GlanceModifier {
 
 /**
  * `children` in groups Glance keeps: more than [MAX_CHILDREN] become
- * nested stacks of the same axis, spacing and alignment, at most ten each.
+ * nested stacks of the same axis, spacing and alignment.
+ *
+ * Glance shares a row's or a column's free room equally among the children
+ * that spread along it (a weight of one each). So those stay the stack's own
+ * children, as they are in one stack, and only the runs of other children
+ * between them are grouped; a group of those takes its content's size. When
+ * the spreading children and these runs are still more than ten, they are
+ * grouped by ten, and each group that spreads gets one share of the free
+ * room, however many spreading children it holds.
  */
-private fun chunked(children: List<GlanceNode>, stack: GlanceNode.Stack): List<GlanceNode> =
-    if (children.size <= MAX_CHILDREN) children
-    else chunked(children.chunked(MAX_CHILDREN).map { GlanceNode.Stack(stack.axis, it, stack.spacing, stack.align) }, stack)
+private fun chunked(children: List<GlanceNode>, stack: GlanceNode.Stack): List<GlanceNode> {
+    if (children.size <= MAX_CHILDREN) return children
+    val group = { nodes: List<GlanceNode> -> nodes.singleOrNull() ?: GlanceNode.Stack(stack.axis, nodes, stack.spacing, stack.align) }
+    val spreading = { child: GlanceNode ->
+        val spread = spread(child, stack.axis)
+        when (stack.axis) {
+            GlanceAxis.H -> spread.across
+            GlanceAxis.V -> spread.down
+            GlanceAxis.Z -> false
+        }
+    }
+    if (children.none(spreading)) return chunked(children.chunked(MAX_CHILDREN).map(group), stack)
+    val entries = mutableListOf<GlanceNode>()
+    var run = mutableListOf<GlanceNode>()
+    for (child in children) {
+        if (!spreading(child)) {
+            run.add(child)
+            continue
+        }
+        if (run.isNotEmpty()) entries.add(group(run))
+        run = mutableListOf()
+        entries.add(child)
+    }
+    if (run.isNotEmpty()) entries.add(group(run))
+    return if (entries.size <= MAX_CHILDREN) entries else chunked(entries.chunked(MAX_CHILDREN).map(group), stack)
+}
 
 private fun horizontal(align: GlanceAlign): Alignment.Horizontal =
     when (align) {

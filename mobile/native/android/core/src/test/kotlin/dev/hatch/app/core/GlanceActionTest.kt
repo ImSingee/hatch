@@ -1,10 +1,12 @@
 package dev.hatch.app.core
 
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -12,6 +14,9 @@ import kotlin.test.assertTrue
 class GlanceActionTest {
     private val widgetTap = GlanceActionRequest("app1", "water.add", GlanceActionSource.Widget("water"))
     private val activityTap = GlanceActionRequest("app1", "order.done", GlanceActionSource.Activity("01JDELIVERYACT0000000000CD"))
+
+    /** Delivers a timeout on the timer's thread, so a test sees it as soon as it fires the timer. */
+    private val here = Executor { it.run() }
 
     /** A timer that runs only when the test says so. */
     private class ManualTimer : TimeoutScheduler {
@@ -68,7 +73,7 @@ class GlanceActionTest {
         request: GlanceActionRequest = widgetTap,
     ): MutableList<GlanceActionResult> {
         val results = mutableListOf<GlanceActionResult>()
-        GlanceActionDispatcher(launcher, timer, timeoutMillis = 25_000, requestIds = { "req-1" }).dispatch(request) { results.add(it) }
+        GlanceActionDispatcher(launcher, timer, timeoutMillis = 25_000, requestIds = { "req-1" }, timeoutDelivery = here).dispatch(request) { results.add(it) }
         return results
     }
 
@@ -203,7 +208,7 @@ class GlanceActionTest {
                     }
                 assertTrue(ran)
             }
-        GlanceActionDispatcher(launcher, timer, timeoutMillis = 25_000, requestIds = { "req-1" }).dispatch(widgetTap) {
+        GlanceActionDispatcher(launcher, timer, timeoutMillis = 25_000, requestIds = { "req-1" }, timeoutDelivery = here).dispatch(widgetTap) {
             assertTrue(startReturned)
             results.add(it)
         }
@@ -240,7 +245,7 @@ class GlanceActionTest {
                 // The handle is returned only once the tap timed out.
                 assertTrue(fired.await(5, TimeUnit.SECONDS))
             }
-        GlanceActionDispatcher(launcher, timer, timeoutMillis = 25_000, requestIds = { "req-1" }).dispatch(widgetTap) {
+        GlanceActionDispatcher(launcher, timer, timeoutMillis = 25_000, requestIds = { "req-1" }, timeoutDelivery = here).dispatch(widgetTap) {
             results.add(it)
         }
         dispatched.countDown()
@@ -259,6 +264,55 @@ class GlanceActionTest {
         assertEquals(listOf<GlanceActionResult>(GlanceActionResult.Ok), results)
         assertEquals(1, launcher.stops)
         assertTrue(timer.pending.isEmpty())
+    }
+
+    /**
+     * The timer's thread only records a timeout; the caller hears it on
+     * another thread. A caller that blocks on its timeout never keeps another
+     * tap from timing out, so that tap's App, still loading, never starts.
+     */
+    @Test
+    fun aCallerThatBlocksOnATimeoutDoesNotHoldUpAnotherTapsTimeout() {
+        val timer = ManualTimer()
+        val first = FakeLauncher()
+        val second = FakeLauncher()
+        val release = CountDownLatch(1)
+        try {
+            GlanceActionDispatcher(first, timer).dispatch(widgetTap) { release.await(5, TimeUnit.SECONDS) }
+            GlanceActionDispatcher(second, timer).dispatch(activityTap) {}
+            // One thread fires both timeouts, as the default scheduler's does.
+            val timerThread = thread { timer.fire() }
+            timerThread.join(2_000)
+            assertFalse(timerThread.isAlive)
+            var ran = false
+            assertFalse(second.runApp!! { ran = true })
+            assertFalse(ran)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    /**
+     * The device is checked again as the App starts: a tap whose package
+     * loaded while the device locked starts nothing and fails at once.
+     */
+    @Test
+    fun anAppDoesNotStartOnceTheDeviceLocked() {
+        var locked = false
+        val unlocked = FakeLauncher()
+        run(unlocked.whileUnlocked { locked }, ManualTimer())
+        var ran = false
+        assertTrue(unlocked.runApp!! { ran = true })
+        assertTrue(ran)
+
+        val launcher = FakeLauncher()
+        val results = run(launcher.whileUnlocked { locked }, ManualTimer())
+        locked = true
+        ran = false
+        assertFalse(launcher.runApp!! { ran = true })
+        assertFalse(ran)
+        assertEquals(GlanceActionDispatcher.DEVICE_LOCKED, assertIs<GlanceActionResult.Failed>(results.single()).code)
+        assertEquals(1, launcher.stops)
     }
 
     @Test

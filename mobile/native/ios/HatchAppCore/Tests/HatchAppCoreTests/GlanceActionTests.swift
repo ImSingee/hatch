@@ -337,7 +337,8 @@ final class GlanceActionTests: XCTestCase {
     }
 
     /// Counts engines from `start` until `stop`, per App and in all; each
-    /// App answers `answerAfter` after it ran.
+    /// App answers `answerAfter` after it ran, and not before `answer`
+    /// opens when set.
     final class CountingLauncher: HeadlessEngineLauncher, @unchecked Sendable {
         final class Engine: HeadlessEngineHandle, @unchecked Sendable {
             private let lock = NSLock()
@@ -362,8 +363,12 @@ final class GlanceActionTests: XCTestCase {
         var mostPerApp: Int { lock.withLock { _mostPerApp } }
         var starts: [String] { lock.withLock { _starts } }
         let answerAfter: TimeInterval
+        let answer: FakeLauncher.Latch?
 
-        init(answerAfter: TimeInterval) { self.answerAfter = answerAfter }
+        init(answerAfter: TimeInterval, answer: FakeLauncher.Latch? = nil) {
+            self.answerAfter = answerAfter
+            self.answer = answer
+        }
 
         func start(
             appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
@@ -381,9 +386,11 @@ final class GlanceActionTests: XCTestCase {
                 throw CancellationError()
             }
             let answerAfter = self.answerAfter
+            let answer = self.answer
             let requestId = GlanceActionTests.requestId(params) ?? ""
             let done = handlers.values.first
             Task {
+                await answer?.wait()
                 await GlanceActionTests.pause(answerAfter)
                 _ = await done?(["requestId": requestId, "ok": true])
             }
@@ -411,16 +418,22 @@ final class GlanceActionTests: XCTestCase {
     }
 
     func testATapGivenUpWhileItWaitsNeverStartsAndTakesNoTurn() async {
-        let launcher = CountingLauncher(answerAfter: 0.4)
+        let answer = FakeLauncher.Latch()
+        let launcher = CountingLauncher(answerAfter: 0, answer: answer)
         let dispatcher = GlanceActionDispatcher(launcher: launcher, timeout: 10, drain: 0)
         let first = Task { await dispatcher.run(tap("a")) }
         let running = await Self.eventually(within: 2) { launcher.starts.count == 1 }
         XCTAssertTrue(running)
+        // The first App holds its answer, so the second tap stays queued.
         let waiting = Task { await dispatcher.run(tap("a")) }
-        await Self.pause(0.05)
+        let queued = await Self.eventually(within: 2) { dispatcher.gate.waiting == 1 }
+        XCTAssertTrue(queued)
         waiting.cancel()
         let givenUp = await waiting.value
         XCTAssertEqual(givenUp, .failed)
+        // It left the queue as its run ended.
+        XCTAssertEqual(dispatcher.gate.waiting, 0)
+        answer.release()
         let answered = await first.value
         XCTAssertEqual(answered, .ok)
         XCTAssertEqual(launcher.starts, ["a"])
@@ -428,6 +441,63 @@ final class GlanceActionTests: XCTestCase {
         let next = await dispatcher.run(tap("a"))
         XCTAssertEqual(next, .ok)
         XCTAssertEqual(launcher.starts, ["a", "a"])
+    }
+
+    func testAWaiterGivenUpLeavesTheQueueAndTheOwnerKeepsItsTurn() async throws {
+        let gate = TurnGate()
+        try await gate.acquire("a")
+        let left = FakeLauncher.Latch()
+        let waiter = Task {
+            defer { left.release() }
+            try await gate.acquire("a")
+        }
+        let queued = await Self.eventually(within: 2) { gate.waiting == 1 }
+        XCTAssertTrue(queued)
+        waiter.cancel()
+        // It leaves at once, not when the owner gives the turn back.
+        let leftAtOnce = await left.opens(within: 2)
+        XCTAssertTrue(leftAtOnce)
+        if !leftAtOnce { gate.release("a") }
+        do {
+            try await waiter.value
+            XCTFail("A cancelled waiter took a turn.")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+        guard leftAtOnce else { return }
+        XCTAssertEqual(gate.waiting, 0)
+        // "a" is still taken: the next waits until its owner gives it back.
+        let next = FakeLauncher.Latch()
+        let nextTurn = Task {
+            try await gate.acquire("a")
+            next.release()
+        }
+        let waitingAgain = await Self.eventually(within: 2) { gate.waiting == 1 }
+        XCTAssertTrue(waitingAgain)
+        let early = await next.opens(within: 0.1)
+        XCTAssertFalse(early)
+        gate.release("a")
+        let admitted = await next.opens(within: 2)
+        XCTAssertTrue(admitted)
+        try await nextTurn.value
+    }
+
+    func testATapCancelledBeforeItRunsNeverReachesTheLauncher() async {
+        let launcher = CountingLauncher(answerAfter: 0)
+        let dispatcher = GlanceActionDispatcher(launcher: launcher, timeout: 10, drain: 0)
+        // Cancellation that comes before the run is watching for it: a race
+        // in which the launch could take a turn and load, so tried often.
+        for _ in 0..<1000 {
+            let outcome = await Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return await dispatcher.run(tap("a"))
+            }.value
+            XCTAssertEqual(outcome, .failed)
+        }
+        // No turn was kept, and only this tap reached the launcher.
+        let next = await dispatcher.run(tap("a"))
+        XCTAssertEqual(next, .ok)
+        XCTAssertEqual(launcher.starts, ["a"])
     }
 
     func testTheEngineRunsOnBrieflyAfterItsAppAnswered() async {

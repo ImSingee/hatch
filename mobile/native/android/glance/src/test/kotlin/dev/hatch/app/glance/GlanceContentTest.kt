@@ -18,6 +18,7 @@ import androidx.glance.layout.WidthModifier
 import androidx.glance.testing.GlanceNodeMatcher
 import androidx.glance.testing.unit.MappedNode
 import androidx.glance.testing.unit.hasAnyDescendant
+import androidx.glance.testing.unit.hasContentDescriptionEqualTo
 import androidx.glance.testing.unit.hasText
 import androidx.glance.testing.unit.hasTextEqualTo
 import androidx.glance.unit.Dimension
@@ -27,8 +28,11 @@ import dev.hatch.app.core.glance.GlanceDocument
 import dev.hatch.app.core.glance.GlanceFamily
 import dev.hatch.app.core.glance.GlanceTheme
 import java.io.File
+import java.text.NumberFormat
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /** The shared fixtures (`mobile/native/fixtures/glance`) drawn with Glance, on the JVM. */
@@ -189,6 +193,33 @@ class GlanceContentTest {
         }
     }
 
+    /**
+     * Glance shares a column's free room equally among its weighted
+     * children. A long stack is drawn in groups, but its flexible spacers
+     * stay its own children, weighted alike, with the rows between them in a
+     * group of their content's size: the free room is shared as in one
+     * stack, so the rows stay centered.
+     */
+    @Test
+    fun aLongStackSharesItsFreeRoomAmongItsOwnSpacers() {
+        val rows = (1..12).joinToString(",") { """{"type":"text","text":"row $it"}""" }
+        val document = GlanceDocument.parse(
+            """{"v":1,"layouts":{"large":{"type":"stack","axis":"v","children":[{"type":"spacer"},$rows,{"type":"spacer"}]}}}"""
+        )
+        val weighted = GlanceNodeMatcher<MappedNode>("is weighted down") { node ->
+            node.value.emittable.modifier.any { it is HeightModifier && it.height is Dimension.Expand }
+        }
+        draw(document, GlanceFamily.LARGE, size = DpSize(320.dp, 480.dp)) {
+            for (index in 1..12) onNode(hasTextEqualTo("row $index")).assertExists()
+            onAllNodes(GlanceNodeMatcher("has more than $MAX_CHILDREN children") { it.children().size > MAX_CHILDREN })
+                .assertCountEquals(0)
+            // Only the two spacers take a share, and they share one parent.
+            onAllNodes(weighted).assertCountEquals(2)
+            onNode(GlanceNodeMatcher("holds both spacers") { node -> node.children().count { weighted.matches(it) } == 2 })
+                .assertExists()
+        }
+    }
+
     /** The container among whose own children is the text [text]. */
     private fun holding(text: String) =
         GlanceNodeMatcher<MappedNode>("holds \"$text\"") { node -> node.children().any { hasTextEqualTo(text).matches(it) } }
@@ -233,6 +264,29 @@ class GlanceContentTest {
             // A column's flexible spacer spreads it, and the row around it, down.
             onNode(holding("Top")).assert(spreads(across = false, down = true))
             onNode(holding("Side")).assert(spreads(across = false, down = true))
+        }
+    }
+
+    /** The ring is a bitmap: the gauge tells TalkBack its label and percentage, in the device's locale. */
+    @Test
+    fun aGaugeTellsTalkBackItsValue() {
+        val document = GlanceDocument.parse(
+            """{"v":1,"layouts":{"medium":{"type":"stack","axis":"h","children":[
+              {"type":"gauge","value":0.42},{"type":"gauge","value":7,"max":10,"label":"CPU"}]}}}"""
+        )
+        val locale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.US)
+            draw(document, GlanceFamily.MEDIUM) {
+                onNode(hasContentDescriptionEqualTo("42%")).assertExists()
+                onNode(hasContentDescriptionEqualTo("CPU, 70%")).assertExists()
+            }
+            Locale.setDefault(Locale.GERMANY)
+            val german = NumberFormat.getPercentInstance(Locale.GERMANY).format(0.42)
+            assertNotEquals("42%", german)
+            draw(document, GlanceFamily.MEDIUM) { onNode(hasContentDescriptionEqualTo(german)).assertExists() }
+        } finally {
+            Locale.setDefault(locale)
         }
     }
 }
