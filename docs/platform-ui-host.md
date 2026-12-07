@@ -399,7 +399,8 @@ origin that POSTs the ticket in a form (never in an address, with a
 page of that one widget, `/mobile/widget/<dashboard>/<placement>#w=<w>&h=<h>`,
 which runs the widget's script as the Web Desk does. The view is
 `incognito` and kept from the handoff to the page, so the cookie stays in
-it alone. The page and the view talk through DOM events of the page's
+it alone; a new view has no cookie, so every view the Desk makes (a widget
+shown again, **Try again**) starts with a handoff of its own. The page and the view talk through DOM events of the page's
 window: the view sends `hatch:widget-refresh` and `hatch:widget-units`
 `{ w, h }` by injected script, and the page reports
 `hatch:widget-state` `{ status, refreshable, refreshing }` (and keeps the
@@ -517,5 +518,10 @@ Not in this slice:
 - choosing a model other than the default;
 - notifications and settings;
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
+- contract 1.2 in a real host: only the dev harness's mock host plays it
+  (the Expo and Tauri apps will not host the platform UI; the new desktop,
+  iOS and Android shells will);
+- web widgets in Android's and macOS's web views (checked in iOS's
+  WebKit only);
 - an App's details and management (deployments, grants, data), and
   reloading a running App.

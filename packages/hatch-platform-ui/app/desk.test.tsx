@@ -4,8 +4,9 @@
  * instance stubbed here: native widgets run as host sessions at the grid
  * units of the width on show, refresh through the host and stop a moment
  * after the Desk leaves the screen; web widgets sign in with a handoff that
- * a refresh does not repeat; pinned Apps open in the Apps section. What the
- * Desk shows settles: it does not keep reading the instance.
+ * a refresh does not repeat and a new web view always does; pinned Apps
+ * open in the Apps section. What the Desk shows settles: it does not keep
+ * reading the instance.
  */
 import { expect, open, test } from 'nsh/test';
 import type { App, OpenOptions, StubRequest, StubResponse } from 'nsh/test';
@@ -377,6 +378,20 @@ test('signs web widgets in once, again only after a failure', async () => {
   await app.waitUntil(() => rpcs(app, 'GetDashboard').length > reads);
   await app.wait(500);
   expect(rpcs(app, 'CreateHandoff')).toHaveLength(2);
+});
+
+// A new web view keeps no website data (`incognito`), so the cookie of an
+// earlier sign-in is gone: a web widget made again signs in again.
+test('signs a web widget in again when its web view is made again', async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host() });
+  await app.waitUntil(() => rpcs(app, 'CreateHandoff').length === 1);
+  await app.press('label:Greenhouse');
+  await app.waitUntil(() => rpcs(app, 'CreateHandoff').length === 2);
+  await app.press('label:Garden');
+  await app.waitUntil(() => rpcs(app, 'CreateHandoff').length === 3);
+  await app.wait(500);
+  expect(rpcs(app, 'CreateHandoff')).toHaveLength(3);
 });
 
 test('sets how often the dashboard refreshes, and refreshes its widgets then', async () => {

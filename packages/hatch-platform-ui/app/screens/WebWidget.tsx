@@ -194,7 +194,9 @@ export function WebWidget(props: {
 
   /** The view is made once per sign-in and kept through its phases: a new
    * view starts with no website data (`incognito`), so it would lose the
-   * cookie the handoff set. */
+   * cookie the handoff set. For the same reason every view is made after a
+   * handoff of its own: `start` clears the last one first, and a widget made
+   * again (another dashboard, then this one) starts with none. */
   const shown = memo(() => handoff() !== null && phase() !== 'failed');
   /** The widget's page, at the units it had when the sign-in finished. */
   const page = signal<string | null>(null);
