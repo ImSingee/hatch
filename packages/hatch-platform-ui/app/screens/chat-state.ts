@@ -296,8 +296,12 @@ export function createChat(
   const items = computed<ChatItem[]>(() => {
     const current = detail();
     if (!current) return [];
-    const rows = storedItems(current.messages);
     const shown = live();
+    // The run followed live tells how it ended itself.
+    const rows = storedItems(
+      current.messages,
+      current.runs.filter((run) => run.id !== shown?.runId),
+    );
     const answered = new Set(Object.keys(answers()));
     const active = current.activeRun;
     if (active?.answeredAskId) answered.add(active.answeredAskId);

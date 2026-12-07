@@ -77,10 +77,14 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
     props
       .connect()
       .then(async (host) => {
-        host.onSessionChanged((session) =>
-          state.set({ kind: 'ready', host, session }),
-        );
-        state.set({ kind: 'ready', host, session: await host.session() });
+        // An event while the first look is out is newer than its answer.
+        let changed = false;
+        host.onSessionChanged((session) => {
+          changed = true;
+          state.set({ kind: 'ready', host, session });
+        });
+        const session = await host.session();
+        if (!changed) state.set({ kind: 'ready', host, session });
       })
       .catch((error) => {
         console.warn(`platform-ui: the host did not connect: ${String(error)}`);

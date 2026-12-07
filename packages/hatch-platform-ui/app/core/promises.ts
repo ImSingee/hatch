@@ -1,14 +1,30 @@
 /** Promise helpers for loads the screens share. */
 
-/** `load`, run once at a time: a call while it runs gets the same
- * promise. */
+/** `load`, run once at a time, and never older than the call: a call
+ * while it runs gets a run that starts once it ends (calls meanwhile share
+ * that one), so what changed before the call is in its answer. */
 export function oneAtATime<T>(load: () => Promise<T>): () => Promise<T> {
   let running: Promise<T> | null = null;
-  return () => {
-    running ??= load().finally(() => {
-      running = null;
+  let next: Promise<T> | null = null;
+  const start = () => {
+    const run: Promise<T> = load().finally(() => {
+      if (running === run) running = null;
     });
-    return running;
+    running = run;
+    return run;
+  };
+  return () => {
+    if (!running) return start();
+    next ??= running
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .then(() => {
+        next = null;
+        return start();
+      });
+    return next;
   };
 }
 

@@ -6,7 +6,7 @@
  * the saved reply is in the transcript the live one gives way to it.
  */
 import type { StreamState } from './stream';
-import type { AskQuestion, JsonValue } from './types';
+import type { AskQuestion, JsonValue, RunTiming } from './types';
 import { record } from './types';
 
 export type StepState = 'running' | 'done' | 'failed';
@@ -163,13 +163,27 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
   : never;
 
-/** The rows of the stored transcript. */
-export function storedItems(messages: JsonValue[]): ChatItem[] {
+/** The rows of the stored transcript. A run that failed or was
+ * interrupted before it saved a reply says so under its message, from
+ * what `runs` recorded. */
+export function storedItems(
+  messages: JsonValue[],
+  runs: RunTiming[] = [],
+): ChatItem[] {
   const rows = new Rows('m:');
   const results = resultsByCall(messages);
+  const unanswered = new Map<number, RunTiming>();
+  for (const run of runs)
+    if (
+      (run.status === 'failed' || run.status === 'interrupted') &&
+      !replySaved(messages, run.userTurn)
+    )
+      unanswered.set(run.userTurn, run);
+  let turn = -1;
   messages.forEach((message, index) => {
     if (!record(message)) return;
     if (message.role === 'user') {
+      turn += 1;
       const images = parts(message).filter(
         (part) => record(part) && part.type === 'image',
       ).length;
@@ -177,6 +191,13 @@ export function storedItems(messages: JsonValue[]): ChatItem[] {
       const files = fileNames(message.attachments);
       if (text || files.length || images)
         rows.push(`${index}`, { kind: 'user', text, files, images });
+      const ended = unanswered.get(turn);
+      if (ended)
+        rows.push(`${index}.run`, {
+          kind: 'notice',
+          notice: 'failed',
+          detail: ended.error,
+        });
     } else if (message.role === 'assistant') {
       parts(message).forEach((part, at) => {
         const id = `${index}.${at}`;

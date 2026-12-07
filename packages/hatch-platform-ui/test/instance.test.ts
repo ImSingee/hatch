@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Instance } from '../app/core/instance';
-import { keptOnceFound } from '../app/core/promises';
+import { keptOnceFound, oneAtATime } from '../app/core/promises';
 
 const ORIGIN = 'https://hatch.example.test';
 
@@ -149,5 +149,29 @@ describe('the default model', () => {
     expect(second).toBe(first);
     expect(await model()).toBe(first);
     expect(looks).toBe(2);
+  });
+});
+
+describe('the chat list', () => {
+  it('reads it again after a change made while a read was out', async () => {
+    // A periodic read is out when a chat is created: the read the creation
+    // asks for starts after it, so it lists the new chat.
+    const chats = ['c1'];
+    const releases: (() => void)[] = [];
+    const refresh = oneAtATime(async () => {
+      const snapshot = [...chats];
+      await new Promise<void>((resolve) => releases.push(resolve));
+      return snapshot;
+    });
+    const periodic = refresh();
+    chats.push('c2');
+    const afterCreate = refresh();
+    expect(refresh()).toBe(afterCreate);
+    releases[0]?.();
+    expect(await periodic).toEqual(['c1']);
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releases[1]?.();
+    expect(await afterCreate).toEqual(['c1', 'c2']);
   });
 });

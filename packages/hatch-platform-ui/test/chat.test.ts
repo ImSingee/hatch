@@ -329,6 +329,32 @@ describe('stored transcript', () => {
     ]);
   });
 
+  it('says why a run that saved no reply ended', () => {
+    const run = (userTurn: number, status: 'failed' | 'completed') => ({
+      id: `r${userTurn}`,
+      status,
+      userTurn,
+      startedAt: '2026-12-07T09:00:00.000Z',
+      completedAt: '2026-12-07T09:01:00.000Z',
+      error: status === 'failed' ? 'The Runner went away.' : null,
+    });
+    // Turn 0 has its reply; turn 1's run failed before saving one.
+    const rows = storedItems(messages, [run(0, 'failed'), run(1, 'failed')]);
+    expect(rows.filter((row) => row.kind === 'notice').at(-1)).toEqual({
+      kind: 'notice',
+      key: 'm:notice/5.run',
+      notice: 'failed',
+      detail: 'The Runner went away.',
+    });
+    expect(rows.at(-1)?.key).toBe('m:notice/5.run');
+    expect(rows.some((row) => row.key === 'm:notice/0.run')).toBe(false);
+    expect(
+      storedItems(messages, [run(1, 'completed')]).some(
+        (row) => row.key === 'm:notice/5.run',
+      ),
+    ).toBe(false);
+  });
+
   it('knows when a turn’s reply is saved, past steered messages', () => {
     expect(replySaved(messages, 0)).toBe(true);
     expect(replySaved(messages, 1)).toBe(false);
