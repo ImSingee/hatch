@@ -10,6 +10,7 @@ import {
   NO_APP_SESSIONS,
   NO_UNMATCHED_ENDS,
   closeApp,
+  closeSession,
   hostEnded,
   needsOpen,
   openFailed,
@@ -272,15 +273,16 @@ export function createApps(ctx: Ctx) {
       sessions.set(next.state);
       if (!next.close || !hostApps) return;
       const sessionId = next.close;
-      const done = hostApps.close(sessionId);
+      const done = closeSession(
+        (id) => hostApps.close(id),
+        sessionId,
+        () => disposed,
+      );
       closing.track(app.id, done);
       void closing.after(app.id).then(forgetIfIdle);
       try {
         await done;
       } catch (error) {
-        // The screen went while the close was out: the cleanup did not see
-        // the session, so it is closed once more here.
-        if (disposed) void hostApps.close(sessionId).catch(() => undefined);
         if (
           !disposed &&
           before?.kind === 'running' &&

@@ -1,10 +1,11 @@
 /**
  * The App sessions this UI asked its host to run (`hatch.host.apps.*`), by
- * App: opening, running (with the host's session id) or failed. Pure, so
- * the rules below are unit-tested: an answer to an open the user has since
- * closed (or opened again) never brings the session back, and the session
- * it started is handed back to be closed; a session the host ended leaves,
- * even when the host said so before the answer that named it.
+ * App: opening, running (with the host's session id) or failed. Pure
+ * (`closeSession` aside), so the rules below are unit-tested: an answer to
+ * an open the user has since closed (or opened again) never brings the
+ * session back, and the session it started is handed back to be closed; a
+ * session the host ended leaves, even when the host said so before the
+ * answer that named it.
  */
 import type {
   AppsClosedReason,
@@ -253,4 +254,20 @@ export function runningSessions(state: AppSessions): string[] {
   return Object.values(state).flatMap((session) =>
     session.kind === 'running' ? [session.sessionId] : [],
   );
+}
+
+/** Asks the host to close the session, and passes on how that ended. When
+ * the close fails after the screen went (`gone()`), the screen's cleanup
+ * no longer saw the session, so it is closed once more. */
+export async function closeSession(
+  close: (sessionId: string) => Promise<unknown>,
+  sessionId: string,
+  gone: () => boolean,
+): Promise<void> {
+  try {
+    await close(sessionId);
+  } catch (error) {
+    if (gone()) void close(sessionId).catch(() => undefined);
+    throw error;
+  }
 }

@@ -9,6 +9,7 @@ import {
   NO_APP_SESSIONS,
   NO_UNMATCHED_ENDS,
   closeApp,
+  closeSession,
   hostEnded,
   needsOpen,
   openFailed,
@@ -280,5 +281,42 @@ describe('Apps the screen lists and opens', () => {
     expect(openRequest({ ...herbs, live: false, runtime: 'web' })).toBeNull();
     expect(openRequest(allotment)).toBeNull();
     expect(() => readAppDetail({})).toThrow('The instance sent no App.');
+  });
+});
+
+describe('closing a session', () => {
+  /** A host whose first close fails only when the test says so. */
+  function host() {
+    const calls: string[] = [];
+    let fail: (error: Error) => void = () => undefined;
+    const close = (sessionId: string) => {
+      calls.push(sessionId);
+      return calls.length === 1
+        ? new Promise<void>((_, reject) => {
+            fail = reject;
+          })
+        : Promise.resolve();
+    };
+    return { calls, close, fail: (error: Error) => fail(error) };
+  }
+
+  it('closes once more when the close fails after the screen went', async () => {
+    const h = host();
+    let gone = false;
+    const done = closeSession(h.close, 's1', () => gone);
+    // The screen goes while the close is out: its cleanup no longer sees
+    // the session, which the UI already counted as closed.
+    gone = true;
+    h.fail(new Error('The host is busy.'));
+    await expect(done).rejects.toThrow('The host is busy.');
+    expect(h.calls).toEqual(['s1', 's1']);
+  });
+
+  it('leaves a failed close to the screen while it shows', async () => {
+    const h = host();
+    const done = closeSession(h.close, 's1', () => false);
+    h.fail(new Error('The host is busy.'));
+    await expect(done).rejects.toThrow('The host is busy.');
+    expect(h.calls).toEqual(['s1']);
   });
 });
