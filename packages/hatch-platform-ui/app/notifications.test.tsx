@@ -246,8 +246,18 @@ function instance(unread = 4): Server {
             },
           };
         }
-        case 'ListNotifications':
-          return { body: { notifications: [...server.items].reverse() } };
+        case 'ListNotifications': {
+          // Pages newest first; the cursor is where the next one starts.
+          const newest = [...server.items].reverse();
+          const from = Number(body.cursor ?? 0);
+          const to = from + Number(body.limit ?? newest.length);
+          return {
+            body: {
+              notifications: newest.slice(from, to),
+              ...(to < newest.length ? { nextCursor: String(to) } : {}),
+            },
+          };
+        }
         case 'GetNotification': {
           const item = find(body.id);
           return item
@@ -421,6 +431,10 @@ test('answers a card inline as the desktop app, and shows the answer', async () 
   });
   // The card takes the status its answer chose.
   await app.waitFor('text:Watering');
+  // Who answered, and where, as on the phone and the web.
+  expect(
+    app.shows('text:Avery Example answered “Now” in the desktop app'),
+  ).toBe(true);
 });
 
 test('keeps the card asking when the instance refuses its answer as stale', async () => {
@@ -503,6 +517,60 @@ test('keeps a draft while the stream reloads, and redraws a card an edit changed
   await app.waitFor('text:Bed 2 soil moisture is 9%');
 });
 
+test('marks read only once a new notification below has shown', async () => {
+  const server = instance(1);
+  // Enough to scroll.
+  server.items.unshift(
+    ...Array.from({ length: 20 }, (_, index) => ({
+      ...GARDEN,
+      id: `old${index}`,
+      kind: 'reading',
+      kindName: 'Reading',
+      format: 'text',
+      title: `Reading ${index}`,
+      occurredAt: at(index - 60),
+      activityAt: at(index - 60),
+      status: 'delivered',
+      revision: 1,
+      replyRound: 1,
+    })),
+  );
+  const app = await openNotifications(server);
+  await app.waitUntil(() => server.rpc('MarkNotificationsRead').length === 1);
+  // Scrolled up a little: the newest still shows, and a new one arrives
+  // below the screen.
+  await app.scroll('label:Notifications >> nth=1', -120);
+  server.items.push({
+    ...GARDEN,
+    id: 'n5',
+    kind: 'harvest',
+    kindName: 'Harvest',
+    format: 'text',
+    title: 'Harvest n5',
+    body: 'A long note.\n'.repeat(40),
+    occurredAt: at(10),
+    activityAt: at(10),
+    status: 'delivered',
+    revision: 1,
+    replyRound: 1,
+  });
+  server.unread = 1;
+  server.events.push(
+    JSON.stringify({ type: 'notification.created', notificationId: 'n5' }),
+  );
+  await app.wait(40_000);
+  await app.waitUntil(() => server.rpc('ListNotifications').length >= 2);
+  await app.wait(2_000);
+  expect(server.rpc('MarkNotificationsRead')).toHaveLength(1);
+  // It shows: read.
+  await app.scroll('label:Notifications >> nth=1', 4_000);
+  await app.waitUntil(() => server.rpc('MarkNotificationsRead').length === 2);
+  expect(server.rpc('MarkNotificationsRead')[1]).toEqual({
+    notificationId: 'n5',
+    activityAt: at(10),
+  });
+});
+
 test('marks the stream read once the newest has shown for a moment', async () => {
   const server = instance(2);
   const app = await openNotifications(server);
@@ -559,6 +627,50 @@ test('marks nothing read while the section or the stream is hidden', async () =>
   });
 });
 
+test('keeps counting unread ones a reload no longer lists', async () => {
+  const server = instance(0);
+  // More unread than a page: the first of them is older than the stream
+  // loads.
+  server.items.unshift(
+    ...Array.from({ length: 56 }, (_, index) => ({
+      ...GARDEN,
+      id: `old${index}`,
+      kind: 'reading',
+      kindName: 'Reading',
+      format: 'text',
+      title: `Reading ${index}`,
+      occurredAt: at(index - 60),
+      activityAt: at(index - 60),
+      status: 'delivered',
+      revision: 1,
+      replyRound: 1,
+    })),
+  );
+  server.unread = 58;
+  const app = await openNotifications(server);
+  await app.waitFor('text:58 unread · Jump to where you left off');
+  // A new one pushes the oldest listed past the page read again.
+  server.items.push({
+    ...GARDEN,
+    id: 'n5',
+    kind: 'harvest',
+    kindName: 'Harvest',
+    format: 'text',
+    title: 'Harvest n5',
+    occurredAt: at(10),
+    activityAt: at(10),
+    status: 'delivered',
+    revision: 1,
+    replyRound: 1,
+  });
+  server.events.push(
+    JSON.stringify({ type: 'notification.created', notificationId: 'n5' }),
+  );
+  await app.wait(40_000);
+  await app.waitFor('text:Harvest n5');
+  expect(app.shows('text:58 unread · Jump to where you left off')).toBe(true);
+});
+
 test('deletes a notification from its detail after asking, and unmarks it', async () => {
   // It is the first of two unread.
   const server = instance(2);
@@ -577,6 +689,30 @@ test('deletes a notification from its detail after asking, and unmarks it', asyn
   await app.waitUntil(() => !app.shows('text:Pick the beans?'));
   // The one left unread is marked, and counted, alone.
   await app.waitFor('text:1 unread below');
+});
+
+test('leaves the page a push opened over a notification deleted under it', async () => {
+  const server = instance();
+  const app = await openNotifications(server, { host: host(['push']) });
+  await app.press('label:More for “Pick the beans?”');
+  await app.press('text:Details >> nth=4');
+  await app.waitFor('text:Deliveries (2)');
+  await app.waitUntil(() => !app.shows('text:Details'));
+  await app.press('label:Delete');
+  await app.waitFor('text:Delete “Pick the beans?”?');
+  // A push the user opens meanwhile shows another notification.
+  await app.host.send('hatch.host.push.opened', { notificationId: 'n4' });
+  await app.waitFor('text:View earlier versions');
+  await app.press('text:Delete');
+  await app.waitUntil(() => server.rpc('DeleteNotification').length === 1);
+  await app.wait(1_000);
+  expect(app.shows('text:View earlier versions')).toBe(true);
+  // Back goes to the stream, past the deleted one.
+  await app.back();
+  await app.waitUntil(() => !app.shows('text:View earlier versions'));
+  expect(app.shows('text:Deliveries (2)')).toBe(false);
+  expect(app.shows('text:Pick the beans?')).toBe(false);
+  expect(app.shows('text:Weekly report')).toBe(true);
 });
 
 test('shows earlier versions with what changed', async () => {

@@ -61,6 +61,29 @@ export function mergeReloaded(
   return merged;
 }
 
+/**
+ * The notifications of `previous` (newest first) that one page read again
+ * (`page`, newest first, one answer) lacks where it covers them: newer than
+ * its oldest, or any when it was the last page. Activity only moves
+ * forward, so one of them still there would be in it: it was deleted. One
+ * older is only past the page, not gone.
+ */
+export function missingFromPage(
+  previous: readonly NotificationSummary[],
+  page: readonly NotificationSummary[],
+  last: boolean,
+): string[] {
+  const read = new Set(page.map((item) => item.id));
+  const oldest = page.at(-1);
+  const from = oldest ? Date.parse(oldest.activityAt) : Number.NaN;
+  return previous
+    .filter(
+      (item) =>
+        !read.has(item.id) && (last || Date.parse(item.activityAt) > from),
+    )
+    .map((item) => item.id);
+}
+
 /** Waits `ms`, or less when `signal` aborts. */
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -92,6 +115,7 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
    * section shows. */
   const markers = signal<MovedMarker[]>([]);
   const listeners = new Set<(event: NotificationEvent) => void>();
+  const deletedListeners = new Set<(ids: string[]) => void>();
 
   /** Reads and page loads one at a time, so a reload never races a page
    * that lands under it. */
@@ -115,22 +139,43 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     list.set(next);
   };
 
+  /** Takes notifications known to be deleted out of the stream, telling
+   * `onDeleted` first, while they are still listed where they were. */
+  const forget = (ids: readonly string[]) => {
+    const gone = new Set(
+      ids.filter((id) => untracked(list).some((item) => item.id === id)),
+    );
+    if (gone.size === 0) return;
+    for (const listener of deletedListeners) listener([...gone]);
+    setList(untracked(list).filter((item) => !gone.has(item.id)));
+  };
+
   const reload = oneAtATime(() =>
     serial(async () => {
       try {
         const read: NotificationSummary[] = [];
         let next: string | null = null;
         let count = 0;
+        let gone: string[] = [];
         do {
           const page = await ctx.instance.listNotifications({
             limit: PAGE,
             cursor: next,
           });
+          // Only the first page is one answer: a later one is read after
+          // edits may have moved notifications past it.
+          if (count === 0)
+            gone = missingFromPage(
+              untracked(list),
+              page.items,
+              page.nextCursor === null,
+            );
           read.push(...page.items);
           next = page.nextCursor;
           count += 1;
         } while (next && count < Math.max(1, pages));
         pages = count;
+        forget(gone);
         setList(mergeReloaded(untracked(list), read));
         cursor.set(next);
         loadFailed.set(null);
@@ -266,12 +311,13 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
       if (!(error instanceof UiError && error.code === 'not_found'))
         throw error;
     }
-    setList(untracked(list).filter((item) => item.id !== id));
+    forget([id]);
     void reload();
     void refreshRead();
   };
 
   const handle = (event: NotificationEvent) => {
+    if (event.type === 'notification.deleted') forget([event.notificationId]);
     if (event.type !== 'notification.delivery.updated') {
       if (event.type !== 'notification.read') void reload();
       void refreshRead();
@@ -337,6 +383,14 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     respond,
     remove,
     follow,
+    /** Notifications known to be deleted (here, by an event, or missing
+     * where a reload covers them), each once, while still listed. */
+    onDeleted(listener: (ids: string[]) => void) {
+      deletedListeners.add(listener);
+      return () => {
+        deletedListeners.delete(listener);
+      };
+    },
     onEvent(listener: (event: NotificationEvent) => void) {
       listeners.add(listener);
       return () => {

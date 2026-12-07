@@ -3,8 +3,9 @@
  * instance's JSON exactly as the platform reads its own messages, and the
  * section's state in the orderings an NSH test cannot reach (each of its
  * steps waits until the app is quiet): read states that arrive out of
- * order, a reload over every page loaded, an instance from before answers
- * could say `desktop`, and the event stream following a refused token.
+ * order, a reload over every page loaded, notifications a reload no
+ * longer lists, an instance from before answers could say `desktop`, and
+ * the event stream following a refused token.
  */
 import { create, fromJson, toJson } from '@bufbuild/protobuf';
 import type { JsonValue } from '@bufbuild/protobuf';
@@ -32,6 +33,7 @@ import type { Ctx } from '../app/screens/ctx';
 import {
   createNotifications,
   mergeReloaded,
+  missingFromPage,
 } from '../app/screens/notifications-state';
 
 vi.mock('nsh', () => ({
@@ -185,6 +187,40 @@ describe('a reloaded stream', () => {
     expect(merged[1]).toBe(kept);
     expect(merged[0]).not.toBe(edited);
     expect(merged[0].revision).toBe(2);
+  });
+});
+
+describe('notifications a reload no longer lists', () => {
+  const minute = (value: number) =>
+    new Date(Date.UTC(2026, 11, 7, 9, value)).toISOString();
+  const listed = [
+    item('n4', { activityAt: minute(4) }),
+    item('n3', { activityAt: minute(3) }),
+    item('n2', { activityAt: minute(2) }),
+    item('n1', { activityAt: minute(1) }),
+  ];
+
+  it('are deleted only where the page read again covers them', () => {
+    // n5 arrived and n3 was deleted; the page of two ends at n4, so n2 and
+    // n1 are only past it.
+    const page = [
+      item('n5', { activityAt: minute(5) }),
+      item('n4', { activityAt: minute(4) }),
+    ];
+    expect(missingFromPage(listed, page, false)).toEqual([]);
+    expect(
+      missingFromPage(
+        listed,
+        [...page, item('n2', { activityAt: minute(2) })],
+        false,
+      ),
+    ).toEqual(['n3']);
+  });
+
+  it('are all deleted when the page read again was the last', () => {
+    expect(
+      missingFromPage(listed, [item('n4', { activityAt: minute(4) })], true),
+    ).toEqual(['n3', 'n2', 'n1']);
   });
 });
 

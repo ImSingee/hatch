@@ -121,6 +121,24 @@ describe("a notification's link", () => {
     });
   });
 
+  it("reads this instance's addresses as hatch: links' paths are read", () => {
+    // An encoded slash or a dot segment names no App or notification here:
+    // the address opens outside as it is, as on the phone.
+    for (const path of ['/app/a%2Fb', '/notifications/log/..%2F..%2Fx'])
+      expect(notificationLink(`${ORIGIN}${path}`, ORIGIN)).toEqual({
+        kind: 'url',
+        url: `${ORIGIN}${path}`,
+      });
+    expect(
+      notificationLink(`${ORIGIN}/app/seed-swap#${'x'.repeat(5000)}`, ORIGIN),
+    ).toMatchObject({ kind: 'url' });
+    expect(notificationLink(`${ORIGIN}/app/seed%2Dswap`, ORIGIN)).toEqual({
+      kind: 'app',
+      slug: 'seed-swap',
+      route: '',
+    });
+  });
+
   it('never opens scripts or the sign-in handoff', () => {
     for (const link of [
       'javascript:alert(1)',

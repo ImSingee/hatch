@@ -6,7 +6,7 @@
  * notification opens its detail (its answers, deliveries and source), its
  * versions, and the section's settings (this device's push) on a stack.
  */
-import { View, effect, untracked } from 'nsh';
+import { View, cleanup, effect, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
@@ -128,6 +128,18 @@ export function Notifications(props: {
     });
   });
 
+  /** A deleted notification's pages leave the stack, wherever they are:
+   * a page pushed above them meanwhile (another notification, opened from
+   * a push) stays on top. */
+  const leave = (id: string) =>
+    nav.setRoutes(
+      untracked(nav.routes).filter(
+        (route) =>
+          (route.name !== 'detail' && route.name !== 'history') ||
+          route.id !== id,
+      ),
+    );
+
   const openLink = (href: string) => {
     const link = notificationLink(href, ctx.instance.origin);
     if (!link) {
@@ -209,7 +221,7 @@ export function Notifications(props: {
                 ctx={ctx}
                 id={route.id}
                 actions={actions}
-                onGone={() => nav.pop()}
+                onGone={() => leave(route.id)}
               />
             );
           case 'history':
@@ -242,31 +254,31 @@ type OpenGroups = {
 type Opened = { firstUnreadId: string | null; count: number };
 
 /**
- * What was unread when the section showed, less the notifications deleted
- * since (here or elsewhere) between the stream `before` and `after`, both
- * oldest first. `older`: pages before `before` are not loaded, so where
- * the first unread one is not in it, it is older than all of them.
+ * What was unread when the section showed, less the notifications `ids`
+ * deleted from `items` (the stream as loaded, oldest first, still listing
+ * them). `older`: older pages are not loaded, so where the first unread one
+ * is not listed it is older than all of them, and every one listed was
+ * unread.
  */
 function withoutDeleted(
   opened: Opened,
-  before: readonly NotificationSummary[],
-  after: readonly NotificationSummary[],
+  items: readonly NotificationSummary[],
+  ids: readonly string[],
   older: boolean,
 ): Opened {
   if (opened.firstUnreadId === null) return opened;
-  const start = before.findIndex((item) => item.id === opened.firstUnreadId);
+  const start = items.findIndex((item) => item.id === opened.firstUnreadId);
   if (start === -1 && !older) return opened;
-  const kept = new Set(after.map((item) => item.id));
-  const unread = before.slice(Math.max(start, 0));
-  const gone = unread.filter((item) => !kept.has(item.id)).length;
-  if (gone === 0) return opened;
-  const first =
-    start === -1
-      ? opened.firstUnreadId
-      : (unread.find((item) => kept.has(item.id))?.id ?? null);
+  const gone = new Set(ids);
+  const unread = items.slice(Math.max(start, 0));
+  const count = unread.filter((item) => gone.has(item.id)).length;
+  if (count === 0) return opened;
   return {
-    firstUnreadId: first,
-    count: Math.max(opened.count - gone, 0),
+    firstUnreadId:
+      start === -1
+        ? opened.firstUnreadId
+        : (unread.find((item) => !gone.has(item.id))?.id ?? null),
+    count: Math.max(opened.count - count, 0),
   };
 }
 
@@ -283,8 +295,8 @@ function Stream(props: {
   const jumped = signal(false);
   const jumping = signal(false);
   const scrollTo = signal<{ key: string } | null>(null);
-  /** The newest row is on screen. */
-  const atEnd = signal(false);
+  /** The rows on screen, as the thread last reported them. */
+  const viewable = signal<readonly string[]>([]);
   const quietOpen = signal<ReadonlySet<string>>(new Set());
 
   // Each time the section shows, what is unread then is marked; while it is
@@ -307,17 +319,20 @@ function Stream(props: {
   });
 
   // A notification deleted meanwhile is no longer among the unread ones.
-  let listed: readonly NotificationSummary[] = [];
-  effect(() => {
-    const now = state.items();
-    untracked(() => {
-      const before = listed;
-      listed = now;
-      const marked = opened();
+  cleanup(
+    state.onDeleted((ids) => {
+      const marked = untracked(opened);
       if (marked)
-        opened.set(withoutDeleted(marked, before, now, state.hasEarlier()));
-    });
-  });
+        opened.set(
+          withoutDeleted(
+            marked,
+            untracked(state.items),
+            ids,
+            untracked(state.hasEarlier),
+          ),
+        );
+    }),
+  );
 
   const rows = () =>
     buildTimelineRows(
@@ -325,6 +340,12 @@ function Stream(props: {
       state.markers(),
       opened()?.firstUnreadId ?? null,
     );
+  /** The newest row is on screen: one added since the thread last
+   * reported is not, until it reports it. */
+  const atEnd = () => {
+    const last = rows().at(-1)?.key;
+    return last !== undefined && viewable().includes(last);
+  };
 
   // The newest on screen for a moment marks the stream read through it.
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -422,8 +443,7 @@ function Stream(props: {
         onLoadOlder={loadOlder}
         loadingOlder={state.loadingEarlier()}
         onViewable={(keys) => {
-          const last = untracked(rows).at(-1)?.key;
-          atEnd.set(last !== undefined && keys.includes(last));
+          viewable.set(keys);
           if (keys.includes('unread')) jumped.set(true);
         }}
         scrollTo={scrollTo()}
@@ -732,7 +752,7 @@ function Entry(props: {
             onPress={() => actions.open(item.id)}
           />
         </Row>
-      ) : item.reply && item.response && !inline ? (
+      ) : item.reply && item.response ? (
         <Text size="sm" tone="success">
           {answerText(item.reply, item.response)}
         </Text>

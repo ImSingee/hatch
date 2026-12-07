@@ -54,7 +54,8 @@ export function NotificationDetail(props: {
   ctx: Ctx;
   id: string;
   actions: NotificationActions;
-  /** It was deleted here: the page leaves. */
+  /** It was deleted here: its pages leave, wherever they are on the
+   * stack (others may have been pushed meanwhile). */
   onGone: () => void;
 }) {
   const { ctx, id, actions } = props;

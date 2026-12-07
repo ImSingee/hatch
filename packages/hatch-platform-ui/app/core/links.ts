@@ -6,6 +6,8 @@
 import {
   hatchLinkPath,
   isDeepLink,
+  linkFragment,
+  linkPathSegments,
   parseHatchLink,
 } from './shared/deep-link.gen';
 
@@ -141,8 +143,12 @@ export function notificationLink(
   if (!url) return null;
   const parsed = parse(url);
   if (parsed && parsed.origin === base.origin) {
-    const segments = parsed.pathname.split('/').filter(Boolean);
-    const page = instancePage(segments, parsed.hash.replace(/^#/, ''));
+    // Read as a `hatch:` link's path is: an encoded slash or dot segment
+    // names no page here, and the address opens outside as it is.
+    const segments = linkPathSegments(parsed.pathname);
+    const hash = linkFragment(parsed.hash.slice(1));
+    const page =
+      segments && hash !== null ? instancePage(segments, hash ?? '') : null;
     if (page) return page;
   }
   return { kind: 'url', url };

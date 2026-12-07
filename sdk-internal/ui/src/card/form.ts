@@ -48,7 +48,17 @@ export type CardAnswerProps = {
    * it the card opens links to other Apps (`hatch://app/<slug>#route`) and
    * shows other links as text. */
   onLinkPress?: (href: string) => void;
-  /** The card's own words, for a card shown in another language. */
+  /** The card's own words, for a card shown in another language; a key
+   * left out keeps its English default. Text: `submit` (the submit button
+   * the card adds), `enterAnswer` (under a required text answer left
+   * blank), `chooseAnswer` (under a required choice left unanswered),
+   * `failed` (`onSubmit` failed without a message), `invalidCard` (over a
+   * card that cannot be shown). Functions returning text:
+   * `chooseExactly(count)` and `chooseBetween(min, max)` (under a multiple
+   * choice with too few or too many options), `maxCharacters(count)`
+   * (under a text answer too long), `pickExactly(count)` and
+   * `pickBetween(min, max)` (beside a multiple choice while it is
+   * answered). */
   labels?: Partial<CardLabels>;
 };
 

@@ -487,8 +487,13 @@ newest shown for a moment marks the stream read on every device, and the
 section's entry shows the unread count. A notification opens its detail
 (states, answer, link, summary, source and deliveries), its versions, and
 the section's settings (push, above) on a stack. A link to an App on the
-instance opens it in the Apps section at its route; other links open with
-`url.open`.
+instance (`hatch://app/<slug>#route`, or its address on the instance) opens
+it in the Apps section at its route, and a link to a notification opens its
+detail. A `hatch:` link naming another instance opens that instance's web
+page with `url.open`: the platform UI signs in to one instance and cannot
+switch to another, where the phone app opens it in the app. Other links open
+with `url.open` as chat links do, and scripts and the sign-in handoff never
+open.
 
 ## Known gaps
 
