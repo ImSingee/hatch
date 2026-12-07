@@ -1,0 +1,112 @@
+# Home-screen widgets and Live Activities
+
+A native App can show a small layout outside its window: a home-screen
+widget (`widget` native capability) and a Live Activity on the iPhone lock
+screen and Dynamic Island (`live-activity`). These are not Desk widgets
+([Widgets](frontend-widgets.md)): the App's **backend** sends a layout, the
+platform stores or pushes it, and the phone draws it without running the
+App. Declare the capability in `app.native` and get it granted
+([Native capabilities](native-capabilities.md)); every call fails with
+`GLANCE_NOT_GRANTED` until it is.
+
+## Layouts
+
+Write layouts in a backend `.tsx` file whose first line is the pragma
+below. The components come from `@hatch/app/glance`; never write the JSON.
+
+```tsx
+/** @jsxImportSource @hatch/app/glance */
+import {
+  glance,
+  HStack,
+  Image,
+  Progress,
+  Spacer,
+  Text,
+  VStack,
+} from '@hatch/app/glance';
+
+export const deliveryLock = (
+  <VStack padding="md">
+    <HStack align="center">
+      <Image icon="truck" color="primary" />
+      <Text bind="title" style="headline" lines={1}>
+        Delivery
+      </Text>
+      <Spacer />
+      <Text bind="eta" style="headline" monospacedDigits>
+        --
+      </Text>
+    </HStack>
+    <Progress bind="progress" label="On its way" />
+  </VStack>
+);
+```
+
+- Components: `Text` (`style` caption, footnote, body, headline, title,
+  largeTitle; `weight`; `color`; `lines` 1-4; `align`; `monospacedDigits`),
+  `Image` (`icon` from a fixed set of Tabler icon names, `size` sm/md/lg),
+  `HStack` / `VStack` / `ZStack` (`spacing`, `align`, `padding`: none, xs,
+  sm, md, lg, xl), `Spacer`, `Progress` (0-1), `Gauge` (`min`, `max`) and
+  `Button` (`action`, label between the tags). Colors: foreground, muted,
+  primary, destructive, red, orange, amber, green, teal, blue, violet, pink;
+  they follow the user's theme.
+- `bind="<key>"` shows `data[key]`; send new `data` to change values
+  without resending layouts. Keep layouts small: 64 nodes per layout, depth
+  8, 200 characters of text, 32 data keys.
+- Widgets: a layout per size, `small`, `medium`, `large` (a missing size
+  shows the first of these that exists). Live Activities: `lock` (required),
+  `compactLeading`, `compactTrailing`, `minimal`, `expanded`.
+
+## Sending them
+
+```ts
+await glance.widgets.update('orders', {
+  layouts: { small: deliveryLock },
+  data: { title: 'Order #1042', eta: '12 min', progress: 0.4 },
+  route: '/orders/1042',
+});
+
+await glance.liveActivities.start({
+  key: 'order-1042',
+  layouts: { lock: deliveryLock },
+  data: { title: 'Order #1042', eta: '12 min', progress: 0.4 },
+  alert: { title: 'Order #1042', body: 'Your order is on its way.' },
+});
+await glance.liveActivities.update({
+  key: 'order-1042',
+  data: { title: 'Order #1042', eta: '3 min', progress: 0.9 },
+});
+await glance.liveActivities.end({ key: 'order-1042' });
+```
+
+- A widget's document is stored; phones draw it when the widget reloads.
+- A Live Activity reaches every signed-in iPhone. `update` and `end` replace
+  only the parts they give. The whole push must fit 4096 bytes; a larger
+  one fails with `GLANCE_PUSH_TOO_LARGE` and nothing changes. iOS ends an
+  activity 8 hours after it starts.
+- **Live Activity content goes to Apple unencrypted.** Never put secrets or
+  private details in one; use a widget or a notification for those.
+- Results say where the push went: `delivery.ios` counts devices, sent and
+  failed; Android has no Live Activities (`android: "unsupported"`).
+
+## Buttons
+
+A `Button`'s tap runs the App on the device without opening it. In the
+frontend, handle it first thing at startup:
+
+```tsx
+import { onGlanceAction } from '@hatch/app/native';
+
+if (
+  !onGlanceAction(async ({ actionId, source }) => {
+    if (actionId === 'order.refresh') await refreshOrder();
+  })
+) {
+  // Not started for a tap: render the App as usual.
+}
+```
+
+Inspect what an App stored with `hatch app glance widgets <app>` and
+`hatch app glance activities <app>`; end an activity with
+`hatch app glance end <app> <activity-id>`.

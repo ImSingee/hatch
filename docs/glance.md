@@ -12,7 +12,7 @@ needs the `widget` or `live-activity` native capability, declared in
 | ---------------------- | --------------------------------------------------------------------------------------------- |
 | Format and validator   | `packages/hatch-platform-api/glance.ts`                                                       |
 | Shared fixtures        | `mobile/native/fixtures/glance/`                                                              |
-| TSX components and API | `@hatch/app/glance` (`sdk-internal/app/src/glance*.ts`); `@hatch/ui/glance` re-exports        |
+| TSX components and API | `@hatch/app/glance` (`sdk-internal/app/src/glance*.ts`), for App backends                     |
 | Platform               | `src/server/glance/`, routes under `/api/app/<appId>/glance/`                                 |
 | iOS interpreter        | `mobile/native/ios/HatchGlance` (SwiftUI; no NSH, no JS)                                      |
 | Android interpreter    | `mobile/native/android/core` (`dev.hatch.app.core.glance`) and `mobile/native/android/glance` |
@@ -98,6 +98,86 @@ unknown fields, and use the default for an unknown value.
 - **Icons** are drawn from their SVG path data on a 24-point grid as a
   2-point stroke with round caps and joins, scaled to the icon size.
 
+## From the App backend
+
+Glance documents come from the App's backend, never from its frontend: the
+platform stores widgets and pushes Live Activities, so the App need not be
+running. A backend `.tsx` file renders layouts with the components of
+`@hatch/app/glance`, which turn into the format above (an Agent never writes
+the JSON). The pragma on the first line selects their JSX runtime instead of
+React's:
+
+```tsx
+/** @jsxImportSource @hatch/app/glance */
+import {
+  glance,
+  HStack,
+  Image,
+  Progress,
+  Text,
+  VStack,
+} from '@hatch/app/glance';
+
+const lock = (
+  <VStack padding="md">
+    <HStack align="center">
+      <Image icon="truck" color="primary" />
+      <Text style="headline" lines={1}>
+        Delivery
+      </Text>
+    </HStack>
+    <Progress bind="progress" label="On its way" />
+  </VStack>
+);
+
+await glance.widgets.update('orders', { layouts: { small: lock } });
+const { activity, delivery } = await glance.liveActivities.start({
+  key: 'order-1042',
+  layouts: { lock },
+  data: { progress: 0.4 },
+  alert: { title: 'Order #1042', body: 'Your order is on its way.' },
+});
+await glance.liveActivities.update({
+  key: 'order-1042',
+  data: { progress: 0.9 },
+});
+await glance.liveActivities.end({ key: 'order-1042' });
+```
+
+Components: `Text`, `Image`, `Stack` (and `HStack`, `VStack`, `ZStack`),
+`Spacer`, `Progress`, `Gauge` and `Button` (its label between the tags);
+`<>…</>` puts its children into the parent stack. Text between a stack's tags
+becomes a `text` node.
+
+The calls go to the signed App runtime endpoints
+`/api/app/<id>/glance/widgets/update|remove` and
+`/glance/live-activities/start|update|end` (`HATCH_GLANCE_URL`, injected
+while the live deployment declares `widget` or `live-activity`). Each call
+needs the capability in effect: declared by the live deployment and granted
+(`hatch app native grant`), checked on every call, so revoking stops the App
+at once. Failures are `{ error: { code, message } }` (`GlanceError` in the
+SDK): `GLANCE_NOT_GRANTED` (403), `GLANCE_INVALID_REQUEST` and
+`GLANCE_INVALID_DOCUMENT` (400, naming every wrong place),
+`GLANCE_PUSH_TOO_LARGE` (413, nothing stored),
+`GLANCE_ACTIVITY_NOT_FOUND` (404), `GLANCE_ACTIVITY_KEY_IN_USE` and
+`GLANCE_ACTIVITY_ENDED` (409).
+
+- A widget id is the App's choice; `update` replaces its document.
+- `start` takes a `key` (unique among the App's active activities), the
+  layouts (`lock` required), data, route, the required `alert`, and
+  optionally `staleAt` and `relevance` (0-100). `update` and `end` name the
+  activity by `id` or `key`; each of `layouts`, `data` and `route` given
+  replaces the current one and is kept when omitted (`route: null` clears
+  it). `end` may set `dismissAt`.
+- Each call that pushes answers with `delivery`: iOS devices addressed,
+  pushes APNs accepted and pushes that failed, and `android: "unsupported"`.
+- iOS ends an activity 8 hours after it started; the platform then lists it
+  as ended and its key is free again.
+
+Operators read and end them with `hatch app glance widgets|activities|end`
+(`AppService/ListAppGlanceWidgets`, `ListAppLiveActivities`,
+`EndAppLiveActivity`). Ending needs no grant.
+
 ## Taps
 
 A button's tap runs the App on the device without opening it. The shell
@@ -144,7 +224,12 @@ priority 10):
 
 - **start** goes to each iOS device's push-to-start token, with
   `attributes-type: "HatchGlanceAttributes"`, the attributes, the document as
-  `content-state` and an `alert` (iOS requires one to start).
+  `content-state`, an `alert` (iOS requires one to start) and
+  `input-push-token: 1`, which asks iOS 18 and later for the activity's
+  update token.
+- Every push carries the activity's whole current state (`stale-date` and
+  `relevance-score` included), so a device that missed one still shows the
+  latest. `end` carries `dismissal-date` when the App set `dismissAt`.
 - **update** and **end** go to each activity's own update token, which the
   device registers after the activity starts. A token registered after an
   update or an end immediately receives the current state.
@@ -181,5 +266,6 @@ Kotlin core says so (`GlanceLiveActivities.supported`).
 ## Who receives a Live Activity
 
 Every signed-in iOS device on the instance that registered a push-to-start
-token receives an App's Live Activities: Apps on a Hatch instance belong to
+token, and whose notification destination is enabled, receives an App's
+Live Activities: Apps on a Hatch instance belong to
 everyone who uses it, and App backends do not know which user called them.

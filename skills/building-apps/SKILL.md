@@ -721,6 +721,10 @@ Read only the reference relevant to the requested capability:
   a native App declares in `app.native` (background work, widgets, media,
   health data, alarms, Siri and more), granting them with `hatch app native`,
   `native.supports(id)`, and the device consent sensitive ones need.
+- [Home-screen widgets and Live Activities](references/glance.md): layouts
+  a native App's backend sends with `@hatch/app/glance` (TSX with the
+  `@jsxImportSource @hatch/app/glance` pragma), pushed to phones, and taps
+  handled with `onGlanceAction`.
 - [Web frontend](references/frontend-web.md): React SPA (web runtime) with
   Router/Query, Connect clients and App-scoped browser storage; keyboard
   shortcuts.

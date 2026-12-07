@@ -50,6 +50,9 @@ app: {
   asks: the declaration does nothing until the capability is granted.
 - No capability is implemented in the shells yet. Declare one only when the
   user asks for it, and build the App so it works without it (below).
+- `widget` and `live-activity` are used from the backend:
+  [Home-screen widgets and Live Activities](glance.md). The platform side
+  works today; phones draw them once the shells ship their interpreters.
 
 ## Granting
 
