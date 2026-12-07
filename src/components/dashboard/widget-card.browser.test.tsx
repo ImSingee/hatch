@@ -118,6 +118,7 @@ function dashboardItem(id: string): DashboardItem {
     defaultSize: { w: 4, h: 3 },
     supportedSizes: [],
     reservedShortcuts: [],
+    runtime: 'web',
   };
 }
 

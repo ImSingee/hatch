@@ -319,6 +319,7 @@ export async function writeNativeConfig(
     name: string;
     entry: string;
     native?: readonly { id: NativeCapabilityId }[];
+    widgets?: boolean;
   },
 ) {
   const delivered = async (file: string) => {
@@ -401,6 +402,8 @@ export async function prepareApp(
         runtime?: string;
         native?: { id: NativeCapabilityId }[];
       };
+      capabilities?: { widgets?: boolean };
+      widgets?: { runtime?: string }[];
     };
     if (source.app?.runtime === 'native') {
       stage = 'native configuration';
@@ -409,6 +412,10 @@ export async function prepareApp(
         name: source.name ?? source.id,
         entry: source.app.entry,
         native: source.app.native,
+        // Their host calls join the checkout's grant, as a deploy's.
+        widgets:
+          source.capabilities?.widgets === true &&
+          (source.widgets ?? []).some((widget) => widget.runtime === 'native'),
       });
     }
     stage = 'Connect codegen';

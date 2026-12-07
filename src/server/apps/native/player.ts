@@ -44,6 +44,9 @@ function htmlText(value: string): string {
 
 const PLAYER_CSS = `html, body { margin: 0; height: 100%; overflow: hidden; }
 html, body { background: var(--hatch-player-background, #ffffff); }
+/* A widget surface draws on its host's card (see startNativePlayer). */
+html[data-hatch-surface="widget"],
+html[data-hatch-surface="widget"] body { background: transparent; }
 #app { position: fixed; inset: 0; }
 #status { position: fixed; inset: 0; display: flex; align-items: center;
   justify-content: center; padding: 24px; box-sizing: border-box;
@@ -154,7 +157,12 @@ export type NativePlayerOptions = {
   packageDir: string;
   /** Artifact root; the frontend goes to `<out>/app/`. */
   out: string;
-  app: { id: string; name: string };
+  app: {
+    id: string;
+    name: string;
+    /** Whether it has native widgets: their host calls join the grant. */
+    widgets?: boolean;
+  };
   api?: AppApi;
   dataTable: boolean;
   deploymentId: string;
@@ -269,7 +277,7 @@ export async function assembleNativePlayer(
       entryChunks: packaged.entryChunks ?? [],
       nativeExports: packaged.nativeExports ?? {},
     },
-    grant: nativeGrant(),
+    grant: nativeGrant([], app.widgets === true),
     rpc: options.api?.services.length ? { url: rpcUrl(app.id), methods } : null,
     data: options.dataTable ? { url: dataTableUrl(app.id) } : null,
     themes: nshThemesByAccent(),

@@ -52,6 +52,7 @@ const initialData: DashboardData = {
       defaultSize: { w: 4, h: 3 },
       supportedSizes: [],
       reservedShortcuts: [],
+      runtime: 'web',
     },
   ],
   layouts: {
@@ -70,6 +71,7 @@ const addedWidget: AvailableWidget = {
   defaultSize: { w: 4, h: 3 },
   supportedSizes: [],
   reservedShortcuts: [],
+  runtime: 'web',
 };
 const initialAvailableWidget: AvailableWidget = {
   appId: 'app',
@@ -81,6 +83,7 @@ const initialAvailableWidget: AvailableWidget = {
   defaultSize: { w: 4, h: 3 },
   supportedSizes: [],
   reservedShortcuts: [],
+  runtime: 'web',
 };
 
 function dataWithDesktopX(x: number): DashboardData {

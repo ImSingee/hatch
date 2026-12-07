@@ -83,6 +83,8 @@ export const APP_SDK: SdkDefinition = {
     './apps': { source: 'apps.ts', runtime: 'web' },
     './native': { source: 'native.ts', runtime: 'native' },
     './native/rpc': { source: 'native-rpc.ts', runtime: 'native' },
+    // Hooks of a native widget: its size, grid units and refresh.
+    './widget': { source: 'widget.ts', runtime: 'native' },
     // Not for App source: the platform bundles it as the native web player.
     './native/player': { source: 'native-player.ts', runtime: 'platform' },
   },
@@ -110,6 +112,8 @@ export const UI_SDK: SdkDefinition = {
     '.': { source: 'index.ts', runtime: 'native' },
     // The notification cards, as components and from markup.
     './card': { source: 'card/index.ts', runtime: 'native' },
+    // Not for App source: the build-generated widget registry uses it.
+    './surfaces': { source: 'surfaces.ts', runtime: 'native' },
   },
   nsh: {
     theme: (accent) => buildAppTheme({ accent: accent as AccentName }),

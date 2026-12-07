@@ -277,6 +277,20 @@ type SourceCheckEntry = {
   missingMessage: string;
 };
 
+/** The widgets bundled as scripts (`widgets/<id>.js`). */
+function webWidgets(manifest: SourceManifest): SourceManifest['widgets'] {
+  return manifest.capabilities.widgets
+    ? manifest.widgets.filter((widget) => widget.runtime !== 'native')
+    : [];
+}
+
+/** The widgets built into the native frontend. */
+function nativeWidgets(manifest: SourceManifest): SourceManifest['widgets'] {
+  return manifest.capabilities.widgets
+    ? manifest.widgets.filter((widget) => widget.runtime === 'native')
+    : [];
+}
+
 /**
  * Return the authored TypeScript roots enabled by the source manifest. Deno
  * follows every transitive import from these roots, so one invocation checks
@@ -302,7 +316,8 @@ function sourceCheckEntries(manifest: SourceManifest): SourceCheckEntry[] {
     });
   }
   if (manifest.capabilities.widgets) {
-    for (const widget of manifest.widgets) {
+    // A native widget is NSH TSX, checked with the native frontend.
+    for (const widget of webWidgets(manifest)) {
       entries.push({
         path: widget.entry,
         missingMessage: `widget entry not found: ${widget.entry}`,
@@ -326,14 +341,27 @@ async function checkAppSource(
   manifest: SourceManifest,
   toolchain: SourceToolchain,
 ): Promise<void> {
-  if (
-    manifest.capabilities.frontend &&
-    manifest.app?.runtime === 'native' &&
-    !(await pathExists(path.join(src, manifest.app.entry)))
-  ) {
-    throw new Error(
-      `Source validation failed: app entry not found: ${manifest.app.entry}`,
-    );
+  // Native entries are type-checked by `nsh check`; report a missing one
+  // here, by its manifest field, rather than from the generated entry.
+  const nativeEntries: SourceCheckEntry[] = [];
+  if (manifest.capabilities.frontend && manifest.app?.runtime === 'native') {
+    nativeEntries.push({
+      path: manifest.app.entry,
+      missingMessage: `app entry not found: ${manifest.app.entry}`,
+    });
+  }
+  if (manifest.capabilities.widgets) {
+    for (const widget of nativeWidgets(manifest)) {
+      nativeEntries.push({
+        path: widget.entry,
+        missingMessage: `widget entry not found: ${widget.entry}`,
+      });
+    }
+  }
+  for (const entry of nativeEntries) {
+    if (!(await pathExists(path.join(src, entry.path)))) {
+      throw new Error(`Source validation failed: ${entry.missingMessage}`);
+    }
   }
   const entries = sourceCheckEntries(manifest);
   if (entries.length === 0) return;
@@ -811,7 +839,7 @@ export async function buildAppSource(
         manifest.capabilities.frontend && manifest.app?.runtime === 'native';
       const storageInstall =
         (manifest.capabilities.frontend && manifest.app && !nativeFrontend) ||
-        (manifest.capabilities.widgets && manifest.widgets.length > 0)
+        webWidgets(manifest).length > 0
           ? await storageInstallScript(id, esbuildResolve)
           : '';
 
@@ -830,6 +858,11 @@ export async function buildAppSource(
             name: manifest.name,
             entry: manifest.app.entry,
             native: manifest.app.native,
+            widgets: nativeWidgets(manifest).map((widget) => ({
+              id: widget.id,
+              entry: widget.entry,
+              defaultSize: widget.defaultSize,
+            })),
           },
           api,
           nsh: host.nsh(),
@@ -882,9 +915,10 @@ export async function buildAppSource(
       }
 
       // Bundle each widget -> standalone ESM module exporting mount().
-      if (manifest.capabilities.widgets && manifest.widgets.length > 0) {
+      if (webWidgets(manifest).length > 0) {
         await fs.mkdir(path.join(out, 'widgets'), { recursive: true });
         for (const [index, widget] of manifest.widgets.entries()) {
+          if (widget.runtime === 'native') continue;
           const entry = path.join(src, widget.entry);
           if (!(await pathExists(entry))) {
             throw manifestInvalid(

@@ -35,7 +35,19 @@ export type NormalizedWidget = {
    * to the nearest entry. `defaultSize` is always one of these when non-empty.
    */
   supportedSizes: GridSize[];
+  /**
+   * `native`: rendered from the App's native package by the App's player
+   * page (`/app/<slug>/embed/?surface=widget:<id>`); `url` serves no script
+   * for it. Absent means `web`, as in every deployment made before native
+   * widgets existed.
+   */
+  runtime?: 'native';
 };
+
+/** How a deployed widget runs: deployments record only `native`. */
+export function widgetRuntime(widget: { runtime?: string }): 'web' | 'native' {
+  return widget.runtime === 'native' ? 'native' : 'web';
+}
 
 /**
  * Nearest declared size to a target footprint, by Euclidean distance in grid
@@ -471,6 +483,7 @@ function normalizeWidget(
     url: widgetUrl(appId, widget.id),
     defaultSize,
     supportedSizes,
+    ...(widget.runtime === 'native' ? { runtime: 'native' as const } : {}),
   };
 }
 

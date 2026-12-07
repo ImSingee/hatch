@@ -39,8 +39,9 @@ async function workspace(): Promise<{ sourceDir: string; outputDir: string }> {
 
 /**
  * The default template as `create_app` scaffolds it, with the id `demo`, and
- * a web-runtime (React) frontend in place of its native one: web Apps keep
- * deploying as they did (the native build has its own tests).
+ * a web-runtime (React) frontend and web widget, with their dependencies, in
+ * place of its native ones: web Apps and web widgets keep deploying as they
+ * did (the native build has its own tests).
  */
 async function templateSource() {
   const dirs = await workspace();

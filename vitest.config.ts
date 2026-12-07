@@ -4,11 +4,6 @@ import { playwright } from '@vitest/browser-playwright';
 import viteReact from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
 
-const DEFAULT_COUNTER_TEMPLATE_ID = 'virtual:default-counter-template';
-const DEFAULT_COUNTER_FIXTURE_ID = '\0default-counter-template-test-fixture';
-const DEFAULT_COUNTER_TEMPLATE_PATH = fileURLToPath(
-  new URL('./templates/default-app/widgets/counter.tsx', import.meta.url),
-);
 // `nsh` exists only inside the NSH runtime; unit tests of the native SDK
 // entries resolve it to a stub they mock.
 const NSH_MODULE_STUB_PATH = fileURLToPath(
@@ -18,47 +13,20 @@ const NSH_MODULE_STUB_PATH = fileURLToPath(
   ),
 );
 
-function defaultCounterTemplateFixture(): Plugin {
-  const isDefaultCounterTemplate = (importer: string | undefined) =>
-    importer
-      ?.split('?')[0]
-      .endsWith('/templates/default-app/widgets/counter.tsx') ?? false;
-
-  return {
-    name: 'default-counter-template-test-fixture',
-    enforce: 'pre',
-    resolveId(source, importer) {
-      if (source === DEFAULT_COUNTER_TEMPLATE_ID) {
-        return DEFAULT_COUNTER_TEMPLATE_PATH;
-      }
-      if (!isDefaultCounterTemplate(importer)) return;
-      if (
-        source === '../gen/service_pb.ts' ||
-        source === '@connectrpc/connect' ||
-        source === '@connectrpc/connect-web'
-      ) {
-        return DEFAULT_COUNTER_FIXTURE_ID;
-      }
-    },
-    load(id) {
-      if (id !== DEFAULT_COUNTER_FIXTURE_ID) return;
-      return `
-        export const CounterService = {};
-        export const createConnectTransport = () => ({});
-        export const createClient = () =>
-          globalThis.__defaultCounterTemplateRpcClient;
-      `;
-    },
-  };
-}
-
 const NATIVE_PLAYER_FIXTURE = `<!doctype html>
 <meta name="hatch-app-runtime" content="native">
 <title>Native player</title>
 <script>
   window.received = [];
+  // Every \`connect\` the card sends; like the player, the page takes only
+  // the first.
+  window.connects = 0;
   addEventListener('message', (event) => {
+    if (event.data?.type === 'connect') window.connects += 1;
+  });
+  addEventListener('message', function onConnect(event) {
     if (event.data?.protocol !== 'hatch.app-surface/1' || !event.ports[0]) return;
+    removeEventListener('message', onConnect);
     const port = event.ports[0];
     window.surfacePort = port;
     port.onmessage = (message) => {
@@ -149,11 +117,7 @@ export default defineConfig({
             '@tiptap/suggestion',
           ],
         },
-        plugins: [
-          appEmbedFixture(),
-          defaultCounterTemplateFixture(),
-          viteReact(),
-        ],
+        plugins: [appEmbedFixture(), viteReact()],
         test: {
           name: 'browser',
           globals: true,

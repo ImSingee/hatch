@@ -232,6 +232,14 @@
   border: 0;
 }
 
+/* A native widget's player page is transparent on the card, and declares no
+ * color scheme. A frame whose color scheme differs from its document's gets
+ * an opaque backdrop, so the frame keeps the document's (light) scheme in a
+ * dark Desk too; the widget's colors come from the Desk theme it is sent. */
+.frame[data-native] {
+  color-scheme: light;
+}
+
 .frame[data-editing] {
   pointer-events: none;
   user-select: none;

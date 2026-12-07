@@ -61,10 +61,10 @@ function run(args: string[], cwd: string): string {
 
 /** Copies a fixture App into a temporary App root laid out like the
  * platform's. */
-function fixture(name: string): string {
+function fixture(name: string, options: { widgets?: boolean } = {}): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `hatch-ui-${name}-`));
   fs.cpSync(path.join(UI, 'test/fixtures', name), root, { recursive: true });
-  prepareAppRoot(root, { id: `dev.hatch.test.${name}`, name });
+  prepareAppRoot(root, { id: `dev.hatch.test.${name}`, name, ...options });
   return root;
 }
 
@@ -123,6 +123,15 @@ describe.skipIf(!nsh)('with NSH', () => {
     expect(run(['test', 'app/route.test.tsx'], fixture('route'))).toMatch(
       /^ok\n[\s\S]*5 passed/,
     );
+  }, 240_000);
+
+  it('renders the surface a host asks for and runs the widget hooks', () => {
+    const root = fixture('widget', { widgets: true });
+    expect(run(['check', 'app/__hatch_entry.tsx'], root)).toMatch(/^ok\n/);
+    const output = run(['test', 'app/widget.test.tsx'], root);
+    expect(output).toMatch(/^ok\n[\s\S]*6 passed/);
+    // The generated entry renders after NSH took in the theme's tokens.
+    expect(output).not.toMatch(/unknown class/);
   }, 240_000);
 
   it('draws notification cards as the platform compiles them, on every look', () => {

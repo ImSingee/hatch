@@ -170,7 +170,7 @@ app/main.tsx           native frontend entry, built from @hatch/ui
 nsh.json               native runtime configuration; generated and ignored
 app/tsconfig.json      native type-check configuration; generated and ignored
 data/schema.ts         managed Data Table schema
-widgets/counter.tsx    default demo widget
+app/widgets/counter.tsx default demo widget (native)
 docs/                  optional external docs declared in the manifest (not
                        in the template; see External docs)
 package.json           npm dependencies
@@ -238,7 +238,7 @@ Use `@hatch/app` for `defineAppManifest`, `@hatch/app/data` for Data Tables,
 native frontend imports its UI from `@hatch/ui` and reaches the backend and
 Data Tables through `@hatch/app/native` and `@hatch/app/native/rpc`; those
 three resolve only in the native frontend, through the generated `nsh.json`,
-never in the backend or widgets. Hatch
+never in the backend or web widgets. Hatch
 installs `@hatch/app/storage/install` itself; never import it. Existing
 `@hatch/data` imports remain supported by platform-generated re-export stubs for current
 compatibility versions. Do not author those stubs or rewrite historical source
@@ -284,16 +284,21 @@ Runtime selection is preserved in each deployment artifact and on rollback.
 - `web` (the default when `runtime` is absent): a React SPA served from
   `app.html`. Apps created before the native runtime and imported Apps are
   web Apps. Keep an existing App's runtime during ordinary changes; read
-  [Web frontend and widgets](references/frontend-web.md).
+  [Web frontend](references/frontend-web.md).
 
-Widgets are React in both. The backend, proto, Data Tables and the rest of
-the manifest do not depend on the runtime, and each deployment records its
-own runtime, so rolling back across a runtime change works.
+Each widget has its own `runtime`: `native` widgets (a native App's, built
+from `@hatch/ui`) or `web` widgets (React, in any App); see
+[Widgets](references/frontend-widgets.md). The backend, proto, Data Tables
+and the rest of the manifest do not depend on the runtime, and each
+deployment records its own runtime, so rolling back across a runtime change
+works.
 
 ### Migrating a web App to native
 
 Migrate only when the user asks. The backend, proto, schema, widgets and data
-stay as they are; only the frontend is rewritten:
+stay as they are; only the frontend is rewritten. Web widgets keep working in
+a native App; move them to native afterwards only if the user asks (see
+[Widgets](references/frontend-widgets.md#migrating-a-web-widget-to-native)):
 
 1. Read the React frontend and list its screens, navigation, and the RPC and
    Data Table calls each screen makes.
@@ -394,7 +399,8 @@ in `manifest.ts`:
     {
       "id": "counter",
       "name": "Counter",
-      "entry": "widgets/counter.tsx",
+      "entry": "app/widgets/counter.tsx",
+      "runtime": "native",
       "defaultSize": { "w": 4, "h": 3 }
     }
   ]
@@ -403,7 +409,9 @@ in `manifest.ts`:
 
 Use the generated immutable App id. `rpc.service` is the fully qualified proto
 service name. A web App sets `"html": "app/index.html"` in place of
-`"runtime": "native"`. Each `app.routes` item is discoverability metadata and
+`"runtime": "native"`, and its widgets are web widgets: a React entry such as
+`"entry": "widgets/counter.tsx"` and no `runtime` (see
+[Widgets](references/frontend-widgets.md)). Each `app.routes` item is discoverability metadata and
 uses `$param` syntax for dynamic paths (`/notes/$id`). Widget ids are stable URL and
 dashboard identifiers.
 
@@ -711,10 +719,13 @@ Read only the reference relevant to the requested capability:
   a native App declares in `app.native` (background work, widgets, media,
   health data, alarms, Siri and more), granting them with `hatch app native`,
   `native.supports(id)`, and the device consent sensitive ones need.
-- [Web frontend and widgets](references/frontend-web.md): React SPA (web
-  runtime) with Router/Query, Connect clients and App-scoped browser storage;
-  keyboard shortcuts; and widgets, which are React in every App: responsive
-  sizing and refresh behavior.
+- [Web frontend](references/frontend-web.md): React SPA (web runtime) with
+  Router/Query, Connect clients and App-scoped browser storage; keyboard
+  shortcuts.
+- [Widgets](references/frontend-widgets.md): Desk widgets, native
+  (`@hatch/ui`, in native Apps) or web (React): the widget hooks, how native
+  widget engines run (top-level code runs in each), sizing, refresh, and
+  migrating a web widget to native.
 - [Backend integrations](references/backend-integrations.md): Connect backend,
   cron authentication, webhooks, long-running mode, and enqueuing tasks.
   Webhooks always strip Authorization and x-api-key (all casing), including

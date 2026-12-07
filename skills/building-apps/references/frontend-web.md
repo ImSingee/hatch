@@ -1,11 +1,11 @@
-# Web frontend and widgets
+# Web frontend
 
-Read this reference for dashboard widgets, which are React in every App, and
-for an App whose frontend uses the web runtime: its manifest has no
-`app.runtime` or sets `app.runtime: 'web'` and names an `app.html` page.
+Read this reference for an App whose frontend uses the web runtime: its
+manifest has no `app.runtime` or sets `app.runtime: 'web'` and names an `app.html` page.
 Imported Apps and Apps created before the native runtime are web Apps; keep
 them web unless the user asks to migrate (see Migrating a web App to native
 in the Skill). New Apps are native: see [Native frontend](frontend-native.md).
+Widgets, web and native, are in [Widgets](frontend-widgets.md).
 
 ## React SPA
 
@@ -117,54 +117,3 @@ chords the App really handles. A chord joins modifiers (`mod`, `ctrl`, `meta`,
 `capabilities.widgets`. Reserving a chord that Hatch does not use yet is
 allowed, and it protects that chord if Hatch adds a shortcut for it later.
 Changes apply after the next deployment.
-
-## Widgets
-
-Each widget is a standalone bundle and must export `mount(element, context)`
-and return an unmount function:
-
-```tsx
-import { createRoot } from 'react-dom/client';
-
-type WidgetSize = { w: number; h: number; width: number; height: number };
-type WidgetContext = {
-  size: WidgetSize;
-  onResize: (callback: (size: WidgetSize) => void) => () => void;
-  onRefresh: (callback: () => void | Promise<unknown>) => () => void;
-};
-
-export function mount(
-  element: HTMLElement,
-  context?: WidgetContext,
-): () => void {
-  const root = createRoot(element);
-  root.render(<Widget context={context} />);
-  return () => root.unmount();
-}
-```
-
-Set `defaultSize` to an integer `w`/`h` footprint from 1 through 12. Build a
-responsive widget by default and omit `supportedSizes`; use `context.size` and
-`context.onResize` to adapt to grid and pixel dimensions. Declare
-`supportedSizes` only after implementing and verifying every listed footprint.
-
-Register `context.onRefresh` only when the widget performs real refresh work.
-Return the actual refresh Promise so the dashboard spinner tracks completion.
-For TanStack Query, return `invalidateQueries`/`refetchQueries`; use
-`Promise.all` for multiple independent queries.
-
-Treat initial load and background refresh differently:
-
-- Before any successful data, show a loading state; an error may replace it
-  with an error plus Retry action.
-- After data has loaded, keep it visible throughout refresh. Replace it only
-  after a successful request.
-- On refresh failure, retain the previous data and use a non-destructive error
-  indicator.
-- Do not add a routine refresh button inside the widget; the dashboard provides
-  it when `onRefresh` is registered.
-
-Widgets use the web Connect transport and `createDataClient` from
-`@hatch/app/data`, as a React SPA does, in native Apps too: the
-`@hatch/app/native` clients and `@hatch/ui` work only in the native
-frontend.

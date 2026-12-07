@@ -58,7 +58,11 @@ import {
   AppManifestValidationError,
   manifestInvalid,
 } from './manifest-validation';
-import { nativePackageCapabilities, nshAppId } from './native/nsh-config';
+import {
+  hasNativeWidgets,
+  nativePackageCapabilities,
+  nshAppId,
+} from './native/nsh-config';
 import { NSH_VERSION } from './native/nsh-toolchain';
 import {
   NATIVE_PACKAGE_INPUT_DIR,
@@ -305,6 +309,21 @@ async function copyFile(from: string, to: string): Promise<void> {
 }
 
 /**
+ * Whether a build package's manifest (as its toolchain wrote it) records
+ * any widget's runtime: a toolchain from before native widgets never does.
+ */
+function packageRecordsWidgetRuntime(manifest: unknown): boolean {
+  const widgets = (manifest as { widgets?: unknown } | null)?.widgets;
+  return (
+    Array.isArray(widgets) &&
+    widgets.some(
+      (widget: unknown) =>
+        typeof widget === 'object' && widget !== null && 'runtime' in widget,
+    )
+  );
+}
+
+/**
  * Keep a native frontend's package as the unsigned input of the packages the
  * platform signs (`<out>/native-package/`). The build signed it with a key
  * of its own; that only proves the files arrived as the build wrote them.
@@ -423,6 +442,18 @@ export async function finalizeBuild(
         'toolchain_mismatch',
       );
     }
+    // One from before native widgets drops widgets[].runtime the same way.
+    if (
+      committed.widgets.some((widget) => widget.runtime === 'native') &&
+      !packageRecordsWidgetRuntime(pkg.manifest)
+    ) {
+      throw new BuildPackageError(
+        `The build package's ${manifestFile} has no widgets[].runtime, ` +
+          `which commit ${options.commit ?? ''} sets to "native": it was ` +
+          'built by an older hatch CLI or Builder. Upgrade it and build again.',
+        'toolchain_mismatch',
+      );
+    }
     if (canonicalJson(committed) !== canonicalJson(manifest)) {
       throw new BuildPackageError(
         `The build package's ${manifestFile} is not the one commit ` +
@@ -522,7 +553,11 @@ export async function finalizeBuild(
       const { nshVersion } = await assembleNativePlayer({
         packageDir: root,
         out,
-        app: { id, name: manifest.name },
+        app: {
+          id,
+          name: manifest.name,
+          widgets: hasNativeWidgets(manifest),
+        },
         api,
         dataTable: manifest.capabilities.dataTable,
         deploymentId: options.deploymentId,
@@ -556,6 +591,8 @@ export async function finalizeBuild(
 
     if (manifest.capabilities.widgets) {
       for (const [index, widget] of manifest.widgets.entries()) {
+        // A native widget is part of the native frontend's package.
+        if (widget.runtime === 'native') continue;
         const file = path.join(root, 'widgets', `${widget.id}.js`);
         if (!(await pathIsFile(file))) {
           throw manifestInvalid(

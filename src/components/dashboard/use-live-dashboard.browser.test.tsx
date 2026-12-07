@@ -16,6 +16,9 @@ vi.mock('~components/system/platform-events', () => ({
 }));
 vi.mock('~queries/dashboards', () => ({
   dashboardsQueryOptions: { queryKey: ['dashboards'] },
+  availableWidgetsQueryOptions: {
+    queryKey: ['dashboard', 'available-widgets'],
+  },
   dashboardQueryOptions: (id: string) => ({
     queryKey: ['dashboard', 'widgets', id],
   }),
@@ -27,7 +30,7 @@ test('a change made while editing is read once editing ends', async () => {
   const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
   const refetchedDesk = () =>
     invalidate.mock.calls.filter(
-      ([filters]) => filters?.queryKey?.[0] === 'dashboard',
+      ([filters]) => filters?.queryKey?.[1] === 'widgets',
     ).length;
   function Desk({ editing }: { editing: boolean }) {
     useLiveDashboard('home', editing);
@@ -52,4 +55,27 @@ test('a change made while editing is read once editing ends', async () => {
   await screen.rerender(ui(true));
   await screen.rerender(ui(false));
   expect(refetchedDesk()).toBe(1);
+});
+
+test('a dashboard change also re-reads the widget picker, which names Apps by slug', async () => {
+  const { useLiveDashboard } = await import('./use-live-dashboard');
+  const queryClient = new QueryClient();
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+  const rereadPicker = () =>
+    invalidate.mock.calls.filter(
+      ([filters]) => filters?.queryKey?.[1] === 'available-widgets',
+    ).length;
+  function Desk() {
+    useLiveDashboard('home', false);
+    return null;
+  }
+  await render(
+    <QueryClientProvider client={queryClient}>
+      <Desk />
+    </QueryClientProvider>,
+  );
+
+  // A slug rename publishes `dashboards.updated` without a dashboard id.
+  events.listener?.({});
+  expect(rereadPicker()).toBe(1);
 });

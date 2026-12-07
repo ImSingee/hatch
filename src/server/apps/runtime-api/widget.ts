@@ -5,6 +5,7 @@ import { auth } from '~auth/server';
 import { parseAppApiPath } from './path';
 import { liveAppDeployment } from '~server/apps/access';
 import { readLiveBuildFile } from '~server/apps/build-identity';
+import { widgetRuntime } from '~server/apps/manifest';
 
 export async function handleWidgetRequest({
   request,
@@ -36,8 +37,27 @@ export async function handleWidgetRequest({
       status: 503,
     });
   }
-  if (!live.manifest.widgets.some((w) => w.id === widgetId)) {
+  const widget = live.manifest.widgets.find((w) => w.id === widgetId);
+  if (!widget) {
     return new Response('Not found', { status: 404 });
+  }
+  // A native widget has no script: the App's player page renders it.
+  if (widgetRuntime(widget) === 'native') {
+    // `app.url` carries the App's current slug.
+    const embed = live.manifest.app
+      ? ` (${live.manifest.app.url}/embed/?surface=widget:${widgetId})`
+      : '';
+    return new Response(
+      `Widget ${widgetId} runs on the native runtime and has no script; ` +
+        `the Desk renders it with the App's player page${embed}.`,
+      {
+        status: 409,
+        headers: {
+          'content-type': 'text/plain; charset=utf-8',
+          'cache-control': 'no-cache',
+        },
+      },
+    );
   }
 
   const widgetsDir = path.join(appBuildDir(id), 'widgets');

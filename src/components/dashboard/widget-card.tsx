@@ -29,20 +29,11 @@ import {
   toModuleDataUrl,
   widgetFrameHtml,
 } from './widget-frame';
+import { useNativeWidgetFrame } from './native-widget-frame';
+import type { WidgetFrameState } from './widget-frame-state';
 import classes from './widget-card.module.css';
 
-export function WidgetCard({
-  item,
-  geometry,
-  editing,
-  removeDisabled = false,
-  onRemove,
-  refreshSignal = 0,
-  nativeHost = false,
-  sizes = [],
-  onSizeChange,
-  onMove,
-}: {
+type WidgetCardProps = {
   item: DashboardItem;
   geometry: DashboardLayoutItem;
   editing: boolean;
@@ -68,10 +59,64 @@ export function WidgetCard({
   onSizeChange?: (size: GridSize) => void;
   /** Move by whole grid cells, for keyboard users of the drag handle. */
   onMove?: (dx: number, dy: number) => void;
-}) {
-  const { t } = useI18n();
+};
+
+/**
+ * One widget on the Desk. A `web` widget's script runs in a frame the card
+ * writes; a `native` widget runs from its App's package in the App's player
+ * page (`native-widget-frame.ts`), only while the card is on screen.
+ */
+export function WidgetCard(props: WidgetCardProps) {
+  return props.item.runtime === 'native' ? (
+    <NativeWidgetCard {...props} />
+  ) : (
+    <WebWidgetCard {...props} />
+  );
+}
+
+function WebWidgetCard(props: WidgetCardProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const frameFocused = useFrameFocused(frameRef);
+  const frame = useWebWidgetFrame({
+    item: props.item,
+    geometry: props.geometry,
+    frameRef,
+  });
+  return <WidgetCardView {...props} frame={frame} frameRef={frameRef} />;
+}
+
+function NativeWidgetCard(props: WidgetCardProps) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const frame = useNativeWidgetFrame({
+    item: props.item,
+    units: { w: props.geometry.w, h: props.geometry.h },
+    frameRef,
+    cardRef,
+    nativeHost: props.nativeHost ?? false,
+  });
+  return (
+    <WidgetCardView
+      {...props}
+      frame={frame}
+      frameRef={frameRef}
+      cardRef={cardRef}
+    />
+  );
+}
+
+/**
+ * A web widget: its bundle, fetched by the card, runs in a frame document
+ * the card writes (`widgetFrameHtml`).
+ */
+function useWebWidgetFrame({
+  item,
+  geometry,
+  frameRef,
+}: {
+  item: DashboardItem;
+  geometry: DashboardLayoutItem;
+  frameRef: RefObject<HTMLIFrameElement | null>;
+}): WidgetFrameState {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     'loading',
   );
@@ -194,34 +239,7 @@ export function WidgetCard({
       window.removeEventListener('message', onMessage);
       frame.srcdoc = '';
     };
-  }, [attempt, code, getUnits]);
-
-  const effectiveStatus = bundle.isError ? 'error' : status;
-
-  // Platform shortcuts keep working while focus is inside the widget. Each
-  // srcdoc load is a fresh document, so attach again on every load.
-  const getReservedShortcuts = useEventCallback(() => item.reservedShortcuts);
-  useEffect(() => {
-    const frame = frameRef.current;
-    if (!frame) return;
-    let detach: (() => void) | null = null;
-    const onLoad = () => {
-      detach?.();
-      detach = null;
-      const win = frame.contentWindow;
-      if (!win) return;
-      try {
-        detach = attachPlatformShortcuts(win, getReservedShortcuts);
-      } catch {
-        // cross-origin frame
-      }
-    };
-    frame.addEventListener('load', onLoad);
-    return () => {
-      frame.removeEventListener('load', onLoad);
-      detach?.();
-    };
-  }, [getReservedShortcuts]);
+  }, [attempt, code, frameRef, getUnits]);
 
   // Push grid-unit changes (a resize that lands new w/h) to the running widget
   // without reloading it. Pixel size is measured inside the frame, so it needs
@@ -239,7 +257,7 @@ export function WidgetCard({
       },
       '*',
     );
-  }, [geometry.h, geometry.w, status]);
+  }, [frameRef, geometry.h, geometry.w, status]);
 
   // Ask a refresh-capable widget to refetch in place. The request id ties the
   // loading state to this exact refresh, and the ref prevents manual, global,
@@ -268,6 +286,75 @@ export function WidgetCard({
     );
   });
 
+  return {
+    status: bundle.isError ? 'error' : status,
+    refreshSupported,
+    refreshing,
+    requestRefresh,
+    retry: () => {
+      if (bundle.isError) void bundle.refetch();
+      else setAttempt((value) => value + 1);
+    },
+    frameKey: 'web',
+  };
+}
+
+/** The card around a widget's frame: its title, actions and states. */
+function WidgetCardView({
+  item,
+  geometry,
+  editing,
+  removeDisabled = false,
+  onRemove,
+  refreshSignal = 0,
+  nativeHost = false,
+  sizes = [],
+  onSizeChange,
+  onMove,
+  frame,
+  frameRef,
+  cardRef,
+}: WidgetCardProps & {
+  frame: WidgetFrameState;
+  frameRef: RefObject<HTMLIFrameElement | null>;
+  cardRef?: RefObject<HTMLElement | null>;
+}) {
+  const { t } = useI18n();
+  const frameFocused = useFrameFocused(frameRef);
+  const {
+    status: effectiveStatus,
+    refreshSupported,
+    refreshing,
+    requestRefresh,
+    retry,
+    frameKey,
+  } = frame;
+
+  // Platform shortcuts keep working while focus is inside the widget. Each
+  // srcdoc load is a fresh document, so attach again on every load.
+  const getReservedShortcuts = useEventCallback(() => item.reservedShortcuts);
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    let detach: (() => void) | null = null;
+    const onLoad = () => {
+      detach?.();
+      detach = null;
+      const win = frame.contentWindow;
+      if (!win) return;
+      try {
+        detach = attachPlatformShortcuts(win, getReservedShortcuts);
+      } catch {
+        // cross-origin frame
+      }
+    };
+    frame.addEventListener('load', onLoad);
+    return () => {
+      frame.removeEventListener('load', onLoad);
+      detach?.();
+    };
+  }, [frameKey, frameRef, getReservedShortcuts]);
+
   // Fan a dashboard-wide manual or automatic refresh out to this widget. Skip
   // the first run so a freshly mounted card isn't refreshed immediately.
   // requestRefresh reads the live status/capability refs, so unsupported or
@@ -281,11 +368,6 @@ export function WidgetCard({
     requestRefresh();
   }, [refreshSignal, requestRefresh]);
 
-  const retry = () => {
-    if (bundle.isError) void bundle.refetch();
-    else setAttempt((value) => value + 1);
-  };
-
   const sizeLabel = (size: GridSize) => `${size.w}×${size.h}`;
   const moveKeys: Record<string, [number, number]> = {
     ArrowLeft: [-1, 0],
@@ -296,6 +378,7 @@ export function WidgetCard({
 
   return (
     <article
+      ref={cardRef}
       className={classes.card}
       data-editing={editing || undefined}
       data-status={effectiveStatus}
@@ -429,7 +512,9 @@ export function WidgetCard({
         data-focused={frameFocused || undefined}
       >
         <iframe
+          key={frameKey}
           ref={frameRef}
+          src={frame.src}
           // Several Apps can offer a widget of the same name.
           title={t('dashboard.widget.frameTitle', {
             name: item.name,
@@ -442,6 +527,7 @@ export function WidgetCard({
           // boundary.
           sandbox="allow-scripts allow-same-origin"
           className={classes.frame}
+          data-native={item.runtime === 'native' || undefined}
           data-editing={editing || undefined}
           style={{
             visibility: effectiveStatus === 'ready' ? 'visible' : 'hidden',

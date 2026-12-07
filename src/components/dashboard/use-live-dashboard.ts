@@ -5,6 +5,7 @@ import {
   usePlatformResync,
 } from '~components/system/platform-events';
 import {
+  availableWidgetsQueryOptions,
   dashboardQueryOptions,
   dashboardsQueryOptions,
 } from '~queries/dashboards';
@@ -29,6 +30,12 @@ export function useLiveDashboard(dashboardId: string, editing: boolean) {
   const refresh = (changed?: string) => {
     void queryClient.invalidateQueries({
       queryKey: dashboardsQueryOptions.queryKey,
+      exact: true,
+    });
+    // The widget picker names each App by slug too (a rename publishes
+    // `dashboards.updated`), and a widget added from it uses that slug.
+    void queryClient.invalidateQueries({
+      queryKey: availableWidgetsQueryOptions.queryKey,
       exact: true,
     });
     if (changed !== undefined && changed !== dashboardId) return;

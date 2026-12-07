@@ -53,6 +53,19 @@ function themeIdentity(value: Record<string, unknown>): ThemeIdentity | null {
   return identity;
 }
 
+/** A widget's footprint on the Desk grid. */
+export type WidgetUnits = { w: number; h: number };
+
+/**
+ * Largest footprint the Desk gives a widget: its grid's columns, and its
+ * tallest placement (`DASHBOARD_MAX_HEIGHT`), which a resized free-form
+ * widget can reach beyond the manifest's 12.
+ */
+const MAX_WIDGET_COLUMNS = 12;
+const MAX_WIDGET_ROWS = 100;
+const MAX_REQUEST_ID_LENGTH = 128;
+const MAX_MESSAGE_LENGTH = 2_048;
+
 /** Surface -> player. */
 export type SurfaceMessage =
   /** First message on the port: how the player should start the App. */
@@ -63,12 +76,18 @@ export type SurfaceMessage =
       /** Instance accent name; unknown names fall back to the default. */
       accent: string;
       visible: boolean;
+      /** A widget surface's grid units when it starts. */
+      units?: WidgetUnits;
     } & ThemeIdentity)
   | { type: 'navigate'; route: string }
   | ({ type: 'theme'; accent: string } & ThemeIdentity)
   | { type: 'visibility'; visible: boolean }
   /** A newer deployment of this App is live. */
-  | { type: 'update-available' };
+  | { type: 'update-available' }
+  /** A widget surface's placement changed size (`hatch.widget.units`). */
+  | ({ type: 'widget-units' } & WidgetUnits)
+  /** Refresh the widget (`hatch.widget.refresh`). */
+  | { type: 'widget-refresh'; requestId: string };
 
 /** Player -> surface. */
 export type PlayerMessage =
@@ -77,10 +96,37 @@ export type PlayerMessage =
   | { type: 'route'; route: string }
   | { type: 'title'; title: string | null }
   /** The App asked to open another App (`hatch.nav.open`). */
-  | { type: 'open'; slug: string; route: string };
+  | { type: 'open'; slug: string; route: string }
+  /** The App's module ran: its surface is on screen. */
+  | { type: 'started' }
+  /** The App could not start, or stopped with an error. */
+  | { type: 'failed'; message: string }
+  /** A widget has (or no longer has) a refresh handler. */
+  | { type: 'widget-refreshable'; supported: boolean }
+  /** A widget finished a refresh the surface asked for. */
+  | { type: 'widget-refreshed'; requestId: string; ok: boolean };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+/** Grid units, if `value` holds whole spans the Desk can give a widget. */
+export function widgetUnitsIn(value: unknown): WidgetUnits | null {
+  if (!isObject(value)) return null;
+  const { w, h } = value;
+  const span = (n: unknown, max: number): n is number =>
+    typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= max;
+  return span(w, MAX_WIDGET_COLUMNS) && span(h, MAX_WIDGET_ROWS)
+    ? { w, h }
+    : null;
+}
+
+function requestIdIn(value: unknown): string | null {
+  return typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_REQUEST_ID_LENGTH
+    ? value
+    : null;
 }
 
 /** Validate a message from the surface; anything else is ignored. */
@@ -89,18 +135,30 @@ export function parseSurfaceMessage(value: unknown): SurfaceMessage | null {
   switch (value.type) {
     case 'init': {
       const identity = themeIdentity(value);
+      const units =
+        value.units === undefined ? undefined : widgetUnitsIn(value.units);
       return typeof value.route === 'string' &&
         typeof value.accent === 'string' &&
         typeof value.visible === 'boolean' &&
-        identity
+        identity &&
+        units !== null
         ? {
             type: 'init',
             route: value.route,
             accent: value.accent,
             visible: value.visible,
+            ...(units ? { units } : {}),
             ...identity,
           }
         : null;
+    }
+    case 'widget-units': {
+      const units = widgetUnitsIn(value);
+      return units ? { type: 'widget-units', ...units } : null;
+    }
+    case 'widget-refresh': {
+      const requestId = requestIdIn(value.requestId);
+      return requestId ? { type: 'widget-refresh', requestId } : null;
     }
     case 'navigate':
       return typeof value.route === 'string'
@@ -148,6 +206,25 @@ export function parsePlayerMessage(value: unknown): PlayerMessage | null {
       return typeof value.slug === 'string' && typeof value.route === 'string'
         ? { type: 'open', slug: value.slug, route: value.route }
         : null;
+    case 'started':
+      return { type: 'started' };
+    case 'failed':
+      return typeof value.message === 'string'
+        ? {
+            type: 'failed',
+            message: value.message.slice(0, MAX_MESSAGE_LENGTH),
+          }
+        : null;
+    case 'widget-refreshable':
+      return typeof value.supported === 'boolean'
+        ? { type: 'widget-refreshable', supported: value.supported }
+        : null;
+    case 'widget-refreshed': {
+      const requestId = requestIdIn(value.requestId);
+      return requestId && typeof value.ok === 'boolean'
+        ? { type: 'widget-refreshed', requestId, ok: value.ok }
+        : null;
+    }
     default:
       return null;
   }

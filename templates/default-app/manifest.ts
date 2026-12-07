@@ -39,7 +39,9 @@ export default defineAppManifest({
     {
       id: 'counter',
       name: 'Counter',
-      entry: 'widgets/counter.tsx',
+      entry: 'app/widgets/counter.tsx',
+      // Rendered by the App's native bundle on a surface of its own.
+      runtime: 'native',
       defaultSize: { w: 4, h: 3 },
     },
   ],

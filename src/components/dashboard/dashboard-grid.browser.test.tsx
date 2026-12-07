@@ -74,6 +74,7 @@ const widgets: DashboardItem[] = ['a', 'b'].map((id, sortOrder) => ({
         ]
       : [],
   reservedShortcuts: [],
+  runtime: 'web',
 }));
 
 const layouts: DashboardLayouts = {

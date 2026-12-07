@@ -31,9 +31,18 @@ const HOST_GRANT = [
   'hatch.native.supports',
 ];
 
+/** What an App with native widgets is granted besides (the platform's
+ * `NATIVE_WIDGET_HOST_CALLS`). */
+const WIDGET_GRANT = ['hatch.widget.refreshable', 'hatch.widget.refreshed'];
+
+/**
+ * `widgets`: the App has native widgets, so its root also gets
+ * `@hatch/app/widget` (from `sdk-internal/app/src/widget.ts`) and the
+ * widget grant, as a deploy gives such an App.
+ */
 export function prepareAppRoot(
   root: string,
-  app: { id: string; name: string },
+  app: { id: string; name: string; widgets?: boolean },
 ): void {
   const target = path.join(root, '.hatch/sdk/@hatch/ui');
   fs.rmSync(target, { recursive: true, force: true });
@@ -43,6 +52,14 @@ export function prepareAppRoot(
     path.join(target, 'package.json'),
   );
   fs.cpSync(SOURCE, path.join(target, 'dist'), { recursive: true });
+  const widgetHooks = path.join(root, '.hatch/sdk/@hatch/app/dist/widget.ts');
+  if (app.widgets) {
+    fs.mkdirSync(path.dirname(widgetHooks), { recursive: true });
+    fs.copyFileSync(
+      path.join(UI, '..', 'app', 'src', 'widget.ts'),
+      widgetHooks,
+    );
+  }
 
   const read = (file: string) =>
     JSON.parse(fs.readFileSync(path.join(SOURCE, file), 'utf8')) as unknown;
@@ -53,13 +70,19 @@ export function prepareAppRoot(
     version: '1.0.0',
     build: 1,
     appearance: 'light',
-    capabilities: { host: HOST_GRANT },
+    capabilities: {
+      host: [...HOST_GRANT, ...(app.widgets ? WIDGET_GRANT : [])],
+    },
     theme: read('theme.json'),
     tailwind: read('tailwind.json'),
     resolve: {
       alias: {
         '@hatch/ui': './.hatch/sdk/@hatch/ui/dist/index.ts',
         '@hatch/ui/card': './.hatch/sdk/@hatch/ui/dist/card/index.ts',
+        '@hatch/ui/surfaces': './.hatch/sdk/@hatch/ui/dist/surfaces.ts',
+        ...(app.widgets
+          ? { '@hatch/app/widget': './.hatch/sdk/@hatch/app/dist/widget.ts' }
+          : {}),
       },
     },
   };
@@ -78,6 +101,10 @@ export function prepareAppRoot(
         'nsh/*': ['./.nsh/types/nsh/*.d.ts'],
         '@hatch/ui': ['../.hatch/sdk/@hatch/ui/dist/index.ts'],
         '@hatch/ui/card': ['../.hatch/sdk/@hatch/ui/dist/card/index.ts'],
+        '@hatch/ui/surfaces': ['../.hatch/sdk/@hatch/ui/dist/surfaces.ts'],
+        ...(app.widgets
+          ? { '@hatch/app/widget': ['../.hatch/sdk/@hatch/app/dist/widget.ts'] }
+          : {}),
       },
     },
     include: [

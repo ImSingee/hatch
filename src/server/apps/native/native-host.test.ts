@@ -235,4 +235,35 @@ describe('native App host', () => {
       theme: config.themes.indigo,
     });
   });
+
+  it('passes widget refresh reports to the Desk, validated', async () => {
+    const { host, shell } = setup(() => Response.json({}));
+    await expect(
+      host.call('hatch.widget.refreshable', { supported: true }),
+    ).resolves.toEqual({ ok: true });
+    await expect(
+      host.call('hatch.widget.refreshed', { requestId: 'beds:1', ok: false }),
+    ).resolves.toEqual({ ok: true });
+    expect(shell.post.mock.calls).toEqual([
+      [{ type: 'widget-refreshable', supported: true }],
+      [{ type: 'widget-refreshed', requestId: 'beds:1', ok: false }],
+    ]);
+    for (const [name, args] of [
+      ['hatch.widget.refreshable', { supported: 'yes' }],
+      ['hatch.widget.refreshed', { requestId: '', ok: true }],
+      ['hatch.widget.refreshed', { requestId: 'x'.repeat(129), ok: true }],
+      ['hatch.widget.refreshed', { requestId: 'beds:2', ok: 'no' }],
+    ] as const) {
+      await expect(host.call(name, args)).resolves.toMatchObject({
+        ok: false,
+        code: 'invalid_argument',
+      });
+    }
+    expect(shell.post).toHaveBeenCalledTimes(2);
+    // Opened on its own, no Desk hears the report.
+    shell.post.mockReturnValue(false);
+    await expect(
+      host.call('hatch.widget.refreshable', { supported: false }),
+    ).resolves.toMatchObject({ ok: false, code: 'unavailable' });
+  });
 });

@@ -15,6 +15,7 @@ import {
   parseSurfaceMessage,
   type PlayerMessage,
   type SurfaceMessage,
+  type WidgetUnits,
 } from './native-surface.js';
 
 /** What the platform build writes into `#hatch-player` (JSON). */
@@ -88,6 +89,9 @@ const DATA_EVENTS_WAIT_MS = 25_000;
 const SURFACE_WAIT_MS = 3_000;
 const MAX_ROUTE_LENGTH = 4_096;
 const MAX_TITLE_LENGTH = 256;
+const MAX_REQUEST_ID_LENGTH = 128;
+// A widget id (the manifest's `widgets[].id`).
+const WIDGET_ID = /^[a-zA-Z0-9_-]+$/;
 const SERVICE_NAME = /^[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*$/;
 const METHOD_NAME = /^[A-Za-z_]\w*$/;
 // APP_SLUG_RE with APP_SLUG_MAX_LENGTH (64) in @hatch/manifest.
@@ -424,6 +428,35 @@ export function createNativeHost(
               ? { ok: true }
               : refuse('unavailable', 'No shell is framing this App.');
           }
+          case 'hatch.widget.refreshable': {
+            const { supported } = input;
+            if (typeof supported !== 'boolean') {
+              return refuse(
+                'invalid_argument',
+                'hatch.widget.refreshable needs { supported }.',
+              );
+            }
+            return shell.post({ type: 'widget-refreshable', supported })
+              ? { ok: true }
+              : refuse('unavailable', 'No Desk is showing this widget.');
+          }
+          case 'hatch.widget.refreshed': {
+            const { requestId, ok } = input;
+            if (
+              typeof requestId !== 'string' ||
+              !requestId ||
+              requestId.length > MAX_REQUEST_ID_LENGTH ||
+              typeof ok !== 'boolean'
+            ) {
+              return refuse(
+                'invalid_argument',
+                'hatch.widget.refreshed needs { requestId, ok }.',
+              );
+            }
+            return shell.post({ type: 'widget-refreshed', requestId, ok })
+              ? { ok: true }
+              : refuse('unavailable', 'No Desk is showing this widget.');
+          }
           case 'hatch.native.supports':
             // The web player provides no native capabilities.
             return { ok: true, capabilities: [], offered: [], granted: [] };
@@ -465,27 +498,139 @@ function storedAccent(): string | null {
  */
 const SHELL_PLATFORMS = ['ios', 'android', 'macos', 'windows'];
 
+/** What the App reads as `host.params`. */
+export type LaunchParams = {
+  route: string;
+  platform?: string;
+  packageBuild?: number;
+  /** `widget:<id>` on a widget's surface; absent for the App itself. */
+  surface?: string;
+  /** A widget surface's grid units when it starts. */
+  units?: WidgetUnits;
+};
+
+/**
+ * The surface the page's `surface` query parameter names: `widget:<id>`
+ * (the Desk shows one of the App's widgets) or `app`; anything else is the
+ * App.
+ */
+export function surfaceParam(search: string): string | undefined {
+  const surface = new URLSearchParams(search).get('surface');
+  if (surface === 'app') return 'app';
+  if (
+    surface?.startsWith('widget:') &&
+    WIDGET_ID.test(surface.slice('widget:'.length))
+  )
+    return surface;
+  return undefined;
+}
+
+/** The widget reports (`NATIVE_WIDGET_HOST_CALLS` of the platform). */
+const WIDGET_HOST_CALLS = [
+  'hatch.widget.refreshable',
+  'hatch.widget.refreshed',
+];
+
+/**
+ * The grant the page's engine runs under: the App's (`config.grant`), less
+ * the widget reports unless the page shows a widget (`?surface=widget:<id>`),
+ * as on a shell, which grants them only to a widget's engine.
+ */
+export function surfaceGrant(grant: string, search: string): string {
+  if (surfaceParam(search)?.startsWith('widget:')) return grant;
+  const document = JSON.parse(grant) as { host?: unknown };
+  if (!Array.isArray(document.host)) return grant;
+  return JSON.stringify({
+    ...document,
+    host: document.host.filter(
+      (name: unknown) =>
+        typeof name !== 'string' || !WIDGET_HOST_CALLS.includes(name),
+    ),
+  });
+}
+
 /**
  * What the App reads as `host.params` when it starts. `packageBuild` is the
  * content of the page's package build `<meta>` (`NATIVE_PACKAGE_BUILD_META`),
- * passed on as a number when it is a build number (`packageBuild()`).
+ * passed on as a number when it is a build number (`packageBuild()`). On a
+ * widget surface (`?surface=widget:<id>`) the App gets the surface and the
+ * grid units its Desk started it with.
  */
 export function launchParams(
   route: string,
   search: string,
   packageBuild?: string | null,
-): { route: string; platform?: string; packageBuild?: number } {
-  const params: { route: string; platform?: string; packageBuild?: number } = {
-    route,
-  };
+  units?: WidgetUnits,
+): LaunchParams {
+  const params: LaunchParams = { route };
   const platform = new URLSearchParams(search).get('platform');
   if (platform !== null && SHELL_PLATFORMS.includes(platform))
     params.platform = platform;
+  const surface = surfaceParam(search);
+  if (surface) params.surface = surface;
+  if (surface?.startsWith('widget:') && units)
+    params.units = { w: units.w, h: units.h };
   const build = /^[1-9]\d*$/.test(packageBuild ?? '')
     ? Number(packageBuild)
     : NaN;
   if (Number.isSafeInteger(build)) params.packageBuild = build;
   return params;
+}
+
+/**
+ * How the page tells its surface whether the App started. A page that failed
+ * stays failed: an engine error reported while the module ran is not undone
+ * by the module finishing, so `started` never follows `failed`.
+ */
+export function createStartReport(
+  post: (message: PlayerMessage) => void,
+  fail: (message: string) => void,
+): { failed: (message: string) => void; started: () => void } {
+  let hasFailed = false;
+  return {
+    failed(message) {
+      hasFailed = true;
+      fail(message);
+      post({ type: 'failed', message });
+    },
+    started() {
+      if (!hasFailed) post({ type: 'started' });
+    },
+  };
+}
+
+/**
+ * A widget surface's grid units on their way to the App. A change before
+ * the App runs becomes its launch units; a change while it starts is sent
+ * once it has started, when its widget listens; later ones go at once.
+ */
+export function createUnitsRelay(
+  initial: WidgetUnits | undefined,
+  send: (units: WidgetUnits) => void,
+): {
+  update: (units: WidgetUnits) => void;
+  launch: () => WidgetUnits | undefined;
+  started: () => void;
+} {
+  let current = initial;
+  let launched: WidgetUnits | undefined;
+  let state: 'waiting' | 'starting' | 'running' = 'waiting';
+  return {
+    update(units) {
+      current = { w: units.w, h: units.h };
+      if (state === 'running') send(current);
+    },
+    launch() {
+      state = 'starting';
+      launched = current;
+      return current;
+    },
+    started() {
+      state = 'running';
+      if (current && (current.w !== launched?.w || current.h !== launched?.h))
+        send(current);
+    },
+  };
 }
 
 function pagePackageBuild(): string | null {
@@ -652,16 +797,25 @@ export async function fetchInstanceTheme(
 /** Start the player page. */
 export async function startNativePlayer(): Promise<void> {
   const config = readConfig();
+  // A widget shows on its host's card: the page stays transparent (the
+  // player page's CSS), so only the widget's own content draws.
+  if (surfaceParam(location.search)?.startsWith('widget:'))
+    document.documentElement.dataset.hatchSurface = 'widget';
   let accent = storedAccent() ?? config.defaultAccent;
   let player: Player | null = null;
   let port: MessagePort | null = null;
   const pending: SurfaceMessage[] = [];
+  let unitsRelay: ReturnType<typeof createUnitsRelay> | undefined;
 
   const post = (message: PlayerMessage) => {
     if (!port) return false;
     port.postMessage(message);
     return true;
   };
+  // Shown on the page, and told to the surface (a Desk widget shows its
+  // own error state).
+  const startReport = createStartReport(post, fail);
+  const failed = startReport.failed;
   // The user's theme once the platform has answered; until then, and on
   // a platform that does not, the page's own theme for the accent.
   let instance: InstanceNativeTheme | null = null;
@@ -710,6 +864,14 @@ export async function startNativePlayer(): Promise<void> {
       case 'update-available':
         player.hostEvent('hatch.update', {});
         break;
+      case 'widget-units':
+        unitsRelay?.update({ w: message.w, h: message.h });
+        break;
+      case 'widget-refresh':
+        player.hostEvent('hatch.widget.refresh', {
+          requestId: message.requestId,
+        });
+        break;
       case 'init':
         break;
     }
@@ -719,14 +881,19 @@ export async function startNativePlayer(): Promise<void> {
   const connected = await surface.ready;
   port = connected.port;
   let route = rawHash();
+  let units: WidgetUnits | undefined;
   if (connected.init?.type === 'init') {
     route = connected.init.route;
+    units = connected.init.units;
     accent = connected.init.accent;
     themeKey = connected.init.themeKey;
     if (rawHash() !== route) {
       history.replaceState(history.state, '', `#${route}`);
     }
   }
+  unitsRelay = createUnitsRelay(units, (next) =>
+    player?.hostEvent('hatch.widget.units', next),
+  );
   post({
     type: 'hello',
     appId: config.appId,
@@ -826,7 +993,7 @@ export async function startNativePlayer(): Promise<void> {
       history: false,
       overlay: false,
       host: { call: (name: string, args: unknown) => host.call(name, args) },
-      onError: (message: string) => fail(message),
+      onError: (message: string) => failed(message),
     });
     engine = created;
     // Side modules not marked on demand download behind the first screen
@@ -858,15 +1025,22 @@ export async function startNativePlayer(): Promise<void> {
       apply(message);
     }
     await created.runModule(appUrl(config.app.code), {
-      capabilities: config.grant,
+      capabilities: surfaceGrant(config.grant, location.search),
       appId: config.nshAppId,
       chunks: mapValues(config.app.chunks, appUrl),
       nativeExports: config.app.nativeExports,
       linked: true,
-      params: launchParams(route, location.search, pagePackageBuild()),
+      params: launchParams(
+        route,
+        location.search,
+        pagePackageBuild(),
+        unitsRelay?.launch(),
+      ),
     });
+    unitsRelay?.started();
+    startReport.started();
     created.preloadSides(sides);
   } catch (error) {
-    fail(error instanceof Error ? error.message : String(error));
+    failed(error instanceof Error ? error.message : String(error));
   }
 }

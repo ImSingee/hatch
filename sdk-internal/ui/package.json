@@ -10,6 +10,10 @@
     "./card": {
       "types": "./dist/card/index.ts",
       "default": "./dist/card/index.ts"
+    },
+    "./surfaces": {
+      "types": "./dist/surfaces.ts",
+      "default": "./dist/surfaces.ts"
     }
   },
   "sideEffects": false,

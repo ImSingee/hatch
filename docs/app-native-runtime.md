@@ -26,6 +26,16 @@ app: { entry: 'app/main.tsx', runtime: 'native', routes: [...] }
 
 `hatch app get` reports both as `frontend.runtime` and `frontend.nshVersion`.
 
+Widgets have a runtime of their own, `widgets[].runtime` (`web`, the default,
+or `native`). A `native` widget is a component of the App's native frontend:
+its entry is a `.ts`/`.tsx` file under `app/` (other than the App's entry)
+that default-exports it. A manifest with a native widget must have
+`app.runtime: 'native'` and `capabilities.frontend`; the error names the
+widget. The normalized manifest records `runtime: 'native'` on such a widget
+(absent for `web`), so old deployments read as web widgets, and the public
+manifest view, `DashboardWidget.runtime` and `AvailableWidget.runtime`
+report `web` or `native`. No compatibility version changes.
+
 `templates/default-app` is native, so every App `hatch app create` makes
 starts on this runtime with `@hatch/ui`; the manifest default stays `web`,
 so existing and imported Apps keep their runtime.
@@ -166,7 +176,19 @@ and schema). In the disposable build copy it:
    `dependencies` (NSH modules), which `nsh` would fetch and build with
    Cargo. NSH reads every key it holds: a key NSH does not know would make
    `nsh build` print `warn nsh.json: …`.
-2. `nsh check app/main.tsx`: types, including token names.
+   With native widgets the build also writes `app/__hatch_widgets.tsx`, a
+   registry importing each widget's entry and handing them to `@hatch/ui`
+   (`registerWidgets` from `@hatch/ui/surfaces`, with `widgetHost` from
+   `@hatch/app/widget`), and `app/__hatch_entry.tsx`, which imports the
+   registry, then the App's entry, then calls `startSurfaces()`; `nsh.json`
+   then names that entry, and every later step builds it. An authored file
+   with either name fails the deploy. Once widgets are registered, `mount`
+   only records the App, and the generated entry's own code renders the
+   surface: NSH takes in `nsh.json`'s theme and Tailwind tokens when the
+   entry module's code runs, after its imports, and warns about every token
+   class a surface draws before then. One bundle and one signed
+   package carry the App and its widgets.
+2. `nsh check <entry>`: types, including token names.
 3. Source rules NSH does not enforce (`source-rules.ts`), over the App files
    the entry reaches, parsed by the platform's TypeScript (JSX-aware, with
    bindings resolved):
@@ -190,13 +212,19 @@ and schema). In the disposable build copy it:
      not followed, and its streaming calls fail at run time with
      `unimplemented`.
 4. `nsh build --release`; a warning about an unknown class fails the deploy.
-5. Start-up check: `nsh test app/main.tsx --web-host <canned host>`. NSH opens
-   the App headless for about 1.2 s; a throw while rendering or starting fails
-   the deploy. This runs App code, so on the Builder it runs under the sandbox
-   identity (refused in production without it, like manifest evaluation),
-   with the generated grant (no network, files or URLs), a canned host that
-   answers `hatch.rpc` with empty messages and `hatch.data.query` with no
-   rows, and a 60 s limit.
+5. Start-up check: `nsh test app/main.tsx --web-host <canned host>`. NSH
+   opens the App headless for about 1.2 s; a throw while rendering or
+   starting fails the deploy. With native widgets it runs
+   `nsh test app/__hatch_surfaces.test.ts` instead, a generated test file
+   that opens the generated entry once per surface, each on an engine of its
+   own for the same 1.2 s: the App (no `surface`), then each native widget
+   with `host.params` `{ surface: 'widget:<id>', units }` (its
+   `defaultSize`); a failure names the surface. This runs App code, so on
+   the Builder it runs under the sandbox identity (refused in production
+   without it, like manifest evaluation), with the generated grant (no
+   network, files or URLs), a canned host that answers `hatch.rpc` with
+   empty messages, `hatch.data.query` with no rows and the widget reports
+   with `{ ok: true }`, and a limit of 60 s plus 5 s per native widget.
 6. `nsh package --target web` links the App's module for the web player.
    Every file it writes must be a runtime file, an App file or a file of
    its own page (which the player page replaces); any other file, or a
@@ -479,6 +507,24 @@ prefix `hatch.native.<id>.*` of each native capability the App holds (see
 | `hatch.nav.open`        | `{ slug, route? }`                                                                                                | `{}`                                                                    |
 | `hatch.native.supports` | `{}`                                                                                                              | `{ capabilities, offered, granted, catalogVersion }` (empty on the web) |
 
+An App with native widgets is also granted two widget reports
+(`NATIVE_WIDGET_HOST_CALLS`), sent with `host.post` by `@hatch/app/widget`;
+a package without native widgets declares neither, so the shells' call lists
+are unchanged:
+
+| Name                       | Arguments                                        | Answer (`ok: true`) |
+| -------------------------- | ------------------------------------------------ | ------------------- |
+| `hatch.widget.refreshable` | `{ supported }`: a refresh handler is registered | `{}`                |
+| `hatch.widget.refreshed`   | `{ requestId, ok }`: a refresh finished          | `{}`                |
+
+A shell that does not host widgets grants neither, and still opens such an
+App: NSH allows only what both the package declares and the shell grants, so
+a declared call the shell does not grant is never an error by itself (the
+desktop crate's `a_greedy_package_gets_only_the_grant`). Only a widget engine
+(`host.params.surface` is `widget:<id>`) posts the reports; on the App's own
+surface `useWidgetRefresh` registers its handler without posting, so a shell
+without widgets never refuses a call from an App session.
+
 - Every handler answers with an envelope, `{ ok: true, ... }` or
   `{ ok: false, code, message }` with a Connect code name
   (`invalid_argument`, `not_found`, `unavailable`, ...), because a rejected
@@ -496,11 +542,18 @@ prefix `hatch.native.<id>.*` of each native capability the App holds (see
   Data Table watch backs off before polling again.
 - Events the shell sends (`player.hostEvent` on the web): `hatch.theme`
   `{ theme }`, `hatch.nav` `{ route }`, `hatch.visibility` `{ visible }`,
-  `hatch.update` `{}`. NSH keeps an event (up to 256) until the App
+  `hatch.update` `{}`, and on a widget surface `hatch.widget.units`
+  `{ w, h }` (the widget's grid footprint changed) and
+  `hatch.widget.refresh` `{ requestId }` (the user refreshed it). NSH keeps an event (up to 256) until the App
   registers a listener for it, so one the shell sends while the App starts
   (an update notice, say) is delivered when the App subscribes; a navigation
   that arrives before the App starts becomes its start route instead.
-- Start parameters (`host.params`): `{ route, platform?, packageBuild? }`.
+- Start parameters (`host.params`): `{ route, platform?, packageBuild?,
+  surface?, units? }`. `surface` is `app` (or absent) for the App, or
+  `widget:<id>` for one of its native widgets, which `@hatch/ui`'s `mount`
+  then renders alone; `units` (`{ w, h }`) is a widget's grid footprint.
+  The player takes `surface` from its page's `?surface=` (only `app` or
+  `widget:<id>` with a valid id) and `units` from the surface's `init`.
   `packageBuild` is the build of the package the App runs (`packageBuild()`
   in `@hatch/app/native`): the package header's in the native shells, the
   page's `hatch-package-build` value in the web player, so both name the same
@@ -611,12 +664,40 @@ posts `{ protocol: 'hatch.app-surface/1', type: 'connect' }` with a
 `MessagePort` to the frame's window on the platform origin, and both sides
 then use only that port (`sdk-internal/app/src/native-surface.ts`):
 
-- surface to player: `init { route, accent, visible }` first, then
+- surface to player: `init { route, accent, visible, units? }` first, then
   `navigate { route }`, `theme { accent }`, `visibility { visible }`,
   `update-available` (when a deployment of the App named in `hello`, other
-  than its `deploymentId`, is activated);
+  than its `deploymentId`, is activated), and for a widget
+  `widget-units { w, h }` and `widget-refresh { requestId }`;
 - player to surface: `hello { appId, deploymentId }`, `route { route }`,
-  `title { title }`, `open { slug, route }`.
+  `title { title }`, `open { slug, route }`, `started` (the App's module
+  ran), `failed { message }` (it could not start), and for a widget
+  `widget-refreshable { supported }` and `widget-refreshed { requestId, ok }`.
+
+The Desk's native widget cards use the same channel
+(`src/components/dashboard/native-widget-frame.ts`): each card's frame loads
+`/app/<slug>/embed/?surface=widget:<id>` (plus `&platform=macos` in the
+macOS app), sends `init` with the card's units and `widget-units` when they
+change, offers a refresh only after `widget-refreshable { supported: true }`
+and shows it running until the matching `widget-refreshed`. A card loads its
+frame only while it is on screen and the page is visible, and unloads it
+1.5 s after it leaves, so only shown widgets run engines; each return
+starts a new frame, as does a new player page (a reload, or the App's
+slug changed), which drops a refresh the old one was running. Renaming a
+slug publishes `dashboards.updated`, so an open desk reads the new address
+before its widgets restart at the old one, which no longer resolves. A
+frame that reports neither `started` nor `failed` within 30 s of loading shows the
+card's error and its Try again; after `failed` a frame stays failed. Units
+that change before the App runs become its launch `units`, and a change
+while it starts is sent once it has; the units go up to the Desk's 12
+columns and 100 rows. The player grants the widget reports only on a
+widget surface, as the shells do. The
+player page of a widget surface is transparent and the widget's root
+draws no background or padding: the card draws them, and the frame keeps
+the page's light color scheme so a dark Desk gives it no opaque backdrop.
+The web
+widget script route, `GET /api/app/<app>/widget/<id>.js`, answers 409 for a
+native widget, which has no script.
 
 The player mirrors the route into its own fragment and the title into its
 document, so a reload or another reader still finds them. Opened directly

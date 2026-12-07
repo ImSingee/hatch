@@ -1038,7 +1038,7 @@ An overview: key figures, then cards of detail.
 
 #### mount
 
-Starts the App: renders `app` into the shell, follows the shell's theme, keeps the shell's title on the shown page's and hosts toasts. Call it once, in `app/main.tsx`.
+Starts the App: renders `app` into the shell, follows the shell's theme, keeps the shell's title on the shown page's and hosts toasts. Call it once, in `app/main.tsx`. A host that shows one of the App's widgets starts the same bundle with `host.params.surface` set to `widget:<id>`: `mount` then renders that widget instead of `app`, never the App around it.
 
 `mount(app: Component): () => void`
 

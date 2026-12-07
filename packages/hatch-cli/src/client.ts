@@ -458,6 +458,9 @@ const widgetSize = (size: WidgetSize | undefined) => {
   const value = required(size);
   return { w: value.w, h: value.h };
 };
+/** A platform that predates widget runtimes sends none: its widgets are web. */
+const widgetRuntimeView = (runtime: string): 'web' | 'native' =>
+  runtime === 'native' ? 'native' : 'web';
 const widgetLayout = (item: WidgetLayout) => ({
   id: item.id,
   x: item.x,
@@ -479,6 +482,7 @@ const dashboardDetailView = (value: DashboardDetail | undefined) => {
       name: widget.name,
       defaultSize: widgetSize(widget.defaultSize),
       supportedSizes: widget.supportedSizes.map(widgetSize),
+      runtime: widgetRuntimeView(widget.runtime),
     })),
     layouts: {
       desktop: (detail.layouts?.desktop ?? []).map(widgetLayout),
@@ -495,6 +499,7 @@ const availableWidgetView = (widget: AvailableWidget) => ({
   name: widget.name,
   defaultSize: widgetSize(widget.defaultSize),
   supportedSizes: widget.supportedSizes.map(widgetSize),
+  runtime: widgetRuntimeView(widget.runtime),
 });
 type WidgetPositionInput = {
   breakpoint: string;
