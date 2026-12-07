@@ -61,12 +61,20 @@ const APPS = [
 
 const RUNTIMES: Record<string, string> = { a1: 'native', a2: 'web' };
 
-/** The stand-in instance; `getAppDelay` says how long `GetApp` takes. */
-function network(getAppDelay: () => number = () => 0): OpenOptions['network'] {
+/** The stand-in instance; `getAppDelay` says how long `GetApp` takes, and
+ * `listed` what `ListApps` lists (`null`: it fails). */
+function network(
+  getAppDelay: () => number = () => 0,
+  listed: () => readonly unknown[] | null = () => APPS,
+): OpenOptions['network'] {
   return {
     [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
-      if (request.url.endsWith('/hatch.platform.v1.AppService/ListApps'))
-        return { body: { resources: APPS } };
+      if (request.url.endsWith('/hatch.platform.v1.AppService/ListApps')) {
+        const resources = listed();
+        return resources
+          ? { body: { resources } }
+          : { status: 503, body: { code: 'unavailable' } };
+      }
       if (request.url.endsWith('/hatch.platform.v1.AppService/GetApp')) {
         const { id } = JSON.parse(request.body ?? '{}') as { id: string };
         const app = APPS.find((entry) => entry.id === id);
@@ -324,6 +332,35 @@ test('keeps an App running when the host could not close it', async () => {
   expect(calls(app, 'apps.close').length).toBe(2);
 });
 
+test('keeps a running App that left the list, and says when the list could not be read', async () => {
+  let listed: readonly unknown[] | null = APPS;
+  const app = await openApps({
+    network: network(undefined, () => listed),
+    host: host(['apps.open', 'apps.close'], {
+      'hatch.host.apps.open': { sessionId: 's1', presentation: 'external' },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Seed swap is open in its own window');
+  // The instance is out of reach: the list stays, and says so.
+  listed = null;
+  await app.press('label:Refresh');
+  await app.waitFor('text:Could not refresh your Apps');
+  expect(app.shows('text:Harvest log')).toBe(true);
+  // Deleted elsewhere while it runs: it stays until the user closes it.
+  listed = APPS.filter((entry) => entry.id !== 'a1');
+  await app.press('text:Try again');
+  await app.waitUntil(() => !app.shows('text:Could not refresh your Apps'));
+  expect(app.shows('label:Seed swap, Running')).toBe(true);
+  await app.press('text:Close');
+  await app.waitUntil(() => !app.shows('label:Seed swap, Running'));
+  expect(app.shows('text:Seed swap')).toBe(false);
+  expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
+    { sessionId: 's1' },
+  ]);
+});
+
 test('opens an App in the browser where the host runs no Apps', async () => {
   const app = await openApps({
     host: host(['url.open'], { 'hatch.host.url.open': { opened: true } }),
@@ -376,6 +413,11 @@ test('writes an instance origin, and blocks the handoff, as the URL standard doe
       'https://127.1/api/auth/handoffs/h1',
       'https://0x7f.0.0.1/api/auth/handoffs/h1',
       'https://127.0.0.1/api/auth/handoffs/h1',
+      'https://127.0.0.1./api/auth/handoffs/h1',
+      'https://127.0.0.1%2e/api/auth/handoffs/h1',
+      'http://127.0.0.1/api/auth/handoffs/h1',
+      'https://[::ffff:127.0.0.1]/api/auth/handoffs/h1',
+      'https://[0:0:0:0:0:ffff:7f00:1]:8443/api/auth/handoffs/h1',
       '/api/auth/handoffs/h1',
     ])
       expect({ instance, link, url: openableLink(link, instance) }).toEqual({
@@ -383,6 +425,15 @@ test('writes an instance origin, and blocks the handoff, as the URL standard doe
         link,
         url: null,
       });
+  for (const link of [
+    'https://hatch.example.test./api/auth/handoffs/h1',
+    'https://hatch.example.test%2e/api/auth/handoffs/h1',
+    'http://hatch.example.test:8080/api/auth/handoffs/h1',
+  ])
+    expect({ link, url: openableLink(link, ORIGIN) }).toEqual({
+      link,
+      url: null,
+    });
   expect(openableLink('/apps/seeds', 'https://127.1')).toBe(
     'https://127.0.0.1/apps/seeds',
   );

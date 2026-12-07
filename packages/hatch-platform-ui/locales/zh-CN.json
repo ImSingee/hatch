@@ -115,6 +115,7 @@
     "noMatchTitle": "没有这个名字的 App",
     "noMatchDescription": "换个更短或不同的名字试试。",
     "loadFailed": "无法加载你的 App",
+    "refreshFailed": "无法刷新你的 App",
     "building": "构建中",
     "deployFailed": "部署失败",
     "notDeployed": "未部署",

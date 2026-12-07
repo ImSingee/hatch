@@ -5,12 +5,19 @@ import { WIDE_MIN, byLook, look, mobileLook, paneWidth } from '../core/env';
 import { SurfaceContext } from '../core/surface';
 import { ShellScopeContext, claimTitle } from '../core/shell';
 import type { ShellScope } from '../core/shell';
+import type { Action } from '../core/types';
 import { EmptyState, Stat } from '../display/Display';
 import type { EmptyStateProps, StatProps } from '../display/Display';
 import { List, ListItem, loadFirstPage } from '../display/List';
 import type { ListItemProps } from '../display/List';
 import { BODY, HeadingText, TITLE } from '../display/Text';
-import { IconArrowLeft, IconChevronLeft, IconSearch } from '../icons/icons.gen';
+import { Glyph } from '../icons/Icon';
+import {
+  IconAlertCircle,
+  IconArrowLeft,
+  IconChevronLeft,
+  IconSearch,
+} from '../icons/icons.gen';
 import { Button, IconButton } from '../input/Button';
 import { Form } from '../input/Form';
 import type { FormValues } from '../input/Form';
@@ -74,6 +81,9 @@ export type ListDetailPageProps<T> = {
   };
   /** What shows when there are no items. */
   empty?: EmptyStateProps;
+  /** A problem with the items shown, above them: "Couldn't refresh" with
+   * Try again while the list keeps its last items. */
+  notice?: { title: string; description?: string; action?: Action };
   loading?: boolean;
   /** The list came near its end: load the next page of items (see
    * `List`'s `onEndReached`). */
@@ -155,6 +165,34 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
             props.search?.placeholder ?? `Search ${props.title.toLowerCase()}`
           }
         />
+      </If>
+      <If when={props.notice !== undefined}>
+        <View
+          class="flex-row flex-wrap items-center gap-x-3 gap-y-2 rounded-(--radius-md) bg-danger-tint px-3 py-2.5"
+          role="alert"
+        >
+          <Glyph icon={IconAlertCircle} size="sm" color="danger-strong" />
+          <View class="min-w-0 flex-1 basis-40 gap-0.5">
+            <Text class={`${BODY.body} text-danger-tint-foreground`}>
+              {props.notice?.title}
+            </Text>
+            <If when={props.notice?.description !== undefined}>
+              <Text class={`${BODY.caption} text-danger-tint-foreground`}>
+                {props.notice?.description}
+              </Text>
+            </If>
+          </View>
+          <If when={props.notice?.action !== undefined}>
+            <Button
+              label={props.notice?.action?.label ?? ''}
+              icon={props.notice?.action?.icon}
+              kind="subtle"
+              size="sm"
+              disabled={props.notice?.action?.disabled}
+              onPress={() => props.notice?.action?.onPress()}
+            />
+          </If>
+        </View>
       </If>
       <If
         when={

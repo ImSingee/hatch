@@ -347,10 +347,11 @@ export function readUrlOpen(value: unknown): UrlOpenResponse {
 }
 
 /** Reads `apps.open`'s answer. A 1.0 host answers `{ sessionId }`
- * alone: an embedded session. */
+ * alone: an embedded session. A `null` field is absent, as Swift and
+ * Kotlin encoders write optional fields. */
 export function readAppsOpen(value: unknown): AppsOpenResponse {
   if (!record(value)) throw invalid('apps.open answer');
-  if (value.error !== undefined) {
+  if (value.error !== undefined && value.error !== null) {
     if (!record(value.error) || !text(value.error.code, 100))
       throw invalid('apps.open error');
     const { message } = value.error;
@@ -362,7 +363,7 @@ export function readAppsOpen(value: unknown): AppsOpenResponse {
     };
   }
   if (!text(value.sessionId, 200)) throw invalid('App session');
-  const { presentation } = value;
+  const presentation = value.presentation ?? undefined;
   if (
     presentation !== undefined &&
     presentation !== 'embedded' &&

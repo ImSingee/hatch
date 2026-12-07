@@ -9,7 +9,6 @@ import {
   NO_APP_SESSIONS,
   NO_UNMATCHED_ENDS,
   closeApp,
-  closeSession,
   hostEnded,
   needsOpen,
   openFailed,
@@ -22,6 +21,7 @@ import {
   shownAgain,
 } from '../app/core/app-sessions';
 import {
+  goneApps,
   openRequest,
   readAppDetail,
   readAppList,
@@ -256,6 +256,29 @@ describe('Apps the screen lists and opens', () => {
     expect(readAppList({})).toEqual([]);
   });
 
+  it('keeps an App whose session runs after it was archived or left the list', () => {
+    const [seedSwap] = list;
+    const held = new Set(['a2', 'a3']);
+    // Seed swap was deleted elsewhere, Old is archived: both still run.
+    const rest = list.filter((app) => app.id !== 'a2');
+    const gone = goneApps(rest, list, [], held);
+    expect(gone).toEqual([seedSwap]);
+    expect(shownApps(rest, '', 'en', held, gone).map((app) => app.id)).toEqual([
+      'a1',
+      'a5',
+      'a3',
+      'a2',
+    ]);
+    // Read again, it is still gone and still runs; once closed it leaves.
+    expect(goneApps(rest, rest, gone, held)).toEqual([seedSwap]);
+    expect(goneApps(rest, rest, gone, new Set(['a3']))).toEqual([]);
+    expect(
+      shownApps(rest, '', 'en', new Set(), gone).map((app) => app.id),
+    ).toEqual(['a1', 'a5']);
+    // Listed again, the list's own entry is the one shown.
+    expect(goneApps(list, rest, gone, held)).toEqual([]);
+  });
+
   it('opens only an App with a live deployment, as GetApp says it runs', () => {
     const [seedSwap, allotment, , herbs] = list;
     // ListApps names no runtime: the App is read for it.
@@ -281,42 +304,5 @@ describe('Apps the screen lists and opens', () => {
     expect(openRequest({ ...herbs, live: false, runtime: 'web' })).toBeNull();
     expect(openRequest(allotment)).toBeNull();
     expect(() => readAppDetail({})).toThrow('The instance sent no App.');
-  });
-});
-
-describe('closing a session', () => {
-  /** A host whose first close fails only when the test says so. */
-  function host() {
-    const calls: string[] = [];
-    let fail: (error: Error) => void = () => undefined;
-    const close = (sessionId: string) => {
-      calls.push(sessionId);
-      return calls.length === 1
-        ? new Promise<void>((_, reject) => {
-            fail = reject;
-          })
-        : Promise.resolve();
-    };
-    return { calls, close, fail: (error: Error) => fail(error) };
-  }
-
-  it('closes once more when the close fails after the screen went', async () => {
-    const h = host();
-    let gone = false;
-    const done = closeSession(h.close, 's1', () => gone);
-    // The screen goes while the close is out: its cleanup no longer sees
-    // the session, which the UI already counted as closed.
-    gone = true;
-    h.fail(new Error('The host is busy.'));
-    await expect(done).rejects.toThrow('The host is busy.');
-    expect(h.calls).toEqual(['s1', 's1']);
-  });
-
-  it('leaves a failed close to the screen while it shows', async () => {
-    const h = host();
-    const done = closeSession(h.close, 's1', () => false);
-    h.fail(new Error('The host is busy.'));
-    await expect(done).rejects.toThrow('The host is busy.');
-    expect(h.calls).toEqual(['s1']);
   });
 });

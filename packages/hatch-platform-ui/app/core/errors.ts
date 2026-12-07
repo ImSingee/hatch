@@ -83,6 +83,11 @@ export function errorCodeOf(
   return 'server';
 }
 
+/** The request was aborted on purpose: nothing to show. */
+export function isCancelled(error: unknown): boolean {
+  return error instanceof UiError && error.code === 'cancelled';
+}
+
 export function linkNotOpened(): UiError {
   return new UiError('link_not_opened', 'No app opened the link.');
 }

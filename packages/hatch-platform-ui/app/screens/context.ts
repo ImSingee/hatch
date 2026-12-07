@@ -1,22 +1,10 @@
-/** What every screen gets: the host, the instance and the user. */
+/** What the screens share: a failure's copy, short times and random ids. */
 import { locale } from 'nsh';
 import { t } from 'nsh/i18n';
 import { UiError } from '../core/errors';
-import type { Instance } from '../core/instance';
-import type { ModelSelection } from '../core/types';
-import type { HostApi } from '../host/api';
-import type { HostUser } from '../host/contract';
 
-export type Ctx = {
-  host: HostApi;
-  instance: Instance;
-  user: HostUser;
-  /** The token requests carry now: the host may replace it (a read
-   * follows it). */
-  token: () => string;
-  /** The model new messages use; `null` when the instance has none. */
-  model: () => Promise<ModelSelection | null>;
-};
+export type { Ctx } from './ctx';
+export { isCancelled } from '../core/errors';
 
 /** A failure, in the user's language. */
 export function errorText(error: unknown): string {
@@ -42,10 +30,6 @@ export function errorText(error: unknown): string {
     default:
       return t('error.generic');
   }
-}
-
-export function isCancelled(error: unknown): boolean {
-  return error instanceof UiError && error.code === 'cancelled';
 }
 
 /** When a chat last changed, in the app's language (reading `locale()`

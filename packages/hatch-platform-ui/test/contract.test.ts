@@ -193,6 +193,16 @@ describe('host contract', () => {
     expect(readAppsOpen({ sessionId: 's1', presentation: 'external' })).toEqual(
       { sessionId: 's1', presentation: 'external' },
     );
+    // Swift and Kotlin encoders write an absent optional field as null.
+    expect(
+      readAppsOpen({ sessionId: 's1', presentation: null, error: null }),
+    ).toEqual({ sessionId: 's1', presentation: 'embedded' });
+    expect(
+      readAppsOpen({
+        sessionId: null,
+        error: { code: 'too_many', message: null },
+      }),
+    ).toEqual({ error: { code: 'too_many', message: '' } });
     expect(
       readAppsOpen({ error: { code: 'too_many', message: 'At most 12.' } }),
     ).toEqual({ error: { code: 'too_many', message: 'At most 12.' } });

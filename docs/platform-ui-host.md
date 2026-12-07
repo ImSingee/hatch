@@ -79,9 +79,12 @@ The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements.
 
 - **Major 1**, minor 1. Minor 1 finalized the App session calls
-  (`apps.*`): it added fields to `apps.open`'s request, its error answer
-  and `presentation`, and `apps.attach`'s answer, all readable by a host
-  written for 1.0. A host that serves no range including 1 gets no
+  (`apps.*`). It added fields to `apps.open`'s request, its error answer
+  and `presentation`, all readable by a host written for 1.0. It also
+  redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
+  names it by the `viewId` prop of the `HatchAppSurface` component and
+  adds the `attached` answer. No 1.0 host implemented `apps.attach`, so no
+  host reads the old target. A host that serves no range including 1 gets no
   screens: the UI shows "Update the app" and makes no other `hatch.host.*`
   call. The library calls below are not versioned and may still come.
 - A minor version adds calls or fields. The UI calls an optional method only
@@ -171,8 +174,11 @@ Mobile app decides): an absolute `https:`, `http:`, `mailto:` or `tel:`
 URL, with a relative link resolved against the instance origin. It never
 asks for another scheme (`javascript:`, `data:`, `file:` and the like), a
 web address carrying a user name or password, an address whose path stays
-percent-encoded after decoding, or the instance's sign-in handoff
-(`/api/auth/handoffs/`). A host may still refuse a link it does not open.
+percent-encoded after decoding, or the sign-in handoff
+(`/api/auth/handoffs/`) on the instance's host, over `http` or `https` and
+any port, with the host's trailing dots dropped and an IPv4-mapped IPv6
+address read as its IPv4 one. A host may still refuse a link it does not
+open.
 
 #### `hatch.host.camera.capture` (capability `camera.capture`)
 
@@ -242,6 +248,11 @@ host's side; the UI waits up to two minutes:
 | { error: { code: string; message?: string } }
 ```
 
+- `sessionId` names one session for its whole life. Opening an App that
+  runs answers its session's id (open is idempotent); a new session gets
+  an id the host has never answered before, so never the id of a session
+  that ended. The UI matches `apps.closed` and late answers by id, and
+  would end the wrong session if an id came back.
 - `presentation: 'embedded'` (the default, and 1.0's only answer): the UI
   shows the session in its own view with `apps.attach`. `'external'`: the
   host shows it itself, in a window of its own or the browser, and the UI
@@ -276,9 +287,12 @@ Request `{ sessionId: string; viewId: string }`, sent once the view is laid
 out; answer `{ attached: boolean }`. The host moves the session's view into
 that component (and out of any view it showed in before), as the A25
 spike's component factory does. When the component goes away (another App
-shows, the pane switches between wide and narrow, the section is left),
-the host only removes the session's view from it; the session keeps
-running, and the UI attaches it again to the next view. `attached: false`
+shows, the pane switches between wide and narrow), the host only removes
+the session's view from it; the session keeps running, and the UI attaches
+it again to the next view. Leaving the Apps section does not remove the
+component: the section stays mounted and hidden, the session's view stays
+in it, hidden with it, and returning to the section shows it again with no
+new `apps.attach`. `attached: false`
 means the session has ended: the UI shows the App as closed and opens it
 again when the user asks. An answer without `attached` (a 1.0 host's,
 `null` included) reads as attached. A failed call (a timeout, a refusal)
@@ -299,7 +313,8 @@ The UI listens for `hatch.host.apps.closed` before its first `apps.open`.
 
 The dev harness (`app/dev/mock-host.ts`) answers `apps.open` and
 `apps.close` without `apps.attach`: it opens the instance's App page in the
-browser and answers an `external` session per App.
+browser and answers an `external` session per App, with a new id for every
+session it starts.
 
 ##### Desk widgets (next slice)
 

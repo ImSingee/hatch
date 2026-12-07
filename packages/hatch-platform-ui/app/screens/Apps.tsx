@@ -33,7 +33,7 @@ import {
   signal,
 } from '@hatch/ui';
 import type { BadgeProps, ListItemProps } from '@hatch/ui';
-import { sessionOf } from '../core/app-sessions';
+import { heldApps, sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
 import { appPageUrl, shownApps } from '../core/apps';
 import type { AppSummary } from '../core/apps';
@@ -285,7 +285,8 @@ export function Apps(props: { ctx: Ctx }) {
   const { ctx } = props;
   const state = createApps(ctx);
   cleanup(() => state.dispose());
-  const { apps, loading, loadFailed, sessions, icons, refresh } = state;
+  const { apps, departed, loading, loadFailed, sessions, icons, refresh } =
+    state;
   const query = signal('');
   const selected = signal<string | null>(null);
 
@@ -323,7 +324,11 @@ export function Apps(props: { ctx: Ctx }) {
 
   const select = (id: string | null) => {
     selected.set(id);
-    const app = id ? untracked(apps).find((entry) => entry.id === id) : null;
+    const app = id
+      ? [...untracked(apps), ...untracked(departed)].find(
+          (entry) => entry.id === id,
+        )
+      : null;
     if (app) state.open(app);
   };
 
@@ -371,7 +376,8 @@ export function Apps(props: { ctx: Ctx }) {
     };
   };
 
-  const shown = () => shownApps(apps(), query(), locale());
+  const shown = () =>
+    shownApps(apps(), query(), locale(), heldApps(sessions()), departed());
 
   return (
     <ListDetailPage
@@ -391,6 +397,18 @@ export function Apps(props: { ctx: Ctx }) {
       items={shown()}
       getKey={(app) => app.id}
       loading={loading()}
+      notice={
+        loadFailed() && apps().length > 0
+          ? {
+              title: t('apps.refreshFailed'),
+              description: errorText(loadFailed()),
+              action: {
+                label: t('app.retry'),
+                onPress: () => void refresh(),
+              },
+            }
+          : undefined
+      }
       selectedKey={selected()}
       onSelect={select}
       empty={

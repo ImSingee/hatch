@@ -46,7 +46,24 @@ describe('links in a chat', () => {
         ['https://127.1', 'https://0x7f.0.0.1', 'https://2130706433'],
       ],
       ['https://[::1]', ['https://[0:0:0:0:0:0:0:1]', 'https://[::0001]']],
-      ['https://hatch.example.test', ['https://HATCH.Example.TEST:443']],
+      [
+        'https://hatch.example.test',
+        [
+          'https://HATCH.Example.TEST:443',
+          'https://hatch.example.test.',
+          'https://hatch.example.test%2e',
+          'http://hatch.example.test',
+          'http://hatch.example.test.:8080',
+        ],
+      ],
+      [
+        'https://127.0.0.1',
+        [
+          'https://[::ffff:127.0.0.1]',
+          'https://[0:0:0:0:0:ffff:7f00:1]',
+          'http://127.0.0.1.',
+        ],
+      ],
     ] as const)
       for (const instance of [origin, ...spellings])
         for (const link of [

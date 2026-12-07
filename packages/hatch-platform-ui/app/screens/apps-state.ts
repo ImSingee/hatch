@@ -4,13 +4,12 @@
  * sessions this UI asked its host to run (`core/app-sessions.ts` holds the
  * rules). Opening, closing and the host ending a session go through here.
  */
-import { untracked } from 'nsh';
-import { signal } from '@hatch/ui';
+import { signal, untracked } from 'nsh';
 import {
   NO_APP_SESSIONS,
   NO_UNMATCHED_ENDS,
   closeApp,
-  closeSession,
+  heldApps,
   hostEnded,
   needsOpen,
   openFailed,
@@ -25,17 +24,16 @@ import {
   shownAgain,
 } from '../core/app-sessions';
 import type { AppSessions } from '../core/app-sessions';
-import { openRequest } from '../core/apps';
+import { goneApps, openRequest } from '../core/apps';
 import type { AppSummary } from '../core/apps';
 import { inFlight, oneAtATime } from '../core/promises';
-import { UiError } from '../core/errors';
+import { UiError, isCancelled } from '../core/errors';
 import type {
   AppsClosedReason,
   AppsOpenRequest,
   AppsOpenResponse,
 } from '../host/contract';
-import type { Ctx } from './context';
-import { isCancelled } from './context';
+import type { Ctx } from './ctx';
 
 /** How often the list is read again: Apps are deployed from elsewhere. */
 const REFRESH_MS = 30_000;
@@ -47,6 +45,10 @@ export type AppsState = ReturnType<typeof createApps>;
 export function createApps(ctx: Ctx) {
   const hostApps = ctx.host.apps;
   const apps = signal<AppSummary[]>([]);
+  /** Apps that left the list (archived or deleted elsewhere) while their
+   * session ran or opened, as last listed: the list keeps them so the
+   * user can close them (`shownApps`). */
+  const departed = signal<AppSummary[]>([]);
   const loading = signal(true);
   const loadFailed = signal<unknown>(null);
   const sessions = signal<AppSessions>(NO_APP_SESSIONS);
@@ -97,6 +99,14 @@ export function createApps(ctx: Ctx) {
     ctx.instance
       .listApps()
       .then((list) => {
+        departed.set(
+          goneApps(
+            list,
+            untracked(apps),
+            untracked(departed),
+            heldApps(untracked(sessions)),
+          ),
+        );
         apps.set(list);
         loadFailed.set(null);
         readIcons(list);
@@ -171,6 +181,7 @@ export function createApps(ctx: Ctx) {
   return {
     hostApps,
     apps,
+    departed,
     loading,
     loadFailed,
     sessions,
@@ -273,16 +284,15 @@ export function createApps(ctx: Ctx) {
       sessions.set(next.state);
       if (!next.close || !hostApps) return;
       const sessionId = next.close;
-      const done = closeSession(
-        (id) => hostApps.close(id),
-        sessionId,
-        () => disposed,
-      );
+      const done = hostApps.close(sessionId);
       closing.track(app.id, done);
       void closing.after(app.id).then(forgetIfIdle);
       try {
         await done;
       } catch (error) {
+        // The screen went while the close was out: the cleanup did not see
+        // the session, so it is closed once more here.
+        if (disposed) void hostApps.close(sessionId).catch(() => undefined);
         if (
           !disposed &&
           before?.kind === 'running' &&

@@ -115,6 +115,7 @@
     "noMatchTitle": "Nothing by that name",
     "noMatchDescription": "Try a shorter or different name.",
     "loadFailed": "Could not load your Apps",
+    "refreshFailed": "Could not refresh your Apps",
     "building": "Building",
     "deployFailed": "Deploy failed",
     "notDeployed": "Not deployed",
