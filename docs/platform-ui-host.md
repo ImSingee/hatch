@@ -153,10 +153,10 @@ bytes in base64), or `null` when the user cancelled. The attach menu offers
 
 A photo, from the camera or the photo library, goes with the message as an
 image the model sees (the run API's `images`), not as a file. The instance
-takes JPEG, PNG, WebP and GIF, at most 8,000,000 base64 characters each and
-six per message, so a host scales the photo down (the UI asks NSH `Picker`
-for a longer side of 1280 pixels, as the Web UI does) and encodes HEIC as
-JPEG. The UI shows a photo it cannot send as such on its chip. Photos and
+takes JPEG, PNG, WebP and GIF, at most 8,000,000 base64 characters each,
+and six photos and files together per message, so a host scales the photo
+down (the UI asks NSH `Picker` for a longer side of 1280 pixels, as the Web
+UI does) and encodes HEIC as JPEG. The UI shows a photo it cannot send as such on its chip. Photos and
 files always use NSH `Picker` inside the engine; files are uploaded as
 attachments, and files over 25 MB are refused, as the instance does.
 

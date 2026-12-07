@@ -507,6 +507,45 @@ test('sends with the default model again once the one a draft took is disabled',
   await app.waitUntil(() => app.value('label:Message') === '');
 });
 
+test('counts photos and files together against the six a message takes', async () => {
+  const photo = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2, 3]);
+  const server = instance([quietChat()]);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  let picks = 0;
+  app.onPick(() =>
+    picks++ === 0
+      ? Array.from({ length: 6 }, (_, index) => ({
+          name: `leaf-${index}.png`,
+          type: 'image/png',
+          data: photo,
+        }))
+      : [
+          {
+            name: 'planting-notes.txt',
+            type: 'text/plain',
+            data: new Uint8Array([104, 105]),
+          },
+        ],
+  );
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.press('label:Attach');
+  await app.press('text:Photos');
+  await app.waitFor('text:leaf-5.png');
+  await app.press('label:Attach');
+  await app.press('text:Files');
+  await app.waitFor('text:Up to 6 photos and files in all');
+  expect(app.requests().some((request) => request.method === 'PUT')).toBe(
+    false,
+  );
+});
+
 test('follows the run again once the host replaces a refused token', async () => {
   const chat: Chat = {
     ...quietChat(),

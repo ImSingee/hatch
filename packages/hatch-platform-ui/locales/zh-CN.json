@@ -48,7 +48,7 @@
     "size": "%{size} MB",
     "uploadFailed": "上传失败",
     "tooLarge": "超过 25 MB",
-    "attachLimit": "每条最多 6 张照片和 6 个文件",
+    "attachLimit": "每条合计最多 6 张照片和文件",
     "photoUnusable": "无法发送这张照片",
     "askTitle": "Agent 有个问题",
     "askSubmit": "发送回答",

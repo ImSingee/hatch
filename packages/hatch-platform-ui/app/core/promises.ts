@@ -28,6 +28,23 @@ export function oneAtATime<T>(load: () => Promise<T>): () => Promise<T> {
   };
 }
 
+/** Calls of `load` of which only the newest counts: a call that a later
+ * one started after answers `null`, and its failure is dropped, since what
+ * it read may be older than the later call's answer. */
+export function newestOnly<T>(load: () => Promise<T>): () => Promise<T | null> {
+  let latest = 0;
+  return async () => {
+    const ticket = ++latest;
+    try {
+      const value = await load();
+      return ticket === latest ? value : null;
+    } catch (error) {
+      if (ticket !== latest) return null;
+      throw error;
+    }
+  };
+}
+
 /** `load`, shared by the calls made while it runs. A later call loads
  * again, so it sees what changed since (the instance's default model,
  * which an administrator may switch or disable). */

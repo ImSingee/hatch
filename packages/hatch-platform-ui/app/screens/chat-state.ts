@@ -9,6 +9,7 @@ import type { MessageImage, RunCreated } from '../core/instance';
 import type { ModelSelection } from '../core/types';
 import { initialStreamState, reduceStreamEvent } from '../core/stream';
 import type { StreamState } from '../core/stream';
+import { newestOnly } from '../core/promises';
 import { askKey, liveItems, replySaved, storedItems } from '../core/transcript';
 import type { ChatItem } from '../core/transcript';
 import type { AskAnswer, SessionDetail } from '../core/types';
@@ -38,9 +39,9 @@ export type Upload = {
   failed: 'too_large' | 'limit' | 'photo' | 'upload' | null;
 };
 
-/** What a message carries, as the instance's run API limits it. */
-const MAX_PHOTOS = 6;
-const MAX_FILES = 6;
+/** What a message carries, as the instance's run API limits it: six
+ * photos and files together. */
+const MAX_ATTACHMENTS = 6;
 const MAX_PHOTO_CHARS = 8_000_000;
 /** The photos of one message together, inside the 25 MB request. */
 const MAX_PHOTOS_CHARS = 24_000_000;
@@ -176,10 +177,15 @@ export function createChat(
   }
 
   let reopening = false;
+  // Reads may overlap (the list saw a change while the first one was out):
+  // only the newest one's answer is shown.
+  const readChat = newestOnly(() => ctx.instance.session(sessionId));
+  /** The chat as the newest read found it; `null` when it failed or a
+   * later read superseded it. */
   async function reload(): Promise<SessionDetail | null> {
     try {
-      const next = await ctx.instance.session(sessionId);
-      if (!alive) return null;
+      const next = await readChat();
+      if (!alive || next === null) return null;
       batch(() => {
         detail.set(next);
         loadError.set(null);
@@ -451,13 +457,10 @@ export function createChat(
   function attach(files: LocalFile[]) {
     for (const file of files) {
       const id = randomId();
-      const kept = untracked(uploads).filter(
-        (upload) =>
-          !upload.failed && sources.get(upload.id)?.photo === file.photo,
-      ).length;
+      const kept = untracked(uploads).filter((upload) => !upload.failed).length;
       const failed: Upload['failed'] = !file.stream
         ? 'too_large'
-        : kept >= (file.photo ? MAX_PHOTOS : MAX_FILES)
+        : kept >= MAX_ATTACHMENTS
           ? 'limit'
           : file.photo && !PHOTO_TYPES.has(file.type)
             ? 'photo'

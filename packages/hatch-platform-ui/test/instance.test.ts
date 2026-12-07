@@ -7,7 +7,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Instance } from '../app/core/instance';
-import { oneAtATime, sharedWhileRunning } from '../app/core/promises';
+import {
+  newestOnly,
+  oneAtATime,
+  sharedWhileRunning,
+} from '../app/core/promises';
 
 const ORIGIN = 'https://hatch.example.test';
 
@@ -196,5 +200,22 @@ describe('the chat list', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     releases[1]?.();
     expect(await afterCreate).toEqual(['c1', 'c2']);
+  });
+});
+
+describe('reading a chat', () => {
+  it('shows only the newest read when reads overlap', async () => {
+    // The first read is still out when the list sees a change and the chat
+    // reads again; the second answers first.
+    const answers: ((value: string) => void)[] = [];
+    const read = newestOnly(
+      () => new Promise<string>((resolve) => answers.push(resolve)),
+    );
+    const first = read();
+    const second = read();
+    answers[1]?.('with the new message');
+    answers[0]?.('before it');
+    expect(await second).toBe('with the new message');
+    expect(await first).toBeNull();
   });
 });

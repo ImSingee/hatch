@@ -48,7 +48,7 @@
     "size": "%{size} MB",
     "uploadFailed": "Upload failed",
     "tooLarge": "Larger than 25 MB",
-    "attachLimit": "Up to 6 photos and 6 files",
+    "attachLimit": "Up to 6 photos and files in all",
     "photoUnusable": "Can't send this photo",
     "askTitle": "The Agent has a question",
     "askSubmit": "Send answers",
