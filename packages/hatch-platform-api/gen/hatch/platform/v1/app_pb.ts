@@ -4545,7 +4545,8 @@ export type AppLiveActivity = Message<'hatch.platform.v1.AppLiveActivity'> & {
   /**
    * RFC 3339, by the platform's clock: when it started, last changed and
    * ended. An activity iOS ended after 8 hours ended 8 hours after its
-   * start; an ended activity's updated_at equals its ended_at.
+   * start, or at its last change if one written after that waited for it;
+   * an ended activity's updated_at equals its ended_at.
    *
    * @generated from field: string started_at = 8;
    */
