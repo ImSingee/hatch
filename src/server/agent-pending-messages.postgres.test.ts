@@ -220,4 +220,62 @@ describe.skipIf(!adminUrl)('pending messages on PostgreSQL', () => {
       }),
     ).rejects.toMatchObject({ cause: { code: '23505' } });
   });
+
+  it('starts one run for a send resent under another model', async () => {
+    // A client whose resend found its model disabled sends the same message
+    // again with the current default, while the first copy may still be on
+    // its way in. The receipt leaves the model out, so either copy settles
+    // the other, with its files attached once.
+    const { db, schema } = platform;
+    await db
+      .insert(schema.agentModels)
+      .values(
+        ['model-pg', 'model-pg-next'].map((modelId) => ({
+          providerId: 'provider-pg',
+          modelId,
+          name: modelId,
+          contextWindow: 128_000,
+          maxTokens: 8_192,
+        })),
+      )
+      .onConflictDoNothing();
+    const sessionId = 'session-pg-models';
+    await db.insert(schema.agentSessions).values({ id: sessionId });
+    await db.insert(schema.agentAttachments).values({
+      id: 'attachment-pg-1',
+      sessionId,
+      name: 'beds.txt',
+      contentType: 'text/plain',
+      size: 3,
+    });
+    const start = (modelId: string) =>
+      runs.startAgentRun({
+        sessionId,
+        content: [{ type: 'text' as const, text: 'Plant these' }],
+        attachmentIds: ['attachment-pg-1'],
+        providerId: 'provider-pg',
+        modelId,
+        userId: 'user-pg',
+        clientMessageId: 'draft-pg-models',
+      });
+
+    const [first, resent] = await Promise.all([
+      start('model-pg'),
+      start('model-pg-next'),
+    ]);
+    expect(resent.runId).toBe(first.runId);
+    // A copy arriving after the run started is the same message too.
+    expect((await start('model-pg')).runId).toBe(first.runId);
+    const session = await db.query.agentSessions.findFirst({
+      where: { id: sessionId },
+    });
+    expect(
+      (session!.messages as { role?: string }[]).filter(
+        (message) => message.role === 'user',
+      ),
+    ).toHaveLength(1);
+    expect(
+      await db.query.agentRuns.findMany({ where: { sessionId } }),
+    ).toHaveLength(1);
+  });
 });
