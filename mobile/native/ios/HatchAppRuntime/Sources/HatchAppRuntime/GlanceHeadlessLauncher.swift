@@ -24,12 +24,12 @@ public struct GlanceHeadlessLauncher: HeadlessEngineLauncher {
 
     public func start(
         appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
-        mayRun: @escaping @Sendable () -> Bool, failed: @escaping HeadlessEngineFailure
+        runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
     ) async throws -> HeadlessEngineHandle {
         // Params are JSON values: carried across the actor hop as such.
         let box = UncheckedParams(params)
         return try await manager.startHeadless(
-            appId: appId, capability: capability, params: box.value, handlers: handlers, mayRun: mayRun,
+            appId: appId, capability: capability, params: box.value, handlers: handlers, runApp: runApp,
             failed: failed)
     }
 }
@@ -102,11 +102,11 @@ extension AppEngineManager {
     /// cancelled (the tap gave up) before the App runs. The App must still
     /// hold `capability`, the one the tap came from: a widget or Live
     /// Activity left on screen after its grant was revoked starts nothing.
-    /// `mayRun` is asked right before the App runs (see
-    /// `HeadlessEngineLauncher`); `failed` hears when the App fails once it runs.
+    /// The App runs only through `runApp` (see `HeadlessEngineLauncher`);
+    /// `failed` hears when the App fails once it runs.
     func startHeadless(
         appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
-        mayRun: @escaping @Sendable () -> Bool, failed: @escaping HeadlessEngineFailure
+        runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
     ) async throws -> HeadlessEngine {
         guard let session, AppScope.isAppId(appId) else {
             throw PlatformError(code: "unauthenticated", message: "Sign in to this instance again.")
@@ -171,13 +171,17 @@ extension AppEngineManager {
             }
             engine.view = view
             engine.bridge = bridge
-            // The run decides under its own lock, and the App runs right
-            // after on this actor with no suspension between: a run that
-            // ended (timed out, cancelled) first never runs its App.
-            guard engine.running, mayRun() else { throw CancellationError() }
-            view.run(opened.package)
-            view.setNeedsLayout()
-            view.layoutIfNeeded()
+            guard engine.running else { throw CancellationError() }
+            // The run may have ended too (timed out, cancelled): `runApp`
+            // starts the App only if it has not, and holds back an end that
+            // comes while it starts.
+            // The engine starts at the first layout, so the layout is part of the start.
+            let ran = runApp {
+                view.run(opened.package)
+                view.setNeedsLayout()
+                view.layoutIfNeeded()
+            }
+            guard ran else { throw CancellationError() }
             return engine
         } catch {
             engine.release()

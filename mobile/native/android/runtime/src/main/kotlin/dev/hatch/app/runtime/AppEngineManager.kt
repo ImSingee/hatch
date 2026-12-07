@@ -634,13 +634,13 @@ object AppEngineManager {
      */
     fun headlessLauncher(context: Context): HeadlessEngineLauncher {
         val application = context.applicationContext
-        return HeadlessEngineLauncher { spec, mayRun, failed -> startHeadless(application, spec, mayRun, failed) }
+        return HeadlessEngineLauncher { spec, runApp, failed -> startHeadless(application, spec, runApp, failed) }
     }
 
     private fun startHeadless(
         context: Context,
         spec: HeadlessEngineSpec,
-        mayRun: () -> Boolean,
+        runApp: (start: () -> Unit) -> Boolean,
         failed: (String, String) -> Unit,
     ): HeadlessEngine {
         val session = session ?: throw PlatformException("unauthenticated", message = "Sign in to this instance again.")
@@ -672,7 +672,7 @@ object AppEngineManager {
                 }
                 val current = LoadedApp(loaded.pkg, loaded.deploymentId, app)
                 unclaimed = null
-                main.post { runHeadless(context, engine, spec, current, cacheRoot, mayRun, failed) }
+                main.post { runHeadless(context, engine, spec, current, cacheRoot, runApp, failed) }
             } catch (error: Exception) {
                 unclaimed?.close()
                 if (!engine.stopped) failed(failureCode(error), error.message ?: error.toString())
@@ -697,7 +697,7 @@ object AppEngineManager {
         spec: HeadlessEngineSpec,
         loaded: LoadedApp,
         cacheRoot: File,
-        mayRun: () -> Boolean,
+        runApp: (start: () -> Unit) -> Boolean,
         failed: (String, String) -> Unit,
     ) {
         val pkg = loaded.pkg
@@ -732,17 +732,18 @@ object AppEngineManager {
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
             )
             view.layout(0, 0, width, height)
-            // The handle may have stopped it from another thread meanwhile,
-            // and the tap may have ended. `mayRun` decides under the tap's
-            // own lock and the package runs right after it, on this thread:
-            // a tap that ended first never runs its App.
-            if (engine.stopped || !mayRun()) {
+            // The handle may have stopped it from another thread meanwhile.
+            if (engine.stopped) {
                 pkg.close()
                 stopHeadless(engine)
                 return
             }
-            ran = true
-            view.runPackage(pkg)
+            // The tap may have ended too: `runApp` runs the package only if
+            // it has not, and holds back an end that comes while it starts.
+            if (!runApp { ran = true; view.runPackage(pkg) }) {
+                pkg.close()
+                stopHeadless(engine)
+            }
         } catch (error: Exception) {
             // Set up but never run: the package is still ours to close.
             if (!ran) pkg.close()

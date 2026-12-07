@@ -58,6 +58,8 @@ final class GlanceActionTests: XCTestCase {
         let failure: Error?
         /// When set, `start` waits for it before the App would run.
         let hold: Latch?
+        /// Runs inside the App's start, on the starting thread; set before the run.
+        var starting: @Sendable () -> Void = {}
         /// How long `start` takes before the App runs; cancelling does not shorten it.
         let delay: TimeInterval
         /// When above 0, `start` lets the App run first and returns this
@@ -69,7 +71,7 @@ final class GlanceActionTests: XCTestCase {
         var started: (appId: String, capability: String, params: [String: Any], names: [String])? {
             lock.withLock { _started }
         }
-        /// What `mayRun` answered right before the App would run.
+        /// What `runApp` answered: whether the App ran.
         private var _allowed: Bool?
         var allowed: Bool? { lock.withLock { _allowed } }
 
@@ -86,16 +88,19 @@ final class GlanceActionTests: XCTestCase {
 
         func start(
             appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
-            mayRun: @escaping @Sendable () -> Bool, failed: @escaping HeadlessEngineFailure
+            runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
         ) async throws -> HeadlessEngineHandle {
             await hold?.wait()
             if delay > 0 { await GlanceActionTests.pause(delay) }
             if let failure { throw failure }
-            // As a launcher must: asked right before the App runs, nothing between.
-            let allowed = mayRun()
+            // As a launcher must: the App starts only through `runApp`.
+            let starting = self.starting
+            let allowed = runApp {
+                lock.withLock { _started = (appId, capability, params, handlers.keys.sorted()) }
+                starting()
+            }
             lock.withLock { _allowed = allowed }
             guard allowed else { throw CancellationError() }
-            lock.withLock { _started = (appId, capability, params, handlers.keys.sorted()) }
             let app = self.app
             if returnDelay > 0 {
                 await app(params, handlers, failed)
@@ -239,6 +244,33 @@ final class GlanceActionTests: XCTestCase {
         XCTAssertTrue(asked)
         XCTAssertEqual(launcher.allowed, false)
         XCTAssertNil(launcher.started)
+    }
+
+    /// A timeout while the App starts ends the run only once the start returned.
+    func testATimeoutWhileTheAppStartsEndsTheRunOnlyAfterTheStart() async {
+        let ended = Flag()
+        let launcher = FakeLauncher()
+        launcher.starting = {
+            // The timer fires while the App starts; the run has not ended.
+            Thread.sleep(forTimeInterval: 0.4)
+            XCTAssertFalse(ended.value)
+        }
+        let outcome = await GlanceActionDispatcher(launcher: launcher, timeout: 0.05).run(widgetTap)
+        ended.value = true
+        XCTAssertEqual(outcome, .timedOut)
+        XCTAssertEqual(launcher.allowed, true)
+        let stopped = await launcher.handle.stopped(within: 3)
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(launcher.handle.stops, 1)
+    }
+
+    final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _value = false
+        var value: Bool {
+            get { lock.withLock { _value } }
+            set { lock.withLock { _value = newValue } }
+        }
     }
 
     /// An App that ran before the timeout, in an engine handed over after it, is stopped.

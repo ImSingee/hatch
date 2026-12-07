@@ -139,16 +139,17 @@ fun interface HeadlessEngineLauncher {
      * cannot start or the App fails; a launcher may also throw when it
      * cannot even begin.
      *
-     * The launcher asks `mayRun` on the thread that runs the App, right
-     * before any of the App's code runs and with nothing in between, and
-     * does not run it when the answer is false. The answer is false once
-     * the job has ended (it timed out or was given up): a job's end and its
-     * App's start are decided under one lock, so an App whose job ended
-     * first never runs.
+     * The launcher starts the App only through `runApp`: it passes the call
+     * that runs the App's code (`start`, run at once on the calling thread)
+     * and gets back whether it ran. `runApp` does not run it once the job has
+     * ended (it timed out or was given up); a job that ends while `start` is
+     * running is reported only after `start` returns. So a job that ended
+     * never runs its App, and nothing hears it ended before its App's start
+     * has returned.
      */
     fun start(
         spec: HeadlessEngineSpec,
-        mayRun: () -> Boolean,
+        runApp: (start: () -> Unit) -> Boolean,
         failed: (code: String, message: String) -> Unit,
     ): HeadlessEngine
 }
@@ -237,7 +238,7 @@ class GlanceActionDispatcher(
             )
         val engine =
             try {
-                launcher.start(spec, attempt::mayRun) { code, message ->
+                launcher.start(spec, attempt::runApp) { code, message ->
                     attempt.finish(GlanceActionResult.Failed(code, message))
                 }
             } catch (error: Exception) {
@@ -255,12 +256,34 @@ class GlanceActionDispatcher(
         private var stopped = false
         private var cancelTimer: (() -> Unit)? = null
 
+        /** True while the App's start runs; an end meanwhile waits in [deferred]. */
+        private var starting = false
+        private var deferred: (() -> Unit)? = null
+
         /**
-         * Whether the App may start: only while the tap has not ended. Under
-         * the lock that ends it, so a tap that ended (its timeout included)
-         * never starts its App, and an App that started did so before the end.
+         * Runs `start` (the App's start) unless the tap has ended. The check
+         * is under the lock that ends the tap, so a tap that ended (its
+         * timeout included) never starts its App. An end that comes while
+         * `start` runs, on any thread or from `start` itself, is delivered
+         * when `start` returns: no one hears the tap ended while its App is
+         * starting. The lock is not held while `start` runs.
          */
-        fun mayRun(): Boolean = synchronized(lock) { result == null }
+        fun runApp(start: () -> Unit): Boolean {
+            synchronized(lock) {
+                if (result != null) return false
+                starting = true
+            }
+            try {
+                start()
+            } finally {
+                val later = synchronized(lock) {
+                    starting = false
+                    deferred.also { deferred = null }
+                }
+                later?.invoke()
+            }
+            return true
+        }
 
         fun timer(cancel: () -> Unit) {
             val finished = synchronized(lock) { (result != null).also { if (!it) cancelTimer = cancel } }
@@ -281,19 +304,25 @@ class GlanceActionDispatcher(
         }
 
         fun finish(next: GlanceActionResult) {
-            val engine: HeadlessEngine?
-            val cancel: (() -> Unit)?
+            val end: () -> Unit
             synchronized(lock) {
                 if (result != null) return
                 result = next
-                engine = this.engine?.takeIf { !stopped }
+                val engine = this.engine?.takeIf { !stopped }
                 if (engine != null) stopped = true
-                cancel = cancelTimer
+                val cancel = cancelTimer
                 cancelTimer = null
+                end = {
+                    cancel?.invoke()
+                    engine?.let(::stop)
+                    done(next)
+                }
+                if (starting) {
+                    deferred = end
+                    return
+                }
             }
-            cancel?.invoke()
-            engine?.let(::stop)
-            done(next)
+            end()
         }
 
         private fun stop(engine: HeadlessEngine) {

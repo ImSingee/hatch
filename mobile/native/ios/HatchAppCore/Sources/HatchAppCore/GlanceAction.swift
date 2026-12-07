@@ -88,17 +88,21 @@ public protocol HeadlessEngineLauncher: Sendable {
     /// grant), before any of its code runs; once it runs, `failed` hears
     /// (on any thread) when the App fails.
     ///
-    /// The launcher asks `mayRun` on the thread that runs the App, right
-    /// before any of the App's code runs and with nothing in between (no
-    /// `await`), and does not run it when the answer is false. The answer is
-    /// false once the run has ended (it timed out or was cancelled): a run's
-    /// end and its App's start are decided under one lock, so an App whose
-    /// run ended first never runs.
+    /// The launcher starts the App only through `runApp`: it passes the call
+    /// that runs the App's code (run at once, on the calling thread) and
+    /// gets back whether it ran. `runApp` does not run it once the run has
+    /// ended (it timed out or was cancelled); a run that ends while the call
+    /// is running ends only after it returns. So a run that ended never
+    /// starts its App, and no run ends while its App is starting.
     func start(
         appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
-        mayRun: @escaping @Sendable () -> Bool, failed: @escaping HeadlessEngineFailure
+        runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
     ) async throws -> HeadlessEngineHandle
 }
+
+/// Runs an App's start (`start`, at once) unless its run has ended; see
+/// `HeadlessEngineLauncher.start`.
+public typealias HeadlessAppStart = @Sendable (_ start: () -> Void) -> Bool
 
 public enum GlanceActionOutcome: Equatable, Sendable {
     /// The App answered `{ ok: true }`.
@@ -157,7 +161,7 @@ public final class GlanceActionDispatcher: Sendable {
                 let handle = try await launcher.start(
                     appId: request.appId, capability: request.source.capability,
                     params: request.engineParams(requestId: requestId), handlers: [request.doneCall: done],
-                    mayRun: { waiter.isOpen }, failed: { _, _ in waiter.finish(.failed) })
+                    runApp: { start in waiter.runApp(start) }, failed: { _, _ in waiter.finish(.failed) })
                 if !engine.attach(handle) { await handle.stop() }
             } catch {
                 waiter.finish(.failed)
@@ -175,7 +179,7 @@ public final class GlanceActionDispatcher: Sendable {
             // Still starting, or (the App answered or failed while `start`
             // was returning) about to return: the run ends now, within its
             // deadline, and the launch stops the engine as soon as it has
-            // one. The launcher's `mayRun` keeps a start that is still
+            // one. The launcher's `runApp` keeps a start that is still
             // loading from running the App at all; cancelling the launch
             // ends its loading early.
             launch.cancel()
@@ -215,16 +219,41 @@ public final class GlanceActionDispatcher: Sendable {
         private var result: GlanceActionOutcome?
         private var continuation: CheckedContinuation<GlanceActionOutcome, Never>?
 
-        /// Whether the run has no outcome yet: the App may start only then.
-        /// Under the lock `finish` takes, so a run that ended (its timeout
-        /// included) never starts its App, and an App that started did so
-        /// before the end.
-        var isOpen: Bool { lock.withLock { result == nil } }
+        /// True while the App's start runs: an outcome meanwhile is held
+        /// back until it returns.
+        private var starting = false
+
+        /// Runs `start` (the App's start) unless the run has an outcome. The
+        /// check is under the lock `finish` takes, so a run that ended (its
+        /// timeout included) never starts its App; an outcome that comes
+        /// while `start` runs, on any thread or from `start` itself, is
+        /// delivered when it returns. The lock is not held while it runs.
+        func runApp(_ start: () -> Void) -> Bool {
+            let open: Bool = lock.withLock {
+                guard result == nil else { return false }
+                starting = true
+                return true
+            }
+            guard open else { return false }
+            defer {
+                let held: (CheckedContinuation<GlanceActionOutcome, Never>, GlanceActionOutcome)? = lock.withLock {
+                    starting = false
+                    guard let result, let continuation else { return nil }
+                    self.continuation = nil
+                    return (continuation, result)
+                }
+                if let (waiting, outcome) = held { waiting.resume(returning: outcome) }
+            }
+            start()
+            return true
+        }
 
         func finish(_ outcome: GlanceActionOutcome) {
             let waiting: CheckedContinuation<GlanceActionOutcome, Never>? = lock.withLock {
                 guard result == nil else { return nil }
                 result = outcome
+                // `runApp` delivers it once the App's start returns.
+                guard !starting else { return nil }
                 defer { continuation = nil }
                 return continuation
             }
@@ -234,7 +263,7 @@ public final class GlanceActionDispatcher: Sendable {
         func outcome() async -> GlanceActionOutcome {
             await withCheckedContinuation { continuation in
                 let ready: GlanceActionOutcome? = lock.withLock {
-                    if let result { return result }
+                    if let result, !starting { return result }
                     self.continuation = continuation
                     return nil
                 }

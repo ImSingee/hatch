@@ -30,16 +30,16 @@ class GlanceActionTest {
     private class FakeLauncher(private val onStart: FakeLauncher.(HeadlessEngineSpec) -> Unit = {}) : HeadlessEngineLauncher {
         val specs = mutableListOf<HeadlessEngineSpec>()
         var failed: ((String, String) -> Unit)? = null
-        var mayRun: (() -> Boolean)? = null
+        var runApp: ((() -> Unit) -> Boolean)? = null
         var stops = 0
 
         override fun start(
             spec: HeadlessEngineSpec,
-            mayRun: () -> Boolean,
+            runApp: (start: () -> Unit) -> Boolean,
             failed: (code: String, message: String) -> Unit,
         ): HeadlessEngine {
             specs.add(spec)
-            this.mayRun = mayRun
+            this.runApp = runApp
             this.failed = failed
             onStart(spec)
             return HeadlessEngine { stops += 1 }
@@ -168,16 +168,43 @@ class GlanceActionTest {
         assertEquals(1, launcher.stops)
     }
 
-    /** The launcher asks just before the App runs: a tap that timed out first never starts its App. */
+    /** The launcher starts the App through the tap: a tap that timed out first never starts it. */
     @Test
     fun anAppWhoseTapTimedOutBeforeItRanNeverRuns() {
         val timer = ManualTimer()
         val launcher = FakeLauncher()
         val results = run(launcher, timer)
-        assertTrue(launcher.mayRun!!())
         timer.fire()
         assertEquals(listOf<GlanceActionResult>(GlanceActionResult.TimedOut), results)
-        assertEquals(false, launcher.mayRun!!())
+        var ran = false
+        assertEquals(false, launcher.runApp!! { ran = true })
+        assertEquals(false, ran)
+        assertEquals(1, launcher.stops)
+    }
+
+    /** A timeout while the App starts is reported only once its start returned, and the engine is stopped. */
+    @Test
+    fun aTimeoutWhileTheAppStartsWaitsForTheStart() {
+        val timer = ManualTimer()
+        val results = mutableListOf<GlanceActionResult>()
+        var startReturned = false
+        val launcher =
+            FakeLauncher {
+                val ran =
+                    runApp!! {
+                        timer.fire()
+                        // Not heard yet, and the engine still runs.
+                        assertTrue(results.isEmpty())
+                        assertEquals(0, stops)
+                        startReturned = true
+                    }
+                assertTrue(ran)
+            }
+        GlanceActionDispatcher(launcher, timer, timeoutMillis = 25_000, requestIds = { "req-1" }).dispatch(widgetTap) {
+            assertTrue(startReturned)
+            results.add(it)
+        }
+        assertEquals(listOf<GlanceActionResult>(GlanceActionResult.TimedOut), results)
         assertEquals(1, launcher.stops)
     }
 

@@ -213,9 +213,10 @@ receives `(appId, actionId, source)`, where `source` is
   on a locked device: iOS asks to unlock first (the intent's
   `authenticationPolicy` is `.requiresAuthentication`), and Android drops a
   tap while the device is locked.
-- The tap ends and the App starts under one lock: the shell asks the
-  dispatcher right before the App's code runs, so a tap that already timed
-  out or was given up never runs its App.
+- The shell starts the App only through the dispatcher, which runs the
+  start unless the tap has ended and holds back an end (a timeout, say) that
+  comes while the App starts. A tap that already timed out or was given up
+  never runs its App, and no tap ends while its App is starting.
 
 On iOS the tap is a `LiveActivityIntent` (`GlanceActionIntent`), compiled
 into the app and its widget extension, so iOS runs it in the app process,
