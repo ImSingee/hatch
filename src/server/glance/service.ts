@@ -5,7 +5,18 @@
  * tokens those pushes need. The App runtime API, the public AppService and
  * NotificationService RPCs, and the CLI all call these functions.
  */
-import { and, asc, desc, eq, gt, isNotNull, lt, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  lt,
+  ne,
+  sql,
+} from 'drizzle-orm';
 import { z } from 'zod';
 import { db, schema } from '~/db';
 import type { JsonObject } from '~/db/schema';
@@ -287,7 +298,11 @@ export async function removeGlanceWidget(
   return { removed: removed.length > 0 };
 }
 
-/** Activities iOS has ended by now are ended here too. */
+/**
+ * Activities iOS has ended by now are ended here too. The end is a new
+ * version, a second after the last one at least (as `changeActivity`
+ * stamps changes), so its push is never older than an update a device got.
+ */
 async function endExpiredActivities(appId: string, now: Date): Promise<void> {
   const activities = schema.appLiveActivities;
   await db
@@ -295,7 +310,7 @@ async function endExpiredActivities(appId: string, now: Date): Promise<void> {
     .set({
       state: 'ended',
       endedAt: sql`${activities.startedAt} + interval '8 hours'`,
-      updatedAt: now,
+      updatedAt: sql`greatest(${now.toISOString()}::timestamptz, ${activities.updatedAt} + interval '1 second')`,
     })
     .where(
       and(
@@ -406,41 +421,74 @@ function usable(
   );
 }
 
+/** Which registration a push went to: a push-to-start token, or one activity's update token. */
+type PushKind = { kind: 'start' } | { kind: 'update'; activityId: string };
+
 /**
- * Push, then forget the tokens APNs says are gone: only the registration
- * that was sent, since the token may have moved to another device (or
- * environment) while the push was out.
+ * Push, then forget the tokens APNs says are gone. The delivery report
+ * stands whether or not forgetting them works.
  */
 async function fanOut(
-  kind: 'start' | 'update',
+  push: PushKind,
   targets: DeviceTarget[],
   body: string,
   deps: GlancePushDeps,
 ): Promise<GlanceDelivery> {
   const outcomes = await sendLiveActivityPushes(targets, body, deps);
-  const dead = targets.filter((_, index) => outcomes[index] === 'dead');
-  for (const { token, destinationId } of dead) {
-    if (kind === 'start') {
-      const tokens = schema.notificationGlanceTokens;
-      await db
-        .update(tokens)
-        .set({ pushToStartToken: null })
-        .where(
-          and(
-            eq(tokens.destinationId, destinationId),
-            eq(tokens.pushToStartToken, token),
-          ),
-        );
-    } else {
-      const tokens = schema.appLiveActivityTokens;
-      await db
-        .delete(tokens)
-        .where(
-          and(eq(tokens.destinationId, destinationId), eq(tokens.token, token)),
-        );
+  for (const [index, target] of targets.entries()) {
+    if (outcomes[index] !== 'dead') continue;
+    try {
+      await forgetDeadToken(push, target);
+    } catch (error) {
+      console.warn('[glance] Forgetting a dead token failed:', error);
     }
   }
   return delivery(outcomes);
+}
+
+/**
+ * Forget only the registration that was sent: the same token on the same
+ * device, still in the same APNs environment (and for an update token, the
+ * same activity). The token may have moved to another device, or the device
+ * to another environment, while the push was out.
+ */
+async function forgetDeadToken(
+  push: PushKind,
+  { token, environment, destinationId }: DeviceTarget,
+): Promise<void> {
+  const destinations = schema.notificationDestinations;
+  const sameDevice = db
+    .select({ id: destinations.id })
+    .from(destinations)
+    .where(
+      and(
+        eq(destinations.id, destinationId),
+        eq(destinations.apnsEnvironment, environment),
+      ),
+    );
+  if (push.kind === 'start') {
+    const tokens = schema.notificationGlanceTokens;
+    await db
+      .update(tokens)
+      .set({ pushToStartToken: null })
+      .where(
+        and(
+          inArray(tokens.destinationId, sameDevice),
+          eq(tokens.pushToStartToken, token),
+        ),
+      );
+    return;
+  }
+  const tokens = schema.appLiveActivityTokens;
+  await db
+    .delete(tokens)
+    .where(
+      and(
+        eq(tokens.activityId, push.activityId),
+        inArray(tokens.destinationId, sameDevice),
+        eq(tokens.token, token),
+      ),
+    );
 }
 
 export type LiveActivityResult = {
@@ -488,10 +536,11 @@ export async function startLiveActivity(
     throw error;
   }
   const body = encodedPush('start', pushState(row), now, request.alert);
-  const targets = usable(await pushToStartTargets(now));
+  // Devices signed in when they are picked, not when the request began.
+  const targets = usable(await pushToStartTargets(clock(deps)));
   return {
     activity: activitySummary(row),
-    delivery: await fanOut('start', targets, body, deps),
+    delivery: await fanOut({ kind: 'start' }, targets, body, deps),
   };
 }
 
@@ -616,10 +665,16 @@ async function changeActivity(
       .returning();
     return { row: written, body: encoded };
   });
-  const targets = usable(await updateTargets(row.id, now));
+  // Devices signed in when they are picked, after the wait for the lock.
+  const targets = usable(await updateTargets(row.id, clock(deps)));
   return {
     activity: activitySummary(row),
-    delivery: await fanOut('update', targets, body, deps),
+    delivery: await fanOut(
+      { kind: 'update', activityId: row.id },
+      targets,
+      body,
+      deps,
+    ),
   };
 }
 
@@ -989,7 +1044,7 @@ export async function registerLiveActivityToken(
   );
   if (!encoded.fits) return;
   await fanOut(
-    'update',
+    { kind: 'update', activityId },
     [{ token: value, environment, destinationId: destination.id }],
     encoded.body,
     deps,

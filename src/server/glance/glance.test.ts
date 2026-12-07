@@ -740,10 +740,11 @@ describe('Live Activities', () => {
       ...deps,
       now: () => start,
     });
-    await glance.registerLiveActivityToken('s1', {
-      activityId: activity.id,
-      token: TOKEN.a,
-    });
+    await glance.registerLiveActivityToken(
+      's1',
+      { activityId: activity.id, token: TOKEN.a },
+      { ...deps, now: () => start },
+    );
     pushes = [];
     // The second change began earlier but took the lock later.
     for (const [eta, at] of [
@@ -831,6 +832,150 @@ describe('Live Activities', () => {
         row.token,
       ]),
     ).toEqual([['d2', TOKEN.a]]);
+  });
+
+  it('forget a dead token only while its device stays in the environment it was sent to', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    await glance.registerGlanceTokens('s1', { pushToStartToken: TOKEN.start1 });
+    // While each sandbox push is out, the device moves to production.
+    const moving = async (request: ApnsSendRequest) => {
+      await db
+        .update(schema.notificationDestinations)
+        .set({ apnsEnvironment: 'production' })
+        .where(eq(schema.notificationDestinations.id, 'd1'));
+      pushes.push(request);
+      return { status: 410, reason: 'Unregistered' } as ApnsSendResult;
+    };
+    const { activity } = await glance.startLiveActivity(APP, startInput(), {
+      send: moving,
+    });
+    const startTokens = await db.query.notificationGlanceTokens.findMany();
+    expect(startTokens.map((row) => row.pushToStartToken)).toEqual([
+      TOKEN.start1,
+    ]);
+
+    await db
+      .update(schema.notificationDestinations)
+      .set({ apnsEnvironment: 'sandbox' })
+      .where(eq(schema.notificationDestinations.id, 'd1'));
+    await glance.registerLiveActivityToken('s1', {
+      activityId: activity.id,
+      token: TOKEN.a,
+    });
+    await glance.updateLiveActivity(
+      APP,
+      { id: activity.id, data: { ...DELIVERY.data, eta: '2 min' } },
+      { send: moving },
+    );
+    const updateTokens = await db.query.appLiveActivityTokens.findMany();
+    expect(updateTokens.map((row) => row.token)).toEqual([TOKEN.a]);
+  });
+
+  it('report the delivery when forgetting a dead token fails', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    const { activity } = await glance.startLiveActivity(
+      APP,
+      startInput(),
+      deps,
+    );
+    await glance.registerLiveActivityToken('s1', {
+      activityId: activity.id,
+      token: TOKEN.a,
+    });
+    refuse[TOKEN.a] = { status: 410, reason: 'Unregistered' };
+    const failing = vi.spyOn(db, 'delete').mockImplementationOnce(() => {
+      throw new Error('database unavailable');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await glance.endLiveActivity(
+        APP,
+        { id: activity.id },
+        deps,
+      );
+      expect(result.activity.state).toBe('ended');
+      expect(result.delivery.ios).toEqual({ devices: 1, sent: 0, failed: 1 });
+    } finally {
+      failing.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  it('pick push targets by the clock after the activity is written', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    await glance.registerGlanceTokens('s1', { pushToStartToken: TOKEN.start1 });
+    // s1 and s2 sign out an hour from now; the request began before then
+    // and picks its devices after.
+    const began = new Date();
+    const after = new Date(began.getTime() + 2 * 3600_000);
+    const advancing = () => {
+      let calls = 0;
+      return () => (calls++ === 0 ? began : after);
+    };
+    const started = await glance.startLiveActivity(APP, startInput(), {
+      ...deps,
+      now: advancing(),
+    });
+    expect(started.delivery.ios.devices).toBe(0);
+
+    await glance.registerLiveActivityToken(
+      's1',
+      { activityId: started.activity.id, token: TOKEN.a },
+      { ...deps, now: () => began },
+    );
+    pushes = [];
+    const updated = await glance.updateLiveActivity(
+      APP,
+      { id: started.activity.id, data: { ...DELIVERY.data, eta: '2 min' } },
+      { ...deps, now: advancing() },
+    );
+    expect(updated.delivery.ios.devices).toBe(0);
+    expect(pushes).toEqual([]);
+  });
+
+  it('end an expired activity a second after its last update at least', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    // Devices stay signed in for an hour: the cutoff falls within it.
+    const lifetime = 8 * 3600_000;
+    const start = new Date(Date.now() - lifetime + 600_000);
+    const at = (ms: number) => ({
+      ...deps,
+      now: () => new Date(start.getTime() + ms),
+    });
+    const { activity } = await glance.startLiveActivity(
+      APP,
+      startInput(),
+      at(0),
+    );
+    await glance.registerLiveActivityToken(
+      's1',
+      { activityId: activity.id, token: TOKEN.a },
+      at(0),
+    );
+    pushes = [];
+    // Three updates just before iOS ends it run past the 8 hours.
+    for (const eta of ['3 min', '2 min', '1 min']) {
+      await glance.updateLiveActivity(
+        APP,
+        { id: activity.id, data: { ...DELIVERY.data, eta } },
+        at(lifetime - 1),
+      );
+    }
+    const lastUpdate = JSON.parse(pushes.at(-1)!.payload).aps.timestamp;
+    pushes = [];
+    // A late token right after the cutoff gets the end.
+    await glance.registerLiveActivityToken(
+      's2',
+      { activityId: activity.id, token: TOKEN.b },
+      at(lifetime + 1),
+    );
+    const end = JSON.parse(pushes[0].payload).aps;
+    expect(end.event).toBe('end');
+    expect(end.timestamp).toBeGreaterThan(lastUpdate);
+    const after = new Date(start.getTime() + lifetime + 1);
+    const [listed] = (await glance.listLiveActivities(APP, {}, after))
+      .activities;
+    expect(Date.parse(listed.updatedAt)).toBeGreaterThan(lastUpdate * 1000);
   });
 
   it('refuse a push over 4096 bytes before storing anything', async () => {

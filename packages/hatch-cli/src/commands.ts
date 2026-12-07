@@ -320,7 +320,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['app', 'glance', 'end'],
     usage: 'app glance end <id-or-slug> <activity-id> [--json]',
     description:
-      "End an active Live Activity of the App. Side effect: every signed-in iOS device holding the activity's update token gets an end push; its last content stays on the lock screen until iOS removes it, and the App can no longer update it. Needs no native grant, so activities can be ended after the grant is revoked. Prints the activity and where the push went (iOS devices addressed, sent, failed; Android is always unsupported). Refused with LIVE_ACTIVITY_ENDED when it has already ended, NOT_FOUND for an unknown id.",
+      "End an active Live Activity of the App. Side effect: the end is pushed to the iOS devices that hold the activity's update token and are enabled and signed in (an accepted push does not mean the device showed it); its last content stays on the lock screen until iOS removes it, and the App can no longer update it. Needs no native grant, so activities can be ended after the grant is revoked. Prints the activity and where the push went (iOS devices addressed, sent, failed; Android is always unsupported). Refused with LIVE_ACTIVITY_ENDED when it has already ended, NOT_FOUND for an unknown id.",
   },
   {
     path: ['app', 'kv', 'list'],

@@ -83,7 +83,9 @@ unknown fields, and use the default for an unknown value.
   icon, a stack with an unknown axis, a button without label or action) is
   skipped; a button keeps its label when only its icon is unknown.
 - **Background.** The format has none: the host (the widget extension, the
-  Android widget) draws the surface behind the layout.
+  Android widget) draws the surface behind the layout, in the theme's
+  background, card or muted color, the surfaces the text colors are
+  checked on.
 - **Family fallback.** A widget draws its own family, or else the first of
   `small`, `medium`, `large` the document has. A Live Activity draws `lock`
   on the lock screen and in the banner, `expanded` or else `lock` when the
@@ -97,8 +99,9 @@ unknown fields, and use the default for an unknown value.
   `foreground`. Progress, gauge and button: `primary`.
 - **Colors** come from the device's current Hatch theme, light or dark:
   `foreground` and `muted` are its text colors, `destructive` its error
-  text, and `primary` and the hues the ramp shade that reads on its
-  surfaces (`glanceThemeColors` in `packages/hatch-design-tokens`). The
+  text, and `primary` and the hues the first of the ramp's text shades
+  (7, then 8 and 9) that reads at 4.5:1 or better on its background, card
+  and muted colors (`glanceThemeColors` in `packages/hatch-design-tokens`). The
   interpreters carry the built-in `desk` and `desk-dark` values for a shell
   that has not read the user's theme. A button is a capsule filled with its
   color (opaque); its label and icon are white or black, whichever reads

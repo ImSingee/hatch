@@ -5200,10 +5200,12 @@ export const AppService: GenService<{
     output: typeof ListAppLiveActivitiesResponseSchema;
   };
   /**
-   * End an active Live Activity of the App: every iOS device with its
-   * update token gets an end push, and its last content stays on the lock
-   * screen until iOS removes it. Needs no native grant, so activities can
-   * be ended after the grant is revoked.
+   * End an active Live Activity of the App and push the end to the iOS
+   * devices that hold its update token and are enabled and signed in;
+   * `delivery` says how many APNs accepted. An accepted push does not mean
+   * the device showed it. The last content stays on the lock screen until
+   * iOS removes it. Needs no native grant, so activities can be ended after
+   * the grant is revoked.
    *
    * @generated from rpc hatch.platform.v1.AppService.EndAppLiveActivity
    */
