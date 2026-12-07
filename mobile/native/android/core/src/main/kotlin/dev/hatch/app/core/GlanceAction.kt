@@ -250,7 +250,11 @@ class GlanceActionDispatcher(
                     attempt.finish(GlanceActionResult.Failed(code, message))
                 }
             } catch (error: Exception) {
-                attempt.finish(GlanceActionResult.Failed("unavailable", error.message ?: error.toString()))
+                // The platform's code (`unauthenticated` without a session, a
+                // public code such as `APP_ARCHIVED`) says why; anything else
+                // is `unavailable`.
+                val code = (error as? PlatformException)?.let { it.publicCode ?: it.code } ?: "unavailable"
+                attempt.finish(GlanceActionResult.Failed(code, error.message ?: error.toString()))
                 return {}
             }
         attempt.started(engine)

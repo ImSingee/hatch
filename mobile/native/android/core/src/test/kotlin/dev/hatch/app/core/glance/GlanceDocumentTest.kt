@@ -196,6 +196,18 @@ class GlanceDocumentTest {
     }
 
     @Test
+    fun numbersShowAsJavaScriptShowsThem() {
+        // Each text node's own text is what JS `String()` makes of its bound number.
+        val document = fixture("widget-number-text.json")
+        val stack = document.layouts.getValue(GlanceFamily.SMALL) as GlanceNode.Stack
+        assertEquals(document.data.size, stack.children.size)
+        for (child in stack.children) {
+            val text = child as GlanceNode.Text
+            assertEquals(text.text, document.text(GlanceNode.Text(null, text.bind)), text.bind)
+        }
+    }
+
+    @Test
     fun valuesShowAsText() {
         assertEquals("5", GlanceValue.Number(5.0).text)
         assertEquals("-3", GlanceValue.Number(-3.0).text)

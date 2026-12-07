@@ -135,7 +135,7 @@ final class GlanceActionTests: XCTestCase {
         return true
     }
 
-    private static func requestId(_ params: [String: Any]) -> String? {
+    static func requestId(_ params: [String: Any]) -> String? {
         (params["glanceAction"] as? [String: Any])?["requestId"] as? String
     }
 
@@ -328,5 +328,126 @@ final class GlanceActionTests: XCTestCase {
         let stopped = await launcher.handle.stopped(within: 2)
         XCTAssertTrue(stopped)
         XCTAssertEqual(launcher.handle.stops, 1)
+    }
+
+    /// Counts engines from `start` until `stop`, per App and in all; each
+    /// App answers `answerAfter` after it ran.
+    final class CountingLauncher: HeadlessEngineLauncher, @unchecked Sendable {
+        final class Engine: HeadlessEngineHandle, @unchecked Sendable {
+            private let lock = NSLock()
+            private var stopped = false
+            private let onStop: @Sendable () -> Void
+            init(onStop: @escaping @Sendable () -> Void) { self.onStop = onStop }
+            func stop() async {
+                let first: Bool = lock.withLock {
+                    defer { stopped = true }
+                    return !stopped
+                }
+                if first { onStop() }
+            }
+        }
+
+        private let lock = NSLock()
+        private var live: [String: Int] = [:]
+        private var _most = 0
+        private var _mostPerApp = 0
+        private var _starts: [String] = []
+        var most: Int { lock.withLock { _most } }
+        var mostPerApp: Int { lock.withLock { _mostPerApp } }
+        var starts: [String] { lock.withLock { _starts } }
+        let answerAfter: TimeInterval
+
+        init(answerAfter: TimeInterval) { self.answerAfter = answerAfter }
+
+        func start(
+            appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
+            runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
+        ) async throws -> HeadlessEngineHandle {
+            lock.withLock {
+                _starts.append(appId)
+                live[appId, default: 0] += 1
+                _most = max(_most, live.values.reduce(0, +))
+                _mostPerApp = max(_mostPerApp, live[appId]!)
+            }
+            let engine = Engine { [self] in lock.withLock { live[appId]! -= 1 } }
+            guard runApp({}) else {
+                await engine.stop()
+                throw CancellationError()
+            }
+            let answerAfter = self.answerAfter
+            let requestId = GlanceActionTests.requestId(params) ?? ""
+            let done = handlers.values.first
+            Task {
+                await GlanceActionTests.pause(answerAfter)
+                _ = await done?(["requestId": requestId, "ok": true])
+            }
+            return engine
+        }
+    }
+
+    private func tap(_ appId: String) -> GlanceActionRequest {
+        GlanceActionRequest(appId: appId, actionId: "x", source: .widget("w"))
+    }
+
+    func testEnginesRunOnePerAppAndTwoInAll() async {
+        let launcher = CountingLauncher(answerAfter: 0.05)
+        let dispatcher = GlanceActionDispatcher(launcher: launcher, timeout: 10, drain: 0)
+        let taps = ["a", "a", "a", "b", "b", "c"].map(tap)
+        let outcomes = await withTaskGroup(of: GlanceActionOutcome.self) { group in
+            for request in taps { group.addTask { await dispatcher.run(request) } }
+            return await group.reduce(into: [GlanceActionOutcome]()) { $0.append($1) }
+        }
+        XCTAssertEqual(outcomes, Array(repeating: .ok, count: 6))
+        XCTAssertEqual(launcher.starts.count, 6)
+        // A repeated tap waited for the one before it, the rest for a turn.
+        XCTAssertEqual(launcher.mostPerApp, 1)
+        XCTAssertEqual(launcher.most, 2)
+    }
+
+    func testATapGivenUpWhileItWaitsNeverStartsAndTakesNoTurn() async {
+        let launcher = CountingLauncher(answerAfter: 0.4)
+        let dispatcher = GlanceActionDispatcher(launcher: launcher, timeout: 10, drain: 0)
+        let first = Task { await dispatcher.run(tap("a")) }
+        let running = await Self.eventually(within: 2) { launcher.starts.count == 1 }
+        XCTAssertTrue(running)
+        let waiting = Task { await dispatcher.run(tap("a")) }
+        await Self.pause(0.05)
+        waiting.cancel()
+        let givenUp = await waiting.value
+        XCTAssertEqual(givenUp, .failed)
+        let answered = await first.value
+        XCTAssertEqual(answered, .ok)
+        XCTAssertEqual(launcher.starts, ["a"])
+        // Its turn was not kept: the next tap runs.
+        let next = await dispatcher.run(tap("a"))
+        XCTAssertEqual(next, .ok)
+        XCTAssertEqual(launcher.starts, ["a", "a"])
+    }
+
+    func testTheEngineRunsOnBrieflyAfterItsAppAnswered() async {
+        let launcher = FakeLauncher { params, handlers, _ in
+            _ = await handlers["hatch.native.widget.actionDone"]?(["requestId": Self.requestId(params) ?? "", "ok": true])
+        }
+        let started = Date()
+        let outcome = await GlanceActionDispatcher(launcher: launcher, drain: 0.3).run(widgetTap)
+        XCTAssertEqual(outcome, .ok)
+        // The engine stops, and the run ends, only after the drain.
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 0.3)
+        XCTAssertEqual(launcher.handle.stops, 1)
+    }
+
+    func testATapsAppMustBeLiveGrantedAndTheLoadedDeployment() {
+        var app = AppDescription(
+            appId: "app1", slug: "app1", name: "App", runtime: "native", packageBuild: 1, deploymentId: "d1",
+            rpcMethods: [:], hasData: false)
+        app.nativeGrants = NativeGrants(grants: [NativeGrant(capability: "widget")])
+        XCTAssertNil(app.glanceTapRefusal(capability: "widget", loadedDeployment: "d1"))
+        // Revoked (or never granted) for the tap's capability.
+        XCTAssertEqual(
+            app.glanceTapRefusal(capability: "live-activity", loadedDeployment: "d1")?.code, "permission_denied")
+        // Redeployed while the package loaded.
+        XCTAssertEqual(app.glanceTapRefusal(capability: "widget", loadedDeployment: "d0")?.code, "unavailable")
+        app.archived = true
+        XCTAssertEqual(app.glanceTapRefusal(capability: "widget", loadedDeployment: "d1")?.publicCode, "APP_ARCHIVED")
     }
 }

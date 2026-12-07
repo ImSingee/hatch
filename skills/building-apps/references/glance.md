@@ -109,6 +109,10 @@ if (
 }
 ```
 
+Await everything the handler does (storage writes included) before it
+returns: the tap ends when it returns, and the engine stops right after.
+Taps of one App run one at a time, within 25 s.
+
 A tap on a locked device runs nothing until the user unlocks it (iOS asks
 to unlock; Android drops the tap), so a button never acts for whoever holds
 a locked phone.

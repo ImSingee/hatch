@@ -222,11 +222,22 @@ receives `(appId, actionId, source)`, where `source` is
   start unless the tap has ended and holds back an end (a timeout, say) that
   comes while the App starts. A tap that already timed out or was given up
   never runs its App, and no tap ends while its App is starting.
+- On iOS the dispatcher runs one engine per App at a time, so a repeated
+  tap waits for the one before it, and two engines in all (each has its own
+  heap). A tap waits for its turn within its 25 s; one that times out or is
+  given up while it waits starts nothing.
+- After the App answers, the iOS engine runs on for 0.25 s before it stops,
+  so work the App started but did not await can finish; that is no promise,
+  and Apps await their writes before they answer.
+- Signing out of the instance, or switching instances, ends the taps whose
+  engines are running or loading at once, on both platforms.
 
 On iOS the tap is a `LiveActivityIntent` (`GlanceActionIntent`), compiled
 into the app and its widget extension, so iOS runs it in the app process,
 launching it in the background when needed. On Android it is a Glance
-`ActionCallback`, which runs in the app process. The router, the request
+`ActionCallback`, which runs in the app process: in Glance's broadcast
+receiver, or on some devices (vivo below API 35) in a WorkManager worker
+that may start late. The router, the request
 and the timeout are host-independent (`GlanceAction` in `HatchAppCore` and
 the Kotlin core); each runtime supplies the headless engine.
 
@@ -293,7 +304,11 @@ does not send widget pushes yet.
 
 ## Android
 
-Android draws widgets with Jetpack Glance in the app process. It has no Live
+Android draws widgets with Jetpack Glance in the app process. On API 26-30
+Glance cannot round a view's corners or tint a progress bar, so a button is a
+filled rectangle there and a progress bar has the system's colors; API 31
+and later draw both as on iOS. The headless launcher (`AppEngineManager` in
+the runtime) has no automated test; the tap router it plugs into does. It has no Live
 Activity: the closest system surface is a promoted `ProgressStyle`
 notification, and the platform has no FCM to reach Android devices, so the
 platform's Live Activity calls report Android as `unsupported`, and the

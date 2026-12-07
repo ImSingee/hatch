@@ -59,8 +59,10 @@ typealias GlanceGaugeImage = (fraction: Float, argb: Int, sizeDp: Int) -> ImageP
  * layout the document has, a Live Activity family follows the activity
  * rules. Without a layout for it only the root (`modifier`) is drawn.
  *
- * - The root fills the widget, laid out from its top start corner, as on
- *   iOS; a text with an explicit `align` spans the width it is in.
+ * - The root is laid out from the widget's top start corner at its own
+ *   size, as on iOS. A node spreads out where iOS's would ([spread]): an
+ *   aligned text and a progress bar across, a flexible spacer along its
+ *   stack, and a stack wherever one of its children does.
  *   `modifier` (the host's background,
  *   corners) applies to the root; a tap outside the buttons runs
  *   `openRoute(route)` when the document has a route.
@@ -96,7 +98,7 @@ fun GlanceContent(
     var rootModifier = modifier.fillMaxSize()
     if (route != null && openRoute != null) rootModifier = rootModifier.clickable(openRoute(route))
     Box(modifier = rootModifier, contentAlignment = Alignment.TopStart) {
-        if (root != null) drawing.Node(root, if (root is GlanceNode.Stack) GlanceModifier.fillMaxSize() else spans(root))
+        if (root != null) drawing.Node(root, spans(root))
     }
 }
 
@@ -124,7 +126,7 @@ private class Drawing(
             is GlanceNode.Image -> ImageNode(node, modifier)
             is GlanceNode.Stack -> StackNode(node, modifier)
             is GlanceNode.Spacer -> node.size?.let { Spacer(modifier.size(it.points.dp)) }
-            is GlanceNode.Progress -> ProgressNode(node, modifier.fillMaxWidth())
+            is GlanceNode.Progress -> ProgressNode(node, modifier)
             is GlanceNode.Gauge -> GaugeNode(node, modifier)
             is GlanceNode.Button -> ButtonNode(node, modifier)
             is GlanceNode.Unknown -> {}
@@ -184,43 +186,52 @@ private class Drawing(
                 }
             GlanceAxis.Z ->
                 Box(modifier = padded, contentAlignment = Alignment(horizontal(stack.align), vertical(stack.align))) {
-                    for (child in children) Node(child, spans(child))
+                    for (child in children) Node(child, spans(child, GlanceAxis.Z))
                 }
         }
     }
 
     /**
-     * A row's child `gap` after the one before it. The free space goes to
-     * flexible spacers, progress bars and stacks that spread out.
+     * A row's child `gap` after the one before it. The free width is shared
+     * by the children that spread across; one that spreads down fills the
+     * row's height.
      */
     @Composable
     private fun RowScope.RowChild(child: GlanceNode, gap: Dp) {
         val spaced = GlanceModifier.padding(start = gap)
+        val spread = spread(child, GlanceAxis.H)
         when {
             child is GlanceNode.Spacer && child.size == null -> Spacer(spaced.defaultWeight())
             // A fixed spacer's own width already counts from its edge.
             child is GlanceNode.Spacer -> Spacer(GlanceModifier.width(gap + child.size!!.points.dp))
-            child is GlanceNode.Progress -> ProgressNode(child, spaced.defaultWeight())
-            child is GlanceNode.Text && child.align != null -> Node(child, spaced.defaultWeight())
-            child is GlanceNode.Stack && fills(child) ->
-                Node(child, if (child.axis == GlanceAxis.H) spaced.defaultWeight() else spaced.fillMaxHeight())
+            spread.across || spread.down -> {
+                var sized = spaced
+                if (spread.across) sized = sized.defaultWeight()
+                if (spread.down) sized = sized.fillMaxHeight()
+                Node(child, sized)
+            }
             else -> Spaced(child, spaced, gap)
         }
     }
 
     /**
-     * A column's child `gap` below the one before it. The free space goes to
-     * flexible spacers and stacks that spread out.
+     * A column's child `gap` below the one before it. The free height is
+     * shared by the children that spread down; one that spreads across
+     * fills the column's width.
      */
     @Composable
     private fun ColumnScope.ColumnChild(child: GlanceNode, gap: Dp) {
         val spaced = GlanceModifier.padding(top = gap)
+        val spread = spread(child, GlanceAxis.V)
         when {
             child is GlanceNode.Spacer && child.size == null -> Spacer(spaced.defaultWeight())
             child is GlanceNode.Spacer -> Spacer(GlanceModifier.height(gap + child.size!!.points.dp))
-            child is GlanceNode.Text && child.align != null -> Node(child, spaced.fillMaxWidth())
-            child is GlanceNode.Stack && fills(child) ->
-                Node(child, if (child.axis == GlanceAxis.V) spaced.defaultWeight() else spaced.fillMaxWidth())
+            spread.across || spread.down -> {
+                var sized = spaced
+                if (spread.across) sized = sized.fillMaxWidth()
+                if (spread.down) sized = sized.defaultWeight()
+                Node(child, sized)
+            }
             else -> Spaced(child, spaced, gap)
         }
     }
@@ -334,18 +345,47 @@ private class Drawing(
 private fun draws(node: GlanceNode): Boolean =
     node !is GlanceNode.Unknown && !(node is GlanceNode.Image && node.icon == null)
 
-/** A row or column with a flexible spacer spreads out along its axis, as on iOS. */
-private fun fills(stack: GlanceNode.Stack): Boolean =
-    stack.axis != GlanceAxis.Z && stack.children.any { it is GlanceNode.Spacer && it.size == null }
+/** Which ways a node takes all the room it is offered. */
+internal data class Spread(val across: Boolean, val down: Boolean) {
+    operator fun plus(other: Spread) = Spread(across || other.across, down || other.down)
 
-/** How a node spreads out in a box (the root or a `z` stack). */
-private fun spans(node: GlanceNode): GlanceModifier =
-    when {
-        node is GlanceNode.Text && node.align != null -> GlanceModifier.fillMaxWidth()
-        node is GlanceNode.Stack && fills(node) ->
-            if (node.axis == GlanceAxis.H) GlanceModifier.fillMaxWidth() else GlanceModifier.fillMaxHeight()
-        else -> GlanceModifier
+    companion object {
+        val NONE = Spread(across = false, down = false)
     }
+}
+
+/**
+ * Which ways [node] spreads out in a stack of [axis] (null: the root), as
+ * on iOS: SwiftUI stacks take the flexibility of their children. An
+ * aligned text and a progress bar spread across; a flexible spacer along
+ * its stack, both ways in a `z` stack; a stack wherever a child it draws
+ * does. Everything else keeps its own size.
+ */
+internal fun spread(node: GlanceNode, axis: GlanceAxis? = null): Spread =
+    when (node) {
+        is GlanceNode.Text -> Spread(across = node.align != null, down = false)
+        is GlanceNode.Progress -> Spread(across = true, down = false)
+        is GlanceNode.Spacer ->
+            if (node.size != null) Spread.NONE
+            else
+                when (axis) {
+                    GlanceAxis.H -> Spread(across = true, down = false)
+                    GlanceAxis.V -> Spread(across = false, down = true)
+                    GlanceAxis.Z -> Spread(across = true, down = true)
+                    null -> Spread.NONE
+                }
+        is GlanceNode.Stack -> node.children.filter(::draws).fold(Spread.NONE) { all, child -> all + spread(child, node.axis) }
+        else -> Spread.NONE
+    }
+
+/** How a node spreads out in a box (the root, or a `z` stack's child). */
+private fun spans(node: GlanceNode, axis: GlanceAxis? = null): GlanceModifier {
+    val spread = spread(node, axis)
+    var modifier: GlanceModifier = GlanceModifier
+    if (spread.across) modifier = modifier.fillMaxWidth()
+    if (spread.down) modifier = modifier.fillMaxHeight()
+    return modifier
+}
 
 /**
  * `children` in groups Glance keeps: more than [MAX_CHILDREN] become

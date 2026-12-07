@@ -360,6 +360,7 @@
                     intent: GlanceActionIntent(appId: context.appId, actionId: node.action, source: context.source)
                 ) { label }
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
                 // The capsule is filled with the color, opaque: its label is
                 // white or black, whichever reads at 4.5:1 or better on it.
                 .tint(fill.color)

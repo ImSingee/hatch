@@ -13,10 +13,14 @@ import androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest
 import androidx.glance.appwidget.testing.unit.hasRunCallbackClickAction
 import androidx.glance.appwidget.testing.unit.isLinearProgressIndicator
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
+import androidx.glance.layout.HeightModifier
+import androidx.glance.layout.WidthModifier
 import androidx.glance.testing.GlanceNodeMatcher
+import androidx.glance.testing.unit.MappedNode
 import androidx.glance.testing.unit.hasAnyDescendant
 import androidx.glance.testing.unit.hasText
 import androidx.glance.testing.unit.hasTextEqualTo
+import androidx.glance.unit.Dimension
 import dev.hatch.app.core.GlanceActionSource
 import dev.hatch.app.core.glance.GlanceColor
 import dev.hatch.app.core.glance.GlanceDocument
@@ -182,6 +186,53 @@ class GlanceContentTest {
             for (index in 1..23) onNode(hasTextEqualTo("item $index")).assertExists()
             onAllNodes(GlanceNodeMatcher("has more than $MAX_CHILDREN children") { it.children().size > MAX_CHILDREN })
                 .assertCountEquals(0)
+        }
+    }
+
+    /** The container among whose own children is the text [text]. */
+    private fun holding(text: String) =
+        GlanceNodeMatcher<MappedNode>("holds \"$text\"") { node -> node.children().any { hasTextEqualTo(text).matches(it) } }
+
+    /** Whether a node takes all the room it is offered: across, down. */
+    private fun spreadOf(node: androidx.glance.testing.GlanceNode<MappedNode>): Pair<Boolean, Boolean> {
+        val modifier = node.value.emittable.modifier
+        val greedy = { dimension: Dimension -> dimension is Dimension.Fill || dimension is Dimension.Expand }
+        return modifier.any { it is WidthModifier && greedy(it.width) } to modifier.any { it is HeightModifier && greedy(it.height) }
+    }
+
+    private fun spreads(across: Boolean, down: Boolean) =
+        GlanceNodeMatcher<MappedNode>("spreads across $across, down $down") { spreadOf(it) == (across to down) }
+
+    /** As on iOS: a stack spreads out where a child it draws does, and the root otherwise keeps its own size. */
+    @Test
+    fun stacksSpreadOutWhereTheirChildrenDo() {
+        val progress = GlanceDocument.parse(
+            """{"v":1,"layouts":{"medium":{"type":"stack","axis":"v","align":"center","children":[
+              {"type":"text","text":"Title"},
+              {"type":"stack","axis":"v","children":[{"type":"text","text":"Inner"},{"type":"progress","value":0.5}]}]}}}"""
+        )
+        draw(progress, GlanceFamily.MEDIUM) {
+            // The progress bar spreads its stack across, and so the root.
+            onNode(holding("Inner")).assert(spreads(across = true, down = false))
+            onNode(holding("Title")).assert(spreads(across = true, down = false))
+        }
+        val plain = GlanceDocument.parse(
+            """{"v":1,"layouts":{"medium":{"type":"stack","axis":"v","align":"center","children":[
+              {"type":"text","text":"Short"},{"type":"text","text":"A longer line"}]}}}"""
+        )
+        draw(plain, GlanceFamily.MEDIUM) {
+            // Nothing in it spreads: it sits at the top start corner at its own size.
+            onNode(holding("Short")).assert(spreads(across = false, down = false))
+        }
+        val spaced = GlanceDocument.parse(
+            """{"v":1,"layouts":{"medium":{"type":"stack","axis":"h","children":[
+              {"type":"stack","axis":"v","children":[{"type":"text","text":"Top"},{"type":"spacer"},{"type":"text","text":"Bottom"}]},
+              {"type":"text","text":"Side"}]}}}"""
+        )
+        draw(spaced, GlanceFamily.MEDIUM) {
+            // A column's flexible spacer spreads it, and the row around it, down.
+            onNode(holding("Top")).assert(spreads(across = false, down = true))
+            onNode(holding("Side")).assert(spreads(across = false, down = true))
         }
     }
 }

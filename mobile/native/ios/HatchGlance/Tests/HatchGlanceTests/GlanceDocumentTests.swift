@@ -32,7 +32,9 @@ enum Fixtures {
 /// fall back, bindings win over literals and defaults apply.
 final class GlanceDocumentTests: XCTestCase {
     func testEveryDocumentFixtureDecodesAndRoundTrips() throws {
-        let documents = ["widget-small", "widget-every-node", "activity-delivery", "forward-unknown"]
+        let documents = [
+            "widget-small", "widget-every-node", "widget-number-text", "activity-delivery", "forward-unknown",
+        ]
         XCTAssertEqual(
             Set(Fixtures.names),
             Set(documents + ["activity-push-start", "activity-push-update", "activity-push-end"]),
@@ -207,6 +209,18 @@ final class GlanceDocumentTests: XCTestCase {
         let fixture = try Fixtures.document("widget-every-node")
         guard case .text(let large)? = fixture.layout(.large) else { return XCTFail("large is a text") }
         XCTAssertEqual(fixture.text(of: large), "Fallback text")
+    }
+
+    func testNumbersShowAsJavaScriptShowsThem() throws {
+        // Each text node's own text is what JS `String()` makes of its bound number.
+        let document = try Fixtures.document("widget-number-text")
+        guard case .stack(let stack)? = document.layout(.small) else { return XCTFail("small is a stack") }
+        XCTAssertEqual(stack.children.count, document.data.count)
+        for child in stack.children {
+            guard case .text(let text) = child else { return XCTFail("a text") }
+            XCTAssertEqual(document.text(of: text), text.text, text.bind ?? "")
+        }
+        XCTAssertEqual(GlanceValue.number(-0.0).text, "0")
     }
 
     func testProgressAndGaugeReadANumberAndClamp() {

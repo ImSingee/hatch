@@ -264,9 +264,18 @@ class GlanceActionTest {
     @Test
     fun aLauncherThatCannotStartFailsTheTap() {
         val timer = ManualTimer()
-        val results = run({ _, _, _ -> error("No session.") }, timer)
-        assertEquals(GlanceActionResult.Failed("unavailable", "No session."), results.single())
+        val results = run({ _, _, _ -> error("Offline.") }, timer)
+        assertEquals(GlanceActionResult.Failed("unavailable", "Offline."), results.single())
         assertTrue(timer.pending.isEmpty())
+        // The platform's reason is kept: no session, an archived App.
+        for ((error, code) in
+            listOf(
+                PlatformException("unauthenticated", message = "Sign in to this instance again.") to "unauthenticated",
+                PlatformException("failed_precondition", "APP_ARCHIVED", "This App is archived.") to "APP_ARCHIVED",
+            )) {
+            val refused = run({ _, _, _ -> throw error }, ManualTimer())
+            assertEquals(GlanceActionResult.Failed(code, error.message!!), refused.single())
+        }
     }
 
     @Test

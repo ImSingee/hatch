@@ -47,12 +47,20 @@ object GlanceActionKeys {
  */
 object GlanceActionCenter {
     /**
-     * Runs a tap. It is called inside Glance's action broadcast receiver,
-     * which Glance holds open (`goAsync`) until the handler returns; that
-     * open receiver is also what keeps a process started for the tap from
-     * being cached or frozen while the App's engine runs. So the handler
-     * either waits for the tap to end (awaiting the dispatcher, at most its
-     * 25 s timeout) or hands the tap to a component that keeps the process
+     * Runs a tap. Glance 1.2.0 calls it in one of two places, and the
+     * handler must work in both:
+     *
+     * - Usually inside its action broadcast receiver, which Glance holds
+     *   open (`goAsync`) until the handler returns.
+     * - On some devices (vivo below API 35, where a receiver's `goAsync` is
+     *   cut short) in a WorkManager worker (`AsyncRequestWorker`, not
+     *   expedited), which runs until the handler returns; such a tap may
+     *   start late, when WorkManager gets to it.
+     *
+     * Either one is what keeps a process started for the tap from being
+     * cached or frozen while the App's engine runs. So the handler either
+     * waits for the tap to end (awaiting the dispatcher, at most its 25 s
+     * timeout) or hands the tap to a component that keeps the process
      * running in its place, such as expedited WorkManager work, and returns.
      * It never returns before the tap ends without such an owner (a coroutine
      * launched in a scope of its own, say): nothing would keep the process
@@ -61,7 +69,8 @@ object GlanceActionCenter {
      * Android stops a receiver that runs too long, and how long it allows
      * depends on the system version and on how the broadcast was sent
      * (Glance marks its tap broadcasts neither foreground nor background).
-     * A host app that cannot rely on 25 s fitting uses the hand-off.
+     * A host app that cannot rely on 25 s fitting uses the hand-off; a
+     * worker has minutes.
      */
     @Volatile var handler: (suspend (context: Context, request: GlanceActionRequest) -> Unit)? = null
 
@@ -77,11 +86,11 @@ object GlanceActionCenter {
 }
 
 /**
- * A glance button's tap, in the app process. Glance runs it inside a
- * broadcast receiver kept open (`goAsync`) until [GlanceActionCenter.handler]
- * returns; see there for how long a handler may take. Nothing runs while the
- * device is locked: the App would act as the signed-in user for whoever
- * holds the phone.
+ * A glance button's tap, in the app process. Glance runs it in a broadcast
+ * receiver kept open (`goAsync`) or, on some devices, in a WorkManager
+ * worker, until [GlanceActionCenter.handler] returns; see there for what
+ * that means for a handler. Nothing runs while the device is locked: the
+ * App would act as the signed-in user for whoever holds the phone.
  */
 class GlanceActionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {

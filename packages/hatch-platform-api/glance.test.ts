@@ -26,8 +26,26 @@ const paths = (value: unknown, surface: GlanceSurface) => {
 const text = (value: string): GlanceNode => ({ type: 'text', text: value });
 
 describe('glance documents', () => {
+  it('pair each number of the number fixture with its JavaScript text', () => {
+    // The interpreters show a bound number as JS `String()` does; this
+    // fixture's text nodes hold that text, and their tests compare.
+    const document = fixture('widget-number-text.json') as {
+      layouts: { small: { children: { text: string; bind: string }[] } };
+      data: Record<string, number>;
+    };
+    const nodes = document.layouts.small.children;
+    expect(nodes).toHaveLength(Object.keys(document.data).length);
+    for (const node of nodes) {
+      expect(String(document.data[node.bind])).toBe(node.text);
+    }
+  });
+
   it('accepts the shared fixtures for their surface', () => {
-    for (const name of ['widget-small.json', 'widget-every-node.json']) {
+    for (const name of [
+      'widget-small.json',
+      'widget-every-node.json',
+      'widget-number-text.json',
+    ]) {
       expect(paths(fixture(name), 'widget')).toEqual([]);
     }
     expect(paths(fixture('activity-delivery.json'), 'live-activity')).toEqual(

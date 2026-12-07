@@ -136,18 +136,42 @@ sealed class GlanceValue {
 
     data class Number(val value: Double) : GlanceValue() {
         /**
-         * As JavaScript shows it: integers without a fraction (`5`, not
-         * `5.0`), others as the shortest decimal that reads back the same,
-         * with an exponent only below 1e-6 or from 1e21 (`1e+21`).
+         * As JavaScript's `String(value)` shows it (the Swift interpreter and
+         * `mobile/native/fixtures/glance/widget-number-text.json` agree): the
+         * shortest digits that read back as the same number, in plain
+         * decimal from 1e-6 up to 1e21 and with an exponent (`1e-7`,
+         * `1e+21`) outside. The digits are found here, not taken from
+         * `Double.toString`, which is not always the shortest (`4.9E-324`).
          */
         override val text: String
             get() {
+                if (value.isNaN()) return "NaN"
+                if (value.isInfinite()) return if (value < 0) "-Infinity" else "Infinity"
+                if (value == 0.0) return "0"
                 val magnitude = kotlin.math.abs(value)
-                if (value % 1.0 == 0.0 && magnitude < 1e18) return value.toLong().toString()
-                val shortest = value.toString()
-                if (magnitude >= 1e-6 && magnitude < 1e21) return java.math.BigDecimal(shortest).stripTrailingZeros().toPlainString()
-                val (mantissa, exponent) = shortest.split('E')
-                return mantissa.removeSuffix(".0") + "e" + (if (exponent.startsWith("-")) exponent else "+$exponent")
+                val exact = java.math.BigDecimal(magnitude)
+                // The closest decimal of the fewest digits that reads back the same.
+                val shortest =
+                    (1..17).asSequence()
+                        .map { exact.round(java.math.MathContext(it, java.math.RoundingMode.HALF_EVEN)) }
+                        .first { it.toDouble() == magnitude }
+                        .stripTrailingZeros()
+                val digits = shortest.unscaledValue().toString()
+                val count = digits.length
+                // value = 0.digits × 10^point
+                val point = count - shortest.scale()
+                val body =
+                    when {
+                        point in count..21 -> digits + "0".repeat(point - count)
+                        point in 1..21 -> digits.substring(0, point) + "." + digits.substring(point)
+                        point in -5..0 -> "0." + "0".repeat(-point) + digits
+                        else -> {
+                            val power = point - 1
+                            val shown = if (count == 1) digits else digits.substring(0, 1) + "." + digits.substring(1)
+                            shown + "e" + (if (power < 0) "-" else "+") + kotlin.math.abs(power)
+                        }
+                    }
+                return if (value < 0) "-$body" else body
             }
     }
 

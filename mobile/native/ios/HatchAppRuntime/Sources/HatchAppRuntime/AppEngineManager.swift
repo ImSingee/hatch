@@ -239,7 +239,10 @@ public final class AppEngineManager {
             return
         }
         stopAll()
-        for engine in Array(headless.values) { engine.release() }
+        // A tap waiting on one of these ends now, not at its timeout.
+        for engine in Array(headless.values) {
+            engine.end(code: "unauthenticated", message: "Signed out of this instance.")
+        }
         containers = [:]
         listeners = [:]
         ledger.reset()

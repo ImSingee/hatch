@@ -49,13 +49,24 @@ final class HeadlessEngine: HeadlessEngineHandle {
     var view: NshAppView?
     var bridge: HostBridge?
     private(set) var running = true
+    /// Tells the tap its engine is gone, so it ends now and not at its timeout.
+    private let failed: HeadlessEngineFailure
 
-    init(appId: String, manager: AppEngineManager) {
+    init(appId: String, manager: AppEngineManager, failed: @escaping HeadlessEngineFailure) {
         self.appId = appId
         self.manager = manager
+        self.failed = failed
     }
 
     func stop() async { release() }
+
+    /// Stops the engine from outside its tap (sign-out, another instance):
+    /// the tap ends at once, whether its App runs or is still loading.
+    func end(code: String, message: String) {
+        let wasRunning = running
+        release()
+        if wasRunning { failed(code, message) }
+    }
 
     func release() {
         running = false
@@ -111,7 +122,7 @@ extension AppEngineManager {
         guard let session, AppScope.isAppId(appId) else {
             throw PlatformError(code: "unauthenticated", message: "Sign in to this instance again.")
         }
-        let engine = HeadlessEngine(appId: appId, manager: self)
+        let engine = HeadlessEngine(appId: appId, manager: self, failed: failed)
         headless[engine.id] = engine
         do {
             let cacheRoot = cacheRoot(session.origin)
@@ -125,19 +136,8 @@ extension AppEngineManager {
             // Nothing below waits: once these hold, the App runs.
             guard engine.running, self.session === session else { throw CancellationError() }
             try Task.checkCancellation()
-            // Archived meanwhile: its records stay, but it no longer runs.
-            guard !app.archived else {
-                throw PlatformError(
-                    code: "failed_precondition", publicCode: "APP_ARCHIVED", message: "This App is archived.")
-            }
-            guard app.nativeGrants.holds(capability) else {
-                throw PlatformError(
-                    code: "permission_denied",
-                    message: "This App does not hold the native capability \(capability).")
-            }
-            // Its rules (RPC methods, data) are the loaded deployment's.
-            guard (app.deploymentId ?? "") == opened.deploymentId else {
-                throw PlatformError(code: "unavailable", message: "The App changed while it opened. Try again.")
+            if let refusal = app.glanceTapRefusal(capability: capability, loadedDeployment: opened.deploymentId) {
+                throw refusal
             }
             let build = Int(opened.package.info.build)
             let bridge = HostBridge(
