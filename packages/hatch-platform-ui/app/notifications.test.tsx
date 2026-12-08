@@ -1131,7 +1131,7 @@ function pagedHistory(
     const cursor = request.cursor ? String(request.cursor) : null;
     const before = cursor
       ? Number(cursor.slice(1)) - 1
-      : (tomatoes.revision as number) - 1;
+      : (tomatoes.earlierVersions as number);
     return {
       delay: delay(cursor),
       body: {
@@ -1201,6 +1201,27 @@ test('keeps the earlier versions shown when the history is read again unchanged'
       type: 'notification.delivery.updated',
       notificationId: 'n4',
     }),
+  );
+  const reads = server.rpc('GetNotification').length;
+  await app.wait(40_000);
+  await app.waitUntil(() => server.rpc('GetNotification').length > reads);
+  await app.wait(500);
+  expect(app.shows('text:Version 1 of the tomatoes.')).toBe(true);
+  expect(app.shows('text:Show earlier versions')).toBe(false);
+});
+
+test('keeps the earlier versions shown when an answer changes the notification', async () => {
+  const server = instance();
+  const tomatoes = pagedHistory(server, 3);
+  const app = await openNotifications(server);
+  await app.press('text:Edited 2 times · View history');
+  await app.waitFor('text:Version 2 of the tomatoes.');
+  await app.press('text:Show earlier versions');
+  await app.waitFor('text:Version 1 of the tomatoes.');
+  // An answer saves a new revision, not a new version.
+  Object.assign(tomatoes, { revision: 4 });
+  server.events.push(
+    JSON.stringify({ type: 'notification.updated', notificationId: 'n4' }),
   );
   const reads = server.rpc('GetNotification').length;
   await app.wait(40_000);

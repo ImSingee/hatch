@@ -152,8 +152,10 @@ export function NotificationHistory(props: {
           throw new UiError('conflict', 'The history kept changing.');
       }
       const kept = earlier();
+      // An answer or a recall saves a revision but no version: only a new
+      // version moves the pages.
       const unchanged =
-        current()?.revision === item.revision &&
+        current()?.earlierVersions === item.earlierVersions &&
         page.nextCursor === shown.cursor &&
         page.versions.every(
           (entry, index) => kept[index]?.revision === entry.revision,
