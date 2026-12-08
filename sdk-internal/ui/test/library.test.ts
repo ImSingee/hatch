@@ -106,6 +106,48 @@ describe('copied platform modules', () => {
       'which is not copied',
     );
   });
+  it('renames every static form, and reads past comments, strings and patterns', () => {
+    expect(
+      renamedImports(
+        [
+          "import a from'./notification-content';",
+          'export {',
+          '  b,',
+          '} from',
+          '  "./notification-content";',
+          "// from './elsewhere'",
+          "/* import './elsewhere'; */",
+          'const c = "from \'./elsewhere\'";',
+          "const d = /['\"]/g.test(`${\"'\"} from './elsewhere'`);",
+          '',
+        ].join('\n'),
+        'x',
+        files,
+      ),
+    ).toBe(
+      [
+        "import a from'./catalog.gen';",
+        'export {',
+        '  b,',
+        '} from',
+        '  "./catalog.gen";',
+        "// from './elsewhere'",
+        "/* import './elsewhere'; */",
+        'const c = "from \'./elsewhere\'";',
+        "const d = /['\"]/g.test(`${\"'\"} from './elsewhere'`);",
+        '',
+      ].join('\n'),
+    );
+  });
+  it('refuses a package, a dynamic import or a require', () => {
+    for (const text of [
+      "import { z } from 'zod';\n",
+      "const m = import('./notification-content');\n",
+      "const m = require('./notification-content');\n",
+      'const m = import(`./notification-content`);\n',
+    ])
+      expect(() => renamedImports(text, 'x', files)).toThrow('x.ts imports');
+  });
 });
 
 describe('catalogue', () => {

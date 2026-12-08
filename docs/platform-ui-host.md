@@ -425,8 +425,10 @@ An App session (an App or a widget) may ask to open an App with
 section at that route; an App that runs already is only shown, where it is
 (the contract has no call to move a running session to a route), and one
 that runs in a window of its own is opened again so the host brings that
-window to the front, as **Show again** does. A pinned App opens the same
-way.
+window to the front, as **Show again** does. A request for an App that is
+still opening is taken by that opening, at the route it was opened with:
+if the opening fails, **Try again** opens the App at its home. A pinned App
+and a notification's link to an App open the same way.
 
 `web` widgets need no host support. The UI shows each in an NSH
 `WebView` of its own in the card, signed in with a handoff

@@ -549,13 +549,26 @@ function Stream(props: {
 
   // The newest on screen for a moment marks the stream read through it. A
   // mark that failed is asked again a few times, waiting longer each time,
-  // while that newest one still shows.
+  // while that newest one still shows; once they run out, the stream
+  // showing it again, or a read state read since, starts them over.
   let timer: ReturnType<typeof setTimeout> | undefined;
   const failedMarks = signal({ key: '', count: 0 });
+  const noFailures = () => {
+    if (untracked(failedMarks).count > 0)
+      failedMarks.set({ key: '', count: 0 });
+  };
+  effect(() => {
+    state.readState();
+    untracked(noFailures);
+  });
   effect(() => {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
-    if (!shown() || !atEnd() || state.unread() === 0) return;
+    if (!shown() || !atEnd()) {
+      untracked(noFailures);
+      return;
+    }
+    if (state.unread() === 0) return;
     const newest = state.items().at(-1);
     if (!newest) return;
     const key = `${newest.id} ${newest.activityAt}`;

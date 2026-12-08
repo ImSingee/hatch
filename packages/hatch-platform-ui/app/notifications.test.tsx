@@ -711,6 +711,27 @@ test('marks the stream read again after the instance failed to', async () => {
   expect(server.unread).toBe(0);
 });
 
+test('marks the stream read again when it shows again after the marks ran out', async () => {
+  const server = instance(2);
+  server.markFails = 5;
+  const app = await openNotifications(server);
+  for (
+    let step = 0;
+    step < 80 && server.rpc('MarkNotificationsRead').length < 5;
+    step += 1
+  )
+    await app.wait(500);
+  await app.wait(40_000);
+  expect(server.rpc('MarkNotificationsRead')).toHaveLength(5);
+  expect(server.unread).toBe(2);
+  // Back online: showing the stream again asks once more.
+  await app.press('text:Agent');
+  await app.press('text:Notifications');
+  for (let step = 0; step < 20 && server.unread > 0; step += 1)
+    await app.wait(500);
+  expect(server.unread).toBe(0);
+});
+
 test('marks nothing read while the section or the stream is hidden', async () => {
   const server = instance(0);
   const app = await openNotifications(server);
@@ -1394,6 +1415,27 @@ test('keeps a push change the host reported over an older read', async () => {
   await app.waitFor('text:Avery’s Mac');
   await app.wait(500);
   expect(app.shows('text:Avery’s Mac')).toBe(true);
+});
+
+test('keeps a push change the host reported over an older read that failed', async () => {
+  // Push turns on while the read is out; then the read fails.
+  const app: App = await openNotifications(instance(), {
+    host: host(['push'], {
+      'hatch.host.push.get': async () => {
+        await app.host.send('hatch.host.push.changed', {
+          enabled: true,
+          permission: 'granted',
+        });
+        throw new Error('The host failed.');
+      },
+    }),
+  });
+  await app.press('label:Notification settings');
+  await app.waitFor('text:Avery’s Mac');
+  await app.wait(500);
+  expect(app.shows("text:Couldn't read push settings on this device")).toBe(
+    false,
+  );
 });
 
 test('reads push settings again on Try again after the host failed', async () => {
