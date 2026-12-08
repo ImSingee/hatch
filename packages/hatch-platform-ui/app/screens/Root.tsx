@@ -9,6 +9,7 @@ import {
   EmptyState,
   IconAlertTriangle,
   IconApps,
+  IconBell,
   IconDashboard,
   IconLogin,
   IconMessages,
@@ -18,7 +19,7 @@ import {
   Stack,
   signal,
 } from '@hatch/ui';
-import { cleanup, untracked } from 'nsh';
+import { cleanup, platform, untracked } from 'nsh';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { sharedWhileRunning } from '../core/promises';
@@ -29,6 +30,8 @@ import { Agent } from './Agent';
 import { Apps } from './Apps';
 import { Desk } from './Desk';
 import type { Ctx } from './context';
+import { Notifications } from './Notifications';
+import { createNotifications } from './notifications-state';
 
 type State =
   | { kind: 'connecting' }
@@ -74,6 +77,15 @@ function Signed(props: {
     token: props.token,
     model: sharedWhileRunning(() => instance.defaultModel()),
   };
+  // Answers record where they were given.
+  const notifications = createNotifications(
+    ctx,
+    platform.desktop ? 'desktop' : 'mobile',
+  );
+  void notifications.reload();
+  void notifications.refreshRead();
+  cleanup(notifications.follow());
+  cleanup(notifications.dispose);
   // The Desk first, as on the Web and in the Mobile app.
   const section = signal('desk');
   /** The App another screen asked to open, for the Apps screen. */
@@ -89,6 +101,17 @@ function Signed(props: {
       openApp({ appId: null, slug: event.slug, route: event.route }),
     ) ?? (() => undefined);
   cleanup(unlisten);
+  /** The notification of a push the user opened, until the section shows
+   * it. */
+  const pushOpened = signal<{ notificationId: string } | null>(null);
+  if (host.push)
+    cleanup(
+      host.push.onOpened((event) => {
+        pushOpened.set(event);
+        section.set('notifications');
+      }),
+    );
+  const unread = () => notifications.unread();
   // A tab bar on phones, a sidebar on wide panes, as each platform has it.
   return (
     <AppShell
@@ -113,6 +136,23 @@ function Signed(props: {
           label: t('apps.title'),
           icon: IconApps,
           content: () => <Apps ctx={ctx} request={request} />,
+        },
+        {
+          id: 'notifications',
+          label: t('notifications.title'),
+          icon: IconBell,
+          // The count every device shares; more than 99 shows as 99+.
+          badge:
+            unread() > 99 ? '99+' : unread() > 0 ? String(unread()) : undefined,
+          content: () => (
+            <Notifications
+              ctx={ctx}
+              state={notifications}
+              openApp={openApp}
+              opening={pushOpened}
+              onOpening={() => pushOpened.set(null)}
+            />
+          ),
         },
       ]}
     />

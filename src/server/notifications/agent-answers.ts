@@ -22,6 +22,7 @@ import type { AgentResponseRoute } from './responses';
 const VIA_TEXT: Record<NotificationResponseRecord['via'], string> = {
   web: 'on the web',
   mobile: 'in the phone app',
+  desktop: 'in the desktop app',
   push: 'from the phone notification',
   cli: 'from the CLI',
 };

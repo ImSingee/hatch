@@ -29,11 +29,13 @@ const APP_PROPS: Record<string, readonly string[]> = {
   Card: [
     'onSubmit',
     'onChange',
+    'draft',
     'answers',
     'busy',
     'submitLabel',
     'repeatable',
     'onLinkPress',
+    'labels',
   ],
   Button: ['onPress'],
 };

@@ -146,13 +146,13 @@ describe.skipIf(!nsh)('with NSH', () => {
     const root = fixture('card');
     writeCardCases(path.join(root, 'app'));
     expect(run(['test', 'app/card.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*18 passed/,
+      /^ok\n[\s\S]*27 passed/,
     );
   }, 240_000);
 
   it('sends from the composer only outside a composition, swipes and pages rows, and fills a page that does not scroll', () => {
     expect(run(['test', 'app/chat.test.tsx'], fixture('chat'))).toMatch(
-      /^ok\n[\s\S]*42 passed/,
+      /^ok\n[\s\S]*44 passed/,
     );
   }, 240_000);
 

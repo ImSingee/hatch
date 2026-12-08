@@ -11,6 +11,8 @@ import type { HostApi, HostWidgets } from '../host/api';
 import { HOST_CONTRACT_MAJOR, readSession } from '../host/contract';
 import type {
   HostSession,
+  PushOpenedEvent,
+  PushState,
   WidgetRefreshableEvent,
   WidgetRefreshedEvent,
   WidgetStartedEvent,
@@ -18,6 +20,28 @@ import type {
 } from '../host/contract';
 import { pickFiles, pickPhotos } from '../host/picker';
 import { DEV_INSTANCE } from './instance.gen';
+import { DEV_PUSH_OPENED } from './push-opened.gen';
+
+/** How long after `pnpm platform-ui:push-opened` a harness that starts
+ * takes it as the push that launched it: later reloads do not open it
+ * again. */
+const PUSH_OPENED_FRESH_MS = 60_000;
+
+/** The push `pnpm platform-ui:push-opened` named, if it was just now. */
+function launchedFromPush(): PushOpenedEvent | null {
+  const value = DEV_PUSH_OPENED as {
+    notificationId?: unknown;
+    at?: unknown;
+  } | null;
+  if (
+    !value ||
+    typeof value.notificationId !== 'string' ||
+    typeof value.at !== 'number' ||
+    Date.now() - value.at > PUSH_OPENED_FRESH_MS
+  )
+    return null;
+  return { notificationId: value.notificationId };
+}
 
 /** How long the stand-in widget takes to start, and to refresh. */
 const WIDGET_START_MS = 400;
@@ -59,6 +83,17 @@ export function mockHost(): HostApi {
       standIns.set({ ...standIns(), [sessionId]: { ...now, ...change } });
   };
   const live = (sessionId: string) => standIns()[sessionId]?.running === true;
+  /** Push as a host would keep it, in memory: the harness registers no
+   * device (a seed script may, with the same token), so the settings show
+   * what a host whose registration has not reached the instance shows. */
+  let push: PushState = { enabled: false, permission: 'prompt' };
+  const pushListeners = new Set<(state: PushState) => void>();
+  /** A push opened before the UI listened waits, as a host keeps an event
+   * until the UI listens (`host.on`). */
+  const opened: PushOpenedEvent[] = [];
+  const launched = launchedFromPush();
+  if (launched) opened.push(launched);
+  const openedListeners = new Set<(event: PushOpenedEvent) => void>();
 
   const widgets: HostWidgets = {
     units(sessionId, units) {
@@ -116,7 +151,39 @@ export function mockHost(): HostApi {
         'apps.attach',
         'apps.close',
         'widgets',
+        'push',
       ],
+    },
+    push: {
+      async get() {
+        return push;
+      },
+      async set(enabled) {
+        push = { enabled, permission: 'granted' };
+        for (const listener of pushListeners) listener(push);
+        return push;
+      },
+      async openSettings() {
+        return false;
+      },
+      onChanged(listener) {
+        pushListeners.add(listener);
+        return () => {
+          pushListeners.delete(listener);
+        };
+      },
+      onOpened(listener) {
+        openedListeners.add(listener);
+        const waiting = opened.splice(0);
+        // Sent after the listener returns, as `host.on` delivers.
+        if (waiting.length > 0)
+          void Promise.resolve().then(() => {
+            for (const event of waiting) listener(event);
+          });
+        return () => {
+          openedListeners.delete(listener);
+        };
+      },
     },
     apps: {
       async open(request) {

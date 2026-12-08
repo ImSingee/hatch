@@ -22,11 +22,17 @@ export type NotificationReadState = {
   readThroughId: string | null;
   /** ISO-8601 activity time of the position. */
   readThroughAt: string;
-  /** Notifications after the position, leaving out the reader's own sends. */
+  /** Notifications after the position counted from, leaving out the
+   * reader's own sends. */
   unreadCount: number;
   /** The oldest unread notification in timeline order. */
   firstUnreadId: string | null;
 };
+
+/** A read position to count from instead of the reader's own: everything
+ * at or before it (`activityAt`, then `notificationId`; `""` when no
+ * notification was read at that time) counts as read. */
+export type ReadPosition = { activityAt: Date; notificationId: string };
 
 export function readerKey(reader: NotificationReader): string {
   return reader.type === 'agent' ? 'agent' : `user:${reader.userId}`;
@@ -78,12 +84,19 @@ function unreadAfter(reader: NotificationReader, cursor: Cursor): SQL {
   ) as SQL;
 }
 
+/**
+ * The reader's read state. With `from`, what is unread counts from that
+ * position instead of the reader's own (with the same exclusions): a
+ * client keeps the position it showed while the reader's moves on. The
+ * position reported stays the reader's own.
+ */
 export async function getReadState(
   reader: NotificationReader,
+  from?: ReadPosition,
 ): Promise<NotificationReadState> {
   const cursor = await cursorOf(reader);
   const n = schema.notifications;
-  const condition = unreadAfter(reader, cursor);
+  const condition = unreadAfter(reader, from ?? cursor);
   const [[counted], [first]] = await Promise.all([
     db
       .select({ count: sql<number>`count(*)::int` })

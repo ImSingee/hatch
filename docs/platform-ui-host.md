@@ -72,9 +72,31 @@ Tests:
   refreshed and stopped as the Desk leaves; a widget the host ended; a host
   without `widgets`; web widgets signing in once; automatic refresh;
   pinned Apps and `apps.navigate`.
+- `nsh test app/notifications.test.tsx` plays a host and a stubbed
+  instance with its event stream, whose read state counts from a read
+  position as `GetNotificationReadState` does: the stream and its unread
+  marker (following the read state as an unread one in pages not loaded
+  moves to the newest or is deleted, a deletion between the stream's and
+  the read state's reads counted once, one before the stream first lists
+  anything, two at once and one here while a reload is out, and the jump
+  past a first unread one deleted before or while its page loads),
+  marking read only while the stream and its newest row show, again after
+  a failed mark, and again once the stream shows again after the marks ran
+  out, answering inline and on the detail, a draft that
+  survives a reload, carries to the detail and back to the stream changed
+  there, and an edit that redraws the card, delete (here and elsewhere,
+  under a page pushed meanwhile), a detail or history read again that
+  failed, versions (paged on only from the first page that gave the
+  cursor, kept when read again unchanged or after an answer, read again
+  when an edit lands between the two reads, and kept under Try again when
+  edits keep landing), App links,
+  push settings with and without `hatch.host.push` (a read older than a
+  change shown left out, whether it answered or failed, and a failed one
+  read again), an opened push before
+  and after the section showed, and the phone's tab badge.
 - The other `test/*.test.ts` files are unit tests of the contract
-  validators, App session state, the transcript, session paging and
-  locale parity.
+  validators, App session state, the transcript, session paging,
+  notification reply forms and section state, links and locale parity.
 
 `nsh test --target ios|macos` cannot play a host, so screenshots on a real
 host come from `app/dev.tsx` against a local instance.
@@ -84,14 +106,7 @@ host come from `app/dev.tsx` against a local instance.
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements.
 
-- **Major 1**, minor 2. **Minor 2** added the Desk's widgets: a
-  `widget:<id>` surface for `apps.open` with its `widget` field, the
-  `widgets` capability with the `widgets.units` and `widgets.refresh`
-  posts, and the `widgets.*` and `apps.navigate` events (all below,
-  marked 1.2). A 1.1 host lists no `widgets` and gets none of them: the
-  Desk then shows each native widget as not shown on this device, and
-  web widgets work as on any host.
-- Minor 1 finalized the App session calls
+- **Major 1**, minor 3. **Minor 1** finalized the App session calls
   (`apps.*`). It added fields to `apps.open`'s request, its error answer
   and `presentation`, all readable by a host written for 1.0. It also
   redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
@@ -100,6 +115,18 @@ majors it serves and the optional calls it implements.
   host reads the old target. A host that serves no range including 1 gets no
   screens: the UI shows "Update the app" and makes no other `hatch.host.*`
   call. The library calls below are not versioned and may still come.
+- **Minor 2** added the Desk's widgets: a
+  `widget:<id>` surface for `apps.open` with its `widget` field, the
+  `widgets` capability with the `widgets.units` and `widgets.refresh`
+  posts, and the `widgets.*` and `apps.navigate` events (all below,
+  marked 1.2). A 1.1 host lists no `widgets` and gets none of them: the
+  Desk then shows each native widget as not shown on this device, and
+  web widgets work as on any host.
+- **Minor 3** added push on the device: the `push` capability with the
+  `push.get`, `push.set` and `push.openSettings` calls and the
+  `push.changed` and `push.opened` events (all below, marked 1.3). A 1.2
+  host lists no `push` and gets none of them: the Notifications settings
+  then say push is not available on this device.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so an older host keeps working.
 - Within 1.1, both copies now ignore a session for another origin than the
@@ -131,7 +158,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 1 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 3 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -401,8 +428,10 @@ An App session (an App or a widget) may ask to open an App with
 section at that route; an App that runs already is only shown, where it is
 (the contract has no call to move a running session to a route), and one
 that runs in a window of its own is opened again so the host brings that
-window to the front, as **Show again** does. A pinned App opens the same
-way.
+window to the front, as **Show again** does. A request for an App that is
+still opening is taken by that opening, at the route it was opened with:
+if the opening fails, **Try again** opens the App at its home. A pinned App
+and a notification's link to an App open the same way.
 
 `web` widgets need no host support. The UI shows each in an NSH
 `WebView` of its own in the card, signed in with a handoff
@@ -436,6 +465,71 @@ logs each widget session it starts and stops, so `nsh run app/dev.tsx`
 exercises these rules. Web widgets load the real pages of the signed-in
 instance.
 
+#### Push: `hatch.host.push.get`, `push.set`, `push.openSettings`, `push.opened` (1.3)
+
+Capability `push`. Push belongs to the device: the host holds the system
+permission, the push token and this device's registration with the
+instance (`NotificationService.RegisterDevice`, bound to its native login
+session), as the Mobile app does. The UI shows the switch, the system's
+answer and this device's name on the instance; which notifications reach
+the device is set with routes on the web. Without the capability, the
+Notifications settings say that push is not available in this app.
+
+`push.get` (request `null`) and the `push.changed` event answer:
+
+```ts
+{
+  enabled: boolean;
+  permission: 'granted' | 'denied' | 'prompt';
+}
+```
+
+`enabled` is whether this device receives this instance's pushes, as the
+host registered it. `permission` is the system's notification permission;
+the UI reads a value it does not know as `prompt`.
+
+`push.set` turns push on or off. Request `{ enabled: boolean }`. Turning it
+on may show the system's permission prompt, so the UI waits up to two
+minutes. The answer is the new state, or:
+
+```ts
+{ error: { code: string; message?: string } }
+```
+
+- `permission_denied`: the user refused notifications, and only the system
+  settings turn them on. The UI offers them with `push.openSettings`.
+- `registration_failed`: the instance refused the device, or the system
+  gave no token.
+- `unavailable`: this build or device cannot receive pushes.
+
+A code the UI does not know shows a general failure. `push.openSettings`
+(request `null`) shows the system's notification settings for the app and
+answers `{ opened: boolean }`.
+
+Once push is on, the UI reads the device the instance registered for this
+token's session (`NotificationService.GetCurrentDevice`) and renames it with
+`UpdateDestination`, as the phone does. A device that is not registered yet,
+or that the instance turned off, is said under the switch. Turning push
+off drops the device, its lookup and an open rename with its draft.
+
+When the user opens a push from the instance the host is signed in to,
+the host sends the `push.opened` event with `{ notificationId: string }`.
+It switches the session first (`session.changed`) when the push came from
+another account it holds. The UI selects Notifications and shows that
+notification's detail on top of the page the section showed, so back
+returns there. A push that launched the app is sent once the UI is up:
+the event waits until the UI listens, which it does as soon as it is
+signed in, before the Notifications section has ever shown. A
+notification deleted meanwhile shows as gone.
+
+The mock host (`app/dev/mock-host.tsx`) keeps push in memory: on after a
+`set`, which grants the permission, and never opening settings. To play
+an opened push, run `pnpm platform-ui:push-opened <notification id>`
+before starting the harness (or while `nsh run` reloads it). The harness
+sends `push.opened` for it if it starts within the next minute, as for a
+push that launched the app. `pnpm platform-ui:push-opened --clear` forgets
+it.
+
 ### Events
 
 | Event                                  | Payload                                                                                                                                                                                                        |
@@ -446,6 +540,8 @@ instance.
 | `hatch.host.widgets.started` (1.2)     | `{ sessionId: string }`: the widget's entry module ran.                                                                                                                                                        |
 | `hatch.host.widgets.refreshable` (1.2) | `{ sessionId: string; supported: boolean }`: the widget said whether it refreshes.                                                                                                                             |
 | `hatch.host.widgets.refreshed` (1.2)   | `{ sessionId: string; requestId: string; ok: boolean }`: the widget finished the refresh `requestId`.                                                                                                          |
+| `hatch.host.push.changed` (1.3)        | The `push.get` answer: push turned on or off, or the system's permission changed outside the UI.                                                                                                               |
+| `hatch.host.push.opened` (1.3)         | `{ notificationId: string }`: the user opened this notification's push; the UI shows its detail.                                                                                                               |
 
 ### Library calls
 
@@ -478,6 +574,19 @@ known only at run time; the host may narrow it to the signed-in origin.
 - App icons from the authenticated icon route `ListApps` names
   (`/api/app/<id>/icon?v=<key>&size=64`), shown as `data:` URLs because an
   image URL cannot carry the token.
+- Notifications, as the Mobile app reads them: `NotificationService.
+  ListNotifications` (`order: activity`, paged by cursor; a reload reads
+  every page loaded again), `GetNotification`, `ListNotificationRevisions`,
+  `GetNotificationReadState`, `MarkNotificationsRead` (through the newest
+  notification shown, at the activity time it was shown with),
+  `RespondToNotification` (with the round shown and `via: desktop` on a
+  desktop, `mobile` on a phone or tablet; an instance from before `desktop`
+  refuses it, and the answer is sent again as `mobile`),
+  `DeleteNotification`, `GetCurrentDevice` and `UpdateDestination`.
+- The platform events (`GET /api/events`, server-sent events): a `resync`
+  when the stream connects, then `notification.*` events by id. They keep
+  the stream, the unread count and an open notification current, and the
+  UI connects again after a failure, waiting longer each time.
 - The run routes under `/api/agent/*`, which the Mobile app also uses:
   start a run, cancel it, answer a question, upload attachments, and follow
   the event stream (`GET /api/agent/runs/:id/events?after=<seq>`), which
@@ -490,8 +599,8 @@ baseline, so a fresh install shows nothing as unread.
 
 ## Navigation
 
-The sections, Desk (the first, shown at start), Agent and Apps, are an
-`AppShell`: a sidebar on wide panes,
+The sections, Desk (the first, shown at start), Agent, Apps and
+Notifications, are an `AppShell`: a sidebar on wide panes,
 iOS's floating tab bar and Android's navigation bar on phones, tabs at the
 top in a narrow desktop window. Each section is one `ListDetailPage`: the
 list and the open chat or App side by side on wide windows, and a pushed
@@ -515,6 +624,72 @@ added (the Apps offered to pin show once both the Apps and the pins are
 read, as only then is it known which are pinned). Making dashboards, adding and removing widgets and
 moving them stay on the Web Desk (or `hatch dashboard`): the Desk here
 shows what they made.
+
+Notifications follow the Mobile app's stream: oldest at the top, opening at
+the newest, with day dividers, the unread ones marked below a divider with
+a jump back to them, quiet low-priority ones grouped, recalled ones as a
+line, and ones an edit moved marked where they were.
+
+The unread marker is the instance's, not worked out here. When the section
+shows, it keeps the read position the reader's read state gave then, and
+asks `GetNotificationReadState` to count from it: `after`
+(`notification_id` and `activity_at`, from `read_through_id` and
+`read_through_at`), or `after_time` (`read_through_at` alone) for a reader
+who had read none yet, whose position is a time with no notification read
+at it. Leaving both out means the reader's own position as it stands, so
+neither form falls back to it. The count and the first unread one are the
+instance's from that position, so they hold after this device (or
+another) marks the stream read, and leave out recalled notifications and
+the user's own as the read state does; the answer's `read_through_*` stay
+the reader's own. Should an instance send no `read_through_at`, the marker
+stays as the section opened. An instance from before `after` and
+`after_time` ignores them (Connect JSON skips unknown fields) and counts
+from the reader's own position without saying so: there the marker goes
+once this device marks the stream read, 600 ms after its end shows, or
+another device does. Web and Mobile count from the reader's own position.
+It asks again, one request at a time with the newest answer kept, after
+every `notification.created`, `.updated`, `.deleted` and `.read` event,
+every `resync`, every delete or answer made here and every reload of the
+stream, and after a read that failed, waiting longer each time (1 s, up
+to 30 s) until one answers, the section hides or the screens are let go
+(sign-out, another user or instance); a read cancelled that way is not
+asked again. The divider stands over
+the first unread one once the stream lists it. The jump asks again
+first, then loads older pages until that one is listed, asking again
+after each page and once more when none is left, so one deleted
+meanwhile, or before with the answer still out, gives way to the next.
+An answer naming one the stream already knows was deleted (read before
+the deletion) is asked again, twice at most. Should one of the jump's
+own reads fail, it says the notifications could not load, with Try
+again, since the marker may still name one deleted; it says the first
+unread one is too far back only after `JUMP_PAGES` pages, or when no page
+is left and an answer still names one not listed. A jump belongs to the
+marker it began with and to the stream's view: once the section hides or
+shows again, or another page (a detail) covers the stream, it ends
+without scrolling or a toast, and Try again starts only while the stream
+shows.
+A notification
+that arrives or that an edit moves to the newest while the section shows
+counts as unread below, as the instance counts it. Deleted notifications
+are remembered only so that a read that began before the deletion never
+lists them again. The marker closes when the section hides, and the next
+time it shows counts from where the reader has read by then.
+
+Cards and Markdown are
+drawn by `@hatch/ui`'s `ContentTree`, and a reply form below the content by
+its `ReplyCard`, from the same shared modules the Web and the phone use. The
+newest shown for a moment marks the stream read on every device, and the
+section's entry shows the unread count. A notification opens its detail
+(states, answer, link, summary, source and deliveries), its versions, and
+the section's settings (push, above) on a stack. A link to an App on the
+instance (`hatch://app/<slug>#route`, or its address on the instance) opens
+it in the Apps section at its route, as a pinned App does (one that runs
+already is shown where it is); on a host without Apps it opens the App's
+page on the instance. A link to a notification opens its detail. A `hatch:` link naming another instance opens that instance's web
+page with `url.open`: the platform UI signs in to one instance and cannot
+switch to another, where the phone app opens it in the app. Other links open
+with `url.open` as chat links do, and scripts and the sign-in handoff never
+open.
 
 ## The instance's package
 
@@ -908,9 +1083,9 @@ Not in this slice:
 - answering an environment-value request (shown as a notice);
 - retry;
 - choosing a model other than the default;
-- notifications and settings;
+- settings;
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
-- contract 1.2 in a real host: only the dev harness's mock host plays it
+- contracts 1.2 and 1.3 in a real host: only the dev harness's mock host plays them
   (the Expo and Tauri apps will not host the platform UI; the new desktop,
   iOS and Android shells will);
 - web widgets in Android's web view (checked in iOS's and macOS's);

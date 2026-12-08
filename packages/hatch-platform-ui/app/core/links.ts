@@ -1,7 +1,15 @@
 /**
  * What a link in a chat may open, as the Mobile app decides it
- * (`externalUrl` in `mobile/src/core/surface-navigation.ts`).
+ * (`externalUrl` in `mobile/src/core/surface-navigation.ts`), and where a
+ * notification's link goes.
  */
+import {
+  hatchLinkPath,
+  isDeepLink,
+  linkFragment,
+  linkPathSegments,
+  parseHatchLink,
+} from './shared/deep-link.gen';
 
 /** Schemes a link may open: web pages, mail and calls. */
 const OPENABLE_SCHEMES = new Set(['https:', 'http:', 'mailto:', 'tel:']);
@@ -78,4 +86,74 @@ export function openableLink(value: string, origin: string): string | null {
       return null;
   }
   return url.href;
+}
+
+/** Where a notification's link goes: an App, another notification, or an
+ * address the host opens. */
+export type NotificationLink =
+  | { kind: 'app'; slug: string; route: string }
+  | { kind: 'notification'; id: string }
+  | { kind: 'url'; url: string };
+
+/** The page a path on the instance names, as the Mobile app reads it
+ * (`/app/<slug>`, `/notifications/log/<id>`); `null` for any other. */
+function instancePage(
+  segments: readonly string[],
+  hash: string,
+): NotificationLink | null {
+  if (segments[0] === 'app' && segments.length === 2 && segments[1])
+    return { kind: 'app', slug: segments[1], route: hash };
+  if (
+    segments.length === 3 &&
+    segments[0] === 'notifications' &&
+    segments[1] === 'log' &&
+    segments[2]
+  )
+    return { kind: 'notification', id: segments[2] };
+  return null;
+}
+
+/**
+ * What a notification's link (its own, or one in its content) opens, as
+ * the Mobile app decides it (`notificationUrlAction`): an App or a
+ * notification on this instance opens here, by a `hatch:` link or by its
+ * address; another page of a `hatch:` link opens on the instance it names;
+ * any other link opens outside as `openableLink` allows. `null`: it must
+ * not open.
+ */
+export function notificationLink(
+  value: string,
+  origin: string,
+): NotificationLink | null {
+  const base = parse(`${origin}/`);
+  if (!base) return null;
+  if (isDeepLink(value)) {
+    const link = parseHatchLink(value, {
+      allowLoopbackHttp: base.protocol === 'http:',
+    });
+    if (!link) return null;
+    const instance = link.instance ?? base.origin;
+    if (instance === base.origin) {
+      const page = instancePage(link.segments, link.hash ?? '');
+      if (page) return page;
+    }
+    const url = openableLink(
+      new URL(hatchLinkPath(link), instance).href,
+      instance,
+    );
+    return url ? { kind: 'url', url } : null;
+  }
+  const url = openableLink(value, origin);
+  if (!url) return null;
+  const parsed = parse(url);
+  if (parsed && parsed.origin === base.origin) {
+    // Read as a `hatch:` link's path is: an encoded slash or dot segment
+    // names no page here, and the address opens outside as it is.
+    const segments = linkPathSegments(parsed.pathname);
+    const hash = linkFragment(parsed.hash.slice(1));
+    const page =
+      segments && hash !== null ? instancePage(segments, hash ?? '') : null;
+    if (page) return page;
+  }
+  return { kind: 'url', url };
 }

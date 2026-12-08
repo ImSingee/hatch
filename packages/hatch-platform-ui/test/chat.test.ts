@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SseParser,
   initialStreamState,
+  readEventStream,
   reduceStreamEvent,
   streamRunEvents,
 } from '../app/core/stream';
@@ -224,6 +225,28 @@ describe('live reply', () => {
         onEvent: () => undefined,
       }),
     ).toEqual({ reason: 'disconnected', lastSeq: 2 });
+  });
+
+  it('lets go of a body that is not an event stream', async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      // A proxy's page that never ends.
+      cancel: () => {
+        cancelled = true;
+      },
+    });
+    await expect(
+      readEventStream(
+        new Response(body, { headers: { 'content-type': 'text/html' } }),
+        {
+          idleTimeoutMs: 1_000,
+          idleMessage: 'Idle.',
+          brokenMessage: 'Broken.',
+          onData: () => undefined,
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'invalid_response' });
+    expect(cancelled).toBe(true);
   });
 });
 

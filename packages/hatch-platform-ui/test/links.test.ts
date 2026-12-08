@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openableLink } from '../app/core/links';
+import { notificationLink, openableLink } from '../app/core/links';
 
 const ORIGIN = 'https://hatch.example.test';
 
@@ -83,5 +83,78 @@ describe('links in a chat', () => {
     expect(openableLink('/apps/seeds', 'https://127.1')).toBe(
       'https://127.0.0.1/apps/seeds',
     );
+  });
+});
+
+describe("a notification's link", () => {
+  it('opens Apps and notifications of this instance here', () => {
+    expect(notificationLink('hatch://app/seed-swap#plots/3', ORIGIN)).toEqual({
+      kind: 'app',
+      slug: 'seed-swap',
+      route: 'plots/3',
+    });
+    expect(notificationLink(`${ORIGIN}/app/seed-swap#plots/3`, ORIGIN)).toEqual(
+      { kind: 'app', slug: 'seed-swap', route: 'plots/3' },
+    );
+    expect(notificationLink('/app/seed-swap', ORIGIN)).toEqual({
+      kind: 'app',
+      slug: 'seed-swap',
+      route: '',
+    });
+    expect(notificationLink('hatch://notifications/log/n7', ORIGIN)).toEqual({
+      kind: 'notification',
+      id: 'n7',
+    });
+  });
+
+  it("opens other instances' pages and the web outside", () => {
+    expect(
+      notificationLink(
+        'hatch://app/seed-swap?instance=https://other.example.test#plots',
+        ORIGIN,
+      ),
+    ).toEqual({
+      kind: 'url',
+      url: 'https://other.example.test/app/seed-swap#plots',
+    });
+    expect(notificationLink('hatch://settings', ORIGIN)).toEqual({
+      kind: 'url',
+      url: `${ORIGIN}/settings`,
+    });
+    expect(notificationLink('https://example.test/forecast', ORIGIN)).toEqual({
+      kind: 'url',
+      url: 'https://example.test/forecast',
+    });
+  });
+
+  it("reads this instance's addresses as hatch: links' paths are read", () => {
+    // An encoded slash or a dot segment names no App or notification here:
+    // the address opens outside as it is, as on the phone.
+    for (const path of ['/app/a%2Fb', '/notifications/log/..%2F..%2Fx'])
+      expect(notificationLink(`${ORIGIN}${path}`, ORIGIN)).toEqual({
+        kind: 'url',
+        url: `${ORIGIN}${path}`,
+      });
+    expect(
+      notificationLink(`${ORIGIN}/app/seed-swap#${'x'.repeat(5000)}`, ORIGIN),
+    ).toMatchObject({ kind: 'url' });
+    expect(notificationLink(`${ORIGIN}/app/seed%2Dswap`, ORIGIN)).toEqual({
+      kind: 'app',
+      slug: 'seed-swap',
+      route: '',
+    });
+  });
+
+  it('never opens scripts or the sign-in handoff', () => {
+    for (const link of [
+      'javascript:alert(1)',
+      'hatch://api/auth/handoffs/h1',
+      `${ORIGIN}/api/auth/handoffs/h1`,
+      'hatch://app/x?instance=javascript:alert(1)',
+    ])
+      expect({ link, opens: notificationLink(link, ORIGIN) }).toEqual({
+        link,
+        opens: null,
+      });
   });
 });

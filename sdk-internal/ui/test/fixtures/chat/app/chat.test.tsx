@@ -371,3 +371,25 @@ for (const platform of ['macos', 'web'] as const) {
     expect(app.layout('text:Top line')?.y).toBe(0);
   });
 }
+
+for (const platform of ['ios', 'macos'] as const) {
+  test(`${platform}: a thread names the messages on screen and scrolls to one asked for`, async () => {
+    const app = await open('./thread.tsx', { platform });
+    const viewable = () =>
+      (app.texts().find((text) => text.startsWith('viewable:')) ?? '')
+        .slice('viewable:'.length)
+        .split(',')
+        .filter(Boolean);
+    // It opens at the newest, which is on screen; the oldest is not.
+    await app.waitUntil(() => viewable().includes('m39'));
+    expect(viewable()).not.toContain('m0');
+    const shown = viewable();
+    expect(shown).toEqual(
+      [...shown].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))),
+    );
+    await app.press('label:Go to the first');
+    await app.waitUntil(() => viewable().includes('m0'));
+    expect(app.shows('text:Message 0')).toBe(true);
+    expect(viewable()).not.toContain('m39');
+  });
+}

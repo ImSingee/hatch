@@ -25,7 +25,28 @@ import type { DashboardDetail, DashboardSummary, PinnedApp } from './desk';
 import { readHandoff } from './handoff';
 import type { Handoff } from './handoff';
 import type { AppSummary } from './apps';
-import { streamRunEvents } from './stream';
+import {
+  answersToJson,
+  readAnswer,
+  readCurrentDevice,
+  readNotificationDetail,
+  readNotificationEvent,
+  readNotificationPage,
+  readReadState,
+  readVersionsPage,
+} from './notifications';
+import type {
+  NotificationAnswer,
+  NotificationDetail,
+  NotificationEvent,
+  NotificationPage,
+  NotificationReadState,
+  NotificationVersionsPage,
+  PushDevice,
+  ReadFrom,
+} from './notifications';
+import type { ReplyAnswers } from './shared/reply.gen';
+import { readEventStream, streamRunEvents } from './stream';
 import type { StreamOptions, StreamResult } from './stream';
 import {
   readDefaultModel,
@@ -70,6 +91,8 @@ export type NewMessage = ModelSelection & {
 };
 
 const REQUEST_TIMEOUT_MS = 30_000;
+/** The instance sends a platform event heartbeat every 20 seconds. */
+const EVENTS_IDLE_MS = 50_000;
 /** The largest App icon the UI shows: the instance stores them re-encoded
  * at most 256 pixels wide. */
 const MAX_ICON_BYTES = 512 * 1024;
@@ -595,6 +618,165 @@ export class Instance {
       mimeType: typeof stored.mimeType === 'string' ? stored.mimeType : '',
       size: typeof stored.size === 'number' ? stored.size : file.size,
     };
+  }
+
+  /** The stream, most recently sent or edited first, a page at a time
+   * (`ListNotifications`, `order: activity`). */
+  async listNotifications(
+    page: { limit: number; cursor?: string | null },
+    signal?: AbortSignal,
+  ): Promise<NotificationPage> {
+    return readNotificationPage(
+      await this.rpc(
+        'NotificationService',
+        'ListNotifications',
+        {
+          limit: page.limit,
+          order: 'activity',
+          ...(page.cursor ? { cursor: page.cursor } : {}),
+        },
+        signal,
+      ),
+    );
+  }
+
+  async notification(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<NotificationDetail> {
+    return readNotificationDetail(
+      await this.rpc('NotificationService', 'GetNotification', { id }, signal),
+    );
+  }
+
+  /**
+   * Answers a notification's question as asked in `round`: an edit that
+   * asked a new one since fails as `conflict`, as does a round already
+   * answered. `via` names where: `mobile` on a phone or tablet, `desktop`
+   * on a desktop.
+   */
+  async respondToNotification(
+    id: string,
+    answer: { round: number; answers: ReplyAnswers; via: 'mobile' | 'desktop' },
+    signal?: AbortSignal,
+  ): Promise<NotificationAnswer | null> {
+    const result = await this.rpc(
+      'NotificationService',
+      'RespondToNotification',
+      {
+        id,
+        round: answer.round,
+        answers: answersToJson(answer.answers),
+        via: answer.via,
+      },
+      signal,
+    );
+    return record(result) ? readAnswer(result.response) : null;
+  }
+
+  async deleteNotification(id: string, signal?: AbortSignal): Promise<void> {
+    await this.rpc('NotificationService', 'DeleteNotification', { id }, signal);
+  }
+
+  /** The versions an edit replaced, newest first, a page at a time. */
+  async notificationVersions(
+    id: string,
+    cursor: string | null,
+    signal?: AbortSignal,
+  ): Promise<NotificationVersionsPage> {
+    return readVersionsPage(
+      await this.rpc(
+        'NotificationService',
+        'ListNotificationRevisions',
+        { id, ...(cursor ? { cursor } : {}) },
+        signal,
+      ),
+    );
+  }
+
+  /** The reader's read state; with `from`, what is unread counts from
+   * that read position instead of the reader's own. */
+  async notificationReadState(
+    from?: ReadFrom,
+    signal?: AbortSignal,
+  ): Promise<NotificationReadState> {
+    return readReadState(
+      await this.rpc(
+        'NotificationService',
+        'GetNotificationReadState',
+        from ?? {},
+        signal,
+      ),
+    );
+  }
+
+  /** Marks the stream read through one notification, as of the activity
+   * time it was shown with: an edit on its way stays unread. */
+  async markNotificationsRead(
+    through: { id: string; activityAt: string },
+    signal?: AbortSignal,
+  ): Promise<NotificationReadState> {
+    return readReadState(
+      await this.rpc(
+        'NotificationService',
+        'MarkNotificationsRead',
+        { notificationId: through.id, activityAt: through.activityAt },
+        signal,
+      ),
+    );
+  }
+
+  /** This device's push destination, by the native session the token is:
+   * `null` while the host has not registered it. */
+  async currentDevice(signal?: AbortSignal): Promise<PushDevice | null> {
+    return readCurrentDevice(
+      await this.rpc('NotificationService', 'GetCurrentDevice', {}, signal),
+    );
+  }
+
+  async renameDevice(
+    id: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.rpc(
+      'NotificationService',
+      'UpdateDestination',
+      { id, name },
+      signal,
+    );
+  }
+
+  /**
+   * Follows the platform events (`/api/events`) over one connection,
+   * passing on the Notifications section's: first a `resync`, then each
+   * change. It ends when the connection does; the caller reconnects.
+   */
+  async followNotificationEvents(options: {
+    signal?: AbortSignal;
+    onEvent: (event: NotificationEvent) => void;
+  }): Promise<void> {
+    const response = await this.request(
+      '/api/events',
+      {
+        headers: { accept: 'text/event-stream' },
+        signal: options.signal,
+      },
+      async (response) => {
+        if (!response.ok) await this.json(response);
+        return response;
+      },
+    );
+    await readEventStream(response, {
+      signal: options.signal,
+      idleTimeoutMs: EVENTS_IDLE_MS,
+      idleMessage: 'The event stream stopped responding.',
+      brokenMessage: 'The event stream was interrupted.',
+      onData: (data) => {
+        const event = readNotificationEvent(data);
+        if (event) options.onEvent(event);
+      },
+    });
   }
 
   /** Follows a run's events from `after` over one connection. */

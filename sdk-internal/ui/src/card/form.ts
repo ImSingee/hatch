@@ -5,7 +5,7 @@
  * notification answer shape, checked with the same rules, and reach the App
  * through `onSubmit`.
  */
-import { cleanup, computed, context, host, signal } from 'nsh';
+import { cleanup, computed, context, host, signal, untracked } from 'nsh';
 import type { Accessor } from 'nsh';
 import type { ContentTone } from './content/catalog.gen';
 import { parseHatchLink } from './content/deep-link.gen';
@@ -29,6 +29,11 @@ export type CardAnswerProps = {
   onSubmit?: (answers: ReplyAnswers) => void | Promise<void>;
   /** Called with the answers as people change them. */
   onChange?: (answers: ReplyAnswers) => void;
+  /** The answers a card shown again starts from, as `onChange` last gave
+   * them (a row of a list that scrolled away and back): its inputs show
+   * them, still editable, in place of the defaults. Read when the card is
+   * made. */
+  draft?: ReplyAnswers | null;
   /** An answer already given: the inputs show it read-only, and the status
    * becomes the chosen option's `thenStatus`. */
   answers?: ReplyAnswers | null;
@@ -43,7 +48,62 @@ export type CardAnswerProps = {
    * it the card opens links to other Apps (`hatch://app/<slug>#route`) and
    * shows other links as text. */
   onLinkPress?: (href: string) => void;
+  /** The card's own words, for a card shown in another language; a key
+   * left out keeps its English default. Text: `submit` (the submit button
+   * the card adds), `enterAnswer` (under a required text answer left
+   * blank), `chooseAnswer` (under a required choice left unanswered),
+   * `failed` (`onSubmit` failed without a message), `invalidCard` (over a
+   * card that cannot be shown). Functions returning text:
+   * `chooseExactly(count)` and `chooseBetween(min, max)` (under a multiple
+   * choice with too few or too many options), `maxCharacters(count)`
+   * (under a text answer too long), `pickExactly(count)` and
+   * `pickBetween(min, max)` (beside a multiple choice while it is
+   * answered). */
+  labels?: Partial<CardLabels>;
 };
+
+/** What a card says itself: its submit button, the hints of a multiple
+ * choice and why it refused answers. */
+export type CardLabels = {
+  /** The submit button the card adds, when neither the App nor the form
+   * names it. */
+  submit: string;
+  /** Under a required text answer left blank. */
+  enterAnswer: string;
+  /** Under a required choice left unanswered. */
+  chooseAnswer: string;
+  /** Under a multiple choice that needs exactly `count` options. */
+  chooseExactly: (count: number) => string;
+  /** Under a multiple choice that needs `min` to `max` options. */
+  chooseBetween: (min: number, max: number) => string;
+  /** Under a text answer longer than `count` characters. */
+  maxCharacters: (count: number) => string;
+  /** Beside a multiple choice while it is answered: how many to pick. */
+  pickExactly: (count: number) => string;
+  pickBetween: (min: number, max: number) => string;
+  /** When `onSubmit` failed without a message. */
+  failed: string;
+  /** The title over a card that cannot be shown. */
+  invalidCard: string;
+};
+
+export const DEFAULT_CARD_LABELS: CardLabels = {
+  submit: 'Submit',
+  enterAnswer: 'Enter an answer.',
+  chooseAnswer: 'Choose an answer.',
+  chooseExactly: (count) => `Choose ${count}.`,
+  chooseBetween: (min, max) => `Choose ${min} to ${max}.`,
+  maxCharacters: (count) => `Use at most ${count} characters.`,
+  pickExactly: (count) => `Choose ${count}`,
+  pickBetween: (min, max) => `Choose ${min}–${max}`,
+  failed: 'Something went wrong.',
+  invalidCard: 'This card cannot be shown',
+};
+
+/** `labels` over the defaults. */
+export function cardLabels(labels?: Partial<CardLabels>): CardLabels {
+  return { ...DEFAULT_CARD_LABELS, ...labels };
+}
 
 export type CardMode = 'live' | 'answered' | 'preview';
 
@@ -79,26 +139,32 @@ export type CardScope = {
   registerSubmit(): void;
   /** Opens a link, or null when the card cannot open it. */
   linkAction(href: string): (() => void) | null;
+  /** The card's own words. */
+  labels: Accessor<CardLabels>;
 };
 
 export const CardContext = context<CardScope | null>(null);
 
 /** Why answers were refused, in words for under the field. */
-function problemText(form: ReplyForm, error: ReplyAnswerError): string {
+function problemText(
+  form: ReplyForm,
+  error: ReplyAnswerError,
+  labels: CardLabels,
+): string {
   const field = form.fields.find((entry) => entry.id === error.field);
   const reason = error.field
     ? error.message.slice(`answers.${error.field}: `.length)
     : error.message;
   if (field && reason === 'is required') {
-    return field.type === 'text' ? 'Enter an answer.' : 'Choose an answer.';
+    return field.type === 'text' ? labels.enterAnswer : labels.chooseAnswer;
   }
   if (field?.type === 'multiple' && reason.startsWith('select ')) {
     return field.minSelected === field.maxSelected
-      ? `Choose ${field.minSelected}.`
-      : `Choose ${field.minSelected} to ${field.maxSelected}.`;
+      ? labels.chooseExactly(field.minSelected)
+      : labels.chooseBetween(field.minSelected, field.maxSelected);
   }
   if (field?.type === 'text' && reason.startsWith('must be at most')) {
-    return `Use at most ${field.maxLength} characters.`;
+    return labels.maxCharacters(field.maxLength);
   }
   return `${reason[0]?.toUpperCase() ?? ''}${reason.slice(1)}.`;
 }
@@ -116,10 +182,16 @@ export function createCardScope(
 ): CardScope {
   const registered = signal<(() => CardField)[]>([]);
   const submits = signal(0);
-  const draft = signal<ReplyAnswers>({});
+  /** Started from `draft`: it answers every question, defaults included,
+   * until a repeatable card is reset. */
+  const restored = signal(Boolean(untracked(() => props.draft)));
+  const draft = signal<ReplyAnswers>(
+    copyAnswers(untracked(() => props.draft) ?? {}),
+  );
   const touched = signal<ReadonlySet<string>>(new Set());
   const submitted = signal<ReplyAnswers | null>(null);
   const pending = signal(false);
+  const labels = () => cardLabels(props.labels);
   const error = signal<{ field: string | null; text: string } | null>(null);
 
   const built = computed(
@@ -140,9 +212,11 @@ export function createCardScope(
       if (fields.length === 0) {
         return { form: null, transitions: new Map(), issue: null };
       }
+      // The button the card adds, in the words it is given unless the App
+      // names it.
       const { form, issues } = normalizeReplyForm({
         fields: fields.map((entry) => entry.field),
-        submitLabel: props.submitLabel,
+        submitLabel: props.submitLabel ?? labels().submit,
       });
       return {
         form: issues.length === 0 ? form : null,
@@ -167,11 +241,12 @@ export function createCardScope(
   /** The draft with the defaults of fields nobody touched. */
   const current = (): ReplyAnswers => {
     const reply = form();
-    const answers: ReplyAnswers = reply ? defaultAnswers(reply) : {};
+    const answers: ReplyAnswers =
+      reply && !restored() ? defaultAnswers(reply) : {};
     // Only the questions the card asks now: an input taken away keeps no
     // answer.
     const asked = new Set(reply?.fields.map((field) => field.id));
-    for (const id of touched()) {
+    for (const id of restored() ? asked : touched()) {
       if (!asked.has(id)) continue;
       const value = answerOf(draft(), id);
       if (value === undefined) delete answers[id];
@@ -189,7 +264,10 @@ export function createCardScope(
       return checked;
     } catch (caught) {
       if (!(caught instanceof ReplyAnswerError)) throw caught;
-      error.set({ field: caught.field, text: problemText(reply, caught) });
+      error.set({
+        field: caught.field,
+        text: problemText(reply, caught, labels()),
+      });
       return null;
     }
   };
@@ -205,11 +283,12 @@ export function createCardScope(
       // answer the card shows.
       result = props.onSubmit(copyAnswers(answers));
     } catch (caught) {
-      error.set({ field: null, text: messageOf(caught) });
+      error.set({ field: null, text: messageOf(caught, labels()) });
       return;
     }
     const done = () => {
       if (props.repeatable) {
+        restored.set(false);
         draft.set({});
         touched.set(new Set());
       } else if (form() === asked) {
@@ -225,7 +304,7 @@ export function createCardScope(
         },
         (caught: unknown) => {
           pending.set(false);
-          error.set({ field: null, text: messageOf(caught) });
+          error.set({ field: null, text: messageOf(caught, labels()) });
         },
       );
     } else {
@@ -291,7 +370,8 @@ export function createCardScope(
     },
     // The button the card adds: the App's label first. A card's own
     // `Submit` names itself.
-    submitLabel: () => props.submitLabel ?? form()?.submitLabel ?? 'Submit',
+    submitLabel: () =>
+      props.submitLabel ?? form()?.submitLabel ?? labels().submit,
     transition: () => {
       const shown = answered();
       if (!shown) return null;
@@ -308,10 +388,10 @@ export function createCardScope(
       registered.set([...registered(), field]);
       cleanup(() => {
         registered.set(registered().filter((entry) => entry !== field));
-        // A question taken away takes its draft with it: one that comes
-        // back starts again.
+        // A question taken away takes its draft with it, typed or given
+        // in `draft`: one that comes back starts again.
         const id = field().field.id;
-        if (touched().has(id)) {
+        if (touched().has(id) || Object.hasOwn(draft(), id)) {
           const next = { ...draft() };
           delete next[id];
           draft.set(next);
@@ -324,6 +404,7 @@ export function createCardScope(
       cleanup(() => submits.set(submits() - 1));
     },
     linkAction: (href) => linkAction(href, props.onLinkPress),
+    labels,
   };
 }
 
@@ -336,10 +417,10 @@ function copyAnswers(answers: ReplyAnswers): ReplyAnswers {
   );
 }
 
-function messageOf(caught: unknown): string {
+function messageOf(caught: unknown, labels: CardLabels): string {
   if (caught instanceof Error && caught.message) return caught.message;
   if (typeof caught === 'string' && caught) return caught;
-  return 'Something went wrong.';
+  return labels.failed;
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   type NotificationFormat,
 } from '../../../packages/hatch-platform-api/notification-content';
 import { contentToPlainText } from '../../../packages/hatch-platform-api/notification-content-text';
+import { parseRfc3339 } from '../../../packages/hatch-platform-api/rfc3339';
 import {
   answersFromMessages,
   answersToMessages,
@@ -77,6 +78,7 @@ import {
   markNotificationsRead,
   type NotificationReadState,
   type NotificationReader,
+  type ReadPosition,
 } from '~server/notifications/read-state';
 import { publicApiError } from './errors';
 import {
@@ -457,7 +459,10 @@ export function registerNotificationApi(router: ConnectRouter) {
           {
             userId: sender.type === 'user' ? sender.userId : null,
             name: sender.name,
-            via: input.via === 'mobile' ? 'mobile' : 'cli',
+            via:
+              input.via === 'mobile' || input.via === 'desktop'
+                ? input.via
+                : 'cli',
           },
           input.round > 0 ? { round: input.round } : undefined,
         );
@@ -488,9 +493,31 @@ export function registerNotificationApi(router: ConnectRouter) {
           responses: history.responses.map(response),
         };
       },
-      getNotificationReadState: async (_input, context) => ({
-        state: readState(await getReadState(readerOf(context))),
-      }),
+      getNotificationReadState: async (input, context) => {
+        const time = (value: string, field: string) => {
+          const at = parseRfc3339(value);
+          if (!at)
+            throw new AppError(
+              `${field} must be an RFC 3339 time with an offset.`,
+              400,
+            );
+          return at;
+        };
+        let from: ReadPosition | undefined;
+        if (input.from.case === 'after')
+          from = {
+            activityAt: time(input.from.value.activityAt, 'after.activity_at'),
+            notificationId: input.from.value.notificationId,
+          };
+        else if (input.from.case === 'afterTime')
+          from = {
+            activityAt: time(input.from.value, 'after_time'),
+            notificationId: '',
+          };
+        return {
+          state: readState(await getReadState(readerOf(context), from)),
+        };
+      },
       markNotificationsRead: async (input, context) => {
         const activityAt = input.activityAt
           ? new Date(input.activityAt)

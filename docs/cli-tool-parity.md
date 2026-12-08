@@ -158,7 +158,12 @@ service accepts sessions, API keys and Run JWTs alike, and every online CLI
 command refreshes Run credentials in `packages/hatch-cli/src/main.ts`. A Run
 has no user, so its group and destination sends come from source `platform`
 named `Hatch Agent`. Device registration is bound to a native login session,
-is mobile-only and has no CLI command. Answering from the notification itself
+is done by the phone app and the native hosts of the platform UI
+(`hatch.host.push.*`, `docs/platform-ui-host.md`), and has no CLI command.
+Reading "this device" (`GetCurrentDevice`) names the destination of the
+caller's native session, so it is bound to the device too; the CLI lists
+every destination with `notification destination list` and renames one with
+`notification destination rename`, which the platform UI's settings use. Answering from the notification itself
 (`POST /api/notifications/device-response`, signed with the phone's push key)
 is bound to the device as well; the CLI answers the same forms with
 `hatch notification respond` (the required `--round <n>` binds the answer to the question read, as the
@@ -209,6 +214,12 @@ come back to the Agent there.
 read and move the caller's timeline read position (`GetNotificationReadState`,
 `MarkNotificationsRead`), the same domain service as the web timeline. A Run
 has no user, so in a Run they act on the platform Agent's own position.
+`notification unread --after-id <id> --after-at <time>` (or `--after-time
+<time>` for a position with none read) counts unread notifications from a
+read position the caller had instead, as the platform UI's unread marker
+does with `GetNotificationReadState`'s `after` and `after_time`. An
+instance from before those fields ignores them and counts from the caller's
+own position, and its answer does not say which.
 
 `notification update <id>` updates content and alerts phones again by default,
 including when the content is unchanged or no content flags are supplied.

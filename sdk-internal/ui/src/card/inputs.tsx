@@ -173,7 +173,8 @@ export function Choice(props: ChoiceProps): JSX.Element {
     if (!props.multiple || card?.mode() !== 'live') return undefined;
     const min = props.min ?? 1;
     const max = props.max ?? options().length;
-    return min === max ? `Choose ${min}` : `Choose ${min}–${max}`;
+    const labels = card.labels();
+    return min === max ? labels.pickExactly(min) : labels.pickBetween(min, max);
   };
   const description = () =>
     [props.description, range()].filter(Boolean).join(' · ') || undefined;
@@ -567,23 +568,40 @@ export function Input(props: InputProps): JSX.Element {
     const answer = card?.value(props.id);
     return typeof answer === 'string' ? answer : '';
   };
-  const common = () => ({
-    label: props.label,
-    description: props.description,
-    required: props.required && live(),
-    error: card?.fieldError(props.id),
-    placeholder: live() ? props.placeholder : undefined,
-    maxLength: props.maxLength,
-    readOnly: !live(),
-    disabled: card?.busy(),
-    value: value(),
+  // Each prop read where the field reads it: a spread of one object would
+  // be read once, and the field would never show a later error, draft or
+  // read-only state.
+  const field = {
+    get label() {
+      return props.label;
+    },
+    get description() {
+      return props.description;
+    },
+    get required() {
+      return props.required && live();
+    },
+    get error() {
+      return card?.fieldError(props.id);
+    },
+    get placeholder() {
+      return live() ? props.placeholder : undefined;
+    },
+    get maxLength() {
+      return props.maxLength;
+    },
+    get readOnly() {
+      return !live();
+    },
+    get disabled() {
+      return card?.busy();
+    },
+    get value() {
+      return value();
+    },
     onChange: (text: string) => card?.set(props.id, text),
-  });
-  return props.multiline ? (
-    <TextArea {...common()} />
-  ) : (
-    <TextField {...common()} />
-  );
+  };
+  return props.multiline ? <TextArea {...field} /> : <TextField {...field} />;
 }
 
 // ------------------------------------------------------------------ Submit

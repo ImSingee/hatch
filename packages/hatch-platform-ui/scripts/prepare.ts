@@ -2,7 +2,8 @@
  * Lays the platform UI's root out for NSH, as `prepareAppRoot` does for an
  * App: `@hatch/ui` from `sdk-internal/ui/src`, the generated `nsh.json`
  * (the grant below) and `app/tsconfig.json`. It also writes the dev
- * harness's `app/dev/instance.gen.ts` as signed out where there is none, so
+ * harness's `app/dev/instance.gen.ts` as signed out and
+ * `app/dev/push-opened.gen.ts` empty where there are none, so
  * `nsh check app/dev.tsx` runs before anyone signs in. None of these are
  * committed.
  *
@@ -45,6 +46,12 @@ export function platformUiCapabilities(): Record<string, unknown> {
   };
 }
 
+/** The dev harness's opened push while none was named
+ * (`pnpm platform-ui:push-opened`). */
+export const NO_PUSH_OPENED = `// Written by scripts/prepare.ts; \`pnpm platform-ui:push-opened\` fills it in.
+export const DEV_PUSH_OPENED: unknown = null;
+`;
+
 /** The dev harness's instance while nobody signed in. */
 export const SIGNED_OUT_INSTANCE = `// Written by scripts/prepare.ts; \`pnpm platform-ui:sign-in\` fills it in.
 export const DEV_INSTANCE: unknown = null;
@@ -67,6 +74,8 @@ export function preparePlatformUi(
   const instance = path.join(root, 'app/dev/instance.gen.ts');
   if (!fs.existsSync(instance))
     fs.writeFileSync(instance, SIGNED_OUT_INSTANCE, { mode: 0o600 });
+  const pushOpened = path.join(root, 'app/dev/push-opened.gen.ts');
+  if (!fs.existsSync(pushOpened)) fs.writeFileSync(pushOpened, NO_PUSH_OPENED);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

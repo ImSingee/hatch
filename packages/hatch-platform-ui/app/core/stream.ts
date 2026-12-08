@@ -486,11 +486,31 @@ export type StreamResult = {
   lastSeq: number;
 };
 
-/** One connection only. The caller controls backoff/foreground reconnects. */
-export async function streamRunEvents(
+/** How `readEventStream` reads a response. */
+export type EventStreamOptions = {
+  signal?: AbortSignal;
+  /** The longest quiet stretch, in ms, before the connection counts as
+   * dead; the instance sends a heartbeat every 20 seconds. */
+  idleTimeoutMs: number;
+  /** One event's data. `true` ends the reading: nothing after it counts. */
+  onData: (data: string) => boolean | void;
+  /** The connection stopped responding. */
+  idleMessage: string;
+  /** The connection broke. */
+  brokenMessage: string;
+};
+
+/**
+ * Reads one SSE response to its end, or until `onData` ends it: `ended`
+ * when the instance closed it, `stopped` when `onData` did. A quiet
+ * connection, a broken one and an unreadable event fail as
+ * `stream_interrupted` or the `UiError` the event raised; an abort is
+ * `cancelled`.
+ */
+export async function readEventStream(
   response: Response,
-  options: StreamOptions,
-): Promise<StreamResult> {
+  options: EventStreamOptions,
+): Promise<'ended' | 'stopped'> {
   if (options.signal?.aborted) {
     void response.body?.cancel().catch(() => undefined);
     throwIfAborted(options.signal);
@@ -503,18 +523,20 @@ export async function streamRunEvents(
       .startsWith('text/event-stream') ||
     !response.body
   ) {
+    // Not followed: a body left open (a proxy's page) would hold the
+    // connection while the caller connects again.
+    void response.body?.cancel().catch(() => undefined);
     throw new UiError(
       'invalid_response',
       'The instance did not return an event stream.',
       response.status,
     );
   }
-  const idleTimeoutMs = options.idleTimeoutMs ?? 45_000;
+  const idleTimeoutMs = options.idleTimeoutMs;
   if (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
     throw new RangeError('Stream idle timeout must be positive.');
   }
-  let lastSeq = options.after ?? 0;
-  let terminal = false;
+  let stopped = false;
   let lastActivity = Date.now();
   const reader = response.body.getReader();
   let cancellationRequested = false;
@@ -541,13 +563,7 @@ export async function streamRunEvents(
       };
       const onAbort = () => interrupt(new UiError('cancelled', 'Cancelled.'));
       const timer = setTimeout(
-        () =>
-          interrupt(
-            new UiError(
-              'stream_interrupted',
-              'The connection stopped responding. Reconnect to resume this run.',
-            ),
-          ),
+        () => interrupt(new UiError('stream_interrupted', options.idleMessage)),
         // Clamped: a wall clock set back must not stretch the wait.
         Math.min(
           idleTimeoutMs,
@@ -575,22 +591,12 @@ export async function streamRunEvents(
       );
     });
   const parser = new SseParser((data) => {
-    if (terminal) return;
-    const packet = parseRunStreamEvent(data);
-    if (packet.seq <= lastSeq) return;
-    if (packet.seq !== lastSeq + 1) {
-      throw new UiError(
-        'invalid_response',
-        'The event stream has a gap. Reload the chat and replay this run.',
-      );
-    }
-    options.onEvent(packet);
-    lastSeq = packet.seq;
-    terminal = ['done', 'cancelled', 'error'].includes(packet.event.type);
+    if (stopped) return;
+    if (options.onData(data) === true) stopped = true;
   });
   try {
     throwIfAborted(options.signal);
-    while (!terminal) {
+    while (!stopped) {
       const { done, value } = await readNext();
       throwIfAborted(options.signal);
       if (done) {
@@ -602,16 +608,43 @@ export async function streamRunEvents(
         parser.push(value);
       }
     }
-    return { reason: terminal ? 'terminal' : 'disconnected', lastSeq };
+    return stopped ? 'stopped' : 'ended';
   } catch (error) {
     throwIfAborted(options.signal);
     if (error instanceof UiError) throw error;
-    throw new UiError(
-      'stream_interrupted',
-      'The connection was interrupted. Reconnect to resume this run.',
-    );
+    throw new UiError('stream_interrupted', options.brokenMessage);
   } finally {
     cancelReader();
     reader.releaseLock();
   }
+}
+
+/** One connection only. The caller controls backoff/foreground reconnects. */
+export async function streamRunEvents(
+  response: Response,
+  options: StreamOptions,
+): Promise<StreamResult> {
+  let lastSeq = options.after ?? 0;
+  const end = await readEventStream(response, {
+    signal: options.signal,
+    idleTimeoutMs: options.idleTimeoutMs ?? 45_000,
+    idleMessage:
+      'The connection stopped responding. Reconnect to resume this run.',
+    brokenMessage:
+      'The connection was interrupted. Reconnect to resume this run.',
+    onData: (data) => {
+      const packet = parseRunStreamEvent(data);
+      if (packet.seq <= lastSeq) return false;
+      if (packet.seq !== lastSeq + 1) {
+        throw new UiError(
+          'invalid_response',
+          'The event stream has a gap. Reload the chat and replay this run.',
+        );
+      }
+      options.onEvent(packet);
+      lastSeq = packet.seq;
+      return ['done', 'cancelled', 'error'].includes(packet.event.type);
+    },
+  });
+  return { reason: end === 'stopped' ? 'terminal' : 'disconnected', lastSeq };
 }

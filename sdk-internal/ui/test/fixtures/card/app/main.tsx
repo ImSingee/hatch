@@ -1,8 +1,16 @@
 import { Page, Stack, mount, signal } from '@hatch/ui';
 import * as Card from '@hatch/ui/card';
-import type { ReplyAnswers } from '@hatch/ui/card';
+import type { ContentNode, ReplyAnswers, ReplyForm } from '@hatch/ui/card';
 import { View, host } from 'nsh';
 import cases from './cases.json';
+import document from './document.json';
+
+type StoredCase = {
+  id: string;
+  markup: string;
+  content: ContentNode;
+  reply: ReplyForm | null;
+};
 
 /** What the App's `onSubmit` received, shown for the test to read. */
 const submitted = signal<string>('none');
@@ -140,11 +148,12 @@ function SwapCard() {
   );
 }
 
-/** A note taken away and brought back. */
-function ComebackCard() {
+/** A note taken away and brought back, started from `draft` if given. */
+function ComebackCard(props: { draft?: ReplyAnswers }) {
   const shown = signal(true);
   return (
     <Card.Card
+      draft={props.draft}
       onSubmit={(answers: ReplyAnswers) =>
         submitted.set(JSON.stringify(answers))
       }
@@ -158,12 +167,90 @@ function ComebackCard() {
   );
 }
 
+/** A hand-written reply form: a required note, then a row of buttons that
+ * submits it. */
+const NOTE_FORM: ReplyForm = {
+  fields: [
+    {
+      id: 'note',
+      type: 'text',
+      label: 'Why',
+      required: true,
+      multiline: false,
+      maxLength: 200,
+    },
+    {
+      id: 'go',
+      type: 'buttons',
+      label: '',
+      required: true,
+      options: [
+        { id: 'approve', label: 'Approve', primary: true },
+        { id: 'deny', label: 'Deny', destructive: true },
+      ],
+    },
+  ],
+  submitLabel: 'Submit',
+};
+
+/** A reply form the App replaces with one asking the same question in
+ * other words. */
+function ReplacedReplyCard() {
+  const form = signal(NOTE_FORM);
+  return (
+    <>
+      <Card.ReplyCard
+        form={form()}
+        onSubmit={(given: ReplyAnswers) => {
+          submitted.set(JSON.stringify(given));
+        }}
+      />
+      <Card.Button
+        onPress={() =>
+          form.set({
+            ...NOTE_FORM,
+            fields: NOTE_FORM.fields.map((field) =>
+              field.id === 'note' ? { ...field, label: 'Reason' } : field,
+            ),
+          })
+        }
+      >
+        Reword the form
+      </Card.Button>
+    </>
+  );
+}
+
+/** A tree with a component this build does not know, as a newer platform
+ * may store one. */
+const NEWER: ContentNode = {
+  type: 'Card',
+  props: { status: 'New', tone: 'info' },
+  children: [
+    {
+      type: 'Sparkline3D',
+      children: [{ type: 'Text', children: ['Inside a newer component'] }],
+    },
+  ],
+};
+
 function App() {
   const params = host.available() ? host.params : {};
   const id = typeof params.example === 'string' ? params.example : '';
   const example = (cases as { id: string; markup: string }[]).find(
     (entry) => entry.id === id,
   );
+  const stored = (cases as StoredCase[]).find(
+    (entry) => `stored-${entry.id}` === id || `live-${entry.id}` === id,
+  );
+  const answers =
+    typeof params.answers === 'string'
+      ? (JSON.parse(params.answers) as ReplyAnswers)
+      : undefined;
+  const labels = {
+    chooseAnswer: '请选择一个答案。',
+    enterAnswer: '请输入回答。',
+  };
   return (
     <Page title="Card">
       <Stack>
@@ -178,11 +265,66 @@ function App() {
           {id === 'rows' ? <RowsCard /> : null}
           {id === 'swap' ? <SwapCard /> : null}
           {id === 'comeback' ? <ComebackCard /> : null}
+          {id === 'comeback-draft' ? (
+            <ComebackCard draft={{ note: 'old draft' }} />
+          ) : null}
+          {id === 'reply-reworded' ? <ReplacedReplyCard /> : null}
+          {id === 'tsx-label' ? (
+            <Card.Card labels={{ submit: '发送' }} onSubmit={() => {}}>
+              <Card.Input id="name" label="Name" />
+            </Card.Card>
+          ) : null}
           {id === 'markup-label' ? (
             <Card.CardMarkup
               source='<Card><Input id="name" label="Name" /></Card>'
               submitLabel="Save"
               onSubmit={() => {}}
+            />
+          ) : null}
+          {stored ? (
+            <Card.ContentTree
+              tree={stored.content}
+              form={stored.reply}
+              answers={answers}
+              labels={labels}
+              head={
+                typeof params.head === 'string'
+                  ? { status: { label: params.head, tone: 'info' }, flag: null }
+                  : undefined
+              }
+              onSubmit={
+                id.startsWith('live-')
+                  ? (given: ReplyAnswers) => {
+                      submitted.set(JSON.stringify(given));
+                    }
+                  : undefined
+              }
+              onLinkPress={(href) => submitted.set(`link ${href}`)}
+            />
+          ) : null}
+          {id === 'document' ? (
+            <Card.ContentTree
+              tree={document.content as ContentNode}
+              onLinkPress={(href) => submitted.set(`link ${href}`)}
+            />
+          ) : null}
+          {id === 'newer' ? <Card.ContentTree tree={NEWER} /> : null}
+          {id === 'reply' ? (
+            <Card.ReplyCard
+              form={NOTE_FORM}
+              labels={labels}
+              answers={answers}
+              draft={
+                typeof params.draft === 'string'
+                  ? (JSON.parse(params.draft) as ReplyAnswers)
+                  : undefined
+              }
+              onChange={(given) =>
+                submitted.set(`draft ${JSON.stringify(given)}`)
+              }
+              onSubmit={(given: ReplyAnswers) => {
+                submitted.set(JSON.stringify(given));
+              }}
             />
           ) : null}
           {example ? (

@@ -17,6 +17,9 @@ import {
   readAppsOpen,
   readCameraCapture,
   readHello,
+  readPushOpened,
+  readPushSet,
+  readPushState,
   readSession,
   readUrlOpen,
   readWidgetRefreshable,
@@ -27,6 +30,7 @@ import type {
   AppsAttachRequest,
   AppsCloseRequest,
   HelloRequest,
+  PushSetRequest,
   SessionExpired,
   UrlOpenRequest,
   WidgetsRefreshPost,
@@ -41,6 +45,8 @@ export const UI_VERSION = '0.1.0';
 const CALL_TIMEOUT_MS = 15_000;
 /** `apps.open` may download and verify a package first. */
 const APP_OPEN_TIMEOUT_MS = 120_000;
+/** `push.set` may wait for the user to answer the system's prompt. */
+const PUSH_SET_TIMEOUT_MS = 120_000;
 
 /** Listens for `event`, passing on the payloads `read` takes. */
 function listen<T>(
@@ -132,10 +138,60 @@ export async function connectHost(): Promise<HostApi> {
             listen(HOST_EVENTS.widgetsRefreshed, readWidgetRefreshed, listener),
         }
       : null;
+  const push: HostApi['push'] = can('push')
+    ? {
+        async get() {
+          return readPushState(
+            await host.call(HOST_CALLS.pushGet, null, {
+              timeout: CALL_TIMEOUT_MS,
+            }),
+          );
+        },
+        async set(enabled) {
+          return readPushSet(
+            await host.call(
+              HOST_CALLS.pushSet,
+              { enabled } satisfies PushSetRequest,
+              { timeout: PUSH_SET_TIMEOUT_MS },
+            ),
+          );
+        },
+        async openSettings() {
+          return readUrlOpen(
+            await host.call(HOST_CALLS.pushOpenSettings, null, {
+              timeout: CALL_TIMEOUT_MS,
+            }),
+          ).opened;
+        },
+        onChanged(listener) {
+          return host.on(HOST_EVENTS.pushChanged, (payload) => {
+            try {
+              listener(readPushState(payload));
+            } catch (error) {
+              console.warn(
+                `platform-ui: ignored a push change: ${String(error)}`,
+              );
+            }
+          });
+        },
+        onOpened(listener) {
+          return host.on(HOST_EVENTS.pushOpened, (payload) => {
+            try {
+              listener(readPushOpened(payload));
+            } catch (error) {
+              console.warn(
+                `platform-ui: ignored an opened push: ${String(error)}`,
+              );
+            }
+          });
+        },
+      }
+    : null;
   return {
     hello,
     apps,
     widgets,
+    push,
     async session() {
       return readSession(
         await host.call(HOST_CALLS.sessionGet, null, {

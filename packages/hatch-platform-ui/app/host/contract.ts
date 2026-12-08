@@ -11,7 +11,7 @@
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 2;
+export const HOST_CONTRACT_MINOR = 3;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -35,6 +35,13 @@ export const HOST_CALLS = {
   widgetsRefresh: 'hatch.host.widgets.refresh',
   /** Takes a photo with the camera, for an attachment. */
   cameraCapture: 'hatch.host.camera.capture',
+  /** 1.3: whether this device gets push notifications from the instance. */
+  pushGet: 'hatch.host.push.get',
+  /** 1.3: turns push on (asking the system's permission and registering
+   * the device) or off (unregistering it). */
+  pushSet: 'hatch.host.push.set',
+  /** 1.3: shows the system's notification settings for the app. */
+  pushOpenSettings: 'hatch.host.push.openSettings',
 } as const;
 
 /** The events of version 1 (`host.on`). */
@@ -51,6 +58,11 @@ export const HOST_EVENTS = {
   widgetsRefreshable: 'hatch.host.widgets.refreshable',
   /** A widget session finished a refresh, 1.2. */
   widgetsRefreshed: 'hatch.host.widgets.refreshed',
+  /** 1.3: push turned on or off, or the system's permission changed. */
+  pushChanged: 'hatch.host.push.changed',
+  /** 1.3: the user opened a push from the instance: the UI shows that
+   * notification. */
+  pushOpened: 'hatch.host.push.opened',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -88,7 +100,11 @@ export type HostCapability =
    * `widgets.refresh`, and sends the `widgets.*` events. The UI uses it
    * only with `apps.open`, `apps.attach` and `apps.close`. */
   | 'widgets'
-  | 'camera.capture';
+  | 'camera.capture'
+  /** 1.3: the device takes push notifications. The host answers
+   * `push.get`, `push.set` and `push.openSettings` and sends
+   * `push.changed` and `push.opened`. */
+  | 'push';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -97,6 +113,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'apps.close',
   'widgets',
   'camera.capture',
+  'push',
 ];
 
 /** What the UI sends with `hello`. */
@@ -283,6 +300,46 @@ export type CameraCaptureResponse = {
   /** Base64 of the image bytes. */
   data: string;
 } | null;
+
+/** Whether the system lets the app show notifications: `prompt` until the
+ * user was asked. Hosts may send others: the UI reads one it does not know
+ * as `prompt`. */
+export type PushPermission = 'granted' | 'denied' | 'prompt';
+
+const PUSH_PERMISSIONS: readonly PushPermission[] = [
+  'granted',
+  'denied',
+  'prompt',
+];
+
+/** `push.get`'s answer and `push.changed`'s payload (1.3). `enabled`: the
+ * host registered this device with the instance (`RegisterDevice`, under
+ * the native session whose token the UI has), so `GetCurrentDevice` names
+ * it. */
+export type PushState = { enabled: boolean; permission: PushPermission };
+
+/** `push.opened`'s payload (1.3): the notification whose push the user
+ * opened, on the instance the session names. */
+export type PushOpenedEvent = { notificationId: string };
+
+/** `push.set` (1.3). */
+export type PushSetRequest = { enabled: boolean };
+
+/** Why `push.set` did not change push. An open set: the UI shows a
+ * generic failure for a code it does not know. */
+export type PushErrorCode =
+  /** The user refused notifications: only the system settings turn them
+   * on (`push.openSettings`). */
+  | 'permission_denied'
+  /** The instance refused the device, or the system gave no token. */
+  | 'registration_failed'
+  /** This build or device cannot receive pushes. */
+  | 'unavailable'
+  | (string & {});
+
+export type PushSetResponse =
+  | PushState
+  | { error: { code: PushErrorCode; message: string } };
 
 /** A host answer the UI cannot use. */
 export class HostContractError extends Error {
@@ -520,4 +577,38 @@ export function readAppsNavigate(value: unknown): AppsNavigateEvent | null {
   const route = value.route ?? '';
   if (typeof route !== 'string' || route.length > 2048) return null;
   return { sessionId: value.sessionId, slug: value.slug, route };
+}
+
+/** Reads `push.get`'s answer or `push.changed`'s payload (1.3). */
+export function readPushState(value: unknown): PushState {
+  if (!record(value) || typeof value.enabled !== 'boolean')
+    throw invalid('push state');
+  return {
+    enabled: value.enabled,
+    permission:
+      PUSH_PERMISSIONS.find((known) => known === value.permission) ?? 'prompt',
+  };
+}
+
+/** Reads `push.opened`'s payload (1.3). */
+export function readPushOpened(value: unknown): PushOpenedEvent {
+  if (!record(value) || !text(value.notificationId, 64))
+    throw invalid('push.opened');
+  return { notificationId: value.notificationId };
+}
+
+/** Reads `push.set`'s answer (1.3). A `null` error is absent. */
+export function readPushSet(value: unknown): PushSetResponse {
+  if (record(value) && value.error !== undefined && value.error !== null) {
+    if (!record(value.error) || !text(value.error.code, 100))
+      throw invalid('push.set error');
+    const { message } = value.error;
+    return {
+      error: {
+        code: value.error.code,
+        message: typeof message === 'string' ? message.slice(0, 2000) : '',
+      },
+    };
+  }
+  return readPushState(value);
 }

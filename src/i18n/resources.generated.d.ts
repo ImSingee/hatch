@@ -1433,6 +1433,7 @@ export type TranslationResource = {
   'notifications.outcome.lineLabel': '{{label}}:';
   'notifications.reply.answeredBy.push': 'Answered by <name/> from the phone notification · <time/>';
   'notifications.reply.answeredBy.mobile': 'Answered by <name/> in the phone app · <time/>';
+  'notifications.reply.answeredBy.desktop': 'Answered by <name/> in the desktop app · <time/>';
   'notifications.reply.answeredBy.web': 'Answered by <name/> on the web · <time/>';
   'notifications.reply.answeredBy.cli': 'Answered by <name/> from the CLI · <time/>';
   'notifications.reply.recalled': 'Recalled before anyone answered, so it no longer takes an answer.';
@@ -2254,6 +2255,7 @@ export type TranslationResource = {
   'notifications.timeline.answeredBy': '{{name}} answered “{{answer}}” {{via}}';
   'notifications.timeline.via.web': 'on the web';
   'notifications.timeline.via.mobile': 'in the phone app';
+  'notifications.timeline.via.desktop': 'in the desktop app';
   'notifications.timeline.via.push': 'from the phone notification';
   'notifications.timeline.via.cli': 'from the CLI';
   'nav.notificationsUnread_one': 'Notifications, {{count}} unread';

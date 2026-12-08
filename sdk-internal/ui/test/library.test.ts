@@ -13,7 +13,7 @@ import {
   FORBIDDEN_PROPS,
   catalogueEntries,
 } from '../scripts/catalogue.ts';
-import { UI_ROOT, generatedFiles } from '../scripts/outputs.ts';
+import { UI_ROOT, generatedFiles, renamedImports } from '../scripts/outputs.ts';
 import { platformTypeScale, typeScale } from '../theme/tailwind.ts';
 import { ACCENT_NAMES, buildAppTheme, colorRamp } from '../theme/build.ts';
 
@@ -78,6 +78,75 @@ describe('generated files', () => {
       .filter((file) => fs.readFileSync(file.path, 'utf8') !== file.content)
       .map((file) => path.relative(UI_ROOT, file.path));
     expect(stale).toEqual([]);
+  });
+});
+
+describe('copied platform modules', () => {
+  const files = { 'notification-content': 'catalog.gen' };
+  it('renames imports of the copies', () => {
+    expect(
+      renamedImports(
+        "import type { A } from './notification-content';\n",
+        'x',
+        files,
+      ),
+    ).toBe("import type { A } from './catalog.gen';\n");
+  });
+  it('refuses an import of a module that is not copied, whatever its name', () => {
+    for (const specifier of [
+      './notification-content-v2',
+      './Notification_Content',
+      '../notification-content',
+      './notification-content.ts',
+    ])
+      expect(() =>
+        renamedImports(`export * from '${specifier}';\n`, 'x', files),
+      ).toThrow(`x.ts imports ${specifier}, which is not copied`);
+    expect(() => renamedImports("import './toString';\n", 'x', files)).toThrow(
+      'which is not copied',
+    );
+  });
+  it('renames every static form, and reads past comments, strings and patterns', () => {
+    expect(
+      renamedImports(
+        [
+          "import a from'./notification-content';",
+          'export {',
+          '  b,',
+          '} from',
+          '  "./notification-content";',
+          "// from './elsewhere'",
+          "/* import './elsewhere'; */",
+          'const c = "from \'./elsewhere\'";',
+          "const d = /['\"]/g.test(`${\"'\"} from './elsewhere'`);",
+          '',
+        ].join('\n'),
+        'x',
+        files,
+      ),
+    ).toBe(
+      [
+        "import a from'./catalog.gen';",
+        'export {',
+        '  b,',
+        '} from',
+        '  "./catalog.gen";',
+        "// from './elsewhere'",
+        "/* import './elsewhere'; */",
+        'const c = "from \'./elsewhere\'";',
+        "const d = /['\"]/g.test(`${\"'\"} from './elsewhere'`);",
+        '',
+      ].join('\n'),
+    );
+  });
+  it('refuses a package, a dynamic import or a require', () => {
+    for (const text of [
+      "import { z } from 'zod';\n",
+      "const m = import('./notification-content');\n",
+      "const m = require('./notification-content');\n",
+      'const m = import(`./notification-content`);\n',
+    ])
+      expect(() => renamedImports(text, 'x', files)).toThrow('x.ts imports');
   });
 });
 

@@ -1,0 +1,314 @@
+/**
+ * The section's settings, as the phone shows them: push on this device
+ * (through the host, `hatch.host.push.*` 1.3) and this device's name on
+ * the instance. Which notifications reach it is set with routes on the
+ * web.
+ */
+import { cleanup, platform, untracked } from 'nsh';
+import { t } from 'nsh/i18n';
+import {
+  AlertDialog,
+  Button,
+  Card,
+  Dialog,
+  EmptyState,
+  IconBell,
+  IconDeviceDesktop,
+  IconDeviceMobile,
+  If,
+  List,
+  ListItem,
+  Page,
+  Row,
+  Section,
+  Stack,
+  Switch,
+  Text,
+  TextField,
+  Toast,
+  signal,
+} from '@hatch/ui';
+import type { PushDevice } from '../core/notifications';
+import { oneAtATime } from '../core/promises';
+import type { HostPush } from '../host/api';
+import type { PushState } from '../host/contract';
+import type { Ctx } from './context';
+import { errorText, isCancelled } from './context';
+import { RetryNote } from './notification-parts';
+
+/** The longest device name the instance takes. */
+const MAX_NAME = 80;
+
+export function NotificationSettings(props: { ctx: Ctx }) {
+  const push = props.ctx.host.push;
+  return (
+    <Page title={t('notifications.settings.title')} width="narrow">
+      {push ? (
+        <PushSettings ctx={props.ctx} push={push} />
+      ) : (
+        <EmptyState
+          icon={IconBell}
+          title={t('notifications.settings.unavailableTitle')}
+          description={t('notifications.settings.unavailableDescription')}
+        />
+      )}
+    </Page>
+  );
+}
+
+function PushSettings(props: { ctx: Ctx; push: HostPush }) {
+  const { ctx, push } = props;
+  const state = signal<PushState | null>(null);
+  const stateFailed = signal<unknown>(null);
+  /** `null`: not registered; `undefined`: not read yet. */
+  const device = signal<PushDevice | null | undefined>(undefined);
+  const deviceFailed = signal<unknown>(null);
+  const saving = signal(false);
+  const renaming = signal(false);
+  const name = signal('');
+  const controller = new AbortController();
+  cleanup(() => controller.abort());
+
+  /** Counts the times push turned off: a device lookup answers only for
+   * the stretch with push on that asked it. */
+  const offs = signal(0);
+  const readDevice = oneAtATime(async () => {
+    // A lookup queued while push was on starts only if it still is.
+    if (!untracked(state)?.enabled) return;
+    const asked = untracked(offs);
+    try {
+      const found = await ctx.instance.currentDevice(controller.signal);
+      if (untracked(offs) !== asked) return;
+      device.set(found);
+      deviceFailed.set(null);
+    } catch (error) {
+      if (untracked(offs) === asked && !isCancelled(error))
+        deviceFailed.set(error);
+    }
+  });
+  /** Counts the states shown: a read is older than any shown after it
+   * began (a change the host reported, or what turning push on answered). */
+  const shown = signal(0);
+  const show = (next: PushState) => {
+    shown.set(untracked(shown) + 1);
+    state.set(next);
+    stateFailed.set(null);
+    if (next.enabled) void readDevice();
+    else {
+      offs.set(untracked(offs) + 1);
+      device.set(undefined);
+      deviceFailed.set(null);
+      // No device to rename once push is off: the dialog and its draft go.
+      renaming.set(false);
+      name.set('');
+    }
+  };
+  const readState = oneAtATime(async () => {
+    const before = untracked(shown);
+    try {
+      const next = await push.get();
+      if (untracked(shown) === before) show(next);
+    } catch (error) {
+      if (untracked(shown) === before) stateFailed.set(error);
+    }
+  });
+  void readState();
+  cleanup(push.onChanged(show));
+
+  const askForSettings = async () => {
+    const open = await AlertDialog.confirm({
+      title: t('notifications.settings.deniedTitle'),
+      description: t('notifications.settings.deniedDescription'),
+      confirmLabel: t('notifications.settings.openSettings'),
+      cancelLabel: t('notifications.cancel'),
+    });
+    if (open && !(await push.openSettings().catch(() => false)))
+      Toast.error(t('notifications.settings.settingsNotOpened'));
+  };
+
+  const toggle = async (enabled: boolean) => {
+    if (saving()) return;
+    saving.set(true);
+    try {
+      const result = await push.set(enabled);
+      if ('error' in result) {
+        switch (result.error.code) {
+          case 'permission_denied':
+            void askForSettings();
+            break;
+          case 'registration_failed':
+            Toast.error(
+              t('notifications.settings.changeFailed'),
+              t('notifications.settings.registrationFailed'),
+            );
+            break;
+          case 'unavailable':
+            Toast.error(
+              t('notifications.settings.changeFailed'),
+              t('notifications.settings.unavailableDescription'),
+            );
+            break;
+          default:
+            Toast.error(t('notifications.settings.changeFailed'));
+        }
+        void readState();
+        return;
+      }
+      show(result);
+    } catch (error) {
+      Toast.error(t('notifications.settings.changeFailed'), errorText(error));
+      void readState();
+    } finally {
+      saving.set(false);
+    }
+  };
+
+  const saveName = async () => {
+    const current = device();
+    const next = name().trim().slice(0, MAX_NAME);
+    if (!current || !next || saving()) return;
+    if (next === current.name) {
+      renaming.set(false);
+      return;
+    }
+    saving.set(true);
+    try {
+      await ctx.instance.renameDevice(current.id, next, controller.signal);
+      renaming.set(false);
+      await readDevice();
+    } catch (error) {
+      if (!isCancelled(error))
+        Toast.error(t('notifications.settings.renameFailed'), errorText(error));
+    } finally {
+      saving.set(false);
+    }
+  };
+
+  /** Why pushes do not reach this device although push is on. */
+  const problem = () => {
+    if (!state()?.enabled || deviceFailed()) return null;
+    const current = device();
+    if (current === undefined) return null;
+    if (current === null) return t('notifications.settings.notRegistered');
+    if (!current.enabled)
+      return current.lastError ?? t('notifications.settings.turnedOff');
+    return null;
+  };
+
+  return (
+    <Stack gap="lg" align="stretch">
+      <Section title={t('notifications.settings.push')}>
+        <List>
+          <ListItem
+            icon={IconBell}
+            title={t('notifications.settings.pushTitle')}
+            description={t('notifications.settings.pushDescription')}
+            control={
+              <Switch
+                label={t('notifications.settings.pushLabel')}
+                labelHidden
+                checked={state()?.enabled ?? false}
+                disabled={saving() || state() === null}
+                onChange={(checked) => void toggle(checked)}
+              />
+            }
+          />
+        </List>
+        <If when={state()?.permission === 'denied' && !state()?.enabled}>
+          <Card padding="sm">
+            <Row gap="sm" justify="between" wrap>
+              <Text size="sm" tone="muted">
+                {t('notifications.settings.deniedNote')}
+              </Text>
+              <Button
+                size="sm"
+                label={t('notifications.settings.openSettings')}
+                onPress={() =>
+                  void push
+                    .openSettings()
+                    .catch(() => false)
+                    .then((opened) => {
+                      if (!opened)
+                        Toast.error(
+                          t('notifications.settings.settingsNotOpened'),
+                        );
+                    })
+                }
+              />
+            </Row>
+          </Card>
+        </If>
+        <If when={problem()}>
+          {(text) => (
+            <Text size="sm" tone="danger">
+              {text()}
+            </Text>
+          )}
+        </If>
+        <If when={stateFailed()}>
+          {(error) => (
+            <RetryNote
+              title={t('notifications.settings.stateFailed')}
+              description={errorText(error())}
+              onRetry={() => void readState()}
+            />
+          )}
+        </If>
+        <If when={deviceFailed()}>
+          {(error) => (
+            <RetryNote
+              title={t('notifications.settings.deviceFailed')}
+              description={errorText(error())}
+              onRetry={() => void readDevice()}
+            />
+          )}
+        </If>
+      </Section>
+      <If when={state()?.enabled ? device() : null}>
+        {(current) => (
+          <Section title={t('notifications.settings.thisDevice')}>
+            <List>
+              <ListItem
+                icon={platform.desktop ? IconDeviceDesktop : IconDeviceMobile}
+                title={t('notifications.settings.nameTitle')}
+                value={current().name}
+                onPress={() => {
+                  name.set(current().name);
+                  renaming.set(true);
+                }}
+              />
+            </List>
+          </Section>
+        )}
+      </If>
+      <Text size="sm" tone="muted">
+        {t('notifications.settings.routesNote')}
+      </Text>
+      <Dialog
+        open={renaming()}
+        onOpenChange={(open) => {
+          if (!open) renaming.set(false);
+        }}
+        title={t('notifications.settings.renameTitle')}
+        description={t('notifications.settings.renameDescription')}
+        actions={
+          <Button
+            label={t('notifications.settings.save')}
+            kind="primary"
+            loading={saving()}
+            disabled={!name().trim()}
+            onPress={() => void saveName()}
+          />
+        }
+      >
+        <TextField
+          label={t('notifications.settings.nameLabel')}
+          value={name()}
+          onChange={(value) => name.set(value)}
+          onSubmit={() => void saveName()}
+          maxLength={MAX_NAME}
+        />
+      </Dialog>
+    </Stack>
+  );
+}

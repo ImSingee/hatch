@@ -1,8 +1,10 @@
 /**
  * What the `card` NSH fixture checks the library against, from the
- * platform's own compiler: each notification example with the outline the
- * platform gives it, and Markdown sources with the blocks the platform's
- * reader makes. Written into the fixture's copy before `nsh test` runs.
+ * platform's own compiler: each notification example with the tree and
+ * form the platform stores and the outline it gives them, the Markdown
+ * example's stored document with its outline, and Markdown sources with
+ * the blocks the platform's reader makes. Written into the fixture's copy
+ * before `nsh test` runs.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +13,10 @@ import {
   MARKDOWN_EXAMPLE,
 } from '../../../packages/hatch-platform-api/notification-content-examples';
 import { contentOutline } from '../../../packages/hatch-platform-api/notification-content-outline';
-import { compileCardMarkup } from '../../../packages/hatch-platform-api/notification-content-schema';
+import {
+  compileCardMarkup,
+  compileMarkdown,
+} from '../../../packages/hatch-platform-api/notification-content-schema';
 
 /** Markdown the platform and NSH's reader must read alike. */
 export const MARKDOWN_SOURCES: readonly string[] = [
@@ -31,13 +36,16 @@ export const MARKDOWN_SOURCES: readonly string[] = [
 
 export function writeCardCases(appDir: string): void {
   const cases = CARD_EXAMPLES.map((example) => {
-    const { content } = compileCardMarkup(example.markup!);
+    const { content, reply } = compileCardMarkup(example.markup!);
     return {
       id: example.id,
       markup: example.markup!,
+      content,
+      reply,
       outline: contentOutline(content),
     };
   });
+  const document = compileMarkdown(MARKDOWN_EXAMPLE.markdown!);
   const markdown = MARKDOWN_SOURCES.map((source) => ({
     source,
     blocks:
@@ -46,6 +54,10 @@ export function writeCardCases(appDir: string): void {
       ).content.children ?? [],
   }));
   fs.writeFileSync(path.join(appDir, 'cases.json'), JSON.stringify(cases));
+  fs.writeFileSync(
+    path.join(appDir, 'document.json'),
+    JSON.stringify({ content: document, outline: contentOutline(document) }),
+  );
   fs.writeFileSync(
     path.join(appDir, 'markdown.json'),
     JSON.stringify(markdown),

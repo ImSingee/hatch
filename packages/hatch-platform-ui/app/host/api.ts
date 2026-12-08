@@ -11,6 +11,9 @@ import type {
   AppsOpenResponse,
   HelloResponse,
   HostSession,
+  PushOpenedEvent,
+  PushSetResponse,
+  PushState,
   SessionExpired,
   WidgetRefreshableEvent,
   WidgetRefreshedEvent,
@@ -64,6 +67,20 @@ export interface HostWidgets {
   onRefreshed(listener: (event: WidgetRefreshedEvent) => void): () => void;
 }
 
+/** This device's push notifications (`push.*`, 1.3). */
+export interface HostPush {
+  get(): Promise<PushState>;
+  /** Turns push on (the system may ask the user first) or off. */
+  set(enabled: boolean): Promise<PushSetResponse>;
+  /** Shows the system's notification settings; whether they opened. */
+  openSettings(): Promise<boolean>;
+  /** Push turned on or off, or the system's permission changed. */
+  onChanged(listener: (state: PushState) => void): () => void;
+  /** The user opened a push. One the host sent before anything listened
+   * reaches the first listener. */
+  onOpened(listener: (event: PushOpenedEvent) => void): () => void;
+}
+
 export interface HostApi {
   /** The host's answer to `hello`. */
   readonly hello: HelloResponse;
@@ -85,4 +102,6 @@ export interface HostApi {
   /** Desk widgets; `null` where the host runs none (no `widgets`, or no
    * `apps.attach` to show them in). */
   readonly widgets: HostWidgets | null;
+  /** Push notifications; `null` where the host takes none (no `push`). */
+  readonly push: HostPush | null;
 }
