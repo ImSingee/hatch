@@ -74,6 +74,16 @@ const definitions = {
     409,
     'The live deployment has no native package. Deploy the App again.',
   ],
+  PLATFORM_UI_UNAVAILABLE: [
+    Code.FailedPrecondition,
+    409,
+    'This instance has no usable platform UI package.',
+  ],
+  PLATFORM_UI_CHANGED: [
+    Code.Aborted,
+    409,
+    'The instance started serving another platform UI build. Try again.',
+  ],
   SIGNING_KEYS_UNINITIALIZED: [
     Code.FailedPrecondition,
     409,
@@ -134,6 +144,8 @@ const DOMAIN_CODES = {
   'nativePackages.appNotDeployed': 'APP_NOT_DEPLOYED',
   'nativePackages.appNotNative': 'APP_NOT_NATIVE',
   'nativePackages.unavailable': 'APP_PACKAGE_UNAVAILABLE',
+  'platformUi.unavailable': 'PLATFORM_UI_UNAVAILABLE',
+  'platformUi.changed': 'PLATFORM_UI_CHANGED',
   'signingKeys.uninitialized': 'SIGNING_KEYS_UNINITIALIZED',
   'signingKeys.releaseKeyNotFound': 'RELEASE_KEY_NOT_FOUND',
   'signingKeys.releaseKeyActive': 'RELEASE_KEY_ACTIVE',

@@ -22,6 +22,7 @@ validators are in `app/host/contract.ts`; keep the two in step.
 | `locales/`               | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                   |
 | `scripts/prepare.ts`     | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored). |
 | `scripts/dev-sign-in.ts` | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                        |
+| `scripts/identity.ts`    | The package's NSH id and the version string that signs its host contract (see "The instance's package").                       |
 
 The package is an NSH app root, not a pnpm workspace member. Each entry
 picks its host adapter, so the harness's credential code never reaches the
@@ -124,6 +125,12 @@ majors it serves and the optional calls it implements.
   then say push is not available on this device.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so an older host keeps working.
+- Within 1.1, both copies now ignore a session for another origin than the
+  first one the engine received: a `session.changed` event or `session.get`
+  answer for another instance leaves the UI signed out and sends that
+  instance nothing ("One instance per engine"). A host that switched
+  instances by sending such a session to a running engine sees a sign-out
+  instead; it stops that engine and starts one for the other instance.
 - A change that breaks a call or a payload takes a new major. A host may
   serve two majors while UIs move over.
 
@@ -343,7 +350,8 @@ component (`nsh run`), NSH renders an empty view.
 Closing a session that has ended changes nothing. The UI closes a session
 when the user closes the App, when an open it no longer waits for
 answers late (the user closed the App meanwhile), and every session it
-opened when the user signs out or the host switches user or instance.
+opened when the user signs out or the host switches user. (A switch of
+instance stops the engine: see "One instance per engine".)
 An open for an App goes out only once the UI's earlier `apps.open` and
 `apps.close` calls for that App, and the closes it sent for their
 answers, have settled. A host may therefore answer an open with the
@@ -519,7 +527,7 @@ it.
 
 | Event                                  | Payload                                                                                                                                                                                                        |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hatch.host.session.changed`           | The `session.get` answer: a new token for the same user keeps the screens; another user or instance rebuilds them; `null` signs out.                                                                           |
+| `hatch.host.session.changed`           | The `session.get` answer: a new token for the same user keeps the screens; another user of the same instance rebuilds them; `null` signs out. Never another instance (see "One instance per engine").          |
 | `hatch.host.apps.closed`               | `{ sessionId: string; reason: string }`: a session ended. `reason` is `closed`, `crashed`, `evicted` (the host stopped it to run another) or `signed_out`; the UI reads a reason it does not know as `closed`. |
 | `hatch.host.apps.navigate` (1.2)       | `{ sessionId: string; slug: string; route: string }`: an App session asked to open the App `slug` at `route` (`hatch.nav.open`).                                                                               |
 | `hatch.host.widgets.started` (1.2)     | `{ sessionId: string }`: the widget's entry module ran.                                                                                                                                                        |
@@ -628,6 +636,377 @@ page with `url.open`: the platform UI signs in to one instance and cannot
 switch to another, where the phone app opens it in the app. Other links open
 with `url.open` as chat links do, and scripts and the sign-in handoff never
 open.
+
+## The instance's package
+
+A host carries a built-in copy of the platform UI, and each instance serves
+a copy that matches its own version, signed by the instance. A host prefers
+the instance's copy and falls back to the built-in one. Sign-in and the
+instance picker always run the built-in copy.
+
+### One instance per engine
+
+An engine that runs the platform UI serves one instance for its whole life:
+the instance of the first session it receives. This is a host rule, and it
+is the control that keeps one instance's code away from another instance's
+account:
+
+- The host sends an engine `session.get` answers and `session.changed`
+  events for that instance's origin only (or `null`).
+- To switch to another instance, to the instance picker or to sign-in, the
+  host stops the engine and starts the right copy: the other instance's
+  package (or the built-in copy where it falls back), or the built-in copy
+  for the picker and sign-in. The same holds for the built-in copy once it
+  has received a session.
+- Stopping an engine ends the App sessions it opened (`apps.open`), as
+  `apps.close` would. An `apps.open` whose App session the host creates
+  after the stop is ended at once and answered to no one: no App session
+  outlives the engine that asked for it, and none reaches another
+  instance's engine.
+- Switching user on the same instance needs no new engine: the instance is
+  already the authority for both accounts, and the UI keys what it stores by
+  origin and user. `session.changed` with the other user rebuilds the
+  screens.
+- **Storage.** Both copies have the same NSH id, so a host that keeps an
+  app's storage by id alone would let one instance's code read what the UI
+  stored for another. A host keeps the platform UI's storage per instance
+  origin: the built-in copy and the instance's copy for one origin share it
+  (unread markers survive a fallback), and no engine sees another origin's.
+  An engine that has no session yet (sign-in, the picker) gets storage of
+  its own, or none.
+
+The UI holds to the same rule (`app/screens/Root.tsx`): it ignores a
+session for another origin than its first, stays signed out and sends that
+instance nothing. That only keeps a well-behaved UI correct. Code an
+instance signed can ignore it, so it does not replace the host rule.
+
+### What the instance serves
+
+The instance's build (`pnpm build:platform-ui`, part of `pnpm build` and
+the Docker image) runs `nsh publish` on `app/main.tsx` and keeps the
+package's files unsigned in `dist/platform-ui/`. The platform packs and
+signs them on request, as it does an App's live package
+(`src/server/platform-ui/package.ts`, `docs/app-native-runtime.md`
+"Signed packages"):
+
+- **Id `dev.hatch.app.platform-ui`**, the same on every instance and in
+  the built-in copy. It is under `dev.hatch.app.*`, so the release key that
+  signs App packages signs it. No App can have it: an App's NSH id is
+  letters and digits after `dev.hatch.app.`, and this one has a `-`
+  (`scripts/identity.ts`).
+- **Signed by the active release key**, on the first request after the key
+  changes. After a rotation the next request is signed with the new key, at
+  the same build. After a revocation the old key's package stops verifying,
+  and the next request is signed with the active key.
+- **Version** `<release>+hostapi.<major>.<minor>.<commit>`, for example
+  `0.1.0+hostapi.1.1.30741956de20` (`dev` for a build without a commit,
+  such as a plain `docker build`). `<release>` is the product version
+  without its build metadata (a release `1.2.3+build.7` gives `1.2.3`), so
+  the version has one `+`. `hostapi` is the contract in
+  `app/host/contract.ts` that the UI was built for. The package header
+  signs the version, so a host reads the contract from the verified package.
+- **Build** is the instance's own counter. It grows by one whenever the
+  instance serves a different UI (another instance build), including after
+  the instance is rolled back to an older release. A key rotation re-signs
+  the same build. A host therefore never sees an older build from
+  an instance it trusts.
+- **Capabilities**: exactly `platformUiCapabilities()` in
+  `scripts/prepare.ts`, the grant of the built-in copy, in the form
+  `nsh publish` writes it (empty lists filled in, `false` left out). The
+  build takes the grant once for `nsh.json` and its check, so a grant added
+  there is signed with no other edit. It reads the published header as
+  hosts do (check 5, `scripts/grant.ts`) and refuses a package that grants
+  anything else.
+
+### Fetching it
+
+`hatch.platform.v1.ServerService/GetPlatformUiPackage` is a Connect
+server-streaming method at `<origin>/api/rpc`. It accepts any valid
+credential; a host sends its session token as `Authorization: Bearer`.
+The first message is `package`, the description below. The following
+messages are `chunk`s of the package bytes, in order. With
+`description_only: true` the stream ends after the description. The
+`hatch server platform-ui` CLI command reads the same RPC.
+
+| Field                  | Meaning                                                                                 |
+| ---------------------- | --------------------------------------------------------------------------------------- |
+| `nshAppId`             | `dev.hatch.app.platform-ui`.                                                            |
+| `version`              | As above; the package header signs the same string.                                     |
+| `build`                | The build number; it never goes back on one instance.                                   |
+| `hostApi`              | `{major, minor}`, the contract it was built for: it runs on a host that serves `major`. |
+| `commit`, `commitTime` | The instance build's revision, as `GetServerInfo` reports it (absent without one).      |
+| `nshVersion`           | The NSH release it was built with; it needs this runtime or newer.                      |
+| `sha256`, `size`       | Of the whole package. The SHA-256 is its identity in revocation lists and caches.       |
+| `keyId`                | The release key that signed it (see `GetAppRuntimeTrust`).                              |
+| `bytecode`             | Whether it carries bytecode for `nshVersion`'s runtime.                                 |
+
+An instance built without the package, or with an unreadable one, answers
+`PLATFORM_UI_UNAVAILABLE` (`failed_precondition`). An instance older than
+this method answers `unimplemented`. Both are definite. `PLATFORM_UI_CHANGED`
+(`aborted`) is transient: during a rolling upgrade another revision began
+serving a newer build while this request was signing its own, and asking
+again gets the newer one.
+
+### Verifying it
+
+A host starts the instance's package only after every check passes, in
+this order:
+
+1. **Bytes.** The downloaded bytes match `size` and `sha256`.
+2. **Signature.** The host opens the package in the same per-instance trust
+   store it opens App packages with: the roots it trusts for this instance,
+   with the newest revocation list it has applied from
+   `AppService/GetAppRuntimeTrust` (see "Revocation" for when it fetches
+   one). The store refuses a bad signature, a release key the root did
+   not certify for this id or one that is revoked, a revoked package, a
+   package for a newer NSH runtime than the host's, and a build older than
+   one it accepted. It accepts an equal build, which is what a rotation
+   re-signs. Opening a package records nothing: the host records its build
+   as accepted (`TrustStore::accept`) only once every check below has
+   passed and the package replaces the cached one, so a build that a later
+   check refuses never makes the store refuse the cached package. The id is
+   the same on every instance, so trust state never crosses instances: one
+   instance's builds say nothing about another's.
+3. **Identity.** The verified package's id is exactly
+   `dev.hatch.app.platform-ui`, and its version equals the description's
+   `version`. The version reads as
+   `<release>+hostapi.<major>.<minor>.<commit>`, and its `major` and
+   `minor` equal `hostApi`.
+4. **Host contract.** The host serves `major`, the same rule the UI applies
+   to `hello` (see "Contract version"). The minor does not matter. A newer
+   minor than the host's only adds optional calls, which the UI checks in
+   `capabilities` before it makes them.
+5. **Capabilities.** The package's signed header is plain JSON with no key
+   twice, and the capabilities it declares are within the host's built-in
+   grant as NSH 0.7.0 reads both ("The grant it runs under", "How check 5
+   reads capabilities"). A package whose header is anything else, or that
+   declares no capabilities, or more, is refused.
+
+After it starts, the UI checks the contract once more at `hello`. A UI that
+refuses the host there ("Update the app") counts as a failed check.
+
+The phone cores in `mobile/native` implement steps 1, 3, 4 and 5, in Swift
+(`HatchAppCore`) and Kotlin (`dev.hatch.app.core`).
+`PlatformClient.describePlatformUi` and `downloadPlatformUi` fetch the
+package and check its bytes. `downloadPlatformUi` returns the description
+and the bytes and writes nothing: the host writes them to a staging file,
+opens that in the trust store, runs `PlatformUiCheck`, and moves it into
+its cache only when every check passed. `PlatformUiCheck.refusal` takes what the trust
+store read from the package, the bytes it verified and the host's grant
+(`PlatformUiGrant`, read from the JSON of the built-in copy's
+`capabilities`), and makes the identity, contract and capability checks;
+it reads the declaration from the package header, which the verified
+signature covers.
+Step 2 is the NSH trust store, which App packages already use. A host still
+has to wire these into its start-up, cache and fallback. The desktop host has
+no shared core for this yet.
+
+### Caching it
+
+- Keep the last package that passed every check, with its description,
+  per instance (the instance's origin). Keep it in the host's own cache
+  directory, never shared with another instance.
+- Download into a staging file and verify it there. Move it into the cache,
+  and record its build as accepted in the trust store, only after every
+  check passed; never start or cache an unverified file.
+- Open the cached package in the trust store every time it starts. A
+  revocation list applied since the download refuses a package whose key
+  or digest it names.
+- Keep the cached package while a fetch fails for a transient reason (see
+  below). Drop it when the instance answers definitely that it has none, or
+  when it no longer passes the checks.
+
+### Starting it
+
+**Sign-in.** Sign-in and the instance picker run the built-in copy: before
+sign-in there is no credential to fetch with and no trust to verify
+against. Once the user is signed in, the host stops that engine and starts
+the instance's copy as below. This is the one-engine rule above: the
+signed-in engine is a new one.
+
+**At each start for an instance**, the host does not wait on the network
+before it shows the UI:
+
+1. It starts the cached package for the instance at once, if one passes
+   the checks against the last revocation list it applied, and otherwise
+   the built-in copy.
+2. In the background it fetches the trust list and asks with
+   `description_only: true`, within a short budget of its own (about
+   5 seconds; the cores' 30-second request timeout is a ceiling, not the
+   budget). It applies the trust list first. If the new list refuses the
+   running or cached package, it acts on the revocation (below) and asks
+   for the description again, so that a package the instance re-signed
+   after a rotation is downloaded even when the first description still
+   named the running one. If the `sha256` differs from what runs, it
+   downloads and checks the new package.
+3. A package that passes takes over at the next safe point: the next
+   start, the next switch to this instance, or when the user is not in the
+   middle of something (no chat being written, no App open) if the host can
+   tell. Never under the user: a download that finishes mid-session does
+   not replace the running UI.
+
+**Revocation.** A revocation list that refuses the running package, by
+its key or its digest, stops that engine as soon as the host applies the
+list, mid-session or not: a revoked package must not keep the user's
+session token. The host drops the cached package and starts the built-in
+copy, or a newly verified package. This is the one change that does not
+wait for a safe point. A revoked package can therefore run from a start
+until the background trust fetch lands, within the budget above while the
+instance is reachable. A trust fetch that fails is retried while the engine
+runs, 5 seconds after the failure and then at most a minute apart, and at
+once when the host sees the network come back or the app return to the
+foreground. So once the instance is reachable again, a revoked package runs
+at most about a minute more. Until then, the host runs on the last list it
+applied, as it does for App packages.
+
+**The instance's copy wins** whenever it passes the checks, even when it is
+older than the host's built-in copy: it is the UI that matches the
+instance's API. Only the host contract decides whether it can run.
+
+**Fallback**, without telling the user:
+
+| What happened                                                                                                   | Run                                                       | The cached package      |
+| --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------- |
+| `PLATFORM_UI_UNAVAILABLE`, or `unimplemented` (an instance older than the method)                               | the built-in copy                                         | drop it for this origin |
+| The instance unreachable, a timeout, a broken stream, `PLATFORM_UI_CHANGED` or another retryable error          | the cached package if it passes the checks, else built-in | keep it                 |
+| A check failed (bytes, signature, identity, host contract, capabilities), or the UI refused the host at `hello` | the cached package if it still passes, else built-in      | drop it if it fails too |
+| The engine failed to start the instance's package                                                               | the built-in copy                                         | drop it                 |
+
+A fallback changes the cache at once and the running UI only at a safe
+point (above), except a revocation, which stops the engine at once: an
+answer that drops this origin's cache leaves the engine
+already running untouched, and the next start or switch to this instance
+runs the built-in copy.
+
+`PLATFORM_UI_CHANGED` means the instance began serving another build while
+answering (a rolling upgrade); asking again gets the newer one. The host
+fetches again on the next start or the next switch to this instance. It
+never starts an unverified package, and it never falls back from the
+built-in copy to anything else.
+
+### Operating it
+
+- `HATCH_PLATFORM_UI_DIR` points the platform at the package input
+  elsewhere than its own `dist/platform-ui/` (relative paths are against
+  the repository root). The image and `pnpm build` need no setting.
+- Under `pnpm dev` the platform serves whatever `dist/platform-ui/` holds,
+  as if it matched the running source. Run `pnpm build:platform-ui` after
+  changing `packages/hatch-platform-ui`, or remove the directory to serve
+  nothing (`PLATFORM_UI_UNAVAILABLE`).
+- The build counter lives in the database (`platform_config`
+  `platformUi.package`). Restoring an older backup lowers it. Hosts that
+  took a newer build refuse the lower ones and stay on their cached or
+  built-in copy until the counter reaches the build they accepted, and
+  they accept an equal build whichever UI it holds. So after restoring a
+  backup, and before starting the platform again, raise `build` in that
+  setting above the highest build hosts may have accepted, keeping its
+  `inputDigest`. With the platform stopped, no request takes the counter
+  meanwhile.
+
+### The grant it runs under
+
+A host runs both copies of the platform UI under an explicit NSH grant
+that the host owns: the `capabilities` of its own built-in copy's
+`nsh.json`, which is `platformUiCapabilities()` in `scripts/prepare.ts` as
+the host was built from it. The host keeps that grant with the built-in
+copy. It never starts the platform UI without a grant, because NSH then
+gives a package everything it declared, and it never uses the served
+package's declaration as the grant. NSH lets a package do only what both
+its declaration and the grant allow. So an instance, even one that signs a
+package declaring files, processes or the clipboard, cannot give its UI
+more on a device than the host's own copy has. A host may narrow the grant
+for one instance's engine (for example `network.hosts` to that instance),
+never widen it.
+
+Check 5 compares the package's declaration with this built-in grant,
+before any narrowing, and refuses a package that declares more, so a host
+does not run a UI that expects something it would not get. Narrowing
+applies only to the engine the host starts once the checks pass.
+
+A new grant the platform UI needs, such as `webview.runtimeOrigin` for the
+Desk's web widgets, reaches devices only with a host update: the grant
+comes from the source the host was built from. Such a change goes with a
+host contract minor, since the host also has to serve what the grant is
+for. An instance whose package declares a grant the host lacks fails
+check 5. The host then runs its cached package if that still passes, else
+the built-in copy. It never runs the newer package without that grant.
+
+### How check 5 reads capabilities
+
+Check 5 reads the header with a strict JSON reader of its own
+(`scripts/grant.ts`, `StrictJSON` in Swift, `StrictJson` in Kotlin), not
+the platform's. Readers disagree on JSON that RFC 8259 does not settle:
+Darwin's `JSONSerialization` keeps the first copy of a key, NSH's
+`serde_json` the last, Android's org.json the last and the JVM's refuses
+it; org.json also takes comments, single quotes and `=`. So a header with
+a key twice at any depth (compared after escapes are decoded, by Unicode
+scalar), a byte order mark, invalid UTF-8, a lone surrogate, more than 127
+nested containers (`serde_json`'s limit, as NSH reads the header) or
+anything beyond plain JSON is refused, whatever NSH would make of it.
+
+It then compares the declaration with the grant leaf by leaf, as NSH 0.7.0
+reads each (`nsh-core` `access.rs`, `Capabilities::parse` and the
+`allows` checks). NSH runs an app with what both its declaration and its
+grant allow, and an empty or absent leaf means nothing in some places and
+everything in others:
+
+| Leaf                                                                                                                                                                                   | Absent or empty                                                                                       | Covered when                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `statusBar`, `clipboard`, `picker`, `share`, `speech`, `notifications`, `audio`, `application`, `homeDir`, `process.exit`, `webview.input`, `webview.runtimeOrigin`, `windows.overlay` | `false`                                                                                               | `false`, or `true` in the grant                                                                                                  |
+| `process.execute`, `process.env`, `fs.read`, `fs.write`, `network.sockets`, `webview.media`                                                                                            | none                                                                                                  | every item is in the grant's list; `*` and path prefixes are not patterns here                                                   |
+| `network.hosts`, `webview.hosts`                                                                                                                                                       | none                                                                                                  | every pattern is in the grant's list, or the grant's has `*`                                                                     |
+| `network.http`                                                                                                                                                                         | none (inside an entry, empty `methods`, `schemes`, `paths` and `pathPrefixes` and no `port` mean any) | each entry's `host` is in the grant's `network.hosts` (or that has `*`), or the grant has the same entry, written alike          |
+| `host` (`true`: `["*"]`; `false`: none)                                                                                                                                                | none                                                                                                  | every name is in the grant's list, or under a grant prefix ending in `*` (a declared prefix needs a grant prefix it starts with) |
+| `webview` (the section)                                                                                                                                                                | no web views; present, even `{}`, web views on the hosts listed                                       | the grant has `webview`                                                                                                          |
+| `openUrl` (`false`: none; `true`, `{}` or `schemes: []`: every scheme)                                                                                                                 | none                                                                                                  | none declared; or the grant allows every scheme; or both list schemes and every declared one (lower-cased) is in the grant's     |
+| `windows` (`false`: none; `true` or `{}`: every kind but overlays, every level, any number)                                                                                            | no window of the app's own; present, even `{ "max": 0 }`, a grant (levels for the main window)        | the grant has `windows`, and each of its leaves below is covered                                                                 |
+| `windows.kinds`, `windows.levels`                                                                                                                                                      | every one                                                                                             | the grant's is empty (every one), or both list and every declared one is in the grant's                                          |
+| `windows.max`                                                                                                                                                                          | any number                                                                                            | the grant has none, or the declaration has one no larger                                                                         |
+
+Absent sections `network`, `process` and `fs` grant nothing. A declaration
+NSH 0.7.0 would not read whole is refused at that path: an unknown
+capability or key (`bluetooth`, `fs.exec`), a value of another type
+(`clipboard: "yes"`, `null`, `windows.max: 1.5`), no object at all, or a
+value NSH's parse refuses. Those are a window kind or level, web view
+media, a URL scheme, a host pattern, a socket, an executable, an
+environment name, a path root or a host function name that NSH does not
+accept, and an `http` entry with a field NSH does not read (`methods:
+true`, `port: 0`, `schemes: "ftp"`, a path that does not start with `/` or
+has a `.` or `..` segment), which is refused whole at `network.http`.
+Values are read as NSH reads them on a Unix-like host, where a rooted path
+starts with `/`. NSH itself would drop some of what it cannot read, but the
+check does not depend on the version a host runs.
+
+Some refusals are stricter than NSH. A narrower path root, or an `http`
+entry that narrows a granted one, is refused rather than compared by
+meaning. A value NSH rewrites is covered only by the same spelling: NSH
+trims and lower-cases host patterns and sockets, upper-cases methods and
+reads one string as a list of one.
+
+`packages/hatch-platform-ui/grant-vectors.json` holds the keys NSH reads
+and the vectors all three readers run. `packages/hatch-nshpkg`'s
+`tests/platform_ui_grant.rs` checks every capability vector against
+NSH 0.7.0 itself: a vector check 5 covers must allow nothing beyond its
+grant through NSH's own permission checks, one it refuses as wider must
+allow something, and the keys NSH names for an unknown one must equal the
+file's. It also reads every header vector with `serde_json`, as NSH
+does, and requires exactly the `unreadable` ones to fail. The test pins
+`nsh-core` on its own and requires its version to equal `nsh-package`'s
+and the platform's `NSH_VERSION`, so moving the platform to another NSH
+release fails that test until this table, the three readers and the
+vectors are checked against the new `access.rs`.
+
+### What the platform UI may do
+
+Both copies get the `hatch.host.*` calls, which carry the user's session
+token. The host answers them only for an engine it started as the platform
+UI, from the built-in copy or from a package that passed the checks above.
+It decides this from how it started the engine, never from the
+capabilities a package declares. An App package is never the platform UI:
+a host refuses an App package whose id is `dev.hatch.app.platform-ui`, and
+App engines get no `hatch.host.*` calls. The instance is the authority for
+the account in either case. It can already act as the user, so serving
+the UI that holds the user's token gives it nothing new.
 
 ## Known gaps
 

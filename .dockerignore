@@ -62,3 +62,6 @@ coverage
 # Misc
 todos.json
 count.txt
+
+# The platform UI dev harness's signed-in instance and session token.
+packages/hatch-platform-ui/app/dev/instance.gen.ts

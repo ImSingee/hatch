@@ -20,7 +20,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_hatch_platform_v1_server: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch5oYXRjaC9wbGF0Zm9ybS92MS9zZXJ2ZXIucHJvdG8SEWhhdGNoLnBsYXRmb3JtLnYxIlYKClNlcnZlckluZm8SEwoGY29tbWl0GAEgASgJSACIAQESGAoLY29tbWl0X3RpbWUYAiABKAlIAYgBAUIJCgdfY29tbWl0Qg4KDF9jb21taXRfdGltZSJhCgdCdWlsZGVyEgoKAmlkGAEgASgJEhMKC2NvbmN1cnJlbmN5GAIgASgNEg8KB3J1bm5pbmcYAyABKA0SFAoMbGFzdF9zZWVuX2F0GAQgASgJEg4KBm9ubGluZRgFIAEoCCJRCg1CdWlsZGVyU3RhdHVzEhIKCmNvbmZpZ3VyZWQYASABKAgSLAoIYnVpbGRlcnMYAiADKAsyGi5oYXRjaC5wbGF0Zm9ybS52MS5CdWlsZGVyIhYKFEdldFNlcnZlckluZm9SZXF1ZXN0InkKFUdldFNlcnZlckluZm9SZXNwb25zZRItCgZzZXJ2ZXIYASABKAsyHS5oYXRjaC5wbGF0Zm9ybS52MS5TZXJ2ZXJJbmZvEjEKB2J1aWxkZXIYAiABKAsyIC5oYXRjaC5wbGF0Zm9ybS52MS5CdWlsZGVyU3RhdHVzMnMKDVNlcnZlclNlcnZpY2USYgoNR2V0U2VydmVySW5mbxInLmhhdGNoLnBsYXRmb3JtLnYxLkdldFNlcnZlckluZm9SZXF1ZXN0GiguaGF0Y2gucGxhdGZvcm0udjEuR2V0U2VydmVySW5mb1Jlc3BvbnNlYgZwcm90bzM',
+    'Ch5oYXRjaC9wbGF0Zm9ybS92MS9zZXJ2ZXIucHJvdG8SEWhhdGNoLnBsYXRmb3JtLnYxIlYKClNlcnZlckluZm8SEwoGY29tbWl0GAEgASgJSACIAQESGAoLY29tbWl0X3RpbWUYAiABKAlIAYgBAUIJCgdfY29tbWl0Qg4KDF9jb21taXRfdGltZSJhCgdCdWlsZGVyEgoKAmlkGAEgASgJEhMKC2NvbmN1cnJlbmN5GAIgASgNEg8KB3J1bm5pbmcYAyABKA0SFAoMbGFzdF9zZWVuX2F0GAQgASgJEg4KBm9ubGluZRgFIAEoCCJRCg1CdWlsZGVyU3RhdHVzEhIKCmNvbmZpZ3VyZWQYASABKAgSLAoIYnVpbGRlcnMYAiADKAsyGi5oYXRjaC5wbGF0Zm9ybS52MS5CdWlsZGVyIhYKFEdldFNlcnZlckluZm9SZXF1ZXN0InkKFUdldFNlcnZlckluZm9SZXNwb25zZRItCgZzZXJ2ZXIYASABKAsyHS5oYXRjaC5wbGF0Zm9ybS52MS5TZXJ2ZXJJbmZvEjEKB2J1aWxkZXIYAiABKAsyIC5oYXRjaC5wbGF0Zm9ybS52MS5CdWlsZGVyU3RhdHVzIjcKG0dldFBsYXRmb3JtVWlQYWNrYWdlUmVxdWVzdBIYChBkZXNjcmlwdGlvbl9vbmx5GAEgASgIIjEKEVBsYXRmb3JtVWlIb3N0QXBpEg0KBW1ham9yGAEgASgNEg0KBW1pbm9yGAIgASgNIp4CChFQbGF0Zm9ybVVpUGFja2FnZRISCgpuc2hfYXBwX2lkGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDQoFYnVpbGQYAyABKA0SNgoIaG9zdF9hcGkYBCABKAsyJC5oYXRjaC5wbGF0Zm9ybS52MS5QbGF0Zm9ybVVpSG9zdEFwaRITCgZjb21taXQYBSABKAlIAIgBARIYCgtjb21taXRfdGltZRgGIAEoCUgBiAEBEhMKC25zaF92ZXJzaW9uGAcgASgJEg4KBnNoYTI1NhgIIAEoCRIMCgRzaXplGAkgASgNEg4KBmtleV9pZBgKIAEoCRIQCghieXRlY29kZRgLIAEoCEIJCgdfY29tbWl0Qg4KDF9jb21taXRfdGltZSJwChxHZXRQbGF0Zm9ybVVpUGFja2FnZVJlc3BvbnNlEjcKB3BhY2thZ2UYASABKAsyJC5oYXRjaC5wbGF0Zm9ybS52MS5QbGF0Zm9ybVVpUGFja2FnZUgAEg8KBWNodW5rGAIgASgMSABCBgoEcGFydDLuAQoNU2VydmVyU2VydmljZRJiCg1HZXRTZXJ2ZXJJbmZvEicuaGF0Y2gucGxhdGZvcm0udjEuR2V0U2VydmVySW5mb1JlcXVlc3QaKC5oYXRjaC5wbGF0Zm9ybS52MS5HZXRTZXJ2ZXJJbmZvUmVzcG9uc2USeQoUR2V0UGxhdGZvcm1VaVBhY2thZ2USLi5oYXRjaC5wbGF0Zm9ybS52MS5HZXRQbGF0Zm9ybVVpUGFja2FnZVJlcXVlc3QaLy5oYXRjaC5wbGF0Zm9ybS52MS5HZXRQbGF0Zm9ybVVpUGFja2FnZVJlc3BvbnNlMAFiBnByb3RvMw',
   );
 
 /**
@@ -170,6 +170,185 @@ export const GetServerInfoResponseSchema: GenMessage<GetServerInfoResponse> =
   messageDesc(file_hatch_platform_v1_server, 4);
 
 /**
+ * @generated from message hatch.platform.v1.GetPlatformUiPackageRequest
+ */
+export type GetPlatformUiPackageRequest =
+  Message<'hatch.platform.v1.GetPlatformUiPackageRequest'> & {
+    /**
+     * Send the description only, without the bytes: what a host with a
+     * cached copy compares, by `sha256`, before it downloads.
+     *
+     * @generated from field: bool description_only = 1;
+     */
+    descriptionOnly: boolean;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.GetPlatformUiPackageRequest.
+ * Use `create(GetPlatformUiPackageRequestSchema)` to create a new message.
+ */
+export const GetPlatformUiPackageRequestSchema: GenMessage<GetPlatformUiPackageRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_server, 5);
+
+/**
+ * The host contract version a platform UI package is built for. It runs on
+ * a host that serves `major`; a minor only adds optional calls, which the
+ * UI checks before it uses them, so a host of any minor of `major` runs it.
+ *
+ * @generated from message hatch.platform.v1.PlatformUiHostApi
+ */
+export type PlatformUiHostApi =
+  Message<'hatch.platform.v1.PlatformUiHostApi'> & {
+    /**
+     * @generated from field: uint32 major = 1;
+     */
+    major: number;
+
+    /**
+     * @generated from field: uint32 minor = 2;
+     */
+    minor: number;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.PlatformUiHostApi.
+ * Use `create(PlatformUiHostApiSchema)` to create a new message.
+ */
+export const PlatformUiHostApiSchema: GenMessage<PlatformUiHostApi> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_server, 6);
+
+/**
+ * A signed platform UI package.
+ *
+ * @generated from message hatch.platform.v1.PlatformUiPackage
+ */
+export type PlatformUiPackage =
+  Message<'hatch.platform.v1.PlatformUiPackage'> & {
+    /**
+     * The NSH app id it is signed for, `dev.hatch.app.platform-ui`.
+     *
+     * @generated from field: string nsh_app_id = 1;
+     */
+    nshAppId: string;
+
+    /**
+     * `<release>+hostapi.<major>.<minor>.<commit>` (the commit's first 12
+     * digits, or `dev`). The package header signs it, so a host reads the
+     * host contract from the verified package too.
+     *
+     * @generated from field: string version = 2;
+     */
+    version: string;
+
+    /**
+     * Its build number. It grows whenever this instance serves another
+     * package input, also after the instance is rolled back to an older
+     * release, so it never goes back.
+     *
+     * @generated from field: uint32 build = 3;
+     */
+    build: number;
+
+    /**
+     * @generated from field: hatch.platform.v1.PlatformUiHostApi host_api = 4;
+     */
+    hostApi?: PlatformUiHostApi | undefined;
+
+    /**
+     * The instance build's revision, as `GetServerInfo` reports it; left out
+     * when the build recorded none.
+     *
+     * @generated from field: optional string commit = 5;
+     */
+    commit?: string | undefined;
+
+    /**
+     * @generated from field: optional string commit_time = 6;
+     */
+    commitTime?: string | undefined;
+
+    /**
+     * The NSH release it was built with: hosts need this runtime or newer.
+     *
+     * @generated from field: string nsh_version = 7;
+     */
+    nshVersion: string;
+
+    /**
+     * SHA-256 (hex) of the whole package: its identity for revocation.
+     *
+     * @generated from field: string sha256 = 8;
+     */
+    sha256: string;
+
+    /**
+     * @generated from field: uint32 size = 9;
+     */
+    size: number;
+
+    /**
+     * The release key that signed it (`GetAppRuntimeTrust`).
+     *
+     * @generated from field: string key_id = 10;
+     */
+    keyId: string;
+
+    /**
+     * Whether it carries bytecode for `nsh_version`'s runtime.
+     *
+     * @generated from field: bool bytecode = 11;
+     */
+    bytecode: boolean;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.PlatformUiPackage.
+ * Use `create(PlatformUiPackageSchema)` to create a new message.
+ */
+export const PlatformUiPackageSchema: GenMessage<PlatformUiPackage> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_server, 7);
+
+/**
+ * The first message carries `package`, the others `chunk`s of its bytes in
+ * order; their SHA-256 is `package.sha256`.
+ *
+ * @generated from message hatch.platform.v1.GetPlatformUiPackageResponse
+ */
+export type GetPlatformUiPackageResponse =
+  Message<'hatch.platform.v1.GetPlatformUiPackageResponse'> & {
+    /**
+     * @generated from oneof hatch.platform.v1.GetPlatformUiPackageResponse.part
+     */
+    part:
+      | {
+          /**
+           * @generated from field: hatch.platform.v1.PlatformUiPackage package = 1;
+           */
+          value: PlatformUiPackage;
+          case: 'package';
+        }
+      | {
+          /**
+           * @generated from field: bytes chunk = 2;
+           */
+          value: Uint8Array;
+          case: 'chunk';
+        }
+      | { case: undefined; value?: undefined };
+  };
+
+/**
+ * Describes the message hatch.platform.v1.GetPlatformUiPackageResponse.
+ * Use `create(GetPlatformUiPackageResponseSchema)` to create a new message.
+ */
+export const GetPlatformUiPackageResponseSchema: GenMessage<GetPlatformUiPackageResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_server, 8);
+
+/**
  * The platform server that answers these RPCs.
  *
  * @generated from service hatch.platform.v1.ServerService
@@ -182,5 +361,20 @@ export const ServerService: GenService<{
     methodKind: 'unary';
     input: typeof GetServerInfoRequestSchema;
     output: typeof GetServerInfoResponseSchema;
+  };
+  /**
+   * The signed platform UI package this instance serves to the native
+   * hosts, built with the instance and matching its version: a description,
+   * then its bytes in chunks (none with `description_only`). It is signed by
+   * the release key that signs native App packages, and verifies against
+   * the same trust (`AppService.GetAppRuntimeTrust`). The first request
+   * signs it, and creates the instance's signing keys if none exist yet.
+   *
+   * @generated from rpc hatch.platform.v1.ServerService.GetPlatformUiPackage
+   */
+  getPlatformUiPackage: {
+    methodKind: 'server_streaming';
+    input: typeof GetPlatformUiPackageRequestSchema;
+    output: typeof GetPlatformUiPackageResponseSchema;
   };
 }> = /*@__PURE__*/ serviceDesc(file_hatch_platform_v1_server, 0);

@@ -834,6 +834,49 @@ test('follows the run again once the host replaces a refused token', async () =>
   expect(tokens).toEqual(['Bearer t0k3n', 'Bearer n3w']);
 });
 
+test('serves only the instance it started with', async () => {
+  const OTHER = 'https://other.example.test';
+  const server = instance([quietChat()]);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.waitFor('text:Seed swap');
+  // A session for another instance is never used: that instance's screens
+  // run in another engine, which the host starts.
+  await app.host.send('hatch.host.session.changed', {
+    origin: OTHER,
+    token: '0th3r',
+    user: { id: 'u2', name: 'Blake Example', email: null },
+  });
+  await app.waitFor(
+    'text:Sign in to your Hatch instance in the app to see your chats.',
+  );
+  await app.wait(100);
+  expect(
+    app
+      .requests()
+      .filter(
+        (request) =>
+          request.url.startsWith(OTHER) ||
+          request.headers.authorization === 'Bearer 0th3r',
+      ),
+  ).toEqual([]);
+  // Its own instance again, with a new token: the screens come back.
+  await app.host.send('hatch.host.session.changed', {
+    origin: ORIGIN,
+    token: 'n3w',
+    user: USER,
+  });
+  await app.waitFor('text:Seed swap');
+  const last = app.requests().at(-1);
+  expect(last?.url.startsWith(ORIGIN)).toBe(true);
+  expect(last?.headers.authorization).toBe('Bearer n3w');
+});
+
 test('reads the open chat again when another device changes it', async () => {
   const chat = quietChat();
   const server = instance([chat]);

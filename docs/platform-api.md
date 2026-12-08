@@ -313,7 +313,7 @@ or never-deployed App answers `CONFLICT`; an unknown doc answers `NOT_FOUND`.
 Rollback serves the docs of the restored deployment. See `hatch app docs` in
 the [CLI README](../packages/hatch-cli/README.md).
 
-### Native App packages
+### Native App packages and the platform UI package
 
 `AppService` adds `GetAppPackage`, a server-streaming method whose first
 message describes the live deployment's signed `.nshpkg` (deployment,
@@ -328,6 +328,17 @@ signed; deploy again), all `failed_precondition` with logical status 409.
 left pending; if that fails again, it returns the trust material as it stands
 (the key shows revoked only if the new list was already written), so shells
 can still open packages, and the next change or trust read retries what is left.
+
+`ServerService` adds `GetPlatformUiPackage`, a server-streaming method shaped
+like `GetAppPackage`: the first message describes the signed platform UI
+package the instance serves to the native hosts (NSH app id, version, build
+number, host contract, the instance build's commit, NSH release, SHA-256,
+size, release key, bytecode), and the following messages carry its bytes,
+unless `description_only` asks for the description alone. It accepts every
+credential type, verifies against `GetAppRuntimeTrust` like an App package,
+and answers `PLATFORM_UI_UNAVAILABLE` (`failed_precondition`, logical status 409) when the instance was built without the package or cannot read it. `PLATFORM_UI_CHANGED` (`aborted`, 409) is transient: another platform revision began serving a newer build while the request was signing its own (a rolling upgrade). Hosts' fetch, checks,
+cache and fallback rules are in
+[Platform UI and its host](platform-ui-host.md#the-instances-package).
 
 `RotateAppReleaseKey` certifies a new release key under the instance's root
 and signs every package with it from now on; live packages are signed with it

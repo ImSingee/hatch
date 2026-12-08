@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareAppRoot } from '../../../sdk-internal/ui/gallery/prepare.ts';
 import { GRANTED_HOST_CALLS } from '../app/host/contract.ts';
+import { PLATFORM_UI_NAME, PLATFORM_UI_NSH_APP_ID } from './identity.ts';
 
 export const PLATFORM_UI_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -26,14 +27,21 @@ export const PLATFORM_UI_ROOT = path.resolve(
  * at run time. `webview`: the Desk's web widgets, each in a web view of
  * that instance (`allowOrigin`, also known only at run time). `picker`:
  * photos and files for attachments. `openUrl`: links where the host has no
- * `url.open`.
+ * `url.open`. The instance's build declares exactly this in `nsh.json` and
+ * checks the package grants the same, in whatever form `nsh publish` writes
+ * it (`scripts/build-platform-ui.ts`), so a grant added here reaches the
+ * signed package with no other edit.
  */
 export function platformUiCapabilities(): Record<string, unknown> {
   return {
-    host: [...GRANTED_HOST_CALLS],
-    network: { hosts: ['*'] },
+    network: { hosts: ['*'], http: [] },
     webview: { runtimeOrigin: true },
+    process: { execute: [], exit: false, env: [] },
+    fs: { read: [], write: [] },
+    statusBar: false,
+    clipboard: false,
     picker: true,
+    host: [...GRANTED_HOST_CALLS],
     openUrl: { schemes: ['https', 'http', 'mailto'] },
   };
 }
@@ -49,11 +57,19 @@ export const SIGNED_OUT_INSTANCE = `// Written by scripts/prepare.ts; \`pnpm pla
 export const DEV_INSTANCE: unknown = null;
 `;
 
-export function preparePlatformUi(root: string): void {
+/**
+ * `capabilities` is the grant `nsh.json` declares; the instance's build
+ * passes the one it also checks the package against, so both are the same
+ * value.
+ */
+export function preparePlatformUi(
+  root: string,
+  capabilities: Record<string, unknown> = platformUiCapabilities(),
+): void {
   prepareAppRoot(root, {
-    id: 'dev.hatch.platform-ui',
-    name: 'Hatch',
-    capabilities: platformUiCapabilities(),
+    id: PLATFORM_UI_NSH_APP_ID,
+    name: PLATFORM_UI_NAME,
+    capabilities,
   });
   const instance = path.join(root, 'app/dev/instance.gen.ts');
   if (!fs.existsSync(instance))
