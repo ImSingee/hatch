@@ -632,11 +632,23 @@ fn runtime_version(version: &str) -> bool {
             .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Reads a file of a package input: a missing one is a broken input
+/// (`invalid_input`), any other failure to read it an internal error.
+fn read_input_file(path: &Path) -> Result<Vec<u8>> {
+    fs::read(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            refused("invalid_input", format!("{} is missing", path.display()))
+        } else {
+            internal(format!("{}: {e}", path.display()))
+        }
+    })
+}
+
 /// Reads a package input and checks every file against its hash, with the
 /// SHA-256 of the `package-input.json` it read: the files are the ones it
 /// names, so that hash names the whole input.
 fn read_input(dir: &Path) -> Result<(Input, Contents, String)> {
-    let raw = read(&dir.join(INPUT_FILE))?;
+    let raw = read_input_file(&dir.join(INPUT_FILE))?;
     let input: Input = serde_json::from_slice(&raw)
         .map_err(|e| refused("invalid_input", format!("{INPUT_FILE}: {e}")))?;
     if input.format != INPUT_FORMAT {
@@ -663,7 +675,7 @@ fn read_input(dir: &Path) -> Result<(Input, Contents, String)> {
                 format!("invalid path `{}`", file.path),
             ));
         }
-        let data = read(&dir.join(FILES_DIR).join(&file.path))?;
+        let data = read_input_file(&dir.join(FILES_DIR).join(&file.path))?;
         if data.len() as u64 != file.size || sha256(&data) != file.sha256 {
             return Err(refused(
                 "invalid_input",
@@ -1125,6 +1137,20 @@ mod tests {
         let (malformed, _) = pack_input("malformed", "0.6.1", "latest", BYTECODE_VERSION);
         assert!(matches!(
             malformed,
+            Err(Failure::Refused("invalid_input", _))
+        ));
+
+        // So is an input missing a file its description lists, or the
+        // description itself.
+        input_dir(&base.join("short"), "0.6.1", "0.6.1", BYTECODE_VERSION);
+        fs::remove_file(base.join("short").join(FILES_DIR).join("bundle.js")).unwrap();
+        assert!(matches!(
+            read_input(&base.join("short")),
+            Err(Failure::Refused("invalid_input", _))
+        ));
+        fs::remove_file(base.join("short").join(INPUT_FILE)).unwrap();
+        assert!(matches!(
+            read_input(&base.join("short")),
             Err(Failure::Refused("invalid_input", _))
         ));
         fs::remove_dir_all(&base).unwrap();
