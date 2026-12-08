@@ -7,9 +7,9 @@ import java.nio.charset.CodingErrorAction
 /**
  * JSON as RFC 8259 writes it, and nothing more, for bytes whose meaning must not depend on the reader: no
  * comments, other quotes, `=` or trailing commas (which org.json's tokener takes), byte order mark, invalid
- * UTF-8, lone surrogate or nesting past 128 (NSH's own reader's limit), and no object with a key twice, which
- * readers resolve differently (Android's org.json keeps the last copy, the JVM's refuses it, Darwin's reader
- * keeps the first). `scripts/grant.ts` and the Swift core read the same way
+ * UTF-8, lone surrogate or more than 127 nested containers (serde_json's limit, as NSH reads the header),
+ * and no object with a key twice, which readers resolve differently (Android's org.json keeps the last copy,
+ * the JVM's refuses it, Darwin's reader keeps the first). `scripts/grant.ts` and the Swift core read the same way
  * (`packages/hatch-platform-ui/grant-vectors.json`).
  */
 sealed interface StrictJson {
@@ -157,7 +157,7 @@ sealed interface StrictJson {
         }
 
         private fun array(depth: Int): StrictJson {
-            if (depth >= 128) fail()
+            if (depth >= 127) fail()
             at++
             whitespace()
             val items = mutableListOf<StrictJson>()
@@ -179,7 +179,7 @@ sealed interface StrictJson {
         }
 
         private fun obj(depth: Int): StrictJson {
-            if (depth >= 128) fail()
+            if (depth >= 127) fail()
             at++
             whitespace()
             val members = mutableListOf<Pair<String, StrictJson>>()

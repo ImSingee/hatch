@@ -819,9 +819,9 @@ Darwin's `JSONSerialization` keeps the first copy of a key, NSH's
 `serde_json` the last, Android's org.json the last and the JVM's refuses
 it; org.json also takes comments, single quotes and `=`. So a header with
 a key twice at any depth (compared after escapes are decoded, by Unicode
-scalar), a byte order mark, invalid UTF-8, a lone surrogate, nesting past
-128 or anything beyond plain JSON is refused, whatever NSH would make of
-it.
+scalar), a byte order mark, invalid UTF-8, a lone surrogate, more than 127
+nested containers (`serde_json`'s limit, as NSH reads the header) or
+anything beyond plain JSON is refused, whatever NSH would make of it.
 
 It then compares the declaration with the grant leaf by leaf, as NSH 0.7.0
 reads each (`nsh-core` `access.rs`, `Capabilities::parse` and the
@@ -868,9 +868,12 @@ and the vectors all three readers run. `packages/hatch-nshpkg`'s
 NSH 0.7.0 itself: a vector check 5 covers must allow nothing beyond its
 grant through NSH's own permission checks, one it refuses as wider must
 allow something, and the keys NSH names for an unknown one must equal the
-file's. Moving the platform to another NSH release fails that test until
-this table, the three readers and the vectors are checked against the new
-`access.rs`.
+file's. It also reads every header vector with `serde_json`, as NSH
+does, and requires exactly the `unreadable` ones to fail. The test pins
+`nsh-core` on its own and requires its version to equal `nsh-package`'s
+and the platform's `NSH_VERSION`, so moving the platform to another NSH
+release fails that test until this table, the three readers and the
+vectors are checked against the new `access.rs`.
 
 ### What the platform UI may do
 

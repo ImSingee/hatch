@@ -26,9 +26,9 @@ export type StrictJson =
 
 /**
  * JSON as RFC 8259 writes it, and nothing more: no comments, quotes other
- * than `"`, trailing commas, byte order mark, lone surrogate or nesting
- * past 128 (NSH's own reader's limit). An object with a key twice, after
- * escapes are decoded, is refused with the path of the second
+ * than `"`, trailing commas, byte order mark, lone surrogate or more than
+ * 127 nested containers (serde_json's limit, as NSH reads the header). An
+ * object with a key twice, after escapes are decoded, is refused with the path of the second
  * (`capabilities.fs`, `capabilities.network.http[0].host`): readers keep
  * either copy, so the bytes say two things. A whole number up to 2^53 is a
  * number; any other is a `JsonNonInteger`. Objects have no prototype.
@@ -91,7 +91,7 @@ export function readStrictJson(text: string): StrictJson {
     ws();
     const c = text[i];
     if (c === '{' || c === '[') {
-      if (depth >= 128) fail();
+      if (depth >= 127) fail();
       i++;
       ws();
       if (c === '[') {

@@ -2,10 +2,10 @@ import Foundation
 
 /// JSON as RFC 8259 writes it, and nothing more, for bytes whose meaning
 /// must not depend on the reader: no comments, other quotes, trailing
-/// commas, byte order mark, invalid UTF-8, lone surrogate or nesting past
-/// 128 (NSH's own reader's limit), and no object with a key twice, which
-/// readers resolve differently (`JSONSerialization` keeps the first copy,
-/// NSH the last). Keys compare by their Unicode scalars, never by Swift's
+/// commas, byte order mark, invalid UTF-8, lone surrogate or more than 127
+/// nested containers (serde_json's limit, as NSH reads the header), and no
+/// object with a key twice, which readers resolve differently
+/// (`JSONSerialization` keeps the first copy, NSH the last). Keys compare by their Unicode scalars, never by Swift's
 /// canonical equivalence. `scripts/grant.ts` and the Kotlin core read the
 /// same way (`packages/hatch-platform-ui/grant-vectors.json`).
 public indirect enum StrictJSON: Sendable {
@@ -165,7 +165,7 @@ public indirect enum StrictJSON: Sendable {
             guard let c = next else { throw Failure.notJSON }
             switch c {
             case "[":
-                guard depth < 128 else { throw Failure.notJSON }
+                guard depth < 127 else { throw Failure.notJSON }
                 at += 1
                 whitespace()
                 var items: [StrictJSON] = []
@@ -185,7 +185,7 @@ public indirect enum StrictJSON: Sendable {
                     try expect(",")
                 }
             case "{":
-                guard depth < 128 else { throw Failure.notJSON }
+                guard depth < 127 else { throw Failure.notJSON }
                 at += 1
                 whitespace()
                 var members: [Member] = []

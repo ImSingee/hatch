@@ -316,15 +316,34 @@ fn the_vectors_name_every_key_nsh_reads() {
 }
 
 #[test]
-fn headers_refused_as_no_json_are_none_to_nsh_either() {
+fn headers_refused_as_no_json_are_exactly_those_nsh_cannot_read() {
     let vectors = vectors();
     for case in vectors["headers"].as_array().expect("headers") {
-        if case["unreadable"].as_bool() == Some(true) {
-            let header = case["header"].as_str().unwrap();
-            assert!(
-                serde_json::from_str::<Map<String, Value>>(header).is_err(),
-                "{header}: NSH reads it as a header"
-            );
-        }
+        let header = case["header"].as_str().unwrap();
+        let unreadable = case["unreadable"].as_bool() == Some(true);
+        assert_eq!(
+            serde_json::from_str::<Map<String, Value>>(header).is_err(),
+            unreadable,
+            "{header}: NSH's reading differs from the vector's"
+        );
     }
+}
+
+/// The oracle is NSH's own parse only while it is the release the platform
+/// runs: `nsh-core` (pinned for these tests alone), `nsh-package` (what
+/// `hatch-nshpkg` packs for) and the platform's `NSH_VERSION` must agree, so
+/// moving to another release fails here until the vectors are checked
+/// against it.
+#[test]
+fn the_oracle_is_the_nsh_release_the_platform_runs() {
+    let toolchain =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/server/apps/native/nsh-toolchain.ts");
+    let source = std::fs::read_to_string(toolchain).expect("nsh-toolchain.ts");
+    let platform = source
+        .lines()
+        .find_map(|line| line.strip_prefix("export const NSH_VERSION = '"))
+        .and_then(|rest| rest.strip_suffix("';"))
+        .expect("nsh-toolchain.ts names NSH_VERSION");
+    assert_eq!(nsh_core::element::description::VERSION, platform);
+    assert_eq!(nsh_package::RUNTIME_VERSION, platform);
 }
