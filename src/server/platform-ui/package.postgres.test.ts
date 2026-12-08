@@ -479,6 +479,86 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         await failure(client.server.platformUi({ descriptionOnly: true })),
       ).toBe('PLATFORM_UI_UNAVAILABLE');
     }, 120_000);
+
+    it('signs only the input its description names, also when the build is redone while it packs', async () => {
+      fixture.credential = CREDENTIALS['api-key'];
+      const description = JSON.parse(
+        await fs.readFile(path.join(builds.A, 'platform-ui.json'), 'utf8'),
+      ) as Record<string, unknown>;
+      const versionB = JSON.parse(
+        await fs.readFile(path.join(builds.B, 'platform-ui.json'), 'utf8'),
+      ).version as string;
+      // An input that is not the one its description names stays so: a
+      // retry changes nothing. Here the description names another input,
+      // or another version than the input's.
+      for (const [name, change] of [
+        ['digest', { inputDigest: 'd'.repeat(64) }],
+        ['version', { version: versionB, inputDigest: 'e'.repeat(64) }],
+      ] as const) {
+        const dir = path.join(dataDir, `described-${name}`);
+        await fs.cp(builds.A, dir, { recursive: true });
+        await fs.writeFile(
+          path.join(dir, 'platform-ui.json'),
+          JSON.stringify({ ...description, ...change }),
+        );
+        vi.stubEnv('HATCH_PLATFORM_UI_DIR', dir);
+        expect(
+          await failure(client.server.platformUi({ descriptionOnly: true })),
+        ).toBe('PLATFORM_UI_UNAVAILABLE');
+      }
+
+      // `pnpm build:platform-ui` replaces the build directory, with another
+      // input of the same version, while a request packs the one it
+      // described: that request fails, to be retried, rather than sign the
+      // new input under the old description. The first input differs from
+      // A's in its description's layout alone.
+      const dir = path.join(dataDir, 'rebuilt');
+      await fs.cp(builds.A, dir, { recursive: true });
+      const input = path.join(dir, 'native-package', 'package-input.json');
+      const relaid = `${JSON.stringify(
+        JSON.parse(await fs.readFile(input, 'utf8')),
+        null,
+        4,
+      )}\n`;
+      await fs.writeFile(input, relaid);
+      await fs.writeFile(
+        path.join(dir, 'platform-ui.json'),
+        JSON.stringify({
+          ...description,
+          inputDigest: createHash('sha256').update(relaid).digest('hex'),
+        }),
+      );
+      vi.stubEnv('HATCH_PLATFORM_UI_DIR', dir);
+      let entered!: () => void;
+      const packing = new Promise<void>((resolve) => (entered = resolve));
+      let release!: () => void;
+      fixture.packGate = {
+        entered,
+        release: new Promise<void>((resolve) => (release = resolve)),
+      };
+      const described = failure(
+        client.server.platformUi({ descriptionOnly: true }),
+      );
+      await packing;
+      await fs.rm(dir, { recursive: true });
+      await fs.cp(builds.A, dir, { recursive: true });
+      release();
+      expect(await described).toBe('PLATFORM_UI_CHANGED');
+
+      // The retry signs the input now there, as a build of its own.
+      const retried = await download('rebuilt.nshpkg');
+      expect(retried.package.version).toBe(description.version);
+      const [verified] = await verify(`rebuilt-trust-${ulid()}`, retried.file);
+      expect(verified).toMatchObject({
+        ok: true,
+        app: { build: retried.package.build },
+      });
+      const { getPlatformConfig } = await import('../platform-config');
+      expect(await getPlatformConfig('platformUi.package')).toEqual({
+        build: retried.package.build,
+        inputDigest: await readInputDigest(builds.A),
+      });
+    }, 120_000);
   },
 );
 

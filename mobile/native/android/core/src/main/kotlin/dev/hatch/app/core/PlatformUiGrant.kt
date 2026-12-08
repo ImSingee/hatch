@@ -5,7 +5,8 @@ package dev.hatch.app.core
  * ("How check 5 reads capabilities" lists every leaf). `scripts/grant.ts` and the Swift core read the same way;
  * `packages/hatch-platform-ui/grant-vectors.json` holds the vectors all three run, which `packages/hatch-nshpkg`
  * checks against NSH itself. A declaration NSH would not read whole (an unknown capability or key, a value of
- * another type) is refused, though NSH would drop what it cannot read: the check does not depend on the runtime.
+ * another type or one NSH refuses) is refused, though NSH would drop some of what it cannot read: the check does
+ * not depend on the runtime.
  */
 class PlatformUiGrant private constructor(
     private val windows: Windows?,
@@ -129,7 +130,12 @@ class PlatformUiGrant private constructor(
                                 if (text == null || !Regex("0|[1-9][0-9]*").matches(text)) throw Refused("windows.max")
                                 text.toLongOrNull()?.takeIf { it <= 0xFFFFFFFFL } ?: throw Refused("windows.max")
                             }
-                        Windows(names(s["kinds"], "windows.kinds"), names(s["levels"], "windows.levels"), max, flag(s["overlay"], "windows.overlay"))
+                        Windows(
+                            names(s["kinds"], "windows.kinds", WINDOW_KINDS::contains),
+                            names(s["levels"], "windows.levels", WINDOW_LEVELS::contains),
+                            max,
+                            flag(s["overlay"], "windows.overlay"),
+                        )
                     }
                 }
 
@@ -142,8 +148,8 @@ class PlatformUiGrant private constructor(
                             // An entry is refused whole, at the list: NSH drops it whole.
                             val known = KEYS.getValue("network.http[]")
                             val e = entry as? StrictJson.Obj ?: throw Refused("network.http")
-                            if (e.members.any { it.first !in known }) throw Refused("network.http")
-                            val entryHost = (e["host"] as? StrictJson.Str)?.value ?: throw Refused("network.http")
+                            if (e.members.any { it.first !in known } || !httpEntry(e)) throw Refused("network.http")
+                            val entryHost = (e["host"] as StrictJson.Str).value
                             entryHost to canonical(e)
                         }
                     else -> throw Refused("network.http")
@@ -153,9 +159,9 @@ class PlatformUiGrant private constructor(
                 caps["webview"]?.let {
                     val s = section(it, "webview", KEYS.getValue("webview"))
                     WebView(
-                        names(s["hosts"], "webview.hosts"),
+                        names(s["hosts"], "webview.hosts", ::hostPattern),
                         flag(s["input"], "webview.input"),
-                        names(s["media"], "webview.media"),
+                        names(s["media"], "webview.media", WEB_MEDIA::contains),
                         flag(s["runtimeOrigin"], "webview.runtimeOrigin"),
                     )
                 }
@@ -169,7 +175,7 @@ class PlatformUiGrant private constructor(
                     o == StrictJson.Bool(true) -> ALL
                     else -> {
                         val s = section(o, "openUrl", KEYS.getValue("openUrl"))
-                        names(s["schemes"], "openUrl.schemes").map(::asciiLower)
+                        names(s["schemes"], "openUrl.schemes", URL_SCHEME::matches).map(::asciiLower)
                     }
                 }
 
@@ -179,22 +185,22 @@ class PlatformUiGrant private constructor(
                 when (val h = caps["host"]) {
                     StrictJson.Bool(true) -> listOf("*")
                     StrictJson.Bool(false) -> emptyList()
-                    else -> names(h, "host")
+                    else -> names(h, "host", ::hostFunction)
                 }
 
             return PlatformUiGrant(
                 windows = windows,
-                hosts = names(n["hosts"], "network.hosts"),
+                hosts = names(n["hosts"], "network.hosts", ::hostPattern),
                 http = http,
-                sockets = names(n["sockets"], "network.sockets"),
+                sockets = names(n["sockets"], "network.sockets", ::socket),
                 webview = webview,
                 flags = flags,
                 openUrl = openUrl,
-                execute = names(p["execute"], "process.execute"),
+                execute = names(p["execute"], "process.execute", ::command),
                 exit = flag(p["exit"], "process.exit"),
-                env = names(p["env"], "process.env"),
-                read = names(f["read"], "fs.read"),
-                write = names(f["write"], "fs.write"),
+                env = names(p["env"], "process.env", ::envName),
+                read = names(f["read"], "fs.read", ::pathPattern),
+                write = names(f["write"], "fs.write", ::pathPattern),
                 host = host,
             )
         }
@@ -214,13 +220,131 @@ class PlatformUiGrant private constructor(
                 else -> throw Refused(path)
             }
 
-        /** A list of names; for `windows.kinds`, `windows.levels` and `openUrl.schemes` none listed is every one. */
-        private fun names(value: StrictJson?, path: String): List<String> =
+        /**
+         * A list of names, each one [valid] accepts; for `windows.kinds`, `windows.levels` and `openUrl.schemes` none
+         * listed is every one.
+         */
+        private fun names(value: StrictJson?, path: String, valid: (String) -> Boolean): List<String> =
             when (value) {
                 null -> emptyList()
-                is StrictJson.Arr -> value.items.map { (it as? StrictJson.Str)?.value ?: throw Refused(path) }
+                is StrictJson.Arr ->
+                    value.items.map { item -> (item as? StrictJson.Str)?.value?.takeIf(valid) ?: throw Refused(path) }
                 else -> throw Refused(path)
             }
+
+        // What NSH 0.7.0's strict parse accepts in each leaf (`access.rs`), read as on a Unix-like host. The values
+        // are compared as written, so a value NSH would rewrite (` Example.com `, `get`) is covered only by the same
+        // spelling.
+
+        private val WINDOW_KINDS = setOf("normal", "dialog", "panel", "popup", "overlay")
+        private val WINDOW_LEVELS = setOf("normal", "floating", "aboveDock", "desktopIcon")
+        private val WEB_MEDIA = setOf("microphone", "camera")
+        private val HTTP_SCHEMES = setOf("http", "https", "ws", "wss")
+        private val HOME_PREFIXES = listOf("\$HOME", "\${HOME}", "\$USERPROFILE", "\${USERPROFILE}", "%USERPROFILE%", "~")
+        private val PLACEHOLDERS = listOf("\${dataDir}", "\${pluginDir}", "\${homeDir}")
+        private val HOST = Regex("[a-z0-9.:\\[\\]-]+")
+        private val SOCKET_PORT = Regex("\\+?([0-9]+)")
+        private val SOCKET_V6 = Regex("[0-9a-f:.]+")
+        private val SOCKET_HOST = Regex("[a-z0-9.-]+")
+        private val HOST_NAME = Regex("[A-Za-z0-9_.:-]{1,128}")
+        private val URL_SCHEME = Regex("[A-Za-z][A-Za-z0-9+.-]*")
+        private val METHOD = Regex("[A-Za-z-]+")
+        private val PORT = Regex("[0-9]+")
+
+        /** Rust's `char::is_whitespace` (Unicode `White_Space`), which `str::trim` drops at either end. */
+        private fun rustSpace(c: Char) =
+            c in '\u0009'..'\u000d' || c == ' ' || c == '\u0085' || c == '\u00a0' || c == '\u1680' ||
+                c in '\u2000'..'\u200a' || c == '\u2028' || c == '\u2029' || c == '\u202f' || c == '\u205f' ||
+                c == '\u3000'
+
+        /** `HostPattern::new`: `*`, or a host of `[a-z0-9.:[]-]`, after `*.`. */
+        private fun hostPattern(pattern: String): Boolean {
+            val p = asciiLower(pattern.trim(::rustSpace))
+            return p == "*" || HOST.matches(p.removePrefix("*."))
+        }
+
+        /** `SocketGrant::new`: an exact `host:port`, `[v6]:port` for IPv6. */
+        private fun socket(grant: String): Boolean {
+            val text = grant.trim(::rustSpace)
+            val colon = text.lastIndexOf(':')
+            if (colon < 0) return false
+            val digits = SOCKET_PORT.matchEntire(text.substring(colon + 1))?.groupValues?.get(1)?.trimStart('0')
+            if (digits.isNullOrEmpty() || digits.length > 5 || digits.toInt() > 65535) return false
+            val host = asciiLower(text.substring(0, colon))
+            if (host.length >= 2 && host.startsWith('[') && host.endsWith(']')) {
+                return SOCKET_V6.matches(host.substring(1, host.length - 1))
+            }
+            return SOCKET_HOST.matches(host)
+        }
+
+        /** `valid_command`: an exact executable name or a rooted path. */
+        private fun command(name: String): Boolean =
+            name.isNotEmpty() && name.none { it == '\u0000' || it == '*' } &&
+                (name.startsWith('/') || (name.none { it in "/\\:" } && name != "." && name != ".."))
+
+        /** `process.env`: a nonempty name without `=`. */
+        private fun envName(name: String): Boolean = name.isNotEmpty() && name.none { it == '=' || it == '\u0000' }
+
+        /** `validate_path_pattern`: a root with a known placeholder, no `..`. */
+        private fun pathPattern(path: String): Boolean {
+            val home =
+                HOME_PREFIXES.any { prefix ->
+                    path.startsWith(prefix) &&
+                        path.substring(prefix.length).let { it.isEmpty() || it.startsWith('/') || it.startsWith('\\') }
+                }
+            if (home || path.isEmpty() || path.any { it == '\u0000' || it == '*' }) return false
+            val placeholder = PLACEHOLDERS.firstOrNull { path.startsWith(it) }
+            if (placeholder == null) {
+                if ("\${" in path) return false
+            } else {
+                val rest = path.substring(placeholder.length)
+                if ((rest.isNotEmpty() && !rest.startsWith('/')) || "\${" in rest) return false
+            }
+            return path.split('/').none { it == ".." }
+        }
+
+        /** `valid_host_name`: 1 to 128 of `[A-Za-z0-9_.:-]`, without `..`. */
+        private fun hostName(name: String) = HOST_NAME.matches(name) && ".." !in name
+
+        /** `capabilities.host`: a name, or a prefix of one ending in `*`. */
+        private fun hostFunction(name: String): Boolean {
+            if (!name.endsWith('*')) return hostName(name)
+            val prefix = name.dropLast(1)
+            return prefix.isEmpty() || hostName(prefix)
+        }
+
+        /** `http_grant`: whether NSH reads a `network.http` entry. Each key but `host` and `port` takes a string or a list of them. */
+        private fun httpEntry(entry: StrictJson.Obj): Boolean {
+            fun list(key: String): List<String>? =
+                when (val value = entry[key]) {
+                    null -> emptyList()
+                    is StrictJson.Str -> listOf(value.value)
+                    is StrictJson.Arr -> value.items.map { (it as? StrictJson.Str)?.value ?: return null }
+                    else -> null
+                }
+            val host = (entry["host"] as? StrictJson.Str)?.value ?: return false
+            if (!hostPattern(host)) return false
+            if (list("methods")?.all(METHOD::matches) != true) return false
+            for (key in listOf("scheme", "schemes")) if (list(key)?.all { asciiLower(it) in HTTP_SCHEMES } != true) return false
+            entry["port"]?.let { port ->
+                val text = (port as? StrictJson.Num)?.text
+                if (text == null || !PORT.matches(text) || (text.toIntOrNull() ?: 0) !in 1..65535) return false
+            }
+            for (key in listOf("paths", "pathPrefix", "pathPrefixes", "path_prefixes")) {
+                if (list(key)?.all(::httpPath) != true) return false
+            }
+            return true
+        }
+
+        /** A `network.http` path or prefix: from `/`, without `*`, `?` or `#`, and no `.` or `..` segment as a URL parser splits it (`path_as_sent`). */
+        private fun httpPath(path: String): Boolean {
+            if (!path.startsWith('/') || path.any { it in "*?#" }) return false
+            val sent = path.filter { it !in "\t\n\r" }.replace('\\', '/')
+            return sent.split('/').none { segment ->
+                val s = asciiLower(segment).replace("%2e", ".")
+                s == "." || s == ".."
+            }
+        }
 
         private fun asciiLower(text: String) = text.map { if (it in 'A'..'Z') it + 32 else it }.joinToString("")
 

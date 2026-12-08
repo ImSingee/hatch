@@ -40,7 +40,7 @@ public indirect enum StrictJSON: Sendable {
             }
         }
         var reader = Reader(text: scalars)
-        let value = try reader.value(path: "", depth: 0)
+        let value = try reader.value(depth: 0)
         reader.whitespace()
         guard reader.at == scalars.count else { throw Failure.notJSON }
         return value
@@ -60,6 +60,9 @@ public indirect enum StrictJSON: Sendable {
     private struct Reader {
         let text: [Unicode.Scalar]
         var at = 0
+        /// The path to the value being read, one segment per level (`.fs`,
+        /// `[0]`), joined only to report a duplicate key.
+        var path: [String] = []
 
         var next: Unicode.Scalar? { at < text.count ? text[at] : nil }
 
@@ -150,7 +153,14 @@ public indirect enum StrictJSON: Sendable {
             return .number(String(written))
         }
 
-        mutating func value(path: String, depth: Int) throws -> StrictJSON {
+        func duplicate(_ key: String) -> Failure {
+            // A key at the top is written bare; one in an array after its index.
+            var joined = (path + [".\(key)"]).joined()
+            if joined.unicodeScalars.first == "." { joined.unicodeScalars.removeFirst() }
+            return .duplicateKey(path: joined)
+        }
+
+        mutating func value(depth: Int) throws -> StrictJSON {
             whitespace()
             guard let c = next else { throw Failure.notJSON }
             switch c {
@@ -164,7 +174,9 @@ public indirect enum StrictJSON: Sendable {
                     return .array(items)
                 }
                 while true {
-                    items.append(try value(path: "\(path)[\(items.count)]", depth: depth + 1))
+                    path.append("[\(items.count)]")
+                    items.append(try value(depth: depth + 1))
+                    path.removeLast()
                     whitespace()
                     if next == "]" {
                         at += 1
@@ -185,13 +197,12 @@ public indirect enum StrictJSON: Sendable {
                 while true {
                     whitespace()
                     let key = try string()
-                    let here = path.isEmpty ? key : "\(path).\(key)"
-                    guard seen.insert(key.unicodeScalars.map(\.value)).inserted else {
-                        throw Failure.duplicateKey(path: here)
-                    }
+                    guard seen.insert(key.unicodeScalars.map(\.value)).inserted else { throw duplicate(key) }
                     whitespace()
                     try expect(":")
-                    members.append(Member(key: key, value: try value(path: here, depth: depth + 1)))
+                    path.append(".\(key)")
+                    members.append(Member(key: key, value: try value(depth: depth + 1)))
+                    path.removeLast()
                     whitespace()
                     if next == "}" {
                         at += 1

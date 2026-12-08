@@ -15,8 +15,8 @@ use nsh_core::desktop::{WindowAttributes, WindowKind, WindowLevel, WindowPointer
 use serde_json::{Map, Value, json};
 
 fn vectors() -> Value {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../hatch-platform-ui/grant-vectors.json");
+    let file =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../hatch-platform-ui/grant-vectors.json");
     serde_json::from_str(&std::fs::read_to_string(file).expect("grant-vectors.json"))
         .expect("grant-vectors.json is JSON")
 }
@@ -52,7 +52,10 @@ fn probes(declared: &Value, grant: &Value) -> Vec<Probe> {
     let mut add = |name: String, f: Box<dyn Fn(&Access) -> bool>| probes.push((name, f));
 
     for (name, f) in [
-        ("statusBar", Access::allows_status_bar as fn(&Access) -> bool),
+        (
+            "statusBar",
+            Access::allows_status_bar as fn(&Access) -> bool,
+        ),
         ("clipboard", Access::allows_clipboard),
         ("picker", Access::allows_picker),
         ("share", Access::allows_share),
@@ -79,11 +82,17 @@ fn probes(declared: &Value, grant: &Value) -> Vec<Probe> {
     words.extend(["sh", "/bin/sh", "SECRET_TOKEN", "hatch.rpc", "x"].map(String::from));
     for word in &words {
         let w = word.clone();
-        add(format!("process {w}"), Box::new(move |a| a.allows_process(&w)));
+        add(
+            format!("process {w}"),
+            Box::new(move |a| a.allows_process(&w)),
+        );
         let w = word.clone();
         add(format!("env {w}"), Box::new(move |a| a.allows_env(&w)));
         for name in [word.clone(), format!("{}probe", word.trim_end_matches('*'))] {
-            add(format!("host {name}"), Box::new(move |a| a.allows_host(&name)));
+            add(
+                format!("host {name}"),
+                Box::new(move |a| a.allows_host(&name)),
+            );
         }
     }
 
@@ -91,7 +100,10 @@ fn probes(declared: &Value, grant: &Value) -> Vec<Probe> {
         .map(String::from)
         .into();
     let mut paths: BTreeSet<String> = ["/", "/v1", "/v1/users", "/v2/x"].map(String::from).into();
-    let mut sockets = vec![("db.example.test".to_owned(), 5432), ("evil.test".to_owned(), 22)];
+    let mut sockets = vec![
+        ("db.example.test".to_owned(), 5432),
+        ("evil.test".to_owned(), 22),
+    ];
     for token in &tokens {
         if token == "*" {
             hosts.insert("anything.test".into());
@@ -110,7 +122,10 @@ fn probes(declared: &Value, grant: &Value) -> Vec<Probe> {
     for host in &hosts {
         for scheme in ["http", "https"] {
             let url = format!("{scheme}://{host}/");
-            add(format!("webview {url}"), Box::new(move |a| a.allows_webview(&url)));
+            add(
+                format!("webview {url}"),
+                Box::new(move |a| a.allows_webview(&url)),
+            );
             for port in ["", ":8443"] {
                 for path in &paths {
                     for method in ["GET", "POST", "DELETE"] {
@@ -137,13 +152,22 @@ fn probes(declared: &Value, grant: &Value) -> Vec<Probe> {
     schemes.extend(tokens.iter().map(|t| t.to_ascii_lowercase()));
     for scheme in schemes {
         let url = format!("{scheme}:probe");
-        add(format!("openUrl {url}"), Box::new(move |a| a.allows_open_url(&url)));
+        add(
+            format!("openUrl {url}"),
+            Box::new(move |a| a.allows_open_url(&url)),
+        );
     }
 
     let data_dir = Path::new("/hatch-oracle-data");
-    let mut files: BTreeSet<String> = ["/", "/etc/hatch-probe", "${dataDir}/probe"]
-        .map(String::from)
-        .into();
+    // `${dataDir}` as written and as the absolute path a host resolves it to.
+    let mut files: BTreeSet<String> = [
+        "/",
+        "/etc/hatch-probe",
+        "${dataDir}/probe",
+        "/hatch-oracle-data/probe",
+    ]
+    .map(String::from)
+    .into();
     for token in &tokens {
         if token.starts_with('/') || token.starts_with("${") {
             files.insert(token.clone());

@@ -44,7 +44,7 @@ sealed interface StrictJson {
                     throw Failure(null)
                 }
             val reader = Reader(text)
-            val value = reader.value("", 0)
+            val value = reader.value(0)
             reader.whitespace()
             if (reader.at != text.length) throw Failure(null)
             return value
@@ -53,6 +53,12 @@ sealed interface StrictJson {
 
     private class Reader(val text: String) {
         var at = 0
+
+        /** The path to the value being read, one segment per level (`.fs`, `[0]`), joined only to report a duplicate key. */
+        private val path = ArrayList<String>()
+
+        private fun duplicate(key: String): Nothing =
+            throw Failure((path + ".$key").joinToString("").removePrefix("."))
 
         private val next: Char?
             get() = text.getOrNull(at)
@@ -150,7 +156,7 @@ sealed interface StrictJson {
             return Num(text.substring(start, at))
         }
 
-        private fun array(path: String, depth: Int): StrictJson {
+        private fun array(depth: Int): StrictJson {
             if (depth >= 128) fail()
             at++
             whitespace()
@@ -160,7 +166,9 @@ sealed interface StrictJson {
                 return Arr(items)
             }
             while (true) {
-                items += value("$path[${items.size}]", depth + 1)
+                path += "[${items.size}]"
+                items += value(depth + 1)
+                path.removeAt(path.lastIndex)
                 whitespace()
                 if (next == ']') {
                     at++
@@ -170,7 +178,7 @@ sealed interface StrictJson {
             }
         }
 
-        private fun obj(path: String, depth: Int): StrictJson {
+        private fun obj(depth: Int): StrictJson {
             if (depth >= 128) fail()
             at++
             whitespace()
@@ -183,11 +191,12 @@ sealed interface StrictJson {
             while (true) {
                 whitespace()
                 val key = string()
-                val here = if (path.isEmpty()) key else "$path.$key"
-                if (!seen.add(key)) throw Failure(here)
+                if (!seen.add(key)) duplicate(key)
                 whitespace()
                 expect(":")
-                members += key to value(here, depth + 1)
+                path += ".$key"
+                members += key to value(depth + 1)
+                path.removeAt(path.lastIndex)
                 whitespace()
                 if (next == '}') {
                     at++
@@ -197,11 +206,11 @@ sealed interface StrictJson {
             }
         }
 
-        fun value(path: String, depth: Int): StrictJson {
+        fun value(depth: Int): StrictJson {
             whitespace()
             return when (next) {
-                '[' -> array(path, depth)
-                '{' -> obj(path, depth)
+                '[' -> array(depth)
+                '{' -> obj(depth)
                 '"' -> Str(string())
                 't' -> Bool(true).also { expect("true") }
                 'f' -> Bool(false).also { expect("false") }

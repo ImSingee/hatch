@@ -26,7 +26,11 @@ import { WORKSPACE_ROOT, deploymentArtifactDir } from '~agent/paths';
 import { AppError } from '~server/errors';
 import { NATIVE_PACKAGE_APP_VERSION } from '../../../app-build/format';
 import { nshAppId } from './nsh-config';
-import { NATIVE_PACKAGE_INPUT_DIR, runNshpkg } from './nshpkg';
+import {
+  NATIVE_PACKAGE_INPUT_DIR,
+  NshpkgRefusedError,
+  runNshpkg,
+} from './nshpkg';
 import {
   activeReleaseKeyFiles,
   ensureSigningKeys,
@@ -157,6 +161,12 @@ export type PackTarget = {
   nshAppId: string;
   appVersion: string;
   build: number;
+  /**
+   * The SHA-256 of the `package-input.json` the package must be packed
+   * from, when the caller described the input by it: a package of any other
+   * input is refused (`mismatch`) and never kept.
+   */
+  inputSha256?: string;
 };
 
 /** What describes a signed package, without its bytes. */
@@ -204,7 +214,7 @@ async function ensurePackage(
       const staged = path.join(path.dirname(file), `.pack-${randomUUID()}`);
       try {
         await fs.mkdir(path.dirname(file), { recursive: true });
-        await runNshpkg([
+        const packed = await runNshpkg<{ inputSha256?: unknown }>([
           'pack',
           '--input',
           target.inputDir,
@@ -223,6 +233,18 @@ async function ensurePackage(
           '--out',
           staged,
         ]);
+        // `pack` read the input's files against that description, so its
+        // hash names what it packed.
+        if (
+          target.inputSha256 !== undefined &&
+          packed.inputSha256 !== target.inputSha256
+        )
+          throw new NshpkgRefusedError(
+            'mismatch',
+            typeof packed.inputSha256 === 'string'
+              ? `the input packed is ${packed.inputSha256}, the platform described ${target.inputSha256}`
+              : 'hatch-nshpkg did not name the input it packed: rebuild it with `pnpm nshpkg:build`',
+          );
         await fs.link(staged, file).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== 'EEXIST') throw error;
         });

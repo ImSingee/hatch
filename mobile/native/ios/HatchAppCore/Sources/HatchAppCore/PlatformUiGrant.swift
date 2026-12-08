@@ -6,8 +6,9 @@ import Foundation
 /// read the same way; `packages/hatch-platform-ui/grant-vectors.json` holds
 /// the vectors all three run, which `packages/hatch-nshpkg` checks against
 /// NSH itself. A declaration NSH would not read whole (an unknown
-/// capability or key, a value of another type) is refused, though NSH would
-/// drop what it cannot read: the check does not depend on the runtime.
+/// capability or key, a value of another type or one NSH refuses) is
+/// refused, though NSH would drop some of what it cannot read: the check
+/// does not depend on the runtime.
 public struct PlatformUiGrant: Sendable {
     /// Where a declaration cannot be read.
     public struct Refused: Error, Equatable {
@@ -93,13 +94,13 @@ public struct PlatformUiGrant: Sendable {
                 max = n
             }
             windows = Windows(
-                kinds: try Self.someOrAll(s["kinds"], "windows.kinds"),
-                levels: try Self.someOrAll(s["levels"], "windows.levels"), max: max,
+                kinds: try Self.someOrAll(s["kinds"], "windows.kinds", Self.oneOf(Self.windowKinds)),
+                levels: try Self.someOrAll(s["levels"], "windows.levels", Self.oneOf(Self.windowLevels)), max: max,
                 overlay: try Self.flag(s["overlay"], "windows.overlay"))
         }
 
         let n = try caps["network"].map { try Self.section($0, "network", Self.keys["network"]!) } ?? .object([])
-        hosts = try Self.names(n["hosts"], "network.hosts")
+        hosts = try Self.names(n["hosts"], "network.hosts", Self.hostPattern)
         var http: [(host: String, key: String)] = []
         if let list = n["http"] {
             guard case .array(let entries) = list else { throw Refused(path: "network.http") }
@@ -108,19 +109,20 @@ public struct PlatformUiGrant: Sendable {
                 // An entry is refused whole, at the list: NSH drops it whole.
                 guard let members = entry.members,
                     members.allSatisfy({ m in known.contains { Self.same($0, m.key) } }),
-                    case .string(let host) = entry["host"]
+                    Self.httpEntry(entry), case .string(let host) = entry["host"]
                 else { throw Refused(path: "network.http") }
                 http.append((host, Self.canonical(entry)))
             }
         }
         self.http = http
-        sockets = try Self.names(n["sockets"], "network.sockets")
+        sockets = try Self.names(n["sockets"], "network.sockets", Self.socket)
 
         if let w = caps["webview"] {
             let s = try Self.section(w, "webview", Self.keys["webview"]!)
             webview = WebView(
-                hosts: try Self.names(s["hosts"], "webview.hosts"), input: try Self.flag(s["input"], "webview.input"),
-                media: try Self.names(s["media"], "webview.media"),
+                hosts: try Self.names(s["hosts"], "webview.hosts", Self.hostPattern),
+                input: try Self.flag(s["input"], "webview.input"),
+                media: try Self.names(s["media"], "webview.media", Self.oneOf(Self.webMedia)),
                 runtimeOrigin: try Self.flag(s["runtimeOrigin"], "webview.runtimeOrigin"))
         }
 
@@ -133,21 +135,21 @@ public struct PlatformUiGrant: Sendable {
             openUrl = .some(nil)
         } else if let o = caps["openUrl"], !Self.isFalse(o) {
             let s = try Self.section(o, "openUrl", Self.keys["openUrl"]!)
-            openUrl = .some(try Self.someOrAll(s["schemes"], "openUrl.schemes")?.map(Self.asciiLower))
+            openUrl = .some(try Self.someOrAll(s["schemes"], "openUrl.schemes", Self.urlScheme)?.map(Self.asciiLower))
         }
 
         let p = try caps["process"].map { try Self.section($0, "process", Self.keys["process"]!) } ?? .object([])
         let f = try caps["fs"].map { try Self.section($0, "fs", Self.keys["fs"]!) } ?? .object([])
-        execute = try Self.names(p["execute"], "process.execute")
+        execute = try Self.names(p["execute"], "process.execute", Self.command)
         exit = try Self.flag(p["exit"], "process.exit")
-        env = try Self.names(p["env"], "process.env")
-        read = try Self.names(f["read"], "fs.read")
-        write = try Self.names(f["write"], "fs.write")
+        env = try Self.names(p["env"], "process.env", Self.envName)
+        read = try Self.names(f["read"], "fs.read", Self.pathPattern)
+        write = try Self.names(f["write"], "fs.write", Self.pathPattern)
 
         switch caps["host"] {
         case .bool(true): host = ["*"]
         case .bool(false): host = []
-        case let h: host = try Self.names(h, "host")
+        case let h: host = try Self.names(h, "host", Self.hostFunction)
         }
     }
 
@@ -210,18 +212,19 @@ public struct PlatformUiGrant: Sendable {
         return b
     }
 
-    static func names(_ value: StrictJSON?, _ path: String) throws -> [String] {
+    /// A list of strings, each one `valid` accepts.
+    static func names(_ value: StrictJSON?, _ path: String, _ valid: (String) -> Bool) throws -> [String] {
         guard let value else { return [] }
         guard case .array(let items) = value else { throw Refused(path: path) }
         return try items.map {
-            guard case .string(let s) = $0 else { throw Refused(path: path) }
+            guard case .string(let s) = $0, valid(s) else { throw Refused(path: path) }
             return s
         }
     }
 
     /// A list where none listed means every one (nil).
-    static func someOrAll(_ value: StrictJSON?, _ path: String) throws -> Some {
-        let list = try names(value, path)
+    static func someOrAll(_ value: StrictJSON?, _ path: String, _ valid: (String) -> Bool) throws -> Some {
+        let list = try names(value, path, valid)
         return list.isEmpty ? nil : list
     }
 
@@ -247,6 +250,203 @@ public struct PlatformUiGrant: Sendable {
         case .object(let members):
             let sorted = members.sorted { Array($0.key.utf16).lexicographicallyPrecedes(Array($1.key.utf16)) }
             return "{" + sorted.map { quoted($0.key) + ":" + canonical($0.value) }.joined(separator: ",") + "}"
+        }
+    }
+
+    // MARK: Values
+    //
+    // What NSH 0.7.0's strict parse accepts in each leaf (`access.rs`), read
+    // as on a Unix-like host. The values are compared as written, so a value
+    // NSH would rewrite (` Example.com `, `get`) is covered only by the same
+    // spelling.
+
+    typealias Scalars = [Unicode.Scalar]
+
+    static let windowKinds = ["normal", "dialog", "panel", "popup", "overlay"]
+    static let windowLevels = ["normal", "floating", "aboveDock", "desktopIcon"]
+    static let webMedia = ["microphone", "camera"]
+    static let httpSchemes = ["http", "https", "ws", "wss"]
+    static let homePrefixes = ["$HOME", "${HOME}", "$USERPROFILE", "${USERPROFILE}", "%USERPROFILE%", "~"]
+    static let placeholders = ["${dataDir}", "${pluginDir}", "${homeDir}"]
+
+    static func oneOf(_ allowed: [String]) -> (String) -> Bool {
+        { name in allowed.contains { same($0, name) } }
+    }
+
+    static func alphanumeric(_ c: Unicode.Scalar) -> Bool {
+        ("a"..."z").contains(c) || ("A"..."Z").contains(c) || ("0"..."9").contains(c)
+    }
+
+    static func any(_ c: Unicode.Scalar, of set: String) -> Bool {
+        set.unicodeScalars.contains(c)
+    }
+
+    static func lower(_ text: Scalars) -> Scalars {
+        text.map { ("A"..."Z").contains($0) ? Unicode.Scalar($0.value + 32)! : $0 }
+    }
+
+    /// Rust's `str::trim`: Unicode `White_Space` at either end.
+    static func rustTrim(_ text: String) -> Scalars {
+        func space(_ c: Unicode.Scalar) -> Bool {
+            switch c.value {
+            case 0x9...0xD, 0x20, 0x85, 0xA0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000:
+                return true
+            default: return false
+            }
+        }
+        var s = Scalars(text.unicodeScalars)
+        while let c = s.first, space(c) { s.removeFirst() }
+        while let c = s.last, space(c) { s.removeLast() }
+        return s
+    }
+
+    /// The scalars after `prefix`, when `text` starts with it.
+    static func tail(_ text: Scalars, after prefix: String) -> Scalars? {
+        let p = Scalars(prefix.unicodeScalars)
+        return text.starts(with: p) ? Scalars(text.dropFirst(p.count)) : nil
+    }
+
+    static func has(_ text: Scalars, _ part: String) -> Bool {
+        let p = Scalars(part.unicodeScalars)
+        guard p.count <= text.count else { return false }
+        return (0...(text.count - p.count)).contains { Scalars(text[$0..<($0 + p.count)]) == p }
+    }
+
+    /// `HostPattern::new`: `*`, or a host of `[a-z0-9.:[]-]`, after `*.`.
+    static func hostPattern(_ pattern: String) -> Bool {
+        let p = lower(rustTrim(pattern))
+        if p == ["*"] { return true }
+        let host = tail(p, after: "*.") ?? p
+        return !host.isEmpty && host.allSatisfy { alphanumeric($0) || any($0, of: ".:[]-") }
+    }
+
+    /// `SocketGrant::new`: an exact `host:port`, `[v6]:port` for IPv6.
+    static func socket(_ grant: String) -> Bool {
+        let text = rustTrim(grant)
+        guard let colon = text.lastIndex(of: ":") else { return false }
+        var port = text[(colon + 1)...]
+        if port.first == "+" { port = port.dropFirst() }
+        guard !port.isEmpty, port.allSatisfy({ ("0"..."9").contains($0) }) else { return false }
+        let digits = port.drop { $0 == "0" }
+        guard digits.count <= 5, let n = Int(String(String.UnicodeScalarView(digits))), (1...65535).contains(n)
+        else { return false }
+        let host = lower(Scalars(text[..<colon]))
+        if host.count >= 2, host.first == "[", host.last == "]" {
+            let v6 = host.dropFirst().dropLast()
+            return !v6.isEmpty && v6.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) || any($0, of: ":.") }
+        }
+        return !host.isEmpty && host.allSatisfy { alphanumeric($0) || any($0, of: ".-") }
+    }
+
+    /// `valid_command`: an exact executable name or a rooted path.
+    static func command(_ name: String) -> Bool {
+        let s = Scalars(name.unicodeScalars)
+        guard !s.isEmpty, !s.contains(where: { any($0, of: "\0*") }) else { return false }
+        if s.first == "/" { return true }
+        return !s.contains(where: { any($0, of: "/\\:") }) && s != ["."] && s != [".", "."]
+    }
+
+    /// `process.env`: a nonempty name without `=`.
+    static func envName(_ name: String) -> Bool {
+        !name.unicodeScalars.isEmpty && !name.unicodeScalars.contains(where: { any($0, of: "=\0") })
+    }
+
+    /// `validate_path_pattern`: a root with a known placeholder, no `..`.
+    static func pathPattern(_ path: String) -> Bool {
+        let s = Scalars(path.unicodeScalars)
+        let home = homePrefixes.contains { prefix in
+            guard let rest = tail(s, after: prefix) else { return false }
+            return rest.isEmpty || rest.first == "/" || rest.first == "\\"
+        }
+        if home || s.isEmpty || s.contains(where: { any($0, of: "\0*") }) { return false }
+        if let rest = placeholders.lazy.compactMap({ tail(s, after: $0) }).first {
+            if (!rest.isEmpty && rest.first != "/") || has(rest, "${") { return false }
+        } else if has(s, "${") {
+            return false
+        }
+        return !s.split(separator: "/", omittingEmptySubsequences: false).contains { Scalars($0) == [".", "."] }
+    }
+
+    /// `valid_host_name`: 1 to 128 of `[A-Za-z0-9_.:-]`, without `..`.
+    static func hostName(_ name: Scalars) -> Bool {
+        (1...128).contains(name.count) && name.allSatisfy { alphanumeric($0) || any($0, of: "_.:-") }
+            && !has(name, "..")
+    }
+
+    /// `capabilities.host`: a name, or a prefix of one ending in `*`.
+    static func hostFunction(_ name: String) -> Bool {
+        let s = Scalars(name.unicodeScalars)
+        guard s.last == "*" else { return hostName(s) }
+        let prefix = Scalars(s.dropLast())
+        return prefix.isEmpty || hostName(prefix)
+    }
+
+    /// `openUrl.schemes`: a URL scheme.
+    static func urlScheme(_ scheme: String) -> Bool {
+        let s = Scalars(scheme.unicodeScalars)
+        guard let first = s.first, ("a"..."z").contains(first) || ("A"..."Z").contains(first) else { return false }
+        return s.allSatisfy { alphanumeric($0) || any($0, of: "+-.") }
+    }
+
+    /// `http_grant`: whether NSH reads a `network.http` entry. Each key but
+    /// `host` and `port` takes a string or a list of them.
+    static func httpEntry(_ entry: StrictJSON) -> Bool {
+        func list(_ key: String) -> [String]? {
+            switch entry[key] {
+            case nil: return []
+            case .string(let s)?: return [s]
+            case .array(let items)?:
+                var out: [String] = []
+                for item in items {
+                    guard case .string(let s) = item else { return nil }
+                    out.append(s)
+                }
+                return out
+            default: return nil
+            }
+        }
+        guard case .string(let host) = entry["host"], hostPattern(host), let methods = list("methods"),
+            methods.allSatisfy({ m in
+                !m.unicodeScalars.isEmpty
+                    && m.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("A"..."Z").contains($0) || $0 == "-" }
+            })
+        else { return false }
+        for key in ["scheme", "schemes"] {
+            guard let schemes = list(key), schemes.allSatisfy({ oneOf(httpSchemes)(asciiLower($0)) }) else {
+                return false
+            }
+        }
+        if let port = entry["port"] {
+            guard case .number(let text) = port, text.unicodeScalars.allSatisfy({ ("0"..."9").contains($0) }),
+                let n = Int(text), (1...65535).contains(n)
+            else { return false }
+        }
+        for key in ["paths", "pathPrefix", "pathPrefixes", "path_prefixes"] {
+            guard let paths = list(key), paths.allSatisfy(httpPath) else { return false }
+        }
+        return true
+    }
+
+    /// A `network.http` path or prefix: from `/`, without `*`, `?` or `#`,
+    /// and no `.` or `..` segment as a URL parser splits it (`path_as_sent`).
+    static func httpPath(_ path: String) -> Bool {
+        let s = Scalars(path.unicodeScalars)
+        guard s.first == "/", !s.contains(where: { any($0, of: "*?#") }) else { return false }
+        let sent = s.filter { !any($0, of: "\t\n\r") }.map { $0 == "\\" ? "/" : $0 }
+        return !sent.split(separator: "/", omittingEmptySubsequences: false).contains { segment in
+            let low = lower(Scalars(segment))
+            var decoded: Scalars = []
+            var i = 0
+            while i < low.count {
+                if i + 2 < low.count, low[i] == "%", low[i + 1] == "2", low[i + 2] == "e" {
+                    decoded.append(".")
+                    i += 3
+                } else {
+                    decoded.append(low[i])
+                    i += 1
+                }
+            }
+            return decoded == ["."] || decoded == [".", "."]
         }
     }
 

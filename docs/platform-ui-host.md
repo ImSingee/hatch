@@ -522,8 +522,12 @@ this order:
    not certify for this id or one that is revoked, a revoked package, a
    package for a newer NSH runtime than the host's, and a build older than
    one it accepted. It accepts an equal build, which is what a rotation
-   re-signs. The id is the same on every instance, so trust state never
-   crosses instances: one instance's builds say nothing about another's.
+   re-signs. Opening a package records nothing: the host records its build
+   as accepted (`TrustStore::accept`) only once every check below has
+   passed and the package replaces the cached one, so a build that a later
+   check refuses never makes the store refuse the cached package. The id is
+   the same on every instance, so trust state never crosses instances: one
+   instance's builds say nothing about another's.
 3. **Identity.** The verified package's id is exactly
    `dev.hatch.app.platform-ui`, and its version equals the description's
    `version`. The version reads as
@@ -563,8 +567,9 @@ no shared core for this yet.
 - Keep the last package that passed every check, with its description,
   per instance (the instance's origin). Keep it in the host's own cache
   directory, never shared with another instance.
-- Download into a staging file and verify it there. Move it into the cache
-  only after every check passed; never start or cache an unverified file.
+- Download into a staging file and verify it there. Move it into the cache,
+  and record its build as accepted in the trust store, only after every
+  check passed; never start or cache an unverified file.
 - Open the cached package in the trust store every time it starts. A
   revocation list applied since the download refuses a package whose key
   or digest it names.
@@ -608,7 +613,11 @@ session token. The host drops the cached package and starts the built-in
 copy, or a newly verified package. This is the one change that does not
 wait for a safe point. A revoked package can therefore run from a start
 until the background trust fetch lands, within the budget above while the
-instance is reachable. While it is not, the host runs on the last list it
+instance is reachable. A trust fetch that fails is retried while the engine
+runs, 5 seconds after the failure and then at most a minute apart, and at
+once when the host sees the network come back or the app return to the
+foreground. So once the instance is reachable again, a revoked package runs
+at most about a minute more. Until then, the host runs on the last list it
 applied, as it does for App packages.
 
 **The instance's copy wins** whenever it passes the checks, even when it is
@@ -718,11 +727,22 @@ everything in others:
 Absent sections `network`, `process` and `fs` grant nothing. A declaration
 NSH 0.7.0 would not read whole is refused at that path: an unknown
 capability or key (`bluetooth`, `fs.exec`), a value of another type
-(`clipboard: "yes"`, `null`, `windows.max: 1.5`) or no object at all. NSH
-itself would drop what it cannot read, but the check does not depend on
-the version a host runs. Some refusals are stricter than NSH: a narrower
-path root, or an `http` entry that narrows a granted one, is refused
-rather than compared by meaning.
+(`clipboard: "yes"`, `null`, `windows.max: 1.5`), no object at all, or a
+value NSH's parse refuses. Those are a window kind or level, web view
+media, a URL scheme, a host pattern, a socket, an executable, an
+environment name, a path root or a host function name that NSH does not
+accept, and an `http` entry with a field NSH does not read (`methods:
+true`, `port: 0`, `schemes: "ftp"`, a path that does not start with `/` or
+has a `.` or `..` segment), which is refused whole at `network.http`.
+Values are read as NSH reads them on a Unix-like host, where a rooted path
+starts with `/`. NSH itself would drop some of what it cannot read, but the
+check does not depend on the version a host runs.
+
+Some refusals are stricter than NSH. A narrower path root, or an `http`
+entry that narrows a granted one, is refused rather than compared by
+meaning. A value NSH rewrites is covered only by the same spelling: NSH
+trims and lower-cases host patterns and sockets, upper-cases methods and
+reads one string as a list of one.
 
 `packages/hatch-platform-ui/grant-vectors.json` holds the keys NSH reads
 and the vectors all three readers run. `packages/hatch-nshpkg`'s

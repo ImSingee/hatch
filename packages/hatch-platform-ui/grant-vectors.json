@@ -488,6 +488,415 @@
       "nsh": "wider"
     },
     {
+      "declared": {
+        "network": {
+          "hosts": ["cdn.example.test"],
+          "http": [{ "host": "cdn.example.test", "methods": "GET" }]
+        }
+      },
+      "grant": "http",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [
+            {
+              "host": "api.example.test",
+              "methods": "GET",
+              "pathPrefixes": "/v1"
+            }
+          ]
+        }
+      },
+      "grant": "http",
+      "excess": "network.http",
+      "nsh": "conservative"
+    },
+    {
+      "declared": { "network": { "hosts": [" CDN.example.test "] } },
+      "grant": "http",
+      "excess": "network.hosts",
+      "nsh": "conservative"
+    },
+    {
+      "declared": { "network": { "hosts": ["*.example.test"] } },
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "network": { "sockets": ["[::1]:5432"] } },
+      "excess": "network.sockets",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "network": { "sockets": ["db.example.test:+05432"] } },
+      "excess": "network.sockets",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "process": { "execute": ["/bin/sh"] } },
+      "excess": "process.execute",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "fs": { "read": ["${homeDir}/notes"], "write": ["${dataDir}/cache"] }
+      },
+      "excess": "fs.read",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "host": ["hatch.theme.*"] },
+      "grant": "hostPrefix",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "methods": true }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "methods": ["G T"] }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "methods": [""] }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "port": 0 }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "port": 65536 }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "port": 443.5 }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "port": "443" }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "schemes": "ftp" }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "scheme": ["file"] }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "paths": ["v1"] }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "pathPrefix": "/v1/*" }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "paths": ["/v1?x=1"] }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "paths": ["/a/../b"] }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [
+            { "host": "api.example.test", "path_prefixes": ["/a/%2E%2e/b"] }
+          ]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [
+            { "host": "api.example.test", "pathPrefixes": ["/a\\..\\b"] }
+          ]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "paths": ["/a/.\t./b"] }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "http": [{ "host": "api example.test" }] } },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "http": [{ "host": 5 }] } },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "http": [{ "host": "" }] } },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "hosts": ["bad host"] } },
+      "excess": "network.hosts",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "hosts": ["*."] } },
+      "excess": "network.hosts",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "sockets": ["db.example.test"] } },
+      "excess": "network.sockets",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "sockets": ["db.example.test:0"] } },
+      "excess": "network.sockets",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "sockets": ["db.example.test:65536"] } },
+      "excess": "network.sockets",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "sockets": ["[zz]:1"] } },
+      "excess": "network.sockets",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "sockets": ["*:5432"] } },
+      "excess": "network.sockets",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "webview": { "hosts": ["docs.example.test"], "media": ["screen"] }
+      },
+      "grant": "webview",
+      "excess": "webview.media",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "webview": { "hosts": ["a b"] } },
+      "grant": "webview",
+      "excess": "webview.hosts",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "windows": { "kinds": ["unknown-kind"], "levels": ["normal"], "max": 1 }
+      },
+      "grant": "windows",
+      "excess": "windows.kinds",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "windows": { "kinds": ["dialog"], "levels": ["top"], "max": 1 }
+      },
+      "grant": "windows",
+      "excess": "windows.levels",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "openUrl": { "schemes": ["9https"] } },
+      "grant": "everyScheme",
+      "excess": "openUrl.schemes",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "openUrl": { "schemes": [""] } },
+      "grant": "everyScheme",
+      "excess": "openUrl.schemes",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "openUrl": { "schemes": ["ht tp"] } },
+      "grant": "everyScheme",
+      "excess": "openUrl.schemes",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "execute": ["sh*"] } },
+      "excess": "process.execute",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "execute": ["bin/sh"] } },
+      "excess": "process.execute",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "execute": [".."] } },
+      "excess": "process.execute",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "execute": [""] } },
+      "excess": "process.execute",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "execute": ["C:\\bin\\sh"] } },
+      "excess": "process.execute",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "env": ["A=B"] } },
+      "excess": "process.env",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "env": [""] } },
+      "excess": "process.env",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": ["~/notes"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": ["$HOME"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": ["${dataDir}notes"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": ["/data/../etc"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": ["${foo}/notes"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": ["/data/${dataDir}"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": [""] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "write": ["${homeDir}/../x"] } },
+      "grant": "files",
+      "excess": "fs.write",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "host": ["hatch host"] },
+      "grant": "hostPrefix",
+      "excess": "host",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "host": ["hatch..theme"] },
+      "grant": "hostPrefix",
+      "excess": "host",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "host": ["hatch..*"] },
+      "grant": "hostPrefix",
+      "excess": "host",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "host": [
+          "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+        ]
+      },
+      "grant": "hostPrefix",
+      "excess": "host",
+      "nsh": "unreadable"
+    },
+    {
       "declared": { "bluetooth": true },
       "excess": "bluetooth",
       "nsh": "unreadable"

@@ -82,7 +82,12 @@ export function readStrictJson(text: string): StrictJson {
       } else out += String.fromCharCode(unit);
     }
   };
-  const value = (path: string, depth: number): Json => {
+  // The path to the value being read, one segment per level (`.fs`,
+  // `[0]`), joined only to report a duplicate key.
+  const path: string[] = [];
+  const duplicate = (key: string) =>
+    fail([...path, `.${key}`].join('').replace(/^\./, ''));
+  const value = (depth: number): Json => {
     ws();
     const c = text[i];
     if (c === '{' || c === '[') {
@@ -96,7 +101,9 @@ export function readStrictJson(text: string): StrictJson {
           return items;
         }
         for (;;) {
-          items.push(value(`${path}[${items.length}]`, depth + 1));
+          path.push(`[${items.length}]`);
+          items.push(value(depth + 1));
+          path.pop();
           ws();
           if (text[i] === ']') {
             i++;
@@ -114,12 +121,13 @@ export function readStrictJson(text: string): StrictJson {
       for (;;) {
         ws();
         const key = string();
-        const at = path ? `${path}.${key}` : key;
-        if (seen.has(key)) fail(at);
+        if (seen.has(key)) duplicate(key);
         seen.add(key);
         ws();
         expect(':');
-        members[key] = value(at, depth + 1);
+        path.push(`.${key}`);
+        members[key] = value(depth + 1);
+        path.pop();
         ws();
         if (text[i] === '}') {
           i++;
@@ -134,9 +142,8 @@ export function readStrictJson(text: string): StrictJson {
         i += word.length;
         return literal;
       }
-    const number = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/.exec(
-      text.slice(i),
-    );
+    NUMBER.lastIndex = i;
+    const number = NUMBER.exec(text);
     if (!number) return fail();
     i += number[0].length;
     const whole = Number(number[0]);
@@ -145,7 +152,7 @@ export function readStrictJson(text: string): StrictJson {
       : new JsonNonInteger(number[0]);
   };
   try {
-    const result = value('', 0);
+    const result = value(0);
     ws();
     if (i !== text.length) fail();
     return { ok: true, value: result };
@@ -155,6 +162,8 @@ export function readStrictJson(text: string): StrictJson {
     throw error;
   }
 }
+
+const NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 
 const LITERALS = [
   ['true', true],
@@ -189,8 +198,11 @@ export function packageCapabilities(bytes: Uint8Array): PackageCapabilities {
     bytes[5] !== 0
   )
     return unreadable;
-  const length =
-    bytes[8]! | (bytes[9]! << 8) | (bytes[10]! << 16) | (bytes[11]! * 2 ** 24);
+  const length = new DataView(
+    bytes.buffer,
+    bytes.byteOffset,
+    bytes.byteLength,
+  ).getUint32(8, true);
   if (length > 16 << 20 || 12 + length > bytes.length - 64) return unreadable;
   let text: string;
   try {
@@ -346,17 +358,192 @@ function flag(value: Json, path: string): boolean {
   return value;
 }
 
-function names(value: Json, path: string): string[] {
+/** A list of strings, each one `valid` accepts. */
+function names(
+  value: Json,
+  path: string,
+  valid: (name: string) => boolean,
+): string[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || !value.every((v) => typeof v === 'string'))
+  if (
+    !Array.isArray(value) ||
+    !value.every((v) => typeof v === 'string' && valid(v))
+  )
     throw new Refused(path);
   return value as string[];
 }
 
 /** A list where none listed means every one. */
-function someOrAll(value: Json, path: string): Some {
-  const list = names(value, path);
+function someOrAll(
+  value: Json,
+  path: string,
+  valid: (name: string) => boolean,
+): Some {
+  const list = names(value, path, valid);
   return list.length ? list : ALL;
+}
+
+// ------------------------------------------------------------ the values
+//
+// What NSH 0.7.0's strict parse accepts in each leaf (`access.rs`), read
+// as on a Unix-like host. The values are compared as written, so a value
+// NSH would rewrite (` Example.com `, `get`) is covered only by the same
+// spelling.
+
+/** Rust's `str::trim`: Unicode `White_Space` at either end. */
+const RUST_TRIM =
+  /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
+
+function rustTrim(text: string): string {
+  return text.replace(RUST_TRIM, '');
+}
+
+/** `HostPattern::new`: `*`, or a host of `[a-z0-9.:[\]-]`, after `*.`. */
+function hostPattern(pattern: string): boolean {
+  const p = asciiLower(rustTrim(pattern));
+  const host = p.startsWith('*.') ? p.slice(2) : p;
+  return p === '*' || /^[a-z0-9.:[\]-]+$/.test(host);
+}
+
+/** `SocketGrant::new`: an exact `host:port`, `[v6]:port` for IPv6. */
+function socket(grant: string): boolean {
+  const text = rustTrim(grant);
+  const colon = text.lastIndexOf(':');
+  if (colon < 0) return false;
+  const port = /^\+?([0-9]+)$/.exec(text.slice(colon + 1));
+  const digits = port?.[1]?.replace(/^0+(?=.)/, '') ?? '';
+  if (!port || digits.length > 5 || !(+digits >= 1 && +digits <= 65535))
+    return false;
+  const host = asciiLower(text.slice(0, colon));
+  if (host.length >= 2 && host.startsWith('[') && host.endsWith(']'))
+    return /^[0-9a-f:.]+$/.test(host.slice(1, -1));
+  return /^[a-z0-9.-]+$/.test(host);
+}
+
+/** `valid_command`: an exact executable name or a rooted path. */
+function command(name: string): boolean {
+  return (
+    name !== '' &&
+    !/[\0*]/.test(name) &&
+    (name.startsWith('/') ||
+      (!/[/\\:]/.test(name) && name !== '.' && name !== '..'))
+  );
+}
+
+/** `process.env`: a nonempty name without `=`. */
+function envName(name: string): boolean {
+  return name !== '' && !/[=\0]/.test(name);
+}
+
+const HOME_PREFIXES = [
+  '$HOME',
+  '${HOME}',
+  '$USERPROFILE',
+  '${USERPROFILE}',
+  '%USERPROFILE%',
+  '~',
+];
+const PLACEHOLDERS = ['${dataDir}', '${pluginDir}', '${homeDir}'];
+
+/** `validate_path_pattern`: a root with a known placeholder, no `..`. */
+function pathPattern(path: string): boolean {
+  const home = HOME_PREFIXES.some((prefix) => {
+    if (!path.startsWith(prefix)) return false;
+    const tail = path.slice(prefix.length);
+    return tail === '' || tail.startsWith('/') || tail.startsWith('\\');
+  });
+  const placeholder = PLACEHOLDERS.find((prefix) => path.startsWith(prefix));
+  const tail =
+    placeholder === undefined ? null : path.slice(placeholder.length);
+  return !(
+    home ||
+    path === '' ||
+    /[\0*]/.test(path) ||
+    (tail !== null && tail !== '' && !tail.startsWith('/')) ||
+    (placeholder === undefined && path.includes('${')) ||
+    (tail !== null && tail.includes('${')) ||
+    path.split('/').includes('..')
+  );
+}
+
+/** `valid_host_name`: 1 to 128 of `[A-Za-z0-9_.:-]`, without `..`. */
+function hostName(name: string): boolean {
+  return /^[A-Za-z0-9_.:-]{1,128}$/.test(name) && !name.includes('..');
+}
+
+/** `capabilities.host`: a name, or a prefix of one ending in `*`. */
+function hostFunction(name: string): boolean {
+  if (!name.endsWith('*')) return hostName(name);
+  const prefix = name.slice(0, -1);
+  return prefix === '' || hostName(prefix);
+}
+
+/** `openUrl.schemes`: a URL scheme. */
+function urlScheme(scheme: string): boolean {
+  return /^[A-Za-z][A-Za-z0-9+.-]*$/.test(scheme);
+}
+
+const oneOf =
+  (...allowed: string[]) =>
+  (name: string) =>
+    allowed.includes(name);
+const WINDOW_KIND = oneOf('normal', 'dialog', 'panel', 'popup', 'overlay');
+const WINDOW_LEVEL = oneOf('normal', 'floating', 'aboveDock', 'desktopIcon');
+const WEB_MEDIA = oneOf('microphone', 'camera');
+const HTTP_SCHEME = oneOf('http', 'https', 'ws', 'wss');
+
+/**
+ * `http_grant`: whether NSH reads a `network.http` entry. Each key but
+ * `host` and `port` takes a string or a list of them.
+ */
+function httpEntry(entry: Record<string, Json>): boolean {
+  const list = (key: string): string[] | null => {
+    const value = own(entry, key);
+    if (value === undefined) return [];
+    if (typeof value === 'string') return [value];
+    return Array.isArray(value) && value.every((v) => typeof v === 'string')
+      ? (value as string[])
+      : null;
+  };
+  const host = own(entry, 'host');
+  const methods = list('methods');
+  const schemes = [list('scheme'), list('schemes')];
+  const paths = [
+    list('paths'),
+    list('pathPrefix'),
+    list('pathPrefixes'),
+    list('path_prefixes'),
+  ];
+  const port = own(entry, 'port');
+  return (
+    typeof host === 'string' &&
+    hostPattern(host) &&
+    methods !== null &&
+    methods.every((m) => /^[A-Za-z-]+$/.test(m)) &&
+    schemes.every((l) => l?.every((s) => HTTP_SCHEME(asciiLower(s)))) &&
+    (port === undefined ||
+      (typeof port === 'number' &&
+        Number.isInteger(port) &&
+        port >= 1 &&
+        port <= 65535)) &&
+    paths.every((l) => l?.every(httpPath))
+  );
+}
+
+/**
+ * A `network.http` path or prefix: from `/`, without `*`, `?` or `#`,
+ * and no `.` or `..` segment as a URL parser splits it (`path_as_sent`).
+ */
+function httpPath(path: string): boolean {
+  if (!path.startsWith('/') || /[*?#]/.test(path)) return false;
+  return !path
+    .replace(/[\t\n\r]/g, '')
+    .replaceAll('\\', '/')
+    .split('/')
+    .some((segment) => {
+      const s = asciiLower(segment).replaceAll('%2e', '.');
+      return s === '.' || s === '..';
+    });
 }
 
 function sortedJson(value: Json): string {
@@ -392,8 +579,8 @@ function readGrant(value: Json): Grant {
     )
       throw new Refused('windows.max');
     windows = {
-      kinds: someOrAll(own(s, 'kinds'), 'windows.kinds'),
-      levels: someOrAll(own(s, 'levels'), 'windows.levels'),
+      kinds: someOrAll(own(s, 'kinds'), 'windows.kinds', WINDOW_KIND),
+      levels: someOrAll(own(s, 'levels'), 'windows.levels', WINDOW_LEVEL),
       max: max === undefined ? null : max,
       overlay: flag(own(s, 'overlay'), 'windows.overlay'),
     };
@@ -407,27 +594,25 @@ function readGrant(value: Json): Grant {
   if (http !== undefined && !Array.isArray(http))
     throw new Refused('network.http');
   const network: Grant['network'] = {
-    hosts: names(own(n, 'hosts'), 'network.hosts'),
+    hosts: names(own(n, 'hosts'), 'network.hosts', hostPattern),
     http: ((http as Json[] | undefined) ?? []).map((entry) => {
       // An entry is refused whole, at the list: NSH drops it whole.
       const keys: readonly string[] = CAPABILITY_KEYS['network.http[]'];
       if (!isObject(entry) || Object.keys(entry).some((k) => !keys.includes(k)))
         throw new Refused('network.http');
-      const e = entry;
-      const host = own(e, 'host');
-      if (typeof host !== 'string') throw new Refused('network.http');
-      return { host, key: sortedJson(e) };
+      if (!httpEntry(entry)) throw new Refused('network.http');
+      return { host: entry.host as string, key: sortedJson(entry) };
     }),
-    sockets: names(own(n, 'sockets'), 'network.sockets'),
+    sockets: names(own(n, 'sockets'), 'network.sockets', socket),
   };
 
   let webview: Grant['webview'] = null;
   if (get('webview') !== undefined) {
     const s = section(get('webview'), 'webview', CAPABILITY_KEYS.webview);
     webview = {
-      hosts: names(own(s, 'hosts'), 'webview.hosts'),
+      hosts: names(own(s, 'hosts'), 'webview.hosts', hostPattern),
       input: flag(own(s, 'input'), 'webview.input'),
-      media: names(own(s, 'media'), 'webview.media'),
+      media: names(own(s, 'media'), 'webview.media', WEB_MEDIA),
       runtimeOrigin: flag(own(s, 'runtimeOrigin'), 'webview.runtimeOrigin'),
     };
   }
@@ -441,7 +626,7 @@ function readGrant(value: Json): Grant {
   if (o === true) openUrl = ALL;
   else if (o !== undefined && o !== false) {
     const s = section(o, 'openUrl', CAPABILITY_KEYS.openUrl);
-    const schemes = someOrAll(own(s, 'schemes'), 'openUrl.schemes');
+    const schemes = someOrAll(own(s, 'schemes'), 'openUrl.schemes', urlScheme);
     openUrl =
       schemes === ALL ? ALL : schemes.map((scheme) => asciiLower(scheme));
   }
@@ -461,15 +646,16 @@ function readGrant(value: Json): Grant {
     flags,
     openUrl,
     process: {
-      execute: names(own(p, 'execute'), 'process.execute'),
+      execute: names(own(p, 'execute'), 'process.execute', command),
       exit: flag(own(p, 'exit'), 'process.exit'),
-      env: names(own(p, 'env'), 'process.env'),
+      env: names(own(p, 'env'), 'process.env', envName),
     },
     fs: {
-      read: names(own(f, 'read'), 'fs.read'),
-      write: names(own(f, 'write'), 'fs.write'),
+      read: names(own(f, 'read'), 'fs.read', pathPattern),
+      write: names(own(f, 'write'), 'fs.write', pathPattern),
     },
-    host: h === true ? ['*'] : h === false ? [] : names(h, 'host'),
+    host:
+      h === true ? ['*'] : h === false ? [] : names(h, 'host', hostFunction),
   };
 }
 
@@ -550,9 +736,10 @@ function excess(d: Grant, g: Grant): string | null {
  * The first thing `declared` allows that `grant` does not, as a path
  * (`openUrl.schemes`, `windows.max`), or `null` when `grant` covers all of
  * it. A declaration NSH 0.7.0 would not read whole (an unknown capability
- * or key, a value of another type, no object) is refused at that path,
- * though NSH would drop what it cannot read: the check does not depend on
- * the runtime's version. A grant that is not readable covers nothing.
+ * or key, a value of another type or one NSH refuses, no object) is
+ * refused at that path, though NSH would drop some of what it cannot read:
+ * the check does not depend on the runtime's version. A grant that is not
+ * readable covers nothing.
  */
 export function grantExcess(declared: Json, grant: Json): string | null {
   let d: Grant;

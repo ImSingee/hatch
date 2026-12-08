@@ -165,18 +165,28 @@ export async function platformUiPackage(
       nshAppId: description.nshAppId,
       appVersion: description.version,
       build,
+      // The input the description names: a rebuild while this request
+      // packs is never signed under it.
+      inputSha256: description.inputDigest,
     };
   };
   const { signed } = await (
     options.bytes
       ? signedPackage(target)
       : signedPackage(target, { bytes: false })
-  ).catch((error: unknown) => {
-    // An input that cannot be packed, or needs a newer NSH than this
-    // platform's: asking again changes nothing.
+  ).catch(async (error: unknown) => {
+    // Another revision took a newer build, or the build directory was
+    // rebuilt, while this request packed: the next request signs the new
+    // input.
+    await stillCurrent();
+    const now = await readDescription(dir).catch(() => null);
+    if (now?.inputDigest !== description.inputDigest) throw changed();
+    // An input that cannot be packed, that is not the one its description
+    // names, or that needs a newer NSH than this platform's: asking again
+    // changes nothing.
     if (
       error instanceof NshpkgRefusedError &&
-      (error.code === 'invalid_input' || error.code === 'input_too_new')
+      ['invalid_input', 'mismatch', 'input_too_new'].includes(error.code)
     )
       throw unavailable(
         `its ${NATIVE_PACKAGE_INPUT_DIR} cannot be packed (${error.message})`,

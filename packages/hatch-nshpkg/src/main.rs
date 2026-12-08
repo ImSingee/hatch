@@ -632,9 +632,12 @@ fn runtime_version(version: &str) -> bool {
             .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Reads a package input and checks every file against its hash.
-fn read_input(dir: &Path) -> Result<(Input, Contents)> {
-    let input: Input = serde_json::from_str(&read_text(&dir.join(INPUT_FILE))?)
+/// Reads a package input and checks every file against its hash, with the
+/// SHA-256 of the `package-input.json` it read: the files are the ones it
+/// names, so that hash names the whole input.
+fn read_input(dir: &Path) -> Result<(Input, Contents, String)> {
+    let raw = read(&dir.join(INPUT_FILE))?;
+    let input: Input = serde_json::from_slice(&raw)
         .map_err(|e| refused("invalid_input", format!("{INPUT_FILE}: {e}")))?;
     if input.format != INPUT_FORMAT {
         return Err(refused(
@@ -755,7 +758,7 @@ fn read_input(dir: &Path) -> Result<(Input, Contents)> {
         assets,
         min_runtime: Some(input.min_runtime.clone()),
     };
-    Ok((input, contents))
+    Ok((input, contents, sha256(&raw)))
 }
 
 /// Builds a package from the package input in `--input` with build number
@@ -779,7 +782,7 @@ fn pack(flags: &Flags) -> Result<Value> {
         .map_err(|e| internal(format!("certificate: {e}")))?;
     let out = flags.path("out")?;
 
-    let (input, mut contents) = read_input(&dir)?;
+    let (input, mut contents, input_sha256) = read_input(&dir)?;
     if input.app.id != id {
         return Err(mismatch("app id", id, &input.app.id));
     }
@@ -805,6 +808,7 @@ fn pack(flags: &Flags) -> Result<Value> {
         "keyId": key.public().id(),
         "createdAt": header.get("createdAt").cloned().unwrap_or(Value::Null),
         "bytecode": contents.bytecode.is_some(),
+        "inputSha256": input_sha256,
     }))
 }
 
@@ -1084,6 +1088,12 @@ mod tests {
         let (older, file) = pack_input("older", "0.6.1", "0.6.1", BYTECODE_VERSION);
         let older = ok(older);
         assert_eq!(older["bytecode"], true);
+        // The input it packed, named by its description's hash: the platform
+        // ties the package to the input it described with it.
+        assert_eq!(
+            older["inputSha256"],
+            sha256(&fs::read(base.join("older").join(INPUT_FILE)).unwrap())
+        );
         let bytes = fs::read(&file).unwrap();
         assert_eq!(verify_signature(&bytes).unwrap().min_runtime(), "0.6.1");
         let root =
