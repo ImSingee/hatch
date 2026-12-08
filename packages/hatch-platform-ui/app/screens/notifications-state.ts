@@ -115,7 +115,6 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
    * section shows. */
   const markers = signal<MovedMarker[]>([]);
   const listeners = new Set<(event: NotificationEvent) => void>();
-  const deletedListeners = new Set<(ids: string[]) => void>();
 
   /** Reads and page loads one at a time, so a reload never races a page
    * that lands under it. */
@@ -141,22 +140,22 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
 
   /** Notifications known to be deleted. Ids are never used again, so a
    * read that began before a deletion and answers after it never lists
-   * one again, and a deletion is told once. */
-  const deleted = new Set<string>();
-  const kept = (items: readonly NotificationSummary[]) =>
-    items.filter((item) => !deleted.has(item.id));
+   * one again. */
+  const deleted = signal<ReadonlySet<string>>(new Set());
+  const kept = (items: readonly NotificationSummary[]) => {
+    const known = untracked(deleted);
+    return items.filter((item) => !known.has(item.id));
+  };
 
-  /** Takes notifications known to be deleted out of the stream, telling
-   * `onDeleted` first, while they are still listed where they were. */
+  /** Takes notifications known to be deleted out of the stream. */
   const forget = (ids: readonly string[]) => {
-    const fresh = ids.filter((id) => !deleted.has(id));
-    for (const id of fresh) deleted.add(id);
-    const gone = new Set(
-      fresh.filter((id) => untracked(list).some((item) => item.id === id)),
-    );
-    if (gone.size === 0) return;
-    for (const listener of deletedListeners) listener([...gone]);
-    setList(untracked(list).filter((item) => !gone.has(item.id)));
+    const known = untracked(deleted);
+    const fresh = ids.filter((id) => !known.has(id));
+    if (fresh.length === 0) return;
+    deleted.set(new Set([...known, ...fresh]));
+    const gone = new Set(fresh);
+    if (untracked(list).some((item) => gone.has(item.id)))
+      setList(untracked(list).filter((item) => !gone.has(item.id)));
   };
 
   const reload = oneAtATime(() =>
@@ -185,8 +184,10 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
         } while (next && count < Math.max(1, pages));
         pages = count;
         forget(gone);
-        setList(mergeReloaded(untracked(list), kept(read)));
+        // The cursor first: what the stream lists is read with whether
+        // older pages remain.
         cursor.set(next);
+        setList(mergeReloaded(untracked(list), kept(read)));
         loadFailed.set(null);
       } catch (error) {
         if (!isCancelled(error)) loadFailed.set(error);
@@ -397,14 +398,9 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     respond,
     remove,
     follow,
-    /** Notifications known to be deleted (here, by an event, or missing
-     * where a reload covers them), each once, while still listed. */
-    onDeleted(listener: (ids: string[]) => void) {
-      deletedListeners.add(listener);
-      return () => {
-        deletedListeners.delete(listener);
-      };
-    },
+    /** Notifications known to be deleted: here, by an event, or missing
+     * where a reload covers them. */
+    deleted: () => deleted(),
     onEvent(listener: (event: NotificationEvent) => void) {
       listeners.add(listener);
       return () => {

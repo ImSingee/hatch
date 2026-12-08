@@ -67,9 +67,12 @@ Tests:
   host's open errors, a host without Apps, the tab bar on phones, and the
   instance origin and chat links as NSH's own `URL` writes them.
 - `nsh test app/notifications.test.tsx` plays a host and a stubbed
-  instance with its event stream: the stream and its unread marker (kept
-  past a reload that no longer lists the first unread ones, and taking out
-  only deleted notifications the instance counted as unread), marking read only while the
+  instance with its event stream: the stream and its unread marker (what
+  was past the read position when the section showed, kept past a reload
+  that no longer lists the first unread ones, and less only the
+  notifications the instance counted as unread that are deleted since:
+  before the stream first lists them, from older pages, in any order),
+  marking read only while the
   stream and its newest row show, answering inline and on the detail, a
   draft that survives a reload, carries to the detail and back to the
   stream changed there, and an edit that redraws the card, delete

@@ -239,6 +239,7 @@ const settle = () => new Promise((done) => setTimeout(done, 0));
 
 const readState = (unreadCount: number): NotificationReadState => ({
   readThroughId: null,
+  readThroughAt: '2026-12-07T09:00:00.000Z',
   unreadCount,
   firstUnreadId: unreadCount > 0 ? 'n1' : null,
 });
@@ -274,21 +275,22 @@ describe('the section state', () => {
     ]);
   });
 
-  it('reports each deletion once, and never lists a deleted one again', async () => {
+  it('never lists a deleted one again from a read that began before', async () => {
+    type Page = { items: NotificationSummary[]; nextCursor: string | null };
     const before = [item('n4'), item('n3'), item('n2'), item('n1')];
     const after = before.filter((entry) => entry.id !== 'n2');
-    const late = held<{ items: NotificationSummary[]; nextCursor: null }>();
+    const late = held<Page>();
+    const next = held<Page>();
     let reads = 0;
     let follow: ((event: NotificationEvent) => void) | null = null;
     const notifications = state({
       listNotifications: () => {
         reads += 1;
-        // The second read began before the deletion and answers after it.
+        // The second read began before the deletion and answers after it;
+        // the third is still out when it does.
         if (reads === 2) return late.promise;
-        return Promise.resolve({
-          items: reads === 1 ? before : after,
-          nextCursor: null,
-        });
+        if (reads === 3) return next.promise;
+        return Promise.resolve({ items: before, nextCursor: null });
       },
       deleteNotification: async () => null,
       notificationReadState: async () => readState(1),
@@ -302,8 +304,7 @@ describe('the section state', () => {
         );
       },
     });
-    const deleted: string[][] = [];
-    notifications.onDeleted((ids) => deleted.push(ids));
+    const ids = () => notifications.items().map((entry) => entry.id);
     await notifications.reload();
     const stop = notifications.follow();
     await settle();
@@ -313,13 +314,47 @@ describe('the section state', () => {
     follow!({ type: 'notification.deleted', notificationId: 'n2' });
     late.resolve({ items: before, nextCursor: null });
     for (let turn = 0; turn < 10; turn += 1) await settle();
-    expect(deleted).toEqual([['n2']]);
-    expect(notifications.items().map((entry) => entry.id)).toEqual([
-      'n1',
-      'n3',
-      'n4',
-    ]);
+    expect(reads).toBe(3);
+    expect(ids()).toEqual(['n1', 'n3', 'n4']);
+    next.resolve({ items: after, nextCursor: null });
+    for (let turn = 0; turn < 10; turn += 1) await settle();
+    expect(ids()).toEqual(['n1', 'n3', 'n4']);
+    expect([...notifications.deleted()]).toEqual(['n2']);
     stop();
+  });
+
+  it('never lists a deleted one from an older page asked for before', async () => {
+    type Page = { items: NotificationSummary[]; nextCursor: string | null };
+    const older = held<Page>();
+    const again = held<Page>();
+    let reads = 0;
+    const notifications = state({
+      listNotifications: (page: { cursor: string | null }) => {
+        reads += 1;
+        if (page.cursor) return older.promise;
+        if (reads > 1) return again.promise;
+        return Promise.resolve({
+          items: [item('n4'), item('n3')],
+          nextCursor: 'c1',
+        });
+      },
+      deleteNotification: async () => null,
+      notificationReadState: async () => readState(1),
+    });
+    const ids = () => notifications.items().map((entry) => entry.id);
+    await notifications.reload();
+    const loaded = notifications.loadEarlier();
+    await settle();
+    // Deleted while the older page that lists it is out; the reload after
+    // it is still out when that page answers.
+    await notifications.remove('n2');
+    older.resolve({ items: [item('n2'), item('n1')], nextCursor: null });
+    await loaded;
+    await settle();
+    expect(ids()).toEqual(['n1', 'n3', 'n4']);
+    again.resolve({ items: [item('n4'), item('n3')], nextCursor: 'c1' });
+    for (let turn = 0; turn < 10; turn += 1) await settle();
+    expect(ids()).toEqual(['n1', 'n3', 'n4']);
   });
 
   it('never shows an older read state over a newer one', async () => {

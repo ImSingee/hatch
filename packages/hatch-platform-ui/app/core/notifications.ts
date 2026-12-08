@@ -126,6 +126,9 @@ export type NotificationVersionsPage = {
 /** How far the user read the stream, on every device. */
 export type NotificationReadState = {
   readThroughId: string | null;
+  /** The read position's activity time; `null` when the instance did not
+   * say. */
+  readThroughAt: string | null;
   unreadCount: number;
   firstUnreadId: string | null;
 };
@@ -465,6 +468,7 @@ export function readReadState(value: unknown): NotificationReadState {
   const state = record(value) && record(value.state) ? value.state : {};
   return {
     readThroughId: string(state.readThroughId),
+    readThroughAt: string(state.readThroughAt),
     unreadCount: count(state.unreadCount),
     firstUnreadId: string(state.firstUnreadId),
   };

@@ -182,6 +182,8 @@ type Server = {
   /** The next read of the App answers this late, in real time (the
    * network's, which a test step does not wait for). */
   appDelay?: number;
+  /** The next read of the stream answers this late, in real time. */
+  listDelay?: number;
   /** The first unread one, where it is not the `unread`th from the end
    * (rows the instance does not count lie between). */
   firstUnread?: string;
@@ -198,17 +200,25 @@ function instance(unread = 4): Server {
   };
   const calls: { method: string; body: Record<string, unknown> }[] = [];
   let connections = 0;
-  const readState = () => ({
-    state: {
-      unreadCount: server.unread,
-      ...(server.unread > 0
-        ? {
-            firstUnreadId:
-              server.firstUnread ?? server.items.at(-server.unread)?.id,
-          }
-        : {}),
-    },
-  });
+  const readState = () => {
+    const first =
+      server.unread > 0
+        ? (server.firstUnread ?? server.items.at(-server.unread)?.id)
+        : undefined;
+    // Read through the one before the first unread, or through all.
+    const index = first
+      ? server.items.findIndex((item) => item.id === first)
+      : server.items.length;
+    const through = server.items[index - 1];
+    return {
+      state: {
+        unreadCount: server.unread,
+        readThroughAt: through?.activityAt ?? at(-120),
+        ...(through ? { readThroughId: through.id } : {}),
+        ...(first ? { firstUnreadId: first } : {}),
+      },
+    };
+  };
   const find = (id: unknown) => server.items.find((item) => item.id === id);
   server.network = {
     [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
@@ -257,7 +267,10 @@ function instance(unread = 4): Server {
           const newest = [...server.items].reverse();
           const from = Number(body.cursor ?? 0);
           const to = from + Number(body.limit ?? newest.length);
+          const delay = server.listDelay ?? 0;
+          server.listDelay = 0;
           return {
+            delay,
             body: {
               notifications: newest.slice(from, to),
               ...(to < newest.length ? { nextCursor: String(to) } : {}),
@@ -661,7 +674,19 @@ test('keeps counting unread ones a reload no longer lists', async () => {
     })),
   );
   server.unread = 58;
-  const app = await openNotifications(server);
+  // The section shows while the stream's first read is still out.
+  server.listDelay = 3_000;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('text:Notifications');
+  await app.press('text:Notifications');
+  await app.wait(10_000);
   await app.waitFor('text:58 unread · Jump to where you left off');
   // A new one pushes the oldest listed past the page read again.
   server.items.push({
@@ -758,12 +783,86 @@ test('unmarks nothing for deleted notifications the instance never counted', asy
     );
     await app.wait(40_000);
   };
-  await remove('gone');
-  await remove('own');
-  await app.waitUntil(() => server.rpc('ListNotifications').length >= 3);
-  expect(app.shows('text:2 unread below')).toBe(true);
+  // The first unread is deleted: the marker moves past the two the
+  // instance never counted, and deleting those leaves it.
   await remove('n3');
   await app.waitFor('text:1 unread below');
+  await remove('gone');
+  await remove('own');
+  await app.waitUntil(() => server.rpc('ListNotifications').length >= 4);
+  expect(app.shows('text:1 unread below')).toBe(true);
+  expect(app.shows('text:Harvest own')).toBe(false);
+});
+
+test('unmarks only unread ones as others delete notifications in older pages', async () => {
+  const server = instance(0);
+  // More unread than a page, and among the older ones one the user sent.
+  server.items.unshift(
+    ...Array.from({ length: 56 }, (_, index) => ({
+      ...GARDEN,
+      ...(index === 5
+        ? { sourceType: 'user', sourceId: USER.id, sourceName: USER.name }
+        : {}),
+      id: `old${index}`,
+      kind: 'reading',
+      kindName: 'Reading',
+      format: 'text',
+      title: `Reading ${index}`,
+      occurredAt: at(index - 60),
+      activityAt: at(index - 60),
+      status: 'delivered',
+      revision: 1,
+      replyRound: 1,
+    })),
+  );
+  server.firstUnread = 'old2';
+  server.unread = 57;
+  const app = await openNotifications(server);
+  await app.press('text:57 unread · Jump to where you left off');
+  await app.waitFor('text:57 unread below');
+  const remove = async (id: string) => {
+    server.items = server.items.filter((item) => item.id !== id);
+    server.events.push(
+      JSON.stringify({ type: 'notification.deleted', notificationId: id }),
+    );
+    await app.wait(40_000);
+    await app.waitUntil(() => !app.shows(`text:Reading ${id.slice(3)}`));
+  };
+  // Read before the section showed, and the user's own.
+  await remove('old0');
+  await remove('old5');
+  expect(app.shows('text:57 unread below')).toBe(true);
+  await remove('old3');
+  await app.waitFor('text:56 unread below');
+});
+
+test('unmarks an unread one deleted before the stream first lists it', async () => {
+  const server = instance(2);
+  // The stream's first read is still out when the section shows.
+  // (The test's clock: the event stream connects again after one second.)
+  server.listDelay = 3_000;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('text:Notifications');
+  await app.press('text:Notifications');
+  await app.waitUntil(() => server.rpc('GetNotificationReadState').length > 0);
+  // The first of the two unread is deleted elsewhere before that read,
+  // which still lists it, answers.
+  server.items = server.items.filter((item) => item.id !== 'n3');
+  server.unread = 1;
+  server.events.push(
+    JSON.stringify({ type: 'notification.deleted', notificationId: 'n3' }),
+  );
+  await app.wait(40_000);
+  await app.waitFor('text:Tomatoes are ripe');
+  await app.waitFor('text:1 unread below');
+  expect(app.shows('text:Pick the beans?')).toBe(false);
 });
 
 test('deletes a notification from its detail after asking, and unmarks it', async () => {

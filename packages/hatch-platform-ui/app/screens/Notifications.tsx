@@ -6,7 +6,7 @@
  * notification opens its detail (its answers, deliveries and source), its
  * versions, and the section's settings (this device's push) on a stack.
  */
-import { View, cleanup, effect, untracked } from 'nsh';
+import { View, effect, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
@@ -48,7 +48,10 @@ import {
 import type { MenuEntry } from '@hatch/ui';
 import { UiError } from '../core/errors';
 import { notificationLink } from '../core/links';
-import type { NotificationSummary } from '../core/notifications';
+import type {
+  NotificationReadState,
+  NotificationSummary,
+} from '../core/notifications';
 import { notificationHeadline } from '../core/shared/content.gen';
 import { buildTimelineRows } from '../core/shared/timeline.gen';
 import type { TimelineRow } from '../core/shared/timeline.gen';
@@ -271,85 +274,135 @@ type OpenGroups = {
   set: (next: ReadonlySet<string>) => void;
 };
 
-/** The stream as it first listed notifications while the section showed:
- * which of them were unread then, and the newest activity among them. */
+/** A point in timeline order: activity time, then id. */
+type Position = { at: number; id: string };
+
+function positionOf(item: NotificationSummary): Position {
+  return { at: Date.parse(item.activityAt), id: item.id };
+}
+
+/** Whether `a` comes after `b` in timeline order. */
+function isAfter(a: Position, b: Position): boolean {
+  return a.at === b.at ? a.id > b.id : a.at > b.at;
+}
+
+/**
+ * The notifications that were unread when the section showed, as far as
+ * the stream lists them: past the read position then and counted by the
+ * instance, among what the stream first listed while it showed or loaded
+ * since from older pages. Each keeps its place here when an edit later
+ * moves it, and one that arrives later is not among them.
+ */
 type Baseline = {
   listed: ReadonlySet<string>;
-  unread: ReadonlySet<string>;
-  newest: number;
+  /** The oldest one listed then. */
+  oldest: Position;
+  /** What was listed reached the read position: no unread one lay in
+   * older pages. */
+  complete: boolean;
+  unread: ReadonlyMap<string, Position>;
 };
 
 /** Where the unread notifications started when the section showed. */
 type Opened = {
+  /** The read position then; `null` when the instance did not say, and
+   * the instance's count stands as it was. */
+  readThrough: Position | null;
   firstUnreadId: string | null;
   count: number;
   /** `null` until the stream lists notifications. */
   baseline: Baseline | null;
 };
 
-/** `items` (oldest first) as `opened` first saw them. `older`: older
- * pages are not loaded, so a first unread one not listed is older than
- * all of them, and every one listed was past the read cursor. `counts`:
- * whether the instance counted one past the cursor as unread. */
+function readPosition(read: NotificationReadState): Position | null {
+  const at =
+    read.readThroughAt === null ? Number.NaN : Date.parse(read.readThroughAt);
+  if (Number.isNaN(at)) return null;
+  // With no notification read yet, nothing at that very time is unread.
+  return { at, id: read.readThroughId ?? '\uffff' };
+}
+
+/** `items` (oldest first) as the stream first listed them while the
+ * section showed. `older`: older pages are not loaded. `counts`: whether
+ * the instance counts one past the read position as unread. */
 function baselineOf(
   opened: Opened,
+  readThrough: Position,
   items: readonly NotificationSummary[],
   older: boolean,
   counts: (item: NotificationSummary) => boolean,
 ): Baseline {
-  const start = items.findIndex((item) => item.id === opened.firstUnreadId);
-  const unread =
-    opened.firstUnreadId === null
-      ? []
-      : start === -1
-        ? older
-          ? items
-          : []
-        : items.slice(start);
+  const listed = new Set(items.map((item) => item.id));
+  const oldest = positionOf(items[0]!);
   return {
-    listed: new Set(items.map((item) => item.id)),
-    unread: new Set(unread.filter(counts).map((item) => item.id)),
-    newest: Math.max(...items.map((item) => Date.parse(item.activityAt))),
+    listed,
+    oldest,
+    complete:
+      !older ||
+      !isAfter(oldest, readThrough) ||
+      (opened.firstUnreadId !== null && listed.has(opened.firstUnreadId)),
+    unread: new Map(
+      items
+        .filter(
+          (item) => counts(item) && isAfter(positionOf(item), readThrough),
+        )
+        .map((item) => [item.id, positionOf(item)]),
+    ),
   };
 }
 
-/**
- * What was unread when the section showed, less the notifications `ids`
- * deleted from `items` (the stream as loaded, oldest first, still listing
- * them) that were among them: unread in the stream it first listed, or
- * loaded since from older pages past the first unread one. One that
- * arrived, or was edited, after the section showed was not counted.
- */
-function withoutDeleted(
-  opened: Opened,
+/** `baseline` with the unread ones loaded since from older pages; the same
+ * object when there are none. */
+function withOlder(
+  baseline: Baseline,
+  readThrough: Position,
   items: readonly NotificationSummary[],
-  ids: readonly string[],
-  older: boolean,
   counts: (item: NotificationSummary) => boolean,
-): Opened {
+): Baseline {
+  const found = items.filter((item) => {
+    const at = positionOf(item);
+    return (
+      !baseline.listed.has(item.id) &&
+      !baseline.unread.has(item.id) &&
+      isAfter(baseline.oldest, at) &&
+      isAfter(at, readThrough) &&
+      counts(item)
+    );
+  });
+  if (found.length === 0) return baseline;
+  const unread = new Map(baseline.unread);
+  for (const item of found) unread.set(item.id, positionOf(item));
+  return { ...baseline, unread };
+}
+
+/**
+ * The unread marker: what was unread when the section showed, less what is
+ * known to be deleted since, whenever and in whatever order the deletion
+ * and the reads arrived. Unread ones in older pages not loaded count as
+ * the instance counted them then.
+ */
+function unreadMarker(
+  opened: Opened | null,
+  deleted: ReadonlySet<string>,
+): { count: number; firstUnreadId: string | null } {
+  if (!opened) return { count: 0, firstUnreadId: null };
   const { baseline } = opened;
-  if (opened.firstUnreadId === null || !baseline) return opened;
-  const start = items.findIndex((item) => item.id === opened.firstUnreadId);
-  const gone = new Set(ids);
-  const wasUnread = (item: NotificationSummary, index: number) =>
-    baseline.unread.has(item.id) ||
-    (!baseline.listed.has(item.id) &&
-      counts(item) &&
-      Date.parse(item.activityAt) <= baseline.newest &&
-      (start === -1 ? older : index >= start));
-  const count = items.filter(
-    (item, index) => gone.has(item.id) && wasUnread(item, index),
-  ).length;
-  if (count === 0) return opened;
-  const left = Math.max(opened.count - count, 0);
-  const first =
-    left === 0
-      ? null
-      : start === -1 || !gone.has(opened.firstUnreadId)
-        ? opened.firstUnreadId
-        : (items.slice(start).find((item) => !gone.has(item.id) && counts(item))
-            ?.id ?? null);
-  return { ...opened, firstUnreadId: first, count: left };
+  if (!baseline || opened.firstUnreadId === null)
+    return { count: opened.count, firstUnreadId: opened.firstUnreadId };
+  const left = [...baseline.unread].filter(([id]) => !deleted.has(id));
+  const beyond = baseline.complete
+    ? 0
+    : Math.max(opened.count - baseline.unread.size, 0);
+  const count = left.length + beyond;
+  if (count === 0) return { count, firstUnreadId: null };
+  if (beyond > 0 && !deleted.has(opened.firstUnreadId))
+    return { count, firstUnreadId: opened.firstUnreadId };
+  const first = left.reduce<[string, Position] | null>(
+    (oldest, entry) =>
+      oldest === null || isAfter(oldest[1], entry[1]) ? entry : oldest,
+    null,
+  );
+  return { count, firstUnreadId: first?.[0] ?? null };
 }
 
 function Stream(props: {
@@ -380,6 +433,7 @@ function Stream(props: {
     untracked(() => {
       if (!read || opened() !== null) return;
       opened.set({
+        readThrough: readPosition(read),
         firstUnreadId: read.firstUnreadId,
         count: read.unreadCount,
         baseline: null,
@@ -389,48 +443,36 @@ function Stream(props: {
     });
   });
 
-  // What the stream first lists while it shows is what a deletion is
-  // counted against.
+  // What the stream first lists while it shows, and what older pages add,
+  // is what was unread then.
   effect(() => {
     const items = state.items();
     const marked = opened();
-    if (!marked || marked.baseline || items.length === 0) return;
-    untracked(() =>
-      opened.set({
-        ...marked,
-        baseline: baselineOf(
-          marked,
-          items,
-          state.hasEarlier(),
-          state.countsUnread,
-        ),
-      }),
-    );
-  });
-
-  // A notification deleted meanwhile is no longer among the unread ones.
-  cleanup(
-    state.onDeleted((ids) => {
-      const marked = untracked(opened);
-      if (marked)
-        opened.set(
-          withoutDeleted(
+    if (!marked?.readThrough || items.length === 0) return;
+    const { readThrough } = marked;
+    untracked(() => {
+      const baseline = withOlder(
+        marked.baseline ??
+          baselineOf(
             marked,
-            untracked(state.items),
-            ids,
-            untracked(state.hasEarlier),
+            readThrough,
+            items,
+            state.hasEarlier(),
             state.countsUnread,
           ),
-        );
-    }),
-  );
+        readThrough,
+        items,
+        state.countsUnread,
+      );
+      if (baseline !== marked.baseline) opened.set({ ...marked, baseline });
+    });
+  });
+
+  /** What was unread when the section showed, less what was deleted. */
+  const marker = () => unreadMarker(opened(), state.deleted());
 
   const rows = () =>
-    buildTimelineRows(
-      state.items(),
-      state.markers(),
-      opened()?.firstUnreadId ?? null,
-    );
+    buildTimelineRows(state.items(), state.markers(), marker().firstUnreadId);
   /** The newest row is on screen: one added since the thread last
    * reported is not, until it reports it. A quiet group is one row: a
    * notification joining the last one counts as shown while the group's
@@ -456,7 +498,7 @@ function Stream(props: {
   });
 
   const jump = async () => {
-    const id = opened()?.firstUnreadId;
+    const id = marker().firstUnreadId;
     if (!id || jumping()) return;
     jumping.set(true);
     try {
@@ -480,7 +522,7 @@ function Stream(props: {
       );
   };
 
-  const unreadCount = () => opened()?.count ?? 0;
+  const unreadCount = () => marker().count;
 
   return (
     <Page
@@ -495,9 +537,7 @@ function Stream(props: {
       }
     >
       <If
-        when={
-          unreadCount() > 0 && !jumped() && opened()?.firstUnreadId !== null
-        }
+        when={unreadCount() > 0 && !jumped() && marker().firstUnreadId !== null}
       >
         <Row justify="center">
           <Button
