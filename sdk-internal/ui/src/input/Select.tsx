@@ -102,9 +102,10 @@ export function Select(props: SelectProps): JSX.Element {
         placeholder={props.placeholder}
         searchable={props.searchable}
         searchPlaceholder={label('search')}
-        searchAccessibilityLabel={label('search')}
+        searchAccessibilityLabel={`${label('search')} ${props.label}`}
         cleanable={props.clearable}
-        clearButtonAccessibilityLabel={label('clear')}
+        // The field's name too: a form has a clear button per field.
+        clearButtonAccessibilityLabel={`${label('clear')} ${props.label}`}
         clearButtonClass="absolute right-9 top-0 bottom-0 w-8 items-center justify-center pointer-coarse:right-10"
         clearButton={<Glyph icon={IconX} size="sm" color="muted-foreground" />}
         disabled={disabled()}
@@ -172,7 +173,8 @@ export function Combobox(props: ComboboxProps): JSX.Element {
         onChange={(event) => field.set(event.value)}
         placeholder={props.placeholder ?? label('search')}
         cleanable
-        clearButtonAccessibilityLabel={label('clear')}
+        // The field's name too: a form has a clear button per field.
+        clearButtonAccessibilityLabel={`${label('clear')} ${props.label}`}
         clearButton={<Glyph icon={IconX} size="sm" color="muted-foreground" />}
         clearButtonClass="w-8 self-stretch items-center justify-center"
         disabled={disabled()}

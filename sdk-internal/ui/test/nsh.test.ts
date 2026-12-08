@@ -91,9 +91,9 @@ describe.skipIf(!nsh)('with NSH', () => {
     );
   }, 240_000);
 
-  it('opens list items, follows their changes and keeps them across resizes', () => {
+  it('opens list items, follows their changes, keeps them across resizes and names clear buttons', () => {
     expect(run(['test', 'app/patterns.test.tsx'], fixture('patterns'))).toMatch(
-      /^ok\n[\s\S]*5 passed/,
+      /^ok\n[\s\S]*6 passed/,
     );
   }, 240_000);
 

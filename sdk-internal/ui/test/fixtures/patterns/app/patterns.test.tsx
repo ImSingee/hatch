@@ -51,3 +51,11 @@ test('updates a row as its item changes, keeping its control', async () => {
   await app.press('Water bed 2');
   await app.waitFor('label:Note for bed 2');
 });
+
+test('names the field each clear button clears', async () => {
+  const app = await open('./main.tsx');
+  await app.setViewport(1200, 800);
+  await app.press('Bed 0');
+  await app.waitFor('label:Clear Crop');
+  expect(app.shows('label:Clear Cover')).toBe(true);
+});

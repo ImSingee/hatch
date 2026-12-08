@@ -61,6 +61,10 @@ type Instance = {
   accent: string;
   /** Reading an App (`GetApp`) takes this long, in milliseconds. */
   appDelay: number;
+  /** Reading the theme (`GetTheme`) takes this long, in milliseconds. */
+  themeDelay: number;
+  /** Reading the theme fails. */
+  themeFails: boolean;
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -70,6 +74,8 @@ function instance(settings: Partial<Instance> = {}) {
     theme: 'paper',
     accent: '',
     appDelay: 0,
+    themeDelay: 0,
+    themeFails: false,
     ...settings,
   };
   const themeState = () => ({
@@ -115,7 +121,9 @@ function instance(settings: Partial<Instance> = {}) {
         state.language = String(body.language);
         return { preferences: { language: state.language } };
       case 'GetTheme':
-        return themeState();
+        return state.themeFails
+          ? { status: 503, body: { code: 'unavailable' } }
+          : themeState();
       case 'ListThemes':
         return { themes: THEMES };
       case 'SetTheme':
@@ -166,7 +174,12 @@ function instance(settings: Partial<Instance> = {}) {
       )?.[1];
       if (!method) return { status: 404, body: { code: 'not_found' } };
       const answer = rpc(method, JSON.parse(request.body ?? '{}'));
-      const delay = method === 'GetApp' ? state.appDelay : 0;
+      const delay =
+        method === 'GetApp'
+          ? state.appDelay
+          : method === 'GetTheme'
+            ? state.themeDelay
+            : 0;
       return 'status' in answer
         ? { ...(answer as StubResponse), delay }
         : { body: answer as StubResponse['body'], delay };
@@ -321,6 +334,30 @@ test('picks a theme and an accent where the host draws them', async () => {
   expect(posts(app, 'theme.changed')).toHaveLength(3);
 });
 
+test('keeps a saved theme over a read that answers after it', async () => {
+  // Both reads of the theme (the overview's and Appearance's) answer late,
+  // with the theme as it was before the save.
+  const { network, state } = instance({ themeDelay: 2_000 });
+  const app = await openMe({ network, host: host(), clock: {} });
+  await app.press('text:Appearance');
+  await app.press('text:Night garden');
+  await app.waitUntil(() => state.theme === 'night-garden');
+  await app.clock?.runFor(2_000);
+  await app.press('label:Back');
+  await app.waitFor('text:Night garden');
+  expect(app.shows('text:Paper')).toBe(false);
+});
+
+test('offers to read the theme again on Appearance', async () => {
+  const { network, state } = instance({ themeFails: true });
+  const app = await openMe({ network, host: host() });
+  await app.press('text:Appearance');
+  await app.waitFor('text:Night garden');
+  state.themeFails = false;
+  await app.press('label:Try again');
+  await app.waitFor('text:Teal');
+});
+
 test('shows the theme only, and signs out only in the host, without their capabilities', async () => {
   const { network } = instance();
   const app = await openMe({
@@ -355,6 +392,22 @@ test('signs out through the host once the user confirms', async () => {
   await app.waitFor(
     'text:Sign in to your Hatch instance in the app to see your chats.',
   );
+});
+
+test('signs no one out when another user signed in while it asked', async () => {
+  const { network } = instance();
+  const app = await openMe({ network, host: host() });
+  await app.press('label:Sign out');
+  await app.waitFor('text:Sign out?');
+  await app.host.send('hatch.host.session.changed', {
+    origin: ORIGIN,
+    token: 't2',
+    user: { id: 'u2', name: 'Blake', email: null },
+  });
+  await app.wait(100);
+  if (app.shows('text:Sign out?')) await app.press('label:Sign out >> nth=0');
+  await app.wait(100);
+  expect(calls(app, 'session.signOut')).toHaveLength(0);
 });
 
 test('says so when the host did not sign out', async () => {

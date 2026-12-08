@@ -89,10 +89,46 @@ function shortCommit(commit: string): string {
   return commit.slice(0, 7);
 }
 
+/** The user's theme, shared by the overview and the appearance page. A
+ * read that began before a save answers with the theme as it was, so it
+ * is dropped. */
+type ThemeStore = {
+  value: () => ThemeSettings | null;
+  failed: () => unknown;
+  read: (signal: AbortSignal) => void;
+  saved: (settings: ThemeSettings) => void;
+};
+
+function createThemeStore(ctx: Ctx): ThemeStore {
+  const value = signal<ThemeSettings | null>(null);
+  const failed = signal<unknown>(null);
+  let saves = 0;
+  return {
+    value,
+    failed,
+    read(abort) {
+      const since = saves;
+      failed.set(null);
+      ctx.instance.themeSettings(abort).then(
+        (settings) => {
+          if (since === saves) value.set(settings);
+        },
+        (error) => {
+          if (since === saves && !isCancelled(error)) failed.set(error);
+        },
+      );
+    },
+    saved(settings) {
+      saves++;
+      failed.set(null);
+      value.set(settings);
+    },
+  };
+}
+
 export function Me(props: { ctx: Ctx; language: LanguageState }) {
   const nav = createNavStack<Route>([{ name: 'me' }]);
-  /** The theme, shared by the overview and the appearance page. */
-  const theme = signal<ThemeSettings | null>(null);
+  const theme = createThemeStore(props.ctx);
   return (
     <NavStack stack={nav}>
       {(route) => {
@@ -119,7 +155,7 @@ export function Me(props: { ctx: Ctx; language: LanguageState }) {
 function Overview(props: {
   ctx: Ctx;
   language: LanguageState;
-  theme: ReturnType<typeof signal<ThemeSettings | null>>;
+  theme: ThemeStore;
   open: (name: 'notifications' | 'appearance') => void;
 }) {
   const { ctx, language } = props;
@@ -133,7 +169,6 @@ function Overview(props: {
   const build = signal<ServerBuild | null>(null);
   const mode = signal<MessageMode | null>(null);
   const modeFailed = signal<unknown>(null);
-  const themeFailed = signal<unknown>(null);
   const picking = signal<'language' | 'mode' | null>(null);
   const saving = signal(false);
   const signingOut = signal(false);
@@ -153,14 +188,7 @@ function Overview(props: {
       modeFailed.set(error),
     );
   };
-  const readTheme = () => {
-    themeFailed.set(null);
-    void settle(
-      instance.themeSettings(controller.signal),
-      props.theme.set,
-      (error) => themeFailed.set(error),
-    );
-  };
+  const readTheme = () => props.theme.read(controller.signal);
   void settle(instance.account(controller.signal), account.set);
   void settle(instance.userAvatar(ctx.user.id, controller.signal), avatar.set);
   void settle(instance.serverBuild(controller.signal), build.set);
@@ -216,7 +244,9 @@ function Overview(props: {
       confirmLabel: t('me.signOut'),
       destructive: true,
     });
-    if (!sure) return;
+    // Another user signed in while it asked: this screen is gone, and the
+    // host's sign-out would end their session.
+    if (!sure || controller.signal.aborted) return;
     signingOut.set(true);
     try {
       // The host ends every App session and sends `session.changed` with
@@ -322,7 +352,7 @@ function Overview(props: {
             <ListItem
               icon={IconPalette}
               title={t('me.appearance.title')}
-              value={props.theme()?.theme?.name ?? ''}
+              value={props.theme.value()?.theme?.name ?? ''}
               description={
                 host.themeChanged ? undefined : t('me.appearance.onWeb')
               }
@@ -354,7 +384,7 @@ function Overview(props: {
               />
             )}
           </If>
-          <If when={themeFailed()}>
+          <If when={props.theme.failed()}>
             {(error) => (
               <RetryNote
                 title={t('me.appearance.readFailed')}
@@ -469,10 +499,7 @@ function Swatch(props: { color: string }): JSX.Element {
 
 /** The user's theme and accent, which every client draws (the host
  * applies them: `theme`, 1.4). */
-function Appearance(props: {
-  ctx: Ctx;
-  theme: ReturnType<typeof signal<ThemeSettings | null>>;
-}) {
+function Appearance(props: { ctx: Ctx; theme: ThemeStore }) {
   const { ctx } = props;
   const controller = new AbortController();
   cleanup(() => controller.abort());
@@ -484,10 +511,7 @@ function Appearance(props: {
     ctx.instance.themes(controller.signal).then(themes.set, (error) => {
       if (!isCancelled(error)) failed.set(error);
     });
-    if (!props.theme())
-      ctx.instance
-        .themeSettings(controller.signal)
-        .then(props.theme.set, () => undefined);
+    if (!props.theme.value()) props.theme.read(controller.signal);
   };
   read();
 
@@ -495,7 +519,7 @@ function Appearance(props: {
     if (saving()) return;
     saving.set(true);
     try {
-      props.theme.set(await ctx.instance.setTheme(change, controller.signal));
+      props.theme.saved(await ctx.instance.setTheme(change, controller.signal));
       // The host reads the theme again and draws it, here and in Apps.
       ctx.host.themeChanged?.();
     } catch (error) {
@@ -516,7 +540,20 @@ function Appearance(props: {
           title={t('me.appearance.accent')}
           description={t('me.appearance.accentDescription')}
         >
-          <If when={props.theme()} else={<Skeleton />}>
+          <If
+            when={props.theme.value()}
+            else={
+              props.theme.failed() ? (
+                <RetryNote
+                  title={t('me.appearance.readFailed')}
+                  description={errorText(props.theme.failed())}
+                  onRetry={() => props.theme.read(controller.signal)}
+                />
+              ) : (
+                <Skeleton />
+              )
+            }
+          >
             {(settings) => (
               <List
                 items={[
@@ -588,7 +625,7 @@ function Appearance(props: {
                     disabled={saving() || !theme().valid}
                     control={
                       <Row gap="sm" align="center">
-                        {chosen(props.theme()?.theme?.id === theme().id)}
+                        {chosen(props.theme.value()?.theme?.id === theme().id)}
                         <Swatch color={theme().primary} />
                       </Row>
                     }

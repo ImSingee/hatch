@@ -45,6 +45,10 @@ function launchedFromPush(): PushOpenedEvent | null {
   return { notificationId: value.notificationId };
 }
 
+/** How long the harness waits for the instance to revoke the token: less
+ * than the UI waits for `session.signOut` (`SIGN_OUT_TIMEOUT_MS`). */
+const SIGN_OUT_DEADLINE_MS = 20_000;
+
 /** How long the stand-in widget takes to start, and to refresh. */
 const WIDGET_START_MS = 400;
 const WIDGET_REFRESH_MS = 700;
@@ -98,16 +102,22 @@ export function mockHost(): HostApi {
   const openedListeners = new Set<(event: PushOpenedEvent) => void>();
   const closedListeners = new Set<(event: AppsClosedEvent) => void>();
 
+  /** Reads of the theme so far: only the newest one is drawn. */
+  let themeReads = 0;
   /** Draws the user's theme as a native host does: the instance's
    * `/api/theme/native`, read with the session's token. */
   async function followTheme(): Promise<void> {
     const now = session;
     if (!now) return;
+    const read = ++themeReads;
     try {
       const response = await fetch(`${now.origin}/api/theme/native`, {
         headers: { authorization: `Bearer ${now.token}` },
       });
-      if (response.ok) applyHostTheme(await response.json());
+      if (!response.ok) return;
+      const theme = await response.json();
+      // A save after this read began asked for a newer one.
+      if (read === themeReads) applyHostTheme(theme);
     } catch (error) {
       console.warn(`platform-ui dev: no theme: ${String(error)}`);
     }
@@ -318,9 +328,14 @@ export function mockHost(): HostApi {
       if (!now) return true;
       // Revokes the token, as a host does before it forgets it; the
       // harness takes no new one until `pnpm platform-ui:sign-in`.
+      // Within the UI's wait for the answer; past it the harness forgets
+      // the session anyway, as a host does offline.
+      const deadline = new AbortController();
+      const timer = setTimeout(() => deadline.abort(), SIGN_OUT_DEADLINE_MS);
       try {
         await fetch(`${now.origin}/api/auth/sign-out`, {
           method: 'POST',
+          signal: deadline.signal,
           headers: {
             authorization: `Bearer ${now.token}`,
             'content-type': 'application/json',
@@ -330,6 +345,8 @@ export function mockHost(): HostApi {
         });
       } catch (error) {
         console.warn(`platform-ui dev: sign-out failed: ${String(error)}`);
+      } finally {
+        clearTimeout(timer);
       }
       closeEverySession();
       push = { enabled: false, permission: push.permission };
