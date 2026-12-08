@@ -146,7 +146,10 @@ export function NotificationHistory(props: {
         // An edit between the two reads kept the version read as current:
         // read both again, so none shows twice and the new one is there.
         const newest = page.versions[0]?.revision ?? 0;
-        if (newest < item.revision || attempt === 3) break;
+        if (newest < item.revision) break;
+        // Edits kept landing: what was shown stays, under Try again.
+        if (attempt === 3)
+          throw new UiError('conflict', 'The history kept changing.');
       }
       const kept = earlier();
       const unchanged =

@@ -1234,6 +1234,50 @@ test('reads the history again when an edit lands between its two reads', async (
   expect(app.shows('text:4 versions')).toBe(true);
 });
 
+test('keeps the history shown when edits land between each pair of its reads', async () => {
+  const server = instance();
+  const tomatoes = pagedHistory(server, 3);
+  const pages = server.revisions!;
+  let editing = false;
+  server.revisions = (request) => {
+    // Each time, an edit saves the version the notification was just read
+    // at.
+    if (editing && !request.cursor) {
+      const revision = (tomatoes.revision as number) + 1;
+      Object.assign(tomatoes, {
+        revision,
+        earlierVersions: revision - 1,
+        body: `Edit ${revision} of the tomatoes.`,
+      });
+    }
+    return pages(request);
+  };
+  const app = await openNotifications(server);
+  await app.press('text:Edited 2 times · View history');
+  await app.waitFor('text:Version 2 of the tomatoes.');
+  editing = true;
+  const reads = server.rpc('GetNotification').length;
+  server.events.push(
+    JSON.stringify({ type: 'notification.updated', notificationId: 'n4' }),
+  );
+  for (
+    let step = 0;
+    step < 80 && server.rpc('GetNotification').length < reads + 3;
+    step += 1
+  )
+    await app.wait(500);
+  await app.waitFor('text:Try again');
+  // No mixed pair: what was read before stays.
+  expect(app.shows('text:Bed 3 has 16 ripe tomatoes.')).toBe(true);
+  expect(app.shows('text:3 versions')).toBe(true);
+  expect(app.shows('text:Version 6 of the tomatoes.')).toBe(false);
+  editing = false;
+  await app.press('text:Try again');
+  await app.waitFor('text:Edit 6 of the tomatoes.');
+  expect(app.shows('text:Version 5 of the tomatoes.')).toBe(true);
+  expect(app.shows('text:Try again')).toBe(false);
+});
+
 test('opens an App a notification links to, at its route, past a search', async () => {
   const server = instance();
   const app = await openNotifications(server, {

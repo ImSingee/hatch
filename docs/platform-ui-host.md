@@ -85,8 +85,9 @@ Tests:
   there, and an edit that redraws the card, delete (here and elsewhere,
   under a page pushed meanwhile), a detail or history read again that
   failed, versions (paged on only from the first page that gave the
-  cursor, kept when read again unchanged, and read again when an edit
-  lands between the two reads), App links,
+  cursor, kept when read again unchanged, read again when an edit lands
+  between the two reads, and kept under Try again when edits keep
+  landing), App links,
   push settings with and without `hatch.host.push` (a read older than a
   change shown left out, and a failed one read again), an opened push before
   and after the section showed, and the phone's tab badge.
