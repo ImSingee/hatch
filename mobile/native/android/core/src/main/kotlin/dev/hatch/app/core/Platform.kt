@@ -337,8 +337,25 @@ class PlatformClient(
         }
 
         /** Reads a whole `GetAppPackage` stream, checked against its size and SHA-256. */
-        fun readPackage(body: ByteArray, hasher: PackageHasher): Pair<AppPackageInfo, ByteArray> {
-            var info: AppPackageInfo? = null
+        fun readPackage(body: ByteArray, hasher: PackageHasher): Pair<AppPackageInfo, ByteArray> =
+            readStream(body, hasher, ::packageInfo) { it.size to it.sha256 }
+
+        /** Reads a whole `GetPlatformUiPackage` stream, checked against its size and SHA-256. */
+        fun readPlatformUiPackage(body: ByteArray, hasher: PackageHasher): Pair<PlatformUiPackageInfo, ByteArray> =
+            readStream(body, hasher, PlatformUiPackageInfo::parse) { it.size to it.sha256 }
+
+        /**
+         * Reads a package stream (`GetAppPackage`, `GetPlatformUiPackage`): one description, then the bytes in
+         * order. With [expected], they must match the size and SHA-256 it names; without, the stream carries none
+         * (a description alone).
+         */
+        fun <Info : Any> readStream(
+            body: ByteArray,
+            hasher: PackageHasher,
+            describe: (Map<*, *>) -> Info?,
+            expected: ((Info) -> Pair<Int, String>)?,
+        ): Pair<Info, ByteArray> {
+            var info: Info? = null
             val bytes = ByteArrayOutputStream()
             var ended = false
             for (frame in frames(body)) {
@@ -354,11 +371,13 @@ class PlatformClient(
                 when {
                     description != null -> {
                         if (info != null) throw PlatformException("internal", message = "The package stream described it twice.")
-                        info = packageInfo(description)
+                        info = describe(description)
                             ?: throw PlatformException("internal", message = "The package stream described it wrongly.")
                     }
                     chunk != null -> {
-                        if (info == null) throw PlatformException("internal", message = "The package stream sent bytes first.")
+                        if (info == null || expected == null) {
+                            throw PlatformException("internal", message = "The package stream sent bytes it should not.")
+                        }
                         val data = Base64.getDecoder().decode(chunk)
                         hasher.update(data)
                         bytes.write(data)
@@ -368,8 +387,11 @@ class PlatformClient(
             }
             val described = info
             if (!ended || described == null) throw PlatformException("internal", message = "The package stream ended early.")
-            if (bytes.size() != described.size || hasher.hexDigest() != described.sha256) {
-                throw PlatformException("data_loss", message = "The package does not match its size and SHA-256.")
+            if (expected != null) {
+                val (size, sha256) = expected(described)
+                if (bytes.size() != size || hasher.hexDigest() != sha256) {
+                    throw PlatformException("data_loss", message = "The package does not match its size and SHA-256.")
+                }
             }
             return described to bytes.toByteArray()
         }
@@ -473,4 +495,37 @@ class PlatformClient(
         }
         return info
     }
+
+    private fun platformUiStream(descriptionOnly: Boolean): ByteArray {
+        val response =
+            transport.send(
+                HttpRequest(
+                    "POST",
+                    url("hatch.platform.v1.ServerService", "GetPlatformUiPackage"),
+                    headers("application/connect+json"),
+                    envelope(Json.stringify(mapOf("descriptionOnly" to descriptionOnly)).toByteArray()),
+                    timeoutMillis = if (descriptionOnly) 30_000 else 120_000,
+                )
+            )
+        if (response.status !in 200..299) {
+            throw error(runCatching { Json.parse(String(response.body)) as? Map<*, *> }.getOrNull(), response.status)
+        }
+        return response.body
+    }
+
+    /**
+     * What the instance's platform UI package is now, without its bytes: what a host compares its cached copy
+     * with. Throws [PlatformException] (`PLATFORM_UI_UNAVAILABLE`, `unimplemented` on an older instance).
+     */
+    fun describePlatformUi(): PlatformUiPackageInfo =
+        readStream(platformUiStream(descriptionOnly = true), NoHasher, PlatformUiPackageInfo::parse, null).first
+
+    /**
+     * Downloads the instance's platform UI package: its description and its bytes, whole and matching its size
+     * and SHA-256. Nothing else is checked yet: the caller writes the bytes to a staging file, opens it in the
+     * instance's trust store, runs [PlatformUiCheck], and only then moves it into its cache
+     * (`docs/platform-ui-host.md`, "Caching it").
+     */
+    fun downloadPlatformUi(hasher: PackageHasher): Pair<PlatformUiPackageInfo, ByteArray> =
+        readPlatformUiPackage(platformUiStream(descriptionOnly = false), hasher)
 }

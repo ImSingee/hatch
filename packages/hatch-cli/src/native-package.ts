@@ -147,7 +147,7 @@ export function parseNativePackageCommand(
   );
 }
 
-async function exists(file: string): Promise<boolean> {
+export async function exists(file: string): Promise<boolean> {
   return lstat(file).then(
     () => true,
     (error: NodeJS.ErrnoException) => {
@@ -162,7 +162,7 @@ async function exists(file: string): Promise<boolean> {
  * `replace` an existing file is never overwritten, also one another process
  * created while the package downloaded (`output_exists`).
  */
-async function writeWhole(
+export async function writeWhole(
   file: string,
   bytes: Uint8Array,
   replace: boolean,
@@ -202,7 +202,7 @@ export function trustFiles(trust: RuntimeTrustView): Record<string, string> {
 
 export function trustText(trust: RuntimeTrustView): string {
   if (!trust.initialized)
-    return 'No native package has been signed on this instance yet; its keys are created with the first native deployment.';
+    return 'No native package has been signed on this instance yet; its keys are created with the first one (a native deployment, or the platform UI package).';
   return [
     `App ids: ${trust.appIdPattern}`,
     ...trust.roots.map((root) => `root ${root.keyId}  ${root.publicKey}`),

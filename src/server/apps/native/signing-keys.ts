@@ -2,9 +2,11 @@
  * Server-only: the instance's package signing keys, in `HATCH_DATA_DIR/keys`.
  *
  * A root key certifies release keys and signs revocation lists; the active
- * release key signs every native App package. Native shells trust the root
+ * release key signs every native App package and the platform UI package
+ * (`~server/platform-ui/package`). Native shells trust the root
  * (`GetAppRuntimeTrust`), so release keys can rotate under it. The set is
- * created when the first native deployment goes live, once per instance:
+ * created when the first package is signed (a native deployment goes live,
+ * or a host asks for the platform UI), once per instance:
  * concurrent first creations, also on other platform processes sharing the
  * data directory, end with one set. Secret keys never leave this directory;
  * nothing here reads them except to hand their paths to `hatch-nshpkg`.
@@ -87,7 +89,7 @@ async function readState(): Promise<SigningKeyState | null> {
   return state;
 }
 
-/** The key set, or null before the first native deployment went live. */
+/** The key set, or null before the first package was signed. */
 export function readSigningKeys(): Promise<SigningKeyState | null> {
   return readState();
 }
@@ -214,7 +216,8 @@ async function lockedState(): Promise<SigningKeyState> {
     throw keysError(
       'signingKeys.uninitialized',
       'This instance has no package signing keys yet; they are created when ' +
-        'the first native deployment goes live.',
+        'the first package is signed (a native deployment goes live, or a ' +
+        'host asks for the platform UI package).',
     );
   }
   return finishPending(state);
@@ -506,7 +509,7 @@ const revocationsBodySchema = z.object({
 });
 
 export type RuntimeTrust = {
-  /** False until the first native deployment went live. */
+  /** False until the first package was signed. */
   initialized: boolean;
   appIdPattern: string;
   roots: { keyId: string; publicKey: string }[];

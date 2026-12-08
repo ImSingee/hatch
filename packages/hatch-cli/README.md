@@ -829,8 +829,8 @@ first, so the root signs the next revocation list with that key added and its
 secret key is deleted. If finishing it fails again, the command prints the
 trust material as it stands (the key shows `revoked` only if the new list was
 already written), and the next change or trust read retries what is left.
-`initialized` is false and the lists are empty until the first native
-deployment created the instance's keys. `--out-dir` writes
+`initialized` is false and the lists are empty until the first signed package
+(a native deployment, or `server platform-ui`) created the instance's keys. `--out-dir` writes
 `root-<keyId>.pub`, `release-<keyId>.cert` and `revocations.json` there,
 replacing files of those names, and adds their paths as `files`. Relative
 `--out` and `--out-dir` paths are read against `--workdir` (default: the
@@ -1286,6 +1286,48 @@ deploy with `--local`.
 
 Local rejections exit 2: `invalid_arguments` (a missing or unknown operation,
 an unknown flag or a positional argument).
+
+### Platform UI package
+
+```sh
+hatch server platform-ui --json
+hatch server platform-ui --out platform-ui.nshpkg --json
+hatch app runtime-trust --out-dir trust
+nsh verify --root trust/root-<keyId>.pub --revocations trust/revocations.json platform-ui.nshpkg
+```
+
+`server platform-ui` shows the signed platform UI package the instance serves
+to the native desktop, iOS and Android apps, built with the instance so that
+it matches its version: `{ nshAppId, version, build, hostApi, commit,
+commitTime, nshVersion, sha256, size, keyId, bytecode }`. `nshAppId` is
+`dev.hatch.app.platform-ui`. `version` is
+`<release>+hostapi.<major>.<minor>.<commit>`, and `hostApi` is the same
+`{ major, minor }`: the host contract the UI was built for. It runs on a host
+that serves that major, whatever its minor. `build` grows whenever the
+instance serves a different UI (another instance build, also after a rollback);
+a key rotation re-signs the same build. `commit` and
+`commitTime` are the instance build's, as `server info` prints them (`null`
+without one). `keyId` is the release key that signed it, the one that signs
+native App packages, so `app runtime-trust` verifies it.
+
+Without `--out` only the description is fetched. `--out` downloads the
+package and writes it in one rename after its size and SHA-256 match the
+description, then prints the description with `path`. `--out -` writes the
+bytes to stdout instead. The first request signs the package with the active
+release key, and after a rotation the next one signs it with the new key. If
+no native deployment has created the instance's signing keys yet, the first
+request creates them. See `docs/platform-ui-host.md` for what hosts check.
+
+Errors: a positional argument, `--force` without `--out`, an empty `--out`,
+and `--out -` with `--json` or `--force` exit 2 with `invalid_arguments`
+before any request. An existing `--out` file without `--force` exits 6 with
+`output_exists`. `PLATFORM_UI_UNAVAILABLE` (the instance was built without
+the package, or its description is unreadable; from source, run
+`pnpm build:platform-ui`) exits 6. `PLATFORM_UI_CHANGED` (the instance began
+serving another build while answering, during a rolling upgrade) exits 6 and
+can be retried as is. A download
+that does not match its announced size and SHA-256 writes nothing and exits 7
+with `package_incomplete`.
 
 ## Notifications
 

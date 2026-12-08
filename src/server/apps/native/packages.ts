@@ -26,7 +26,11 @@ import { WORKSPACE_ROOT, deploymentArtifactDir } from '~agent/paths';
 import { AppError } from '~server/errors';
 import { NATIVE_PACKAGE_APP_VERSION } from '../../../app-build/format';
 import { nshAppId } from './nsh-config';
-import { NATIVE_PACKAGE_INPUT_DIR, runNshpkg } from './nshpkg';
+import {
+  NATIVE_PACKAGE_INPUT_DIR,
+  NshpkgRefusedError,
+  runNshpkg,
+} from './nshpkg';
 import {
   activeReleaseKeyFiles,
   ensureSigningKeys,
@@ -145,11 +149,58 @@ function carriesBytecode(bytes: Buffer): boolean {
 
 const packing = new Map<string, Promise<void>>();
 
+/**
+ * A package input to sign: `stem` names its build and source (a deployment,
+ * an input digest), and the release key's id completes the file name in
+ * `dir`, so each key signs its own file.
+ */
+export type PackTarget = {
+  dir: string;
+  stem: string;
+  inputDir: string;
+  nshAppId: string;
+  appVersion: string;
+  build: number;
+  /**
+   * The SHA-256 of the `package-input.json` the package must be packed
+   * from, when the caller described the input by it: a package of any other
+   * input is refused (`mismatch`) and never kept.
+   */
+  inputSha256?: string;
+};
+
+/** What describes a signed package, without its bytes. */
+export type SignedPackageFacts = {
+  sha256: string;
+  size: number;
+  /** Id of the release key that signed it. */
+  keyId: string;
+  /** Whether it carries bytecode. */
+  bytecode: boolean;
+};
+
+/** A signed package, as `signedPackage` read it. */
+export type SignedPackage = SignedPackageFacts & { bytes: Buffer };
+
+/**
+ * The digest and bytecode of each package file this process read, by path,
+ * with the file's identity then, so a description alone does not read and
+ * hash the whole package again. A file packed again under the same name is
+ * a new file (another inode or time), so it is read again.
+ */
+const facts = new Map<
+  string,
+  { stamp: string; sha256: string; size: number; bytecode: boolean }
+>();
+
+function stampOf(stat: { ino: number; size: number; mtimeMs: number }) {
+  return `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+}
+
 /** Pack and sign `file` unless it exists; the first one written wins. */
 async function ensurePackage(
-  appId: string,
   file: string,
-  live: Awaited<ReturnType<typeof liveInput>>,
+  target: PackTarget,
   key: ReturnType<typeof activeReleaseKeyFiles>,
 ): Promise<void> {
   const exists = await fs
@@ -163,16 +214,16 @@ async function ensurePackage(
       const staged = path.join(path.dirname(file), `.pack-${randomUUID()}`);
       try {
         await fs.mkdir(path.dirname(file), { recursive: true });
-        await runNshpkg([
+        const packed = await runNshpkg<{ inputSha256?: unknown }>([
           'pack',
           '--input',
-          live.inputDir,
+          target.inputDir,
           '--id',
-          nshAppId(appId),
+          target.nshAppId,
           '--app-version',
-          NATIVE_PACKAGE_APP_VERSION,
+          target.appVersion,
           '--build',
-          String(live.build),
+          String(target.build),
           '--key',
           key.secret,
           '--cert',
@@ -182,6 +233,18 @@ async function ensurePackage(
           '--out',
           staged,
         ]);
+        // `pack` read the input's files against that description, so its
+        // hash names what it packed.
+        if (
+          target.inputSha256 !== undefined &&
+          packed.inputSha256 !== target.inputSha256
+        )
+          throw new NshpkgRefusedError(
+            'mismatch',
+            typeof packed.inputSha256 === 'string'
+              ? `the input packed is ${packed.inputSha256}, the platform described ${target.inputSha256}`
+              : 'hatch-nshpkg did not name the input it packed: rebuild it with `pnpm nshpkg:build`',
+          );
         await fs.link(staged, file).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== 'EEXIST') throw error;
         });
@@ -218,10 +281,101 @@ async function pruneOthers(
         const named = Number(match[1]);
         return named < build || (named === build && olderKeys.has(match[2]));
       })
-      .map((name) =>
-        fs.rm(path.join(dir, name), { force: true }).catch(() => {}),
-      ),
+      .map((name) => {
+        facts.delete(path.join(dir, name));
+        return fs.rm(path.join(dir, name), { force: true }).catch(() => {});
+      }),
   );
+}
+
+/**
+ * The package `resolve` names, packed and signed with the active release
+ * key now if it was not yet. Creates the instance's signing keys the first
+ * time. `resolve` runs again when what it names changed while packing.
+ * With `{ bytes: false }` it describes the package without reading it,
+ * when this process read the same file before.
+ */
+export async function signedPackage<T extends PackTarget>(
+  resolve: () => Promise<T>,
+  options: { bytes: false },
+): Promise<{ target: T; signed: SignedPackageFacts & { bytes?: Buffer } }>;
+export async function signedPackage<T extends PackTarget>(
+  resolve: () => Promise<T>,
+  options?: { bytes: true },
+): Promise<{ target: T; signed: SignedPackage }>;
+export async function signedPackage<T extends PackTarget>(
+  resolve: () => Promise<T>,
+  options: { bytes: boolean } = { bytes: true },
+): Promise<{ target: T; signed: SignedPackageFacts & { bytes?: Buffer } }> {
+  for (let attempt = 1; ; attempt++) {
+    const target = await resolve();
+    const state = await ensureSigningKeys();
+    const key = activeReleaseKeyFiles(state);
+    const file = path.join(target.dir, `${target.stem}-${key.id}.nshpkg`);
+    try {
+      await ensurePackage(file, target, key);
+    } catch (error) {
+      // A rotation that revoked this key deleted its secret while the
+      // package was being signed with it: sign with the key active now. A
+      // state that cannot be read confirms nothing; the pack error stands.
+      const now = await readSigningKeys().catch(() => null);
+      if (now && now.activeReleaseKeyId !== key.id && attempt < 5) continue;
+      throw error;
+    }
+    let read: { facts: SignedPackageFacts; bytes?: Buffer };
+    try {
+      read = await readPackage(file, key.id, options.bytes);
+    } catch (error) {
+      // A newer build (here or on another process) pruned this one between
+      // packing and reading: serve what is current now.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && attempt < 5)
+        continue;
+      throw error;
+    }
+    const keys = state.releaseKeys.map((release) => release.id);
+    await pruneOthers(
+      target.dir,
+      target.build,
+      path.basename(file),
+      new Set(keys.slice(0, keys.indexOf(key.id))),
+    );
+    return {
+      target,
+      signed: read.bytes
+        ? { ...read.facts, bytes: read.bytes }
+        : { ...read.facts },
+    };
+  }
+}
+
+/** A package file's facts, and its bytes when `withBytes` or not known. */
+async function readPackage(
+  file: string,
+  keyId: string,
+  withBytes: boolean,
+): Promise<{ facts: SignedPackageFacts; bytes?: Buffer }> {
+  if (!withBytes) {
+    const known = facts.get(file);
+    const stat = await fs.stat(file);
+    if (known && known.stamp === stampOf(stat)) {
+      const { sha256, size, bytecode } = known;
+      return { facts: { sha256, size, bytecode, keyId } };
+    }
+  }
+  const handle = await fs.open(file, 'r');
+  try {
+    const stat = await handle.stat();
+    const bytes = await handle.readFile();
+    const read = {
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      size: bytes.length,
+      bytecode: carriesBytecode(bytes),
+    };
+    facts.set(file, { stamp: stampOf(stat), ...read });
+    return { facts: { ...read, keyId }, bytes };
+  } finally {
+    await handle.close();
+  }
 }
 
 /**
@@ -231,55 +385,24 @@ async function pruneOthers(
 export async function liveNativePackage(
   appId: string,
 ): Promise<LiveNativePackage> {
-  for (let attempt = 1; ; attempt++) {
+  const { target: live, signed } = await signedPackage(async () => {
     const live = await liveInput(appId);
-    const state = await ensureSigningKeys();
-    const key = activeReleaseKeyFiles(state);
-    const dir = appNativePackagesDir(appId);
-    const file = path.join(
-      dir,
-      `${live.build}-${live.deploymentId}-${key.id}.nshpkg`,
-    );
-    try {
-      await ensurePackage(appId, file, live, key);
-    } catch (error) {
-      // A rotation that revoked this key deleted its secret while the
-      // package was being signed with it: sign with the key active now. A
-      // state that cannot be read confirms nothing; the pack error stands.
-      const now = await readSigningKeys().catch(() => null);
-      if (now && now.activeReleaseKeyId !== key.id && attempt < 5) continue;
-      throw error;
-    }
-    let bytes: Buffer;
-    try {
-      bytes = await fs.readFile(file);
-    } catch (error) {
-      // A newer activation (here or on another process) pruned this build
-      // between packing and reading: serve what is live now.
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && attempt < 5)
-        continue;
-      throw error;
-    }
-    const keys = state.releaseKeys.map((release) => release.id);
-    await pruneOthers(
-      dir,
-      live.build,
-      path.basename(file),
-      new Set(keys.slice(0, keys.indexOf(key.id))),
-    );
     return {
-      appId,
-      deploymentId: live.deploymentId,
-      version: live.version,
-      build: live.build,
-      nshVersion: live.nshVersion,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-      size: bytes.length,
-      keyId: key.id,
-      bytecode: carriesBytecode(bytes),
-      bytes,
+      ...live,
+      dir: appNativePackagesDir(appId),
+      stem: `${live.build}-${live.deploymentId}`,
+      nshAppId: nshAppId(appId),
+      appVersion: NATIVE_PACKAGE_APP_VERSION,
     };
-  }
+  });
+  return {
+    appId,
+    deploymentId: live.deploymentId,
+    version: live.version,
+    build: live.build,
+    nshVersion: live.nshVersion,
+    ...signed,
+  };
 }
 
 /**

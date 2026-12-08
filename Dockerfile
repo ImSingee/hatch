@@ -75,8 +75,15 @@ COPY patches ./patches
 RUN pnpm install --frozen-lockfile
 
 # --- Build the platform (Nitro node server) + the Agent Runner bundle --------
+# The build also makes the platform UI package the instance serves to the
+# native apps (scripts/build-platform-ui.ts), with the pinned nsh and
+# hatch-nshpkg from the stages above.
 FROM base AS build
 COPY --from=deps /app/node_modules ./node_modules
+COPY --from=nsh /opt/nsh /opt/nsh
+COPY --from=nshpkg /build/target/release/hatch-nshpkg /opt/hatch-nshpkg/hatch-nshpkg
+ENV HATCH_NSH_BIN=/opt/nsh/bin/nsh
+ENV HATCH_NSHPKG_BIN=/opt/hatch-nshpkg/hatch-nshpkg
 COPY . .
 ARG HATCH_BUILD_COMMIT
 ARG HATCH_BUILD_COMMIT_TIME

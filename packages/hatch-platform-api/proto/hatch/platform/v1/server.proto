@@ -5,6 +5,13 @@ package hatch.platform.v1;
 // The platform server that answers these RPCs.
 service ServerService {
   rpc GetServerInfo(GetServerInfoRequest) returns (GetServerInfoResponse);
+  // The signed platform UI package this instance serves to the native
+  // hosts, built with the instance and matching its version: a description,
+  // then its bytes in chunks (none with `description_only`). It is signed by
+  // the release key that signs native App packages, and verifies against
+  // the same trust (`AppService.GetAppRuntimeTrust`). The first request
+  // signs it, and creates the instance's signing keys if none exist yet.
+  rpc GetPlatformUiPackage(GetPlatformUiPackageRequest) returns (stream GetPlatformUiPackageResponse);
 }
 
 // Source revision the running server was built from. A field is left out
@@ -43,4 +50,55 @@ message GetServerInfoRequest {}
 message GetServerInfoResponse {
   ServerInfo server = 1;
   BuilderStatus builder = 2;
+}
+
+message GetPlatformUiPackageRequest {
+  // Send the description only, without the bytes: what a host with a
+  // cached copy compares, by `sha256`, before it downloads.
+  bool description_only = 1;
+}
+
+// The host contract version a platform UI package is built for. It runs on
+// a host that serves `major`; a minor only adds optional calls, which the
+// UI checks before it uses them, so a host of any minor of `major` runs it.
+message PlatformUiHostApi {
+  uint32 major = 1;
+  uint32 minor = 2;
+}
+
+// A signed platform UI package.
+message PlatformUiPackage {
+  // The NSH app id it is signed for, `dev.hatch.app.platform-ui`.
+  string nsh_app_id = 1;
+  // `<release>+hostapi.<major>.<minor>.<commit>` (the commit's first 12
+  // digits, or `dev`). The package header signs it, so a host reads the
+  // host contract from the verified package too.
+  string version = 2;
+  // Its build number. It grows whenever this instance serves another
+  // package input, also after the instance is rolled back to an older
+  // release, so it never goes back.
+  uint32 build = 3;
+  PlatformUiHostApi host_api = 4;
+  // The instance build's revision, as `GetServerInfo` reports it; left out
+  // when the build recorded none.
+  optional string commit = 5;
+  optional string commit_time = 6;
+  // The NSH release it was built with: hosts need this runtime or newer.
+  string nsh_version = 7;
+  // SHA-256 (hex) of the whole package: its identity for revocation.
+  string sha256 = 8;
+  uint32 size = 9;
+  // The release key that signed it (`GetAppRuntimeTrust`).
+  string key_id = 10;
+  // Whether it carries bytecode for `nsh_version`'s runtime.
+  bool bytecode = 11;
+}
+
+// The first message carries `package`, the others `chunk`s of its bytes in
+// order; their SHA-256 is `package.sha256`.
+message GetPlatformUiPackageResponse {
+  oneof part {
+    PlatformUiPackage package = 1;
+    bytes chunk = 2;
+  }
 }

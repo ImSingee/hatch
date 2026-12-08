@@ -54,6 +54,7 @@ The capabilities below never had an Agent Tool.
 | Agent chats      | agent session list / rename / delete                                                                | AgentService/ListSessions (paged, with each chat's activity; `--app` takes an App id or current slug), RenameSession, DeleteSession; a Run cannot delete the chat it runs in                                                                    |
 | Preferences      | preferences get / set                                                                               | PreferenceService Agent, Desk and InterfacePreferences; queue/steer default, background time, UI language                                                                                                                                       |
 | Server info      | server info                                                                                         | ServerService/GetServerInfo; commit and commit time of the running server build, as on Settings → About                                                                                                                                         |
+| Platform UI      | server platform-ui                                                                                  | ServerService/GetPlatformUiPackage; the signed platform UI package the native hosts load (version, host contract, build, digest, release key), and the package itself with `--out`                                                              |
 
 `frontend` in `app get` reports how the live deployment's frontend runs:
 `runtime` is `web` (a React page) or `native` (NSH TSX in the platform's
@@ -431,6 +432,15 @@ own linked module, not the package. Sessions, API keys and Run JWTs have the
 same authority, and no operation is bound to a device or browser. `app get`
 shows the live frontend's `frontend.runtime`, `frontend.nshVersion` and
 `frontend.packageBuild`.
+
+`hatch server platform-ui [--out <path|->]` calls
+`ServerService/GetPlatformUiPackage` (`src/server/platform-ui/package.ts`,
+the same service the native hosts call): without `--out` it prints the
+description of the signed platform UI package the instance serves (version,
+host contract, build, SHA-256, release key), and with `--out` it writes the
+`.nshpkg` whole after its size and SHA-256 match. It is read-only except
+that the first request signs the package, and creates the signing keys if
+none exist. No Web UI shows it, and it is bound to no device or browser.
 
 `hatch app release-key rotate [--revoke-previous --yes] [--expect-active
 <key-id>]` calls

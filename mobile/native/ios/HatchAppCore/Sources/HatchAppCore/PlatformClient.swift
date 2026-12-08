@@ -207,8 +207,19 @@ public final class PlatformClient: @unchecked Sendable {
     /// Reads a whole `GetAppPackage` stream: the description, then the bytes,
     /// checked against its size and SHA-256 before anything is returned.
     public static func readPackage<H: PackageHasher>(_ body: Data, hasher: H) throws -> (AppPackageInfo, Data) {
+        let (info, bytes) = try readStream(body, hasher: hasher, describe: packageInfo, bytes: { ($0.size, $0.sha256) })
+        return (info, bytes)
+    }
+
+    /// Reads a package stream (`GetAppPackage`, `GetPlatformUiPackage`): one
+    /// description, then the bytes in order. With `bytes`, they must match
+    /// the size and SHA-256 it names; without, the stream carries none (a
+    /// description alone).
+    static func readStream<Info, H: PackageHasher>(
+        _ body: Data, hasher: H, describe: ([String: Any]) -> Info?, bytes expected: ((Info) -> (Int, String))?
+    ) throws -> (Info, Data) {
         var hasher = hasher
-        var info: AppPackageInfo?
+        var info: Info?
         var bytes = Data()
         var ended = false
         for frame in try frames(body) {
@@ -222,13 +233,13 @@ public final class PlatformClient: @unchecked Sendable {
                 break
             }
             if let description = object?["package"] as? [String: Any] {
-                guard info == nil, let parsed = packageInfo(description) else {
+                guard info == nil, let parsed = describe(description) else {
                     throw PlatformError(code: "internal", message: "The package stream described it wrongly.")
                 }
                 info = parsed
             } else if let chunk = object?["chunk"] as? String, let data = Data(base64Encoded: chunk) {
-                guard info != nil else {
-                    throw PlatformError(code: "internal", message: "The package stream sent bytes first.")
+                guard info != nil, expected != nil else {
+                    throw PlatformError(code: "internal", message: "The package stream sent bytes it should not.")
                 }
                 hasher.update(data)
                 bytes.append(data)
@@ -239,10 +250,53 @@ public final class PlatformClient: @unchecked Sendable {
         guard ended, let info else {
             throw PlatformError(code: "internal", message: "The package stream ended early.")
         }
-        guard bytes.count == info.size, hasher.hexDigest() == info.sha256 else {
-            throw PlatformError(code: "data_loss", message: "The package does not match its size and SHA-256.")
+        if let expected {
+            let (size, sha256) = expected(info)
+            guard bytes.count == size, hasher.hexDigest() == sha256 else {
+                throw PlatformError(code: "data_loss", message: "The package does not match its size and SHA-256.")
+            }
         }
         return (info, bytes)
+    }
+
+    /// Reads a whole `GetPlatformUiPackage` stream, checked against its size
+    /// and SHA-256 before anything is returned.
+    public static func readPlatformUiPackage<H: PackageHasher>(_ body: Data, hasher: H) throws
+        -> (PlatformUiPackageInfo, Data)
+    {
+        try readStream(body, hasher: hasher, describe: PlatformUiPackageInfo.parse, bytes: { ($0.size, $0.sha256) })
+    }
+
+    private func platformUiStream(descriptionOnly: Bool) async throws -> Data {
+        let body = try JSONSerialization.data(withJSONObject: ["descriptionOnly": descriptionOnly])
+        let request = HTTPRequest(
+            method: "POST", url: url("hatch.platform.v1.ServerService", "GetPlatformUiPackage"),
+            headers: try headers("application/connect+json"), body: Self.envelope(body),
+            timeout: descriptionOnly ? 30 : 120)
+        let response = try await transport.send(request)
+        guard (200..<300).contains(response.status) else {
+            throw Self.error(from: try? JSONSerialization.jsonObject(with: response.body), status: response.status)
+        }
+        return response.body
+    }
+
+    /// What the instance's platform UI package is now, without its bytes:
+    /// what a host compares its cached copy with. Throws [`PlatformError`]
+    /// (`PLATFORM_UI_UNAVAILABLE`, `unimplemented` on an older instance).
+    public func describePlatformUi() async throws -> PlatformUiPackageInfo {
+        try Self.readStream(
+            try await platformUiStream(descriptionOnly: true), hasher: NoHasher(),
+            describe: PlatformUiPackageInfo.parse, bytes: nil
+        ).0
+    }
+
+    /// Downloads the instance's platform UI package: its description and
+    /// its bytes, whole and matching its size and SHA-256. Nothing else is
+    /// checked yet: the caller writes the bytes to a staging file, opens it
+    /// in the instance's trust store, runs `PlatformUiCheck`, and only then
+    /// moves it into its cache (`docs/platform-ui-host.md`, "Caching it").
+    public func downloadPlatformUi<H: PackageHasher>(hasher: H) async throws -> (PlatformUiPackageInfo, Data) {
+        try Self.readPlatformUiPackage(try await platformUiStream(descriptionOnly: false), hasher: hasher)
     }
 
     /// Downloads the App's live signed package and writes it, whole and

@@ -7,9 +7,12 @@ enum JSON {
             guard let number = value as? NSNumber else { return false }
             return CFGetTypeID(number) == CFBooleanGetTypeID()
         #else
-            // swift-corelibs-foundation decodes JSON booleans as Swift `Bool`,
-            // which an `as? NSNumber` cast would otherwise turn into 1 or 0.
-            return type(of: value) == Bool.self
+            // swift-corelibs-foundation decodes JSON booleans as its
+            // `__NSCFBoolean` (`objCType` "c"; JSON numbers are never chars),
+            // and literals are Swift `Bool`. Any JSON 0 or 1 casts to `Bool`.
+            if type(of: value) == Bool.self { return true }
+            guard let number = value as? NSNumber else { return false }
+            return String(cString: number.objCType) == "c"
         #endif
     }
 }

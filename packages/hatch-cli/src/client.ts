@@ -825,6 +825,49 @@ function appPackageView(value: {
   };
 }
 
+export type PlatformUiPackageView = {
+  nshAppId: string;
+  version: string;
+  build: number;
+  hostApi: { major: number; minor: number };
+  commit: string | null;
+  commitTime: string | null;
+  nshVersion: string;
+  sha256: string;
+  size: number;
+  keyId: string;
+  bytecode: boolean;
+};
+
+function platformUiPackageView(value: {
+  nshAppId: string;
+  version: string;
+  build: number;
+  hostApi?: { major: number; minor: number };
+  commit?: string;
+  commitTime?: string;
+  nshVersion: string;
+  sha256: string;
+  size: number;
+  keyId: string;
+  bytecode: boolean;
+}): PlatformUiPackageView {
+  const hostApi = required(value.hostApi);
+  return {
+    nshAppId: value.nshAppId,
+    version: value.version,
+    build: value.build,
+    hostApi: { major: hostApi.major, minor: hostApi.minor },
+    commit: value.commit ?? null,
+    commitTime: value.commitTime ?? null,
+    nshVersion: value.nshVersion,
+    sha256: value.sha256,
+    size: value.size,
+    keyId: value.keyId,
+    bytecode: value.bytecode,
+  };
+}
+
 export type RuntimeTrustView = {
   initialized: boolean;
   appIdPattern: string;
@@ -1254,6 +1297,22 @@ export function cliClient(transport: Transport) {
       info: async () => {
         const result = await servers.getServerInfo({});
         return serverInfo(result.server, result.builder);
+      },
+      /**
+       * The platform UI package the instance serves: its description and,
+       * unless `descriptionOnly`, its bytes.
+       */
+      platformUi: async (input: { descriptionOnly: boolean }) => {
+        let description: PlatformUiPackageView | undefined;
+        const chunks: Uint8Array[] = [];
+        for await (const message of servers.getPlatformUiPackage(input)) {
+          if (message.part.case === 'package')
+            description = platformUiPackageView(message.part.value);
+          else if (message.part.case === 'chunk')
+            chunks.push(message.part.value);
+        }
+        if (!description) throw invalidResponse();
+        return { package: description, bytes: Buffer.concat(chunks) };
       },
     },
     theme: {

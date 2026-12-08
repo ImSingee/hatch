@@ -1,0 +1,1011 @@
+{
+  "$comment": "Check 5 of docs/platform-ui-host.md, shared by scripts/grant.ts, the Swift and Kotlin cores (PlatformUiCheck) and packages/hatch-nshpkg/tests/platform_ui_grant.rs, which checks every capability vector against NSH 0.7.0's own parse and permission checks. `keys`: what NSH 0.7.0 reads in each object. `capabilities`: `declared` against `grants[grant]` (`platformUi` when absent), the first path it exceeds the grant at (`excess`, null when covered) and what NSH makes of it (`nsh`): `within` (covered), `wider` (NSH lets the declaration do something the grant does not), `unreadable` (NSH's strict parse refuses it) or `conservative` (NSH would keep it within the grant, but check 5 refuses it anyway). `headers`: a package header's JSON text, refused for a key it has twice (`duplicate`, the path of the second), refused as no JSON (`unreadable`), declaring no capabilities (`undeclared`) or read, with its `excess` over `platformUi`.",
+  "keys": {
+    "capabilities": [
+      "windows",
+      "network",
+      "webview",
+      "statusBar",
+      "clipboard",
+      "picker",
+      "share",
+      "speech",
+      "notifications",
+      "audio",
+      "application",
+      "homeDir",
+      "openUrl",
+      "process",
+      "fs",
+      "host"
+    ],
+    "network": ["hosts", "http", "sockets"],
+    "network.http[]": [
+      "host",
+      "methods",
+      "scheme",
+      "schemes",
+      "port",
+      "paths",
+      "pathPrefix",
+      "pathPrefixes",
+      "path_prefixes"
+    ],
+    "webview": ["hosts", "input", "media", "runtimeOrigin"],
+    "openUrl": ["schemes"],
+    "process": ["execute", "exit", "env"],
+    "fs": ["read", "write"],
+    "windows": ["kinds", "levels", "max", "overlay"]
+  },
+  "grants": {
+    "platformUi": {
+      "network": { "hosts": ["*"], "http": [] },
+      "process": { "execute": [], "exit": false, "env": [] },
+      "fs": { "read": [], "write": [] },
+      "statusBar": false,
+      "clipboard": false,
+      "picker": true,
+      "host": ["hatch.host.hello", "hatch.theme.get"],
+      "openUrl": { "schemes": ["https", "http", "mailto"] }
+    },
+    "windows": {
+      "windows": {
+        "kinds": ["normal", "dialog"],
+        "levels": ["normal"],
+        "max": 2
+      }
+    },
+    "everyWindow": { "windows": true },
+    "everyScheme": { "openUrl": true },
+    "http": {
+      "network": {
+        "hosts": ["cdn.example.test"],
+        "http": [
+          {
+            "host": "api.example.test",
+            "methods": ["GET"],
+            "pathPrefixes": ["/v1"]
+          }
+        ]
+      }
+    },
+    "files": { "fs": { "read": ["/data"], "write": ["${dataDir}"] } },
+    "hostPrefix": { "host": ["hatch.theme.*"] },
+    "webview": {
+      "webview": { "hosts": ["docs.example.test"], "media": ["microphone"] }
+    }
+  },
+  "capabilities": [
+    { "declared": {}, "excess": null, "nsh": "within" },
+    {
+      "declared": {
+        "network": { "hosts": ["*"], "http": [] },
+        "process": { "execute": [], "exit": false, "env": [] },
+        "fs": { "read": [], "write": [] },
+        "statusBar": false,
+        "clipboard": false,
+        "picker": true,
+        "host": ["hatch.host.hello", "hatch.theme.get"],
+        "openUrl": { "schemes": ["https", "http", "mailto"] }
+      },
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": {
+        "network": { "hosts": ["*"] },
+        "host": ["hatch.host.hello"],
+        "picker": true
+      },
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "fs": { "read": [] }, "process": { "exit": false } },
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "network": { "hosts": ["instance.example.test"] } },
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "methods": ["DELETE"] }]
+        }
+      },
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": {
+        "share": false,
+        "speech": false,
+        "notifications": false,
+        "audio": false,
+        "application": false,
+        "homeDir": false,
+        "openUrl": false,
+        "windows": false,
+        "host": false
+      },
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "openUrl": { "schemes": ["HTTPS", "mailto"] } },
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "clipboard": true },
+      "excess": "clipboard",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "statusBar": true },
+      "excess": "statusBar",
+      "nsh": "wider"
+    },
+    { "declared": { "share": true }, "excess": "share", "nsh": "wider" },
+    { "declared": { "speech": true }, "excess": "speech", "nsh": "wider" },
+    {
+      "declared": { "notifications": true },
+      "excess": "notifications",
+      "nsh": "wider"
+    },
+    { "declared": { "audio": true }, "excess": "audio", "nsh": "wider" },
+    {
+      "declared": { "application": true },
+      "excess": "application",
+      "nsh": "wider"
+    },
+    { "declared": { "homeDir": true }, "excess": "homeDir", "nsh": "wider" },
+    {
+      "declared": { "fs": { "read": ["/"] } },
+      "excess": "fs.read",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "fs": { "write": ["${dataDir}"] } },
+      "excess": "fs.write",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "process": { "execute": ["sh"] } },
+      "excess": "process.execute",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "process": { "exit": true } },
+      "excess": "process.exit",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "process": { "env": ["SECRET_TOKEN"] } },
+      "excess": "process.env",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "network": { "sockets": ["db.example.test:5432"] } },
+      "excess": "network.sockets",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "host": ["hatch.host.hello", "hatch.rpc"] },
+      "excess": "host",
+      "nsh": "wider"
+    },
+    { "declared": { "host": ["hatch.*"] }, "excess": "host", "nsh": "wider" },
+    { "declared": { "host": ["*"] }, "excess": "host", "nsh": "wider" },
+    { "declared": { "host": true }, "excess": "host", "nsh": "wider" },
+    {
+      "declared": { "openUrl": { "schemes": ["https", "file"] } },
+      "excess": "openUrl.schemes",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "openUrl": {} },
+      "excess": "openUrl.schemes",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "openUrl": { "schemes": [] } },
+      "excess": "openUrl.schemes",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "openUrl": true },
+      "excess": "openUrl.schemes",
+      "nsh": "wider"
+    },
+    { "declared": { "webview": {} }, "excess": "webview", "nsh": "wider" },
+    {
+      "declared": { "webview": { "hosts": [] } },
+      "excess": "webview",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "webview": { "hosts": [], "runtimeOrigin": true } },
+      "excess": "webview",
+      "nsh": "wider"
+    },
+    { "declared": { "windows": true }, "excess": "windows", "nsh": "wider" },
+    { "declared": { "windows": {} }, "excess": "windows", "nsh": "wider" },
+    {
+      "declared": { "windows": { "max": 0 } },
+      "excess": "windows",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "openUrl": { "schemes": ["file"] } },
+      "grant": "everyScheme",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "openUrl": {} },
+      "grant": "everyScheme",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": {
+        "windows": { "kinds": ["dialog"], "levels": ["normal"], "max": 1 }
+      },
+      "grant": "windows",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "windows": { "kinds": ["dialog"], "levels": ["normal"] } },
+      "grant": "windows",
+      "excess": "windows.max",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "windows": { "kinds": [], "levels": ["normal"], "max": 1 }
+      },
+      "grant": "windows",
+      "excess": "windows.kinds",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "windows": { "levels": ["normal"], "max": 1 } },
+      "grant": "windows",
+      "excess": "windows.kinds",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "windows": { "kinds": ["dialog"], "max": 1 } },
+      "grant": "windows",
+      "excess": "windows.levels",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "windows": { "kinds": ["dialog"], "levels": [], "max": 1 }
+      },
+      "grant": "windows",
+      "excess": "windows.levels",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "windows": { "kinds": ["panel"], "levels": ["normal"], "max": 1 }
+      },
+      "grant": "windows",
+      "excess": "windows.kinds",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "windows": { "kinds": ["dialog"], "levels": ["floating"], "max": 1 }
+      },
+      "grant": "windows",
+      "excess": "windows.levels",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "windows": { "kinds": ["normal"], "levels": ["normal"], "max": 3 }
+      },
+      "grant": "windows",
+      "excess": "windows.max",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "windows": {
+          "kinds": ["normal"],
+          "levels": ["normal"],
+          "max": 1,
+          "overlay": true
+        }
+      },
+      "grant": "windows",
+      "excess": "windows.overlay",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "windows": true },
+      "grant": "windows",
+      "excess": "windows.kinds",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "windows": {} },
+      "grant": "everyWindow",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "windows": { "kinds": ["overlay"], "overlay": true } },
+      "grant": "everyWindow",
+      "excess": "windows.overlay",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [
+            {
+              "host": "api.example.test",
+              "methods": ["GET"],
+              "pathPrefixes": ["/v1"]
+            }
+          ]
+        }
+      },
+      "grant": "http",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": {
+        "network": {
+          "hosts": ["cdn.example.test"],
+          "http": [{ "host": "cdn.example.test", "methods": ["POST"] }]
+        }
+      },
+      "grant": "http",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "network": { "http": [{ "host": "api.example.test" }] } },
+      "grant": "http",
+      "excess": "network.http",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "methods": ["GET"] }]
+        }
+      },
+      "grant": "http",
+      "excess": "network.http",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "network": { "hosts": ["api.example.test"] } },
+      "grant": "http",
+      "excess": "network.hosts",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "network": { "hosts": ["*"] } },
+      "grant": "http",
+      "excess": "network.hosts",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [
+            {
+              "host": "api.example.test",
+              "methods": ["GET"],
+              "pathPrefixes": ["/v1/users"]
+            }
+          ]
+        }
+      },
+      "grant": "http",
+      "excess": "network.http",
+      "nsh": "conservative"
+    },
+    {
+      "declared": { "fs": { "read": ["/data"], "write": ["${dataDir}"] } },
+      "grant": "files",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "fs": { "read": ["/data/reports"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "conservative"
+    },
+    {
+      "declared": { "fs": { "read": ["*"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "host": ["hatch.theme.get", "hatch.theme.*"] },
+      "grant": "hostPrefix",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "host": ["hatch.host.hello"] },
+      "grant": "hostPrefix",
+      "excess": "host",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "host": ["hatch.*"] },
+      "grant": "hostPrefix",
+      "excess": "host",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "webview": { "hosts": ["docs.example.test"], "media": ["microphone"] }
+      },
+      "grant": "webview",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "webview": { "hosts": ["*"] } },
+      "grant": "webview",
+      "excess": "webview.hosts",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "webview": { "input": true } },
+      "grant": "webview",
+      "excess": "webview.input",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "webview": { "media": ["camera"] } },
+      "grant": "webview",
+      "excess": "webview.media",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "webview": { "runtimeOrigin": true } },
+      "grant": "webview",
+      "excess": "webview.runtimeOrigin",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "network": {
+          "hosts": ["cdn.example.test"],
+          "http": [{ "host": "cdn.example.test", "methods": "GET" }]
+        }
+      },
+      "grant": "http",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [
+            {
+              "host": "api.example.test",
+              "methods": "GET",
+              "pathPrefixes": "/v1"
+            }
+          ]
+        }
+      },
+      "grant": "http",
+      "excess": "network.http",
+      "nsh": "conservative"
+    },
+    {
+      "declared": { "network": { "hosts": [" CDN.example.test "] } },
+      "grant": "http",
+      "excess": "network.hosts",
+      "nsh": "conservative"
+    },
+    {
+      "declared": { "network": { "hosts": ["*.example.test"] } },
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "network": { "sockets": ["[::1]:5432"] } },
+      "excess": "network.sockets",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "network": { "sockets": ["db.example.test:+05432"] } },
+      "excess": "network.sockets",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "process": { "execute": ["/bin/sh"] } },
+      "excess": "process.execute",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "fs": { "read": ["${homeDir}/notes"], "write": ["${dataDir}/cache"] }
+      },
+      "excess": "fs.read",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "host": ["hatch.theme.*"] },
+      "grant": "hostPrefix",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "methods": true }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "methods": ["G T"] }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "methods": [""] }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "port": 0 }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "port": 65536 }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "port": 443.5 }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "port": "443" }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "schemes": "ftp" }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "scheme": ["file"] }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "api.example.test", "paths": ["v1"] }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "pathPrefix": "/v1/*" }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "paths": ["/v1?x=1"] }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "paths": ["/a/../b"] }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [
+            { "host": "api.example.test", "path_prefixes": ["/a/%2E%2e/b"] }
+          ]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [
+            { "host": "api.example.test", "pathPrefixes": ["/a\\..\\b"] }
+          ]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "paths": ["/a/.\t./b"] }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "http": [{ "host": "api example.test" }] } },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "http": [{ "host": 5 }] } },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "http": [{ "host": "" }] } },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "hosts": ["bad host"] } },
+      "excess": "network.hosts",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "hosts": ["*."] } },
+      "excess": "network.hosts",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "sockets": ["db.example.test"] } },
+      "excess": "network.sockets",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "sockets": ["db.example.test:0"] } },
+      "excess": "network.sockets",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "sockets": ["db.example.test:65536"] } },
+      "excess": "network.sockets",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "sockets": ["[zz]:1"] } },
+      "excess": "network.sockets",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "network": { "sockets": ["*:5432"] } },
+      "excess": "network.sockets",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "webview": { "hosts": ["docs.example.test"], "media": ["screen"] }
+      },
+      "grant": "webview",
+      "excess": "webview.media",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "webview": { "hosts": ["a b"] } },
+      "grant": "webview",
+      "excess": "webview.hosts",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "windows": { "kinds": ["unknown-kind"], "levels": ["normal"], "max": 1 }
+      },
+      "grant": "windows",
+      "excess": "windows.kinds",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "windows": { "kinds": ["dialog"], "levels": ["top"], "max": 1 }
+      },
+      "grant": "windows",
+      "excess": "windows.levels",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "openUrl": { "schemes": ["9https"] } },
+      "grant": "everyScheme",
+      "excess": "openUrl.schemes",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "openUrl": { "schemes": [""] } },
+      "grant": "everyScheme",
+      "excess": "openUrl.schemes",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "openUrl": { "schemes": ["ht tp"] } },
+      "grant": "everyScheme",
+      "excess": "openUrl.schemes",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "execute": ["sh*"] } },
+      "excess": "process.execute",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "execute": ["bin/sh"] } },
+      "excess": "process.execute",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "execute": [".."] } },
+      "excess": "process.execute",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "execute": [""] } },
+      "excess": "process.execute",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "execute": ["C:\\bin\\sh"] } },
+      "excess": "process.execute",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "env": ["A=B"] } },
+      "excess": "process.env",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "env": [""] } },
+      "excess": "process.env",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": ["~/notes"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": ["$HOME"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": ["${dataDir}notes"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": ["/data/../etc"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": ["${foo}/notes"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": ["/data/${dataDir}"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "read": [""] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "write": ["${homeDir}/../x"] } },
+      "grant": "files",
+      "excess": "fs.write",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "host": ["hatch host"] },
+      "grant": "hostPrefix",
+      "excess": "host",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "host": ["hatch..theme"] },
+      "grant": "hostPrefix",
+      "excess": "host",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "host": ["hatch..*"] },
+      "grant": "hostPrefix",
+      "excess": "host",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "host": [
+          "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+        ]
+      },
+      "grant": "hostPrefix",
+      "excess": "host",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "bluetooth": true },
+      "excess": "bluetooth",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "fs": { "exec": [] } },
+      "excess": "fs.exec",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": { "http": [{ "host": "a.test", "proxy": true }] }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "clipboard": "yes" },
+      "excess": "clipboard",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "clipboard": null },
+      "excess": "clipboard",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "openUrl": "https" },
+      "excess": "openUrl",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "windows": { "max": 1.5 } },
+      "grant": "windows",
+      "excess": "windows.max",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "windows": { "max": -1 } },
+      "grant": "windows",
+      "excess": "windows.max",
+      "nsh": "unreadable"
+    },
+    { "declared": null, "excess": "capabilities", "nsh": "unreadable" },
+    { "declared": [], "excess": "capabilities", "nsh": "unreadable" }
+  ],
+  "headers": [
+    {
+      "header": "{\"app\":{\"id\":\"dev.hatch.app.platform-ui\"},\"capabilities\":{\"picker\":true,\"host\":[\"hatch.theme.get\"]}}",
+      "excess": null
+    },
+    { "header": "{\"app\":{}}", "undeclared": true },
+    {
+      "header": "{\"capabilities\":{\"clipboard\":false,\"clipboard\":true}}",
+      "duplicate": "capabilities.clipboard"
+    },
+    {
+      "header": "{\"capabilities\":{\"clipboard\":true,\"clipboard\":false}}",
+      "duplicate": "capabilities.clipboard"
+    },
+    {
+      "header": "{\"capabilities\":{\"fs\":{\"read\":[]},\"fs\":{\"read\":[\"/\"]}}}",
+      "duplicate": "capabilities.fs"
+    },
+    {
+      "header": "{\"capabilities\":{\"openUrl\":{\"schemes\":[\"https\"],\"schemes\":[]}}}",
+      "duplicate": "capabilities.openUrl.schemes"
+    },
+    {
+      "header": "{\"capabilities\":{\"clipboard\":false,\"clipboar\\u0064\":true}}",
+      "duplicate": "capabilities.clipboard"
+    },
+    {
+      "header": "{\"capabilities\":{\"network\":{\"http\":[{\"host\":\"a.test\",\"host\":\"b.test\"}]}}}",
+      "duplicate": "capabilities.network.http[0].host"
+    },
+    {
+      "header": "{\"capabilities\":{},\"capabilities\":{\"clipboard\":true}}",
+      "duplicate": "capabilities"
+    },
+    {
+      "header": "{\"app\":{\"id\":\"dev.hatch.app.platform-ui\",\"id\":\"dev.hatch.app.other\"},\"capabilities\":{}}",
+      "duplicate": "app.id"
+    },
+    { "header": "{'capabilities':{}}", "unreadable": true },
+    { "header": "{\"capabilities\":{},}", "unreadable": true },
+    { "header": "{\"capabilities\":{}} /* */", "unreadable": true },
+    { "header": "{\"capabilities\"={}}", "unreadable": true },
+    { "header": "\ufeff{\"capabilities\":{}}", "unreadable": true },
+    {
+      "header": "{\"capabilities\":{\"host\":[\"\\ud800\"]}}",
+      "unreadable": true
+    },
+    {
+      "header": "{\"capabilities\":{\"windows\":{\"max\":01}}}",
+      "unreadable": true
+    },
+    {
+      "header": "{\"capabilities\":{},\"nested\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+      "excess": null
+    },
+    {
+      "header": "{\"capabilities\":{},\"nested\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+      "unreadable": true
+    },
+    { "header": "[]", "unreadable": true },
+    {
+      "header": "{\"capabilities\":true}",
+      "excess": "capabilities"
+    }
+  ]
+}

@@ -15,5 +15,13 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 
+[dev-dependencies]
+# NSH's own reading of capabilities, which tests/platform_ui_grant.rs checks
+# the platform UI's grant check (packages/hatch-platform-ui/grant-vectors.json)
+# against. The same release as nsh-package; nsh-macros pinned with it, since
+# nsh-core 0.7.0 asks for `^0.7.0`.
+nsh-core = { version = "=0.7.0", default-features = false }
+nsh-macros = "=0.7.0"
+
 [profile.release]
 strip = true
