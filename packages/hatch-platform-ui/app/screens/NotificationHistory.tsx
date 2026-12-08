@@ -209,6 +209,17 @@ export function NotificationHistory(props: {
       // Another first page replaced the list meanwhile: its own cursor
       // stands, and Show earlier goes on from there.
       if (read !== shown.count) return;
+      // An answer to the current round this notification was not read
+      // with may answer a version an edit made since: read it all again
+      // rather than show it on the version shown.
+      const item = current();
+      const theirs = page.answers.find(
+        (answer) => answer.round === item?.replyRound,
+      );
+      if (item && theirs && theirs.respondedAt !== item.respondedAt) {
+        void load();
+        return;
+      }
       earlier.set([...earlier(), ...page.versions]);
       answers.set([...answers(), ...page.answers]);
       cursor.set(page.nextCursor);

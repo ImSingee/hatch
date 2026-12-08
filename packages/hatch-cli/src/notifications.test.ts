@@ -906,6 +906,12 @@ describe('read position commands', () => {
     ).toEqual({
       from: { case: 'afterTime', value: '2024-02-29T01:00:00.000Z' },
     });
+    expect(
+      parse('unread', '--after-time', '2024-02-29t01:00:00.1234567890z')
+        .request,
+    ).toEqual({
+      from: { case: 'afterTime', value: '2024-02-29T01:00:00.123Z' },
+    });
     expect(() =>
       parse('unread', '--after-id', '', '--after-at', '2026-11-25T01:02:03Z'),
     ).toThrow('--after-id must be a notification id of 1 to 64 characters.');

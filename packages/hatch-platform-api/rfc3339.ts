@@ -1,12 +1,13 @@
 /**
  * RFC 3339 date-times, as read positions carry them: a calendar date, a
- * time of day and an explicit offset (`Z` or `±hh:mm`). A date JavaScript
+ * time of day (any fraction of a second, read to the millisecond) and an
+ * explicit offset (`Z` or `±hh:mm`; `T` and `Z` in either case). A date JavaScript
  * would roll into the next month (`2026-02-30`), a time with no offset
  * (read in the host's time zone), a date alone and a time before year 1
  * (which PostgreSQL cannot store) are refused.
  */
 const RFC3339 =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-](\d{2}):(\d{2}))$/;
+  /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d+)?([Zz]|[+-](\d{2}):(\d{2}))$/;
 
 const daysIn = (year: number, month: number) =>
   new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -33,7 +34,8 @@ export function parseRfc3339(value: string): Date | null {
     offsetMinute > 59
   )
     return null;
-  const at = new Date(value);
+  // RFC 3339 allows `t` and `z`; JavaScript reads them only in capitals.
+  const at = new Date(value.toUpperCase());
   // Year 1 on (in UTC), as PostgreSQL stores times.
   return Number.isNaN(at.getTime()) || at.getUTCFullYear() < 1 ? null : at;
 }

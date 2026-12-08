@@ -1475,6 +1475,43 @@ test('reads the history again when its page answers a version it did not list', 
   expect(server.rpc('ListNotificationRevisions')).toHaveLength(2);
 });
 
+test('reads the history again when an earlier page answers a version it did not list', async () => {
+  const server = instance();
+  const tomatoes = pagedHistory(server, 3);
+  Object.assign(tomatoes, { reply: PICK_REPLY });
+  const pages = server.revisions!;
+  const app = await openNotifications(server);
+  await app.press('text:Edited 2 times · View history');
+  await app.waitFor('text:Version 2 of the tomatoes.');
+  server.revisions = (request) => {
+    const page = pages(request);
+    if (!request.cursor) return page;
+    // The round spans pages: an older page read after an edit that kept
+    // the question, and an answer to it, carries that answer.
+    server.revisions = pages;
+    Object.assign(tomatoes, {
+      revision: 5,
+      earlierVersions: 3,
+      body: 'Bed 3 has 20 ripe tomatoes.',
+      respondedAt: at(30),
+      response: pickedToday(),
+    });
+    return {
+      ...page,
+      body: {
+        ...(page.body as Record<string, unknown>),
+        responses: answerOf(tomatoes),
+      },
+    };
+  };
+  await app.press('text:Show earlier versions');
+  await app.waitFor('text:Bed 3 has 20 ripe tomatoes.');
+  await app.waitFor('text:Version 3 of the tomatoes.');
+  expect(
+    app.shows('text:Avery Example answered “Pick today” in the desktop app'),
+  ).toBe(true);
+});
+
 test('reads the history again when an edit lands between its two reads', async () => {
   const server = instance();
   const tomatoes = pagedHistory(server, 3);
@@ -1655,6 +1692,34 @@ test('drops a device lookup once push turns off', async () => {
     permission: 'granted',
   });
   await app.wait(25_000);
+  expect(app.shows("text:Couldn't load this device from the instance")).toBe(
+    false,
+  );
+});
+
+test('starts no device lookup queued while push was on once it is off', async () => {
+  const server = instance();
+  const app = await openNotifications(server, {
+    host: host(['push'], {
+      'hatch.host.push.get': { enabled: true, permission: 'granted' },
+    }),
+  });
+  // The first lookup is slow (on the test's clock, within the request
+  // timeout); a second waits behind it, and push turns off before it
+  // starts.
+  server.deviceFails = { delay: 20_000 };
+  await app.press('label:Notification settings');
+  await app.waitUntil(() => server.rpc('GetCurrentDevice').length === 1);
+  await app.host.send('hatch.host.push.changed', {
+    enabled: true,
+    permission: 'granted',
+  });
+  await app.host.send('hatch.host.push.changed', {
+    enabled: false,
+    permission: 'granted',
+  });
+  await app.wait(45_000);
+  expect(server.rpc('GetCurrentDevice')).toHaveLength(1);
   expect(app.shows("text:Couldn't load this device from the instance")).toBe(
     false,
   );

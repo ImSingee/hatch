@@ -73,6 +73,8 @@ function PushSettings(props: { ctx: Ctx; push: HostPush }) {
    * the stretch with push on that asked it. */
   const offs = signal(0);
   const readDevice = oneAtATime(async () => {
+    // A lookup queued while push was on starts only if it still is.
+    if (!untracked(state)?.enabled) return;
     const asked = untracked(offs);
     try {
       const found = await ctx.instance.currentDevice(controller.signal);

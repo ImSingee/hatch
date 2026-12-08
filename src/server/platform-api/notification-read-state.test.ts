@@ -75,12 +75,17 @@ describe('GetNotificationReadState', () => {
       after: { notificationId: 'n7', activityAt: '2026-12-07T09:04:00.000Z' },
     });
     await readState({ afterTime: '2026-12-07T08:00:00Z' });
+    // Any RFC 3339 spelling: `t` and `z` in lower case, a long fraction.
+    await readState({ afterTime: '2026-12-07t16:00:00.123456789012+08:00' });
+    await readState({ afterTime: '2026-12-07t08:00:00z' });
     expect(fixture.from).toEqual([
       undefined,
       {
         activityAt: new Date('2026-12-07T09:04:00.000Z'),
         notificationId: 'n7',
       },
+      { activityAt: new Date('2026-12-07T08:00:00Z'), notificationId: '' },
+      { activityAt: new Date('2026-12-07T08:00:00.123Z'), notificationId: '' },
       { activityAt: new Date('2026-12-07T08:00:00Z'), notificationId: '' },
     ]);
   });
