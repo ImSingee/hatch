@@ -2,7 +2,7 @@
  * The platform UI: it connects to its host, then shows the signed-in
  * user's instance. Each entry (`main.tsx`, `dev.tsx`) passes its host.
  */
-import { t } from 'nsh/i18n';
+import { setLocale, t } from 'nsh/i18n';
 import {
   AppShell,
   Each,
@@ -13,10 +13,12 @@ import {
   IconDashboard,
   IconLogin,
   IconMessages,
+  IconUser,
   If,
   Page,
   Skeleton,
   Stack,
+  setLabels,
   signal,
 } from '@hatch/ui';
 import { cleanup, platform, untracked } from 'nsh';
@@ -29,6 +31,8 @@ import type { HostSession } from '../host/contract';
 import { Agent } from './Agent';
 import { Apps } from './Apps';
 import { Desk } from './Desk';
+import { createLanguage } from './language-state';
+import { Me } from './Me';
 import type { Ctx } from './context';
 import { Notifications } from './Notifications';
 import { createNotifications } from './notifications-state';
@@ -82,6 +86,10 @@ function Signed(props: {
     ctx,
     platform.desktop ? 'desktop' : 'mobile',
   );
+  // The user's language on every client; the device's until it is read.
+  const language = createLanguage(ctx, (picked) => setLocale(picked));
+  void language.load();
+  cleanup(language.dispose);
   void notifications.reload();
   void notifications.refreshRead();
   cleanup(notifications.follow());
@@ -154,12 +162,38 @@ function Signed(props: {
             />
           ),
         },
+        {
+          id: 'me',
+          label: t('me.title'),
+          icon: IconUser,
+          content: () => <Me ctx={ctx} language={language} />,
+        },
       ]}
     />
   );
 }
 
 export function Root(props: { connect: () => Promise<HostApi> }) {
+  // The library's own words (a page's Back, a sheet's Cancel) in the
+  // user's language.
+  setLabels(() => ({
+    back: t('common.back'),
+    cancel: t('common.cancel'),
+    close: t('common.close'),
+    resize: t('common.resize'),
+    search: t('common.search'),
+    clear: t('common.clear'),
+    ok: t('common.ok'),
+    discard: t('common.discard'),
+    loading: t('common.loading'),
+    sections: t('common.sections'),
+    showSidebar: t('common.showSidebar'),
+    hideSidebar: t('common.hideSidebar'),
+    previousMonth: t('common.previousMonth'),
+    nextMonth: t('common.nextMonth'),
+    nothingSelected: t('common.nothingSelected'),
+    nothingSelectedDescription: t('common.nothingSelectedDescription'),
+  }));
   const state = signal<State>({ kind: 'connecting' });
   /** Stops the current attempt: its session listener, and its answers. */
   const attempt = { stop: () => undefined as void };

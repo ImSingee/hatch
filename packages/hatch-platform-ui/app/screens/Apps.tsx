@@ -15,6 +15,7 @@ import {
   IconAlertTriangle,
   IconApps,
   IconExternalLink,
+  IconInfoCircle,
   IconLoader2,
   IconPlayerPlay,
   IconRefresh,
@@ -22,7 +23,9 @@ import {
   IconButton,
   IconX,
   ListDetailPage,
+  NavStack,
   Toast,
+  createNavStack,
   signal,
 } from '@hatch/ui';
 import type { BadgeProps, ListItemProps } from '@hatch/ui';
@@ -30,6 +33,7 @@ import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
 import { appPageUrl, shownApps, targetApp } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
+import { AppDetails } from './AppDetails';
 import { createApps } from './apps-state';
 import { AttachedSurface } from './surface';
 import type { AppsState } from './apps-state';
@@ -154,11 +158,18 @@ function Detail(props: { app: () => AppSummary; actions: AppActions }) {
           />
         );
       case 'opening':
+        // The host may take a while (it downloads and checks a package
+        // first), and an open waits for the App's earlier requests: the
+        // user may give up on it.
         return (
           <EmptyState
             icon={IconLoader2}
             tone="accent"
             title={t('apps.opening', { name: name() })}
+            action={{
+              label: t('apps.cancelOpening'),
+              onPress: () => close(untracked(app)),
+            }}
           />
         );
       case 'failed': {
@@ -244,11 +255,53 @@ function Detail(props: { app: () => AppSummary; actions: AppActions }) {
   );
 }
 
+type Route = { name: 'apps' } | { name: 'app'; appId: string };
+
 export function Apps(props: {
   ctx: Ctx;
   /** An App another screen asked to open, newest first; `at` tells one
    * request from the next. */
   request?: () => (AppTarget & { at: number }) | null;
+}) {
+  const nav = createNavStack<Route>([{ name: 'apps' }]);
+  /** The App to open on the list: one another screen asked for, or one
+   * opened from its details. */
+  const wanted = signal<(AppTarget & { at: number }) | null>(null);
+  const ask = (target: AppTarget) => {
+    // A new `at` each time, so the same App asked for again opens again.
+    wanted.set({ ...target, at: (untracked(wanted)?.at ?? 0) + 1 });
+    // The list shows the App, beside or instead of the list.
+    nav.popToRoot();
+  };
+  effect(() => {
+    const request = props.request?.();
+    if (request) untracked(() => ask(request));
+  });
+  return (
+    <NavStack stack={nav}>
+      {(route) =>
+        route.name === 'app' ? (
+          <AppDetails
+            ctx={props.ctx}
+            appId={route.appId}
+            onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
+          />
+        ) : (
+          <AppList
+            ctx={props.ctx}
+            request={wanted}
+            details={(appId) => nav.push({ name: 'app', appId })}
+          />
+        )
+      }
+    </NavStack>
+  );
+}
+
+function AppList(props: {
+  ctx: Ctx;
+  request: () => (AppTarget & { at: number }) | null;
+  details: (appId: string) => void;
 }) {
   const { ctx } = props;
   const state = createApps(ctx);
@@ -304,7 +357,7 @@ export function Apps(props: {
   // Once the list is read, an App another screen asked for opens here.
   let handled = 0;
   effect(() => {
-    const wanted = props.request?.();
+    const wanted = props.request();
     if (!wanted || wanted.at === handled || loading()) return;
     handled = wanted.at;
     untracked(() => {
@@ -337,6 +390,7 @@ export function Apps(props: {
     session: AppSession | null,
   ): Pick<ListItemProps, 'menu' | 'swipeActions'> => {
     const running = session?.kind === 'running';
+    const opening = session?.kind === 'opening';
     return {
       swipeActions: running
         ? [
@@ -361,13 +415,18 @@ export function Apps(props: {
           disabled: !app.live,
           onSelect: () => actions.inBrowser(app),
         },
-        ...(running
+        {
+          label: t('apps.details'),
+          icon: IconInfoCircle,
+          onSelect: () => props.details(app.id),
+        },
+        ...(running || opening
           ? [
               'separator' as const,
               {
-                label: t('apps.close'),
+                label: running ? t('apps.close') : t('apps.cancelOpening'),
                 icon: IconX,
-                destructive: true,
+                destructive: running,
                 onSelect: () => actions.close(app),
               },
             ]
@@ -392,7 +451,7 @@ export function Apps(props: {
       search={{
         value: query(),
         onChange: (value) => query.set(value),
-        placeholder: t('apps.search'),
+        label: t('apps.search'),
       }}
       items={shown()}
       getKey={(app) => app.id}

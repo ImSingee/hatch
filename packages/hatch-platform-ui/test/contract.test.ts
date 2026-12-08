@@ -20,6 +20,7 @@ import {
   readPushSet,
   readPushState,
   readSession,
+  readSessionSignOut,
   readWidgetRefreshable,
   readWidgetRefreshed,
   readWidgetStarted,
@@ -325,6 +326,18 @@ describe('host contract', () => {
     });
     for (const bad of [null, {}, { notificationId: '' }, { notificationId: 7 }])
       expect(() => readPushOpened(bad)).toThrow(HostContractError);
+  });
+
+  it('reads the 1.4 answers, from a host that answers sign-out with nothing', () => {
+    const all = ['session.signOut', 'theme', 'language', 'licenses'];
+    expect(readHello(hello({ min: 1, max: 1 }, all)).capabilities).toEqual(all);
+    expect(readSessionSignOut({ signedOut: false })).toEqual({
+      signedOut: false,
+    });
+    for (const done of [null, undefined, {}, { signedOut: true }])
+      expect(readSessionSignOut(done)).toEqual({ signedOut: true });
+    for (const bad of ['yes', { signedOut: 'no' }])
+      expect(() => readSessionSignOut(bad)).toThrow(HostContractError);
   });
 
   it('grants every host call the UI and @hatch/ui make', () => {

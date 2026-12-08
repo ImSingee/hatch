@@ -1,0 +1,515 @@
+/**
+ * The Me section of the built-in bundle (`main.tsx`) on a host that plays
+ * contract 1.4 and an instance stubbed here: who is signed in and where,
+ * the user's language (which the whole UI and the host follow), how
+ * messages reach a working Agent, the theme (picked only where the host
+ * draws it), the host's licenses, and signing out through the host. Also
+ * an App's details, from a Desk pin and from the Apps list, and giving up
+ * on an App that is still opening.
+ */
+import { expect, open, test } from 'nsh/test';
+import type { App, OpenOptions, StubRequest, StubResponse } from 'nsh/test';
+
+const ORIGIN = 'https://hatch.example.test';
+const USER = { id: 'u1', name: 'Avery', email: null };
+
+const APPS = [
+  {
+    id: 'a1',
+    slug: 'garden-desk',
+    name: 'Garden desk',
+    description: 'Beds, sowing dates and what to water.',
+    status: 'deployed',
+    createdAt: '2026-11-02T09:00:00.000Z',
+    updatedAt: '2026-12-07T09:00:00.000Z',
+    view: { currentVersion: 1 },
+  },
+  {
+    id: 'a2',
+    slug: 'seed-swap',
+    name: 'Seed swap',
+    status: 'deployed',
+    createdAt: '2026-11-03T09:00:00.000Z',
+    updatedAt: '2026-12-07T08:00:00.000Z',
+    view: { currentVersion: 4 },
+  },
+];
+
+const THEMES = [
+  {
+    id: 'paper',
+    name: 'Paper',
+    source: 'preset',
+    appearance: 'light',
+    primary: '#3355ff',
+    valid: true,
+  },
+  {
+    id: 'night-garden',
+    name: 'Night garden',
+    source: 'custom',
+    appearance: 'dark',
+    primary: '#22aa77',
+    valid: true,
+  },
+];
+
+type Instance = {
+  language: string | null;
+  messageMode: 'steer' | 'queue';
+  theme: string;
+  accent: string;
+  /** Reading an App (`GetApp`) takes this long, in milliseconds. */
+  appDelay: number;
+  /** Reading the theme (`GetTheme`) takes this long, in milliseconds. */
+  themeDelay: number;
+  /** Reading the theme fails. */
+  themeFails: boolean;
+};
+
+function instance(settings: Partial<Instance> = {}) {
+  const state: Instance = {
+    language: null,
+    messageMode: 'steer',
+    theme: 'paper',
+    accent: '',
+    appDelay: 0,
+    themeDelay: 0,
+    themeFails: false,
+    ...settings,
+  };
+  const themeState = () => ({
+    theme: {
+      accent: state.accent,
+      defaultAccent: 'indigo',
+      accents: [
+        { name: 'indigo', color: '#4f46e5' },
+        { name: 'teal', color: '#0d9488' },
+      ],
+      theme: THEMES.find((theme) => theme.id === state.theme),
+    },
+  });
+  const rpc = (method: string, body: Record<string, unknown>) => {
+    switch (method) {
+      case 'GetStatus':
+        return {
+          session: {
+            user: {
+              id: 'u1',
+              name: 'Avery Example',
+              email: 'avery@example.test',
+            },
+          },
+        };
+      case 'GetServerInfo':
+        return {
+          server: {
+            commit: '0123456789abcdef0123456789abcdef01234567',
+            commitTime: '2026-12-01T10:00:00.000Z',
+          },
+        };
+      case 'GetAgentPreferences':
+        return { preferences: { messageMode: state.messageMode } };
+      case 'UpdateAgentPreferences':
+        state.messageMode = body.messageMode as Instance['messageMode'];
+        return { preferences: { messageMode: state.messageMode } };
+      case 'GetInterfacePreferences':
+        return {
+          preferences: state.language ? { language: state.language } : {},
+        };
+      case 'UpdateInterfacePreferences':
+        state.language = String(body.language);
+        return { preferences: { language: state.language } };
+      case 'GetTheme':
+        return state.themeFails
+          ? { status: 503, body: { code: 'unavailable' } }
+          : themeState();
+      case 'ListThemes':
+        return { themes: THEMES };
+      case 'SetTheme':
+        if (typeof body.theme === 'string') state.theme = body.theme;
+        if (typeof body.accent === 'string') state.accent = body.accent;
+        if (body.clearAccent) state.accent = '';
+        return themeState();
+      case 'ListDashboards':
+        return { dashboards: [] };
+      case 'ListPins':
+        return {
+          appPins: [
+            {
+              id: 'n1',
+              appId: 'a1',
+              appSlug: 'garden-desk',
+              label: 'Garden beds',
+              entryHash: '#/beds',
+              appStatus: 'deployed',
+            },
+          ],
+        };
+      case 'ListApps':
+        return { resources: APPS };
+      case 'GetApp': {
+        const app = APPS.find((entry) => entry.id === body.id);
+        return app
+          ? {
+              resource: {
+                ...app,
+                view: { ...app.view, frontend: { runtime: 'native' } },
+              },
+            }
+          : { status: 404, body: { code: 'not_found' } };
+      }
+      case 'ListSessions':
+        return { sessions: [] };
+      case 'GetModelCatalog':
+        return { providers: [] };
+      default:
+        return { status: 501, body: { code: 'unimplemented' } };
+    }
+  };
+  const network: OpenOptions['network'] = {
+    [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+      const method = /\/hatch\.platform\.v1\.\w+\/(\w+)$/.exec(
+        request.url,
+      )?.[1];
+      if (!method) return { status: 404, body: { code: 'not_found' } };
+      const answer = rpc(method, JSON.parse(request.body ?? '{}'));
+      const delay =
+        method === 'GetApp'
+          ? state.appDelay
+          : method === 'GetTheme'
+            ? state.themeDelay
+            : 0;
+      return 'status' in answer
+        ? { ...(answer as StubResponse), delay }
+        : { body: answer as StubResponse['body'], delay };
+    },
+    [`GET ${ORIGIN}/*`]: (): StubResponse => ({
+      status: 404,
+      body: 'Not found',
+    }),
+  };
+  return { state, network };
+}
+
+const ALL = [
+  'url.open',
+  'apps.open',
+  'apps.close',
+  'session.signOut',
+  'theme',
+  'language',
+  'licenses',
+];
+
+function host(
+  capabilities: string[] = ALL,
+  handlers: Record<string, unknown> = {},
+): OpenOptions['host'] {
+  let sessions = 0;
+  return {
+    handlers: {
+      'hatch.host.hello': {
+        contract: { min: 1, max: 1 },
+        host: { name: 'Hatch for Mac', version: '2.4.0', platform: 'macos' },
+        capabilities,
+      },
+      'hatch.host.session.get': { origin: ORIGIN, token: 't0k3n', user: USER },
+      'hatch.host.session.expired': null,
+      'hatch.host.url.open': { opened: true },
+      'hatch.host.apps.open': () => ({
+        sessionId: `s${++sessions}`,
+        presentation: 'external',
+      }),
+      'hatch.host.apps.close': null,
+      'hatch.host.session.signOut': { signedOut: true },
+      'hatch.host.theme.changed': null,
+      'hatch.host.language.changed': null,
+      'hatch.host.licenses.show': { opened: true },
+      ...handlers,
+    },
+  };
+}
+
+const calls = (app: App, name: string) =>
+  app.host.calls().filter((call) => call.name === `hatch.host.${name}`);
+const posts = (app: App, name: string) =>
+  app.host.posts().filter((post) => post.name === `hatch.host.${name}`);
+const rpcs = (app: App, method: string) =>
+  app.requests().filter((request) => request.url.endsWith(`/${method}`));
+const body = (app: App, method: string) =>
+  JSON.parse(rpcs(app, method).at(-1)?.body ?? '{}') as unknown;
+
+async function openMe(options: OpenOptions): Promise<App> {
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    ...options,
+  });
+  await app.press('label:Me');
+  await app.waitFor('text:Avery Example');
+  return app;
+}
+
+test('shows who is signed in, where, and this app', async () => {
+  const { network } = instance();
+  const app = await openMe({ network, host: host() });
+  for (const text of [
+    'avery@example.test',
+    'hatch.example.test',
+    '0123456',
+    'Hatch for Mac',
+    '2.4.0',
+  ])
+    await app.waitFor(`text:${text}`);
+  await app.press('text:Account settings');
+  await app.waitUntil(() => calls(app, 'url.open').length === 1);
+  expect(calls(app, 'url.open')[0].data).toEqual({
+    url: `${ORIGIN}/settings`,
+    mode: 'browser',
+  });
+  await app.press('text:Open source licenses');
+  await app.waitUntil(() => calls(app, 'licenses.show').length === 1);
+});
+
+test("shows the user's language, and makes another theirs everywhere", async () => {
+  const { network, state } = instance({ language: 'zh-CN' });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: host(),
+  });
+  // The whole UI follows the language the user picked, and the host too.
+  await app.waitFor('label:我');
+  await app.waitUntil(() => posts(app, 'language.changed').length === 1);
+  expect(posts(app, 'language.changed')[0].data).toEqual({
+    language: 'zh-CN',
+  });
+  // A section already visited keeps where it was across the change.
+  await app.press('label:App');
+  await app.rightClick('text:Seed swap');
+  await app.press('label:App 详情');
+  await app.waitFor('text:seed-swap · a2');
+  await app.press('label:我');
+  await app.press('text:语言');
+  await app.press('text:English');
+  await app.waitFor('label:Me');
+  await app.press('label:Apps');
+  await app.waitFor('text:seed-swap · a2');
+  expect(state.language).toBe('en');
+  expect(body(app, 'UpdateInterfacePreferences')).toEqual({ language: 'en' });
+  expect(posts(app, 'language.changed').at(-1)?.data).toEqual({
+    language: 'en',
+  });
+});
+
+test('changes how messages reach a working Agent', async () => {
+  const { network, state } = instance();
+  const app = await openMe({ network, host: host() });
+  await app.waitFor('text:Steer');
+  await app.press('text:Messages while the Agent works');
+  await app.press('text:Queue');
+  await app.waitUntil(() => state.messageMode === 'queue');
+  expect(body(app, 'UpdateAgentPreferences')).toEqual({ messageMode: 'queue' });
+  await app.waitFor('text:Queue');
+});
+
+test('picks a theme and an accent where the host draws them', async () => {
+  const { network, state } = instance();
+  const app = await openMe({ network, host: host() });
+  await app.waitFor('text:Paper');
+  await app.press('text:Appearance');
+  await app.press('text:Night garden');
+  await app.waitUntil(() => state.theme === 'night-garden');
+  expect(body(app, 'SetTheme')).toEqual({ theme: 'night-garden' });
+  await app.waitUntil(() => posts(app, 'theme.changed').length === 1);
+  await app.press('text:Teal');
+  await app.waitUntil(() => state.accent === 'teal');
+  await app.press("text:The theme's own");
+  await app.waitUntil(() => state.accent === '');
+  expect(body(app, 'SetTheme')).toEqual({ clearAccent: true });
+  expect(posts(app, 'theme.changed')).toHaveLength(3);
+});
+
+test('keeps a saved theme over a read that answers after it', async () => {
+  // Both reads of the theme (the overview's and Appearance's) answer late,
+  // with the theme as it was before the save.
+  const { network, state } = instance({ themeDelay: 2_000 });
+  const app = await openMe({ network, host: host(), clock: {} });
+  await app.press('text:Appearance');
+  await app.press('text:Night garden');
+  await app.waitUntil(() => state.theme === 'night-garden');
+  await app.clock?.runFor(2_000);
+  await app.press('label:Back');
+  await app.waitFor('text:Night garden');
+  expect(app.shows('text:Paper')).toBe(false);
+});
+
+test('offers to read the theme again on Appearance', async () => {
+  const { network, state } = instance({ themeFails: true });
+  const app = await openMe({ network, host: host() });
+  await app.press('text:Appearance');
+  await app.waitFor('text:Night garden');
+  state.themeFails = false;
+  await app.press('label:Try again');
+  await app.waitFor('text:Teal');
+});
+
+test('shows the theme only, and signs out only in the host, without their capabilities', async () => {
+  const { network } = instance();
+  const app = await openMe({
+    network,
+    host: host(['url.open', 'apps.open', 'apps.close']),
+  });
+  await app.waitFor('text:Paper');
+  await app.waitFor('text:Change it on the web');
+  await app.waitFor("text:Sign out from the app's menu.");
+  expect(app.shows('text:Open source licenses')).toBe(false);
+  expect(app.shows('label:Sign out')).toBe(false);
+  expect(rpcs(app, 'ListThemes')).toHaveLength(0);
+  expect(posts(app, 'language.changed')).toHaveLength(0);
+});
+
+test('signs out through the host once the user confirms', async () => {
+  const { network } = instance();
+  const app = await openMe({ network, host: host() });
+  await app.press('label:Sign out');
+  await app.waitFor('text:Sign out?');
+  await app.press('text:Cancel');
+  await app.wait(50);
+  expect(calls(app, 'session.signOut')).toHaveLength(0);
+
+  await app.press('label:Sign out');
+  await app.waitFor('text:Sign out?');
+  // The dialog's button, over the section's.
+  await app.press('label:Sign out >> nth=0');
+  await app.waitUntil(() => calls(app, 'session.signOut').length === 1);
+  // The host ends the App sessions, then the session.
+  await app.host.send('hatch.host.session.changed', null);
+  await app.waitFor(
+    'text:Sign in to your Hatch instance in the app to see your chats.',
+  );
+});
+
+test('signs no one out when another user signed in while it asked', async () => {
+  const { network } = instance();
+  const app = await openMe({ network, host: host() });
+  await app.press('label:Sign out');
+  await app.waitFor('text:Sign out?');
+  await app.host.send('hatch.host.session.changed', {
+    origin: ORIGIN,
+    token: 't2',
+    user: { id: 'u2', name: 'Blake', email: null },
+  });
+  await app.wait(100);
+  if (app.shows('text:Sign out?')) await app.press('label:Sign out >> nth=0');
+  await app.wait(100);
+  expect(calls(app, 'session.signOut')).toHaveLength(0);
+});
+
+test('says so when the host did not sign out', async () => {
+  const { network } = instance();
+  const app = await openMe({
+    network,
+    host: host(ALL, { 'hatch.host.session.signOut': { signedOut: false } }),
+  });
+  await app.press('label:Sign out');
+  await app.waitFor('text:Sign out?');
+  // The dialog's button, over the section's.
+  await app.press('label:Sign out >> nth=0');
+  await app.waitFor('text:Could not sign out');
+  expect(app.shows('text:Avery Example')).toBe(true);
+});
+
+test("shows a pinned App's details from the Desk, and opens it", async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: host(),
+  });
+  await app.waitFor('label:Garden beds');
+  await app.rightClick('label:Garden beds');
+  await app.press('label:App details');
+  await app.waitFor('text:Beds, sowing dates and what to water.');
+  await app.waitFor('text:Pinned');
+  await app.waitFor('text:garden-desk · a1');
+  // The pin's menu closes as the page shows.
+  await app.waitUntil(() => !app.shows('text:Unpin'));
+  await app.press('text:Manage on the web');
+  await app.waitUntil(() => calls(app, 'url.open').length === 1);
+  expect(calls(app, 'url.open')[0].data).toEqual({
+    url: `${ORIGIN}/app/garden-desk/manage`,
+    mode: 'browser',
+  });
+  await app.press('label:Open');
+  await app.waitUntil(() => calls(app, 'apps.open').length === 1);
+  expect(calls(app, 'apps.open')[0].data).toMatchObject({
+    appId: 'a1',
+    route: '',
+  });
+});
+
+test("shows an App's details from the Apps list", async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: host(),
+  });
+  await app.press('label:Apps');
+  await app.waitFor('text:Seed swap');
+  await app.rightClick('text:Seed swap');
+  await app.press('label:App details');
+  await app.waitFor('text:seed-swap · a2');
+  // The row's menu closes as the page shows.
+  await app.waitUntil(() => !app.shows('text:Open in browser'));
+  await app.waitFor('text:An App on your Hatch instance.');
+  expect(app.shows('text:Pinned')).toBe(false);
+  await app.press('label:Open');
+  await app.waitUntil(() => calls(app, 'apps.open').length === 1);
+  await app.waitFor('text:Seed swap is open in its own window');
+});
+
+test('gives up on an App that is still opening', async () => {
+  // The App is read before the host is asked to open it, slowly.
+  const { network } = instance({ appDelay: 5_000 });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    clock: {},
+    network,
+    host: host(),
+  });
+  await app.press('label:Apps');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Opening Seed swap');
+  await app.press('label:Cancel');
+  await app.waitFor('text:Seed swap is closed');
+  await app.clock?.runFor(5_000);
+  expect(calls(app, 'apps.open')).toHaveLength(0);
+  expect(app.shows('text:Opening Seed swap')).toBe(false);
+});
+
+test("shows the library's own words, such as a sheet's Cancel, in the user's language", async () => {
+  const { network } = instance({ language: 'zh-CN' });
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    network,
+    host: host(),
+  });
+  await app.waitFor('label:Garden beds');
+  await app.press('label:固定 App');
+  await app.waitFor('text:取消');
+  expect(app.shows('text:Cancel')).toBe(false);
+  await app.press('text:取消');
+  await app.waitUntil(() => !app.shows('text:取消'));
+});

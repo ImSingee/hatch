@@ -104,4 +104,17 @@ export interface HostApi {
   readonly widgets: HostWidgets | null;
   /** Push notifications; `null` where the host takes none (no `push`). */
   readonly push: HostPush | null;
+  /** Signs out (1.4): the host ends every App session and sends
+   * `session.changed` with `null`. Whether it signed out; `null` where the
+   * host offers no sign-out here (no `session.signOut`). */
+  readonly signOut: (() => Promise<boolean>) | null;
+  /** Tells the host the user's theme changed on the instance (1.4);
+   * `null` where the host applies no theme of the user's (no `theme`). */
+  readonly themeChanged: (() => void) | null;
+  /** Hands the host the user's language (1.4); `null` without
+   * `language`. */
+  readonly languageChanged: ((language: string | null) => void) | null;
+  /** Shows the host's open source notices (1.4); whether they opened.
+   * `null` without `licenses`. */
+  readonly showLicenses: (() => Promise<boolean>) | null;
 }

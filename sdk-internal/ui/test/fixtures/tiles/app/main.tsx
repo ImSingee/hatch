@@ -1,6 +1,9 @@
 import {
+  Each,
   Button,
   Card,
+  IconTile,
+  IconTileGrid,
   PageDots,
   Page,
   Stack,
@@ -17,6 +20,7 @@ function App() {
   const bed = signal('Herbs');
   const page = signal(0);
   const pages = signal(3);
+  const pressed = signal('none');
   return (
     <Page title="Beds">
       <Stack>
@@ -47,6 +51,32 @@ function App() {
           onSelect={(index) => page.set(index)}
         />
         <Text>{`On page ${page() + 1}`}</Text>
+        <IconTileGrid>
+          <Each
+            of={[
+              'Seed swap',
+              'Harvest log',
+              'Compost',
+              'Rain gauge',
+              'Orchard',
+            ]}
+          >
+            {(name) => (
+              <IconTile
+                label={name()}
+                icon={{ name: name(), colorKey: name() }}
+                onPress={() => pressed.set(`open:${name()}`)}
+                menu={[
+                  {
+                    label: `Details of ${name()}`,
+                    onSelect: () => pressed.set(`details:${name()}`),
+                  },
+                ]}
+              />
+            )}
+          </Each>
+        </IconTileGrid>
+        <Text>{`pressed:${pressed()}`}</Text>
         <Card title={bed()}>
           <TextField label="Note" />
         </Card>

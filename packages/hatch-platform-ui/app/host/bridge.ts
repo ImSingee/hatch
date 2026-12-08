@@ -21,6 +21,7 @@ import {
   readPushSet,
   readPushState,
   readSession,
+  readSessionSignOut,
   readUrlOpen,
   readWidgetRefreshable,
   readWidgetRefreshed,
@@ -30,6 +31,7 @@ import type {
   AppsAttachRequest,
   AppsCloseRequest,
   HelloRequest,
+  LanguageChangedPost,
   PushSetRequest,
   SessionExpired,
   UrlOpenRequest,
@@ -47,6 +49,9 @@ const CALL_TIMEOUT_MS = 15_000;
 const APP_OPEN_TIMEOUT_MS = 120_000;
 /** `push.set` may wait for the user to answer the system's prompt. */
 const PUSH_SET_TIMEOUT_MS = 120_000;
+/** `session.signOut` tells the instance (and drops this device's push
+ * registration) before it answers. */
+const SIGN_OUT_TIMEOUT_MS = 30_000;
 
 /** Listens for `event`, passing on the payloads `read` takes. */
 function listen<T>(
@@ -192,6 +197,31 @@ export async function connectHost(): Promise<HostApi> {
     apps,
     widgets,
     push,
+    signOut: can('session.signOut')
+      ? async () =>
+          readSessionSignOut(
+            await host.call(HOST_CALLS.sessionSignOut, null, {
+              timeout: SIGN_OUT_TIMEOUT_MS,
+            }),
+          ).signedOut
+      : null,
+    themeChanged: can('theme')
+      ? () => host.post(HOST_CALLS.themeChanged, null)
+      : null,
+    languageChanged: can('language')
+      ? (language) =>
+          host.post(HOST_CALLS.languageChanged, {
+            language,
+          } satisfies LanguageChangedPost)
+      : null,
+    showLicenses: can('licenses')
+      ? async () =>
+          readUrlOpen(
+            await host.call(HOST_CALLS.licensesShow, null, {
+              timeout: CALL_TIMEOUT_MS,
+            }),
+          ).opened
+      : null,
     async session() {
       return readSession(
         await host.call(HOST_CALLS.sessionGet, null, {

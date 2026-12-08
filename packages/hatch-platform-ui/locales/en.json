@@ -59,7 +59,8 @@
       "open": "Open",
       "unpin": "Unpin",
       "unpinFailed": "Could not unpin the App",
-      "pinFailed": "Could not pin the App"
+      "pinFailed": "Could not pin the App",
+      "details": "App details"
     }
   },
   "agent": {
@@ -205,7 +206,9 @@
       "tooMany": "Too many Apps are open. Close one, then try again.",
       "noFrontend": "This App has no screen to open.",
       "generic": "Something went wrong. Try again."
-    }
+    },
+    "cancelOpening": "Cancel",
+    "details": "App details"
   },
   "notifications": {
     "title": "Notifications",
@@ -378,6 +381,102 @@
       "save": "Save",
       "renameFailed": "Couldn't rename this device",
       "routesNote": "Which notifications reach this device is set up with routes in Hatch on the web."
+    }
+  },
+  "common": {
+    "back": "Back",
+    "cancel": "Cancel",
+    "close": "Close",
+    "resize": "Resize",
+    "search": "Search",
+    "clear": "Clear",
+    "nothingSelected": "Nothing selected",
+    "nothingSelectedDescription": "Choose an item to see it here.",
+    "ok": "OK",
+    "discard": "Discard",
+    "loading": "Loading",
+    "sections": "Sections",
+    "showSidebar": "Show sidebar",
+    "hideSidebar": "Hide sidebar",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month"
+  },
+  "me": {
+    "title": "Me",
+    "unnamed": "No name",
+    "unknown": "Unknown",
+    "instance": "Instance",
+    "address": "Address",
+    "serverVersion": "Server version",
+    "openWeb": "Account settings",
+    "openWebDescription": "Your name, picture, password and sign-in methods, on the web",
+    "webNotOpened": "Could not open the web",
+    "preferences": "Preferences",
+    "language": "Language",
+    "languageDescription": "The language of Hatch on all your devices and on the web.",
+    "languageDevice": "Same as this device",
+    "languageFailed": "Could not change the language",
+    "languageReadFailed": "Could not load your language",
+    "messageMode": "Messages while the Agent works",
+    "messageModeDescription": "What happens to a message you send while the Agent is still working.",
+    "messageModeSteer": "Steer",
+    "messageModeSteerDescription": "The Agent reads it at its next step and changes course.",
+    "messageModeQueue": "Queue",
+    "messageModeQueueDescription": "The Agent reads it once it has finished.",
+    "messageModeFailed": "Could not change how messages are sent",
+    "messageModeReadFailed": "Could not load how messages are sent",
+    "notifications": "Notifications",
+    "thisApp": "This app",
+    "interfaceVersion": "Interface version",
+    "licenses": "Open source licenses",
+    "licensesNotOpened": "Could not show the licenses",
+    "signOut": "Sign out",
+    "signOutTitle": "Sign out?",
+    "signOutDescription": "You will be signed out of %{address} on this device, and every open App closes.",
+    "signOutFailed": "Could not sign out",
+    "signOutInHost": "Sign out from the app's menu.",
+    "accountOnWeb": "Manage your account, API keys and other users on the web.",
+    "chosen": "Chosen",
+    "appearance": {
+      "title": "Appearance",
+      "onWeb": "Change it on the web",
+      "readFailed": "Could not load your theme",
+      "saveFailed": "Could not change the theme",
+      "accent": "Accent",
+      "accentDescription": "The colour of buttons and highlights, on every theme.",
+      "accentIndigo": "Indigo",
+      "accentTeal": "Teal",
+      "accentClay": "Clay",
+      "accentViolet": "Violet",
+      "themeColour": "The theme's own",
+      "theme": "Theme",
+      "themeDescription": "Every Hatch app and your Apps draw it.",
+      "themesFailed": "Could not load the themes",
+      "light": "Light",
+      "dark": "Dark",
+      "custom": "Custom",
+      "invalid": "Needs fixing on the web"
+    }
+  },
+  "appDetails": {
+    "title": "App details",
+    "loadFailed": "Could not load this App",
+    "noDescription": "An App on your Hatch instance.",
+    "pinned": "Pinned",
+    "atAGlance": "At a glance",
+    "statusTitle": "Status",
+    "updated": "Updated",
+    "created": "Created",
+    "manage": "Manage",
+    "manageOnWeb": "Manage on the web",
+    "manageDescription": "Data, schedules, webhooks, API and deployments",
+    "manageFailed": "Could not open the web",
+    "status": {
+      "draft": "Draft",
+      "building": "Building",
+      "deployed": "Deployed",
+      "failed": "Deploy failed",
+      "archived": "Archived"
     }
   }
 }

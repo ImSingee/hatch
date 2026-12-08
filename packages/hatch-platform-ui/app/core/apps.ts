@@ -22,7 +22,10 @@ export type AppSummary = {
   id: string;
   slug: string;
   name: string;
+  /** What the App is for, as its author wrote it; `''` without one. */
+  description: string;
   status: AppStatus;
+  createdAt: string;
   updatedAt: string;
   /** The icon's authenticated path (`/api/app/<id>/icon?v=<key>`), `null`
    * while the App shows its monogram. */
@@ -77,7 +80,9 @@ function readApp(value: unknown): AppSummary | null {
     id,
     slug,
     name: string(value.name) || slug,
+    description: string(value.description) ?? '',
     status: string(value.status) ?? 'draft',
+    createdAt: string(value.createdAt) ?? '',
     updatedAt: string(value.updatedAt) ?? '',
     iconPath: iconPath && ICON_PATH.test(iconPath) ? iconPath : null,
     live: typeof view.currentVersion === 'number',
