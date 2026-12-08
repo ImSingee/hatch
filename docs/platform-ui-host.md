@@ -636,7 +636,10 @@ asks `GetNotificationReadState` to count from it: `after`
 `read_through_at`), or `after_time` (`read_through_at` alone) for a reader
 who had read none yet, whose position is a time with no notification read
 at it. Leaving both out means the reader's own position as it stands, so
-neither form ever falls back to it. The count and the first unread one are
+neither form falls back to it on an instance that supports them. An
+instance from before them ignores both and counts from the reader's own
+position, without saying so: there the marker goes once this device or
+another marks the stream read. The count and the first unread one are
 the instance's from that position, so they hold after this device (or
 another) marks the stream read, and leave out recalled notifications and
 the user's own as the read state does; the answer's `read_through_*` stay

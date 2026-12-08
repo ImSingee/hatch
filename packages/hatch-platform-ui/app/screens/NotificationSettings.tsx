@@ -69,12 +69,19 @@ function PushSettings(props: { ctx: Ctx; push: HostPush }) {
   const controller = new AbortController();
   cleanup(() => controller.abort());
 
+  /** Counts the times push turned off: a device lookup answers only for
+   * the stretch with push on that asked it. */
+  const offs = signal(0);
   const readDevice = oneAtATime(async () => {
+    const asked = untracked(offs);
     try {
-      device.set(await ctx.instance.currentDevice(controller.signal));
+      const found = await ctx.instance.currentDevice(controller.signal);
+      if (untracked(offs) !== asked) return;
+      device.set(found);
       deviceFailed.set(null);
     } catch (error) {
-      if (!isCancelled(error)) deviceFailed.set(error);
+      if (untracked(offs) === asked && !isCancelled(error))
+        deviceFailed.set(error);
     }
   });
   /** Counts the states shown: a read is older than any shown after it
@@ -85,7 +92,11 @@ function PushSettings(props: { ctx: Ctx; push: HostPush }) {
     state.set(next);
     stateFailed.set(null);
     if (next.enabled) void readDevice();
-    else device.set(undefined);
+    else {
+      offs.set(untracked(offs) + 1);
+      device.set(undefined);
+      deviceFailed.set(null);
+    }
   };
   const readState = oneAtATime(async () => {
     const before = untracked(shown);

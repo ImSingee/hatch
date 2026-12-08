@@ -168,6 +168,31 @@ function items(): Item[] {
   ];
 }
 
+/** A question the tomatoes ask in the history tests. */
+const PICK_REPLY = {
+  fields: [
+    {
+      id: 'pick',
+      type: 'buttons',
+      required: true,
+      options: [
+        { id: 'yes', label: 'Pick today', primary: true },
+        { id: 'later', label: 'Wait a week' },
+      ],
+    },
+  ],
+};
+
+/** The user's answer to it, from the desktop app. */
+const pickedToday = () => ({
+  answers: { pick: { value: 'yes' } },
+  respondedByUserId: USER.id,
+  respondedByName: USER.name,
+  via: 'desktop',
+  respondedAt: at(30),
+  round: 1,
+});
+
 /** A point in timeline order: activity time, then id. */
 type Position = { at: string; id: string };
 
@@ -186,6 +211,8 @@ type Server = {
   markFails?: number;
   /** Reading a notification fails. */
   detailFails?: boolean;
+  /** Looking up this device fails, this late in real time. */
+  deviceFails?: { delay: number };
   /** The versions' pages, where a test pages them. */
   revisions?: (request: Record<string, unknown>) => StubResponse;
   /** The next read of the App answers this late, in real time (the
@@ -390,6 +417,7 @@ function instance(unread = 4): Server {
           if (server.revisions) return server.revisions(body);
           return {
             body: {
+              responses: answerOf(find(body.id)),
               revisions: [
                 {
                   revision: 1,
@@ -457,6 +485,12 @@ function instance(unread = 4): Server {
           server.items = server.items.filter((item) => item.id !== body.id);
           return { body: {} };
         case 'GetCurrentDevice':
+          if (server.deviceFails)
+            return {
+              delay: server.deviceFails.delay,
+              status: 500,
+              body: { code: 'internal', message: 'The instance failed.' },
+            };
           return {
             body: {
               destination: { id: 'dev1', name: 'Avery’s Mac', enabled: true },
@@ -1050,6 +1084,28 @@ test('deletes a notification from its detail after asking, and unmarks it', asyn
   await app.waitFor('text:1 unread below');
 });
 
+test('offers no Delete on a detail deleted elsewhere', async () => {
+  const server = instance();
+  const app = await openNotifications(server);
+  await app.press('label:More for “Pick the beans?”');
+  await app.press('text:Details >> nth=4');
+  await app.waitFor('text:Deliveries (2)');
+  await app.waitUntil(() => !app.shows('text:Details'));
+  expect(app.shows('label:Delete')).toBe(true);
+  server.items = server.items.filter((item) => item.id !== 'n3');
+  server.events.push(
+    JSON.stringify({ type: 'notification.deleted', notificationId: 'n3' }),
+  );
+  for (
+    let step = 0;
+    step < 80 && !app.shows('text:Notification not found');
+    step += 1
+  )
+    await app.wait(500);
+  expect(app.shows('text:Notification not found')).toBe(true);
+  expect(app.shows('label:Delete')).toBe(false);
+});
+
 test('leaves the page a push opened over a notification deleted under it', async () => {
   const server = instance();
   const app = await openNotifications(server, { host: host(['push']) });
@@ -1166,6 +1222,11 @@ test('pages earlier versions on from a history read again meanwhile', async () =
   await app.waitFor('text:Version 1 of the tomatoes.');
 });
 
+/** The answers a page of versions carries for `item`, as the instance
+ * gives them. */
+const answerOf = (item: Item | undefined) =>
+  item?.response ? [item.response] : [];
+
 /** The tomatoes' history a version a page, at `revision`, for the paging
  * tests: `delay` (in real time: the network's) for each read. */
 function pagedHistory(
@@ -1192,6 +1253,8 @@ function pagedHistory(
     return {
       delay: delay(cursor),
       body: {
+        // The first page carries the current round's answer too.
+        responses: cursor ? [] : answerOf(tomatoes),
         revisions: [version(before)],
         ...(before > 1 ? { nextCursor: `r${before}` } : {}),
       },
@@ -1276,16 +1339,60 @@ test('keeps the earlier versions shown when an answer changes the notification',
   await app.press('text:Show earlier versions');
   await app.waitFor('text:Version 1 of the tomatoes.');
   // An answer saves a new revision, not a new version.
-  Object.assign(tomatoes, { revision: 4 });
+  Object.assign(tomatoes, {
+    revision: 4,
+    reply: PICK_REPLY,
+    respondedAt: at(30),
+    response: pickedToday(),
+  });
   server.events.push(
     JSON.stringify({ type: 'notification.updated', notificationId: 'n4' }),
   );
   const reads = server.rpc('GetNotification').length;
   await app.wait(40_000);
   await app.waitUntil(() => server.rpc('GetNotification').length > reads);
-  await app.wait(500);
+  await app.waitFor(
+    'text:Avery Example answered “Pick today” in the desktop app',
+  );
   expect(app.shows('text:Version 1 of the tomatoes.')).toBe(true);
   expect(app.shows('text:Show earlier versions')).toBe(false);
+});
+
+test('reads the history again when its page answers a version it did not list', async () => {
+  const server = instance();
+  const tomatoes = pagedHistory(server, 3);
+  Object.assign(tomatoes, { reply: PICK_REPLY });
+  const pages = server.revisions!;
+  let edited = false;
+  server.revisions = (request) => {
+    if (edited) return pages(request);
+    // The instance reads the versions before an edit that keeps the
+    // question and the answer to it, and the answers after both.
+    edited = true;
+    const before = pages(request);
+    Object.assign(tomatoes, {
+      revision: 5,
+      earlierVersions: 3,
+      body: 'Bed 3 has 20 ripe tomatoes.',
+      respondedAt: at(30),
+      response: pickedToday(),
+    });
+    return {
+      ...before,
+      body: {
+        ...(before.body as Record<string, unknown>),
+        responses: answerOf(tomatoes),
+      },
+    };
+  };
+  const app = await openNotifications(server);
+  await app.press('text:Edited 2 times · View history');
+  await app.waitFor('text:Bed 3 has 20 ripe tomatoes.');
+  await app.waitFor('text:Version 3 of the tomatoes.');
+  expect(
+    app.shows('text:Avery Example answered “Pick today” in the desktop app'),
+  ).toBe(true);
+  expect(server.rpc('ListNotificationRevisions')).toHaveLength(2);
 });
 
 test('reads the history again when an edit lands between its two reads', async () => {
@@ -1431,6 +1538,45 @@ test('turns push on through the host, and offers the settings when refused', asy
     app.host
       .calls()
       .some((call) => call.name === 'hatch.host.push.openSettings'),
+  );
+});
+
+test('drops a device lookup once push turns off', async () => {
+  const server = instance();
+  const app = await openNotifications(server, {
+    host: host(['push'], {
+      'hatch.host.push.get': { enabled: true, permission: 'granted' },
+    }),
+  });
+  // A lookup that fails while push is on shows, with Try again.
+  server.deviceFails = { delay: 0 };
+  await app.press('label:Notification settings');
+  await app.waitFor("text:Couldn't load this device from the instance");
+  // Turning push off takes it away: there is no device to look up.
+  await app.host.send('hatch.host.push.changed', {
+    enabled: false,
+    permission: 'granted',
+  });
+  await app.waitUntil(
+    () => !app.shows("text:Couldn't load this device from the instance"),
+  );
+  // One asked while push was on and failing after it turned off shows
+  // nothing either.
+  // (Long enough on the test's clock that it is still out when push turns
+  // off, and within the UI's request timeout.)
+  server.deviceFails = { delay: 20_000 };
+  await app.host.send('hatch.host.push.changed', {
+    enabled: true,
+    permission: 'granted',
+  });
+  await app.waitUntil(() => server.rpc('GetCurrentDevice').length === 2);
+  await app.host.send('hatch.host.push.changed', {
+    enabled: false,
+    permission: 'granted',
+  });
+  await app.wait(25_000);
+  expect(app.shows("text:Couldn't load this device from the instance")).toBe(
+    false,
   );
 });
 

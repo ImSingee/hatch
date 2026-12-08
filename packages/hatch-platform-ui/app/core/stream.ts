@@ -523,6 +523,9 @@ export async function readEventStream(
       .startsWith('text/event-stream') ||
     !response.body
   ) {
+    // Not followed: a body left open (a proxy's page) would hold the
+    // connection while the caller connects again.
+    void response.body?.cancel().catch(() => undefined);
     throw new UiError(
       'invalid_response',
       'The instance did not return an event stream.',

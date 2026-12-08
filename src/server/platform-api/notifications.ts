@@ -8,6 +8,7 @@ import {
   type NotificationFormat,
 } from '../../../packages/hatch-platform-api/notification-content';
 import { contentToPlainText } from '../../../packages/hatch-platform-api/notification-content-text';
+import { parseRfc3339 } from '../../../packages/hatch-platform-api/rfc3339';
 import {
   answersFromMessages,
   answersToMessages,
@@ -494,9 +495,12 @@ export function registerNotificationApi(router: ConnectRouter) {
       },
       getNotificationReadState: async (input, context) => {
         const time = (value: string, field: string) => {
-          const at = new Date(value);
-          if (Number.isNaN(at.getTime()))
-            throw new AppError(`${field} must be an RFC 3339 time.`, 400);
+          const at = parseRfc3339(value);
+          if (!at)
+            throw new AppError(
+              `${field} must be an RFC 3339 time with an offset.`,
+              400,
+            );
           return at;
         };
         let from: ReadPosition | undefined;

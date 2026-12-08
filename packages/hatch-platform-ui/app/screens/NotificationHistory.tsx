@@ -145,8 +145,14 @@ export function NotificationHistory(props: {
         );
         // An edit between the two reads kept the version read as current:
         // read both again, so none shows twice and the new one is there.
+        // So does an answer to the current round that only one of them has
+        // (the instance reads versions and answers apart, so the page may
+        // carry the answer to a version an edit made after it read them).
         const newest = page.versions[0]?.revision ?? 0;
-        if (newest < item.revision) break;
+        const answered =
+          page.answers.find((answer) => answer.round === item.replyRound)
+            ?.respondedAt ?? null;
+        if (newest < item.revision && answered === item.respondedAt) break;
         // Edits kept landing: what was shown stays, under Try again.
         if (attempt === 3)
           throw new UiError('conflict', 'The history kept changing.');

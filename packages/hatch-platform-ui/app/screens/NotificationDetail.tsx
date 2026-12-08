@@ -114,7 +114,7 @@ export function NotificationDetail(props: {
       description={detail() ? sourceLine(detail()!) : undefined}
       width="narrow"
       actions={
-        <If when={detail()}>
+        <If when={gone() ? null : detail()}>
           {(item) => (
             <IconButton
               icon={IconTrash}

@@ -154,15 +154,16 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     return items.filter((item) => !known.has(item.id));
   };
 
-  /** Read-state answers never go back in time: one sent later wins. */
-  let readSent = 0;
-  let readShown = 0;
-  const showRead = async (load: () => Promise<NotificationReadState>) => {
-    const ticket = ++readSent;
-    const state = await load();
-    if (ticket < readShown) return;
-    readShown = ticket;
-    readState.set(state);
+  /** The read state is read and marked one request at a time, and the
+   * answer shown is the last one's: a read never overlaps a mark here, so
+   * none that began before a mark landed answers after it. */
+  let reads: Promise<unknown> = Promise.resolve();
+  const showRead = (load: () => Promise<NotificationReadState>) => {
+    const run = reads.then(load, load).then((state) => {
+      readState.set(state);
+    });
+    reads = run.catch(() => undefined);
+    return run;
   };
   const refreshRead = oneAtATime(() =>
     showRead(() => ctx.instance.notificationReadState()).catch(() => undefined),
@@ -209,15 +210,17 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     void refreshMarker();
   };
 
-  /** Takes notifications known to be deleted out of the stream. */
-  const forget = (ids: readonly string[]) => {
+  /** Takes notifications known to be deleted out of the stream: whether
+   * any was not known yet. */
+  const forget = (ids: readonly string[]): boolean => {
     const known = untracked(deleted);
     const fresh = ids.filter((id) => !known.has(id));
-    if (fresh.length === 0) return;
+    if (fresh.length === 0) return false;
     deleted.set(new Set([...known, ...fresh]));
     const gone = new Set(fresh);
     if (untracked(list).some((item) => gone.has(item.id)))
       setList(untracked(list).filter((item) => !gone.has(item.id)));
+    return true;
   };
 
   const reload = oneAtATime(() =>
@@ -245,7 +248,9 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
           count += 1;
         } while (next && count < Math.max(1, pages));
         pages = count;
-        forget(gone);
+        // A deletion no event told of (the stream was down) moves the
+        // badge too.
+        if (forget(gone)) void refreshRead();
         // The cursor first: what the stream lists is read with whether
         // older pages remain.
         cursor.set(next);
@@ -293,12 +298,20 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
    * unread, `undefined` when it lies further back than the pages loaded.
    */
   const loadUntilUnread = async (): Promise<string | null | undefined> => {
-    for (let page = 0; ; page += 1) {
+    const listed = () => {
       const id = untracked(marker)?.firstUnreadId ?? null;
-      if (id === null || untracked(list).some((item) => item.id === id))
-        return id;
-      if (page === JUMP_PAGES || !(await loadEarlier())) return undefined;
+      return id === null || untracked(list).some((item) => item.id === id)
+        ? id
+        : undefined;
+    };
+    for (let page = 0; ; page += 1) {
+      const id = listed();
+      if (id !== undefined) return id;
+      const more = page < JUMP_PAGES && (await loadEarlier());
+      // Asked again either way: with no page left, the one the marker named
+      // may have been deleted, and the next one already listed.
       await refreshMarker();
+      if (!more) return listed();
     }
   };
 

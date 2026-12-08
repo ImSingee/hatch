@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { toJson, type JsonValue } from '@bufbuild/protobuf';
 import { createClient, type Transport } from '@connectrpc/connect';
 import { NotificationService } from '../../hatch-platform-api/gen/hatch/platform/v1/notification_pb';
+import { parseRfc3339 } from '../../hatch-platform-api/rfc3339';
 import {
   answerOf,
   type ReplyAnswers,
@@ -532,11 +533,14 @@ function readStateText(response: Row, from?: string): string {
   ].join('\n');
 }
 
-/** An ISO 8601 time a flag gave, as RFC 3339. */
-function isoTime(value: string, flag: string, what: string): string {
-  const at = new Date(value);
-  if (!value || Number.isNaN(at.getTime()))
-    invalid(`${flag} must be an ISO 8601 time, ${what}.`);
+/** An RFC 3339 time a flag gave (a real calendar date, with an offset),
+ * in UTC. */
+function rfc3339Time(value: string, flag: string, what: string): string {
+  const at = parseRfc3339(value);
+  if (!at)
+    invalid(
+      `${flag} must be an RFC 3339 time with an offset (2026-12-08T09:30:00Z), ${what}.`,
+    );
   return at.toISOString();
 }
 
@@ -984,7 +988,7 @@ const specs: Record<string, Spec> = {
       if (id !== undefined && (id.length < 1 || id.length > 64))
         invalid('--after-id must be a notification id of 1 to 64 characters.');
       if (id !== undefined && at !== undefined) {
-        const activityAt = isoTime(
+        const activityAt = rfc3339Time(
           at,
           '--after-at',
           'the read-through time unread printed',
@@ -999,7 +1003,7 @@ const specs: Record<string, Spec> = {
         };
       }
       if (time !== undefined) {
-        const afterTime = isoTime(
+        const afterTime = rfc3339Time(
           time,
           '--after-time',
           'the read-through time unread printed without an id',

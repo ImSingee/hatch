@@ -890,10 +890,22 @@ describe('read position commands', () => {
     );
     expect(() =>
       parse('unread', '--after-id', 'n-1', '--after-at', 'yesterday'),
-    ).toThrow(/^--after-at must be an ISO 8601 time/);
-    expect(() => parse('unread', '--after-time', 'soon')).toThrow(
-      /^--after-time must be an ISO 8601 time/,
-    );
+    ).toThrow(/^--after-at must be an RFC 3339 time with an offset/);
+    // Not rolled into the next month, nor read in the local time zone.
+    for (const time of [
+      'soon',
+      '2026-02-30T00:00:00Z',
+      '2026-11-25T01:00:00',
+      '2026-11-25',
+    ])
+      expect(() => parse('unread', '--after-time', time)).toThrow(
+        /^--after-time must be an RFC 3339 time with an offset/,
+      );
+    expect(
+      parse('unread', '--after-time', '2024-02-29T09:00:00+08:00').request,
+    ).toEqual({
+      from: { case: 'afterTime', value: '2024-02-29T01:00:00.000Z' },
+    });
     expect(() =>
       parse('unread', '--after-id', '', '--after-at', '2026-11-25T01:02:03Z'),
     ).toThrow('--after-id must be a notification id of 1 to 64 characters.');

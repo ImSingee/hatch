@@ -2,8 +2,8 @@
  * The Notifications section's data: reply forms and answers read from the
  * instance's JSON exactly as the platform reads its own messages, and the
  * section's state in the orderings an NSH test cannot reach (each of its
- * steps waits until the app is quiet): read states that arrive out of
- * order, a reload over every page loaded, notifications a reload no
+ * steps waits until the app is quiet): reads and marks of the read state
+ * while another is out, a jump while the marker is asked again, a reload over every page loaded, notifications a reload no
  * longer lists, an instance from before answers could say `desktop`, and
  * the event stream following a refused token.
  */
@@ -356,21 +356,104 @@ describe('the section state', () => {
     expect(ids()).toEqual(['n1', 'n3', 'n4']);
   });
 
-  it('never shows an older read state over a newer one', async () => {
-    const refreshed = held<NotificationReadState>();
+  it('reads and marks the read state one at a time, showing the last answer', async () => {
+    const reads: ReturnType<typeof held<NotificationReadState>>[] = [];
+    const marks: ReturnType<typeof held<NotificationReadState>>[] = [];
     const notifications = state({
-      notificationReadState: () => refreshed.promise,
-      markNotificationsRead: async () => readState(0),
+      notificationReadState: () => {
+        reads.push(held());
+        return reads.at(-1)!.promise;
+      },
+      markNotificationsRead: () => {
+        marks.push(held());
+        return marks.at(-1)!.promise;
+      },
     });
-    // A read asked before the mark answers after it.
-    void notifications.refreshRead();
     notifications.readState.set(readState(3));
-    notifications.markRead(item('n9'));
+    // A read asked while a mark is out waits for it: sent at once, it could
+    // read the position before the mark lands and answer after it.
+    const marking = notifications.markRead(item('n9'));
+    void notifications.refreshRead();
+    await settle();
+    expect(reads).toHaveLength(0);
+    marks[0]!.resolve(readState(0));
+    expect(await marking).toBe(true);
     await settle();
     expect(notifications.unread()).toBe(0);
-    refreshed.resolve(readState(3));
+    expect(reads).toHaveLength(1);
+    reads[0]!.resolve(readState(0));
+    await settle();
+    // A mark asked while a read is out goes after it, so the read's older
+    // answer never lands over the mark's.
+    notifications.readState.set(readState(2));
+    void notifications.refreshRead();
+    await settle();
+    const again = notifications.markRead(item('n10'));
+    await settle();
+    expect(marks).toHaveLength(1);
+    reads[1]!.resolve(readState(2));
+    await settle();
+    expect(marks).toHaveLength(2);
+    marks[1]!.resolve(readState(0));
+    await again;
     await settle();
     expect(notifications.unread()).toBe(0);
+  });
+
+  it('asks the read state again when a reload finds a notification deleted', async () => {
+    let listed = [item('n2'), item('n1')];
+    let asked = 0;
+    const notifications = state({
+      listNotifications: async () => ({ items: listed, nextCursor: null }),
+      notificationReadState: async () => {
+        asked += 1;
+        return readState(listed.length);
+      },
+    });
+    await notifications.reload();
+    expect(asked).toBe(0);
+    // Deleted while the event stream was down: only the reload tells.
+    listed = [item('n1')];
+    await notifications.reload();
+    await settle();
+    expect(asked).toBe(1);
+    expect(notifications.unread()).toBe(1);
+    // A reload that finds nothing gone asks nothing.
+    await notifications.reload();
+    await settle();
+    expect(asked).toBe(1);
+  });
+
+  it('jumps to the next unread one when the first left and no page remains', async () => {
+    const marked: ReturnType<typeof held<NotificationReadState>>[] = [];
+    let listed = [item('n3'), item('n2'), item('n1')];
+    const notifications = state({
+      listNotifications: async () => ({ items: listed, nextCursor: null }),
+      notificationReadState: (from?: unknown) => {
+        if (!from) return Promise.resolve(readState(1));
+        marked.push(held());
+        return marked.at(-1)!.promise;
+      },
+    });
+    await notifications.reload();
+    notifications.openMarker({ ...readState(2), firstUnreadId: 'n2' });
+    marked[0]!.resolve({ ...readState(2), firstUnreadId: 'n2' });
+    await settle();
+    // n2 is deleted: the list drops it before the marker is asked again.
+    listed = [item('n3'), item('n1')];
+    await notifications.reload();
+    expect(notifications.items().map((entry) => entry.id)).toEqual([
+      'n1',
+      'n3',
+    ]);
+    const jump = notifications.loadUntilUnread();
+    await settle();
+    for (const ask of marked.slice(1))
+      ask.resolve({ ...readState(1), firstUnreadId: 'n3' });
+    await settle();
+    for (const ask of marked.slice(1))
+      ask.resolve({ ...readState(1), firstUnreadId: 'n3' });
+    expect(await jump).toBe('n3');
   });
 
   it('answers as mobile where the instance does not know desktop', async () => {

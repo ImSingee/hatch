@@ -355,7 +355,7 @@
       "title": "通知设置",
       "push": "推送",
       "pushTitle": "推送通知",
-      "pushDescription": "对这台设备端到端加密：推送服务只知道有内容到达。",
+      "pushDescription": "对这台设备端到端加密：推送服务无法读取通知内容。",
       "pushLabel": "来自此实例的推送通知",
       "deniedTitle": "通知已关闭",
       "deniedDescription": "请在系统设置中允许 Hatch 发送通知，然后重试。",

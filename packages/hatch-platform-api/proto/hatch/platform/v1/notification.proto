@@ -659,10 +659,12 @@ message NotificationReadPosition {
     min_len: 1
     max_len: 64
   }];
-  // Its activity time as read there (RFC 3339), as read_through_at gave it.
+  // Its activity time as read there (RFC 3339 with an offset), as
+  // read_through_at gave it.
   string activity_at = 2 [(buf.validate.field).string = {
     min_len: 1
     max_len: 64
+    pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
   }];
 }
 
@@ -672,16 +674,19 @@ message GetNotificationReadStateRequest {
   // counts from a position the reader had, which stays put as the reader's
   // own moves on (the platform UI keeps the one its Notifications section
   // opened with). The answer's read_through_id and read_through_at are
-  // always the reader's own.
+  // always the reader's own. An instance from before this field ignores it
+  // and counts from the reader's own position, and the answer does not say
+  // which it counted from.
   oneof from {
     // After this notification, as read at this activity time.
     NotificationReadPosition after = 1;
-    // After this time (RFC 3339), with no notification read at it: the
-    // position of a reader who had read none yet, which read_through_at
-    // gives without read_through_id.
+    // After this time (RFC 3339 with an offset), with no notification read
+    // at it: the position of a reader who had read none yet, which
+    // read_through_at gives without read_through_id.
     string after_time = 2 [(buf.validate.field).string = {
       min_len: 1
       max_len: 64
+      pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
     }];
   }
 }

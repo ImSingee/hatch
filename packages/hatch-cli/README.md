@@ -1474,6 +1474,14 @@ A response route targets a webhook, or an App whose manifest sets
 `notifications.destination.responses` (`destination list` marks those
 `responses`). `retry` also retries failed answer deliveries.
 
+`unread --after-id <id> --after-at <time>` counts from a read position the
+caller had (a read-through id and time `unread` printed), and
+`--after-time <time>` from a time with none read; the position printed stays
+the caller's own. Times are RFC 3339 with an offset; a half-given or mixed
+position, or a time that is not a real date, exits 2 with
+`invalid_arguments`. An instance from before these flags ignores them and
+counts from the caller's own position, without saying so.
+
 `hatch notification delete <notification-id> --yes` permanently removes a
 notification and its delivery history, whatever sent it; it cannot be undone
 and answers `{}`. Without `--yes` it is rejected locally (exit 2). It sends nothing: copies already on phones, webhooks and Apps

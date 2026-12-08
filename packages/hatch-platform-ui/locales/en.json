@@ -355,7 +355,7 @@
       "title": "Notification settings",
       "push": "Push",
       "pushTitle": "Push notifications",
-      "pushDescription": "End-to-end encrypted for this device: the push service only sees that something arrived.",
+      "pushDescription": "End-to-end encrypted for this device: the push service cannot read what a notification says.",
       "pushLabel": "Push notifications from this instance",
       "deniedTitle": "Notifications are off",
       "deniedDescription": "Allow notifications for Hatch in the system settings, then try again.",
