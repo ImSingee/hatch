@@ -1,4 +1,4 @@
-import { Text, View } from 'nsh';
+import { Text, View, computed } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { byLook } from '../core/env';
@@ -83,10 +83,14 @@ const PRESS = byLook({
  * windows.
  */
 export function Card(props: CardProps): JSX.Element {
-  // The header's actions sit on the card too.
+  // Made once: a new title or description changes the header, not the
+  // content. The header's actions sit on the card too.
+  const header = computed(() =>
+    Boolean(props.title || props.description || props.actions),
+  );
   const body = () => (
     <SurfaceContext.Provider value="card">
-      {props.title || props.description || props.actions ? (
+      {header() ? (
         <Header
           title={props.title}
           description={props.description}

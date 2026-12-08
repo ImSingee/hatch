@@ -21,6 +21,7 @@ import {
   PLATFORM_UI_NSH_APP_ID,
   readPlatformUiVersion,
 } from '../../../packages/hatch-platform-ui/scripts/identity';
+import { grantExcess } from '../../../packages/hatch-platform-ui/scripts/grant';
 import { platformUiCapabilities } from '../../../packages/hatch-platform-ui/scripts/prepare';
 
 const adminUrl = process.env.HATCH_POSTGRES_TEST_DATABASE_URL;
@@ -266,7 +267,12 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
           build: 1,
         },
       });
-      expect(result!.capabilities).toEqual(platformUiCapabilities());
+      // In `nsh publish`'s spelling (`webview` gains an empty `hosts`):
+      // read as hosts read it, it grants exactly the platform UI's grant.
+      expect([
+        grantExcess(result!.capabilities, platformUiCapabilities()),
+        grantExcess(platformUiCapabilities(), result!.capabilities),
+      ]).toEqual([null, null]);
 
       fixture.credential = undefined;
       expect(

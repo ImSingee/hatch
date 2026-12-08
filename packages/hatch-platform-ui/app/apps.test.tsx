@@ -438,6 +438,8 @@ test('writes an instance origin, and blocks the handoff, as the URL standard doe
     'https://hatch.example.test./api/auth/handoffs/h1',
     'https://hatch.example.test%2e/api/auth/handoffs/h1',
     'http://hatch.example.test:8080/api/auth/handoffs/h1',
+    '/API/Auth/Handoffs/h1',
+    'https://hatch.example.test//api//auth/handoffs/h1',
   ])
     expect({ link, url: openableLink(link, ORIGIN) }).toEqual({
       link,

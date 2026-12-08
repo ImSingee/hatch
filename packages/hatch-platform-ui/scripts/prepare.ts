@@ -23,15 +23,18 @@ export const PLATFORM_UI_ROOT = path.resolve(
 /**
  * What the platform UI may do. Declared capabilities deny the rest.
  * `network`: any instance a user signs in to, whose origin is known only
- * at run time. `picker`: photos and files for attachments. `openUrl`: links
- * where the host has no `url.open`. The instance's build declares exactly
- * this in `nsh.json` and checks the package grants the same, in whatever
- * form `nsh publish` writes it (`scripts/build-platform-ui.ts`), so a grant
- * added here reaches the signed package with no other edit.
+ * at run time. `webview`: the Desk's web widgets, each in a web view of
+ * that instance (`allowOrigin`, also known only at run time). `picker`:
+ * photos and files for attachments. `openUrl`: links where the host has no
+ * `url.open`. The instance's build declares exactly this in `nsh.json` and
+ * checks the package grants the same, in whatever form `nsh publish` writes
+ * it (`scripts/build-platform-ui.ts`), so a grant added here reaches the
+ * signed package with no other edit.
  */
 export function platformUiCapabilities(): Record<string, unknown> {
   return {
     network: { hosts: ['*'], http: [] },
+    webview: { runtimeOrigin: true },
     process: { execute: [], exit: false, env: [] },
     fs: { read: [], write: [] },
     statusBar: false,

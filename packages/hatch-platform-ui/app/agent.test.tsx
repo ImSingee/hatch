@@ -150,6 +150,8 @@ function host(
       },
       'hatch.host.session.get': session,
     },
+    // The Desk is the first section: these tests open on the Agent.
+    params: { route: '/agent' },
   };
 }
 
@@ -1268,6 +1270,7 @@ test('opens only links a chat may open, and says so when none opened', async () 
     height: 760,
     network: server.network,
     host: {
+      ...hosting,
       handlers: {
         ...hosting.handlers,
         'hatch.host.url.open': { opened: false },

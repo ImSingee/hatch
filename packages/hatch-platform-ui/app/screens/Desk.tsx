@@ -1,0 +1,698 @@
+/**
+ * The Desk, as the Web Desk and the Mobile home show it: the widgets of a
+ * dashboard, one dashboard at a time with dots to page between them,
+ * refreshed now or every so often, and the pinned Apps. A native widget
+ * runs as a session of its App on the host (contract 1.2), shown in its
+ * card; a web widget in a web view signed in to the instance. Widgets run
+ * only while the Desk is on screen. Dashboards and their layouts are made
+ * and edited on the Web.
+ */
+import { View, cleanup, effect, lifecycle, locale, untracked } from 'nsh';
+import { t } from 'nsh/i18n';
+import {
+  Card,
+  Each,
+  EmptyState,
+  IconAlertTriangle,
+  IconApps,
+  IconExternalLink,
+  IconDashboard,
+  IconPin,
+  IconPlus,
+  IconX,
+  IconRefresh,
+  IconClock,
+  IconButton,
+  List,
+  ListItem,
+  Menu,
+  Page,
+  PageDots,
+  Row,
+  Section,
+  Sheet,
+  Skeleton,
+  Stack,
+  Text,
+  Tile,
+  TileGrid,
+  Toast,
+  memo,
+  onScreen,
+  signal,
+} from '@hatch/ui';
+import type { MenuEntry } from '@hatch/ui';
+import type { AppTarget } from '../core/apps';
+import { COLUMNS, REFRESH_PRESETS, breakpointOf, placesAt } from '../core/desk';
+import type { DeskWidget, PinnedApp, TilePlace } from '../core/desk';
+import type { Ctx } from './context';
+import { errorText } from './context';
+import { createDesk } from './desk-state';
+import type { DeskState } from './desk-state';
+import { AttachedSurface } from './surface';
+import { WebWidget } from './WebWidget';
+import { WidgetProblem } from './WidgetProblem';
+import type { WantedWidget } from './widgets-state';
+
+/** A widget keeps running this long after the Desk leaves the screen, so
+ * a quick look elsewhere does not restart it (the Web's grace). */
+const OFF_SCREEN_STOP_MS = 1500;
+
+/** The greeting for the hour, as the Mobile home has it. */
+function greeting(hour: number): string {
+  return hour < 5
+    ? t('desk.goodEvening')
+    : hour < 12
+      ? t('desk.goodMorning')
+      : hour < 18
+        ? t('desk.goodAfternoon')
+        : t('desk.goodEvening');
+}
+
+/** How often a dashboard refreshes, in the user's language: `Every 5 min`.
+ * Through the catalogs, as the runtime's `Intl` writes units in English
+ * whatever the language. */
+function intervalText(seconds: number): string {
+  const count = (value: number) =>
+    new Intl.NumberFormat(locale()).format(value);
+  if (seconds % 3600 === 0)
+    return t('desk.intervalHours', { count: count(seconds / 3600) });
+  if (seconds % 60 === 0)
+    return t('desk.intervalMinutes', { count: count(seconds / 60) });
+  return t('desk.intervalSeconds', { count: count(seconds) });
+}
+
+/** Why a native widget is not showing, by the host's code. */
+function widgetErrorText(code: string): string {
+  switch (code) {
+    case 'start_timeout':
+      return t('desk.widget.startTimeout');
+    case 'unsupported_runtime':
+      return t('desk.widget.unsupported');
+    case 'package_unavailable':
+      return t('apps.error.packageUnavailable');
+    case 'untrusted_package':
+      return t('apps.error.untrustedPackage');
+    case 'incompatible_package':
+      return t('apps.error.incompatiblePackage');
+    case 'not_deployed':
+      return t('apps.error.notDeployed');
+    default:
+      return t('desk.widget.failed');
+  }
+}
+
+/** A native widget's content: the App's view once it runs, else what it
+ * is doing. Each kind is built once, as the Apps screen's detail is. */
+function NativeWidget(props: { desk: DeskState; widget: DeskWidget }) {
+  const { widgets } = props.desk;
+  const hostApps = props.desk.hostApps;
+  const placement = props.widget.id;
+  const key = (): string => {
+    if (!widgets.supported || !hostApps) return 'unsupported';
+    const view = widgets.view(placement);
+    switch (view.kind) {
+      case 'running':
+        return `running:${view.sessionId}`;
+      case 'unattached':
+        return `unattached:${view.sessionId}`;
+      case 'failed':
+        return `failed:${view.code}`;
+      case 'ended':
+        return `ended:${view.reason}`;
+      default:
+        return 'opening';
+    }
+  };
+  const build = (value: string) => {
+    const colon = value.indexOf(':');
+    const kind = colon < 0 ? value : value.slice(0, colon);
+    const rest = colon < 0 ? '' : value.slice(colon + 1);
+    switch (kind) {
+      case 'unsupported':
+        return (
+          <WidgetProblem
+            title={t('desk.widget.noHostTitle')}
+            description={t('desk.widget.noHostDescription')}
+          />
+        );
+      case 'running':
+        return hostApps?.attach ? (
+          <Stack gap="xs" grow>
+            {widgets.started().has(rest) ? null : (
+              <Text size="sm" tone="muted">
+                {t('desk.widget.starting')}
+              </Text>
+            )}
+            <AttachedSurface
+              sessionId={rest}
+              Surface={hostApps.Surface}
+              attach={hostApps.attach}
+              onGone={widgets.gone}
+              onFailed={widgets.attachFailed}
+            />
+          </Stack>
+        ) : null;
+      case 'unattached':
+        return (
+          <WidgetProblem
+            title={t('desk.widget.attachFailed')}
+            onRetry={() => widgets.retryAttach(rest)}
+          />
+        );
+      case 'failed':
+      case 'ended':
+        return (
+          <WidgetProblem
+            title={
+              kind === 'failed'
+                ? widgetErrorText(rest)
+                : rest === 'crashed'
+                  ? t('desk.widget.crashed')
+                  : t('desk.widget.stopped')
+            }
+            onRetry={() => widgets.retry(placement)}
+          />
+        );
+      default:
+        return <Skeleton lines={2} />;
+    }
+  };
+  return (
+    <View class="flex-1 self-stretch">
+      <Each of={[key()]}>{(value) => untracked(() => build(value()))}</Each>
+    </View>
+  );
+}
+
+/** One widget's card: its name, its App, and what it shows. The card is
+ * made for a placement and the way its App draws it; names follow reads. */
+function WidgetCard(props: {
+  desk: DeskState;
+  ctx: Ctx;
+  widget: () => DeskWidget;
+  place: () => TilePlace;
+  dashboardId: string;
+  refreshTick: () => number;
+  openApp: (target: AppTarget) => void;
+}) {
+  const { desk } = props;
+  const widget = untracked(props.widget);
+  const name = () => props.widget().name;
+  const appName = () => props.widget().appName;
+  /** A web widget says whether it refreshes. */
+  const web = signal({ refreshable: false, refreshing: false });
+  const webRefresh = signal(0);
+  const refresh = () => {
+    if (widget.runtime === 'native') desk.widgets.refresh(widget.id);
+    else webRefresh.set(untracked(webRefresh) + 1);
+  };
+  const state = () =>
+    widget.runtime === 'native'
+      ? desk.widgets.refreshState(widget.id)
+      : { supported: web().refreshable, busy: web().refreshing };
+  const open = () => {
+    const now = props.widget();
+    props.openApp({ appId: now.appId, slug: now.appSlug, route: '' });
+  };
+  return (
+    <Card
+      title={name()}
+      description={appName()}
+      padding="sm"
+      gap="sm"
+      actions={
+        <Row gap="xs">
+          {state().supported ? (
+            <IconButton
+              icon={IconRefresh}
+              label={
+                state().busy
+                  ? t('desk.widget.refreshing')
+                  : t('desk.widget.refresh', { name: name() })
+              }
+              disabled={state().busy}
+              onPress={refresh}
+            />
+          ) : null}
+          <IconButton
+            icon={IconExternalLink}
+            label={t('desk.widget.open', { app: appName() })}
+            onPress={open}
+          />
+        </Row>
+      }
+    >
+      {widget.runtime === 'native' ? (
+        <NativeWidget desk={desk} widget={widget} />
+      ) : widget.runtime === 'web' ? (
+        <WebWidget
+          ctx={props.ctx}
+          dashboardId={props.dashboardId}
+          widget={widget}
+          units={() => ({ w: props.place().w, h: props.place().h })}
+          refreshTick={() => props.refreshTick() + webRefresh()}
+          onState={(next) => web.set(next)}
+        />
+      ) : (
+        <WidgetProblem
+          title={t('desk.widget.unknownRuntime')}
+          description={t('desk.widget.unknownRuntimeDescription')}
+        />
+      )}
+    </Card>
+  );
+}
+
+/** The pinned Apps, with a way to pin another. */
+function Pins(props: {
+  desk: DeskState;
+  openApp: (target: AppTarget) => void;
+}) {
+  const { desk } = props;
+  const adding = signal(false);
+  const appOf = (pin: PinnedApp) =>
+    desk.apps().find((app) => app.id === pin.appId) ?? null;
+  const icon = (iconPath: string | null | undefined) =>
+    (iconPath && desk.icons()[iconPath]) || undefined;
+  const unpin = (pin: PinnedApp) => {
+    desk.unpin(pin.id).catch((error) => {
+      Toast.error(t('desk.pins.unpinFailed'), errorText(error));
+    });
+  };
+  const pin = (appId: string) => {
+    adding.set(false);
+    desk.pin(appId).catch((error) => {
+      Toast.error(t('desk.pins.pinFailed'), errorText(error));
+    });
+  };
+  /** Why the Apps to pin are not known: a first read failed. */
+  const toPinFailed = (): unknown =>
+    desk.appsFailed() && !desk.appsRead()
+      ? desk.appsFailed()
+      : desk.pinsFailed() && desk.pins() === null
+        ? desk.pinsFailed()
+        : null;
+  const unpinned = () => {
+    const pinned = new Set((desk.pins() ?? []).map((entry) => entry.appId));
+    return desk
+      .apps()
+      .filter((app) => app.status !== 'archived' && !pinned.has(app.id))
+      .sort((a, b) => a.name.localeCompare(b.name, locale()));
+  };
+  return (
+    <Section
+      title={t('desk.pins.title')}
+      actions={
+        <IconButton
+          icon={IconPlus}
+          label={t('desk.pins.add')}
+          onPress={() => adding.set(true)}
+        />
+      }
+    >
+      {desk.pinsFailed() && desk.pins() === null ? (
+        <EmptyState
+          icon={IconAlertTriangle}
+          title={t('desk.pins.loadFailed')}
+          description={errorText(desk.pinsFailed())}
+          action={{
+            label: t('app.retry'),
+            onPress: () => void desk.refresh(),
+          }}
+        />
+      ) : desk.pins() === null ? (
+        <Skeleton lines={2} />
+      ) : (desk.pins() ?? []).length === 0 ? (
+        <EmptyState
+          icon={IconPin}
+          title={t('desk.pins.emptyTitle')}
+          description={t('desk.pins.emptyDescription')}
+        />
+      ) : (
+        <List
+          items={desk.pins() ?? []}
+          getKey={(entry) => entry.id}
+          renderItem={(entry) => {
+            const open = () =>
+              props.openApp({
+                appId: entry().appId,
+                slug: entry().appSlug,
+                route: entry().route,
+              });
+            const app = () => appOf(entry());
+            return (
+              <ListItem
+                title={entry().label}
+                description={
+                  app() && app()?.name !== entry().label
+                    ? app()?.name
+                    : undefined
+                }
+                avatar={{
+                  name: app()?.name ?? entry().label,
+                  src: icon(app()?.iconPath),
+                  shape: 'tile',
+                  colorKey: entry().appId,
+                }}
+                onPress={open}
+                swipeActions={[
+                  {
+                    label: t('desk.pins.unpin'),
+                    icon: IconX,
+                    destructive: true,
+                    onPress: () => unpin(entry()),
+                  },
+                ]}
+                menu={[
+                  {
+                    label: t('desk.pins.open'),
+                    icon: IconApps,
+                    onSelect: open,
+                  },
+                  'separator',
+                  {
+                    label: t('desk.pins.unpin'),
+                    icon: IconX,
+                    destructive: true,
+                    onSelect: () => unpin(entry()),
+                  },
+                ]}
+              />
+            );
+          }}
+        />
+      )}
+      <Sheet
+        open={adding()}
+        onOpenChange={(open) => adding.set(open)}
+        title={t('desk.pins.addTitle')}
+        description={t('desk.pins.addDescription')}
+      >
+        {/* Without the pins, it cannot tell which Apps are pinned. */}
+        {toPinFailed() !== null ? (
+          <EmptyState
+            icon={IconAlertTriangle}
+            title={t('desk.pins.addFailed')}
+            description={errorText(toPinFailed())}
+            action={{
+              label: t('app.retry'),
+              onPress: () => void desk.readToPin(),
+            }}
+          />
+        ) : !desk.appsRead() || desk.pins() === null ? (
+          <Skeleton lines={3} />
+        ) : unpinned().length === 0 ? (
+          <EmptyState compact title={t('desk.pins.nothingToAdd')} />
+        ) : (
+          <List
+            items={unpinned()}
+            getKey={(app) => app.id}
+            renderItem={(app) => (
+              <ListItem
+                title={app().name}
+                avatar={{
+                  name: app().name,
+                  src: icon(app().iconPath),
+                  shape: 'tile',
+                  colorKey: app().id,
+                }}
+                onPress={() => pin(app().id)}
+              />
+            )}
+          />
+        )}
+      </Sheet>
+    </Section>
+  );
+}
+
+export function Desk(props: {
+  ctx: Ctx;
+  openApp: (target: AppTarget) => void;
+}) {
+  const { ctx } = props;
+  const desk = createDesk(ctx);
+  cleanup(() => desk.dispose());
+  const seen = onScreen();
+  /** On screen, and the app is not in the background. */
+  const visible = () => seen() && lifecycle() !== 'background';
+  /** Widgets run while this holds: it turns off a moment after the Desk
+   * leaves the screen. */
+  const awake = signal(untracked(visible));
+  let sleep: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    clearTimeout(sleep);
+    if (visible()) {
+      if (!untracked(awake)) {
+        awake.set(true);
+        // Back on screen: what changed elsewhere meanwhile shows.
+        void desk.refresh();
+      }
+    } else sleep = setTimeout(() => awake.set(false), OFF_SCREEN_STOP_MS);
+  });
+  cleanup(() => clearTimeout(sleep));
+  void desk.refresh();
+
+  /** The grid's width, once laid out: the breakpoint follows the pane. */
+  const width = signal(0);
+  const breakpoint = memo(() => breakpointOf(width()));
+  const shown = memo(() => {
+    const current = desk.current();
+    const read = desk.detail();
+    return current && read?.id === current.id ? read.detail : null;
+  });
+  const places = memo(() => {
+    const detail = shown();
+    return detail ? placesAt(detail, breakpoint()) : [];
+  });
+  const placeOf = (id: string): TilePlace =>
+    places().find((entry) => entry.widget.id === id)?.place ?? {
+      x: 0,
+      y: 0,
+      w: 1,
+      h: 1,
+    };
+
+  // The dashboard on show is read when another one shows; not when its
+  // summary changes, which a read itself does.
+  const currentId = memo(() => desk.current()?.id ?? null);
+  effect(() => {
+    if (currentId()) untracked(() => void desk.readDetail());
+  });
+
+  // The native widgets of the dashboard on show run while the Desk is
+  // awake and laid out.
+  effect(() => {
+    const wanted = new Map<string, WantedWidget>();
+    if (awake() && width() > 0)
+      for (const { widget, place } of places())
+        if (widget.runtime === 'native')
+          wanted.set(widget.id, { widget, units: { w: place.w, h: place.h } });
+    untracked(() => desk.widgets.sync(wanted));
+  });
+
+  /** Bumped by every refresh: web widgets refresh on each new value. */
+  const refreshTick = signal(0);
+  const refreshWidgets = () => {
+    desk.widgets.refresh();
+    refreshTick.set(untracked(refreshTick) + 1);
+    void desk.readDetail();
+  };
+  const seconds = () => desk.current()?.autoRefreshSeconds ?? 0;
+  effect(() => {
+    const every = seconds();
+    if (!awake() || every <= 0) return;
+    const timer = setInterval(refreshWidgets, every * 1000);
+    cleanup(() => clearInterval(timer));
+  });
+
+  const refreshAll = () => {
+    refreshWidgets();
+    void desk.refresh();
+  };
+  const setInterval_ = (value: number) => {
+    desk.setInterval(value).catch((error) => {
+      Toast.error(t('desk.intervalFailed'), errorText(error));
+    });
+  };
+  const intervals = (): MenuEntry[] => {
+    const current = seconds();
+    const options = REFRESH_PRESETS.includes(current)
+      ? REFRESH_PRESETS
+      : [...REFRESH_PRESETS, current];
+    return options.map((value) => ({
+      label: value === 0 ? t('desk.intervalOff') : intervalText(value),
+      checked: value === current,
+      onSelect: () => setInterval_(value),
+    }));
+  };
+
+  // What shows, as a kind: a branch is built again only when its kind
+  // changes, not on every read, which would make every widget again.
+  const body = memo(() =>
+    desk.loadFailed() && desk.dashboards().length === 0
+      ? 'loadFailed'
+      : desk.loading()
+        ? 'loading'
+        : desk.dashboards().length === 0
+          ? 'empty'
+          : 'desk',
+  );
+  const grid = memo(() => {
+    const detail = shown();
+    if (detail === null) {
+      // Another dashboard's failure: this one is still loading.
+      const failed = desk.detailFailed();
+      return failed && failed.id === desk.current()?.id ? 'none' : 'loading';
+    }
+    return detail.widgets.length === 0 ? 'empty' : 'grid';
+  });
+
+  const index = () =>
+    Math.max(
+      0,
+      desk.dashboards().findIndex((entry) => entry.id === desk.current()?.id),
+    );
+  const today = () =>
+    new Intl.DateTimeFormat(locale(), {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+    }).format(desk.now());
+
+  return (
+    <Page
+      title={greeting(desk.now().getHours())}
+      description={today()}
+      width="full"
+      actions={
+        <>
+          <IconButton
+            icon={IconRefresh}
+            label={t('desk.refresh')}
+            onPress={refreshAll}
+          />
+          <Menu
+            label={seconds() > 0 ? intervalText(seconds()) : t('desk.interval')}
+            icon={IconClock}
+            items={desk.current() ? intervals() : []}
+          />
+          {desk.dashboards().length > 1 ? (
+            <Menu
+              label={desk.current()?.name || t('desk.untitled')}
+              trigger="button"
+              icon={IconDashboard}
+              items={desk.dashboards().map((entry) => ({
+                label: entry.name || t('desk.untitled'),
+                checked: entry.id === desk.current()?.id,
+                onSelect: () => desk.select(entry.id),
+              }))}
+            />
+          ) : null}
+        </>
+      }
+    >
+      <View
+        class="self-stretch"
+        onLayout={(event) => {
+          // Off screen the pane may be laid out at no width: the grid keeps
+          // the last, so leaving the Desk does not stop widgets at once.
+          const next = event.bounds.size.width;
+          if (next > 0) width.set(next);
+        }}
+      >
+        {body() === 'loadFailed' ? (
+          <EmptyState
+            icon={IconAlertTriangle}
+            title={t('desk.loadFailed')}
+            description={errorText(desk.loadFailed())}
+            action={{ label: t('app.retry'), onPress: refreshAll }}
+          />
+        ) : body() === 'loading' ? (
+          <Skeleton lines={3} />
+        ) : body() === 'empty' ? (
+          <EmptyState
+            icon={IconDashboard}
+            title={t('desk.emptyTitle')}
+            description={t('desk.emptyDescription')}
+          />
+        ) : (
+          <Stack gap="md">
+            {desk.detailFailed()?.id === desk.current()?.id &&
+            desk.detailFailed() ? (
+              <EmptyState
+                icon={IconAlertTriangle}
+                title={t('desk.dashboardFailed')}
+                description={errorText(desk.detailFailed()?.error)}
+                action={{
+                  label: t('app.retry'),
+                  onPress: () => void desk.readDetail(),
+                }}
+              />
+            ) : null}
+            {grid() === 'none' ? null : grid() === 'loading' ? (
+              <Skeleton lines={3} />
+            ) : grid() === 'empty' ? (
+              <EmptyState
+                icon={IconDashboard}
+                title={t('desk.noWidgetsTitle')}
+                description={t('desk.noWidgetsDescription')}
+              />
+            ) : (
+              <TileGrid columns={COLUMNS[breakpoint()]}>
+                {/* Widgets run only while the Desk is awake; their cards
+                    stay, so the layout does not jump. */}
+                {/* A card is kept across reads, and made again when
+                    its App draws the widget another way. */}
+                <Each
+                  of={places()}
+                  key={(entry) => `${entry.widget.id}/${entry.widget.runtime}`}
+                >
+                  {(entry) => (
+                    <Tile
+                      x={entry().place.x}
+                      y={entry().place.y}
+                      w={entry().place.w}
+                      h={entry().place.h}
+                    >
+                      {awake() ? (
+                        <WidgetCard
+                          desk={desk}
+                          ctx={ctx}
+                          widget={() => entry().widget}
+                          place={() => placeOf(untracked(entry).widget.id)}
+                          dashboardId={untracked(desk.current)?.id ?? ''}
+                          refreshTick={refreshTick}
+                          openApp={props.openApp}
+                        />
+                      ) : (
+                        <Card
+                          title={entry().widget.name}
+                          description={entry().widget.appName}
+                          padding="sm"
+                        />
+                      )}
+                    </Tile>
+                  )}
+                </Each>
+              </TileGrid>
+            )}
+            <PageDots
+              count={desk.dashboards().length}
+              index={index()}
+              onSelect={(page) => {
+                const target = untracked(desk.dashboards)[page];
+                if (target) desk.select(target.id);
+              }}
+              pageLabel={(page) =>
+                untracked(desk.dashboards)[page]?.name || t('desk.untitled')
+              }
+            />
+          </Stack>
+        )}
+      </View>
+      <Pins desk={desk} openApp={props.openApp} />
+    </Page>
+  );
+}

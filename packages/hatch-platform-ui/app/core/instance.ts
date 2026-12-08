@@ -14,6 +14,16 @@ import {
   throwIfAborted,
 } from './errors';
 import { readAppDetail, readAppList } from './apps';
+import {
+  readDashboardDetail,
+  readDashboardList,
+  readDashboardUpdate,
+  readPinned,
+  readPins,
+} from './desk';
+import type { DashboardDetail, DashboardSummary, PinnedApp } from './desk';
+import { readHandoff } from './handoff';
+import type { Handoff } from './handoff';
 import type { AppSummary } from './apps';
 import { streamRunEvents } from './stream';
 import type { StreamOptions, StreamResult } from './stream';
@@ -339,6 +349,70 @@ export class Instance {
   async app(id: string, signal?: AbortSignal): Promise<AppSummary> {
     return readAppDetail(
       await this.rpc('AppService', 'GetApp', { id }, signal),
+    );
+  }
+
+  /** The user's dashboards in their order (`ListDashboards`, unpaged). */
+  async listDashboards(signal?: AbortSignal): Promise<DashboardSummary[]> {
+    return readDashboardList(
+      await this.rpc('DashboardService', 'ListDashboards', {}, signal),
+    );
+  }
+
+  /** One dashboard's widgets and layouts (`GetDashboard`). */
+  async dashboard(id: string, signal?: AbortSignal): Promise<DashboardDetail> {
+    return readDashboardDetail(
+      await this.rpc('DashboardService', 'GetDashboard', { id }, signal),
+    );
+  }
+
+  /** Sets how often the dashboard refreshes its widgets; 0 turns it off
+   * (`UpdateDashboard`'s `autoRefreshSeconds`, as the Web and the CLI's
+   * `hatch dashboard update --auto-refresh` set it). */
+  async setDashboardRefresh(
+    id: string,
+    seconds: number,
+    signal?: AbortSignal,
+  ): Promise<DashboardSummary> {
+    return readDashboardUpdate(
+      await this.rpc(
+        'DashboardService',
+        'UpdateDashboard',
+        { id, autoRefreshSeconds: seconds },
+        signal,
+      ),
+    );
+  }
+
+  /** The pinned Apps in the user's order (`ListPins`, unpaged). */
+  async listPins(signal?: AbortSignal): Promise<PinnedApp[]> {
+    return readPins(await this.rpc('PinService', 'ListPins', {}, signal));
+  }
+
+  /** Pins the App at its home, or finds its pin (`PinApp` `ifAbsent`). */
+  async pinApp(appId: string, signal?: AbortSignal): Promise<PinnedApp> {
+    return readPinned(
+      await this.rpc(
+        'PinService',
+        'PinApp',
+        { app: appId, ifAbsent: true },
+        signal,
+      ),
+    );
+  }
+
+  /** Removes one pin (`UnpinApp` `pinId`). */
+  async unpin(pinId: string, signal?: AbortSignal): Promise<void> {
+    await this.rpc('PinService', 'UnpinApp', { pinId }, signal);
+  }
+
+  /** A one-use ticket that signs a web view in to the instance as this
+   * session (`AuthService.CreateHandoff`): the ticket is POSTed, never put
+   * in an address. */
+  async createHandoff(signal?: AbortSignal): Promise<Handoff> {
+    return readHandoff(
+      await this.rpc('AuthService', 'CreateHandoff', {}, signal),
+      this.origin,
     );
   }
 

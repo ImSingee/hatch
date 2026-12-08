@@ -15,7 +15,7 @@ validators are in `app/host/contract.ts`; keep the two in step.
 | Path                     | What it is                                                                                                                     |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | `app/main.tsx`           | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                   |
-| `app/dev.tsx`            | The dev harness: the same screens with a mock host (`app/dev/mock-host.ts`) signed in to a local instance.                     |
+| `app/dev.tsx`            | The dev harness: the same screens with a mock host (`app/dev/mock-host.tsx`) signed in to a local instance.                    |
 | `app/host/`              | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                             |
 | `app/core/`              | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.               |
 | `app/screens/`           | `Root` (host and sign-in state, the sections), `Agent` (list and detail), `Chat`, `Apps` (list and the open App).              |
@@ -67,6 +67,11 @@ Tests:
   App into the host's view and closing it, the host ending a session, the
   host's open errors, a host without Apps, the tab bar on phones, and the
   instance origin and chat links as NSH's own `URL` writes them.
+- `nsh test app/desk.test.tsx` plays a 1.2 host and a stubbed instance:
+  native widgets opened at the units of the width on show, started,
+  refreshed and stopped as the Desk leaves; a widget the host ended; a host
+  without `widgets`; web widgets signing in once; automatic refresh;
+  pinned Apps and `apps.navigate`.
 - The other `test/*.test.ts` files are unit tests of the contract
   validators, App session state, the transcript, session paging and
   locale parity.
@@ -79,7 +84,14 @@ host come from `app/dev.tsx` against a local instance.
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements.
 
-- **Major 1**, minor 1. Minor 1 finalized the App session calls
+- **Major 1**, minor 2. **Minor 2** added the Desk's widgets: a
+  `widget:<id>` surface for `apps.open` with its `widget` field, the
+  `widgets` capability with the `widgets.units` and `widgets.refresh`
+  posts, and the `widgets.*` and `apps.navigate` events (all below,
+  marked 1.2). A 1.1 host lists no `widgets` and gets none of them: the
+  Desk then shows each native widget as not shown on this device, and
+  web widgets work as on any host.
+- Minor 1 finalized the App session calls
   (`apps.*`). It added fields to `apps.open`'s request, its error answer
   and `presentation`, all readable by a host written for 1.0. It also
   redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
@@ -236,8 +248,9 @@ again after a session ended. Request:
   slug: string; // as the instance listed it: the web player's address
   name: string; // for the host's own messages and window titles
   runtime: 'native' | 'web'; // the live deployment's, from `GetApp`
-  surface: 'app'; // `widget:<id>` is reserved for the Desk (below)
+  surface: 'app' | `widget:${string}`; // 1.2: `widget:<id>`, the Desk (below)
   route: string; // the App's own route; '' for its home
+  widget?: { instanceId: string; units: { w: number; h: number } }; // 1.2
 }
 ```
 
@@ -324,30 +337,115 @@ before.
 
 The UI listens for `hatch.host.apps.closed` before its first `apps.open`.
 
-The dev harness (`app/dev/mock-host.ts`) answers `apps.open` and
-`apps.close` without `apps.attach`: it opens the instance's App page in the
-browser and answers an `external` session per App, with a new id for every
-session it starts.
+The dev harness (`app/dev/mock-host.tsx`) opens an App's page on the
+instance in the browser and answers an `external` session per App, with a
+new id for every session it starts. Its `apps.attach` takes only widget
+sessions, which it draws as stand-ins that start, take units and refresh
+(`widgets`). It never sends `apps.closed` or `apps.navigate`: the NSH tests
+(`app/apps.test.tsx`, `app/desk.test.tsx`) play those.
 
-##### Desk widgets (next slice)
+##### Desk widgets (1.2, capability `widgets`)
 
-The platform UI's Desk will run each `native` widget as an App session of
-its own, with `surface: 'widget:<id>'` and the same `apps.open`,
-`apps.attach` and `apps.close`. The host then starts the App's package with
-`host.params.surface` set to that value and `host.params.units` to the
-widget's grid units (`{ w, h }`), and sends `hatch.widget.units` and
-`hatch.widget.refresh` to that engine as the card resizes or the user
-refreshes it (`docs/app-native-runtime.md`). Widget sessions run only while
-the Desk shows them, do not count toward `too_many`, and are attached to a
-`HatchAppSurface` inside each card. The fields this needs (the units, and
-a refresh call from the UI) come with that slice in a later minor version.
+The Desk runs each `native` widget of the dashboard on show as an App
+session of its own: `apps.open` with `surface: 'widget:<id>'` (the
+widget's id in the App's manifest), `route: ''` and
+`widget: { instanceId, units }`. `instanceId` is the Desk placement, so a
+widget placed twice runs twice; `units` is its footprint on the grid at
+the width on show (12 columns on a desktop pane, 8 on a tablet's, 4 on a
+phone's; up to 100 rows). The UI asks only a host that lists `widgets`
+(and `apps.attach`), and expects `presentation: 'embedded'`: it closes a
+session answered `external` and shows the widget as not shown here.
+
+The host starts the App's package with `host.params.surface` set to the
+surface and `host.params.units` to the units
+(`docs/app-native-runtime.md`, Widgets), and:
+
+- counts widget sessions apart from App sessions: they never make an
+  `apps.open` for an App fail with `too_many`, and an App's session and its
+  widgets' sessions are separate engines;
+- shows the session in the `HatchAppSurface` inside the widget's card
+  (`apps.attach`, as for Apps);
+- on the post `hatch.host.widgets.units` `{ sessionId, units }` (the card
+  now spans other units) sends the engine `hatch.widget.units` `{ w, h }`;
+- on the post `hatch.host.widgets.refresh` `{ sessionId, requestId }` sends
+  the engine `hatch.widget.refresh` `{ requestId }`;
+- reports what the widget says with the events below: `widgets.started`
+  when its entry module ran, `widgets.refreshable` for its
+  `hatch.widget.refreshable` and `widgets.refreshed` for its
+  `hatch.widget.refreshed`;
+- ends it with `apps.close`, and reports an end of its own with
+  `apps.closed`, as for Apps.
+
+The UI's rules, which the host can rely on:
+
+- Widget sessions run only while the Desk is on screen. The UI closes them
+  1.5 seconds after the Desk leaves the screen or the app goes to the
+  background (a quick look elsewhere keeps them), when another dashboard
+  shows, and all of them at sign-out; it opens them again when the Desk is
+  back.
+- A widget that has not sent `widgets.started` 30 seconds after its open
+  answer is closed and shown as not starting in time. A refresh with no
+  `widgets.refreshed` within 30 seconds stops being waited for. The UI
+  sends one refresh per widget at a time, and only to a started widget
+  that said it refreshes.
+- The UI sends `widgets.units` once per change of a running widget's units
+  (the pane crossed a breakpoint).
+- Events that come before the open answer naming their session still
+  count: the UI keeps them until the answer comes.
+- A widget the host ended (`apps.closed`) shows why, and runs again when
+  the user asks.
+
+An App session (an App or a widget) may ask to open an App with
+`hatch.nav.open`; the host passes it on as the event `apps.navigate`
+`{ sessionId, slug, route }` (1.2). The UI opens the App in its Apps
+section at that route; an App that runs already is only shown, where it is
+(the contract has no call to move a running session to a route), and one
+that runs in a window of its own is opened again so the host brings that
+window to the front, as **Show again** does. A pinned App opens the same
+way.
+
+`web` widgets need no host support. The UI shows each in an NSH
+`WebView` of its own in the card, signed in with a handoff
+(`AuthService.CreateHandoff`): the view loads a page on the instance's
+origin that POSTs the ticket in a form (never in an address, with a
+`same-origin` referrer, as WebKit sends `Origin: null` under
+`no-referrer`), waits for the completion page, then loads the instance's
+page of that one widget, `/mobile/widget/<dashboard>/<placement>#w=<w>&h=<h>`,
+which runs the widget's script as the Web Desk does. The view is
+`incognito` and kept from the handoff to the page, so the cookie stays in
+it alone; a new view has no cookie, so every view the Desk makes (a widget
+shown again, **Try again**) starts with a handoff of its own. The page and the view talk through DOM events of the page's
+window: the view sends `hatch:widget-refresh` and `hatch:widget-units`
+`{ w, h }` by injected script, and the page reports
+`hatch:widget-state` `{ status, refreshable, refreshing }` (and keeps the
+latest in `window.hatchWidgetState` for a script that comes later). A view
+that lands anywhere else (the sign-in page, when the session ended), or
+whose page reports nothing within 30 seconds, shows the failure, and
+**Try again** signs in afresh. NSH's `WebView` reports no HTTP status, so
+reaching the completion page's address counts as signed in even when the
+instance answered there with an error; the widget's page then lands on the
+sign-in page, or reports nothing and fails after the 30 seconds. One view per widget lets web and native
+widgets share the grid; each handoff signs the view in to the user's own
+session and adds none. The built-in `nsh.json` grants
+`webview.runtimeOrigin` for this.
+
+The dev harness runs no App engine: it answers widget opens with a
+stand-in that shows the surface, the session, its units and how often it
+was refreshed, reports `widgets.started` and `widgets.refreshable`, and
+logs each widget session it starts and stops, so `nsh run app/dev.tsx`
+exercises these rules. Web widgets load the real pages of the signed-in
+instance.
 
 ### Events
 
-| Event                        | Payload                                                                                                                                                                                                        |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hatch.host.session.changed` | The `session.get` answer: a new token for the same user keeps the screens; another user of the same instance rebuilds them; `null` signs out. Never another instance (see "One instance per engine").          |
-| `hatch.host.apps.closed`     | `{ sessionId: string; reason: string }`: a session ended. `reason` is `closed`, `crashed`, `evicted` (the host stopped it to run another) or `signed_out`; the UI reads a reason it does not know as `closed`. |
+| Event                                  | Payload                                                                                                                                                                                                        |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hatch.host.session.changed`           | The `session.get` answer: a new token for the same user keeps the screens; another user of the same instance rebuilds them; `null` signs out. Never another instance (see "One instance per engine").          |
+| `hatch.host.apps.closed`               | `{ sessionId: string; reason: string }`: a session ended. `reason` is `closed`, `crashed`, `evicted` (the host stopped it to run another) or `signed_out`; the UI reads a reason it does not know as `closed`. |
+| `hatch.host.apps.navigate` (1.2)       | `{ sessionId: string; slug: string; route: string }`: an App session asked to open the App `slug` at `route` (`hatch.nav.open`).                                                                               |
+| `hatch.host.widgets.started` (1.2)     | `{ sessionId: string }`: the widget's entry module ran.                                                                                                                                                        |
+| `hatch.host.widgets.refreshable` (1.2) | `{ sessionId: string; supported: boolean }`: the widget said whether it refreshes.                                                                                                                             |
+| `hatch.host.widgets.refreshed` (1.2)   | `{ sessionId: string; requestId: string; ok: boolean }`: the widget finished the refresh `requestId`.                                                                                                          |
 
 ### Library calls
 
@@ -372,6 +470,11 @@ known only at run time; the host may narrow it to the signed-in origin.
   `DeleteSession`, `GetModelCatalog`, `AppService.ListApps` (every App at
   once: the method has no paging, so the list does not page) and `GetApp`
   (an App's frontend runtime, read when it opens).
+- For the Desk: `DashboardService.ListDashboards`, `GetDashboard` (the
+  widgets and their layout at each breakpoint) and `UpdateDashboard` (only
+  `autoRefreshSeconds`), `PinService.ListPins`, `PinApp` (with `ifAbsent`)
+  and `UnpinApp`, and `AuthService.CreateHandoff` for each web widget's
+  view. These are the RPCs `hatch dashboard` and `hatch pin` use.
 - App icons from the authenticated icon route `ListApps` names
   (`/api/app/<id>/icon?v=<key>&size=64`), shown as `data:` URLs because an
   image URL cannot carry the token.
@@ -387,7 +490,8 @@ baseline, so a fresh install shows nothing as unread.
 
 ## Navigation
 
-The sections, Agent and Apps, are an `AppShell`: a sidebar on wide panes,
+The sections, Desk (the first, shown at start), Agent and Apps, are an
+`AppShell`: a sidebar on wide panes,
 iOS's floating tab bar and Android's navigation bar on phones, tabs at the
 top in a narrow desktop window. Each section is one `ListDetailPage`: the
 list and the open chat or App side by side on wide windows, and a pushed
@@ -397,6 +501,20 @@ and Android. The Apps list follows the Mobile app's: archived Apps left
 out, by name, searchable, an App without a live deployment marked
 (building, deploy failed, not deployed) and opening to say so; a running
 App's row shows a status dot and can be closed.
+
+The Desk follows the Web Desk and the Mobile home: a greeting and the
+date, the widgets of one dashboard at a time on the grid of the width on
+show (the first pinned dashboard unless the user picked another), moved up
+into the rows left empty as the Web's grid does (a stored layout keeps the
+rows of widgets it no longer shows), page
+dots and a switcher between dashboards, a refresh of every widget and the
+dashboard's automatic refresh interval (the presets the Web offers), and
+the pinned Apps, which open in the Apps section (at their route, unless
+the App runs already: it is shown where it is) and can be unpinned or
+added (the Apps offered to pin show once both the Apps and the pins are
+read, as only then is it known which are pinned). Making dashboards, adding and removing widgets and
+moving them stay on the Web Desk (or `hatch dashboard`): the Desk here
+shows what they made.
 
 ## The instance's package
 
@@ -787,6 +905,11 @@ Not in this slice:
 - answering an environment-value request (shown as a notice);
 - retry;
 - choosing a model other than the default;
-- notifications, Desk (its widgets: see above) and settings;
+- notifications and settings;
+- editing dashboards and their layout (on the Web, or `hatch dashboard`);
+- contract 1.2 in a real host: only the dev harness's mock host plays it
+  (the Expo and Tauri apps will not host the platform UI; the new desktop,
+  iOS and Android shells will);
+- web widgets in Android's web view (checked in iOS's and macOS's);
 - an App's details and management (deployments, grants, data), and
   reloading a running App.

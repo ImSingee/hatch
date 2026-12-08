@@ -13,9 +13,13 @@ import {
   instanceOrigin,
   readAppsAttach,
   readAppsClosed,
+  readAppsNavigate,
   readAppsOpen,
   readHello,
   readSession,
+  readWidgetRefreshable,
+  readWidgetRefreshed,
+  readWidgetStarted,
 } from '../app/host/contract';
 import { platformUiCapabilities } from '../scripts/prepare';
 
@@ -242,6 +246,48 @@ describe('host contract', () => {
         hello({ min: 1, max: 1 }, ['apps.open', 'apps.attach', 'apps.close']),
       ).capabilities,
     ).toEqual(['apps.open', 'apps.attach', 'apps.close']);
+  });
+
+  it('reads the widget events of contract 1.2, and drops those it cannot use', () => {
+    expect(
+      readHello(hello({ min: 1, max: 1 }, ['apps.open', 'widgets']))
+        .capabilities,
+    ).toEqual(['apps.open', 'widgets']);
+    expect(readWidgetStarted({ sessionId: 'w1' })).toEqual({ sessionId: 'w1' });
+    expect(readWidgetRefreshable({ sessionId: 'w1', supported: true })).toEqual(
+      { sessionId: 'w1', supported: true },
+    );
+    expect(
+      readWidgetRefreshed({ sessionId: 'w1', requestId: 'r1', ok: false }),
+    ).toEqual({ sessionId: 'w1', requestId: 'r1', ok: false });
+    expect(
+      readAppsNavigate({ sessionId: 'w1', slug: 'harvest-log', route: null }),
+    ).toEqual({ sessionId: 'w1', slug: 'harvest-log', route: '' });
+    expect(
+      readAppsNavigate({
+        sessionId: 'w1',
+        slug: 'harvest-log',
+        route: '/beds',
+      }),
+    ).toEqual({ sessionId: 'w1', slug: 'harvest-log', route: '/beds' });
+    for (const bad of [null, {}, { sessionId: '' }, { sessionId: 7 }])
+      expect(readWidgetStarted(bad)).toBeNull();
+    for (const bad of [
+      { sessionId: 'w1' },
+      { sessionId: 'w1', supported: 'yes' },
+    ])
+      expect(readWidgetRefreshable(bad)).toBeNull();
+    for (const bad of [
+      { sessionId: 'w1', requestId: 'r1' },
+      { sessionId: 'w1', requestId: '', ok: true },
+    ])
+      expect(readWidgetRefreshed(bad)).toBeNull();
+    for (const bad of [
+      { sessionId: 'w1', slug: '../admin', route: '' },
+      { sessionId: 'w1', slug: 'harvest-log', route: 7 },
+      { sessionId: 'w1', route: '' },
+    ])
+      expect(readAppsNavigate(bad)).toBeNull();
   });
 
   it('grants every host call the UI and @hatch/ui make', () => {

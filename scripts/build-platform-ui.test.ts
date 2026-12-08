@@ -68,14 +68,26 @@ describe.skipIf(!packageToolsAvailable())('the platform UI build', () => {
     grant.extra = {};
     grant.declaredExtra = {};
     const before = await buildPlatformUi(path.join(dir, 'before'));
-    expect((await declared(path.join(dir, 'before'))).webview).toBeUndefined();
+    // `nsh publish` adds the empty `hosts` the grant leaves out.
+    expect((await declared(path.join(dir, 'before'))).webview).toEqual({
+      hosts: [],
+      runtimeOrigin: true,
+    });
 
-    // Written as a person would; `nsh publish` adds the empty `hosts` and
-    // drops the `false`.
-    grant.extra = { webview: { runtimeOrigin: true, input: false } };
+    // Written as a person would; `nsh publish` drops the `false`.
+    grant.extra = {
+      webview: {
+        hosts: ['widgets.example.test'],
+        runtimeOrigin: true,
+        input: false,
+      },
+    };
     const after = await buildPlatformUi(path.join(dir, 'after'));
     const capabilities = await declared(path.join(dir, 'after'));
-    expect(capabilities.webview).toEqual({ hosts: [], runtimeOrigin: true });
+    expect(capabilities.webview).toEqual({
+      hosts: ['widgets.example.test'],
+      runtimeOrigin: true,
+    });
     expect(capabilities.network).toEqual({ hosts: ['*'], http: [] });
     // Another input: the instance serves it as a new build.
     expect(after.inputDigest).not.toBe(before.inputDigest);
@@ -87,7 +99,7 @@ describe.skipIf(!packageToolsAvailable())('the platform UI build', () => {
     // One more grant, and a section that grants by being there.
     for (const [name, extra] of Object.entries({
       clipboard: { clipboard: true },
-      webview: { webview: {} },
+      windows: { windows: {} },
     })) {
       grant.declaredExtra = extra;
       await expect(buildPlatformUi(path.join(dir, name))).rejects.toThrow(
