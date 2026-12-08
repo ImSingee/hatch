@@ -147,7 +147,29 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     return items.filter((item) => !known.has(item.id));
   };
 
-  /** Takes notifications known to be deleted out of the stream. */
+  /** Read-state answers never go back in time: one sent later wins. */
+  let readSent = 0;
+  let readShown = 0;
+  /** How many deletions were known when the read state shown was asked
+   * for. */
+  const readSeen = signal(0);
+  const showRead = async (load: () => Promise<NotificationReadState>) => {
+    const ticket = ++readSent;
+    const seen = untracked(deleted).size;
+    const state = await load();
+    if (ticket < readShown) return;
+    readShown = ticket;
+    // The state first: until `readSeen` follows, it counts as current
+    // only when the one before it already was, and then it is too.
+    readState.set(state);
+    readSeen.set(seen);
+  };
+  const refreshRead = oneAtATime(() =>
+    showRead(() => ctx.instance.notificationReadState()).catch(() => undefined),
+  );
+
+  /** Takes notifications known to be deleted out of the stream, and asks
+   * for the read state again: one asked before may still count them. */
   const forget = (ids: readonly string[]) => {
     const known = untracked(deleted);
     const fresh = ids.filter((id) => !known.has(id));
@@ -156,6 +178,7 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     const gone = new Set(fresh);
     if (untracked(list).some((item) => gone.has(item.id)))
       setList(untracked(list).filter((item) => !gone.has(item.id)));
+    void refreshRead();
   };
 
   const reload = oneAtATime(() =>
@@ -231,20 +254,6 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     }
     return false;
   };
-
-  /** Read-state answers never go back in time: one sent later wins. */
-  let readSent = 0;
-  let readShown = 0;
-  const showRead = async (load: () => Promise<NotificationReadState>) => {
-    const ticket = ++readSent;
-    const state = await load();
-    if (ticket < readShown) return;
-    readShown = ticket;
-    readState.set(state);
-  };
-  const refreshRead = oneAtATime(() =>
-    showRead(() => ctx.instance.notificationReadState()).catch(() => undefined),
-  );
 
   let marking: string | null = null;
   /** Marks the stream read through `newest`, as shown. */
@@ -401,6 +410,9 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     /** Notifications known to be deleted: here, by an event, or missing
      * where a reload covers them. */
     deleted: () => deleted(),
+    /** The read state shown was asked for after every deletion known:
+     * its count leaves them out. */
+    readCurrent: () => readSeen() >= deleted().size,
     onEvent(listener: (event: NotificationEvent) => void) {
       listeners.add(listener);
       return () => {

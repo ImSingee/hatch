@@ -403,6 +403,38 @@ function host(
   };
 }
 
+/** Older notifications than the stream's first page holds, oldest first. */
+function readings(): Item[] {
+  return Array.from({ length: 56 }, (_, index) => ({
+    ...GARDEN,
+    id: `old${index}`,
+    kind: 'reading',
+    kindName: 'Reading',
+    format: 'text',
+    title: `Reading ${index}`,
+    occurredAt: at(index - 60),
+    activityAt: at(index - 60),
+    status: 'delivered',
+    revision: 1,
+    replyRound: 1,
+  }));
+}
+
+/** Opens the Notifications section without waiting for its stream. */
+async function showSection(server: Server): Promise<App> {
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('text:Notifications');
+  await app.press('text:Notifications');
+  return app;
+}
+
 async function openNotifications(
   server: Server,
   options: OpenOptions = {},
@@ -658,34 +690,11 @@ test('keeps counting unread ones a reload no longer lists', async () => {
   const server = instance(0);
   // More unread than a page: the first of them is older than the stream
   // loads.
-  server.items.unshift(
-    ...Array.from({ length: 56 }, (_, index) => ({
-      ...GARDEN,
-      id: `old${index}`,
-      kind: 'reading',
-      kindName: 'Reading',
-      format: 'text',
-      title: `Reading ${index}`,
-      occurredAt: at(index - 60),
-      activityAt: at(index - 60),
-      status: 'delivered',
-      revision: 1,
-      replyRound: 1,
-    })),
-  );
+  server.items.unshift(...readings());
   server.unread = 58;
   // The section shows while the stream's first read is still out.
   server.listDelay = 3_000;
-  const app = await open('./main.tsx', {
-    platform: 'macos',
-    width: 1100,
-    height: 760,
-    network: server.network,
-    host: host(),
-    clock: {},
-  });
-  await app.waitFor('text:Notifications');
-  await app.press('text:Notifications');
+  const app = await showSection(server);
   await app.wait(10_000);
   await app.waitFor('text:58 unread · Jump to where you left off');
   // A new one pushes the oldest listed past the page read again.
@@ -798,22 +807,16 @@ test('unmarks only unread ones as others delete notifications in older pages', a
   const server = instance(0);
   // More unread than a page, and among the older ones one the user sent.
   server.items.unshift(
-    ...Array.from({ length: 56 }, (_, index) => ({
-      ...GARDEN,
-      ...(index === 5
-        ? { sourceType: 'user', sourceId: USER.id, sourceName: USER.name }
-        : {}),
-      id: `old${index}`,
-      kind: 'reading',
-      kindName: 'Reading',
-      format: 'text',
-      title: `Reading ${index}`,
-      occurredAt: at(index - 60),
-      activityAt: at(index - 60),
-      status: 'delivered',
-      revision: 1,
-      replyRound: 1,
-    })),
+    ...readings().map((item) =>
+      item.id === 'old5'
+        ? {
+            ...item,
+            sourceType: 'user',
+            sourceId: USER.id,
+            sourceName: USER.name,
+          }
+        : item,
+    ),
   );
   server.firstUnread = 'old2';
   server.unread = 57;
@@ -841,16 +844,7 @@ test('unmarks an unread one deleted before the stream first lists it', async () 
   // The stream's first read is still out when the section shows.
   // (The test's clock: the event stream connects again after one second.)
   server.listDelay = 3_000;
-  const app = await open('./main.tsx', {
-    platform: 'macos',
-    width: 1100,
-    height: 760,
-    network: server.network,
-    host: host(),
-    clock: {},
-  });
-  await app.waitFor('text:Notifications');
-  await app.press('text:Notifications');
+  const app = await showSection(server);
   await app.waitUntil(() => server.rpc('GetNotificationReadState').length > 0);
   // The first of the two unread is deleted elsewhere before that read,
   // which still lists it, answers.
@@ -863,6 +857,25 @@ test('unmarks an unread one deleted before the stream first lists it', async () 
   await app.waitFor('text:Tomatoes are ripe');
   await app.waitFor('text:1 unread below');
   expect(app.shows('text:Pick the beans?')).toBe(false);
+});
+
+test('unmarks an unread one deleted before the stream first lists it, past its first page', async () => {
+  const server = instance(0);
+  server.items.unshift(...readings());
+  server.unread = 58;
+  // (The test's clock: the event stream connects again after one second.)
+  server.listDelay = 3_000;
+  const app = await showSection(server);
+  await app.waitUntil(() => server.rpc('GetNotificationReadState').length > 0);
+  // Deleted elsewhere while the read that still lists it is out.
+  server.items = server.items.filter((item) => item.id !== 'n3');
+  server.unread = 57;
+  server.events.push(
+    JSON.stringify({ type: 'notification.deleted', notificationId: 'n3' }),
+  );
+  await app.wait(40_000);
+  await app.waitFor('text:Tomatoes are ripe');
+  await app.waitFor('text:57 unread · Jump to where you left off');
 });
 
 test('deletes a notification from its detail after asking, and unmarks it', async () => {

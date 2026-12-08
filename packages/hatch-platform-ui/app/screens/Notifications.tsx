@@ -305,6 +305,8 @@ type Baseline = {
 
 /** Where the unread notifications started when the section showed. */
 type Opened = {
+  /** The read state it was taken from. */
+  from: NotificationReadState;
   /** The read position then; `null` when the instance did not say, and
    * the instance's count stands as it was. */
   readThrough: Position | null;
@@ -423,48 +425,61 @@ function Stream(props: {
   const quietOpen = signal<ReadonlySet<string>>(new Set());
 
   // Each time the section shows, what is unread then is marked; while it is
-  // away, notifications that move are not marked.
+  // away, notifications that move are not marked. It is taken from a read
+  // state asked for after every deletion known, and until the stream lists
+  // notifications it follows a newer one the user has not read past: what
+  // it counts and what is listed agree on every deletion. What the stream
+  // first lists then, and what older pages add, is what was unread.
   effect(() => {
     if (!props.section()) {
       untracked(() => opened.set(null));
       return;
     }
     const read = state.readState();
+    const current = state.readCurrent();
+    const items = state.items();
     untracked(() => {
-      if (!read || opened() !== null) return;
-      opened.set({
-        readThrough: readPosition(read),
-        firstUnreadId: read.firstUnreadId,
-        count: read.unreadCount,
-        baseline: null,
-      });
+      const before = opened();
+      let marked = before;
+      if (
+        read &&
+        current &&
+        (!marked ||
+          (!marked.baseline &&
+            marked.from !== read &&
+            marked.from.readThroughId === read.readThroughId &&
+            marked.from.readThroughAt === read.readThroughAt))
+      )
+        marked = {
+          from: read,
+          readThrough: readPosition(read),
+          firstUnreadId: read.firstUnreadId,
+          count: read.unreadCount,
+          baseline: null,
+        };
+      if (!marked) return;
+      const { readThrough } = marked;
+      if (readThrough && items.length > 0 && (marked.baseline || current)) {
+        const baseline = withOlder(
+          marked.baseline ??
+            baselineOf(
+              marked,
+              readThrough,
+              items,
+              state.hasEarlier(),
+              state.countsUnread,
+            ),
+          readThrough,
+          items,
+          state.countsUnread,
+        );
+        if (baseline !== marked.baseline) marked = { ...marked, baseline };
+      }
+      if (marked === before) return;
+      opened.set(marked);
+      if (before) return;
       jumped.set(false);
       state.clearMarkers();
-    });
-  });
-
-  // What the stream first lists while it shows, and what older pages add,
-  // is what was unread then.
-  effect(() => {
-    const items = state.items();
-    const marked = opened();
-    if (!marked?.readThrough || items.length === 0) return;
-    const { readThrough } = marked;
-    untracked(() => {
-      const baseline = withOlder(
-        marked.baseline ??
-          baselineOf(
-            marked,
-            readThrough,
-            items,
-            state.hasEarlier(),
-            state.countsUnread,
-          ),
-        readThrough,
-        items,
-        state.countsUnread,
-      );
-      if (baseline !== marked.baseline) opened.set({ ...marked, baseline });
     });
   });
 
