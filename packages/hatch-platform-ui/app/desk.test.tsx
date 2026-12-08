@@ -351,10 +351,14 @@ test('runs native widgets as host sessions at their units, refreshes them, and s
   expect(posts(app, 'widgets.refresh')[0].data).toMatchObject({
     sessionId: 'w1',
   });
-  // Nothing more is read once the Desk shows.
-  const read = app.requests().length;
+  // Nothing more is read once the Desk shows. The shell's notification
+  // events (`/api/events`) reconnect on their own and are not the Desk's.
+  const reads = () =>
+    app.requests().filter((request) => !request.url.endsWith('/api/events'))
+      .length;
+  const read = reads();
   await app.wait(1500);
-  expect(app.requests().length).toBe(read);
+  expect(reads()).toBe(read);
   // On another dashboard the counter is not wanted: its session ends.
   await app.press('label:Greenhouse');
   await app.waitUntil(() => calls(app, 'apps.close').length === 1);

@@ -520,8 +520,8 @@ it.
 | `hatch.host.widgets.started` (1.2)     | `{ sessionId: string }`: the widget's entry module ran.                                                                                                                                                        |
 | `hatch.host.widgets.refreshable` (1.2) | `{ sessionId: string; supported: boolean }`: the widget said whether it refreshes.                                                                                                                             |
 | `hatch.host.widgets.refreshed` (1.2)   | `{ sessionId: string; requestId: string; ok: boolean }`: the widget finished the refresh `requestId`.                                                                                                          |
-| `hatch.host.push.changed`    | The `push.get` answer (1.3): push turned on or off, or the system's permission changed outside the UI.                                                                                                         |
-| `hatch.host.push.opened`     | `{ notificationId: string }` (1.3): the user opened this notification's push; the UI shows its detail.                                                                                                         |
+| `hatch.host.push.changed` (1.3)        | The `push.get` answer: push turned on or off, or the system's permission changed outside the UI.                                                                                                               |
+| `hatch.host.push.opened` (1.3)         | `{ notificationId: string }`: the user opened this notification's push; the UI shows its detail.                                                                                                               |
 
 ### Library calls
 
