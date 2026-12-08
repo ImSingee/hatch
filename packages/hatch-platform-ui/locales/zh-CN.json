@@ -59,7 +59,8 @@
       "open": "打开",
       "unpin": "取消固定",
       "unpinFailed": "无法取消固定这个 App",
-      "pinFailed": "无法固定这个 App"
+      "pinFailed": "无法固定这个 App",
+      "details": "App 详情"
     }
   },
   "agent": {
@@ -205,7 +206,9 @@
       "tooMany": "打开的 App 太多了。请先关闭一个再试。",
       "noFrontend": "这个 App 没有可以打开的界面。",
       "generic": "出了点问题，请重试。"
-    }
+    },
+    "cancelOpening": "取消",
+    "details": "App 详情"
   },
   "notifications": {
     "title": "通知",
@@ -378,6 +381,102 @@
       "save": "保存",
       "renameFailed": "无法重命名这台设备",
       "routesNote": "哪些通知会发到这台设备，需要在网页版 Hatch 中用路由设置。"
+    }
+  },
+  "common": {
+    "back": "返回",
+    "cancel": "取消",
+    "close": "关闭",
+    "resize": "调整大小",
+    "search": "搜索",
+    "clear": "清除",
+    "nothingSelected": "未选择",
+    "nothingSelectedDescription": "选择一项后在这里查看。",
+    "ok": "好",
+    "discard": "放弃",
+    "loading": "正在加载",
+    "sections": "分区",
+    "showSidebar": "显示侧边栏",
+    "hideSidebar": "隐藏侧边栏",
+    "previousMonth": "上个月",
+    "nextMonth": "下个月"
+  },
+  "me": {
+    "title": "我",
+    "unnamed": "未命名",
+    "unknown": "未知",
+    "instance": "实例",
+    "address": "地址",
+    "serverVersion": "服务器版本",
+    "openWeb": "账户设置",
+    "openWebDescription": "在网页上管理名字、头像、密码和登录方式",
+    "webNotOpened": "无法打开网页",
+    "preferences": "偏好设置",
+    "language": "语言",
+    "languageDescription": "Hatch 在你所有设备和网页上使用的语言。",
+    "languageDevice": "跟随本设备",
+    "languageFailed": "无法更改语言",
+    "languageReadFailed": "无法读取你的语言",
+    "messageMode": "Agent 工作时发送的消息",
+    "messageModeDescription": "Agent 还在工作时，你发出的消息如何处理。",
+    "messageModeSteer": "引导",
+    "messageModeSteerDescription": "Agent 在下一步读到它，并调整方向。",
+    "messageModeQueue": "排队",
+    "messageModeQueueDescription": "Agent 完成当前工作后再读它。",
+    "messageModeFailed": "无法更改消息的发送方式",
+    "messageModeReadFailed": "无法读取消息的发送方式",
+    "notifications": "通知",
+    "thisApp": "本应用",
+    "interfaceVersion": "界面版本",
+    "licenses": "开源许可",
+    "licensesNotOpened": "无法显示许可信息",
+    "signOut": "退出登录",
+    "signOutTitle": "退出登录？",
+    "signOutDescription": "这台设备将退出 %{address}，所有打开的 App 都会关闭。",
+    "signOutFailed": "无法退出登录",
+    "signOutInHost": "请在应用的菜单中退出登录。",
+    "accountOnWeb": "在网页上管理你的账户、API 密钥和其他用户。",
+    "chosen": "已选择",
+    "appearance": {
+      "title": "外观",
+      "onWeb": "请在网页上更改",
+      "readFailed": "无法读取你的主题",
+      "saveFailed": "无法更改主题",
+      "accent": "强调色",
+      "accentDescription": "按钮和高亮的颜色，适用于所有主题。",
+      "accentIndigo": "靛蓝",
+      "accentTeal": "青绿",
+      "accentClay": "陶土",
+      "accentViolet": "紫罗兰",
+      "themeColour": "主题自带",
+      "theme": "主题",
+      "themeDescription": "所有 Hatch 应用和你的 App 都会使用它。",
+      "themesFailed": "无法读取主题列表",
+      "light": "浅色",
+      "dark": "深色",
+      "custom": "自定义",
+      "invalid": "需要在网页上修复"
+    }
+  },
+  "appDetails": {
+    "title": "App 详情",
+    "loadFailed": "无法读取这个 App",
+    "noDescription": "你的 Hatch 实例上的一个 App。",
+    "pinned": "已固定",
+    "atAGlance": "概览",
+    "statusTitle": "状态",
+    "updated": "更新于",
+    "created": "创建于",
+    "manage": "管理",
+    "manageOnWeb": "在网页上管理",
+    "manageDescription": "数据、定时任务、Webhook、API 和部署",
+    "manageFailed": "无法打开网页",
+    "status": {
+      "draft": "草稿",
+      "building": "构建中",
+      "deployed": "已部署",
+      "failed": "部署失败",
+      "archived": "已归档"
     }
   }
 }

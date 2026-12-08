@@ -1,4 +1,5 @@
 import {
+  Each,
   Card,
   Divider,
   Grid,
@@ -19,6 +20,8 @@ import {
   Text,
   Tile,
   TileGrid,
+  IconTile,
+  IconTileGrid,
   Toast,
 } from '@hatch/ui';
 
@@ -110,6 +113,41 @@ export function Basics() {
             <Card title="Seeds" />
           </Tile>
         </TileGrid>
+      </Section>
+
+      <Section
+        title="Icon tiles"
+        description="Apps by icon and name, as many to a row as fit. Right-click or hold one for its menu."
+      >
+        <IconTileGrid>
+          <Each
+            of={[
+              'Seed swap',
+              'Harvest log',
+              'Compost',
+              'Rain gauge',
+              'Orchard',
+            ]}
+          >
+            {(name) => (
+              <IconTile
+                label={name()}
+                icon={{ name: name(), colorKey: name() }}
+                onPress={() => Toast.show({ title: `Opened ${name()}` })}
+                menu={[
+                  {
+                    label: 'Open',
+                    onSelect: () => Toast.show({ title: `Opened ${name()}` }),
+                  },
+                  {
+                    label: 'Details',
+                    onSelect: () => Toast.show({ title: `${name()} details` }),
+                  },
+                ]}
+              />
+            )}
+          </Each>
+        </IconTileGrid>
       </Section>
 
       <Card title="Rows, stacks and dividers" padding="lg">

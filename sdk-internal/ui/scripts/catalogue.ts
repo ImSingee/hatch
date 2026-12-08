@@ -79,6 +79,8 @@ export const CATEGORIES: readonly {
       'Avatar',
       'List',
       'ListItem',
+      'IconTileGrid',
+      'IconTile',
       'DataTable',
       'Stat',
       'Progress',
@@ -109,6 +111,7 @@ export const CATEGORIES: readonly {
     title: 'State and start-up',
     names: [
       'mount',
+      'setLabels',
       'signal',
       'memo',
       'effect',

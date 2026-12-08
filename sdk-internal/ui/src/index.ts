@@ -9,6 +9,8 @@ export { computed as memo, effect, resource, signal } from 'nsh';
 export { Each, If } from './core/control';
 export type { EachProps, IfProps } from './core/control';
 export { mount } from './core/mount';
+export { setLabels } from './core/labels';
+export type { LibraryLabels } from './core/labels';
 export { onScreen } from './core/shell';
 export type {
   Action,
@@ -88,6 +90,12 @@ export type {
   SkeletonProps,
   StatProps,
 } from './display/Display';
+export { IconTile, IconTileGrid } from './display/IconTile';
+export type {
+  IconTileGridProps,
+  IconTileIcon,
+  IconTileProps,
+} from './display/IconTile';
 export { List, ListItem } from './display/List';
 export type { ListItemProps, ListProps, RowAction } from './display/List';
 export { DataTable } from './display/DataTable';

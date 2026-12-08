@@ -23,9 +23,13 @@ import {
   IconRefresh,
   IconClock,
   IconButton,
+  IconInfoCircle,
+  IconTile,
+  IconTileGrid,
   List,
   ListItem,
   Menu,
+  NavStack,
   Page,
   PageDots,
   Row,
@@ -37,12 +41,14 @@ import {
   Tile,
   TileGrid,
   Toast,
+  createNavStack,
   memo,
   onScreen,
   signal,
 } from '@hatch/ui';
 import type { MenuEntry } from '@hatch/ui';
 import type { AppTarget } from '../core/apps';
+import { AppDetails } from './AppDetails';
 import { COLUMNS, REFRESH_PRESETS, breakpointOf, placesAt } from '../core/desk';
 import type { DeskWidget, PinnedApp, TilePlace } from '../core/desk';
 import type { Ctx } from './context';
@@ -264,10 +270,12 @@ function WidgetCard(props: {
   );
 }
 
-/** The pinned Apps, with a way to pin another. */
+/** The pinned Apps as icon tiles, as a phone's home screen shows Apps,
+ * with a way to pin another. */
 function Pins(props: {
   desk: DeskState;
   openApp: (target: AppTarget) => void;
+  details: (appId: string) => void;
 }) {
   const { desk } = props;
   const adding = signal(false);
@@ -330,58 +338,49 @@ function Pins(props: {
           description={t('desk.pins.emptyDescription')}
         />
       ) : (
-        <List
-          items={desk.pins() ?? []}
-          getKey={(entry) => entry.id}
-          renderItem={(entry) => {
-            const open = () =>
-              props.openApp({
-                appId: entry().appId,
-                slug: entry().appSlug,
-                route: entry().route,
-              });
-            const app = () => appOf(entry());
-            return (
-              <ListItem
-                title={entry().label}
-                description={
-                  app() && app()?.name !== entry().label
-                    ? app()?.name
-                    : undefined
-                }
-                avatar={{
-                  name: app()?.name ?? entry().label,
-                  src: icon(app()?.iconPath),
-                  shape: 'tile',
-                  colorKey: entry().appId,
-                }}
-                onPress={open}
-                swipeActions={[
-                  {
-                    label: t('desk.pins.unpin'),
-                    icon: IconX,
-                    destructive: true,
-                    onPress: () => unpin(entry()),
-                  },
-                ]}
-                menu={[
-                  {
-                    label: t('desk.pins.open'),
-                    icon: IconApps,
-                    onSelect: open,
-                  },
-                  'separator',
-                  {
-                    label: t('desk.pins.unpin'),
-                    icon: IconX,
-                    destructive: true,
-                    onSelect: () => unpin(entry()),
-                  },
-                ]}
-              />
-            );
-          }}
-        />
+        <IconTileGrid>
+          <Each of={desk.pins() ?? []} key={(entry) => entry.id}>
+            {(entry) => {
+              const open = () =>
+                props.openApp({
+                  appId: entry().appId,
+                  slug: entry().appSlug,
+                  route: entry().route,
+                });
+              const app = () => appOf(entry());
+              return (
+                <IconTile
+                  label={entry().label}
+                  icon={{
+                    name: app()?.name ?? entry().label,
+                    src: icon(app()?.iconPath),
+                    colorKey: entry().appId,
+                  }}
+                  onPress={open}
+                  menu={[
+                    {
+                      label: t('desk.pins.open'),
+                      icon: IconApps,
+                      onSelect: open,
+                    },
+                    {
+                      label: t('desk.pins.details'),
+                      icon: IconInfoCircle,
+                      onSelect: () => props.details(entry().appId),
+                    },
+                    'separator',
+                    {
+                      label: t('desk.pins.unpin'),
+                      icon: IconX,
+                      destructive: true,
+                      onSelect: () => unpin(entry()),
+                    },
+                  ]}
+                />
+              );
+            }}
+          </Each>
+        </IconTileGrid>
       )}
       <Sheet
         open={adding()}
@@ -427,9 +426,40 @@ function Pins(props: {
   );
 }
 
+type Route = { name: 'desk' } | { name: 'app'; appId: string };
+
 export function Desk(props: {
   ctx: Ctx;
   openApp: (target: AppTarget) => void;
+}) {
+  const nav = createNavStack<Route>([{ name: 'desk' }]);
+  return (
+    <NavStack stack={nav}>
+      {(route) =>
+        route.name === 'app' ? (
+          <AppDetails
+            ctx={props.ctx}
+            appId={route.appId}
+            onOpen={(app) =>
+              props.openApp({ appId: app.id, slug: app.slug, route: '' })
+            }
+          />
+        ) : (
+          <DeskHome
+            ctx={props.ctx}
+            openApp={props.openApp}
+            details={(appId) => nav.push({ name: 'app', appId })}
+          />
+        )
+      }
+    </NavStack>
+  );
+}
+
+function DeskHome(props: {
+  ctx: Ctx;
+  openApp: (target: AppTarget) => void;
+  details: (appId: string) => void;
 }) {
   const { ctx } = props;
   const desk = createDesk(ctx);
@@ -692,7 +722,7 @@ export function Desk(props: {
           </Stack>
         )}
       </View>
-      <Pins desk={desk} openApp={props.openApp} />
+      <Pins desk={desk} openApp={props.openApp} details={props.details} />
     </Page>
   );
 }

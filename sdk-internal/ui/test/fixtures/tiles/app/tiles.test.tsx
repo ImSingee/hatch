@@ -92,3 +92,35 @@ test("keeps a card's content as its title changes", async () => {
   // Made again, the field would be empty.
   expect(app.value('label:Note')).toBe('Basil');
 });
+
+for (const [width, rows] of [
+  [1000, 1],
+  [360, 2],
+] as const)
+  test(`lays five icon tiles in ${rows} row(s) ${width} points wide`, async () => {
+    const app = await open('./main.tsx', { width, height: 1600 });
+    await app.waitFor('label:Orchard');
+    const first = app.layout('label:Seed swap');
+    const last = app.layout('label:Orchard');
+    if (!first || !last) throw new Error('a tile is missing');
+    // Five tiles: one row when they fit; three to a row on a phone, so
+    // the fourth starts the next.
+    expect(near(last.y - first.y) === (rows === 1)).toBe(true);
+    if (rows === 2) {
+      const fourth = app.layout('label:Rain gauge');
+      if (!fourth) throw new Error('a tile is missing');
+      expect(near(fourth.x - first.x)).toBe(true);
+    }
+  });
+
+for (const platform of ['ios', 'macos'] as const)
+  test(`${platform}: an icon tile opens on a press and offers its menu`, async () => {
+    const app = await open('./main.tsx', { platform, height: 1600 });
+    await app.waitFor('label:Compost');
+    await app.press('label:Compost');
+    await app.waitFor('text:pressed:open:Compost');
+    if (platform === 'ios') await app.longPress('label:Orchard');
+    else await app.rightClick('label:Orchard');
+    await app.press('label:Details of Orchard');
+    await app.waitFor('text:pressed:details:Orchard');
+  });

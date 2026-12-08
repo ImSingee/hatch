@@ -97,9 +97,9 @@ describe.skipIf(!nsh)('with NSH', () => {
     );
   }, 240_000);
 
-  it('places tiles on their grid, keeps card content and shows the page among pages', () => {
+  it('places tiles on their grid, keeps card content, shows the page among pages and fits icon tiles', () => {
     expect(run(['test', 'app/tiles.test.tsx'], fixture('tiles'))).toMatch(
-      /^ok\n[\s\S]*5 passed/,
+      /^ok\n[\s\S]*9 passed/,
     );
   }, 240_000);
 

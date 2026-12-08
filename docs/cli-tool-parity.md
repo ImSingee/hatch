@@ -91,7 +91,23 @@ preference of the user, read and set with `preferences get` / `preferences set
 `UpdateInterfacePreferences`, which use the same
 `src/server/interface-preferences.ts` service as the Settings Server Functions
 (`src/server/interface-preference-settings.ts`). Each browser only caches the
-last language it showed.
+last language it showed. The platform UI's Me section reads it at sign-in
+and sets it through the same RPCs, so the Hatch apps follow it too.
+
+## The platform UI's Me section: host-bound exceptions
+
+Me in the platform UI (`packages/hatch-platform-ui`) reads and sets only
+what the CLI already covers: the account (`auth status`), the instance's commit
+(`server info`), the language and how messages reach a working Agent
+(`preferences get` / `set`), and the theme and accent (`theme get` / `set` /
+`list`). App details read what `app get` and `pin list` print. Two of its
+actions belong to the native host and have no CLI command:
+
+- Sign out (`hatch.host.session.signOut`) ends the host's own login on the
+  device: its push registration, its token and its App sessions. The CLI
+  signs its own profile out with `hatch auth logout`.
+- Open source licenses (`hatch.host.licenses.show`) shows the notices of
+  what the host app bundles, which only the app has.
 
 Source transfer and release are separate. `push` and the fetch behind `clone` /
 `update` / `adopt` speak Git smart HTTP at `/api/git/app/<id>.git`; `deploy`

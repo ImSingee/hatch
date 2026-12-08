@@ -13,6 +13,7 @@ import { SurfaceContext } from '../core/surface';
 import { BODY, HeadingText, TITLE } from '../display/Text';
 import { IconX } from '../icons/icons.gen';
 import { Button, IconButton } from '../input/Button';
+import { label } from '../core/labels';
 
 type OverlayProps = {
   /** Shown while true. */
@@ -52,7 +53,7 @@ function OverlayHeader(props: {
       <View class="-mr-2 -mt-1">
         <IconButton
           icon={IconX}
-          label="Close"
+          label={label('close')}
           size="sm"
           onPress={props.onClose}
         />
@@ -215,7 +216,7 @@ function PlatformSheet(props: SheetProps): JSX.Element {
           ? 'mt-1.5 h-1.25 w-9 self-center rounded-full bg-track'
           : 'mb-1 mt-4 h-1 w-8 self-center rounded-full bg-control-border'
       }
-      grabberAccessibilityLabel="Resize"
+      grabberAccessibilityLabel={label('resize')}
       accessibilityLabel={props.title}
       backdropClass={BACKDROP}
       popupClass={`max-h-[90%] rounded-t-(--radius-sheet) shadow-window ${ios ? 'bg-background' : 'bg-card'}`}
@@ -240,11 +241,11 @@ function PlatformSheet(props: SheetProps): JSX.Element {
               <View class="h-11 flex-row items-center">
                 <BaseButton
                   onPress={close}
-                  accessibilityLabel="Cancel"
+                  accessibilityLabel={label('cancel')}
                   class={`h-11 flex-row items-center rounded-(--radius-sm) active:opacity-50 ${FOCUS_RING}`}
                 >
                   <Text class="text-ios-body font-regular text-primary-strong">
-                    Cancel
+                    {label('cancel')}
                   </Text>
                 </BaseButton>
               </View>
@@ -277,7 +278,7 @@ export function Sheet(props: SheetProps): JSX.Element {
       closeOnSwipe
       grabber={bottom}
       grabberClass="mt-2 h-1.5 w-9 self-center rounded-full bg-track"
-      grabberAccessibilityLabel="Resize"
+      grabberAccessibilityLabel={label('resize')}
       accessibilityLabel={props.title}
       backdropClass={BACKDROP}
       popupClass={
@@ -376,7 +377,7 @@ export const AlertDialog = {
       title: options.title,
       description: options.description,
       confirmLabel: options.confirmLabel,
-      cancelLabel: options.cancelLabel ?? 'Cancel',
+      cancelLabel: options.cancelLabel ?? label('cancel'),
       destructive: options.destructive === true,
     }),
   /** Tells the user something they must read before going on. */
@@ -388,7 +389,7 @@ export const AlertDialog = {
     ask({
       title: options.title,
       description: options.description,
-      confirmLabel: options.buttonLabel ?? 'OK',
+      confirmLabel: options.buttonLabel ?? label('ok'),
       cancelLabel: null,
       destructive: false,
     }).then(() => undefined),
@@ -450,12 +451,12 @@ function IosAlert(props: {
       <View class="flex-row border-t border-hairline">
         {pending()?.cancelLabel ? (
           <IosAlertButton
-            label={pending()?.cancelLabel ?? 'Cancel'}
+            label={pending()?.cancelLabel ?? label('cancel')}
             onPress={() => props.answer(false)}
           />
         ) : null}
         <IosAlertButton
-          label={pending()?.confirmLabel ?? 'OK'}
+          label={pending()?.confirmLabel ?? label('ok')}
           bold
           destructive={pending()?.destructive}
           divided={Boolean(pending()?.cancelLabel)}
@@ -494,14 +495,14 @@ function AndroidAlert(props: {
       <View class="flex-row justify-end gap-2 pt-2">
         {pending()?.cancelLabel ? (
           <Button
-            label={pending()?.cancelLabel ?? 'Cancel'}
+            label={pending()?.cancelLabel ?? label('cancel')}
             kind="subtle"
             size="sm"
             onPress={() => props.answer(false)}
           />
         ) : null}
         <Button
-          label={pending()?.confirmLabel ?? 'OK'}
+          label={pending()?.confirmLabel ?? label('ok')}
           kind={pending()?.destructive ? 'danger' : 'subtle'}
           size="sm"
           onPress={() => props.answer(true)}
@@ -546,7 +547,7 @@ function MacAlert(props: {
         {pending()?.cancelLabel ? (
           <View class="flex-1">
             <Button
-              label={pending()?.cancelLabel ?? 'Cancel'}
+              label={pending()?.cancelLabel ?? label('cancel')}
               fullWidth
               onPress={() => props.answer(false)}
             />
@@ -554,7 +555,7 @@ function MacAlert(props: {
         ) : null}
         <View class="flex-1">
           <Button
-            label={pending()?.confirmLabel ?? 'OK'}
+            label={pending()?.confirmLabel ?? label('ok')}
             kind={pending()?.destructive ? 'danger' : 'primary'}
             fullWidth
             onPress={() => props.answer(true)}
@@ -596,7 +597,7 @@ function WindowsAlert(props: {
       <View class="flex-row gap-2 border-t border-hairline bg-muted p-6">
         <View class="flex-1">
           <Button
-            label={pending()?.confirmLabel ?? 'OK'}
+            label={pending()?.confirmLabel ?? label('ok')}
             kind={pending()?.destructive ? 'danger' : 'primary'}
             fullWidth
             onPress={() => props.answer(true)}
@@ -605,7 +606,7 @@ function WindowsAlert(props: {
         {pending()?.cancelLabel ? (
           <View class="flex-1">
             <Button
-              label={pending()?.cancelLabel ?? 'Cancel'}
+              label={pending()?.cancelLabel ?? label('cancel')}
               fullWidth
               onPress={() => props.answer(false)}
             />
@@ -654,12 +655,12 @@ export function AlertDialogHost(): JSX.Element {
       <Footer>
         {pending()?.cancelLabel ? (
           <Button
-            label={pending()?.cancelLabel ?? 'Cancel'}
+            label={pending()?.cancelLabel ?? label('cancel')}
             onPress={() => answer(false)}
           />
         ) : null}
         <Button
-          label={pending()?.confirmLabel ?? 'OK'}
+          label={pending()?.confirmLabel ?? label('ok')}
           kind={pending()?.destructive ? 'danger' : 'primary'}
           onPress={() => answer(true)}
         />

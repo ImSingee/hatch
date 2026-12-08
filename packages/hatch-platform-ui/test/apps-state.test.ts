@@ -37,7 +37,9 @@ const HARVEST: AppSummary = {
   id: 'a2',
   slug: 'harvest-log',
   name: 'Harvest log',
+  description: '',
   status: 'deployed',
+  createdAt: '2026-12-01T08:00:00.000Z',
   updatedAt: '2026-12-07T08:00:00.000Z',
   iconPath: null,
   live: true,
@@ -48,7 +50,9 @@ const SEEDS: AppSummary = {
   id: 'a1',
   slug: 'seed-swap',
   name: 'Seed swap',
+  description: '',
   status: 'deployed',
+  createdAt: '2026-12-01T08:00:00.000Z',
   updatedAt: '2026-12-07T09:00:00.000Z',
   iconPath: null,
   live: true,
@@ -504,6 +508,92 @@ describe('the Apps screen and its host', () => {
     await state.close(SEEDS);
     await settle();
     expect(listed()).toEqual([]);
+  });
+
+  it('asks nothing for a Show again the user cancelled while earlier work was out, even if the close failed', async () => {
+    const { state, reads, readAnswers, openAnswers, closeAnswers } = opened(
+      () => [UNREAD],
+    );
+    state.open(UNREAD);
+    await settle();
+    // A first Show again: the host starts another session, and the close
+    // of the old one is held.
+    readAnswers.push(Promise.resolve({ ...SEEDS, id: 'a3' }));
+    openAnswers.push(
+      Promise.resolve({ sessionId: 's2', presentation: 'external' }),
+    );
+    const cleanup = held<void>();
+    closeAnswers.push(cleanup.promise);
+    await state.showAgain(UNREAD);
+    expect(state.sessions().a3).toMatchObject({ sessionId: 's2' });
+
+    const shown = state.showAgain(UNREAD);
+    await settle();
+    closeAnswers.push(Promise.reject(new Error('The host is busy.')));
+    await expect(state.close(UNREAD)).rejects.toThrow('The host is busy.');
+    // The App runs its session as before, but the request was cancelled.
+    expect(state.sessions().a3).toMatchObject({ sessionId: 's2' });
+
+    cleanup.resolve();
+    await expect(shown).resolves.toBeNull();
+    expect(reads).toEqual(['a3', 'a3']);
+  });
+
+  it('reports no failure for a Show again the host refused after signing out ended the App', async () => {
+    const { state, openAnswers, end } = opened();
+    state.open(SEEDS);
+    await settle();
+
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise);
+    const shown = state.showAgain(SEEDS);
+    await settle();
+    end('s1', 'signed_out');
+    answer.reject(new Error('Signed out.'));
+    await expect(shown).resolves.toBeNull();
+    expect(state.sessions().a1).toBeUndefined();
+  });
+
+  it('closes, and does not run, the session a Show again answered after signing out ended the App', async () => {
+    const { state, closes, openAnswers, end } = opened();
+    state.open(SEEDS);
+    await settle();
+
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise);
+    const shown = state.showAgain(SEEDS);
+    await settle();
+    end('s1', 'signed_out');
+    answer.resolve({ sessionId: 's2', presentation: 'external' });
+    await expect(shown).resolves.toBeNull();
+    await settle();
+    expect(state.sessions().a1).toBeUndefined();
+    expect(closes).toEqual(['s2']);
+  });
+
+  it('asks nothing for an open the user cancelled while it waited for a Show again', async () => {
+    const { state, opens, closes, openAnswers, end } = opened();
+    state.open(SEEDS);
+    await settle();
+
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise);
+    const shown = state.showAgain(SEEDS);
+    await settle();
+    // The host ends the App, which the user opens again: the open waits
+    // for the Show again, and the user gives up on it.
+    end('s1', 'closed');
+    state.open(SEEDS);
+    expect(state.sessions().a1).toMatchObject({ kind: 'opening' });
+    await state.close(SEEDS);
+    expect(state.sessions().a1).toBeUndefined();
+
+    answer.resolve({ sessionId: 's2', presentation: 'external' });
+    await shown;
+    await settle();
+    expect(opens).toEqual(['a1', 'a1']);
+    expect(state.sessions().a1).toBeUndefined();
+    expect(closes).toEqual(['s2']);
   });
 
   it('answers nothing, and reports no failure, for a Show again that signing out cut off', async () => {
