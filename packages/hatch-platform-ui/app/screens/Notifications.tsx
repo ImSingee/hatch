@@ -49,10 +49,7 @@ import type { MenuEntry } from '@hatch/ui';
 import type { AppTarget } from '../core/apps';
 import { UiError } from '../core/errors';
 import { notificationLink } from '../core/links';
-import type {
-  NotificationReadState,
-  NotificationSummary,
-} from '../core/notifications';
+import type { NotificationSummary } from '../core/notifications';
 import { notificationHeadline } from '../core/shared/content.gen';
 import { buildTimelineRows } from '../core/shared/timeline.gen';
 import type { TimelineRow } from '../core/shared/timeline.gen';
@@ -72,7 +69,6 @@ import {
   sourceLine,
 } from './notification-parts';
 import type { CardDraft } from './notification-parts';
-import { JUMP_PAGES } from './notifications-state';
 import type { NotificationsState } from './notifications-state';
 
 /** How long the newest must stay on screen before it counts as read. */
@@ -291,166 +287,6 @@ type OpenGroups = {
   set: (next: ReadonlySet<string>) => void;
 };
 
-/** A point in timeline order: activity time, then id. */
-type Position = { at: number; id: string };
-
-function positionOf(item: NotificationSummary): Position {
-  return { at: Date.parse(item.activityAt), id: item.id };
-}
-
-/** Whether `a` comes after `b` in timeline order. */
-function isAfter(a: Position, b: Position): boolean {
-  return a.at === b.at ? a.id > b.id : a.at > b.at;
-}
-
-/**
- * The notifications that were unread when the section showed, as far as
- * the stream lists them: past the read position then and counted by the
- * instance, among what the stream first listed while it showed or loaded
- * since from older pages. Each keeps its place here when an edit later
- * moves it, and one that arrives later is not among them.
- */
-type Baseline = {
-  listed: ReadonlySet<string>;
-  /** The oldest one listed then. */
-  oldest: Position;
-  /** What was listed reached the read position: no unread one lay in
-   * older pages. */
-  complete: boolean;
-  unread: ReadonlyMap<string, Position>;
-};
-
-/** Where the unread notifications started when the section showed. */
-type Opened = {
-  /** The read state it was taken from. */
-  from: NotificationReadState;
-  /** The read position then; `null` when the instance did not say, and
-   * the instance's count stands as it was. */
-  readThrough: Position | null;
-  firstUnreadId: string | null;
-  count: number;
-  /** `null` until the stream lists notifications. */
-  baseline: Baseline | null;
-};
-
-function readPosition(read: NotificationReadState): Position | null {
-  const at =
-    read.readThroughAt === null ? Number.NaN : Date.parse(read.readThroughAt);
-  if (Number.isNaN(at)) return null;
-  // With no notification read yet, nothing at that very time is unread.
-  return { at, id: read.readThroughId ?? '\uffff' };
-}
-
-/** `items` (oldest first) as the stream first listed them while the
- * section showed. `older`: older pages are not loaded. `counts`: whether
- * the instance counts one past the read position as unread. */
-function baselineOf(
-  opened: Opened,
-  readThrough: Position,
-  items: readonly NotificationSummary[],
-  older: boolean,
-  counts: (item: NotificationSummary) => boolean,
-): Baseline {
-  const listed = new Set(items.map((item) => item.id));
-  const oldest = positionOf(items[0]!);
-  return {
-    listed,
-    oldest,
-    complete:
-      !older ||
-      !isAfter(oldest, readThrough) ||
-      (opened.firstUnreadId !== null && listed.has(opened.firstUnreadId)),
-    unread: new Map(
-      items
-        .filter(
-          (item) => counts(item) && isAfter(positionOf(item), readThrough),
-        )
-        .map((item) => [item.id, positionOf(item)]),
-    ),
-  };
-}
-
-/** `baseline` with the unread ones loaded since from older pages; the same
- * object when there are none. */
-function withOlder(
-  baseline: Baseline,
-  readThrough: Position,
-  items: readonly NotificationSummary[],
-  counts: (item: NotificationSummary) => boolean,
-): Baseline {
-  const found = items.filter((item) => {
-    const at = positionOf(item);
-    return (
-      !baseline.listed.has(item.id) &&
-      !baseline.unread.has(item.id) &&
-      isAfter(baseline.oldest, at) &&
-      isAfter(at, readThrough) &&
-      counts(item)
-    );
-  });
-  if (found.length === 0) return baseline;
-  const unread = new Map(baseline.unread);
-  for (const item of found) unread.set(item.id, positionOf(item));
-  return { ...baseline, unread };
-}
-
-/**
- * The unread marker: what was unread when the section showed, less what is
- * known to be deleted since, whenever and in whatever order the deletion
- * and the reads arrived. Unread ones in older pages not loaded count as
- * the instance counted them then, less the first of them when it is
- * deleted (the one unread there the section knows by name).
- */
-type Marker = {
-  count: number;
-  /** The first unread one, where it is known: `null` while it lies in
-   * older pages not loaded and was deleted, or with none left. */
-  firstUnreadId: string | null;
-  /** The first unread one was deleted in older pages not loaded, and
-   * others unread are there: older pages load to find them. */
-  olderUnread: boolean;
-  /** The oldest unread one loaded: the first, once no older page is
-   * left to hold another. */
-  oldestLoaded: string | null;
-};
-
-function unreadMarker(
-  opened: Opened | null,
-  deleted: ReadonlySet<string>,
-): Marker {
-  const none = { olderUnread: false, oldestLoaded: null };
-  if (!opened) return { count: 0, firstUnreadId: null, ...none };
-  const { baseline } = opened;
-  if (!baseline || opened.firstUnreadId === null)
-    return {
-      count: opened.count,
-      firstUnreadId: opened.firstUnreadId,
-      ...none,
-    };
-  const first = opened.firstUnreadId;
-  const left = [...baseline.unread].filter(([id]) => !deleted.has(id));
-  const firstGone = deleted.has(first) && !baseline.unread.has(first);
-  const beyond = baseline.complete
-    ? 0
-    : Math.max(opened.count - baseline.unread.size - (firstGone ? 1 : 0), 0);
-  const count = left.length + beyond;
-  const oldest =
-    left.reduce<[string, Position] | null>(
-      (found, entry) =>
-        found === null || isAfter(found[1], entry[1]) ? entry : found,
-      null,
-    )?.[0] ?? null;
-  if (count === 0) return { count, firstUnreadId: null, ...none };
-  if (beyond === 0) return { count, firstUnreadId: oldest, ...none };
-  if (!firstGone) return { count, firstUnreadId: first, ...none };
-  return {
-    count,
-    firstUnreadId: null,
-    olderUnread: true,
-    oldestLoaded: oldest,
-  };
-}
-
 function Stream(props: {
   actions: NotificationActions;
   section: () => boolean;
@@ -460,7 +296,6 @@ function Stream(props: {
   const { state } = actions;
   /** The stream is the top page of the shown section. */
   const shown = onScreen();
-  const opened = signal<Opened | null>(null);
   const jumped = signal(false);
   const jumping = signal(false);
   const scrollTo = signal<{ key: string } | null>(null);
@@ -468,73 +303,27 @@ function Stream(props: {
   const viewable = signal<readonly string[]>([]);
   const quietOpen = signal<ReadonlySet<string>>(new Set());
 
-  // Each time the section shows, what is unread then is marked; while it is
-  // away, notifications that move are not marked. It is taken from a read
-  // state asked for after every deletion known, and until the stream lists
-  // notifications it follows a newer one the user has not read past: what
-  // it counts and what is listed agree on every deletion. What the stream
-  // first lists then, and what older pages add, is what was unread.
+  // Each time the section shows, the marker counts from where the reader
+  // had read then (once the read state is known), and the stream shows the
+  // instance's count and first unread one from there; while it is away,
+  // nothing is marked.
   effect(() => {
+    const read = state.readState();
     if (!props.section()) {
-      untracked(() => opened.set(null));
+      untracked(state.closeMarker);
       return;
     }
-    const read = state.readState();
-    const current = state.readCurrent();
-    const items = state.items();
+    if (!read) return;
     untracked(() => {
-      const before = opened();
-      let marked = before;
-      if (
-        read &&
-        current &&
-        (!marked ||
-          (!marked.baseline &&
-            marked.from !== read &&
-            marked.from.readThroughId === read.readThroughId &&
-            marked.from.readThroughAt === read.readThroughAt))
-      )
-        marked = {
-          from: read,
-          readThrough: readPosition(read),
-          firstUnreadId: read.firstUnreadId,
-          count: read.unreadCount,
-          baseline: null,
-        };
-      if (!marked) return;
-      const { readThrough } = marked;
-      if (readThrough && items.length > 0 && (marked.baseline || current)) {
-        const baseline = withOlder(
-          marked.baseline ??
-            baselineOf(
-              marked,
-              readThrough,
-              items,
-              state.hasEarlier(),
-              state.countsUnread,
-            ),
-          readThrough,
-          items,
-          state.countsUnread,
-        );
-        if (baseline !== marked.baseline) marked = { ...marked, baseline };
-      }
-      if (marked === before) return;
-      opened.set(marked);
-      if (before) return;
+      if (!state.openMarker(read)) return;
       jumped.set(false);
       state.clearMarkers();
     });
   });
 
-  /** What was unread when the section showed, less what was deleted. */
-  const marker = () => unreadMarker(opened(), state.deleted());
-
-  /** Where the unread divider stands: the first unread one, or, when it
-   * was deleted in older pages, the oldest loaded once none are left. */
-  const firstUnread = () =>
-    marker().firstUnreadId ??
-    (state.hasEarlier() ? null : marker().oldestLoaded);
+  const marker = () => state.marker();
+  /** The first unread one: the divider stands over it once it is listed. */
+  const firstUnread = () => marker()?.firstUnreadId ?? null;
   const rows = () =>
     buildTimelineRows(state.items(), state.markers(), firstUnread());
   /** The newest row is on screen: one added since the thread last
@@ -591,20 +380,13 @@ function Stream(props: {
     if (jumping()) return;
     jumping.set(true);
     try {
-      // The first unread one was deleted in older pages: they load until
-      // the unread ones there are found, or they run out.
-      for (
-        let page = 0;
-        marker().olderUnread &&
-        page < JUMP_PAGES &&
-        (await state.loadEarlier());
-        page += 1
-      );
-      const id = firstUnread();
-      if (id && (await state.loadUntil(id))) {
+      const id = await state.loadUntilUnread();
+      if (id === undefined)
+        Toast.show({ title: t('notifications.jumpTooFar'), tone: 'info' });
+      else if (id !== null) {
         jumped.set(true);
         scrollTo.set({ key: 'unread' });
-      } else Toast.show({ title: t('notifications.jumpTooFar'), tone: 'info' });
+      }
     } catch (error) {
       Toast.error(t('notifications.loadFailed'), errorText(error));
     } finally {
@@ -621,7 +403,7 @@ function Stream(props: {
       );
   };
 
-  const unreadCount = () => marker().count;
+  const unreadCount = () => marker()?.unreadCount ?? 0;
 
   return (
     <Page
@@ -635,13 +417,7 @@ function Stream(props: {
         />
       }
     >
-      <If
-        when={
-          unreadCount() > 0 &&
-          !jumped() &&
-          (marker().firstUnreadId !== null || marker().olderUnread)
-        }
-      >
+      <If when={unreadCount() > 0 && !jumped() && firstUnread() !== null}>
         <Row justify="center">
           <Button
             kind="tint"

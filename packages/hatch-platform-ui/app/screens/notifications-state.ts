@@ -1,9 +1,14 @@
 /**
  * The Notifications section's state, made once per signed-in user beside
  * the layout (the navigation's badge reads it too): the stream as loaded so
- * far, the read state every device shares, and the platform events that
- * keep both current. Screens that show one notification follow the same
- * events through `onEvent`.
+ * far, the read state every device shares, the unread marker while the
+ * section shows, and the platform events that keep them current. Screens
+ * that show one notification follow the same events through `onEvent`.
+ *
+ * The marker is the instance's read state counted from the read position
+ * the section opened with: what it counts and its first unread one are
+ * the instance's, asked again after every change that may move them.
+ * Nothing about it is worked out here.
  */
 import { signal, untracked } from 'nsh';
 import { UiError, isCancelled } from '../core/errors';
@@ -140,7 +145,7 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
 
   /** Notifications known to be deleted. Ids are never used again, so a
    * read that began before a deletion and answers after it never lists
-   * one again. */
+   * one again. (Only the lists read it: the marker is the instance's.) */
   const deleted = signal<ReadonlySet<string>>(new Set());
   const kept = (items: readonly NotificationSummary[]) => {
     const known = untracked(deleted);
@@ -150,26 +155,63 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
   /** Read-state answers never go back in time: one sent later wins. */
   let readSent = 0;
   let readShown = 0;
-  /** How many deletions were known when the read state shown was asked
-   * for. */
-  const readSeen = signal(0);
   const showRead = async (load: () => Promise<NotificationReadState>) => {
     const ticket = ++readSent;
-    const seen = untracked(deleted).size;
     const state = await load();
     if (ticket < readShown) return;
     readShown = ticket;
-    // The state first: until `readSeen` follows, it counts as current
-    // only when the one before it already was, and then it is too.
     readState.set(state);
-    readSeen.set(seen);
   };
   const refreshRead = oneAtATime(() =>
     showRead(() => ctx.instance.notificationReadState()).catch(() => undefined),
   );
 
-  /** Takes notifications known to be deleted out of the stream, and asks
-   * for the read state again: one asked before may still count them. */
+  /** The section shows, and its marker is open. */
+  let markerOpen = false;
+  /** The read position the section opened with, while it shows. */
+  let markFrom: { activityAt: string; notificationId: string } | null = null;
+  /** The read state counted from it: the unread marker. */
+  const marker = signal<NotificationReadState | null>(null);
+  /** Asks the marker again; one at a time, so the newest answer lands
+   * last. */
+  const refreshMarker = oneAtATime(async () => {
+    const from = markFrom;
+    if (!from) return;
+    try {
+      const state = await ctx.instance.notificationReadState(from);
+      if (markFrom === from) marker.set(state);
+    } catch {
+      // Kept until the next change asks again.
+    }
+  });
+  /** The section shows: the marker counts from where the reader's read
+   * state stands now, until it is closed. Whether it opened now (`false`
+   * when it was open). */
+  const openMarker = (read: NotificationReadState): boolean => {
+    if (markerOpen) return false;
+    markerOpen = true;
+    markFrom = read.readThroughAt
+      ? {
+          activityAt: read.readThroughAt,
+          notificationId: read.readThroughId ?? '',
+        }
+      : null;
+    marker.set(read);
+    void refreshMarker();
+    return true;
+  };
+  const closeMarker = () => {
+    markerOpen = false;
+    markFrom = null;
+    marker.set(null);
+  };
+  /** Asks every read state shown again. */
+  const refreshReads = () => {
+    void refreshRead();
+    void refreshMarker();
+  };
+
+  /** Takes notifications known to be deleted out of the stream. */
   const forget = (ids: readonly string[]) => {
     const known = untracked(deleted);
     const fresh = ids.filter((id) => !known.has(id));
@@ -178,7 +220,6 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     const gone = new Set(fresh);
     if (untracked(list).some((item) => gone.has(item.id)))
       setList(untracked(list).filter((item) => !gone.has(item.id)));
-    void refreshRead();
   };
 
   const reload = oneAtATime(() =>
@@ -212,6 +253,8 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
         cursor.set(next);
         setList(mergeReloaded(untracked(list), kept(read)));
         loadFailed.set(null);
+        // What it found gone, or newly there, may move the marker.
+        void refreshMarker();
       } catch (error) {
         if (!isCancelled(error)) loadFailed.set(error);
       } finally {
@@ -245,14 +288,20 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
       }
     });
 
-  /** Loads older pages until `id` is listed, at most `JUMP_PAGES`;
-   * whether it is. */
-  const loadUntil = async (id: string): Promise<boolean> => {
-    for (let page = 0; page <= JUMP_PAGES; page += 1) {
-      if (untracked(list).some((item) => item.id === id)) return true;
-      if (page === JUMP_PAGES || !(await loadEarlier())) return false;
+  /**
+   * Loads older pages until the marker's first unread one is listed, at
+   * most `JUMP_PAGES`, asking the marker again after each: one deleted
+   * meanwhile gives way to the next. Its id; `null` when none is left
+   * unread, `undefined` when it lies further back than the pages loaded.
+   */
+  const loadUntilUnread = async (): Promise<string | null | undefined> => {
+    for (let page = 0; ; page += 1) {
+      const id = untracked(marker)?.firstUnreadId ?? null;
+      if (id === null || untracked(list).some((item) => item.id === id))
+        return id;
+      if (page === JUMP_PAGES || !(await loadEarlier())) return undefined;
+      await refreshMarker();
     }
-    return false;
   };
 
   let marking: string | null = null;
@@ -336,14 +385,14 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     }
     forget([id]);
     void reload();
-    void refreshRead();
+    refreshReads();
   };
 
   const handle = (event: NotificationEvent) => {
     if (event.type === 'notification.deleted') forget([event.notificationId]);
     if (event.type !== 'notification.delivery.updated') {
       if (event.type !== 'notification.read') void reload();
-      void refreshRead();
+      refreshReads();
     }
     for (const listener of listeners) listener(event);
   };
@@ -386,11 +435,6 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
 
   return {
     via,
-    /** Whether the instance counts `item` as unread past the read cursor:
-     * never a recalled one, nor one the user sent themselves. */
-    countsUnread: (item: NotificationSummary) =>
-      !item.recalledAt &&
-      !(item.sourceType === 'user' && item.sourceId === ctx.user.id),
     /** Oldest first, as the stream shows them. */
     items: () => [...list()].reverse(),
     hasEarlier: () => cursor() !== null,
@@ -399,6 +443,12 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     loadingEarlier,
     readState,
     unread: () => readState()?.unreadCount ?? 0,
+    /** The unread marker while the section shows: the instance's read
+     * state counted from where the section opened. */
+    marker: () => marker(),
+    openMarker,
+    closeMarker,
+    refreshMarker,
     markers,
     /** The section shows again: notifications moved before now stay where
      * they are. */
@@ -406,17 +456,11 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     reload,
     refreshRead,
     loadEarlier,
-    loadUntil,
+    loadUntilUnread,
     markRead,
     respond,
     remove,
     follow,
-    /** Notifications known to be deleted: here, by an event, or missing
-     * where a reload covers them. */
-    deleted: () => deleted(),
-    /** The read state shown was asked for after every deletion known:
-     * its count leaves them out. */
-    readCurrent: () => readSeen() >= deleted().size,
     onEvent(listener: (event: NotificationEvent) => void) {
       listeners.add(listener);
       return () => {

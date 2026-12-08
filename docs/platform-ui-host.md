@@ -73,14 +73,16 @@ Tests:
   without `widgets`; web widgets signing in once; automatic refresh;
   pinned Apps and `apps.navigate`.
 - `nsh test app/notifications.test.tsx` plays a host and a stubbed
-  instance with its event stream: the stream and its unread marker (what
-  was past the read position when the section showed, kept past a reload
-  that no longer lists the first unread ones, and less only the
-  notifications the instance counted as unread that are deleted since:
-  before the stream first lists them, from older pages, in any order;
-  the first unread one deleted in pages not loaded, and the jump past it),
-  marking read only while the stream and its newest row show, and again
-  after a failed mark, answering inline and on the detail, a draft that
+  instance with its event stream, whose read state counts from a read
+  position as `GetNotificationReadState` does: the stream and its unread
+  marker (following the read state as an unread one in pages not loaded
+  moves to the newest or is deleted, a deletion between the stream's and
+  the read state's reads counted once, one before the stream first lists
+  anything, two at once and one here while a reload is out, and the jump
+  past a first unread one deleted before or while its page loads),
+  marking read only while the stream and its newest row show, again after
+  a failed mark, and again once the stream shows again after the marks ran
+  out, answering inline and on the detail, a draft that
   survives a reload, carries to the detail and back to the stream changed
   there, and an edit that redraws the card, delete (here and elsewhere,
   under a page pushed meanwhile), a detail or history read again that
@@ -89,7 +91,8 @@ Tests:
   when an edit lands between the two reads, and kept under Try again when
   edits keep landing), App links,
   push settings with and without `hatch.host.push` (a read older than a
-  change shown left out, and a failed one read again), an opened push before
+  change shown left out, whether it answered or failed, and a failed one
+  read again), an opened push before
   and after the section showed, and the phone's tab badge.
 - The other `test/*.test.ts` files are unit tests of the contract
   validators, App session state, the transcript, session paging,
@@ -624,7 +627,28 @@ shows what they made.
 Notifications follow the Mobile app's stream: oldest at the top, opening at
 the newest, with day dividers, the unread ones marked below a divider with
 a jump back to them, quiet low-priority ones grouped, recalled ones as a
-line, and ones an edit moved marked where they were. Cards and Markdown are
+line, and ones an edit moved marked where they were.
+
+The unread marker is the instance's, not worked out here. When the section
+shows, it keeps the read position the reader's read state gave then, and
+asks `GetNotificationReadState` with `after` set to it: the count and the
+first unread one are the instance's from that position, so they hold
+after this device marks the stream read, and leave out recalled
+notifications and the user's own as the read state does. It asks again,
+one request at a time with the newest answer kept, after every
+`notification.created`, `.updated`, `.deleted` and `.read` event, every
+`resync`, every delete or answer made here and every reload of the stream.
+The divider stands over the first unread one once the stream lists it;
+the jump loads older pages until it is listed, asking again after each
+page, so one deleted meanwhile gives way to the next (it says the first
+unread one is too far back only after `JUMP_PAGES` pages). A notification
+that arrives or that an edit moves to the newest while the section shows
+counts as unread below, as the instance counts it. Deleted notifications
+are remembered only so that a read that began before the deletion never
+lists them again. The marker closes when the section hides, and the next
+time it shows counts from where the reader has read by then.
+
+Cards and Markdown are
 drawn by `@hatch/ui`'s `ContentTree`, and a reply form below the content by
 its `ReplyCard`, from the same shared modules the Web and the phone use. The
 newest shown for a moment marks the stream read on every device, and the

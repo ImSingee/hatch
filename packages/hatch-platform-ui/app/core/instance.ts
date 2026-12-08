@@ -693,14 +693,17 @@ export class Instance {
     );
   }
 
+  /** The reader's read state; with `after`, what is unread counts from
+   * that read position instead of the reader's. */
   async notificationReadState(
+    after?: { activityAt: string; notificationId: string },
     signal?: AbortSignal,
   ): Promise<NotificationReadState> {
     return readReadState(
       await this.rpc(
         'NotificationService',
         'GetNotificationReadState',
-        {},
+        after ? { after } : {},
         signal,
       ),
     );

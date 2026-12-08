@@ -319,7 +319,6 @@ describe('the section state', () => {
     next.resolve({ items: after, nextCursor: null });
     for (let turn = 0; turn < 10; turn += 1) await settle();
     expect(ids()).toEqual(['n1', 'n3', 'n4']);
-    expect([...notifications.deleted()]).toEqual(['n2']);
     stop();
   });
 
