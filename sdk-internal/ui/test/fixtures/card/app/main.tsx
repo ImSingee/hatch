@@ -148,11 +148,12 @@ function SwapCard() {
   );
 }
 
-/** A note taken away and brought back. */
-function ComebackCard() {
+/** A note taken away and brought back, started from `draft` if given. */
+function ComebackCard(props: { draft?: ReplyAnswers }) {
   const shown = signal(true);
   return (
     <Card.Card
+      draft={props.draft}
       onSubmit={(answers: ReplyAnswers) =>
         submitted.set(JSON.stringify(answers))
       }
@@ -191,6 +192,34 @@ const NOTE_FORM: ReplyForm = {
   ],
   submitLabel: 'Submit',
 };
+
+/** A reply form the App replaces with one asking the same question in
+ * other words. */
+function ReplacedReplyCard() {
+  const form = signal(NOTE_FORM);
+  return (
+    <>
+      <Card.ReplyCard
+        form={form()}
+        onSubmit={(given: ReplyAnswers) => {
+          submitted.set(JSON.stringify(given));
+        }}
+      />
+      <Card.Button
+        onPress={() =>
+          form.set({
+            ...NOTE_FORM,
+            fields: NOTE_FORM.fields.map((field) =>
+              field.id === 'note' ? { ...field, label: 'Reason' } : field,
+            ),
+          })
+        }
+      >
+        Reword the form
+      </Card.Button>
+    </>
+  );
+}
 
 /** A tree with a component this build does not know, as a newer platform
  * may store one. */
@@ -236,6 +265,15 @@ function App() {
           {id === 'rows' ? <RowsCard /> : null}
           {id === 'swap' ? <SwapCard /> : null}
           {id === 'comeback' ? <ComebackCard /> : null}
+          {id === 'comeback-draft' ? (
+            <ComebackCard draft={{ note: 'old draft' }} />
+          ) : null}
+          {id === 'reply-reworded' ? <ReplacedReplyCard /> : null}
+          {id === 'tsx-label' ? (
+            <Card.Card labels={{ submit: '发送' }} onSubmit={() => {}}>
+              <Card.Input id="name" label="Name" />
+            </Card.Card>
+          ) : null}
           {id === 'markup-label' ? (
             <Card.CardMarkup
               source='<Card><Input id="name" label="Name" /></Card>'

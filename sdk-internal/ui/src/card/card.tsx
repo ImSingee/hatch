@@ -63,7 +63,13 @@ import type {
   OptionProps,
 } from './inputs';
 import { markdownToBlocks } from './markdown';
-import type { ReplyField, ReplyForm } from './content/reply.gen';
+import type {
+  ReplyChoiceField,
+  ReplyField,
+  ReplyForm,
+  ReplyMultipleField,
+  ReplyTextField,
+} from './content/reply.gen';
 import {
   Badge,
   Bold,
@@ -767,23 +773,29 @@ export function ReplyCard(props: ReplyCardProps): JSX.Element {
       {...props}
       compiled={{ form: props.form, transitions: new Map() }}
     >
-      <Each of={props.form.fields} key={(field) => field.id}>
-        {(field) => replyField(field())}
+      {/* A question the form words anew keeps its row and takes the new
+          words; one of another kind is drawn anew. */}
+      <Each of={props.form.fields} key={(field) => `${field.id} ${field.type}`}>
+        {(field) => replyField(field)}
       </Each>
     </CardFrame>
   );
 }
 
-function replyField(field: ReplyField): JSX.Element {
-  switch (field.type) {
-    case 'buttons':
+/** One question of a reply form, following the form's words for it: the
+ * row is kept while its kind stays (`ReplyCard` keys it so). */
+function replyField(field: () => ReplyField): JSX.Element {
+  const shown = field();
+  switch (shown.type) {
+    case 'buttons': {
+      const buttons = field as () => ReplyChoiceField;
       return (
         <Buttons
-          id={field.id}
-          label={field.label || undefined}
-          description={field.description}
+          id={buttons().id}
+          label={buttons().label || undefined}
+          description={buttons().description}
         >
-          <Each of={field.options} key={(option) => option.id}>
+          <Each of={buttons().options} key={(option) => option.id}>
             {(option) => (
               <Button
                 id={option().id}
@@ -796,31 +808,39 @@ function replyField(field: ReplyField): JSX.Element {
           </Each>
         </Buttons>
       );
+    }
     case 'single':
     case 'multiple': {
-      const defaults =
-        field.type === 'multiple'
-          ? (field.default ?? [])
-          : field.default
-            ? [field.default]
+      const choice = field as () => ReplyChoiceField | ReplyMultipleField;
+      const multiple = () => {
+        const current = choice();
+        return current.type === 'multiple' ? current : null;
+      };
+      const defaults = () => {
+        const current = choice();
+        return current.type === 'multiple'
+          ? (current.default ?? [])
+          : current.default
+            ? [current.default]
             : [];
+      };
       return (
         <Choice
-          id={field.id}
-          label={field.label}
-          description={field.description}
-          required={field.required}
-          multiple={field.type === 'multiple'}
-          min={field.type === 'multiple' ? field.minSelected : undefined}
-          max={field.type === 'multiple' ? field.maxSelected : undefined}
+          id={choice().id}
+          label={choice().label}
+          description={choice().description}
+          required={choice().required}
+          multiple={multiple() !== null}
+          min={multiple()?.minSelected}
+          max={multiple()?.maxSelected}
         >
-          <Each of={field.options} key={(option) => option.id}>
+          <Each of={choice().options} key={(option) => option.id}>
             {(option) => (
               <Option
                 id={option().id}
                 note={option().note}
                 badge={option().badge}
-                default={defaults.includes(option().id)}
+                default={defaults().includes(option().id)}
               >
                 {option().label}
               </Option>
@@ -829,17 +849,19 @@ function replyField(field: ReplyField): JSX.Element {
         </Choice>
       );
     }
-    case 'text':
+    case 'text': {
+      const text = field as () => ReplyTextField;
       return (
         <Input
-          id={field.id}
-          label={field.label}
-          description={field.description}
-          placeholder={field.placeholder}
-          multiline={field.multiline}
-          maxLength={field.maxLength}
-          required={field.required}
+          id={text().id}
+          label={text().label}
+          description={text().description}
+          placeholder={text().placeholder}
+          multiline={text().multiline}
+          maxLength={text().maxLength}
+          required={text().required}
         />
       );
+    }
   }
 }

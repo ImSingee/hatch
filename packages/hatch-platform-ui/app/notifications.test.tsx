@@ -177,6 +177,8 @@ type Server = {
   network: OpenOptions['network'];
   /** Answers are refused as stale (answered elsewhere, or changed). */
   refuseAnswers?: boolean;
+  /** Marking read fails this many more times. */
+  markFails?: number;
   /** Reading a notification fails. */
   detailFails?: boolean;
   /** The versions' pages, where a test pages them. */
@@ -335,6 +337,13 @@ function instance(unread = 4): Server {
         case 'GetNotificationReadState':
           return { body: readState() };
         case 'MarkNotificationsRead':
+          if (server.markFails) {
+            server.markFails -= 1;
+            return {
+              status: 500,
+              body: { code: 'internal', message: 'The instance failed.' },
+            };
+          }
           server.unread = 0;
           return { body: readState() };
         case 'RespondToNotification': {
@@ -692,6 +701,16 @@ test('marks the stream read once the newest has shown for a moment', async () =>
   });
 });
 
+test('marks the stream read again after the instance failed to', async () => {
+  const server = instance(2);
+  server.markFails = 2;
+  const app = await openNotifications(server);
+  for (let step = 0; step < 20 && server.unread > 0; step += 1)
+    await app.wait(500);
+  expect(server.rpc('MarkNotificationsRead')).toHaveLength(3);
+  expect(server.unread).toBe(0);
+});
+
 test('marks nothing read while the section or the stream is hidden', async () => {
   const server = instance(0);
   const app = await openNotifications(server);
@@ -927,6 +946,31 @@ test('unmarks an unread one deleted before the stream first lists it, past its f
   await app.wait(40_000);
   await app.waitFor('text:Tomatoes are ripe');
   await app.waitFor('text:57 unread · Jump to where you left off');
+});
+
+test('unmarks the first unread one deleted in older pages, and jumps to the next', async () => {
+  const server = instance(0);
+  server.items.unshift(...readings());
+  // The first unread one is Reading 2, pages before the first.
+  server.unread = 58;
+  const app = await openNotifications(server);
+  await app.waitFor('text:58 unread · Jump to where you left off');
+  server.items = server.items.filter((item) => item.id !== 'old2');
+  server.unread = 57;
+  server.events.push(
+    JSON.stringify({ type: 'notification.deleted', notificationId: 'old2' }),
+  );
+  await app.wait(40_000);
+  await app.waitFor('text:57 unread · Jump to where you left off');
+  await app.press('text:57 unread · Jump to where you left off');
+  await app.waitFor('text:57 unread below');
+  // The divider stands over the next unread one, not over the oldest one
+  // loaded before.
+  const texts = app.texts();
+  const divider = texts.indexOf('57 unread below');
+  expect(texts.slice(divider).find((text) => text.startsWith('Reading '))).toBe(
+    'Reading 3',
+  );
 });
 
 test('deletes a notification from its detail after asking, and unmarks it', async () => {

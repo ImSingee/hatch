@@ -4,7 +4,7 @@
  * the instance. Which notifications reach it is set with routes on the
  * web.
  */
-import { cleanup, platform } from 'nsh';
+import { cleanup, platform, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -79,21 +79,21 @@ function PushSettings(props: { ctx: Ctx; push: HostPush }) {
   });
   /** Counts the states shown: a read is older than any shown after it
    * began (a change the host reported, or what turning push on answered). */
-  let shown = 0;
+  const shown = signal(0);
   const show = (next: PushState) => {
-    shown += 1;
+    shown.set(untracked(shown) + 1);
     state.set(next);
     stateFailed.set(null);
     if (next.enabled) void readDevice();
     else device.set(undefined);
   };
   const readState = oneAtATime(async () => {
-    const before = shown;
+    const before = untracked(shown);
     try {
       const next = await push.get();
-      if (shown === before) show(next);
+      if (untracked(shown) === before) show(next);
     } catch (error) {
-      if (shown === before) stateFailed.set(error);
+      if (untracked(shown) === before) stateFailed.set(error);
     }
   });
   void readState();

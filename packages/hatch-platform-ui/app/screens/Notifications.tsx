@@ -72,10 +72,13 @@ import {
   sourceLine,
 } from './notification-parts';
 import type { CardDraft } from './notification-parts';
+import { JUMP_PAGES } from './notifications-state';
 import type { NotificationsState } from './notifications-state';
 
 /** How long the newest must stay on screen before it counts as read. */
 const READ_AFTER_MS = 600;
+/** How often a mark that failed is asked again. */
+const MARK_RETRIES = 4;
 
 type Route =
   | { name: 'stream' }
@@ -395,30 +398,57 @@ function withOlder(
  * The unread marker: what was unread when the section showed, less what is
  * known to be deleted since, whenever and in whatever order the deletion
  * and the reads arrived. Unread ones in older pages not loaded count as
- * the instance counted them then.
+ * the instance counted them then, less the first of them when it is
+ * deleted (the one unread there the section knows by name).
  */
+type Marker = {
+  count: number;
+  /** The first unread one, where it is known: `null` while it lies in
+   * older pages not loaded and was deleted, or with none left. */
+  firstUnreadId: string | null;
+  /** The first unread one was deleted in older pages not loaded, and
+   * others unread are there: older pages load to find them. */
+  olderUnread: boolean;
+  /** The oldest unread one loaded: the first, once no older page is
+   * left to hold another. */
+  oldestLoaded: string | null;
+};
+
 function unreadMarker(
   opened: Opened | null,
   deleted: ReadonlySet<string>,
-): { count: number; firstUnreadId: string | null } {
-  if (!opened) return { count: 0, firstUnreadId: null };
+): Marker {
+  const none = { olderUnread: false, oldestLoaded: null };
+  if (!opened) return { count: 0, firstUnreadId: null, ...none };
   const { baseline } = opened;
   if (!baseline || opened.firstUnreadId === null)
-    return { count: opened.count, firstUnreadId: opened.firstUnreadId };
+    return {
+      count: opened.count,
+      firstUnreadId: opened.firstUnreadId,
+      ...none,
+    };
+  const first = opened.firstUnreadId;
   const left = [...baseline.unread].filter(([id]) => !deleted.has(id));
+  const firstGone = deleted.has(first) && !baseline.unread.has(first);
   const beyond = baseline.complete
     ? 0
-    : Math.max(opened.count - baseline.unread.size, 0);
+    : Math.max(opened.count - baseline.unread.size - (firstGone ? 1 : 0), 0);
   const count = left.length + beyond;
-  if (count === 0) return { count, firstUnreadId: null };
-  if (beyond > 0 && !deleted.has(opened.firstUnreadId))
-    return { count, firstUnreadId: opened.firstUnreadId };
-  const first = left.reduce<[string, Position] | null>(
-    (oldest, entry) =>
-      oldest === null || isAfter(oldest[1], entry[1]) ? entry : oldest,
-    null,
-  );
-  return { count, firstUnreadId: first?.[0] ?? null };
+  const oldest =
+    left.reduce<[string, Position] | null>(
+      (found, entry) =>
+        found === null || isAfter(found[1], entry[1]) ? entry : found,
+      null,
+    )?.[0] ?? null;
+  if (count === 0) return { count, firstUnreadId: null, ...none };
+  if (beyond === 0) return { count, firstUnreadId: oldest, ...none };
+  if (!firstGone) return { count, firstUnreadId: first, ...none };
+  return {
+    count,
+    firstUnreadId: null,
+    olderUnread: true,
+    oldestLoaded: oldest,
+  };
 }
 
 function Stream(props: {
@@ -500,8 +530,13 @@ function Stream(props: {
   /** What was unread when the section showed, less what was deleted. */
   const marker = () => unreadMarker(opened(), state.deleted());
 
+  /** Where the unread divider stands: the first unread one, or, when it
+   * was deleted in older pages, the oldest loaded once none are left. */
+  const firstUnread = () =>
+    marker().firstUnreadId ??
+    (state.hasEarlier() ? null : marker().oldestLoaded);
   const rows = () =>
-    buildTimelineRows(state.items(), state.markers(), marker().firstUnreadId);
+    buildTimelineRows(state.items(), state.markers(), firstUnread());
   /** The newest row is on screen: one added since the thread last
    * reported is not, until it reports it. A quiet group is one row: a
    * notification joining the last one counts as shown while the group's
@@ -512,26 +547,48 @@ function Stream(props: {
     return last !== undefined && viewable().includes(last);
   };
 
-  // The newest on screen for a moment marks the stream read through it.
+  // The newest on screen for a moment marks the stream read through it. A
+  // mark that failed is asked again a few times, waiting longer each time,
+  // while that newest one still shows.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const failedMarks = signal({ key: '', count: 0 });
   effect(() => {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
     if (!shown() || !atEnd() || state.unread() === 0) return;
     const newest = state.items().at(-1);
     if (!newest) return;
-    timer = setTimeout(() => {
-      timer = undefined;
-      if (untracked(atEnd) && untracked(shown)) state.markRead(newest);
-    }, READ_AFTER_MS);
+    const key = `${newest.id} ${newest.activityAt}`;
+    const failed = failedMarks();
+    const failures = failed.key === key ? failed.count : 0;
+    if (failures > MARK_RETRIES) return;
+    timer = setTimeout(
+      () => {
+        timer = undefined;
+        if (!untracked(atEnd) || !untracked(shown)) return;
+        void state.markRead(newest).then((marked) => {
+          if (!marked) failedMarks.set({ key, count: failures + 1 });
+        });
+      },
+      READ_AFTER_MS * 2 ** failures,
+    );
   });
 
   const jump = async () => {
-    const id = marker().firstUnreadId;
-    if (!id || jumping()) return;
+    if (jumping()) return;
     jumping.set(true);
     try {
-      if (await state.loadUntil(id)) {
+      // The first unread one was deleted in older pages: they load until
+      // the unread ones there are found, or they run out.
+      for (
+        let page = 0;
+        marker().olderUnread &&
+        page < JUMP_PAGES &&
+        (await state.loadEarlier());
+        page += 1
+      );
+      const id = firstUnread();
+      if (id && (await state.loadUntil(id))) {
         jumped.set(true);
         scrollTo.set({ key: 'unread' });
       } else Toast.show({ title: t('notifications.jumpTooFar'), tone: 'info' });
@@ -566,7 +623,11 @@ function Stream(props: {
       }
     >
       <If
-        when={unreadCount() > 0 && !jumped() && marker().firstUnreadId !== null}
+        when={
+          unreadCount() > 0 &&
+          !jumped() &&
+          (marker().firstUnreadId !== null || marker().olderUnread)
+        }
       >
         <Row justify="center">
           <Button

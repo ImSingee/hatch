@@ -229,6 +229,30 @@ test('starts a question that comes back without its old draft', async () => {
   await app.waitFor('text:submitted: {}');
 });
 
+test('starts a question that comes back without the draft it started from', async () => {
+  const app = await openCard('web', { example: 'comeback-draft' });
+  await app.waitFor('label:Note');
+  expect(app.value('label:Note')).toBe('old draft');
+  await app.press('label:Toggle the note');
+  await app.press('label:Toggle the note');
+  await app.waitFor('label:Note');
+  expect(app.value('label:Note')).toBe('');
+  await app.press('label:Send');
+  await app.waitFor('text:submitted: {}');
+});
+
+test('draws a reply form the App rewords with its new words', async () => {
+  const app = await openCard('web', { example: 'reply-reworded' });
+  await app.waitFor('label:Why');
+  await app.press('label:Reword the form');
+  await app.waitFor('label:Reason');
+});
+
+test('names the submit button a TSX card adds in the words it is given', async () => {
+  const app = await openCard('web', { example: 'tsx-label' });
+  await app.waitFor('label:发送');
+});
+
 test('names the submit button a markup card adds with the App label', async () => {
   const app = await openCard('web', { example: 'markup-label' });
   await app.waitFor('label:Save');

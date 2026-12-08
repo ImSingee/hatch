@@ -269,7 +269,7 @@
     "answeredBadge": "Answered",
     "awaitingBadge": "Awaiting answer",
     "lowestNote": "Lowest priority: this notification is kept here and was not pushed to devices.",
-    "recalledNote": "The sender recalled this notification on %{time}. It was removed from devices and is kept here for history.",
+    "recalledNote": "The sender recalled this notification on %{time}. Devices are asked to remove it; it is kept here for history.",
     "editedNote": "The sender edited this notification on %{time}.",
     "viewEarlierVersions": "View earlier versions",
     "viewEveryVersion": "View every version",
@@ -311,7 +311,7 @@
     "history": {
       "title": "Versions",
       "count": "%{count} versions",
-      "recalled": "%{name} recalled this notification on %{time}. Devices removed it; every version before the recall is kept here.",
+      "recalled": "%{name} recalled this notification on %{time}. Devices are asked to remove it; every version before the recall is kept here.",
       "current": "Current",
       "beforeRecall": "Before the recall",
       "original": "Original",

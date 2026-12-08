@@ -269,7 +269,7 @@
     "answeredBadge": "已回答",
     "awaitingBadge": "等待回答",
     "lowestNote": "最低优先级：这条通知只保留在这里，没有推送到设备。",
-    "recalledNote": "发送方于 %{time} 撤回了这条通知。它已从设备上移除，这里保留作为历史。",
+    "recalledNote": "发送方于 %{time} 撤回了这条通知，并已要求设备移除它。这里保留作为历史。",
     "editedNote": "发送方于 %{time} 编辑了这条通知。",
     "viewEarlierVersions": "查看早先版本",
     "viewEveryVersion": "查看所有版本",
@@ -311,7 +311,7 @@
     "history": {
       "title": "版本",
       "count": "%{count} 个版本",
-      "recalled": "%{name} 于 %{time} 撤回了这条通知。设备已移除它；撤回前的每个版本都保留在这里。",
+      "recalled": "%{name} 于 %{time} 撤回了这条通知，并已要求设备移除它；撤回前的每个版本都保留在这里。",
       "current": "当前",
       "beforeRecall": "撤回前",
       "original": "原始版本",

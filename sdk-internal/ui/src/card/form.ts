@@ -212,9 +212,11 @@ export function createCardScope(
       if (fields.length === 0) {
         return { form: null, transitions: new Map(), issue: null };
       }
+      // The button the card adds, in the words it is given unless the App
+      // names it.
       const { form, issues } = normalizeReplyForm({
         fields: fields.map((entry) => entry.field),
-        submitLabel: props.submitLabel,
+        submitLabel: props.submitLabel ?? labels().submit,
       });
       return {
         form: issues.length === 0 ? form : null,
@@ -386,10 +388,10 @@ export function createCardScope(
       registered.set([...registered(), field]);
       cleanup(() => {
         registered.set(registered().filter((entry) => entry !== field));
-        // A question taken away takes its draft with it: one that comes
-        // back starts again.
+        // A question taken away takes its draft with it, typed or given
+        // in `draft`: one that comes back starts again.
         const id = field().field.id;
-        if (touched().has(id)) {
+        if (touched().has(id) || Object.hasOwn(draft(), id)) {
           const next = { ...draft() };
           delete next[id];
           draft.set(next);

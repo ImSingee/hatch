@@ -7,16 +7,7 @@
 import { locale, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
-import {
-  Button,
-  Card,
-  Each,
-  Heading,
-  Row,
-  Stack,
-  Text,
-  memo,
-} from '@hatch/ui';
+import { Button, Card, Each, Heading, Row, Stack, Text, memo } from '@hatch/ui';
 import type { BadgeProps } from '@hatch/ui';
 import * as CardUi from '@hatch/ui/card';
 import type { CardLabels } from '@hatch/ui/card';

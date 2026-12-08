@@ -256,22 +256,26 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
   };
 
   let marking: string | null = null;
-  /** Marks the stream read through `newest`, as shown. */
-  const markRead = (newest: NotificationSummary) => {
+  /** Marks the stream read through `newest`, as shown: `false` when the
+   * instance could not be asked, so the caller may ask again. */
+  const markRead = async (newest: NotificationSummary): Promise<boolean> => {
     const key = `${newest.id} ${newest.activityAt}`;
     if ((untracked(readState)?.unreadCount ?? 0) === 0 || marking === key)
-      return;
+      return true;
     marking = key;
-    void showRead(() =>
-      ctx.instance.markNotificationsRead({
-        id: newest.id,
-        activityAt: newest.activityAt,
-      }),
-    )
-      .catch(() => undefined)
-      .finally(() => {
-        if (marking === key) marking = null;
-      });
+    try {
+      await showRead(() =>
+        ctx.instance.markNotificationsRead({
+          id: newest.id,
+          activityAt: newest.activityAt,
+        }),
+      );
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (marking === key) marking = null;
+    }
   };
 
   /** Answers the round the notification asked when it was shown. A

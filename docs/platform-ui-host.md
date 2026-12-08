@@ -76,13 +76,18 @@ Tests:
   was past the read position when the section showed, kept past a reload
   that no longer lists the first unread ones, and less only the
   notifications the instance counted as unread that are deleted since:
-  before the stream first lists them, from older pages, in any order),
-  marking read only while the
-  stream and its newest row show, answering inline and on the detail, a
-  draft that survives a reload, carries to the detail and back to the
-  stream changed there, and an edit that redraws the card, delete
-  (here and elsewhere, under a page pushed meanwhile), versions, App links,
-  push settings with and without `hatch.host.push`, an opened push before
+  before the stream first lists them, from older pages, in any order;
+  the first unread one deleted in pages not loaded, and the jump past it),
+  marking read only while the stream and its newest row show, and again
+  after a failed mark, answering inline and on the detail, a draft that
+  survives a reload, carries to the detail and back to the stream changed
+  there, and an edit that redraws the card, delete (here and elsewhere,
+  under a page pushed meanwhile), a detail or history read again that
+  failed, versions (paged on only from the first page that gave the
+  cursor, kept when read again unchanged, and read again when an edit
+  lands between the two reads), App links,
+  push settings with and without `hatch.host.push` (a read older than a
+  change shown left out, and a failed one read again), an opened push before
   and after the section showed, and the phone's tab badge.
 - The other `test/*.test.ts` files are unit tests of the contract
   validators, App session state, the transcript, session paging,
