@@ -109,7 +109,8 @@ function readThemeChoice(value: unknown): ThemeChoice | null {
       typeof value.primary === 'string' && COLOR.test(value.primary)
         ? value.primary
         : '#000000',
-    valid: value.valid !== false,
+    // Connect JSON leaves a false `valid` out.
+    valid: value.valid === true,
   };
 }
 

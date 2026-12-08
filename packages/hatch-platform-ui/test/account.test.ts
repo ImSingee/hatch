@@ -105,7 +105,12 @@ describe('the account on the instance', () => {
           { name: 'teal', color: '#0d9488' },
           { name: 'odd', color: 'teal' },
         ],
-        theme: { id: 'paper', name: 'Paper', primary: '#3355ff' },
+        theme: {
+          id: 'paper',
+          name: 'Paper',
+          primary: '#3355ff',
+          valid: true,
+        },
       },
     };
     const { client, sent } = instance(() => json(state));
@@ -127,6 +132,23 @@ describe('the account on the instance', () => {
       { clearAccent: true },
       { accent: 'teal' },
       { theme: 'paper' },
+    ]);
+  });
+
+  it('reads a listed theme that does not say it is valid as invalid', async () => {
+    // Connect JSON leaves out a `valid` that is false.
+    const { client } = instance(() =>
+      json({
+        themes: [
+          { id: 'paper', name: 'Paper', primary: '#3355ff', valid: true },
+          { id: 'broken', name: 'Broken', source: 'custom' },
+        ],
+      }),
+    );
+    const themes = await client.themes();
+    expect(themes.map((theme) => [theme.id, theme.valid])).toEqual([
+      ['paper', true],
+      ['broken', false],
     ]);
   });
 });

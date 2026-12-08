@@ -275,10 +275,17 @@ test("shows the user's language, and makes another theirs everywhere", async () 
   expect(posts(app, 'language.changed')[0].data).toEqual({
     language: 'zh-CN',
   });
+  // A section already visited keeps where it was across the change.
+  await app.press('label:App');
+  await app.rightClick('text:Seed swap');
+  await app.press('label:App 详情');
+  await app.waitFor('text:seed-swap · a2');
   await app.press('label:我');
   await app.press('text:语言');
   await app.press('text:English');
   await app.waitFor('label:Me');
+  await app.press('label:Apps');
+  await app.waitFor('text:seed-swap · a2');
   expect(state.language).toBe('en');
   expect(body(app, 'UpdateInterfacePreferences')).toEqual({ language: 'en' });
   expect(posts(app, 'language.changed').at(-1)?.data).toEqual({
