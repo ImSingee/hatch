@@ -10,6 +10,7 @@ import {
   IconAlertTriangle,
   IconApps,
   IconBell,
+  IconDashboard,
   IconLogin,
   IconMessages,
   If,
@@ -19,6 +20,7 @@ import {
   signal,
 } from '@hatch/ui';
 import { cleanup, platform, untracked } from 'nsh';
+import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { sharedWhileRunning } from '../core/promises';
 import type { HostApi } from '../host/api';
@@ -26,7 +28,7 @@ import { HostContractError } from '../host/contract';
 import type { HostSession } from '../host/contract';
 import { Agent } from './Agent';
 import { Apps } from './Apps';
-import type { AppLink } from './Apps';
+import { Desk } from './Desk';
 import type { Ctx } from './context';
 import { Notifications } from './Notifications';
 import { createNotifications } from './notifications-state';
@@ -83,15 +85,21 @@ function Signed(props: {
   void notifications.reload();
   void notifications.refreshRead();
   cleanup(notifications.follow());
-  /** The section a link chose; until then the shell keeps its own (the
-   * address it opened at, then the user's choice, reported here). */
-  const section = signal<string | undefined>(undefined);
-  /** An App a notification's link opens, until Apps handles it. */
-  const appLink = signal<AppLink | null>(null);
-  const openApp = (slug: string, route: string) => {
-    appLink.set({ slug, route });
+  // The Desk first, as on the Web and in the Mobile app.
+  const section = signal('desk');
+  /** The App another screen asked to open, for the Apps screen. */
+  const request = signal<(AppTarget & { at: number }) | null>(null);
+  const openApp = (target: AppTarget) => {
+    // A new `at` each time, so the same App asked for again opens again.
+    request.set({ ...target, at: (untracked(request)?.at ?? 0) + 1 });
     section.set('apps');
   };
+  // An App or a widget asked to open an App (`hatch.nav.open`).
+  const unlisten =
+    host.apps?.onNavigate((event) =>
+      openApp({ appId: null, slug: event.slug, route: event.route }),
+    ) ?? (() => undefined);
+  cleanup(unlisten);
   /** The notification of a push the user opened, until the section shows
    * it. */
   const pushOpened = signal<{ notificationId: string } | null>(null);
@@ -111,6 +119,12 @@ function Signed(props: {
       onChange={(id) => section.set(id)}
       sections={[
         {
+          id: 'desk',
+          label: t('desk.title'),
+          icon: IconDashboard,
+          content: () => <Desk ctx={ctx} openApp={openApp} />,
+        },
+        {
           id: 'agent',
           label: t('agent.title'),
           icon: IconMessages,
@@ -120,9 +134,7 @@ function Signed(props: {
           id: 'apps',
           label: t('apps.title'),
           icon: IconApps,
-          content: () => (
-            <Apps ctx={ctx} link={appLink} onLink={() => appLink.set(null)} />
-          ),
+          content: () => <Apps ctx={ctx} request={request} />,
         },
         {
           id: 'notifications',

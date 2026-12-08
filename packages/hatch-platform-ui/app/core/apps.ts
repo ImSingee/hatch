@@ -34,6 +34,29 @@ export type AppSummary = {
   runtime: AppRuntime | null;
 };
 
+/** An App another screen asks the Apps screen to open: a pin, a widget's
+ * Open, or an App session's `hatch.nav.open` (by slug only). */
+export type AppTarget = {
+  appId: string | null;
+  slug: string;
+  /** The App's route; `''` for its home. */
+  route: string;
+};
+
+/** The App a target names among those listed; `null` when none is. */
+export function targetApp(
+  apps: readonly AppSummary[],
+  target: AppTarget,
+): AppSummary | null {
+  return (
+    (target.appId !== null
+      ? apps.find((app) => app.id === target.appId)
+      : undefined) ??
+    apps.find((app) => app.slug === target.slug) ??
+    null
+  );
+}
+
 const ID = /^[A-Za-z0-9_-]{1,191}$/;
 /** As the Mobile app takes it (`appIconSource`). */
 const ICON_PATH = /^\/api\/app\/[^/?#]+\/icon\?v=[A-Za-z0-9_-]+$/;

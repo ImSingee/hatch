@@ -1040,33 +1040,6 @@ test('opens an App a notification links to, at its route, past a search', async 
   expect(app.value('label:Search apps')).toBe('');
 });
 
-test('opens a linked route once the App that was opening runs', async () => {
-  const server = instance();
-  const app = await openNotifications(server, {
-    host: host(['apps.open', 'apps.close'], {
-      'hatch.host.apps.open': { sessionId: 's1' },
-      'hatch.host.apps.close': {},
-    }),
-  });
-  // The App is still opening (its read answers late) when the link opens.
-  server.appDelay = 2_000;
-  await app.press('text:Apps');
-  await app.press('text:Seed swap');
-  await app.press('text:Notifications');
-  await app.press('text:Open link');
-  await app.waitUntil(
-    () =>
-      app.host.calls().filter((call) => call.name === 'hatch.host.apps.open')
-        .length === 2,
-    { timeout: 10_000 },
-  );
-  const calls = app.host
-    .calls()
-    .filter((call) => call.name === 'hatch.host.apps.open');
-  expect(calls[0]?.data).toMatchObject({ slug: 'seed-swap', route: '' });
-  expect(calls[1]?.data).toMatchObject({ slug: 'seed-swap', route: 'plots/3' });
-});
-
 test('shows the notification of a push the user opened, first thing or later', async () => {
   const server = instance();
   const app = await open('./main.tsx', {

@@ -29,6 +29,10 @@ export const HOST_CALLS = {
   appsAttach: 'hatch.host.apps.attach',
   /** Ends an App session. */
   appsClose: 'hatch.host.apps.close',
+  /** A post (1.2): a widget session's card changed its grid units. */
+  widgetsUnits: 'hatch.host.widgets.units',
+  /** A post (1.2): refresh a widget session. */
+  widgetsRefresh: 'hatch.host.widgets.refresh',
   /** Takes a photo with the camera, for an attachment. */
   cameraCapture: 'hatch.host.camera.capture',
   /** 1.3: whether this device gets push notifications from the instance. */
@@ -46,6 +50,14 @@ export const HOST_EVENTS = {
   sessionChanged: 'hatch.host.session.changed',
   /** An App session ended (the user closed it, or it crashed). */
   appsClosed: 'hatch.host.apps.closed',
+  /** An App session asked to open an App (`hatch.nav.open`), 1.2. */
+  appsNavigate: 'hatch.host.apps.navigate',
+  /** A widget session's entry module ran, 1.2. */
+  widgetsStarted: 'hatch.host.widgets.started',
+  /** A widget session says whether it refreshes, 1.2. */
+  widgetsRefreshable: 'hatch.host.widgets.refreshable',
+  /** A widget session finished a refresh, 1.2. */
+  widgetsRefreshed: 'hatch.host.widgets.refreshed',
   /** 1.3: push turned on or off, or the system's permission changed. */
   pushChanged: 'hatch.host.push.changed',
   /** 1.3: the user opened a push from the instance: the UI shows that
@@ -83,6 +95,11 @@ export type HostCapability =
   | 'apps.open'
   | 'apps.attach'
   | 'apps.close'
+  /** 1.2: the host runs Desk widgets as App sessions on `widget:<id>`
+   * surfaces (`apps.open` with `widget`), takes `widgets.units` and
+   * `widgets.refresh`, and sends the `widgets.*` events. The UI uses it
+   * only with `apps.open`, `apps.attach` and `apps.close`. */
+  | 'widgets'
   | 'camera.capture'
   /** 1.3: the device takes push notifications. The host answers
    * `push.get`, `push.set` and `push.openSettings` and sends
@@ -94,6 +111,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'apps.open',
   'apps.attach',
   'apps.close',
+  'widgets',
   'camera.capture',
   'push',
 ];
@@ -139,10 +157,23 @@ export type UrlOpenResponse = { opened: boolean };
  * runtime from the signed package, or as a web page. */
 export type AppRuntime = 'native' | 'web';
 
-/** Where an App session shows. `app`: the App's own screen. Desk widgets
- * will open `widget:<id>` sessions (see `docs/platform-ui-host.md`); this
- * UI does not send them yet. */
+/** Where an App session shows. `app`: the App's own screen.
+ * `widget:<id>` (1.2): one of the App's Desk widgets, by its id in the
+ * App's manifest, on a host that lists `widgets`. */
 export type AppSurface = 'app' | `widget:${string}`;
+
+/** A widget's footprint on the Desk, in grid units: up to 12 columns and
+ * 100 rows. */
+export type WidgetUnits = { w: number; h: number };
+
+/** `apps.open`'s `widget` (1.2), with every `widget:<id>` surface: the
+ * placement it shows and its grid units at the open. */
+export type WidgetOpen = {
+  /** The Desk placement: one session per placement, so a widget placed
+   * twice runs twice. */
+  instanceId: string;
+  units: WidgetUnits;
+};
 
 /** `apps.open`: runs an App, or finds the session that already runs it for
  * this `surface`. Contract 1.0 defined `appId` and `route` only; the other
@@ -161,6 +192,8 @@ export type AppsOpenRequest = {
   surface: AppSurface;
   /** Where the App opens: its own route, `''` for its home. */
   route: string;
+  /** With a `widget:<id>` surface only (1.2). */
+  widget?: WidgetOpen;
 };
 
 /** Why `apps.open` did not start the App. An open set: the UI shows a
@@ -227,6 +260,32 @@ const CLOSED_REASONS: readonly AppsClosedReason[] = [
 ];
 /** `apps.closed`'s payload. */
 export type AppsClosedEvent = { sessionId: string; reason: AppsClosedReason };
+
+/** `hatch.host.widgets.units` (a post, 1.2): the widget session's card now
+ * spans `units`. */
+export type WidgetsUnitsPost = { sessionId: string; units: WidgetUnits };
+/** `hatch.host.widgets.refresh` (a post, 1.2): the host sends the widget
+ * `hatch.widget.refresh { requestId }`. */
+export type WidgetsRefreshPost = { sessionId: string; requestId: string };
+/** `hatch.host.widgets.started`: the widget's entry module ran. */
+export type WidgetStartedEvent = { sessionId: string };
+/** `hatch.host.widgets.refreshable`: the widget said whether it refreshes
+ * (`hatch.widget.refreshable`). */
+export type WidgetRefreshableEvent = { sessionId: string; supported: boolean };
+/** `hatch.host.widgets.refreshed`: the widget finished the refresh
+ * `requestId` (`hatch.widget.refreshed`). */
+export type WidgetRefreshedEvent = {
+  sessionId: string;
+  requestId: string;
+  ok: boolean;
+};
+/** `hatch.host.apps.navigate` (1.2): the App session asked to open the App
+ * `slug` at `route` (`hatch.nav.open`). */
+export type AppsNavigateEvent = {
+  sessionId: string;
+  slug: string;
+  route: string;
+};
 
 /** The name of the native component a host registers for `apps.attach`:
  * a view that shows whichever App session the host attaches to its
@@ -463,6 +522,61 @@ export function readCameraCapture(value: unknown): CameraCaptureResponse {
   )
     throw invalid('photo');
   return { name: value.name, type: value.type, data: value.data };
+}
+
+/** Reads `widgets.started`'s payload; `null` when it names no session. */
+export function readWidgetStarted(value: unknown): WidgetStartedEvent | null {
+  if (!record(value) || !text(value.sessionId, 200)) return null;
+  return { sessionId: value.sessionId };
+}
+
+/** Reads `widgets.refreshable`'s payload; `null` when it is not one. */
+export function readWidgetRefreshable(
+  value: unknown,
+): WidgetRefreshableEvent | null {
+  if (
+    !record(value) ||
+    !text(value.sessionId, 200) ||
+    typeof value.supported !== 'boolean'
+  )
+    return null;
+  return { sessionId: value.sessionId, supported: value.supported };
+}
+
+/** Reads `widgets.refreshed`'s payload; `null` when it is not one. */
+export function readWidgetRefreshed(
+  value: unknown,
+): WidgetRefreshedEvent | null {
+  if (
+    !record(value) ||
+    !text(value.sessionId, 200) ||
+    !text(value.requestId, 200) ||
+    typeof value.ok !== 'boolean'
+  )
+    return null;
+  return {
+    sessionId: value.sessionId,
+    requestId: value.requestId,
+    ok: value.ok,
+  };
+}
+
+/** An App's slug, as the instance writes one. */
+const SLUG = /^[A-Za-z0-9_-]{1,191}$/;
+
+/** Reads `apps.navigate`'s payload; `null` when it is not one. A `null` or
+ * absent route is the App's home. */
+export function readAppsNavigate(value: unknown): AppsNavigateEvent | null {
+  if (
+    !record(value) ||
+    !text(value.sessionId, 200) ||
+    typeof value.slug !== 'string' ||
+    !SLUG.test(value.slug)
+  )
+    return null;
+  const route = value.route ?? '';
+  if (typeof route !== 'string' || route.length > 2048) return null;
+  return { sessionId: value.sessionId, slug: value.slug, route };
 }
 
 /** Reads `push.get`'s answer or `push.changed`'s payload (1.3). */

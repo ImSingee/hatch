@@ -36,11 +36,10 @@ import type {
 } from '../host/contract';
 import type { HostApps } from '../host/api';
 import type { Ctx } from './ctx';
+import { createIcons } from './icons';
 
 /** How often the list is read again: Apps are deployed from elsewhere. */
 const REFRESH_MS = 30_000;
-/** Icons are read this many at a time. */
-const ICON_READS = 4;
 
 export type AppsState = ReturnType<typeof createApps>;
 
@@ -56,8 +55,8 @@ export function createApps(ctx: Ctx) {
   const sessions = signal<AppSessions>(NO_APP_SESSIONS);
   /** Why an App's last session ended, until it opens again. */
   const ended = signal<Readonly<Record<string, AppsClosedReason>>>({});
-  /** Icons as `data:` URLs by icon path; `null` once one failed. */
-  const icons = signal<Readonly<Record<string, string | null>>>({});
+  const iconReader = createIcons(ctx.instance);
+  const { icons } = iconReader;
   let attempts = 0;
   let disposed = false;
   /** Sessions the host ended while no App held them (`hostEnded`). */
@@ -66,6 +65,13 @@ export function createApps(ctx: Ctx) {
    * (`apps.attach` failed): they still run, and show so until the user
    * tries again or closes them. */
   const unattached = signal<ReadonlySet<string>>(new Set());
+  /** Apps whose close is out: it may fail and give the App its session
+   * back, so the list keeps them meanwhile (`held`). */
+  const closing = signal<ReadonlySet<string>>(new Set());
+  /** The Apps the list keeps showing even when they were archived or left
+   * the list: those whose session runs or opens, or whose close is out. */
+  const held = (): ReadonlySet<string> =>
+    new Set([...heldApps(sessions()), ...closing()]);
   /** Apps whose Show again is out (one at a time per App), with the
    * session it shows and what happened to the request since
    * (`shownAgain`). */
@@ -85,32 +91,6 @@ export function createApps(ctx: Ctx) {
    * waits for all of them, since a host may hand back the same session,
    * which one of those closes would end. */
   const outstanding = inFlight();
-  const iconQueue: string[] = [];
-  let iconReaders = 0;
-
-  /** Reads the icons not read yet, a few at a time. */
-  const readIcons = (list: readonly AppSummary[]) => {
-    const known = untracked(icons);
-    for (const app of list)
-      if (
-        app.iconPath &&
-        !Object.hasOwn(known, app.iconPath) &&
-        !iconQueue.includes(app.iconPath)
-      )
-        iconQueue.push(app.iconPath);
-    while (iconReaders < ICON_READS && iconQueue.length > 0) {
-      iconReaders++;
-      void (async () => {
-        for (let path = iconQueue.shift(); path; path = iconQueue.shift()) {
-          const icon = await ctx.instance.appIcon(path, 64).catch(() => null);
-          if (disposed) return;
-          icons.set({ ...untracked(icons), [path]: icon });
-        }
-        iconReaders--;
-      })();
-    }
-  };
-
   const refresh = oneAtATime(() =>
     ctx.instance
       .listApps()
@@ -121,12 +101,12 @@ export function createApps(ctx: Ctx) {
             untracked(apps),
             untracked(departed),
             // A close still out may fail and give the App its session back.
-            new Set([...heldApps(untracked(sessions)), ...outstanding.keys()]),
+            new Set([...untracked(held), ...outstanding.keys()]),
           ),
         );
         apps.set(list);
         loadFailed.set(null);
-        readIcons(list);
+        iconReader.read(list);
       })
       .catch((error) => {
         if (!isCancelled(error)) loadFailed.set(error);
@@ -227,10 +207,11 @@ export function createApps(ctx: Ctx) {
     ended,
     unattached,
     icons,
+    held,
     refresh,
 
-    /** Asks the host to run the App, at `route` (its home by default),
-     * unless it runs or is opening. */
+    /** Asks the host to run the App at `route` (`''` its home), unless it
+     * runs or is opening. */
     open(app: AppSummary, route = '') {
       if (!hostApps || !app.live) return;
       if (!needsOpen(untracked(sessions), app.id)) return;
@@ -285,11 +266,9 @@ export function createApps(ctx: Ctx) {
     /** Opening a running App again brings it to the front, where the
      * host shows it on its own. Nothing is asked, and an answer changes
      * nothing but is closed, once the App no longer runs that session
-     * (closed, ended) or the screen went; `null` then. */
-    async showAgain(
-      app: AppSummary,
-      route = '',
-    ): Promise<AppsOpenResponse | null> {
+     * (closed, ended) or the screen went; `null` then, also when signing
+     * out cut the request off. */
+    async showAgain(app: AppSummary): Promise<AppsOpenResponse | null> {
       const current = sessionOf(untracked(sessions), app.id);
       if (!hostApps || current?.kind !== 'running' || showing.has(app.id))
         return null;
@@ -299,9 +278,15 @@ export function createApps(ctx: Ctx) {
       const shown = { sessionId, since: null as ShowAgainSince };
       showing.set(app.id, shown);
       const cancelled = () => shown.since === 'cancelled';
+      // As an open: the App's earlier opens and closes, and the closes they
+      // sent, settle first, since the host may answer with a session one of
+      // those closes would end.
+      const earlier = outstanding.after(app.id);
       return track(hostApps, app.id, async (cleanup) => {
         try {
-          const request = await requestFor(app, route);
+          await earlier;
+          if (cancelled() || !still()) return null;
+          const request = await requestFor(app);
           if (cancelled() || !still()) return null;
           if ('error' in request) return request;
           const answer = await hostApps.open(request);
@@ -333,6 +318,10 @@ export function createApps(ctx: Ctx) {
           }
           settle(app.id);
           return live || adopted ? answer : null;
+        } catch (error) {
+          // Signed out, or the screen went: nothing failed for the user.
+          if (disposed || isCancelled(error)) return null;
+          throw error;
         } finally {
           showing.delete(app.id);
           forgetIfIdle();
@@ -350,9 +339,18 @@ export function createApps(ctx: Ctx) {
       sessions.set(next.state);
       if (!next.close || !hostApps) return;
       const sessionId = next.close;
+      closing.set(new Set([...untracked(closing), app.id]));
       const done = track(hostApps, app.id, () => hostApps.close(sessionId));
+      // Out of `closing` only once a failed close gave the session back, so
+      // the row never leaves in between.
+      const closed = () => {
+        const rest = new Set(untracked(closing));
+        rest.delete(app.id);
+        closing.set(rest);
+      };
       try {
         await done;
+        closed();
       } catch (error) {
         // The screen went while the close was out: the cleanup did not see
         // the session, so it is closed once more here.
@@ -371,6 +369,7 @@ export function createApps(ctx: Ctx) {
           !unmatched.has(sessionId)
         )
           sessions.set({ ...untracked(sessions), [app.id]: before });
+        closed();
         throw error;
       }
     },
@@ -396,6 +395,7 @@ export function createApps(ctx: Ctx) {
     /** Signed out, or another user or instance: this UI's Apps end too. */
     dispose() {
       disposed = true;
+      iconReader.dispose();
       clearInterval(timer);
       unlisten();
       for (const sessionId of runningSessions(untracked(sessions)))

@@ -4,11 +4,20 @@
  * (gitignored). Only `dev.tsx` imports it, so no credential code reaches
  * the built-in bundle.
  */
-import { openUrl, platform } from 'nsh';
+import { View, openUrl, platform } from 'nsh';
+import { Stack, Text, signal } from '@hatch/ui';
 import { linkNotOpened } from '../core/errors';
-import type { HostApi } from '../host/api';
+import type { HostApi, HostWidgets } from '../host/api';
 import { HOST_CONTRACT_MAJOR, readSession } from '../host/contract';
-import type { HostSession, PushOpenedEvent, PushState } from '../host/contract';
+import type {
+  HostSession,
+  PushOpenedEvent,
+  PushState,
+  WidgetRefreshableEvent,
+  WidgetRefreshedEvent,
+  WidgetStartedEvent,
+  WidgetUnits,
+} from '../host/contract';
 import { pickFiles, pickPhotos } from '../host/picker';
 import { DEV_INSTANCE } from './instance.gen';
 import { DEV_PUSH_OPENED } from './push-opened.gen';
@@ -34,6 +43,20 @@ function launchedFromPush(): PushOpenedEvent | null {
   return { notificationId: value.notificationId };
 }
 
+/** How long the stand-in widget takes to start, and to refresh. */
+const WIDGET_START_MS = 400;
+const WIDGET_REFRESH_MS = 700;
+
+/** A widget session the harness runs: no App engine, a stand-in that
+ * shows what the host knows of it. */
+type StandIn = {
+  sessionId: string;
+  label: string;
+  units: WidgetUnits;
+  refreshes: number;
+  running: boolean;
+};
+
 export function mockHost(): HostApi {
   const listeners = new Set<(session: HostSession) => void>();
   let session: HostSession = DEV_INSTANCE ? readSession(DEV_INSTANCE) : null;
@@ -43,8 +66,23 @@ export function mockHost(): HostApi {
    * answered again once that session ended (closed, or the harness
    * reloaded), as the contract requires. */
   const appSessions = new Map<string, string>();
+  /** Widget sessions by App, surface and placement (`apps.open` is
+   * idempotent on those), and what each stand-in shows. */
+  const widgetSessions = new Map<string, string>();
+  const standIns = signal<Record<string, StandIn>>({});
+  /** Which session each laid-out view shows. */
+  const attached = signal<Record<string, string>>({});
   const run = Date.now().toString(36);
   let nextSession = 0;
+  const started = new Set<(event: WidgetStartedEvent) => void>();
+  const refreshable = new Set<(event: WidgetRefreshableEvent) => void>();
+  const refreshed = new Set<(event: WidgetRefreshedEvent) => void>();
+  const update = (sessionId: string, change: Partial<StandIn>) => {
+    const now = standIns()[sessionId];
+    if (now)
+      standIns.set({ ...standIns(), [sessionId]: { ...now, ...change } });
+  };
+  const live = (sessionId: string) => standIns()[sessionId]?.running === true;
   /** Push as a host would keep it, in memory: the harness registers no
    * device (a seed script may, with the same token), so the settings show
    * what a host whose registration has not reached the instance shows. */
@@ -56,11 +94,65 @@ export function mockHost(): HostApi {
   const launched = launchedFromPush();
   if (launched) opened.push(launched);
   const openedListeners = new Set<(event: PushOpenedEvent) => void>();
+
+  const widgets: HostWidgets = {
+    units(sessionId, units) {
+      update(sessionId, { units });
+    },
+    refresh(sessionId, requestId) {
+      setTimeout(() => {
+        if (!live(sessionId)) return;
+        update(sessionId, {
+          refreshes: (standIns()[sessionId]?.refreshes ?? 0) + 1,
+        });
+        for (const listener of refreshed)
+          listener({ sessionId, requestId, ok: true });
+      }, WIDGET_REFRESH_MS);
+    },
+    onStarted(listener) {
+      started.add(listener);
+      return () => started.delete(listener);
+    },
+    onRefreshable(listener) {
+      refreshable.add(listener);
+      return () => refreshable.delete(listener);
+    },
+    onRefreshed(listener) {
+      refreshed.add(listener);
+      return () => refreshed.delete(listener);
+    },
+  };
+
+  /** What a laid-out view shows: the stand-in of the widget session
+   * attached to it. */
+  function Surface(props: { viewId: string; onLayout: () => void }) {
+    const shown = () => standIns()[attached()[props.viewId] ?? ''];
+    return (
+      <View class="flex-1 self-stretch" onLayout={props.onLayout}>
+        {shown() ? (
+          <Stack gap="xs">
+            <Text weight="strong">{shown()?.label}</Text>
+            <Text size="sm" tone="muted" mono>
+              {`${shown()?.sessionId} · ${shown()?.units.w}×${shown()?.units.h} · ↻${shown()?.refreshes}`}
+            </Text>
+          </Stack>
+        ) : null}
+      </View>
+    );
+  }
+
   return {
     hello: {
       contract: { min: HOST_CONTRACT_MAJOR, max: HOST_CONTRACT_MAJOR },
       host: { name: 'Dev harness', version: '0', platform: platform.os },
-      capabilities: ['url.open', 'apps.open', 'apps.close', 'push'],
+      capabilities: [
+        'url.open',
+        'apps.open',
+        'apps.attach',
+        'apps.close',
+        'widgets',
+        'push',
+      ],
     },
     push: {
       async get() {
@@ -98,6 +190,33 @@ export function mockHost(): HostApi {
         const origin = session?.origin;
         if (!origin)
           return { error: { code: 'not_found', message: 'Signed out.' } };
+        if (request.widget) {
+          const key = `${request.appId}\n${request.surface}\n${request.widget.instanceId}`;
+          let id = widgetSessions.get(key);
+          if (!id) {
+            id = `dev-${run}-w${++nextSession}`;
+            widgetSessions.set(key, id);
+            const sessionId = id;
+            standIns.set({
+              ...standIns(),
+              [sessionId]: {
+                sessionId,
+                label: `${request.slug} · ${request.surface}`,
+                units: request.widget.units,
+                refreshes: 0,
+                running: true,
+              },
+            });
+            console.info(`platform-ui dev: widget ${sessionId} started`);
+            setTimeout(() => {
+              if (!live(sessionId)) return;
+              for (const listener of started) listener({ sessionId });
+              for (const listener of refreshable)
+                listener({ sessionId, supported: true });
+            }, WIDGET_START_MS);
+          }
+          return { sessionId: id, presentation: 'embedded' };
+        }
         const url = `${origin}/app/${encodeURIComponent(request.slug)}/${
           request.route ? `#${request.route.replace(/^#/, '')}` : ''
         }`;
@@ -115,15 +234,31 @@ export function mockHost(): HostApi {
         }
         return { sessionId: id, presentation: 'external' };
       },
-      attach: null,
+      // Only widget sessions are embedded: an App opens in the browser.
+      async attach(sessionId, viewId) {
+        if (!live(sessionId)) return false;
+        attached.set({ ...attached(), [viewId]: sessionId });
+        return true;
+      },
       async close(sessionId) {
         for (const [appId, id] of appSessions)
           if (id === sessionId) appSessions.delete(appId);
+        for (const [key, id] of widgetSessions)
+          if (id === sessionId) {
+            widgetSessions.delete(key);
+            update(sessionId, { running: false });
+            console.info(`platform-ui dev: widget ${sessionId} stopped`);
+          }
       },
       onClosed() {
         return () => undefined;
       },
+      onNavigate() {
+        return () => undefined;
+      },
+      Surface,
     },
+    widgets,
     async session() {
       return session;
     },

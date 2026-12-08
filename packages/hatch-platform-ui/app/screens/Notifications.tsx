@@ -46,6 +46,7 @@ import {
   signal,
 } from '@hatch/ui';
 import type { MenuEntry } from '@hatch/ui';
+import type { AppTarget } from '../core/apps';
 import { UiError } from '../core/errors';
 import { notificationLink } from '../core/links';
 import type {
@@ -106,7 +107,8 @@ export type NotificationActions = {
 export function Notifications(props: {
   ctx: Ctx;
   state: NotificationsState;
-  openApp: (slug: string, route: string) => void;
+  /** Opens an App in the Apps section, at its route. */
+  openApp: (target: AppTarget) => void;
   /** A notification to show, from an opened push: kept until the section
    * shows it, which may be the first thing it does. */
   opening?: () => { notificationId: string } | null;
@@ -149,15 +151,27 @@ export function Notifications(props: {
       Toast.error(t('notifications.linkBlocked'));
       return;
     }
-    if (link.kind === 'app') props.openApp(link.slug, link.route);
-    else if (link.kind === 'notification')
+    if (link.kind === 'notification') {
       nav.push({ name: 'detail', id: link.id });
-    else
-      ctx.host
-        .openUrl(link.url)
-        .catch((error) =>
-          Toast.error(t('notifications.linkFailed'), errorText(error)),
-        );
+      return;
+    }
+    // An App opens in the Apps section where the host runs Apps, else its
+    // page on the instance.
+    if (link.kind === 'app' && ctx.host.apps) {
+      props.openApp({ appId: null, slug: link.slug, route: link.route });
+      return;
+    }
+    const url =
+      link.kind === 'app'
+        ? `${ctx.instance.origin}/app/${encodeURIComponent(link.slug)}/${
+            link.route ? `#${link.route}` : ''
+          }`
+        : link.url;
+    ctx.host
+      .openUrl(url)
+      .catch((error) =>
+        Toast.error(t('notifications.linkFailed'), errorText(error)),
+      );
   };
 
   /** Drafts by `contentKey`: a new version, question or answer starts

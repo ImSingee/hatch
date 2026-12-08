@@ -2,7 +2,9 @@
  * Rules checked with NSH itself: the catalogue's types reject `class` and
  * `style`, forms keep drafts through the App's storage, tabs keep a selection
  * while their items change, list pages open any item, follow their items,
- * keep the detail and survive resizes, toast actions run, the library follows
+ * keep the detail and survive resizes, tiles take their grid places, cards keep
+ * their content as their title changes, page dots their page (kept in view
+ * among more than fit), toast actions run, the library follows
  * the shell's theme, sections and stack pages keep the shell's route and
  * title, notification cards draw what the platform compiles on every look
  * and take answers, composers send only outside a composition, list rows
@@ -91,6 +93,12 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it('opens list items, follows their changes and keeps them across resizes', () => {
     expect(run(['test', 'app/patterns.test.tsx'], fixture('patterns'))).toMatch(
+      /^ok\n[\s\S]*5 passed/,
+    );
+  }, 240_000);
+
+  it('places tiles on their grid, keeps card content and shows the page among pages', () => {
+    expect(run(['test', 'app/tiles.test.tsx'], fixture('tiles'))).toMatch(
       /^ok\n[\s\S]*5 passed/,
     );
   }, 240_000);

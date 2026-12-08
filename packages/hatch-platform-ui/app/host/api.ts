@@ -1,10 +1,12 @@
 /**
  * What the screens use of the host, whichever adapter provides it: the
  * native host over `hatch.host.*` (`bridge.ts`), or the dev harness's mock
- * (`../dev/mock-host.ts`).
+ * (`../dev/mock-host.tsx`).
  */
+import type { JSX } from 'nsh';
 import type {
   AppsClosedEvent,
+  AppsNavigateEvent,
   AppsOpenRequest,
   AppsOpenResponse,
   HelloResponse,
@@ -13,6 +15,10 @@ import type {
   PushSetResponse,
   PushState,
   SessionExpired,
+  WidgetRefreshableEvent,
+  WidgetRefreshedEvent,
+  WidgetStartedEvent,
+  WidgetUnits,
 } from './contract';
 
 /** Where an attachment comes from. `camera` only where the host lists the
@@ -43,6 +49,22 @@ export interface HostApps {
   close(sessionId: string): Promise<void>;
   /** An App session ended. */
   onClosed(listener: (event: AppsClosedEvent) => void): () => void;
+  /** An App session asked to open an App (1.2; a host may never send it). */
+  onNavigate(listener: (event: AppsNavigateEvent) => void): () => void;
+  /** The view a session attaches to (`apps.attach`): the host's
+   * `HatchAppSurface` component, or the dev harness's stand-in. */
+  Surface: (props: { viewId: string; onLayout: () => void }) => JSX.Element;
+}
+
+/** Desk widgets the host runs as App sessions (capability `widgets`). */
+export interface HostWidgets {
+  /** The card now spans `units`. */
+  units(sessionId: string, units: WidgetUnits): void;
+  /** Asks the widget to refresh; `refreshed` answers `requestId`. */
+  refresh(sessionId: string, requestId: string): void;
+  onStarted(listener: (event: WidgetStartedEvent) => void): () => void;
+  onRefreshable(listener: (event: WidgetRefreshableEvent) => void): () => void;
+  onRefreshed(listener: (event: WidgetRefreshedEvent) => void): () => void;
 }
 
 /** This device's push notifications (`push.*`, 1.3). */
@@ -77,6 +99,9 @@ export interface HostApi {
   /** App sessions; `null` where the host runs no Apps (no `apps.open`,
    * `apps.close`). */
   readonly apps: HostApps | null;
+  /** Desk widgets; `null` where the host runs none (no `widgets`, or no
+   * `apps.attach` to show them in). */
+  readonly widgets: HostWidgets | null;
   /** Push notifications; `null` where the host takes none (no `push`). */
   readonly push: HostPush | null;
 }

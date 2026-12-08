@@ -37,7 +37,7 @@ export type MenuProps = {
   label: string;
   items: readonly MenuEntry[];
   /** `icon` (default) shows an icon button; `button` a button with the
-   * label and a chevron. */
+   * label and a chevron, the label cut short when there is no room. */
   trigger?: 'icon' | 'button';
   /** The trigger's icon; default three dots. */
   icon?: IconData;
@@ -49,36 +49,36 @@ export type MenuProps = {
 const TRIGGER = byLook({
   web: {
     icon: `size-9 items-center justify-center rounded-(--radius-md) hover:bg-surface-hover aria-expanded:bg-surface-pressed pointer-coarse:size-11 ${FOCUS_RING}`,
-    button: `h-9 flex-row items-center gap-2 rounded-(--radius-md) border border-hairline bg-card px-4 hover:bg-surface-hover aria-expanded:bg-surface-pressed pointer-coarse:h-11 ${FOCUS_RING}`,
-    label: 'text-body font-label text-foreground',
+    button: `min-w-0 shrink h-9 flex-row items-center gap-2 rounded-(--radius-md) border border-hairline bg-card px-4 hover:bg-surface-hover aria-expanded:bg-surface-pressed pointer-coarse:h-11 ${FOCUS_RING}`,
+    label: 'shrink truncate text-body font-label text-foreground',
     glyph: 'foreground' as GlyphColor,
     buttonGlyph: 'foreground' as GlyphColor,
   },
   ios: {
     icon: `size-11 items-center justify-center rounded-full active:opacity-50 ${FOCUS_RING}`,
-    button: `h-11 flex-row items-center gap-2 rounded-(--radius-md) bg-background px-4 active:opacity-60 ${FOCUS_RING}`,
-    label: 'text-ios-body font-regular text-foreground',
+    button: `min-w-0 shrink h-11 flex-row items-center gap-2 rounded-(--radius-md) bg-background px-4 active:opacity-60 ${FOCUS_RING}`,
+    label: 'shrink truncate text-ios-body font-regular text-foreground',
     glyph: 'primary-strong' as GlyphColor,
     buttonGlyph: 'foreground' as GlyphColor,
   },
   android: {
     icon: `size-12 items-center justify-center rounded-full active:bg-surface-pressed aria-expanded:bg-surface-pressed ${FOCUS_RING}`,
-    button: `h-10 flex-row items-center gap-2 rounded-full border border-control-border px-4 active:bg-surface-pressed ${FOCUS_RING}`,
-    label: 'text-m3-label-lg font-medium text-foreground',
+    button: `min-w-0 shrink h-10 flex-row items-center gap-2 rounded-full border border-control-border px-4 active:bg-surface-pressed ${FOCUS_RING}`,
+    label: 'shrink truncate text-m3-label-lg font-medium text-foreground',
     glyph: 'foreground' as GlyphColor,
     buttonGlyph: 'foreground' as GlyphColor,
   },
   macos: {
     icon: `size-7 items-center justify-center rounded-(--radius-xs) hover:bg-surface-hover aria-expanded:bg-surface-pressed ${FOCUS_RING}`,
-    button: `h-7 flex-row items-center gap-1.5 rounded-(--radius-xs) border border-hairline bg-card px-3 shadow-card hover:bg-surface-hover aria-expanded:bg-surface-pressed ${FOCUS_RING}`,
-    label: 'text-mac-body font-semibold text-foreground',
+    button: `min-w-0 shrink h-7 flex-row items-center gap-1.5 rounded-(--radius-xs) border border-hairline bg-card px-3 shadow-card hover:bg-surface-hover aria-expanded:bg-surface-pressed ${FOCUS_RING}`,
+    label: 'shrink truncate text-mac-body font-semibold text-foreground',
     glyph: 'foreground' as GlyphColor,
     buttonGlyph: 'foreground' as GlyphColor,
   },
   windows: {
     icon: `size-8 items-center justify-center rounded-(--radius-xs) hover:bg-surface-hover aria-expanded:bg-surface-pressed ${FOCUS_RING}`,
-    button: `h-8 flex-row items-center gap-2 rounded-(--radius-xs) border border-hairline border-b-control-border bg-card px-3 hover:bg-muted aria-expanded:bg-surface-pressed ${FOCUS_RING}`,
-    label: 'text-win-label font-semibold text-foreground',
+    button: `min-w-0 shrink h-8 flex-row items-center gap-2 rounded-(--radius-xs) border border-hairline border-b-control-border bg-card px-3 hover:bg-muted aria-expanded:bg-surface-pressed ${FOCUS_RING}`,
+    label: 'shrink truncate text-win-label font-semibold text-foreground',
     glyph: 'foreground' as GlyphColor,
     buttonGlyph: 'foreground' as GlyphColor,
   },
@@ -92,6 +92,8 @@ export function Menu(props: MenuProps): JSX.Element {
   const asButton = () => props.trigger === 'button';
   return (
     <BaseMenu
+      // A button trigger gives way in a crowded row: its label is cut short.
+      class={asButton() ? 'min-w-0 shrink' : undefined}
       offset={4}
       popupClass={`${POPUP} min-w-48`}
       popupStartingClass={POPUP_STARTING}

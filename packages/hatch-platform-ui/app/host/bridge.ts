@@ -13,6 +13,7 @@ import {
   HostContractError,
   readAppsAttach,
   readAppsClosed,
+  readAppsNavigate,
   readAppsOpen,
   readCameraCapture,
   readHello,
@@ -21,6 +22,9 @@ import {
   readPushState,
   readSession,
   readUrlOpen,
+  readWidgetRefreshable,
+  readWidgetRefreshed,
+  readWidgetStarted,
 } from './contract';
 import type {
   AppsAttachRequest,
@@ -29,8 +33,11 @@ import type {
   PushSetRequest,
   SessionExpired,
   UrlOpenRequest,
+  WidgetsRefreshPost,
+  WidgetsUnitsPost,
 } from './contract';
 import { base64Bytes, pickFiles, pickPhotos, streamOf } from './picker';
+import { NativeSurface } from './surface';
 
 /** The UI bundle's version, sent with `hello`. */
 export const UI_VERSION = '0.1.0';
@@ -40,6 +47,18 @@ const CALL_TIMEOUT_MS = 15_000;
 const APP_OPEN_TIMEOUT_MS = 120_000;
 /** `push.set` may wait for the user to answer the system's prompt. */
 const PUSH_SET_TIMEOUT_MS = 120_000;
+
+/** Listens for `event`, passing on the payloads `read` takes. */
+function listen<T>(
+  event: string,
+  read: (payload: unknown) => T | null,
+  listener: (value: T) => void,
+): () => void {
+  return host.on(event, (payload) => {
+    const value = read(payload);
+    if (value) listener(value);
+  });
+}
 
 /** Says hello and returns the host, or throws a `HostContractError`. */
 export async function connectHost(): Promise<HostApi> {
@@ -84,12 +103,39 @@ export async function connectHost(): Promise<HostApi> {
               { timeout: CALL_TIMEOUT_MS },
             );
           },
-          onClosed(listener) {
-            return host.on(HOST_EVENTS.appsClosed, (payload) => {
-              const event = readAppsClosed(payload);
-              if (event) listener(event);
-            });
+          onClosed: (listener) =>
+            listen(HOST_EVENTS.appsClosed, readAppsClosed, listener),
+          onNavigate: (listener) =>
+            listen(HOST_EVENTS.appsNavigate, readAppsNavigate, listener),
+          Surface: NativeSurface,
+        }
+      : null;
+  // Widgets show only in views of the UI's own, so `apps.attach` too.
+  const widgets: HostApi['widgets'] =
+    apps?.attach && can('widgets')
+      ? {
+          units(sessionId, units) {
+            host.post(HOST_CALLS.widgetsUnits, {
+              sessionId,
+              units,
+            } satisfies WidgetsUnitsPost);
           },
+          refresh(sessionId, requestId) {
+            host.post(HOST_CALLS.widgetsRefresh, {
+              sessionId,
+              requestId,
+            } satisfies WidgetsRefreshPost);
+          },
+          onStarted: (listener) =>
+            listen(HOST_EVENTS.widgetsStarted, readWidgetStarted, listener),
+          onRefreshable: (listener) =>
+            listen(
+              HOST_EVENTS.widgetsRefreshable,
+              readWidgetRefreshable,
+              listener,
+            ),
+          onRefreshed: (listener) =>
+            listen(HOST_EVENTS.widgetsRefreshed, readWidgetRefreshed, listener),
         }
       : null;
   const push: HostApi['push'] = can('push')
@@ -144,6 +190,7 @@ export async function connectHost(): Promise<HostApi> {
   return {
     hello,
     apps,
+    widgets,
     push,
     async session() {
       return readSession(

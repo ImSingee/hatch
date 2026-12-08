@@ -56,7 +56,8 @@ function parse(value: string, base?: string): URL | null {
  * The address the host may open for a link in a chat, or `null` when it
  * must not open: another scheme (`javascript:`, `data:`, `file:` and the
  * like), a web address with a user name or password, or the sign-in
- * handoff on the instance's machine, over either web scheme and any port.
+ * handoff on the instance's machine, over either web scheme and any port,
+ * in any case and with empty path segments.
  * A relative link is on the instance.
  */
 export function openableLink(value: string, origin: string): string | null {
@@ -72,8 +73,11 @@ export function openableLink(value: string, origin: string): string | null {
   const path = decodeAscii(url.pathname);
   if (decodeAscii(url.href) === null || path === null) return null;
   if (web && hostIdentity(url) === hostIdentity(base)) {
-    // URL normalizes dot segments and backslashes after decoding as well.
-    const normalized = parse(`${url.origin}${path}`)?.pathname;
+    // URL normalizes dot segments and backslashes after decoding as well;
+    // the instance's routes match any case and empty segments.
+    const normalized = parse(`${url.origin}${path}`)
+      ?.pathname.replace(/\/{2,}/g, '/')
+      .toLowerCase();
     if (
       !normalized ||
       normalized === HANDOFF_PREFIX.slice(0, -1) ||

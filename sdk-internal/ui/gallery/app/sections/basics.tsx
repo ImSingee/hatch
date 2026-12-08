@@ -17,6 +17,8 @@ import {
   Section,
   Stack,
   Text,
+  Tile,
+  TileGrid,
   Toast,
 } from '@hatch/ui';
 
@@ -88,6 +90,26 @@ export function Basics() {
             onPress={() => Toast.show({ title: 'Opened the plan' })}
           />
         </Grid>
+      </Section>
+
+      <Section
+        title="Tiles"
+        description="Placed by column and row, as on a dashboard."
+      >
+        <TileGrid columns={4}>
+          <Tile x={0} y={0} w={2} h={2}>
+            <Card title="Harvest" description="Two columns, two rows" />
+          </Tile>
+          <Tile x={2} y={0} w={2} h={1}>
+            <Card title="Watering" description="Two columns" />
+          </Tile>
+          <Tile x={2} y={1} w={1} h={1}>
+            <Card title="Frost" />
+          </Tile>
+          <Tile x={3} y={1} w={1} h={1}>
+            <Card title="Seeds" />
+          </Tile>
+        </TileGrid>
       </Section>
 
       <Card title="Rows, stacks and dividers" padding="lg">

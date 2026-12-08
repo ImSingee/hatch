@@ -35,9 +35,22 @@ export const CATEGORIES: readonly {
 }[] = [
   {
     title: 'Layout',
-    names: ['Page', 'Section', 'Stack', 'Row', 'Grid', 'Card', 'Divider'],
+    names: [
+      'Page',
+      'Section',
+      'Stack',
+      'Row',
+      'Grid',
+      'TileGrid',
+      'Tile',
+      'Card',
+      'Divider',
+    ],
   },
-  { title: 'Navigation', names: ['AppShell', 'NavStack', 'Tabs'] },
+  {
+    title: 'Navigation',
+    names: ['AppShell', 'NavStack', 'Tabs', 'PageDots'],
+  },
   {
     title: 'Input',
     names: [

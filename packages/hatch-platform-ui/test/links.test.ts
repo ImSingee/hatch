@@ -31,6 +31,12 @@ describe('links in a chat', () => {
       '/api/auth/%68andoffs/h1',
       '/api/auth/%2568andoffs/h1',
       '/x/%2525252568',
+      '/API/Auth/Handoffs/h1',
+      '/Api/AUTH/handoffs',
+      `${ORIGIN}//api//auth///handoffs/h1`,
+      '/api//auth/handoffs/h1',
+      '/api/auth//handoffs',
+      '/api/auth%2F%2Fhandoffs/h1',
     ])
       expect({ link, url: openableLink(link, ORIGIN) }).toEqual({
         link,
