@@ -1450,6 +1450,7 @@ hatch notification respond <notification-id> --round 1 --answer decision=approve
 hatch notification list --reply-state awaiting
 hatch notification list --order activity
 hatch notification unread
+hatch notification unread --after-id <notification-id> --after-at <activity-time>
 hatch notification mark-read --latest
 hatch notification mark-read --through <notification-id> --at <activity-time>
 ```

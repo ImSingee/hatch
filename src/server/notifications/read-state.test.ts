@@ -154,6 +154,43 @@ describe('timeline read positions', () => {
     ).toMatchObject({ unreadCount: 2, firstUnreadId: 'n03' });
   });
 
+  it("count from a position given instead of the reader's own, as it moves on", async () => {
+    const first = await push('n01');
+    const firstAt = new Date(clock);
+    await push('n02', { sourceType: 'user', userId: ada.userId });
+    const recalled = await push('n03');
+    await db
+      .update(schema.notifications)
+      .set({ recalledAt: new Date(clock) })
+      .where(eq(schema.notifications.id, recalled));
+    await push('n04');
+    await push('n05');
+    const shown = await getReadState(ada);
+    expect(shown).toMatchObject({ unreadCount: 3, firstUnreadId: first });
+    const opened = {
+      activityAt: new Date(shown.readThroughAt),
+      notificationId: '',
+    };
+    await markNotificationsRead(ada, { latest: true });
+    // Read through all of them, yet counted from where it stood, with the
+    // same exclusions; the position reported is the reader's own.
+    expect(await getReadState(ada, opened)).toMatchObject({
+      readThroughId: 'n05',
+      unreadCount: 3,
+      firstUnreadId: first,
+    });
+    expect(
+      await getReadState(ada, { activityAt: firstAt, notificationId: first }),
+    ).toMatchObject({ unreadCount: 2, firstUnreadId: 'n04' });
+    await db
+      .delete(schema.notifications)
+      .where(eq(schema.notifications.id, 'n04'));
+    expect(
+      await getReadState(ada, { activityAt: firstAt, notificationId: first }),
+    ).toMatchObject({ unreadCount: 1, firstUnreadId: 'n05' });
+    expect(await getReadState(ada)).toMatchObject({ unreadCount: 0 });
+  });
+
   it('reject a position at a notification that does not exist', async () => {
     await expect(
       markNotificationsRead(ada, { notificationId: 'missing' }),

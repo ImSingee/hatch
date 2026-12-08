@@ -631,10 +631,18 @@ line, and ones an edit moved marked where they were.
 
 The unread marker is the instance's, not worked out here. When the section
 shows, it keeps the read position the reader's read state gave then, and
-asks `GetNotificationReadState` with `after` set to it: the count and the
-first unread one are the instance's from that position, so they hold
-after this device marks the stream read, and leave out recalled
-notifications and the user's own as the read state does. It asks again,
+asks `GetNotificationReadState` to count from it: `after`
+(`notification_id` and `activity_at`, from `read_through_id` and
+`read_through_at`), or `after_time` (`read_through_at` alone) for a reader
+who had read none yet, whose position is a time with no notification read
+at it. Leaving both out means the reader's own position as it stands, so
+neither form ever falls back to it. The count and the first unread one are
+the instance's from that position, so they hold after this device (or
+another) marks the stream read, and leave out recalled notifications and
+the user's own as the read state does; the answer's `read_through_*` stay
+the reader's own. Should an instance send no `read_through_at`, the marker
+stays as the section opened. Web and Mobile count from the reader's own
+position. It asks again,
 one request at a time with the newest answer kept, after every
 `notification.created`, `.updated`, `.deleted` and `.read` event, every
 `resync`, every delete or answer made here and every reload of the stream.

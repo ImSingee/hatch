@@ -513,20 +513,31 @@ const page = (lines: string, response: Row) => {
   return next ? `${lines}\nMore: --cursor ${next}` : lines;
 };
 
-/** The caller's read position: what is unread and where reading stopped. */
-function readStateText(response: Row): string {
+/** The caller's read position: what is unread and where reading stopped;
+ * `from` names the position the count starts at when it is not the
+ * caller's own. */
+function readStateText(response: Row, from?: string): string {
   const state = response.state as Row | undefined;
   const count = Number(state?.unreadCount ?? 0);
   const through = field(state, 'readThroughId');
   const first = field(state, 'firstUnreadId');
+  const after = from ? ` after ${from}` : '';
   return [
     count === 0
-      ? 'No unread notifications.'
-      : `${count} unread; the oldest is ${first}.`,
+      ? `No unread notifications${after}.`
+      : `${count} unread${after}; the oldest is ${first}.`,
     through
       ? `Read through ${through} (${field(state, 'readThroughAt')}).`
       : `Read through ${field(state, 'readThroughAt')}.`,
   ].join('\n');
+}
+
+/** An ISO 8601 time a flag gave, as RFC 3339. */
+function isoTime(value: string, flag: string, what: string): string {
+  const at = new Date(value);
+  if (!value || Number.isNaN(at.getTime()))
+    invalid(`${flag} must be an ISO 8601 time, ${what}.`);
+  return at.toISOString();
 }
 
 const specs: Record<string, Spec> = {
@@ -951,11 +962,60 @@ const specs: Record<string, Spec> = {
   },
   unread: {
     positionals: [],
-    build: () => ({
-      method: 'getNotificationReadState',
-      request: {},
-      text: readStateText,
-    }),
+    options: {
+      'after-id': { type: 'string' },
+      'after-at': { type: 'string' },
+      'after-time': { type: 'string' },
+    },
+    build: (_positionals, values) => {
+      const id = str(values, 'after-id');
+      const at = str(values, 'after-at');
+      const time = str(values, 'after-time');
+      if (time !== undefined && (id !== undefined || at !== undefined))
+        invalid(
+          'Use either --after-id with --after-at, or --after-time, not both.',
+        );
+      if (id !== undefined && at === undefined)
+        invalid('--after-id needs --after-at <activity-time>.');
+      if (at !== undefined && id === undefined)
+        invalid(
+          '--after-at needs --after-id <notification-id>; for a position with no notification read, use --after-time <time>.',
+        );
+      if (id !== undefined && (id.length < 1 || id.length > 64))
+        invalid('--after-id must be a notification id of 1 to 64 characters.');
+      if (id !== undefined && at !== undefined) {
+        const activityAt = isoTime(
+          at,
+          '--after-at',
+          'the read-through time unread printed',
+        );
+        return {
+          method: 'getNotificationReadState',
+          request: {
+            from: { case: 'after', value: { notificationId: id, activityAt } },
+          },
+          text: (response: Row) =>
+            readStateText(response, `${id} (${activityAt})`),
+        };
+      }
+      if (time !== undefined) {
+        const afterTime = isoTime(
+          time,
+          '--after-time',
+          'the read-through time unread printed without an id',
+        );
+        return {
+          method: 'getNotificationReadState',
+          request: { from: { case: 'afterTime', value: afterTime } },
+          text: (response: Row) => readStateText(response, afterTime),
+        };
+      }
+      return {
+        method: 'getNotificationReadState',
+        request: {},
+        text: (response: Row) => readStateText(response),
+      };
+    },
   },
   'mark-read': {
     positionals: [],

@@ -849,6 +849,55 @@ describe('read position commands', () => {
     ).toThrow(/--at must be an ISO 8601 time/);
     expect(parse('unread').method).toBe('getNotificationReadState');
   });
+
+  it('counts unread ones from a read position given, whole or refused', () => {
+    expect(parse('unread').request).toEqual({});
+    expect(
+      parse('unread', '--after-id', 'n-1', '--after-at', '2026-11-25T01:02:03Z')
+        .request,
+    ).toEqual({
+      from: {
+        case: 'after',
+        value: {
+          notificationId: 'n-1',
+          activityAt: '2026-11-25T01:02:03.000Z',
+        },
+      },
+    });
+    expect(
+      parse('unread', '--after-time', '2026-11-25T01:00:00.000Z').request,
+    ).toEqual({
+      from: { case: 'afterTime', value: '2026-11-25T01:00:00.000Z' },
+    });
+    expect(() => parse('unread', '--after-id', 'n-1')).toThrow(
+      '--after-id needs --after-at <activity-time>.',
+    );
+    expect(() => parse('unread', '--after-at', '2026-11-25T01:02:03Z')).toThrow(
+      /^--after-at needs --after-id <notification-id>/,
+    );
+    expect(() =>
+      parse(
+        'unread',
+        '--after-time',
+        '2026-11-25T01:00:00Z',
+        '--after-id',
+        'n-1',
+        '--after-at',
+        '2026-11-25T01:02:03Z',
+      ),
+    ).toThrow(
+      'Use either --after-id with --after-at, or --after-time, not both.',
+    );
+    expect(() =>
+      parse('unread', '--after-id', 'n-1', '--after-at', 'yesterday'),
+    ).toThrow(/^--after-at must be an ISO 8601 time/);
+    expect(() => parse('unread', '--after-time', 'soon')).toThrow(
+      /^--after-time must be an ISO 8601 time/,
+    );
+    expect(() =>
+      parse('unread', '--after-id', '', '--after-at', '2026-11-25T01:02:03Z'),
+    ).toThrow('--after-id must be a notification id of 1 to 64 characters.');
+  });
 });
 
 describe('asking a new question in an edit', () => {

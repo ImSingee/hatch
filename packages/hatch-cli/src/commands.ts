@@ -821,9 +821,10 @@ const definitions: readonly CliCommandDefinition[] = [
   },
   {
     path: ['notification', 'unread'],
-    usage: 'notification unread',
+    usage:
+      'notification unread [--after-id <notification-id> --after-at <activity-time> | --after-time <time>]',
     description:
-      "Show how many notifications are unread for the caller (the signed-in user, or the platform Agent in a Run), the oldest unread one and where reading stopped. The position is shared by all of a user's devices.",
+      "Show how many notifications are unread for the caller (the signed-in user, or the platform Agent in a Run), the oldest unread one and where reading stopped. The position is shared by all of a user's devices. --after-id with --after-at counts unread ones after that read position instead (a read-through id and time unread printed earlier); --after-time counts after a time with no notification read at it (a read-through time printed without an id). Either way the position printed stays the caller's own. Changes nothing.",
   },
   {
     path: ['notification', 'mark-read'],

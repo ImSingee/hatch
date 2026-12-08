@@ -77,6 +77,7 @@ import {
   markNotificationsRead,
   type NotificationReadState,
   type NotificationReader,
+  type ReadPosition,
 } from '~server/notifications/read-state';
 import { publicApiError } from './errors';
 import {
@@ -491,9 +492,28 @@ export function registerNotificationApi(router: ConnectRouter) {
           responses: history.responses.map(response),
         };
       },
-      getNotificationReadState: async (_input, context) => ({
-        state: readState(await getReadState(readerOf(context))),
-      }),
+      getNotificationReadState: async (input, context) => {
+        const time = (value: string, field: string) => {
+          const at = new Date(value);
+          if (Number.isNaN(at.getTime()))
+            throw new AppError(`${field} must be an RFC 3339 time.`, 400);
+          return at;
+        };
+        let from: ReadPosition | undefined;
+        if (input.from.case === 'after')
+          from = {
+            activityAt: time(input.from.value.activityAt, 'after.activity_at'),
+            notificationId: input.from.value.notificationId,
+          };
+        else if (input.from.case === 'afterTime')
+          from = {
+            activityAt: time(input.from.value, 'after_time'),
+            notificationId: '',
+          };
+        return {
+          state: readState(await getReadState(readerOf(context), from)),
+        };
+      },
       markNotificationsRead: async (input, context) => {
         const activityAt = input.activityAt
           ? new Date(input.activityAt)

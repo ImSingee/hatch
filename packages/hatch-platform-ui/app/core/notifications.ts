@@ -124,6 +124,27 @@ export type NotificationVersionsPage = {
 };
 
 /** How far the user read the stream, on every device. */
+/** A read position to count unread notifications from, as
+ * `GetNotificationReadState` takes it: after a notification read at an
+ * activity time, or after a time with none read at it. */
+export type ReadFrom =
+  | { after: { notificationId: string; activityAt: string } }
+  | { afterTime: string };
+
+/** Where `read` stood, to count from later as its own position moves on;
+ * `null` when the instance did not say. */
+export function readFromState(read: NotificationReadState): ReadFrom | null {
+  if (!read.readThroughAt) return null;
+  return read.readThroughId
+    ? {
+        after: {
+          notificationId: read.readThroughId,
+          activityAt: read.readThroughAt,
+        },
+      }
+    : { afterTime: read.readThroughAt };
+}
+
 export type NotificationReadState = {
   readThroughId: string | null;
   /** The read position's activity time; `null` when the instance did not

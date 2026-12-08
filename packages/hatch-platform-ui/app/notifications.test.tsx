@@ -261,14 +261,14 @@ function instance(unread = 4): Server {
   readAllBut(server, unread);
   const calls: { method: string; body: Record<string, unknown> }[] = [];
   let connections = 0;
-  /** The read state, counted after `after` where the request names one. */
-  const readState = (after?: unknown) => {
-    const from =
-      after && typeof after === 'object'
-        ? {
-            at: String((after as Record<string, unknown>).activityAt),
-            id: String((after as Record<string, unknown>).notificationId ?? ''),
-          }
+  /** The read state, counted from the position the request names, if any
+   * (`after`, or `afterTime` with none read at it). */
+  const readState = (request: Record<string, unknown> = {}) => {
+    const after = request.after as Record<string, unknown> | undefined;
+    const from = after
+      ? { at: String(after.activityAt), id: String(after.notificationId) }
+      : typeof request.afterTime === 'string'
+        ? { at: request.afterTime, id: '' }
         : server.readThrough;
     const unread = unreadAfter(server, from);
     const { readThrough } = server;
@@ -406,7 +406,7 @@ function instance(unread = 4): Server {
           };
         case 'GetNotificationReadState':
           server.onReadState?.();
-          return { body: readState(body.after) };
+          return { body: readState(body) };
         case 'MarkNotificationsRead':
           if (server.markFails) {
             server.markFails -= 1;

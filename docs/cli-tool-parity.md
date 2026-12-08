@@ -214,6 +214,10 @@ come back to the Agent there.
 read and move the caller's timeline read position (`GetNotificationReadState`,
 `MarkNotificationsRead`), the same domain service as the web timeline. A Run
 has no user, so in a Run they act on the platform Agent's own position.
+`notification unread --after-id <id> --after-at <time>` (or `--after-time
+<time>` for a position with none read) counts unread notifications from a
+read position the caller had instead, as the platform UI's unread marker
+does with `GetNotificationReadState`'s `after` and `after_time`.
 
 `notification update <id>` updates content and alerts phones again by default,
 including when the content is unchanged or no content flags are supplied.

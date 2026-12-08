@@ -14,10 +14,12 @@ import { signal, untracked } from 'nsh';
 import { UiError, isCancelled } from '../core/errors';
 import { nextMovedMarkers } from '../core/shared/timeline.gen';
 import type { MovedMarker } from '../core/shared/timeline.gen';
+import { readFromState } from '../core/notifications';
 import type {
   NotificationEvent,
   NotificationReadState,
   NotificationSummary,
+  ReadFrom,
 } from '../core/notifications';
 import type { ReplyAnswers } from '../core/shared/reply.gen';
 import { oneAtATime } from '../core/promises';
@@ -168,8 +170,9 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
 
   /** The section shows, and its marker is open. */
   let markerOpen = false;
-  /** The read position the section opened with, while it shows. */
-  let markFrom: { activityAt: string; notificationId: string } | null = null;
+  /** The read position the section opened with, while it shows; `null`
+   * when the instance did not say, and the marker stays as it opened. */
+  let markFrom: ReadFrom | null = null;
   /** The read state counted from it: the unread marker. */
   const marker = signal<NotificationReadState | null>(null);
   /** Asks the marker again; one at a time, so the newest answer lands
@@ -190,12 +193,7 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
   const openMarker = (read: NotificationReadState): boolean => {
     if (markerOpen) return false;
     markerOpen = true;
-    markFrom = read.readThroughAt
-      ? {
-          activityAt: read.readThroughAt,
-          notificationId: read.readThroughId ?? '',
-        }
-      : null;
+    markFrom = readFromState(read);
     marker.set(read);
     void refreshMarker();
     return true;

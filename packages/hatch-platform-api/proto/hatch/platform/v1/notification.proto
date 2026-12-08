@@ -652,7 +652,39 @@ message NotificationReadState {
   optional string first_unread_id = 4;
 }
 
-message GetNotificationReadStateRequest {}
+// A read position: everything at or before it, in timeline order, is read.
+message NotificationReadPosition {
+  // The last notification read there.
+  string notification_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Its activity time as read there (RFC 3339), as read_through_at gave it.
+  string activity_at = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message GetNotificationReadStateRequest {
+  // Where unread notifications are counted from, with the same exclusions.
+  // Unset: the reader's own read position, as it stands now. Either form
+  // counts from a position the reader had, which stays put as the reader's
+  // own moves on (the platform UI keeps the one its Notifications section
+  // opened with). The answer's read_through_id and read_through_at are
+  // always the reader's own.
+  oneof from {
+    // After this notification, as read at this activity time.
+    NotificationReadPosition after = 1;
+    // After this time (RFC 3339), with no notification read at it: the
+    // position of a reader who had read none yet, which read_through_at
+    // gives without read_through_id.
+    string after_time = 2 [(buf.validate.field).string = {
+      min_len: 1
+      max_len: 64
+    }];
+  }
+}
 message GetNotificationReadStateResponse {
   NotificationReadState state = 1;
 }

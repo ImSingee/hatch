@@ -43,6 +43,7 @@ import type {
   NotificationReadState,
   NotificationVersionsPage,
   PushDevice,
+  ReadFrom,
 } from './notifications';
 import type { ReplyAnswers } from './shared/reply.gen';
 import { readEventStream, streamRunEvents } from './stream';
@@ -693,17 +694,17 @@ export class Instance {
     );
   }
 
-  /** The reader's read state; with `after`, what is unread counts from
-   * that read position instead of the reader's. */
+  /** The reader's read state; with `from`, what is unread counts from
+   * that read position instead of the reader's own. */
   async notificationReadState(
-    after?: { activityAt: string; notificationId: string },
+    from?: ReadFrom,
     signal?: AbortSignal,
   ): Promise<NotificationReadState> {
     return readReadState(
       await this.rpc(
         'NotificationService',
         'GetNotificationReadState',
-        after ? { after } : {},
+        from ?? {},
         signal,
       ),
     );
