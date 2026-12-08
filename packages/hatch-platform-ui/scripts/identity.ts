@@ -16,8 +16,9 @@ import {
  * serves. A host keeps the UI's storage per instance origin, not by this id
  * (`docs/platform-ui-host.md`, "One instance per engine"). It is under
  * `dev.hatch.app.*`, which the instance's release key is certified for, so
- * the instance signs it with the key that signs App packages. No App can have it: `nshAppId` writes an App's id with letters
- * and digits only, and this one has a `-`.
+ * the instance signs it with the key that signs App packages. No App can
+ * have it: `nshAppId` writes an App's id with letters and digits only, and
+ * this one has a `-`.
  */
 export const PLATFORM_UI_NSH_APP_ID = 'dev.hatch.app.platform-ui';
 

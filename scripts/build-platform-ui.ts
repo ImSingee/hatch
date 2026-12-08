@@ -25,7 +25,10 @@ import {
   PLATFORM_UI_NSH_APP_ID,
   platformUiVersion,
 } from '../packages/hatch-platform-ui/scripts/identity.ts';
-import { grantExcess } from '../packages/hatch-platform-ui/scripts/grant.ts';
+import {
+  grantExcess,
+  packageCapabilities,
+} from '../packages/hatch-platform-ui/scripts/grant.ts';
 import {
   PLATFORM_UI_ROOT,
   platformUiCapabilities,
@@ -146,18 +149,26 @@ export async function buildPlatformUi(
     );
     // `nsh publish` writes the grant in its own form: it fills in empty
     // lists and leaves out `false` (`{ runtimeOrigin: true }` becomes
-    // `{ hosts: [], runtimeOrigin: true }`). Read what it declared, require
-    // it to grant exactly what `nsh.json` asked (a section counts by being
-    // there, even empty), and check the package
-    // against that, so any spelling of a grant reaches the signed package.
-    const [declared] = (
-      await runNshpkg<{
-        results: { ok: boolean; capabilities?: unknown; error?: string }[];
-      }>(['verify', '--root', path.join(keys, 'root.pub'), published])
+    // `{ hosts: [], runtimeOrigin: true }`). Read its header as hosts do
+    // (check 5), require it to grant exactly what `nsh.json` asked, and
+    // check the package against that, so any spelling of a grant reaches
+    // the signed package.
+    const [verified] = (
+      await runNshpkg<{ results: { ok: boolean; error?: string }[] }>([
+        'verify',
+        '--root',
+        path.join(keys, 'root.pub'),
+        published,
+      ])
     ).results;
-    if (!declared?.ok)
+    if (!verified?.ok)
       throw new Error(
-        `nsh publish wrote a package that does not verify: ${declared?.error}`,
+        `nsh publish wrote a package that does not verify: ${verified?.error}`,
+      );
+    const declared = packageCapabilities(fs.readFileSync(published));
+    if (!declared.ok)
+      throw new Error(
+        `nsh publish wrote a header hosts refuse (${declared.refusal}${'path' in declared ? ` at ${declared.path}` : ''}).`,
       );
     const more = grantExcess(declared.capabilities, capabilities);
     const less = grantExcess(capabilities, declared.capabilities);

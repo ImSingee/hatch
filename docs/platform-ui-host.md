@@ -475,7 +475,8 @@ signs them on request, as it does an App's live package
   `scripts/prepare.ts`, the grant of the built-in copy, in the form
   `nsh publish` writes it (empty lists filled in, `false` left out). The
   build takes the grant once for `nsh.json` and its check, so a grant added
-  there is signed with no other edit, and it refuses a package that grants
+  there is signed with no other edit. It reads the published header as
+  hosts do (check 5, `scripts/grant.ts`) and refuses a package that grants
   anything else.
 
 ### Fetching it
@@ -532,9 +533,11 @@ this order:
    to `hello` (see "Contract version"). The minor does not matter. A newer
    minor than the host's only adds optional calls, which the UI checks in
    `capabilities` before it makes them.
-5. **Capabilities.** The capabilities the package's signed header declares
-   are within the host's built-in grant ("The grant it runs under"). A package that
-   declares none, or more, is refused.
+5. **Capabilities.** The package's signed header is plain JSON with no key
+   twice, and the capabilities it declares are within the host's built-in
+   grant as NSH 0.7.0 reads both ("The grant it runs under", "How check 5
+   reads capabilities"). A package whose header is anything else, or that
+   declares no capabilities, or more, is refused.
 
 After it starts, the UI checks the contract once more at `hello`. A UI that
 refuses the host there ("Update the app") counts as a failed check.
@@ -546,9 +549,11 @@ package and check its bytes. `downloadPlatformUi` returns the description
 and the bytes and writes nothing: the host writes them to a staging file,
 opens that in the trust store, runs `PlatformUiCheck`, and moves it into
 its cache only when every check passed. `PlatformUiCheck.refusal` takes what the trust
-store read from the package, the bytes it verified and the host's grant, and
-makes the identity, contract and capability checks; it reads the
-declaration from the package header, which the verified signature covers.
+store read from the package, the bytes it verified and the host's grant
+(`PlatformUiGrant`, read from the JSON of the built-in copy's
+`capabilities`), and makes the identity, contract and capability checks;
+it reads the declaration from the package header, which the verified
+signature covers.
 Step 2 is the NSH trust store, which App packages already use. A host still
 has to wire these into its start-up, cache and fallback. The desktop host has
 no shared core for this yet.
@@ -677,6 +682,57 @@ host contract minor, since the host also has to serve what the grant is
 for. An instance whose package declares a grant the host lacks fails
 check 5. The host then runs its cached package if that still passes, else
 the built-in copy. It never runs the newer package without that grant.
+
+### How check 5 reads capabilities
+
+Check 5 reads the header with a strict JSON reader of its own
+(`scripts/grant.ts`, `StrictJSON` in Swift, `StrictJson` in Kotlin), not
+the platform's. Readers disagree on JSON that RFC 8259 does not settle:
+Darwin's `JSONSerialization` keeps the first copy of a key, NSH's
+`serde_json` the last, Android's org.json the last and the JVM's refuses
+it; org.json also takes comments, single quotes and `=`. So a header with
+a key twice at any depth (compared after escapes are decoded, by Unicode
+scalar), a byte order mark, invalid UTF-8, a lone surrogate, nesting past
+128 or anything beyond plain JSON is refused, whatever NSH would make of
+it.
+
+It then compares the declaration with the grant leaf by leaf, as NSH 0.7.0
+reads each (`nsh-core` `access.rs`, `Capabilities::parse` and the
+`allows` checks). NSH runs an app with what both its declaration and its
+grant allow, and an empty or absent leaf means nothing in some places and
+everything in others:
+
+| Leaf                                                                                                                                                                                   | Absent or empty                                                                                       | Covered when                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `statusBar`, `clipboard`, `picker`, `share`, `speech`, `notifications`, `audio`, `application`, `homeDir`, `process.exit`, `webview.input`, `webview.runtimeOrigin`, `windows.overlay` | `false`                                                                                               | `false`, or `true` in the grant                                                                                                  |
+| `process.execute`, `process.env`, `fs.read`, `fs.write`, `network.sockets`, `webview.media`                                                                                            | none                                                                                                  | every item is in the grant's list; `*` and path prefixes are not patterns here                                                   |
+| `network.hosts`, `webview.hosts`                                                                                                                                                       | none                                                                                                  | every pattern is in the grant's list, or the grant's has `*`                                                                     |
+| `network.http`                                                                                                                                                                         | none (inside an entry, empty `methods`, `schemes`, `paths` and `pathPrefixes` and no `port` mean any) | each entry's `host` is in the grant's `network.hosts` (or that has `*`), or the grant has the same entry, written alike          |
+| `host` (`true`: `["*"]`; `false`: none)                                                                                                                                                | none                                                                                                  | every name is in the grant's list, or under a grant prefix ending in `*` (a declared prefix needs a grant prefix it starts with) |
+| `webview` (the section)                                                                                                                                                                | no web views; present, even `{}`, web views on the hosts listed                                       | the grant has `webview`                                                                                                          |
+| `openUrl` (`false`: none; `true`, `{}` or `schemes: []`: every scheme)                                                                                                                 | none                                                                                                  | none declared; or the grant allows every scheme; or both list schemes and every declared one (lower-cased) is in the grant's     |
+| `windows` (`false`: none; `true` or `{}`: every kind but overlays, every level, any number)                                                                                            | no window of the app's own; present, even `{ "max": 0 }`, a grant (levels for the main window)        | the grant has `windows`, and each of its leaves below is covered                                                                 |
+| `windows.kinds`, `windows.levels`                                                                                                                                                      | every one                                                                                             | the grant's is empty (every one), or both list and every declared one is in the grant's                                          |
+| `windows.max`                                                                                                                                                                          | any number                                                                                            | the grant has none, or the declaration has one no larger                                                                         |
+
+Absent sections `network`, `process` and `fs` grant nothing. A declaration
+NSH 0.7.0 would not read whole is refused at that path: an unknown
+capability or key (`bluetooth`, `fs.exec`), a value of another type
+(`clipboard: "yes"`, `null`, `windows.max: 1.5`) or no object at all. NSH
+itself would drop what it cannot read, but the check does not depend on
+the version a host runs. Some refusals are stricter than NSH: a narrower
+path root, or an `http` entry that narrows a granted one, is refused
+rather than compared by meaning.
+
+`packages/hatch-platform-ui/grant-vectors.json` holds the keys NSH reads
+and the vectors all three readers run. `packages/hatch-nshpkg`'s
+`tests/platform_ui_grant.rs` checks every capability vector against
+NSH 0.7.0 itself: a vector check 5 covers must allow nothing beyond its
+grant through NSH's own permission checks, one it refuses as wider must
+allow something, and the keys NSH names for an unknown one must equal the
+file's. Moving the platform to another NSH release fails that test until
+this table, the three readers and the vectors are checked against the new
+`access.rs`.
 
 ### What the platform UI may do
 

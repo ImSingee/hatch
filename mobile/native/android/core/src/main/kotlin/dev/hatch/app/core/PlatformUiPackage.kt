@@ -54,10 +54,19 @@ sealed class PlatformUiRefusal {
     /** The host does not serve the contract major it needs. */
     data class UnsupportedContract(val major: Int) : PlatformUiRefusal()
 
+    /** Its header is not plain JSON ([StrictJson]), or the bytes are no package. */
+    data object UnreadableHeader : PlatformUiRefusal()
+
+    /** Its header has a key twice, at [path]: readers keep either copy. */
+    data class DuplicateKey(val path: String) : PlatformUiRefusal()
+
     /** Its signed header declares no capabilities, which NSH reads as everything. */
     data object UndeclaredCapabilities : PlatformUiRefusal()
 
-    /** It declares a capability the host's grant does not allow, at [path] (`fs.read`, `webview`). */
+    /**
+     * It declares a capability the host's grant does not allow, at [path] (`fs.read`, `openUrl.schemes`), or one
+     * NSH 0.7.0 would not read whole.
+     */
     data class ExceedsGrant(val path: String) : PlatformUiRefusal()
 }
 
@@ -88,65 +97,67 @@ object PlatformUiCheck {
         described: PlatformUiPackageInfo,
         hostMajors: IntRange,
         pkg: ByteArray,
-        hostGrant: Map<String, Any?>,
+        hostGrant: PlatformUiGrant,
     ): PlatformUiRefusal? {
         if (verifiedId != PlatformUiPackageInfo.NSH_APP_ID) return PlatformUiRefusal.NotThePlatformUi(verifiedId)
         if (verifiedVersion != described.version) return PlatformUiRefusal.VersionMismatch
         val (major, minor) = hostApi(verifiedVersion) ?: return PlatformUiRefusal.UnreadableVersion
         if (major != described.hostApiMajor || minor != described.hostApiMinor) return PlatformUiRefusal.UnreadableVersion
         if (major !in hostMajors) return PlatformUiRefusal.UnsupportedContract(major)
-        val declared = declaredCapabilities(pkg) ?: return PlatformUiRefusal.UndeclaredCapabilities
-        return grantExcess(declared, hostGrant)?.let { PlatformUiRefusal.ExceedsGrant(it) }
+        return when (val declared = declaredCapabilities(pkg)) {
+            is DeclaredCapabilities.Refused -> declared.refusal
+            is DeclaredCapabilities.Read -> grantExcess(declared.capabilities, hostGrant)?.let { PlatformUiRefusal.ExceedsGrant(it) }
+        }
+    }
+
+    /** What a package's header declares: its capabilities, or why there are none to read. */
+    sealed interface DeclaredCapabilities {
+        data class Read(val capabilities: StrictJson) : DeclaredCapabilities
+
+        data class Refused(val refusal: PlatformUiRefusal) : DeclaredCapabilities
     }
 
     /**
-     * The capabilities a package's header declares, or null when it has none or the header is unreadable. The
-     * header is read without checking its signature: pass only bytes the trust store verified, whose signature
-     * covers it.
+     * The capabilities a package's header declares, read strictly ([StrictJson]). The header
+     * is read without checking its signature: pass only bytes the trust store verified, whose signature covers it.
      */
-    fun declaredCapabilities(pkg: ByteArray): Any? {
-        // `NSHP`, format 1 (u16 LE), 2 reserved bytes, the header's length (u32 LE), the header (JSON), the
+    fun declaredCapabilities(pkg: ByteArray): DeclaredCapabilities {
+        // `NSHP`, format 1 (u16 LE), 2 reserved bytes, the header's length (u32 LE), the header (UTF-8 JSON), the
         // files, a 64-byte signature.
-        if (pkg.size < 12 || pkg.copyOfRange(0, 4).toString(Charsets.US_ASCII) != "NSHP") return null
-        if (pkg[4].toInt() != 1 || pkg[5].toInt() != 0) return null
+        val unreadable = DeclaredCapabilities.Refused(PlatformUiRefusal.UnreadableHeader)
+        if (pkg.size < 12 || pkg.copyOfRange(0, 4).toString(Charsets.US_ASCII) != "NSHP") return unreadable
+        if (pkg[4].toInt() != 1 || pkg[5].toInt() != 0) return unreadable
         val length =
             (pkg[8].toLong() and 0xff) or ((pkg[9].toLong() and 0xff) shl 8) or
                 ((pkg[10].toLong() and 0xff) shl 16) or ((pkg[11].toLong() and 0xff) shl 24)
-        if (length > (16L shl 20) || 12 + length > pkg.size - 64L) return null
-        val header =
-            runCatching { Json.parse(String(pkg, 12, length.toInt(), Charsets.UTF_8)) }.getOrNull() as? Map<*, *>
-                ?: return null
-        return header["capabilities"]
+        if (length > (16L shl 20) || 12 + length > pkg.size - 64L) return unreadable
+        return capabilitiesOfHeader(pkg.copyOfRange(12, 12 + length.toInt()))
+    }
+
+    /** [declaredCapabilities] for a header's JSON. */
+    fun capabilitiesOfHeader(header: ByteArray): DeclaredCapabilities {
+        val value =
+            try {
+                StrictJson.read(header)
+            } catch (failure: StrictJson.Failure) {
+                val refusal = failure.duplicate?.let { PlatformUiRefusal.DuplicateKey(it) } ?: PlatformUiRefusal.UnreadableHeader
+                return DeclaredCapabilities.Refused(refusal)
+            }
+        val obj = value as? StrictJson.Obj ?: return DeclaredCapabilities.Refused(PlatformUiRefusal.UnreadableHeader)
+        return obj["capabilities"]?.let { DeclaredCapabilities.Read(it) }
+            ?: DeclaredCapabilities.Refused(PlatformUiRefusal.UndeclaredCapabilities)
     }
 
     /**
-     * The first thing [declared] allows that [grant] does not, as a path (`fs.read`, `webview`), or null when
-     * [grant] covers it. Read as `scripts/grant.ts` reads it: a section grants by being there, even empty; inside
-     * one an absent leaf is `false` or `[]`; a list is covered item by item or by a `*` in the grant's; anything
-     * else must be equal. A declaration that is not an object allows everything.
+     * The first thing [declared] allows that [grant] does not, as a path (`openUrl.schemes`, `windows.max`), or null
+     * when [grant] covers all of it ([PlatformUiGrant]).
      */
-    fun grantExcess(declared: Any?, grant: Any?, at: String = ""): String? {
-        val here = at.ifEmpty { "capabilities" }
-        if (declared is Map<*, *>) {
-            if (grant !is Map<*, *>) return here
-            for (key in declared.keys.map { it.toString() }.sorted()) {
-                grantExcess(declared[key], grant[key], if (at.isEmpty()) key else "$at.$key")?.let { return it }
-            }
-            return null
+    fun grantExcess(declared: StrictJson, grant: PlatformUiGrant): String? =
+        try {
+            PlatformUiGrant.read(declared).excessOver(grant)
+        } catch (refused: PlatformUiGrant.Refused) {
+            refused.path
         }
-        if (at.isEmpty()) return here
-        if (declared == null || declared == false || (declared is List<*> && declared.isEmpty())) return null
-        if (declared is List<*>) {
-            if (grant !is List<*>) return here
-            if ("*" in grant) return null
-            val allowed = grant.map(Json::stringify).toSet()
-            return if (declared.all { Json.stringify(it) in allowed }) null else here
-        }
-        if (declared is Number && grant is Number && declared !is Boolean) {
-            return if (declared.toDouble() == grant.toDouble()) null else here
-        }
-        return if (declared == grant) null else here
-    }
 }
 
 /** A hasher for a stream that carries no bytes. */

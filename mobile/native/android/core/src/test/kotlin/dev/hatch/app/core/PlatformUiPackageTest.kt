@@ -1,9 +1,11 @@
 package dev.hatch.app.core
 
+import java.io.File
 import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -84,12 +86,13 @@ class PlatformUiPackageTest {
     @Test
     fun startsOnlyThePlatformUiItWasDescribedOnAContractTheHostServes() {
         val info = PlatformUiPackageInfo.parse(description(byteArrayOf(1)))!!
+        val grant = grant("platformUi")
         fun refusal(
             id: String = PlatformUiPackageInfo.NSH_APP_ID,
             signed: String = version,
             hosts: IntRange = 1..1,
-            pkg: ByteArray = nshpkg(GRANT),
-        ) = PlatformUiCheck.refusal(id, signed, info, hosts, pkg, GRANT)
+            header: String = """{"app":{"id":"dev.hatch.app.platform-ui"},"capabilities":{"picker":true}}""",
+        ) = PlatformUiCheck.refusal(id, signed, info, hosts, nshpkg(header), grant)
         assertNull(refusal())
         assertNull(refusal(hosts = 1..2))
         // An App's package, though the same root signed it.
@@ -99,56 +102,72 @@ class PlatformUiPackageTest {
         // A host that serves only contract 2.
         assertEquals(PlatformUiRefusal.UnsupportedContract(1), refusal(hosts = 2..2))
         // Signed by the instance, declaring more than the host grants the platform UI.
+        assertEquals(PlatformUiRefusal.ExceedsGrant("fs.read"), refusal(header = """{"capabilities":{"fs":{"read":["/"]}}}"""))
+        assertEquals(PlatformUiRefusal.ExceedsGrant("openUrl.schemes"), refusal(header = """{"capabilities":{"openUrl":{}}}"""))
         assertEquals(
-            PlatformUiRefusal.ExceedsGrant("fs.read"),
-            refusal(pkg = nshpkg(GRANT + ("fs" to mapOf("read" to listOf("/"), "write" to emptyList<String>())))),
+            PlatformUiRefusal.DuplicateKey("capabilities.clipboard"),
+            refusal(header = """{"capabilities":{"clipboard":false,"clipboard":true}}"""),
         )
-        assertEquals(PlatformUiRefusal.ExceedsGrant("webview"), refusal(pkg = nshpkg(GRANT + ("webview" to emptyMap<String, Any>()))))
-        // Declaring less is fine: an older UI.
-        assertNull(refusal(pkg = nshpkg(mapOf("host" to listOf("hatch.host.hello")))))
-        // No declaration lets a package do anything; an unreadable header says nothing.
-        assertEquals(PlatformUiRefusal.UndeclaredCapabilities, refusal(pkg = nshpkg(null)))
-        assertEquals(PlatformUiRefusal.UndeclaredCapabilities, refusal(pkg = "not a package".toByteArray()))
+        // No declaration lets a package do anything; bytes that are no package say nothing.
+        assertEquals(PlatformUiRefusal.UndeclaredCapabilities, refusal(header = """{"app":{}}"""))
+        assertEquals(
+            PlatformUiRefusal.UnreadableHeader,
+            PlatformUiCheck.refusal(PlatformUiPackageInfo.NSH_APP_ID, version, info, 1..1, "not a package".toByteArray(), grant),
+        )
+        // The host's grant as it ships it, as JSON.
+        assertNotNull(PlatformUiGrant.fromJson("""{"picker":true,"openUrl":{"schemes":["https"]}}""".toByteArray()))
+        assertNull(PlatformUiGrant.fromJson("""{"picker":true,"picker":false}""".toByteArray()))
+        assertNull(PlatformUiGrant.fromJson("""{"bluetooth":true}""".toByteArray()))
     }
 
     @Test
-    fun readsGrantsAsTheBuildDoes() {
-        // The vectors of `packages/hatch-platform-ui/test/grant.test.ts`.
-        val vectors: List<Pair<Any?, String?>> =
-            listOf(
-                GRANT to null,
-                mapOf("network" to mapOf("hosts" to listOf("*")), "host" to listOf("hatch.host.hello"), "picker" to true) to null,
-                mapOf("fs" to mapOf("read" to emptyList<String>()), "process" to mapOf("exit" to false)) to null,
-                mapOf("network" to mapOf("hosts" to listOf("instance.example.test"))) to null,
-                mapOf("clipboard" to true) to "clipboard",
-                mapOf("statusBar" to true) to "statusBar",
-                mapOf("fs" to mapOf("read" to listOf("/"))) to "fs.read",
-                mapOf("process" to mapOf("execute" to listOf("sh"))) to "process.execute",
-                mapOf("host" to listOf("hatch.host.hello", "hatch.rpc")) to "host",
-                mapOf("openUrl" to mapOf("schemes" to listOf("https", "file"))) to "openUrl.schemes",
-                mapOf("webview" to emptyMap<String, Any>()) to "webview",
-                mapOf("webview" to mapOf("hosts" to emptyList<String>())) to "webview",
-                mapOf("webview" to mapOf("hosts" to emptyList<String>(), "runtimeOrigin" to true)) to "webview",
-                null to "capabilities",
-                emptyList<Any>() to "capabilities",
+    fun readsCapabilitiesAsNshDoes() {
+        val keys = VECTORS["keys"] as StrictJson.Obj
+        assertEquals(
+            PlatformUiGrant.KEYS,
+            keys.members.associate { (key, names) -> key to (names as StrictJson.Arr).items.map { (it as StrictJson.Str).value } },
+        )
+        val cases = (VECTORS["capabilities"] as StrictJson.Arr).items
+        assertTrue(cases.isNotEmpty())
+        for (vector in cases.map { it as StrictJson.Obj }) {
+            val grantName = (vector["grant"] as? StrictJson.Str)?.value ?: "platformUi"
+            val declared = vector["declared"]!!
+            assertEquals(
+                (vector["excess"] as? StrictJson.Str)?.value,
+                PlatformUiCheck.grantExcess(declared, grant(grantName)),
+                "$declared against $grantName",
             )
-        for ((declared, excess) in vectors) assertEquals(excess, PlatformUiCheck.grantExcess(declared, GRANT), "$declared")
-        assertEquals(
-            "network.hosts",
-            PlatformUiCheck.grantExcess(
-                mapOf("network" to mapOf("hosts" to listOf("*"))),
-                mapOf("network" to mapOf("hosts" to listOf("instance.example.test"))),
-            ),
-        )
-        assertEquals(
-            "webview.runtimeOrigin",
-            PlatformUiCheck.grantExcess(
-                mapOf("webview" to mapOf("hosts" to emptyList<String>(), "runtimeOrigin" to true)),
-                mapOf("webview" to mapOf("hosts" to emptyList<String>())),
-            ),
-        )
-        // Read back from a package header, as the host gets it.
-        assertEquals(null, PlatformUiCheck.grantExcess(PlatformUiCheck.declaredCapabilities(nshpkg(GRANT)), GRANT))
+        }
+    }
+
+    @Test
+    fun refusesAHeaderThatIsNotPlainJsonOrHasAKeyTwice() {
+        val grant = grant("platformUi")
+        val headers = (VECTORS["headers"] as StrictJson.Arr).items
+        assertTrue(headers.isNotEmpty())
+        for (vector in headers.map { it as StrictJson.Obj }) {
+            val header = (vector["header"] as StrictJson.Str).value
+            val expected =
+                when {
+                    vector["duplicate"] != null -> "duplicate ${(vector["duplicate"] as StrictJson.Str).value}"
+                    vector["unreadable"] != null -> "unreadable"
+                    vector["undeclared"] != null -> "undeclared"
+                    else -> "excess ${(vector["excess"] as? StrictJson.Str)?.value ?: "none"}"
+                }
+            val outcome =
+                when (val read = PlatformUiCheck.declaredCapabilities(nshpkg(header))) {
+                    is PlatformUiCheck.DeclaredCapabilities.Read ->
+                        "excess ${PlatformUiCheck.grantExcess(read.capabilities, grant) ?: "none"}"
+                    is PlatformUiCheck.DeclaredCapabilities.Refused ->
+                        when (val refusal = read.refusal) {
+                            is PlatformUiRefusal.DuplicateKey -> "duplicate ${refusal.path}"
+                            PlatformUiRefusal.UnreadableHeader -> "unreadable"
+                            PlatformUiRefusal.UndeclaredCapabilities -> "undeclared"
+                            else -> refusal.toString()
+                        }
+                }
+            assertEquals(expected, outcome, header)
+        }
     }
 
     @Test
@@ -179,24 +198,20 @@ class PlatformUiPackageTest {
     }
 
     companion object {
-        /** The grant of the host's built-in copy, as `platformUiCapabilities` writes it. */
-        val GRANT: Map<String, Any?> =
-            mapOf(
-                "network" to mapOf("hosts" to listOf("*"), "http" to emptyList<String>()),
-                "process" to mapOf("execute" to emptyList<String>(), "exit" to false, "env" to emptyList<String>()),
-                "fs" to mapOf("read" to emptyList<String>(), "write" to emptyList<String>()),
-                "statusBar" to false,
-                "clipboard" to false,
-                "picker" to true,
-                "host" to listOf("hatch.host.hello", "hatch.theme.get"),
-                "openUrl" to mapOf("schemes" to listOf("https", "http", "mailto")),
-            )
+        /** `packages/hatch-platform-ui/grant-vectors.json`, which the TypeScript and Swift checks run too. */
+        val VECTORS: StrictJson.Obj by lazy {
+            val file =
+                generateSequence(File("").absoluteFile) { it.parentFile }
+                    .map { File(it, "packages/hatch-platform-ui/grant-vectors.json") }
+                    .first { it.isFile }
+            StrictJson.read(file.readBytes()) as StrictJson.Obj
+        }
+
+        fun grant(name: String): PlatformUiGrant = PlatformUiGrant.read((VECTORS["grants"] as StrictJson.Obj)[name]!!)
 
         /** A package laid out as NSH 0.7.0 writes one: `NSHP`, format 1, the header's length, the header, the files, a signature. */
-        fun nshpkg(capabilities: Any?): ByteArray {
-            val header = mutableMapOf<String, Any?>("app" to mapOf("id" to PlatformUiPackageInfo.NSH_APP_ID), "files" to emptyList<Any>())
-            if (capabilities != null) header["capabilities"] = capabilities
-            val json = Json.stringify(header).toByteArray()
+        fun nshpkg(header: String): ByteArray {
+            val json = header.toByteArray()
             val length = json.size
             val prefix =
                 "NSHP".toByteArray() +

@@ -44,9 +44,14 @@ public enum PlatformUiRefusal: Error, Equatable, Sendable {
     case unreadableVersion
     /// The host does not serve the contract major it needs.
     case unsupportedContract(major: Int)
+    /// Its header is not plain JSON (`StrictJSON`), or the bytes are no package.
+    case unreadableHeader
+    /// Its header has a key twice, at `path`: readers keep either copy.
+    case duplicateKey(path: String)
     /// Its signed header declares no capabilities, which NSH reads as everything.
     case undeclaredCapabilities
-    /// It declares a capability the host's grant does not allow, at `path` (`fs.read`, `webview`).
+    /// It declares a capability the host's grant does not allow, at `path`
+    /// (`fs.read`, `openUrl.schemes`), or one NSH 0.7.0 would not read whole.
     case exceedsGrant(path: String)
 }
 
@@ -80,7 +85,7 @@ public enum PlatformUiCheck {
     /// (its built-in copy's `nsh.json` `capabilities`).
     public static func refusal(
         verifiedId: String, verifiedVersion: String, described: PlatformUiPackageInfo, hostMajors: ClosedRange<Int>,
-        package: Data, hostGrant: [String: Any]
+        package: Data, hostGrant: PlatformUiGrant
     ) -> PlatformUiRefusal? {
         guard verifiedId == PlatformUiPackageInfo.nshAppId else { return .notThePlatformUi(id: verifiedId) }
         guard verifiedVersion == described.version else { return .versionMismatch }
@@ -88,83 +93,55 @@ public enum PlatformUiCheck {
             signed.major == described.hostApiMajor, signed.minor == described.hostApiMinor
         else { return .unreadableVersion }
         guard hostMajors.contains(signed.major) else { return .unsupportedContract(major: signed.major) }
-        guard let declared = declaredCapabilities(ofPackage: package) else { return .undeclaredCapabilities }
-        if let path = grantExcess(declared: declared, grant: hostGrant) { return .exceedsGrant(path: path) }
-        return nil
+        switch declaredCapabilities(ofPackage: package) {
+        case .failure(let refusal): return refusal
+        case .success(let declared):
+            return grantExcess(declared: declared, grant: hostGrant).map { .exceedsGrant(path: $0) }
+        }
     }
 
-    /// The capabilities a package's header declares, or nil when it has
-    /// none or the header is unreadable. The header is read without
-    /// checking its signature: pass only bytes the trust store verified,
-    /// whose signature covers it.
-    public static func declaredCapabilities(ofPackage package: Data) -> Any? {
+    /// The capabilities a package's header declares, read strictly
+    /// (`StrictJSON`). The header is read without checking its signature:
+    /// pass only bytes the trust store verified, whose signature covers it.
+    public static func declaredCapabilities(ofPackage package: Data) -> Result<StrictJSON, PlatformUiRefusal> {
         // `NSHP`, format 1 (u16 LE), 2 reserved bytes, the header's length
-        // (u32 LE), the header (JSON), the files, a 64-byte signature.
+        // (u32 LE), the header (UTF-8 JSON), the files, a 64-byte signature.
         let prefix = [UInt8](package.prefix(12))
         guard prefix.count == 12, prefix[0..<4].elementsEqual([0x4E, 0x53, 0x48, 0x50]),
             prefix[4] == 1, prefix[5] == 0
-        else { return nil }
+        else { return .failure(.unreadableHeader) }
         let length = Int(prefix[8]) | Int(prefix[9]) << 8 | Int(prefix[10]) << 16 | Int(prefix[11]) << 24
-        guard length <= 16 << 20, 12 + length <= package.count - 64 else { return nil }
+        guard length <= 16 << 20, 12 + length <= package.count - 64 else { return .failure(.unreadableHeader) }
         let start = package.startIndex + 12
-        guard
-            let header = try? JSONSerialization.jsonObject(with: package.subdata(in: start..<start + length))
-                as? [String: Any]
-        else { return nil }
-        return header["capabilities"]
+        return capabilities(ofHeader: package.subdata(in: start..<start + length))
+    }
+
+    /// `declaredCapabilities(ofPackage:)` for a header's JSON.
+    public static func capabilities(ofHeader header: Data) -> Result<StrictJSON, PlatformUiRefusal> {
+        let value: StrictJSON
+        do {
+            value = try StrictJSON.read(header)
+        } catch StrictJSON.Failure.duplicateKey(let path) {
+            return .failure(.duplicateKey(path: path))
+        } catch {
+            return .failure(.unreadableHeader)
+        }
+        guard value.members != nil else { return .failure(.unreadableHeader) }
+        guard let capabilities = value["capabilities"] else { return .failure(.undeclaredCapabilities) }
+        return .success(capabilities)
     }
 
     /// The first thing `declared` allows that `grant` does not, as a path
-    /// (`fs.read`, `webview`), or nil when `grant` covers it. Read as
-    /// `scripts/grant.ts` reads it: a section grants by being there, even
-    /// empty; inside one an absent leaf is `false` or `[]`; a list is
-    /// covered item by item or by a `*` in the grant's; anything else must
-    /// be equal. A declaration that is not an object allows everything.
-    public static func grantExcess(declared: Any?, grant: Any?, at: String = "") -> String? {
-        let here = at.isEmpty ? "capabilities" : at
-        if let declared = declared as? [String: Any] {
-            guard let grant = grant as? [String: Any] else { return here }
-            for key in declared.keys.sorted() {
-                if let excess = grantExcess(
-                    declared: declared[key], grant: grant[key], at: at.isEmpty ? key : "\(at).\(key)")
-                {
-                    return excess
-                }
-            }
-            return nil
+    /// (`openUrl.schemes`, `windows.max`), or nil when `grant` covers all of
+    /// it (`PlatformUiGrant`).
+    public static func grantExcess(declared: StrictJSON, grant: PlatformUiGrant) -> String? {
+        do {
+            return try PlatformUiGrant(reading: declared).excess(over: grant)
+        } catch let refused as PlatformUiGrant.Refused {
+            return refused.path
+        } catch {
+            return "capabilities"
         }
-        if at.isEmpty { return here }
-        if grantsNothing(declared) { return nil }
-        if let declared = declared as? [Any] {
-            guard let grant = grant as? [Any] else { return here }
-            let allowed = Set(grant.map(jsonKey))
-            if allowed.contains(jsonKey("*")) { return nil }
-            return declared.allSatisfy { allowed.contains(jsonKey($0)) } ? nil : here
-        }
-        if let declared, JSON.isBool(declared) {
-            guard let grant, JSON.isBool(grant), (declared as? Bool) == (grant as? Bool) else { return here }
-            return nil
-        }
-        if let declared = declared as? String { return (grant as? String) == declared ? nil : here }
-        if let grant, !JSON.isBool(grant), let declared = declared as? NSNumber, let grant = grant as? NSNumber {
-            return declared == grant ? nil : here
-        }
-        return here
-    }
-
-    /// Absent, null, `false` or an empty list.
-    private static func grantsNothing(_ value: Any?) -> Bool {
-        guard let value, !(value is NSNull) else { return true }
-        if let list = value as? [Any] { return list.isEmpty }
-        return JSON.isBool(value) && (value as? Bool) == false
-    }
-
-    private static func jsonKey(_ value: Any) -> String {
-        if let string = value as? String { return "s:" + string }
-        if let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .sortedKeys]) {
-            return "j:" + String(decoding: data, as: UTF8.self)
-        }
-        return "?:\(value)"
     }
 }
 
