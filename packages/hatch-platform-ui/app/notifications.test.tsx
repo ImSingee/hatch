@@ -1056,6 +1056,77 @@ test('keeps the divider after failed marker reads when the first unread is delet
   server.markerFails = 2;
   await deleteElsewhere(app, server, 'n2');
   await app.waitFor('text:2 unread below');
+  // Still above the first unread one left, not above the next.
+  const texts = app.texts();
+  const divider = texts.indexOf('2 unread below');
+  expect(texts.slice(divider + 1).find((text) => text.endsWith('?'))).toBe(
+    'Pick the beans?',
+  );
+  expect(texts.indexOf('Pick the beans?')).toBeGreaterThan(divider);
+  expect(texts.indexOf('Weekly report')).toBeLessThan(divider);
+});
+
+test('says a jump could not load when its marker reads fail, and jumps on Try again', async () => {
+  const server = oneFullPage();
+  const app = await openNotifications(server);
+  await app.waitFor('text:20 unread · Jump to where you left off');
+  await app.waitUntil(() => server.rpc('MarkNotificationsRead').length > 0);
+  // Reading 4, the first unread one, is deleted, and every read of the
+  // marker fails from then on: it still names Reading 4.
+  server.markerFails = 1_000;
+  server.items = server.items.filter((item) => item.id !== 'old4');
+  server.events.push(
+    JSON.stringify({ type: 'notification.deleted', notificationId: 'old4' }),
+  );
+  const lists = server.rpc('ListNotifications').length;
+  for (
+    let step = 0;
+    step < 80 && server.rpc('ListNotifications').length === lists;
+    step += 1
+  )
+    await app.wait(500);
+  await app.press('text:20 unread · Jump to where you left off');
+  await app.waitFor("text:Couldn't load notifications");
+  expect(
+    app.shows('text:The first unread notification is too far back to load.'),
+  ).toBe(false);
+  server.markerFails = 0;
+  await app.press('text:Try again');
+  await app.waitFor('text:19 unread below');
+  expect(readingBelow(app, '19 unread below')).toBe('Reading 5');
+  expect(
+    app.shows('text:The first unread notification is too far back to load.'),
+  ).toBe(false);
+});
+
+// Nothing reaches the instance after sign-out. Its Instance refuses every
+// request once let go, so this cannot tell whether the marker still asks
+// it; the section state's tests show it does not.
+test('asks the marker no more once signed out while its reads fail or are out', async () => {
+  const server = instance(3);
+  const app = await openNotifications(server);
+  await app.waitFor('text:3 unread below');
+  const markerAsks = () =>
+    server
+      .rpc('GetNotificationReadState')
+      .filter((body) => Boolean(body.after || body.afterTime)).length;
+  // The marker's reads after the deletion fail, and it is asked again.
+  server.markerFails = 1_000;
+  await deleteElsewhere(app, server, 'n2');
+  // One more read is out when the user signs out.
+  server.markerFails = 0;
+  server.markerDelay = 20_000;
+  const asked = markerAsks();
+  for (let step = 0; step < 80 && markerAsks() === asked; step += 1)
+    await app.wait(500);
+  expect(markerAsks()).toBe(asked + 1);
+  await app.host.send('hatch.host.session.changed', null);
+  await app.waitFor(
+    'text:Sign in to your Hatch instance in the app to see your chats.',
+  );
+  const after = markerAsks();
+  await app.wait(120_000);
+  expect(markerAsks()).toBe(after);
 });
 
 test('counts once a deletion made between the stream and read state reads', async () => {

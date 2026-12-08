@@ -891,12 +891,14 @@ describe('read position commands', () => {
     expect(() =>
       parse('unread', '--after-id', 'n-1', '--after-at', 'yesterday'),
     ).toThrow(/^--after-at must be an RFC 3339 time with an offset/);
-    // Not rolled into the next month, nor read in the local time zone.
+    // Not rolled into the next month, read in the local time zone, nor
+    // moved past year 9999 by its offset.
     for (const time of [
       'soon',
       '2026-02-30T00:00:00Z',
       '2026-11-25T01:00:00',
       '2026-11-25',
+      '9999-12-31T23:59:59-01:00',
     ])
       expect(() => parse('unread', '--after-time', time)).toThrow(
         /^--after-time must be an RFC 3339 time with an offset/,

@@ -3,7 +3,9 @@
  * instance's JSON exactly as the platform reads its own messages, and the
  * section's state in the orderings an NSH test cannot reach (each of its
  * steps waits until the app is quiet): reads and marks of the read state
- * while another is out, a jump while the marker is asked again, a reload over every page loaded, notifications a reload no
+ * while another is out, a jump while the marker is asked again or its
+ * reads fail, the marker let go with a read out or to be asked again, a
+ * reload over every page loaded, notifications a reload no
  * longer lists, an instance from before answers could say `desktop`, and
  * the event stream following a refused token.
  */
@@ -454,6 +456,181 @@ describe('the section state', () => {
     for (const ask of marked.slice(1))
       ask.resolve({ ...readState(1), firstUnreadId: 'n3' });
     expect(await jump).toBe('n3');
+  });
+
+  it('jumps to the unread one the marker names now, though the one it named is still listed', async () => {
+    let first = 'n2';
+    const notifications = state({
+      listNotifications: async () => ({
+        items: [item('n3'), item('n2'), item('n1')],
+        nextCursor: null,
+      }),
+      notificationReadState: async () => ({
+        ...readState(2),
+        firstUnreadId: first,
+      }),
+    });
+    await notifications.reload();
+    notifications.openMarker({ ...readState(2), firstUnreadId: 'n2' });
+    await settle();
+    // n2 is deleted; the stream has not heard yet and still lists it.
+    first = 'n3';
+    expect(await notifications.loadUntilUnread()).toBe('n3');
+  });
+
+  it('asks the marker again once no page is left before calling it too far back', async () => {
+    // Opened, read again by the reload, and the jump's first read.
+    const answers = ['n2', 'n2', 'n2', 'n3'];
+    let listed = [item('n3'), item('n2'), item('n1')];
+    const notifications = state({
+      listNotifications: async () => ({ items: listed, nextCursor: null }),
+      // The marker's reads count from a position; the stream's do not.
+      notificationReadState: async (from?: unknown) => ({
+        ...readState(1),
+        firstUnreadId: from ? (answers.shift() ?? 'n3') : 'n1',
+      }),
+    });
+    await notifications.reload();
+    notifications.openMarker({ ...readState(2), firstUnreadId: 'n2' });
+    await settle();
+    listed = [item('n3'), item('n1')];
+    await notifications.reload();
+    await settle();
+    // The jump's first read still names n2, read before the deletion
+    // landed; the one after the last page names n3.
+    expect(await notifications.loadUntilUnread()).toBe('n3');
+  });
+
+  it('fails a jump whose marker reads fail, and jumps once they answer', async () => {
+    let fails = 0;
+    let first = 'n2';
+    let listed = [item('n3'), item('n2'), item('n1')];
+    const notifications = state({
+      listNotifications: async () => ({ items: listed, nextCursor: null }),
+      notificationReadState: async (from?: unknown) => {
+        // Only the marker's reads (counted from a position) fail.
+        if (from && fails > 0) {
+          fails -= 1;
+          throw new UiError('server', 'Try later.', 503);
+        }
+        return { ...readState(1), firstUnreadId: from ? first : 'n1' };
+      },
+    });
+    await notifications.reload();
+    notifications.openMarker({ ...readState(2), firstUnreadId: 'n2' });
+    await settle();
+    // n2 is deleted: the reload drops it, and its read of the marker
+    // fails, so the marker still names n2.
+    listed = [item('n3'), item('n1')];
+    first = 'n3';
+    fails = 1;
+    await notifications.reload();
+    await settle();
+    expect(notifications.items().map((entry) => entry.id)).toEqual([
+      'n1',
+      'n3',
+    ]);
+    expect(notifications.marker()?.firstUnreadId).toBe('n2');
+    // The jump's own two reads fail.
+    fails = 2;
+    await expect(notifications.loadUntilUnread()).rejects.toMatchObject({
+      code: 'server',
+    });
+    // Try again, once the instance answers.
+    fails = 0;
+    expect(await notifications.loadUntilUnread()).toBe('n3');
+    notifications.dispose();
+  });
+
+  it('answers a jump with its own read when one asked before it fails', async () => {
+    const reads: ReturnType<typeof held<NotificationReadState>>[] = [];
+    const notifications = state({
+      listNotifications: async () => ({
+        items: [item('n3'), item('n1')],
+        nextCursor: null,
+      }),
+      notificationReadState: (from?: unknown) => {
+        if (!from) return Promise.resolve(readState(1));
+        reads.push(held());
+        return reads.at(-1)!.promise;
+      },
+    });
+    await notifications.reload();
+    notifications.openMarker({ ...readState(2), firstUnreadId: 'n2' });
+    await settle();
+    // The marker's read (asked as the section opened) is still out.
+    const jump = notifications.loadUntilUnread();
+    await settle();
+    expect(reads).toHaveLength(1);
+    reads[0]!.reject(new UiError('server', 'Try later.', 503));
+    await settle();
+    // The jump's own read goes after it, and answers.
+    expect(reads).toHaveLength(2);
+    reads[1]!.resolve({ ...readState(1), firstUnreadId: 'n3' });
+    expect(await jump).toBe('n3');
+    notifications.dispose();
+  });
+
+  it('asks the marker again after a failed read, but not after a cancelled one', async () => {
+    vi.useFakeTimers();
+    let asks = 0;
+    let failure = new UiError('server', 'Try later.', 503);
+    const notifications = state({
+      notificationReadState: async () => {
+        asks += 1;
+        throw failure;
+      },
+    });
+    notifications.openMarker(readState(1));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asks).toBe(1);
+    expect(vi.getTimerCount()).toBe(1);
+    // The instance was let go (signed out): the read asked again ends
+    // cancelled, and is not asked again.
+    failure = new UiError('cancelled', 'The request was cancelled.');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(asks).toBe(2);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(asks).toBe(2);
+  });
+
+  it('asks the marker no more once the state is let go', async () => {
+    vi.useFakeTimers();
+    const reads: ReturnType<typeof held<NotificationReadState>>[] = [];
+    const notifications = state({
+      notificationReadState: () => {
+        reads.push(held());
+        return reads.at(-1)!.promise;
+      },
+    });
+    notifications.openMarker(readState(1));
+    await vi.advanceTimersByTimeAsync(0);
+    // A read failed: it is to be asked again.
+    reads[0]!.reject(new UiError('server', 'Try later.', 503));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    notifications.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(reads).toHaveLength(1);
+    expect(notifications.openMarker(readState(1))).toBe(false);
+
+    // Let go with a read out, which then fails as the instance is let go.
+    const other = state({
+      notificationReadState: () => {
+        reads.push(held());
+        return reads.at(-1)!.promise;
+      },
+    });
+    other.openMarker(readState(1));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toHaveLength(2);
+    other.dispose();
+    reads[1]!.reject(new UiError('cancelled', 'The request was cancelled.'));
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(reads).toHaveLength(2);
   });
 
   it('answers as mobile where the instance does not know desktop', async () => {

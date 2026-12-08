@@ -188,9 +188,13 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     clearTimeout(markerRetry);
     markerRetry = undefined;
   };
+  /** The state is gone (signed out, or another user or instance): the
+   * marker opens no more. */
+  let disposed = false;
   /** Asks the marker again; one at a time, so the newest answer lands
-   * last. */
-  const refreshMarker: () => Promise<void> = oneAtATime(async () => {
+   * last. Rejects when the read failed, so a caller that acts on the
+   * answer (the jump) can tell; others use `refreshMarker`. */
+  const askMarker: () => Promise<void> = oneAtATime(async () => {
     const from = markFrom;
     if (!from) return;
     try {
@@ -199,22 +203,30 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
       marker.set(state);
       stopMarkerRetry();
       markerWait = MARKER_RETRY_MS;
-    } catch {
+    } catch (error) {
       // What it shows may be out of date (a deletion it missed): asked
-      // again, without waiting for the next change.
-      if (markFrom !== from || markerRetry !== undefined) return;
-      markerRetry = setTimeout(() => {
-        markerRetry = undefined;
-        void refreshMarker();
-      }, markerWait);
-      markerWait = Math.min(markerWait * 2, MAX_MARKER_RETRY_MS);
+      // again, without waiting for the next change. Not once the marker
+      // closed, or the read was cancelled (the instance was let go).
+      if (
+        markFrom === from &&
+        markerRetry === undefined &&
+        !isCancelled(error)
+      ) {
+        markerRetry = setTimeout(() => {
+          markerRetry = undefined;
+          void refreshMarker();
+        }, markerWait);
+        markerWait = Math.min(markerWait * 2, MAX_MARKER_RETRY_MS);
+      }
+      throw error;
     }
   });
+  const refreshMarker = () => askMarker().catch(() => undefined);
   /** The section shows: the marker counts from where the reader's read
    * state stands now, until it is closed. Whether it opened now (`false`
    * when it was open). */
   const openMarker = (read: NotificationReadState): boolean => {
-    if (markerOpen) return false;
+    if (markerOpen || disposed) return false;
     markerOpen = true;
     markFrom = readFromState(read);
     marker.set(read);
@@ -323,7 +335,9 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
    * it lies further back than the pages loaded.
    */
   const loadUntilUnread = async (): Promise<string | null | undefined> => {
-    await refreshMarker();
+    // A read that fails rejects: the marker may name one since deleted,
+    // and saying it is too far back would be a guess.
+    await askMarker();
     const listed = () => {
       const id = untracked(marker)?.firstUnreadId ?? null;
       return id === null || untracked(list).some((item) => item.id === id)
@@ -336,7 +350,7 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
       const more = page < JUMP_PAGES && (await loadEarlier());
       // Asked again either way: with no page left, the one the marker named
       // may have been deleted, and the next one already listed.
-      await refreshMarker();
+      await askMarker();
       if (!more) return listed();
     }
   };
@@ -486,6 +500,11 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     openMarker,
     closeMarker,
     refreshMarker,
+    /** The state is let go: the marker closes, and asks no more. */
+    dispose: () => {
+      disposed = true;
+      closeMarker();
+    },
     markers,
     /** The section shows again: notifications moved before now stay where
      * they are. */

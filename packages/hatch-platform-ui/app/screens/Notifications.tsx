@@ -47,7 +47,7 @@ import {
 } from '@hatch/ui';
 import type { MenuEntry } from '@hatch/ui';
 import type { AppTarget } from '../core/apps';
-import { UiError } from '../core/errors';
+import { UiError, isCancelled } from '../core/errors';
 import { notificationLink } from '../core/links';
 import type { NotificationSummary } from '../core/notifications';
 import { notificationHeadline } from '../core/shared/content.gen';
@@ -388,7 +388,13 @@ function Stream(props: {
         scrollTo.set({ key: 'unread' });
       }
     } catch (error) {
-      Toast.error(t('notifications.loadFailed'), errorText(error));
+      if (isCancelled(error)) return;
+      Toast.show({
+        title: t('notifications.loadFailed'),
+        description: errorText(error),
+        tone: 'danger',
+        action: { label: t('app.retry'), onPress: () => void jump() },
+      });
     } finally {
       jumping.set(false);
     }

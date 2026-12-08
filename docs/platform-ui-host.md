@@ -650,13 +650,18 @@ It asks again, one request at a time with the newest answer kept, after
 every `notification.created`, `.updated`, `.deleted` and `.read` event,
 every `resync`, every delete or answer made here and every reload of the
 stream, and after a read that failed, waiting longer each time (1 s, up
-to 30 s) until one answers or the section hides. The divider stands over
+to 30 s) until one answers, the section hides or the screens are let go
+(sign-out, another user or instance); a read cancelled that way is not
+asked again. The divider stands over
 the first unread one once the stream lists it. The jump asks again
 first, then loads older pages until that one is listed, asking again
 after each page and once more when none is left, so one deleted
-meanwhile, or before with the answer still out, gives way to the next (it
-says the first unread one is too far back only after `JUMP_PAGES` pages,
-or when no page is left and the answer still names one not listed). A notification
+meanwhile, or before with the answer still out, gives way to the next.
+Should one of the jump's own reads fail, it says the notifications could
+not load, with Try again, since the marker may still name one deleted;
+it says the first unread one is too far back only after `JUMP_PAGES`
+pages, or when no page is left and an answer still names one not listed.
+A notification
 that arrives or that an edit moves to the newest while the section shows
 counts as unread below, as the instance counts it. Deleted notifications
 are remembered only so that a read that began before the deletion never

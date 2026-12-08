@@ -85,6 +85,7 @@ function Signed(props: {
   void notifications.reload();
   void notifications.refreshRead();
   cleanup(notifications.follow());
+  cleanup(notifications.dispose);
   // The Desk first, as on the Web and in the Mobile app.
   const section = signal('desk');
   /** The App another screen asked to open, for the Apps screen. */

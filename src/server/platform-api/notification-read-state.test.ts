@@ -103,6 +103,10 @@ describe('GetNotificationReadState', () => {
       // Before year 1, which the database cannot store.
       { afterTime: '0000-06-01T00:00:00Z' },
       { afterTime: '0001-01-01T00:00:00+01:00' },
+      // After year 9999 once the offset is applied, which RFC 3339 cannot
+      // write; and a leap second.
+      { afterTime: '9999-12-31T23:59:59-01:00' },
+      { afterTime: '2016-12-31T23:59:60Z' },
       { after: { notificationId: 'n7', activityAt: '2026-02-30T09:04:00Z' } },
     ])
       expect(await readState(body)).toMatchObject({
