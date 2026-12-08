@@ -6,14 +6,7 @@
  * the browser). Apps keep running while another one shows, until the user
  * closes them or the host ends them (`apps.closed`).
  */
-import {
-  View,
-  cleanup,
-  computed,
-  locale,
-  nativeComponent,
-  untracked,
-} from 'nsh';
+import { View, cleanup, computed, effect, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -33,20 +26,15 @@ import {
   signal,
 } from '@hatch/ui';
 import type { BadgeProps, ListItemProps } from '@hatch/ui';
-import { heldApps, sessionOf } from '../core/app-sessions';
+import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
-import { appPageUrl, shownApps } from '../core/apps';
-import type { AppSummary } from '../core/apps';
-import { APP_SURFACE_COMPONENT } from '../host/contract';
-import { attacher, createApps } from './apps-state';
+import { appPageUrl, shownApps, targetApp } from '../core/apps';
+import type { AppSummary, AppTarget } from '../core/apps';
+import { createApps } from './apps-state';
+import { AttachedSurface } from './surface';
 import type { AppsState } from './apps-state';
 import type { Ctx } from './context';
-import { errorText, randomId } from './context';
-
-/** The host's view of a running App session (`apps.attach`). */
-const AppSurface = nativeComponent<{ viewId: string }>(APP_SURFACE_COMPONENT, {
-  props: ['viewId'],
-});
+import { errorText, isCancelled } from './context';
 
 function stateBadge(app: AppSummary): BadgeProps | undefined {
   if (app.live) return undefined;
@@ -82,32 +70,6 @@ function openErrorText(code: string): string {
     default:
       return t('apps.error.generic');
   }
-}
-
-/** The host's view, attached once it is laid out; a new view (the pane
- * crossed the wide/narrow width, the App opened again) attaches again. */
-function AttachedSurface(props: {
-  sessionId: string;
-  attach: (sessionId: string, viewId: string) => Promise<boolean>;
-  onGone: (sessionId: string) => void;
-  onFailed: (sessionId: string) => void;
-}) {
-  const viewId = `hatch-app-${randomId()}`;
-  const once = attacher(
-    untracked(() => props.sessionId),
-    viewId,
-    props.attach,
-    props.onGone,
-    props.onFailed,
-  );
-  cleanup(() => once.stop());
-  return (
-    <AppSurface
-      viewId={viewId}
-      class="flex-1 self-stretch"
-      onLayout={once.onLayout}
-    />
-  );
 }
 
 /** What the screen does with an App, beside its state. */
@@ -266,6 +228,7 @@ function Detail(props: { app: () => AppSummary; actions: AppActions }) {
             </View>
             <AttachedSurface
               sessionId={rest}
+              Surface={hostApps.Surface}
               attach={hostApps.attach}
               onGone={state.gone}
               onFailed={state.attachFailed}
@@ -281,7 +244,12 @@ function Detail(props: { app: () => AppSummary; actions: AppActions }) {
   );
 }
 
-export function Apps(props: { ctx: Ctx }) {
+export function Apps(props: {
+  ctx: Ctx;
+  /** An App another screen asked to open, newest first; `at` tells one
+   * request from the next. */
+  request?: () => (AppTarget & { at: number }) | null;
+}) {
   const { ctx } = props;
   const state = createApps(ctx);
   cleanup(() => state.dispose());
@@ -295,7 +263,8 @@ export function Apps(props: { ctx: Ctx }) {
     open: (app) => state.open(app),
     close: (app) => {
       state.close(app).catch((error) => {
-        Toast.error(t('apps.closeFailed'), errorText(error));
+        if (!isCancelled(error))
+          Toast.error(t('apps.closeFailed'), errorText(error));
       });
     },
     showAgain: (app) => {
@@ -331,6 +300,37 @@ export function Apps(props: { ctx: Ctx }) {
       : null;
     if (app) state.open(app);
   };
+
+  // Once the list is read, an App another screen asked for opens here.
+  let handled = 0;
+  effect(() => {
+    const wanted = props.request?.();
+    if (!wanted || wanted.at === handled || loading()) return;
+    handled = wanted.at;
+    untracked(() => {
+      const app = targetApp([...apps(), ...departed()], wanted);
+      if (!app) {
+        Toast.error(
+          t('apps.openFailedTitle', { name: wanted.slug }),
+          t('apps.error.notFound'),
+        );
+        return;
+      }
+      // A search that leaves it out would hide it.
+      query.set('');
+      selected.set(app.id);
+      // One that runs in a window of its own comes to the front, as Show
+      // again brings it; one that runs here is shown. Either stays where
+      // it is: the contract has no call to move a session to a route.
+      const now = sessionOf(untracked(sessions), app.id);
+      if (
+        now?.kind === 'running' &&
+        (now.presentation === 'external' || !state.hostApps?.attach)
+      )
+        actions.showAgain(app);
+      else state.open(app, wanted.route);
+    });
+  });
 
   const rowActions = (
     app: AppSummary,
@@ -377,7 +377,7 @@ export function Apps(props: { ctx: Ctx }) {
   };
 
   const shown = () =>
-    shownApps(apps(), query(), locale(), heldApps(sessions()), departed());
+    shownApps(apps(), query(), locale(), state.held(), departed());
 
   return (
     <ListDetailPage

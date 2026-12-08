@@ -313,7 +313,11 @@ function PlatformBody(props: {
 function BarActions(props: { children?: JSX.Element }): JSX.Element {
   return (
     <BarActionsContext.Provider value>
-      <View class="flex-row items-center gap-1">{props.children}</View>
+      {/* It gives way before it overflows the bar: a long action (a menu
+          named by what it shows) is cut short instead. */}
+      <View class="min-w-0 shrink flex-row items-center gap-1">
+        {props.children}
+      </View>
     </BarActionsContext.Provider>
   );
 }

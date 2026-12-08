@@ -59,6 +59,22 @@ function parse(value: string) {
   }
 }
 
+/**
+ * The machine a web address names, whatever the scheme and port: the name
+ * without trailing dots (`host.` is `host`), and an IPv4-mapped IPv6 address
+ * (`[::ffff:7f00:1]`) as its IPv4 one. URL has already written other IP
+ * spellings one way. As the platform UI's `hostIdentity` decides it.
+ */
+function hostIdentity(url: URL): string {
+  const host = url.hostname.replace(/\.+$/, '');
+  const mapped = /^\[::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/.exec(host);
+  if (!mapped) return host;
+  const [high, low] = [mapped[1], mapped[2]].map((part) =>
+    Number.parseInt(part, 16),
+  );
+  return [high >> 8, high & 255, low >> 8, low & 255].join('.');
+}
+
 /** A URL on this instance that carries no credentials. */
 function ownUrl(value: string, origin: string) {
   const url = parse(value);
@@ -92,9 +108,14 @@ export function externalUrl(
   const text = decodeUrlAscii(url.href);
   const path = decodeUrlAscii(url.pathname);
   if (text === null || path === null) return null;
-  if (web && url.origin === context.origin) {
-    // URL normalizes dot segments and backslashes after decoding as well.
-    const normalized = parse(`${url.origin}${path}`)?.pathname;
+  const instance = parse(context.origin);
+  if (web && instance && hostIdentity(url) === hostIdentity(instance)) {
+    // The instance's machine over either web scheme and any port. URL
+    // normalizes dot segments and backslashes after decoding as well; the
+    // instance's routes match any case and empty segments.
+    const normalized = parse(`${url.origin}${path}`)
+      ?.pathname.replace(/\/{2,}/g, '/')
+      .toLowerCase();
     if (
       !normalized ||
       normalized === HANDOFF_PREFIX.slice(0, -1) ||

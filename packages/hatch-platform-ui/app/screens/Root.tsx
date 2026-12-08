@@ -9,6 +9,7 @@ import {
   EmptyState,
   IconAlertTriangle,
   IconApps,
+  IconDashboard,
   IconLogin,
   IconMessages,
   If,
@@ -18,6 +19,7 @@ import {
   signal,
 } from '@hatch/ui';
 import { cleanup, untracked } from 'nsh';
+import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { sharedWhileRunning } from '../core/promises';
 import type { HostApi } from '../host/api';
@@ -25,6 +27,7 @@ import { HostContractError } from '../host/contract';
 import type { HostSession } from '../host/contract';
 import { Agent } from './Agent';
 import { Apps } from './Apps';
+import { Desk } from './Desk';
 import type { Ctx } from './context';
 
 type State =
@@ -71,11 +74,34 @@ function Signed(props: {
     token: props.token,
     model: sharedWhileRunning(() => instance.defaultModel()),
   };
+  // The Desk first, as on the Web and in the Mobile app.
+  const section = signal('desk');
+  /** The App another screen asked to open, for the Apps screen. */
+  const request = signal<(AppTarget & { at: number }) | null>(null);
+  const openApp = (target: AppTarget) => {
+    // A new `at` each time, so the same App asked for again opens again.
+    request.set({ ...target, at: (untracked(request)?.at ?? 0) + 1 });
+    section.set('apps');
+  };
+  // An App or a widget asked to open an App (`hatch.nav.open`).
+  const unlisten =
+    host.apps?.onNavigate((event) =>
+      openApp({ appId: null, slug: event.slug, route: event.route }),
+    ) ?? (() => undefined);
+  cleanup(unlisten);
   // A tab bar on phones, a sidebar on wide panes, as each platform has it.
   return (
     <AppShell
       title={t('app.name')}
+      value={section()}
+      onChange={(id) => section.set(id)}
       sections={[
+        {
+          id: 'desk',
+          label: t('desk.title'),
+          icon: IconDashboard,
+          content: () => <Desk ctx={ctx} openApp={openApp} />,
+        },
         {
           id: 'agent',
           label: t('agent.title'),
@@ -86,7 +112,7 @@ function Signed(props: {
           id: 'apps',
           label: t('apps.title'),
           icon: IconApps,
-          content: () => <Apps ctx={ctx} />,
+          content: () => <Apps ctx={ctx} request={request} />,
         },
       ]}
     />

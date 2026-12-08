@@ -6,10 +6,12 @@ import {
   IconList,
   NavStack,
   Page,
+  PageDots,
   Stack,
   Tabs,
   Text,
   createNavStack,
+  signal,
 } from '@hatch/ui';
 
 type Route =
@@ -20,6 +22,7 @@ type Route =
 const nav = createNavStack<Route>([{ name: 'beds' }]);
 
 function Beds() {
+  const page = signal(1);
   return (
     <Page
       title="Navigation"
@@ -59,6 +62,13 @@ function Beds() {
             { id: 'month', label: 'Month' },
             { id: 'year', label: 'Year' },
           ]}
+        />
+      </Card>
+      <Card title="Page dots" description="Where you are among pages.">
+        <PageDots
+          count={4}
+          index={page()}
+          onSelect={(index) => page.set(index)}
         />
       </Card>
       <Card
