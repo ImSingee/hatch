@@ -162,6 +162,8 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
 
     /** Shows the dashboard `id`. */
     select(id: string) {
+      // Shown again, it is read again: loading, not its last failure.
+      if (untracked(detailFailed)?.id === id) detailFailed.set(null);
       picked.set(id);
     },
 

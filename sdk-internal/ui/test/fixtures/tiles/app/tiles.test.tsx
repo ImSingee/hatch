@@ -68,6 +68,22 @@ test('keeps the page shown in view among more dots than fit', async () => {
   await app.waitFor('text:On page 1');
 });
 
+test('scrolls only the dots, not the page around them', async () => {
+  // The dots sit below the fold of a short window.
+  const app = await open('./main.tsx', { width: 320, height: 400 });
+  await app.waitFor('label:Page 1 of 3');
+  const top = app.layout('label:Four columns')?.y;
+  if (top === undefined) throw new Error('no button');
+  expect(top >= 0).toBe(true);
+  await app.press('Many pages');
+  await app.waitFor('text:On page 20');
+  await app.waitUntil(() => {
+    const last = app.layout('label:Page 20 of 20');
+    return Boolean(last && last.x >= 0 && last.x + last.width <= 320);
+  });
+  expect(app.layout('label:Four columns')?.y).toBe(top);
+});
+
 test("keeps a card's content as its title changes", async () => {
   const app = await open('./main.tsx');
   await app.type('label:Note', 'Basil');

@@ -117,8 +117,9 @@ type Instance = {
   /** Listing the Apps takes this long, and fails while `appsFail`. */
   appsDelay: number;
   appsFail: boolean;
-  /** Listing the pins fails. */
+  /** Listing the pins fails, and takes this long, in milliseconds. */
   pinsFail: boolean;
+  pinsDelay: number;
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -137,6 +138,7 @@ function instance(settings: Partial<Instance> = {}) {
     appsDelay: 0,
     appsFail: false,
     pinsFail: false,
+    pinsDelay: 0,
     ...settings,
   };
   const summary = (id: string) => ({
@@ -243,15 +245,17 @@ function instance(settings: Partial<Instance> = {}) {
         };
       const answer = rpc(method, body);
       const delay =
-        method !== 'GetDashboard'
-          ? 0
-          : body.id === 'd1'
-            ? state.firstDelay
-            : body.id === 'd2'
-              ? state.secondDelay
-              : 0;
+        method === 'ListPins'
+          ? state.pinsDelay
+          : method !== 'GetDashboard'
+            ? 0
+            : body.id === 'd1'
+              ? state.firstDelay
+              : body.id === 'd2'
+                ? state.secondDelay
+                : 0;
       return 'status' in answer
-        ? (answer as StubResponse)
+        ? { ...(answer as StubResponse), delay }
         : { body: answer, delay };
     },
     [`GET ${ORIGIN}/*`]: (): StubResponse => ({
@@ -448,6 +452,57 @@ test('keeps a dashboard failure when another dashboard answers late', async () =
   expect(app.shows('text:Could not load this dashboard')).toBe(true);
 });
 
+test('shows a dashboard loading, not its last failure, as it is read again', async () => {
+  const { state, network } = instance({ firstFails: true, firstDelay: 2000 });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1400,
+    height: 900,
+    network,
+    host: host(),
+    clock: {},
+  });
+  await app.clock?.runFor(2100);
+  expect(app.shows('text:Could not load this dashboard')).toBe(true);
+  await app.press('label:Greenhouse');
+  await app.clock?.runFor(100);
+  expect(app.shows('text:Harvest')).toBe(true);
+  // Back to the first: read again, it shows loading until it answers.
+  state.firstFails = false;
+  await app.press('label:Garden');
+  await app.clock?.runFor(100);
+  expect(app.shows('text:Could not load this dashboard')).toBe(false);
+  expect(app.shows('label:Loading')).toBe(true);
+  await app.clock?.runFor(2000);
+  expect(app.shows('text:Counter')).toBe(true);
+});
+
+test('offers no App to pin while the pins are read', async () => {
+  const { network } = instance({ pinsDelay: 2000 });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1400,
+    height: 900,
+    network,
+    host: host(),
+    clock: {},
+  });
+  await app.clock?.runFor(100);
+  await app.press('label:Pin an App');
+  await app.clock?.runFor(100);
+  const sheet = () => {
+    const texts = app.texts();
+    return texts.slice(texts.indexOf('Pin an App'));
+  };
+  expect(sheet()).not.toContain('Seed swap');
+  expect(sheet()).not.toContain('Garden desk');
+  expect(app.count('label:Loading') > 0).toBe(true);
+  await app.clock?.runFor(2000);
+  // Garden desk is pinned: the sheet offers only Seed swap.
+  expect(sheet()).toContain('Seed swap');
+  expect(sheet()).not.toContain('Garden desk');
+});
+
 test('lists the Apps to pin once they are read, or why they are not', async () => {
   const { state, network } = instance({ appsFail: true, appsDelay: 5000 });
   const app = await openDesk({ network, host: host(), clock: {} });
@@ -636,6 +691,28 @@ test("names refresh intervals in the user's language", async () => {
 
 // A long dashboard name stays on the screen, cut short, with the other
 // actions beside it.
+test("keeps a phone's Desk scrolled to its top as the dashboard changes", async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 390,
+    height: 560,
+    network,
+    host: host(),
+  });
+  await app.waitFor('text:Counter');
+  // The dots sit below the fold; the page around them stays at its top,
+  // its first widget under the greeting.
+  const top = (name: string) => app.layout(`text:${name}`)?.y;
+  const before = top('Counter');
+  if (before === undefined) throw new Error('no widget');
+  expect(before > 0).toBe(true);
+  await app.press('label:Greenhouse');
+  await app.waitFor('text:Harvest');
+  await app.wait(500);
+  expect(top('Harvest')).toBe(before);
+});
+
 test('keeps a long dashboard name in the bar on a phone', async () => {
   const long = 'Long-running greenhouse irrigation overview';
   const { state, network } = instance();

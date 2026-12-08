@@ -99,7 +99,7 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it('places tiles on their grid, keeps card content and shows the page among pages', () => {
     expect(run(['test', 'app/tiles.test.tsx'], fixture('tiles'))).toMatch(
-      /^ok\n[\s\S]*4 passed/,
+      /^ok\n[\s\S]*5 passed/,
     );
   }, 240_000);
 
