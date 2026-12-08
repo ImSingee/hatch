@@ -296,6 +296,12 @@ function Stream(props: {
   const { state } = actions;
   /** The stream is the top page of the shown section. */
   const shown = onScreen();
+  /** Counts the times the stream stopped showing: a jump answers only to
+   * the view it was pressed in. */
+  const hides = signal(0);
+  effect(() => {
+    if (!shown()) hides.set(untracked(hides) + 1);
+  });
   const jumped = signal(false);
   const jumping = signal(false);
   const scrollTo = signal<{ key: string } | null>(null);
@@ -377,10 +383,15 @@ function Stream(props: {
   });
 
   const jump = async () => {
-    if (jumping()) return;
+    // Not from another page over the stream (Try again on its toast).
+    if (jumping() || !untracked(shown)) return;
     jumping.set(true);
+    const view = untracked(hides);
+    /** The stream stopped showing since: the jump's outcome is dropped. */
+    const left = () => untracked(hides) !== view || !untracked(shown);
     try {
       const id = await state.loadUntilUnread();
+      if (left()) return;
       if (id === undefined)
         Toast.show({ title: t('notifications.jumpTooFar'), tone: 'info' });
       else if (id !== null) {
@@ -388,7 +399,7 @@ function Stream(props: {
         scrollTo.set({ key: 'unread' });
       }
     } catch (error) {
-      if (isCancelled(error)) return;
+      if (isCancelled(error) || left()) return;
       Toast.show({
         title: t('notifications.loadFailed'),
         description: errorText(error),

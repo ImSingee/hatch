@@ -11,7 +11,7 @@
  * Nothing about it is worked out here.
  */
 import { signal, untracked } from 'nsh';
-import { UiError, isCancelled } from '../core/errors';
+import { UiError, abortError, isCancelled } from '../core/errors';
 import { nextMovedMarkers } from '../core/shared/timeline.gen';
 import type { MovedMarker } from '../core/shared/timeline.gen';
 import { readFromState } from '../core/notifications';
@@ -37,6 +37,9 @@ const MAX_RETRY_MS = 30_000;
  * failed read, and its longest. */
 const MARKER_RETRY_MS = 1_000;
 const MAX_MARKER_RETRY_MS = 30_000;
+/** How many times a jump asks the marker again when its answer names one
+ * the stream already knows was deleted (the answer was read before). */
+const DELETED_ASKS = 2;
 /** How often a refused token is checked for the host's replacement. */
 const TOKEN_POLL_MS = 2_000;
 
@@ -175,6 +178,9 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
 
   /** The section shows, and its marker is open. */
   let markerOpen = false;
+  /** Counts the times the marker opened or closed: a jump belongs to the
+   * opening it began in. */
+  let opening = 0;
   /** The read position the section opened with, while it shows; `null`
    * when the instance did not say, and the marker stays as it opened. */
   let markFrom: ReadFrom | null = null;
@@ -228,12 +234,14 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
   const openMarker = (read: NotificationReadState): boolean => {
     if (markerOpen || disposed) return false;
     markerOpen = true;
+    opening += 1;
     markFrom = readFromState(read);
     marker.set(read);
     void refreshMarker();
     return true;
   };
   const closeMarker = () => {
+    if (markerOpen) opening += 1;
     markerOpen = false;
     markFrom = null;
     marker.set(null);
@@ -335,11 +343,35 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
    * it lies further back than the pages loaded.
    */
   const loadUntilUnread = async (): Promise<string | null | undefined> => {
+    // The jump ends, cancelled, once the marker it began with closes (the
+    // section hid, or showed again from a new position).
+    const began = opening;
+    const step = async <T>(work: () => Promise<T>): Promise<T> => {
+      let value: T;
+      try {
+        value = await work();
+      } catch (error) {
+        throw opening === began ? error : abortError();
+      }
+      if (opening !== began) throw abortError();
+      return value;
+    };
+    const named = () => untracked(marker)?.firstUnreadId ?? null;
     // A read that fails rejects: the marker may name one since deleted,
-    // and saying it is too far back would be a guess.
-    await askMarker();
+    // and saying it is too far back would be a guess. An answer read
+    // before a deletion the stream already knows of is asked again.
+    const ask = async () => {
+      await step(askMarker);
+      for (
+        let again = 0;
+        again < DELETED_ASKS && untracked(deleted).has(named() ?? '');
+        again += 1
+      )
+        await step(askMarker);
+    };
+    await ask();
     const listed = () => {
-      const id = untracked(marker)?.firstUnreadId ?? null;
+      const id = named();
       return id === null || untracked(list).some((item) => item.id === id)
         ? id
         : undefined;
@@ -347,10 +379,10 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     for (let page = 0; ; page += 1) {
       const id = listed();
       if (id !== undefined) return id;
-      const more = page < JUMP_PAGES && (await loadEarlier());
+      const more = page < JUMP_PAGES && (await step(loadEarlier));
       // Asked again either way: with no page left, the one the marker named
       // may have been deleted, and the next one already listed.
-      await askMarker();
+      await ask();
       if (!more) return listed();
     }
   };

@@ -509,7 +509,8 @@ answers `{ opened: boolean }`.
 Once push is on, the UI reads the device the instance registered for this
 token's session (`NotificationService.GetCurrentDevice`) and renames it with
 `UpdateDestination`, as the phone does. A device that is not registered yet,
-or that the instance turned off, is said under the switch.
+or that the instance turned off, is said under the switch. Turning push
+off drops the device, its lookup and an open rename with its draft.
 
 When the user opens a push from the instance the host is signed in to,
 the host sends the `push.opened` event with `{ notificationId: string }`.
@@ -657,10 +658,16 @@ the first unread one once the stream lists it. The jump asks again
 first, then loads older pages until that one is listed, asking again
 after each page and once more when none is left, so one deleted
 meanwhile, or before with the answer still out, gives way to the next.
-Should one of the jump's own reads fail, it says the notifications could
-not load, with Try again, since the marker may still name one deleted;
-it says the first unread one is too far back only after `JUMP_PAGES`
-pages, or when no page is left and an answer still names one not listed.
+An answer naming one the stream already knows was deleted (read before
+the deletion) is asked again, twice at most. Should one of the jump's
+own reads fail, it says the notifications could not load, with Try
+again, since the marker may still name one deleted; it says the first
+unread one is too far back only after `JUMP_PAGES` pages, or when no page
+is left and an answer still names one not listed. A jump belongs to the
+marker it began with and to the stream's view: once the section hides or
+shows again, or another page (a detail) covers the stream, it ends
+without scrolling or a toast, and Try again starts only while the stream
+shows.
 A notification
 that arrives or that an edit moves to the newest while the section shows
 counts as unread below, as the instance counts it. Deleted notifications

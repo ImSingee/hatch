@@ -439,15 +439,16 @@ function instance(unread = 4): Server {
           };
         case 'GetNotificationReadState': {
           const marker = Boolean(body.after || body.afterTime);
+          const delay = marker ? (server.markerDelay ?? 0) : 0;
+          if (marker) server.markerDelay = 0;
           if (marker && server.markerFails) {
             server.markerFails -= 1;
             return {
+              delay,
               status: 503,
               body: { code: 'unavailable', message: 'The instance failed.' },
             };
           }
-          const delay = marker ? (server.markerDelay ?? 0) : 0;
-          if (marker) server.markerDelay = 0;
           server.onReadState?.();
           return { delay, body: readState(body) };
         }
@@ -1129,6 +1130,21 @@ test('asks the marker no more once signed out while its reads fail or are out', 
   expect(markerAsks()).toBe(after);
 });
 
+test('drops what a jump answers once a detail covers the stream', async () => {
+  const server = oneFullPage();
+  const app = await openNotifications(server);
+  await app.waitFor('text:20 unread · Jump to where you left off');
+  await app.waitUntil(() => server.rpc('MarkNotificationsRead').length > 0);
+  // The jump's read of the marker fails late (within the request timeout).
+  server.markerFails = 1;
+  server.markerDelay = 20_000;
+  await app.press('text:20 unread · Jump to where you left off');
+  await app.press('text:Details >> nth=0');
+  await app.wait(25_000);
+  expect(app.shows("text:Couldn't load notifications")).toBe(false);
+  expect(app.shows('text:Try again')).toBe(false);
+});
+
 test('counts once a deletion made between the stream and read state reads', async () => {
   const server = olderUnread();
   // Deleted after the stream was first read, as the read state is asked
@@ -1583,6 +1599,42 @@ test('reads the history again when an earlier page answers a version it did not 
   ).toBe(true);
 });
 
+test('shows the earlier page once the history is read again for an answer it carried', async () => {
+  const server = instance();
+  const tomatoes = pagedHistory(server, 3);
+  Object.assign(tomatoes, { reply: PICK_REPLY });
+  const pages = server.revisions!;
+  const app = await openNotifications(server);
+  await app.press('text:Edited 2 times · View history');
+  await app.waitFor('text:Version 2 of the tomatoes.');
+  server.revisions = (request) => {
+    const page = pages(request);
+    if (!request.cursor) return page;
+    // The older page is read after an answer to the round it spans: a
+    // revision, but no version, so the pages stay as they were.
+    server.revisions = pages;
+    Object.assign(tomatoes, {
+      revision: 4,
+      respondedAt: at(30),
+      response: pickedToday(),
+    });
+    return {
+      ...page,
+      body: {
+        ...(page.body as Record<string, unknown>),
+        responses: answerOf(tomatoes),
+      },
+    };
+  };
+  await app.press('text:Show earlier versions');
+  // Without pressing Show earlier again.
+  await app.waitFor('text:Version 1 of the tomatoes.');
+  expect(
+    app.shows('text:Avery Example answered “Pick today” in the desktop app'),
+  ).toBe(true);
+  expect(app.shows('text:Show earlier versions')).toBe(false);
+});
+
 test('reads the history again when an edit lands between its two reads', async () => {
   const server = instance();
   const tomatoes = pagedHistory(server, 3);
@@ -1766,6 +1818,23 @@ test('drops a device lookup once push turns off', async () => {
   expect(app.shows("text:Couldn't load this device from the instance")).toBe(
     false,
   );
+});
+
+test('closes the rename dialog when push turns off', async () => {
+  const server = instance();
+  const app = await openNotifications(server, {
+    host: host(['push'], {
+      'hatch.host.push.get': { enabled: true, permission: 'granted' },
+    }),
+  });
+  await app.press('label:Notification settings');
+  await app.press('text:Avery’s Mac');
+  await app.waitFor('text:Name this device');
+  await app.host.send('hatch.host.push.changed', {
+    enabled: false,
+    permission: 'granted',
+  });
+  await app.waitUntil(() => !app.shows('text:Name this device'));
 });
 
 test('starts no device lookup queued while push was on once it is off', async () => {

@@ -196,36 +196,48 @@ export function NotificationHistory(props: {
   );
 
   const more = async () => {
-    const from = cursor();
-    if (!from || loadingMore()) return;
-    const read = shown.count;
+    if (!cursor() || loadingMore()) return;
     loadingMore.set(true);
     try {
-      const page = await ctx.instance.notificationVersions(
-        id,
-        from,
-        controller.signal,
-      );
-      // Another first page replaced the list meanwhile: its own cursor
-      // stands, and Show earlier goes on from there.
-      if (read !== shown.count) return;
-      // An answer to the current round this notification was not read
-      // with may answer a version an edit made since: read it all again
-      // rather than show it on the version shown.
-      const item = current();
-      const theirs = page.answers.find(
-        (answer) => answer.round === item?.replyRound,
-      );
-      if (item && theirs && theirs.respondedAt !== item.respondedAt) {
-        void load();
+      // Twice at most: once more after the history is read again.
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        const from = cursor();
+        if (!from) return;
+        const read = shown.count;
+        let page: Awaited<ReturnType<typeof ctx.instance.notificationVersions>>;
+        try {
+          page = await ctx.instance.notificationVersions(
+            id,
+            from,
+            controller.signal,
+          );
+        } catch (error) {
+          if (!isCancelled(error) && read === shown.count)
+            Toast.error(t('notifications.versionsFailed'), errorText(error));
+          return;
+        }
+        // Another first page replaced the list meanwhile: its own cursor
+        // stands, and Show earlier goes on from there.
+        if (read !== shown.count) return;
+        // An answer to the current round this notification was not read
+        // with may answer a version an edit made since: read it all again
+        // rather than show it on the version shown. An answer leaves the
+        // first page as it was, so the earlier page is asked again from
+        // where it stands; a new version replaces the list.
+        const item = current();
+        const theirs = page.answers.find(
+          (answer) => answer.round === item?.replyRound,
+        );
+        if (item && theirs && theirs.respondedAt !== item.respondedAt) {
+          await load();
+          if (read !== shown.count || failed()) return;
+          continue;
+        }
+        earlier.set([...earlier(), ...page.versions]);
+        answers.set([...answers(), ...page.answers]);
+        cursor.set(page.nextCursor);
         return;
       }
-      earlier.set([...earlier(), ...page.versions]);
-      answers.set([...answers(), ...page.answers]);
-      cursor.set(page.nextCursor);
-    } catch (error) {
-      if (!isCancelled(error) && read === shown.count)
-        Toast.error(t('notifications.versionsFailed'), errorText(error));
     } finally {
       loadingMore.set(false);
     }

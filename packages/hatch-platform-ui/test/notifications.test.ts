@@ -571,6 +571,85 @@ describe('the section state', () => {
     notifications.dispose();
   });
 
+  it('ends a jump, cancelled, once the marker it began with closes', async () => {
+    const reads: ReturnType<typeof held<NotificationReadState>>[] = [];
+    const notifications = state({
+      listNotifications: async () => ({
+        items: [item('n3'), item('n1')],
+        nextCursor: null,
+      }),
+      notificationReadState: (from?: unknown) => {
+        if (!from) return Promise.resolve(readState(1));
+        reads.push(held());
+        return reads.at(-1)!.promise;
+      },
+    });
+    await notifications.reload();
+    const opened = { ...readState(2), firstUnreadId: 'n2' };
+    notifications.openMarker(opened);
+    reads[0]!.resolve(opened);
+    await settle();
+    // The section hides while the jump's read is out, and the read fails:
+    // nothing is left to report it to.
+    const hidden = notifications.loadUntilUnread();
+    await settle();
+    notifications.closeMarker();
+    reads[1]!.reject(new UiError('server', 'Try later.', 503));
+    await expect(hidden).rejects.toMatchObject({ code: 'cancelled' });
+    // It shows again from a new position while a jump's read is out: the
+    // new opening's marker is not the old jump's to follow.
+    notifications.openMarker(opened);
+    await settle();
+    const old = notifications.loadUntilUnread();
+    await settle();
+    notifications.closeMarker();
+    notifications.openMarker({ ...readState(1), firstUnreadId: 'n3' });
+    for (const read of reads.slice(2))
+      read.resolve({ ...readState(1), firstUnreadId: 'n3' });
+    await settle();
+    for (const read of reads.slice(2))
+      read.resolve({ ...readState(1), firstUnreadId: 'n3' });
+    await expect(old).rejects.toMatchObject({ code: 'cancelled' });
+    notifications.dispose();
+  });
+
+  it('asks the marker again when it names one the stream knows was deleted', async () => {
+    const reads: ReturnType<typeof held<NotificationReadState>>[] = [];
+    const notifications = state({
+      listNotifications: async () => ({
+        items: [item('n4'), item('n3'), item('n1')],
+        nextCursor: null,
+      }),
+      notificationReadState: (from?: unknown) => {
+        if (!from) return Promise.resolve(readState(1));
+        reads.push(held());
+        return reads.at(-1)!.promise;
+      },
+      deleteNotification: async () => null,
+    });
+    const answer = (id: string) => ({ ...readState(1), firstUnreadId: id });
+    await notifications.reload();
+    // The marker still names n2, deleted before the section opened.
+    notifications.openMarker(answer('n2'));
+    reads[0]!.resolve(answer('n2'));
+    await settle();
+    const jump = notifications.loadUntilUnread();
+    await settle();
+    reads[1]!.resolve(answer('n2'));
+    await settle();
+    // No page is left: the last read is out when n3 is deleted, and it
+    // answers as read before the deletion.
+    expect(reads).toHaveLength(3);
+    await notifications.remove('n3');
+    reads[2]!.resolve(answer('n3'));
+    await settle();
+    for (const read of reads.slice(3)) read.resolve(answer('n4'));
+    await settle();
+    for (const read of reads.slice(3)) read.resolve(answer('n4'));
+    expect(await jump).toBe('n4');
+    notifications.dispose();
+  });
+
   it('asks the marker again after a failed read, but not after a cancelled one', async () => {
     vi.useFakeTimers();
     let asks = 0;

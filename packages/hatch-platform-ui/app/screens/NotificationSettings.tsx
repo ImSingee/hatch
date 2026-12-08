@@ -98,6 +98,9 @@ function PushSettings(props: { ctx: Ctx; push: HostPush }) {
       offs.set(untracked(offs) + 1);
       device.set(undefined);
       deviceFailed.set(null);
+      // No device to rename once push is off: the dialog and its draft go.
+      renaming.set(false);
+      name.set('');
     }
   };
   const readState = oneAtATime(async () => {
