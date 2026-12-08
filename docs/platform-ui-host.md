@@ -636,23 +636,27 @@ asks `GetNotificationReadState` to count from it: `after`
 `read_through_at`), or `after_time` (`read_through_at` alone) for a reader
 who had read none yet, whose position is a time with no notification read
 at it. Leaving both out means the reader's own position as it stands, so
-neither form falls back to it on an instance that supports them. An
-instance from before them ignores both and counts from the reader's own
-position, without saying so: there the marker goes once this device or
-another marks the stream read. The count and the first unread one are
-the instance's from that position, so they hold after this device (or
+neither form falls back to it. The count and the first unread one are the
+instance's from that position, so they hold after this device (or
 another) marks the stream read, and leave out recalled notifications and
 the user's own as the read state does; the answer's `read_through_*` stay
 the reader's own. Should an instance send no `read_through_at`, the marker
-stays as the section opened. Web and Mobile count from the reader's own
-position. It asks again,
-one request at a time with the newest answer kept, after every
-`notification.created`, `.updated`, `.deleted` and `.read` event, every
-`resync`, every delete or answer made here and every reload of the stream.
-The divider stands over the first unread one once the stream lists it;
-the jump loads older pages until it is listed, asking again after each
-page, so one deleted meanwhile gives way to the next (it says the first
-unread one is too far back only after `JUMP_PAGES` pages). A notification
+stays as the section opened. An instance from before `after` and
+`after_time` ignores them (Connect JSON skips unknown fields) and counts
+from the reader's own position without saying so: there the marker goes
+once this device marks the stream read, 600 ms after its end shows, or
+another device does. Web and Mobile count from the reader's own position.
+It asks again, one request at a time with the newest answer kept, after
+every `notification.created`, `.updated`, `.deleted` and `.read` event,
+every `resync`, every delete or answer made here and every reload of the
+stream, and after a read that failed, waiting longer each time (1 s, up
+to 30 s) until one answers or the section hides. The divider stands over
+the first unread one once the stream lists it. The jump asks again
+first, then loads older pages until that one is listed, asking again
+after each page and once more when none is left, so one deleted
+meanwhile, or before with the answer still out, gives way to the next (it
+says the first unread one is too far back only after `JUMP_PAGES` pages,
+or when no page is left and the answer still names one not listed). A notification
 that arrives or that an edit moves to the newest while the section shows
 counts as unread below, as the instance counts it. Deleted notifications
 are remembered only so that a read that began before the deletion never

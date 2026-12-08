@@ -2,7 +2,8 @@
  * RFC 3339 date-times, as read positions carry them: a calendar date, a
  * time of day and an explicit offset (`Z` or `±hh:mm`). A date JavaScript
  * would roll into the next month (`2026-02-30`), a time with no offset
- * (read in the host's time zone) and a date alone are refused.
+ * (read in the host's time zone), a date alone and a time before year 1
+ * (which PostgreSQL cannot store) are refused.
  */
 const RFC3339 =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-](\d{2}):(\d{2}))$/;
@@ -33,5 +34,6 @@ export function parseRfc3339(value: string): Date | null {
   )
     return null;
   const at = new Date(value);
-  return Number.isNaN(at.getTime()) ? null : at;
+  // Year 1 on (in UTC), as PostgreSQL stores times.
+  return Number.isNaN(at.getTime()) || at.getUTCFullYear() < 1 ? null : at;
 }

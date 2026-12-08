@@ -1451,6 +1451,7 @@ hatch notification list --reply-state awaiting
 hatch notification list --order activity
 hatch notification unread
 hatch notification unread --after-id <notification-id> --after-at <activity-time>
+hatch notification unread --after-time <time>
 hatch notification mark-read --latest
 hatch notification mark-read --through <notification-id> --at <activity-time>
 ```

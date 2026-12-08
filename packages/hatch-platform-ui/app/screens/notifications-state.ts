@@ -33,6 +33,10 @@ export const JUMP_PAGES = 20;
  * longest. */
 const RETRY_MS = 1_000;
 const MAX_RETRY_MS = 30_000;
+/** The unread marker's first wait before it is asked again after a
+ * failed read, and its longest. */
+const MARKER_RETRY_MS = 1_000;
+const MAX_MARKER_RETRY_MS = 30_000;
 /** How often a refused token is checked for the host's replacement. */
 const TOKEN_POLL_MS = 2_000;
 
@@ -176,16 +180,34 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
   let markFrom: ReadFrom | null = null;
   /** The read state counted from it: the unread marker. */
   const marker = signal<NotificationReadState | null>(null);
+  /** A failed marker read is asked again after this long, longer each
+   * time, until one answers or the marker closes. */
+  let markerWait = MARKER_RETRY_MS;
+  let markerRetry: ReturnType<typeof setTimeout> | undefined;
+  const stopMarkerRetry = () => {
+    clearTimeout(markerRetry);
+    markerRetry = undefined;
+  };
   /** Asks the marker again; one at a time, so the newest answer lands
    * last. */
-  const refreshMarker = oneAtATime(async () => {
+  const refreshMarker: () => Promise<void> = oneAtATime(async () => {
     const from = markFrom;
     if (!from) return;
     try {
       const state = await ctx.instance.notificationReadState(from);
-      if (markFrom === from) marker.set(state);
+      if (markFrom !== from) return;
+      marker.set(state);
+      stopMarkerRetry();
+      markerWait = MARKER_RETRY_MS;
     } catch {
-      // Kept until the next change asks again.
+      // What it shows may be out of date (a deletion it missed): asked
+      // again, without waiting for the next change.
+      if (markFrom !== from || markerRetry !== undefined) return;
+      markerRetry = setTimeout(() => {
+        markerRetry = undefined;
+        void refreshMarker();
+      }, markerWait);
+      markerWait = Math.min(markerWait * 2, MAX_MARKER_RETRY_MS);
     }
   });
   /** The section shows: the marker counts from where the reader's read
@@ -203,6 +225,8 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     markerOpen = false;
     markFrom = null;
     marker.set(null);
+    stopMarkerRetry();
+    markerWait = MARKER_RETRY_MS;
   };
   /** Asks every read state shown again. */
   const refreshReads = () => {
@@ -293,11 +317,13 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
 
   /**
    * Loads older pages until the marker's first unread one is listed, at
-   * most `JUMP_PAGES`, asking the marker again after each: one deleted
-   * meanwhile gives way to the next. Its id; `null` when none is left
-   * unread, `undefined` when it lies further back than the pages loaded.
+   * most `JUMP_PAGES`, asking the marker first and again after each page:
+   * one deleted meanwhile (or before, with the answer still out) gives way
+   * to the next. Its id; `null` when none is left unread, `undefined` when
+   * it lies further back than the pages loaded.
    */
   const loadUntilUnread = async (): Promise<string | null | undefined> => {
+    await refreshMarker();
     const listed = () => {
       const id = untracked(marker)?.firstUnreadId ?? null;
       return id === null || untracked(list).some((item) => item.id === id)

@@ -163,7 +163,10 @@ function tokensOf(text: string): Token[] {
  * `text`, the source of `source`, with its imports renamed to the copies
  * named in `files` (source name to copy name). Only a static import or
  * export of `./name` with `name` in `files` passes: any other module, a
- * package, a dynamic `import()` or a `require()` is refused.
+ * package, a dynamic `import()` or a `require()` is refused. The copies are
+ * our own sources, so the lexer is not hardened against evasion: a regex
+ * literal right after `)` reads as division, and an aliased or qualified
+ * `require` (`const r = require`, `globalThis.require`) is not caught.
  */
 export function renamedImports(
   text: string,

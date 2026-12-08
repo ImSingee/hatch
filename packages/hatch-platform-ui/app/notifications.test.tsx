@@ -225,6 +225,11 @@ type Server = {
   onList?: (request: Record<string, unknown>, when: 'before' | 'after') => void;
   /** Runs as the read state is asked for, before it is counted. */
   onReadState?: () => void;
+  /** Reading the read state from a position given (the unread marker)
+   * fails this many more times. */
+  markerFails?: number;
+  /** The next read of the marker answers this late, in real time. */
+  markerDelay?: number;
 };
 
 const positionOf = (item: Item): Position => ({
@@ -432,9 +437,20 @@ function instance(unread = 4): Server {
               ],
             },
           };
-        case 'GetNotificationReadState':
+        case 'GetNotificationReadState': {
+          const marker = Boolean(body.after || body.afterTime);
+          if (marker && server.markerFails) {
+            server.markerFails -= 1;
+            return {
+              status: 503,
+              body: { code: 'unavailable', message: 'The instance failed.' },
+            };
+          }
+          const delay = marker ? (server.markerDelay ?? 0) : 0;
+          if (marker) server.markerDelay = 0;
           server.onReadState?.();
-          return { body: readState(body) };
+          return { delay, body: readState(body) };
+        }
         case 'MarkNotificationsRead':
           if (server.markFails) {
             server.markFails -= 1;
@@ -976,6 +992,70 @@ test('counts an unread one deleted in a page not loaded, and jumps past a delete
   await deleteElsewhere(app, server, 'old2');
   await app.waitFor('text:56 unread below');
   expect(readingBelow(app, '56 unread below')).toBe('Reading 3');
+});
+
+/** 24 notifications on one page, the last 20 unread, from Reading 4. */
+function oneFullPage(): Server {
+  const server = instance(0);
+  server.items.unshift(...readings().slice(0, 20));
+  readAllBut(server, 20);
+  return server;
+}
+
+test('asks the marker again after failed reads, and jumps past a first one deleted then', async () => {
+  const server = oneFullPage();
+  const app = await openNotifications(server);
+  await app.waitFor('text:20 unread · Jump to where you left off');
+  // This device's mark has landed: only the marker still counts them.
+  await app.waitUntil(() => server.rpc('MarkNotificationsRead').length > 0);
+  // The marker's reads after the deletion fail.
+  server.markerFails = 2;
+  await deleteElsewhere(app, server, 'old4');
+  await app.waitFor('text:19 unread · Jump to where you left off');
+  await app.press('text:19 unread · Jump to where you left off');
+  await app.waitFor('text:19 unread below');
+  expect(readingBelow(app, '19 unread below')).toBe('Reading 5');
+  expect(
+    app.shows('text:The first unread notification is too far back to load.'),
+  ).toBe(false);
+});
+
+test('jumps past a first one deleted while the marker is asked again', async () => {
+  const server = oneFullPage();
+  const app = await openNotifications(server);
+  await app.waitFor('text:20 unread · Jump to where you left off');
+  await app.waitUntil(() => server.rpc('MarkNotificationsRead').length > 0);
+  // The marker answers late (within the request timeout) after the
+  // deletion; the stream already left Reading 4 out.
+  server.markerDelay = 20_000;
+  server.items = server.items.filter((item) => item.id !== 'old4');
+  server.events.push(
+    JSON.stringify({ type: 'notification.deleted', notificationId: 'old4' }),
+  );
+  const lists = server.rpc('ListNotifications').length;
+  for (
+    let step = 0;
+    step < 80 && server.rpc('ListNotifications').length === lists;
+    step += 1
+  )
+    await app.wait(500);
+  await app.press('text:20 unread · Jump to where you left off');
+  // The jump waits for the marker's late answer.
+  await app.wait(25_000);
+  await app.waitFor('text:19 unread below');
+  expect(readingBelow(app, '19 unread below')).toBe('Reading 5');
+  expect(
+    app.shows('text:The first unread notification is too far back to load.'),
+  ).toBe(false);
+});
+
+test('keeps the divider after failed marker reads when the first unread is deleted', async () => {
+  const server = instance(3);
+  const app = await openNotifications(server);
+  await app.waitFor('text:3 unread below');
+  server.markerFails = 2;
+  await deleteElsewhere(app, server, 'n2');
+  await app.waitFor('text:2 unread below');
 });
 
 test('counts once a deletion made between the stream and read state reads', async () => {

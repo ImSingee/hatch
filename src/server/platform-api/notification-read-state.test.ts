@@ -95,6 +95,9 @@ describe('GetNotificationReadState', () => {
       // Not rolled into the next month, nor read in the server's zone.
       { afterTime: '2026-02-30T00:00:00Z' },
       { afterTime: '2026-12-07T08:00:00' },
+      // Before year 1, which the database cannot store.
+      { afterTime: '0000-06-01T00:00:00Z' },
+      { afterTime: '0001-01-01T00:00:00+01:00' },
       { after: { notificationId: 'n7', activityAt: '2026-02-30T09:04:00Z' } },
     ])
       expect(await readState(body)).toMatchObject({
