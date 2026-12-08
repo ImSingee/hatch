@@ -7,7 +7,16 @@
 import { locale, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
-import { Card, Each, Heading, Stack, Text, memo } from '@hatch/ui';
+import {
+  Button,
+  Card,
+  Each,
+  Heading,
+  Row,
+  Stack,
+  Text,
+  memo,
+} from '@hatch/ui';
 import type { BadgeProps } from '@hatch/ui';
 import * as CardUi from '@hatch/ui/card';
 import type { CardLabels } from '@hatch/ui/card';
@@ -23,6 +32,30 @@ import type {
 } from '../core/shared/content.gen';
 import { describeAnswers } from '../core/shared/reply.gen';
 import type { ReplyAnswers, ReplyForm } from '../core/shared/reply.gen';
+
+/** A read that failed over what is still shown (an older read, or the
+ * rest of the page): what failed, why, and Retry. */
+export function RetryNote(props: {
+  title: string;
+  description: string;
+  onRetry: () => void;
+}) {
+  return (
+    <Card padding="sm">
+      <Row gap="sm" justify="between" wrap>
+        <Stack gap="none">
+          <Text size="sm" weight="strong">
+            {props.title}
+          </Text>
+          <Text size="sm" tone="muted">
+            {props.description}
+          </Text>
+        </Stack>
+        <Button size="sm" label={t('app.retry')} onPress={props.onRetry} />
+      </Row>
+    </Card>
+  );
+}
 
 /** The card's own words in the user's language. */
 export function cardLabels(): Partial<CardLabels> {

@@ -46,6 +46,7 @@ import {
   answerText,
   asksInline,
   notificationTime,
+  RetryNote,
 } from './notification-parts';
 
 /** A version as this page lists it. */
@@ -125,25 +126,51 @@ export function NotificationHistory(props: {
     else failed.set(error);
   };
 
-  /** Counts the reads from the first page: an earlier page asked before
-   * one began follows a cursor that read no longer gives. */
-  const reads = { count: 0 };
+  /** Counts the first pages shown: a page Show earlier asked before one
+   * replaced the list follows a cursor that list no longer gives. */
+  const shown = { count: 0, cursor: null as string | null };
 
   // Read again whole after an edit: kept versions are never paired with a
   // newer notification.
   const load = oneAtATime(async () => {
-    reads.count += 1;
     try {
-      const item = await ctx.instance.notification(id, controller.signal);
-      const page = await ctx.instance.notificationVersions(
-        id,
-        null,
-        controller.signal,
-      );
+      let item: NotificationDetail;
+      let page: Awaited<ReturnType<typeof ctx.instance.notificationVersions>>;
+      for (let attempt = 1; ; attempt += 1) {
+        item = await ctx.instance.notification(id, controller.signal);
+        page = await ctx.instance.notificationVersions(
+          id,
+          null,
+          controller.signal,
+        );
+        // An edit between the two reads kept the version read as current:
+        // read both again, so none shows twice and the new one is there.
+        const newest = page.versions[0]?.revision ?? 0;
+        if (newest < item.revision || attempt === 3) break;
+      }
+      const kept = earlier();
+      const unchanged =
+        current()?.revision === item.revision &&
+        page.nextCursor === shown.cursor &&
+        page.versions.every(
+          (entry, index) => kept[index]?.revision === entry.revision,
+        );
       current.set(item);
-      earlier.set(page.versions);
-      answers.set(page.answers);
-      cursor.set(page.nextCursor);
+      if (unchanged) {
+        // The same first page: the earlier pages shown, and where Show
+        // earlier goes on, stand. Its answers are the newest.
+        const rounds = new Set(page.answers.map((answer) => answer.round));
+        answers.set([
+          ...page.answers,
+          ...answers().filter((answer) => !rounds.has(answer.round)),
+        ]);
+      } else {
+        shown.count += 1;
+        shown.cursor = page.nextCursor;
+        earlier.set(page.versions);
+        answers.set(page.answers);
+        cursor.set(page.nextCursor);
+      }
       failed.set(null);
     } catch (error) {
       fail(error);
@@ -160,7 +187,7 @@ export function NotificationHistory(props: {
   const more = async () => {
     const from = cursor();
     if (!from || loadingMore()) return;
-    const read = reads.count;
+    const read = shown.count;
     loadingMore.set(true);
     try {
       const page = await ctx.instance.notificationVersions(
@@ -168,14 +195,14 @@ export function NotificationHistory(props: {
         from,
         controller.signal,
       );
-      // The history was read again meanwhile: its own first page and
-      // cursor stand, and Show earlier goes on from there.
-      if (read !== reads.count) return;
+      // Another first page replaced the list meanwhile: its own cursor
+      // stands, and Show earlier goes on from there.
+      if (read !== shown.count) return;
       earlier.set([...earlier(), ...page.versions]);
       answers.set([...answers(), ...page.answers]);
       cursor.set(page.nextCursor);
     } catch (error) {
-      if (!isCancelled(error) && read === reads.count)
+      if (!isCancelled(error) && read === shown.count)
         Toast.error(t('notifications.versionsFailed'), errorText(error));
     } finally {
       loadingMore.set(false);
@@ -251,6 +278,16 @@ export function NotificationHistory(props: {
         >
           {(item) => (
             <Stack gap="lg" align="stretch">
+              {/* Read again and failed: what was read stays, under it. */}
+              <If when={failed()}>
+                {(error) => (
+                  <RetryNote
+                    title={t('notifications.detailRefreshFailed')}
+                    description={errorText(error())}
+                    onRetry={() => void load()}
+                  />
+                )}
+              </If>
               <If when={item().recalledAt}>
                 {(at) => (
                   <Card padding="sm">

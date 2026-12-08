@@ -262,6 +262,7 @@
     "cancel": "取消",
     "detailTitle": "通知",
     "detailFailed": "无法加载这条通知",
+    "detailRefreshFailed": "无法重新读取这条通知",
     "notFoundTitle": "找不到这条通知",
     "notFoundDescription": "它已被删除，或已从此实例的历史中过期。",
     "recalled": "已撤回",

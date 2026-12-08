@@ -262,6 +262,7 @@
     "cancel": "Cancel",
     "detailTitle": "Notification",
     "detailFailed": "Couldn't load this notification",
+    "detailRefreshFailed": "Couldn't read this notification again",
     "notFoundTitle": "Notification not found",
     "notFoundDescription": "It was deleted or has expired from history on this instance.",
     "recalled": "Recalled",

@@ -177,6 +177,8 @@ type Server = {
   network: OpenOptions['network'];
   /** Answers are refused as stale (answered elsewhere, or changed). */
   refuseAnswers?: boolean;
+  /** Reading a notification fails. */
+  detailFails?: boolean;
   /** The versions' pages, where a test pages them. */
   revisions?: (request: Record<string, unknown>) => StubResponse;
   /** The next read of the App answers this late, in real time (the
@@ -278,6 +280,11 @@ function instance(unread = 4): Server {
           };
         }
         case 'GetNotification': {
+          if (server.detailFails)
+            return {
+              status: 500,
+              body: { code: 'internal', message: 'The instance failed.' },
+            };
           const item = find(body.id);
           return item
             ? {
@@ -548,6 +555,50 @@ test('answers a reply form on the detail, and lists its deliveries', async () =>
   });
   await app.waitFor(
     'text:Avery Example answered “Pick today” in the desktop app',
+  );
+});
+
+test('says when the detail or history shown could not be read again, and reads it on Retry', async () => {
+  const server = instance();
+  const app = await openNotifications(server);
+  await app.press('text:Answer');
+  await app.waitFor('text:Wait a week');
+  const refresh = async () => {
+    server.detailFails = true;
+    server.events.push(
+      JSON.stringify({
+        type: 'notification.delivery.updated',
+        notificationId: 'n3',
+      }),
+    );
+    await app.wait(40_000);
+    await app.waitFor("text:Couldn't read this notification again");
+  };
+  await refresh();
+  // What was read stays, under the error.
+  expect(app.shows('text:Wait a week')).toBe(true);
+  server.detailFails = false;
+  await app.press('text:Try again');
+  await app.waitUntil(
+    () => !app.shows("text:Couldn't read this notification again"),
+  );
+  await app.back();
+  await app.press('text:Edited once · View history');
+  await app.waitFor('text:Original');
+  server.events.push(
+    JSON.stringify({
+      type: 'notification.delivery.updated',
+      notificationId: 'n4',
+    }),
+  );
+  server.detailFails = true;
+  await app.wait(40_000);
+  await app.waitFor("text:Couldn't read this notification again");
+  expect(app.shows('text:Original')).toBe(true);
+  server.detailFails = false;
+  await app.press('text:Try again');
+  await app.waitUntil(
+    () => !app.shows("text:Couldn't read this notification again"),
   );
 });
 
@@ -1014,6 +1065,131 @@ test('pages earlier versions on from a history read again meanwhile', async () =
   await app.waitFor('text:Version 1 of the tomatoes.');
 });
 
+/** The tomatoes' history a version a page, at `revision`, for the paging
+ * tests: `delay` (in real time: the network's) for each read. */
+function pagedHistory(
+  server: Server,
+  revision: number,
+  delay: (cursor: string | null) => number = () => 0,
+) {
+  const tomatoes = server.items.find((item) => item.id === 'n4')!;
+  Object.assign(tomatoes, { revision, earlierVersions: revision - 1 });
+  const version = (revision: number) => ({
+    revision,
+    format: 'text',
+    title: 'Tomatoes are ripe',
+    body: `Version ${revision} of the tomatoes.`,
+    replyRound: 1,
+    activityAt: at(revision),
+    replacedAt: at(revision + 1),
+  });
+  server.revisions = (request) => {
+    const cursor = request.cursor ? String(request.cursor) : null;
+    const before = cursor
+      ? Number(cursor.slice(1)) - 1
+      : (tomatoes.revision as number) - 1;
+    return {
+      delay: delay(cursor),
+      body: {
+        revisions: [version(before)],
+        ...(before > 1 ? { nextCursor: `r${before}` } : {}),
+      },
+    };
+  };
+  return tomatoes;
+}
+
+test('leaves out an earlier page asked while the history was being read again', async () => {
+  const server = instance();
+  // Once the edit lands, the first page answers late, and the page Show
+  // earlier asks meanwhile later still (on the test's clock).
+  let slow = false;
+  const tomatoes = pagedHistory(server, 3, (cursor) =>
+    !slow ? 0 : cursor ? 20_000 : 10_000,
+  );
+  const app = await openNotifications(server);
+  await app.press('text:Edited 2 times · View history');
+  await app.waitFor('text:Version 2 of the tomatoes.');
+  slow = true;
+  Object.assign(tomatoes, {
+    revision: 4,
+    earlierVersions: 3,
+    body: 'Bed 3 has 20 ripe tomatoes.',
+  });
+  server.events.push(
+    JSON.stringify({ type: 'notification.updated', notificationId: 'n4' }),
+  );
+  const firstPages = () =>
+    server.rpc('ListNotificationRevisions').filter((body) => !body.cursor)
+      .length;
+  // Until the event stream reconnects and the history is read again.
+  for (let step = 0; step < 80 && firstPages() < 2; step += 1)
+    await app.wait(500);
+  expect(firstPages()).toBe(2);
+  // Show earlier while the history is read again: it asks from the old
+  // first page's cursor.
+  await app.press('text:Show earlier versions');
+  expect(server.rpc('ListNotificationRevisions').at(-1)?.cursor).toBe('r2');
+  await app.wait(12_000);
+  await app.waitFor('text:Version 3 of the tomatoes.');
+  await app.wait(12_000);
+  // That page (versions before 2) is left out; Show earlier goes on from
+  // the new first page.
+  expect(app.shows('text:Version 1 of the tomatoes.')).toBe(false);
+  slow = false;
+  await app.press('text:Show earlier versions');
+  await app.waitFor('text:Version 2 of the tomatoes.');
+  await app.press('text:Show earlier versions');
+  await app.waitFor('text:Version 1 of the tomatoes.');
+});
+
+test('keeps the earlier versions shown when the history is read again unchanged', async () => {
+  const server = instance();
+  pagedHistory(server, 3);
+  const app = await openNotifications(server);
+  await app.press('text:Edited 2 times · View history');
+  await app.waitFor('text:Version 2 of the tomatoes.');
+  await app.press('text:Show earlier versions');
+  await app.waitFor('text:Version 1 of the tomatoes.');
+  expect(app.shows('text:Show earlier versions')).toBe(false);
+  server.events.push(
+    JSON.stringify({
+      type: 'notification.delivery.updated',
+      notificationId: 'n4',
+    }),
+  );
+  const reads = server.rpc('GetNotification').length;
+  await app.wait(40_000);
+  await app.waitUntil(() => server.rpc('GetNotification').length > reads);
+  await app.wait(500);
+  expect(app.shows('text:Version 1 of the tomatoes.')).toBe(true);
+  expect(app.shows('text:Show earlier versions')).toBe(false);
+});
+
+test('reads the history again when an edit lands between its two reads', async () => {
+  const server = instance();
+  const tomatoes = pagedHistory(server, 3);
+  const pages = server.revisions!;
+  let edited = false;
+  server.revisions = (request) => {
+    // The edit saves version 3 after the notification was read at it.
+    if (!edited) {
+      edited = true;
+      Object.assign(tomatoes, {
+        revision: 4,
+        earlierVersions: 3,
+        body: 'Bed 3 has 20 ripe tomatoes.',
+      });
+    }
+    return pages(request);
+  };
+  const app = await openNotifications(server);
+  await app.press('text:Edited 2 times · View history');
+  await app.waitFor('text:Version 3 of the tomatoes.');
+  await app.waitFor('text:Bed 3 has 20 ripe tomatoes.');
+  expect(app.shows('text:4 versions')).toBe(true);
+});
+
 test('opens an App a notification links to, at its route, past a search', async () => {
   const server = instance();
   const app = await openNotifications(server, {
@@ -1090,6 +1266,42 @@ test('turns push on through the host, and offers the settings when refused', asy
       .calls()
       .some((call) => call.name === 'hatch.host.push.openSettings'),
   );
+});
+
+test('keeps a push change the host reported over an older read', async () => {
+  // Push turns on while the read is out; then the read answers as before.
+  const app: App = await openNotifications(instance(), {
+    host: host(['push'], {
+      'hatch.host.push.get': async () => {
+        await app.host.send('hatch.host.push.changed', {
+          enabled: true,
+          permission: 'granted',
+        });
+        return { enabled: false, permission: 'prompt' };
+      },
+    }),
+  });
+  await app.press('label:Notification settings');
+  await app.waitFor('text:Avery’s Mac');
+  await app.wait(500);
+  expect(app.shows('text:Avery’s Mac')).toBe(true);
+});
+
+test('reads push settings again on Try again after the host failed', async () => {
+  let fails = true;
+  const app = await openNotifications(instance(), {
+    host: host(['push'], {
+      'hatch.host.push.get': () => {
+        if (fails) throw new Error('The host failed.');
+        return { enabled: true, permission: 'granted' };
+      },
+    }),
+  });
+  await app.press('label:Notification settings');
+  await app.waitFor("text:Couldn't read push settings on this device");
+  fails = false;
+  await app.press('text:Try again');
+  await app.waitFor('text:Avery’s Mac');
 });
 
 test('says push needs another build where the host has none', async () => {

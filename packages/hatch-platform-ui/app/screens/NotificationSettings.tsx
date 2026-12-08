@@ -34,6 +34,7 @@ import type { HostPush } from '../host/api';
 import type { PushState } from '../host/contract';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
+import { RetryNote } from './notification-parts';
 
 /** The longest device name the instance takes. */
 const MAX_NAME = 80;
@@ -76,17 +77,23 @@ function PushSettings(props: { ctx: Ctx; push: HostPush }) {
       if (!isCancelled(error)) deviceFailed.set(error);
     }
   });
+  /** Counts the states shown: a read is older than any shown after it
+   * began (a change the host reported, or what turning push on answered). */
+  let shown = 0;
   const show = (next: PushState) => {
+    shown += 1;
     state.set(next);
     stateFailed.set(null);
     if (next.enabled) void readDevice();
     else device.set(undefined);
   };
   const readState = oneAtATime(async () => {
+    const before = shown;
     try {
-      show(await push.get());
+      const next = await push.get();
+      if (shown === before) show(next);
     } catch (error) {
-      stateFailed.set(error);
+      if (shown === before) stateFailed.set(error);
     }
   });
   void readState();
@@ -224,27 +231,19 @@ function PushSettings(props: { ctx: Ctx; push: HostPush }) {
         </If>
         <If when={stateFailed()}>
           {(error) => (
-            <EmptyState
-              compact
+            <RetryNote
               title={t('notifications.settings.stateFailed')}
               description={errorText(error())}
-              action={{
-                label: t('app.retry'),
-                onPress: () => void readState(),
-              }}
+              onRetry={() => void readState()}
             />
           )}
         </If>
         <If when={deviceFailed()}>
           {(error) => (
-            <EmptyState
-              compact
+            <RetryNote
               title={t('notifications.settings.deviceFailed')}
               description={errorText(error())}
-              action={{
-                label: t('app.retry'),
-                onPress: () => void readDevice(),
-              }}
+              onRetry={() => void readDevice()}
             />
           )}
         </If>

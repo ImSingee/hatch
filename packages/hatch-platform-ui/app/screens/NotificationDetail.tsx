@@ -49,6 +49,7 @@ import {
   priorityBadge,
   sourceLine,
   statusBadge,
+  RetryNote,
 } from './notification-parts';
 
 export function NotificationDetail(props: {
@@ -153,7 +154,21 @@ export function NotificationDetail(props: {
             )
           }
         >
-          {(item) => <Body item={item} actions={actions} />}
+          {(item) => (
+            <Stack gap="lg" align="stretch">
+              {/* Read again and failed: what was read stays, under it. */}
+              <If when={failed()}>
+                {(error) => (
+                  <RetryNote
+                    title={t('notifications.detailRefreshFailed')}
+                    description={errorText(error())}
+                    onRetry={() => void load()}
+                  />
+                )}
+              </If>
+              <Body item={item} actions={actions} />
+            </Stack>
+          )}
         </If>
       </If>
     </Page>
