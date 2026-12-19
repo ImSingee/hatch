@@ -16,6 +16,9 @@ pub struct Reply {
     headers: Vec<(String, String)>,
     body: Vec<u8>,
     delay: Duration,
+    /// Sends no length and keeps sending after `body` until the client
+    /// hangs up (at most 10 s): an answer with no end in sight.
+    endless: bool,
 }
 
 impl Reply {
@@ -34,6 +37,7 @@ impl Reply {
             headers: Vec::new(),
             body,
             delay: Duration::ZERO,
+            endless: false,
         }
     }
 
@@ -45,6 +49,11 @@ impl Reply {
 
     pub fn delayed(mut self, delay: Duration) -> Self {
         self.delay = delay;
+        self
+    }
+
+    pub fn endless(mut self) -> Self {
+        self.endless = true;
         self
     }
 }
@@ -208,15 +217,23 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
         std::thread::sleep(reply.delay);
     }
     let mut response = format!(
-        "HTTP/1.1 {} X\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: close\r\n",
-        reply.status,
-        reply.content_type,
-        reply.body.len()
+        "HTTP/1.1 {} X\r\ncontent-type: {}\r\nconnection: close\r\n",
+        reply.status, reply.content_type,
     );
+    if !reply.endless {
+        response.push_str(&format!("content-length: {}\r\n", reply.body.len()));
+    }
     for (name, value) in &reply.headers {
         response.push_str(&format!("{name}: {value}\r\n"));
     }
     response.push_str("\r\n");
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.write_all(&reply.body);
+    if reply.endless {
+        let started = std::time::Instant::now();
+        let more = vec![b' '; 64 * 1024];
+        while started.elapsed() < Duration::from_secs(10) && stream.write_all(&more).is_ok() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }

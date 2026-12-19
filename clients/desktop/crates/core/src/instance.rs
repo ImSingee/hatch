@@ -142,21 +142,33 @@ fn rpc_url(origin: &str, method: &str) -> String {
     format!("{origin}/api/rpc/hatch.platform.v1.{method}")
 }
 
-/// Reads at most [`MAX_SMALL_BODY`] bytes of an answer as JSON; `Null` when
-/// it is not JSON or too long.
-async fn small_json(response: reqwest::Response) -> Value {
+/// An answer's body, read piece by piece; `None` once it passes
+/// [`MAX_SMALL_BODY`] (stopping there, whatever length it gave or did not
+/// give) or fails.
+async fn small_body(mut response: reqwest::Response) -> Option<Vec<u8>> {
     if response
         .content_length()
         .is_some_and(|length| length > MAX_SMALL_BODY as u64)
     {
-        return Value::Null;
+        return None;
     }
-    match response.bytes().await {
-        Ok(bytes) if bytes.len() <= MAX_SMALL_BODY => {
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if body.len() + chunk.len() > MAX_SMALL_BODY {
+            return None;
         }
-        _ => Value::Null,
+        body.extend_from_slice(&chunk);
     }
+    Some(body)
+}
+
+/// Reads at most [`MAX_SMALL_BODY`] bytes of an answer as JSON; `Null` when
+/// it is not JSON or too long.
+async fn small_json(response: reqwest::Response) -> Value {
+    small_body(response)
+        .await
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or(Value::Null)
 }
 
 /// The host's requests to instances.
@@ -302,10 +314,7 @@ impl Instances {
         if !response.status().is_success() {
             return None;
         }
-        let bytes = response.bytes().await.ok()?;
-        if bytes.len() > MAX_SMALL_BODY {
-            return None;
-        }
+        let bytes = small_body(response).await?;
         let first = read_connect_stream(&bytes).ok()?.into_iter().next()?;
         first.pointer("/package/hostApi/major")?.as_i64()
     }
@@ -453,6 +462,39 @@ fn read_status(status: u16, body: &Value) -> Result<User, StatusError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_server::{Reply, StubInstance};
+    use std::time::Instant;
+
+    /// An answer that never ends is read only to the limit: the host stops
+    /// there instead of holding all of it until the request times out.
+    #[test]
+    fn an_answer_with_no_end_is_read_only_to_the_limit() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let stub = StubInstance::start();
+        let refused = br#"{"code":"unauthenticated"}"#.to_vec();
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus",
+            Reply::bytes(401, "application/json", refused).endless(),
+        );
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.ServerService/GetPlatformUiPackage",
+            Reply::bytes(200, "application/connect+json", Vec::new()).endless(),
+        );
+        let instances = Instances::new(http_client("HatchDesktopTest/0"));
+        let started = Instant::now();
+        let probe = runtime.block_on(instances.probe(&stub.origin()));
+        assert_eq!(probe, Probe::NotHatch);
+        let major = runtime.block_on(instances.platform_ui_major(&stub.origin(), "t1"));
+        assert_eq!(major, None);
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "read to the end: {:?}",
+            started.elapsed()
+        );
+    }
 
     #[test]
     fn the_approval_page_must_be_the_instances_own() {

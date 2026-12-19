@@ -540,6 +540,45 @@ fn signing_out_revokes_forgets_and_shows_the_picker() {
 }
 
 #[test]
+fn a_session_signing_out_cannot_be_selected_again() {
+    let stub = StubInstance::start();
+    stub.route(
+        "POST /api/auth/sign-out",
+        Answer::json(200, json!({})).delayed(Duration::from_millis(1500)),
+    );
+    let origin = stub.origin();
+    let signed = fixture_with(signed_in(&origin, "t1"));
+    let engine = signed.engine();
+    let (tx, rx) = mpsc::channel();
+    signed.host.call(
+        engine,
+        SESSION_SIGN_OUT,
+        Value::Null,
+        Box::new(move |answer| {
+            let _ = tx.send(answer);
+        }),
+    );
+    signed.wait_until("the revocation", |_| {
+        stub.header_of("POST /api/auth/sign-out", "authorization")
+            .is_some()
+    });
+    // While the instance takes its time, Switch instance and the same one.
+    signed.call(engine, INSTANCES_CHOOSE, Value::Null).unwrap();
+    signed.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+    let again = signed
+        .call(
+            signed.engine(),
+            INSTANCES_SELECT,
+            json!({ "origin": origin }),
+        )
+        .unwrap();
+    assert_eq!(again["error"]["code"], "signed_out");
+    assert_eq!(signed.credentials.get(&origin).unwrap(), None);
+    let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
+    assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
+}
+
+#[test]
 fn signing_out_offline_still_forgets_the_session() {
     let closed = StubInstance::start();
     let origin = closed.origin();

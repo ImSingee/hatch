@@ -420,7 +420,14 @@ impl<S: Shell> Host<S> {
     }
 
     fn sign_out(self: &Arc<Self>, engine: EngineId, origin: String, reply: Reply) {
-        let token = self.state().store.session(&origin).map(|s| s.token);
+        // The token is forgotten here, before any request: while the
+        // instance takes its time, the picker cannot start an engine with it.
+        let token = {
+            let mut state = self.state();
+            let token = state.store.session(&origin).map(|s| s.token);
+            state.store.forget(&origin);
+            token
+        };
         let host = self.clone();
         self.runtime.spawn(async move {
             // 1. This device's push registration (none yet: contract 1.3).
@@ -431,8 +438,7 @@ impl<S: Shell> Host<S> {
                 log::warn!("hatch: {origin} did not revoke the session");
             }
             // 3. The engine's App sessions (contract 1.1, none yet).
-            // 4. The token, then the UI hears it is signed out.
-            host.state().store.forget(&origin);
+            // 4. The UI hears it is signed out.
             host.shell.send(engine, SESSION_CHANGED, Value::Null);
             reply(Ok(json!({ "signedOut": true })));
             if host.role(engine).is_some() {
