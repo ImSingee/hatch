@@ -621,11 +621,14 @@ link's path on the instance, with its query and fragment
 (`/agent/c1`, `/app/seed-swap#/orders/7`). Only a signed-in engine gets
 it; the picker never does.
 
-The host reads the link by the grammar of `packages/hatch-platform-api/deep-link.ts`,
-which the Web and the Mobile app share: `hatch://<path>`, or
-`hatch://<instance host>/<path>` naming an instance, at most 4,096
-characters. It finds the instance the link names among those it holds,
-by origin. A link that names none opens the one the app shows. Before it
+The host reads the link with `parseHatchLink` in
+`packages/hatch-platform-api/deep-link.ts`, the grammar the Web and the
+Mobile app share: `hatch://<path>[?instance=<origin>][#<fragment>]`, at
+most 4,096 characters. The URL's host is the path's first segment
+(`hatch://agent/c1` is the page `/agent/c1`, as is `hatch:///agent/c1`);
+only the `instance` query parameter names an instance, and the path the
+host sends is the link's without it (`hatchLinkPath`). It finds the
+instance the link names among those it holds, by origin. A link that names none opens the one the app shows. Before it
 leaves the instance it shows for another, the host asks the user, then
 stops this engine and starts one signed in to that instance, which gets
 the event once it listens. A link to an instance the host does not hold
@@ -639,6 +642,7 @@ The UI shows these pages, by the same table as the Mobile app
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/`, `/dashboard`, `/dashboards`                             | the Desk                                                                                                                                                                                     |
 | `/dashboard/<id>`                                            | the Desk on that dashboard (the one it opens on when the instance has no such one)                                                                                                           |
+| `/mobile/dashboard/<id>`                                     | the Desk on that dashboard (the phone's dashboard canvas; its other `/mobile` pages open nothing)                                                                                            |
 | `/apps`, `/app`                                              | Apps                                                                                                                                                                                         |
 | `/app/<slug>`, `/app/<slug>/embed`, with `#<route>`          | the App in Apps, at its route, as a pinned App opens: one that runs is shown where it is; on a host without Apps, its page offers Open in browser; a slug the instance does not list says so |
 | `/app/<slug>/manage`                                         | the App's details                                                                                                                                                                            |
@@ -649,9 +653,16 @@ The UI shows these pages, by the same table as the Mobile app
 
 Any other page of the instance (`/app/<slug>/data`, settings, documents)
 opens on the instance with `url.open` in the browser, as a chat link does.
-Nothing opens for a reserved root (`/api`, `/cli`, `/login`), an id or
-slug the pages do not take, or another Mobile app page under `/more`: the
-UI logs it and stays where it was. A link the host sends before the UI
+Nothing opens for a reserved root (`/api`, `/cli`, `/login`, in any
+letter case, as the instance routes them), an id or slug the pages do not
+take, or another Mobile app page under `/more` or `/mobile`: the UI logs
+it and stays where it was. A link to a section (`/`, `/apps`, `/agent`,
+`/notifications`) shows that section's own page, with any page pushed in
+it closed. A dashboard or an App's details opens on its section's own
+page; a notification opens over the page Notifications showed, as an
+opened push does, so back returns there. The
+path the event carries is at most 4,088 characters: what fits after
+`hatch://`. A link the host sends before the UI
 listens waits, as `push.opened` does; the UI listens as soon as it is
 signed in.
 

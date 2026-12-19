@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import {
+  HostContractError,
+  LINK_PATH_MAX,
+  readLinkOpen,
+} from '../app/host/contract';
 import { linkTarget, notificationLink, openableLink } from '../app/core/links';
 
 const ORIGIN = 'https://hatch.example.test';
@@ -165,6 +170,8 @@ describe('a page a hatch: link opens (link.open, 1.6)', () => {
       ['/', { kind: 'desk' }],
       ['/dashboards', { kind: 'desk' }],
       ['/dashboard/d1', { kind: 'desk', dashboardId: 'd1' }],
+      // The phone's dashboard canvas.
+      ['/mobile/dashboard/d1', { kind: 'desk', dashboardId: 'd1' }],
       ['/apps', { kind: 'apps' }],
       ['/app', { kind: 'apps' }],
       ['/app/seeds', { kind: 'app', slug: 'seeds', route: '' }],
@@ -216,6 +223,15 @@ describe('a page a hatch: link opens (link.open, 1.6)', () => {
       '/api/auth/handoffs/h1',
       '/cli/authorize',
       '/login',
+      // The instance routes reserved roots in any letter case.
+      '/CLI/authorize',
+      '/Login?next=/agent',
+      '/aPi/rpc',
+      // The phone's own pages.
+      '/mobile',
+      '/mobile/dashboard',
+      '/mobile/dashboard/d.1',
+      '/mobile/tabs',
       '/agent/c1?instance=other.example.test',
       '/agent/c%2F1',
       '/agent/../api',
@@ -233,5 +249,21 @@ describe('a page a hatch: link opens (link.open, 1.6)', () => {
         path,
         target: null,
       });
+  });
+
+  it('reads every path the event may carry', () => {
+    // The longest path `link.open` carries still fits in a `hatch:` link.
+    const longest = `/docs${'/abcdefgh'.repeat(Math.ceil(LINK_PATH_MAX / 9))}`
+      .slice(0, LINK_PATH_MAX)
+      .replace(/\/$/, 'x');
+    expect(longest).toHaveLength(LINK_PATH_MAX);
+    const { path } = readLinkOpen({ path: longest });
+    expect(linkTarget(path, ORIGIN)).toEqual({
+      kind: 'url',
+      url: `${ORIGIN}${longest}`,
+    });
+    expect(() => readLinkOpen({ path: `${longest}x` })).toThrow(
+      HostContractError,
+    );
   });
 });

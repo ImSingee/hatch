@@ -73,7 +73,7 @@ export function Agent(props: {
   ctx: Ctx;
   /** A chat to open, from a link: kept until the Agent takes it; `at`
    * tells one request from the next. */
-  opening?: () => { chatId: string; at: number } | null;
+  opening?: () => { chatId: string | null; at: number } | null;
   onOpening?: () => void;
 }) {
   const { ctx } = props;
@@ -191,6 +191,8 @@ export function Agent(props: {
     untracked(() => {
       askedFrom = null;
       seeking.set(request.chatId);
+      // The Agent's own page: the list, with no chat open over it.
+      if (request.chatId === null) select(null);
       props.onOpening?.();
     });
   });

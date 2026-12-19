@@ -184,7 +184,8 @@ const ID = /^[A-Za-z0-9_-]{1,256}$/;
  * `mobile/src/core/deep-link.ts`): `/` the Desk, `/dashboard/<id>`,
  * `/app/<slug>[#route]`, `/app/<slug>/manage`, `/agent/<id>`,
  * `/notifications/log/<id>`, the sections at `/apps`, `/agent`,
- * `/notifications`, and the Mobile app's notification history. Any other
+ * `/notifications`, the phone's `/mobile/dashboard/<id>` and the Mobile
+ * app's notification history. Any other
  * page of the instance opens outside, as `openableLink` allows. `null`:
  * nothing opens — a malformed path, a reserved root (`api`, `cli`,
  * `login`), a path that names an instance (the host resolves that), an id
@@ -209,6 +210,12 @@ export function linkTarget(path: string, origin: string): LinkTarget | null {
       if (first === 'dashboard' && count === 2)
         return ID.test(second) ? { kind: 'desk', dashboardId: second } : null;
       return outside();
+    case 'mobile':
+      // The phone's dashboard canvas: its dashboard on the Desk. Its other
+      // pages are the phone's own.
+      return second === 'dashboard' && count === 3 && ID.test(third)
+        ? { kind: 'desk', dashboardId: third }
+        : null;
     case 'apps':
       return count === 1 ? { kind: 'apps' } : outside();
     case 'app':

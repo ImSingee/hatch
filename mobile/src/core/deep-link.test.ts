@@ -106,6 +106,8 @@ describe('deep links', () => {
       'hatch://api/auth/handoffs/consume',
       'hatch://cli/authorize?user_code=X',
       'hatch://login',
+      'hatch://CLI/authorize?user_code=X',
+      'hatch://Login?next=/agent',
       'hatch://app/bad!slug',
       'hatch://app/a.b',
       'hatch://agent/%2e%2e',
@@ -162,6 +164,9 @@ describe('deep links', () => {
       null,
     );
     expect(instanceLink(`${origin}/app/%2e%2e/api/rpc`, origin)).toBeNull();
+    // The instance routes reserved roots in any letter case.
+    expect(instanceLink(`${origin}/CLI/authorize`, origin)).toBeNull();
+    expect(instanceLink(`${origin}/aPi/rpc`, origin)).toBeNull();
     expect(resolveLink('hatch://apps', null)?.target).toEqual({
       kind: 'tab',
       tab: 'apps',

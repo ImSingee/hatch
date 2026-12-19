@@ -116,8 +116,8 @@ function Signed(props: {
     ) ?? (() => undefined);
   cleanup(unlisten);
   /** The notification of a push the user opened, until the section shows
-   * it. */
-  const pushOpened = signal<{ notificationId: string } | null>(null);
+   * it; `null`: the section's own page, from a link. */
+  const pushOpened = signal<{ notificationId: string | null } | null>(null);
   if (host.push)
     cleanup(
       host.push.onOpened((event) => {
@@ -126,13 +126,16 @@ function Signed(props: {
       }),
     );
   /** What a link asked the Agent, the Desk and Apps to show, until they
-   * take it; `at` tells one request from the next. */
-  const chatOpening = signal<{ chatId: string; at: number } | null>(null);
+   * take it; `at` tells one request from the next. A `null` id asks for the
+   * section's own page, with nothing pushed over it. */
+  const chatOpening = signal<{ chatId: string | null; at: number } | null>(
+    null,
+  );
   const dashboardOpening = signal<{
-    dashboardId: string;
+    dashboardId: string | null;
     at: number;
   } | null>(null);
-  const appDetails = signal<{ appId: string; at: number } | null>(null);
+  const appDetails = signal<{ appId: string | null; at: number } | null>(null);
   let linkCount = 0;
   if (host.links)
     cleanup(
@@ -144,11 +147,14 @@ function Signed(props: {
             console.warn('platform-ui: a link names no page this UI opens');
             return;
           case 'desk':
-            if (target.dashboardId)
-              dashboardOpening.set({ dashboardId: target.dashboardId, at });
+            dashboardOpening.set({
+              dashboardId: target.dashboardId ?? null,
+              at,
+            });
             section.set('desk');
             return;
           case 'apps':
+            appDetails.set({ appId: null, at });
             section.set('apps');
             return;
           case 'app':
@@ -159,12 +165,11 @@ function Signed(props: {
             section.set('apps');
             return;
           case 'agent':
-            if (target.chatId) chatOpening.set({ chatId: target.chatId, at });
+            chatOpening.set({ chatId: target.chatId ?? null, at });
             section.set('agent');
             return;
           case 'notifications':
-            if (target.notificationId)
-              pushOpened.set({ notificationId: target.notificationId });
+            pushOpened.set({ notificationId: target.notificationId ?? null });
             section.set('notifications');
             return;
           case 'url':

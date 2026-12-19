@@ -483,4 +483,9 @@ test('shows the details a link names by slug, and opens other pages outside', as
   });
   await app.wait(500);
   expect(calls(app, 'url.open')).toHaveLength(1);
+  expect(app.shows('text:Manage on the web')).toBe(true);
+  // The section's own page: the list, with the details gone from over it.
+  await app.host.send('hatch.host.link.open', { path: '/apps' });
+  await app.waitUntil(() => !app.shows('text:Manage on the web'));
+  expect(app.shows('text:Seed swap')).toBe(true);
 });

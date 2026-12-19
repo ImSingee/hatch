@@ -264,7 +264,7 @@ export function Apps(props: {
   request?: () => (AppTarget & { at: number }) | null;
   /** An App's details to show, from a link (its id or slug, as `GetApp`
    * takes either): kept until Apps takes it. */
-  details?: () => { appId: string; at: number } | null;
+  details?: () => { appId: string | null; at: number } | null;
   onDetails?: () => void;
 }) {
   const nav = createNavStack<Route>([{ name: 'apps' }]);
@@ -273,7 +273,8 @@ export function Apps(props: {
     if (!request) return;
     untracked(() => {
       nav.popToRoot();
-      nav.push({ name: 'app', appId: request.appId });
+      if (request.appId !== null)
+        nav.push({ name: 'app', appId: request.appId });
       props.onDetails?.();
     });
   });

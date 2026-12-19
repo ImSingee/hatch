@@ -807,8 +807,10 @@ export function readPushOpened(value: unknown): PushOpenedEvent {
  * `instance`, and the fragment. */
 export type LinkOpenEvent = { path: string };
 
-/** The longest path `link.open` carries: a `hatch:` link's own bound. */
-const LINK_PATH_MAX = 4096;
+/** The longest path `link.open` carries: what fits in a `hatch:` link
+ * (`MAX_DEEP_LINK_LENGTH`, 4096) after its `hatch://`, as `core/links.ts`
+ * reads it. */
+export const LINK_PATH_MAX = 4096 - 'hatch://'.length;
 
 /** Reads `link.open`'s payload (1.6). Only its shape: `core/links.ts`
  * reads the path itself, by the shared link grammar. */

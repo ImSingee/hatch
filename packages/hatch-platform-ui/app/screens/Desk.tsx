@@ -433,7 +433,7 @@ export function Desk(props: {
   openApp: (target: AppTarget) => void;
   /** A dashboard to show, from a link: kept until the Desk takes it; `at`
    * tells one request from the next. */
-  opening?: () => { dashboardId: string; at: number } | null;
+  opening?: () => { dashboardId: string | null; at: number } | null;
   onOpening?: () => void;
 }) {
   const nav = createNavStack<Route>([{ name: 'desk' }]);
@@ -445,7 +445,7 @@ export function Desk(props: {
     if (!request) return;
     untracked(() => {
       nav.popToRoot();
-      wanted.set(request.dashboardId);
+      if (request.dashboardId !== null) wanted.set(request.dashboardId);
       props.onOpening?.();
     });
   });
