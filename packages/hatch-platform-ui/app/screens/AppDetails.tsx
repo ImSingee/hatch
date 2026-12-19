@@ -55,6 +55,7 @@ export function appStatusText(status: string): string {
 
 export function AppDetails(props: {
   ctx: Ctx;
+  /** The App's id, or its slug from a link: `GetApp` takes either. */
   appId: string;
   /** Opens the App, where the screen that pushed this page opens Apps. */
   onOpen: (app: AppSummary) => void;
@@ -64,7 +65,10 @@ export function AppDetails(props: {
   cleanup(() => controller.abort());
   const app = signal<AppSummary | null>(null);
   const failed = signal<unknown>(null);
-  const pinned = signal(false);
+  /** The pinned Apps' ids. The page may be asked for by slug (a link):
+   * it compares the id the App answered with. */
+  const pinnedIds = signal<readonly string[]>([]);
+  const pinned = () => pinnedIds().includes(app()?.id ?? props.appId);
   const icon = signal<string | null>(null);
   const refreshing = signal(false);
   /** The icon shown, so a refresh reads it again only when it changed
@@ -117,7 +121,7 @@ export function AppDetails(props: {
       .finally(() => refreshing.set(false));
     // Without the pins, the page shows no Pinned mark.
     ctx.instance.listPins(controller.signal).then(
-      (pins) => pinned.set(pins.some((pin) => pin.appId === props.appId)),
+      (pins) => pinnedIds.set(pins.map((pin) => pin.appId)),
       () => undefined,
     );
   };

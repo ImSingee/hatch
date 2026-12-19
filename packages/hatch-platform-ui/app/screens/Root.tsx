@@ -25,6 +25,7 @@ import type { LibraryLabels } from '@hatch/ui';
 import { cleanup, platform, untracked } from 'nsh';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
+import { linkTarget } from '../core/links';
 import type { HostApi } from '../host/api';
 import { HostContractError } from '../host/contract';
 import type { HostSession } from '../host/contract';
@@ -101,11 +102,14 @@ function Signed(props: {
   cleanup(notifications.dispose);
   // The Desk first, as on the Web and in the Mobile app.
   const section = signal('desk');
+  /** Orders every App request and link: a screen that takes two at once
+   * (Apps, made after both) knows which came last. */
+  const asks = { last: 0 };
   /** The App another screen asked to open, for the Apps screen. */
   const request = signal<(AppTarget & { at: number }) | null>(null);
   const openApp = (target: AppTarget) => {
     // A new `at` each time, so the same App asked for again opens again.
-    request.set({ ...target, at: (untracked(request)?.at ?? 0) + 1 });
+    request.set({ ...target, at: ++asks.last });
     section.set('apps');
   };
   // An App or a widget asked to open an App (`hatch.nav.open`).
@@ -115,13 +119,69 @@ function Signed(props: {
     ) ?? (() => undefined);
   cleanup(unlisten);
   /** The notification of a push the user opened, until the section shows
-   * it. */
-  const pushOpened = signal<{ notificationId: string } | null>(null);
+   * it; `null`: the section's own page, from a link. */
+  const pushOpened = signal<{ notificationId: string | null } | null>(null);
   if (host.push)
     cleanup(
       host.push.onOpened((event) => {
         pushOpened.set(event);
         section.set('notifications');
+      }),
+    );
+  /** What a link asked the Agent, the Desk and Apps to show, until they
+   * take it; `at` tells one request from the next. A `null` id asks for the
+   * section's own page, with nothing pushed over it. */
+  const chatOpening = signal<{ chatId: string | null; at: number } | null>(
+    null,
+  );
+  const dashboardOpening = signal<{
+    dashboardId: string | null;
+    at: number;
+  } | null>(null);
+  const appDetails = signal<{ appId: string | null; at: number } | null>(null);
+  if (host.links)
+    cleanup(
+      host.links.onOpen((event) => {
+        const target = linkTarget(event.path, session.origin);
+        const at = ++asks.last;
+        switch (target?.kind) {
+          case undefined:
+            console.warn('platform-ui: a link names no page this UI opens');
+            return;
+          case 'desk':
+            dashboardOpening.set({
+              dashboardId: target.dashboardId ?? null,
+              at,
+            });
+            section.set('desk');
+            return;
+          case 'apps':
+            appDetails.set({ appId: null, at });
+            section.set('apps');
+            return;
+          case 'app':
+            openApp({ appId: null, slug: target.slug, route: target.route });
+            return;
+          case 'appDetails':
+            appDetails.set({ appId: target.slug, at });
+            section.set('apps');
+            return;
+          case 'agent':
+            chatOpening.set({ chatId: target.chatId ?? null, at });
+            section.set('agent');
+            return;
+          case 'notifications':
+            pushOpened.set({ notificationId: target.notificationId ?? null });
+            section.set('notifications');
+            return;
+          case 'url':
+            host.openUrl(target.url).catch((error: unknown) => {
+              console.warn(
+                `platform-ui: a link did not open: ${String(error)}`,
+              );
+            });
+            return;
+        }
       }),
     );
   const unread = () => notifications.unread();
@@ -136,19 +196,39 @@ function Signed(props: {
           id: 'desk',
           label: t('desk.title'),
           icon: IconDashboard,
-          content: () => <Desk ctx={ctx} openApp={openApp} />,
+          content: () => (
+            <Desk
+              ctx={ctx}
+              openApp={openApp}
+              opening={dashboardOpening}
+              onOpening={() => dashboardOpening.set(null)}
+            />
+          ),
         },
         {
           id: 'agent',
           label: t('agent.title'),
           icon: IconMessages,
-          content: () => <Agent ctx={ctx} />,
+          content: () => (
+            <Agent
+              ctx={ctx}
+              opening={chatOpening}
+              onOpening={() => chatOpening.set(null)}
+            />
+          ),
         },
         {
           id: 'apps',
           label: t('apps.title'),
           icon: IconApps,
-          content: () => <Apps ctx={ctx} request={request} />,
+          content: () => (
+            <Apps
+              ctx={ctx}
+              request={request}
+              details={appDetails}
+              onDetails={() => appDetails.set(null)}
+            />
+          ),
         },
         {
           id: 'notifications',

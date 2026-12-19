@@ -1,5 +1,5 @@
 import {
-  RESERVED_LINK_ROOTS,
+  isReservedLinkRoot,
   formatHatchLink,
   isDeepLink,
   isDocumentUrl,
@@ -85,7 +85,7 @@ export function platformTarget(
     ...(hash ? { hash } : {}),
   });
   if (!count) return { kind: 'start' };
-  if (RESERVED_LINK_ROOTS.has(first)) return null;
+  if (isReservedLinkRoot(first)) return null;
   switch (first) {
     case 'dashboard':
     case 'dashboards':

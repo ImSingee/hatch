@@ -108,9 +108,10 @@ export function Notifications(props: {
   state: NotificationsState;
   /** Opens an App in the Apps section, at its route. */
   openApp: (target: AppTarget) => void;
-  /** A notification to show, from an opened push: kept until the section
-   * shows it, which may be the first thing it does. */
-  opening?: () => { notificationId: string } | null;
+  /** A notification to show, from an opened push or a link: kept until
+   * the section shows it, which may be the first thing it does. `null`: the
+   * stream, with no page over it (a link to the section). */
+  opening?: () => { notificationId: string | null } | null;
   /** The notification was shown. */
   onOpening?: () => void;
 }) {
@@ -126,8 +127,10 @@ export function Notifications(props: {
     if (!request) return;
     untracked(() => {
       const top = nav.routes().at(-1);
-      if (top?.name !== 'detail' || top.id !== request.notificationId)
-        nav.push({ name: 'detail', id: request.notificationId });
+      const id = request.notificationId;
+      if (id === null) nav.popToRoot();
+      else if (top?.name !== 'detail' || top.id !== id)
+        nav.push({ name: 'detail', id });
       props.onOpening?.();
     });
   });

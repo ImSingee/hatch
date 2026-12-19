@@ -28,6 +28,10 @@ describe('Hatch deep links', () => {
       'hatch://api/rpc',
       'hatch://cli/authorize',
       'hatch://login',
+      // The instance routes reserved roots in any letter case.
+      'hatch://aPi/rpc',
+      'hatch://CLI/authorize',
+      'hatch://Login?next=/agent',
       'hatch://app/%2e%2e/api',
       'hatch://app/a%2Fb',
       'hatch://app//sales',

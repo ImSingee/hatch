@@ -7,11 +7,13 @@
  * Pure: no `nsh` import, so the validators run in unit tests.
  */
 
+import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
+
 /** The contract's major version: a host that serves no range including it
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 5;
+export const HOST_CONTRACT_MINOR = 6;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -92,6 +94,9 @@ export const HOST_EVENTS = {
   /** 1.5, in the picker: a sign-in ended (approved, declined, expired,
    * failed). */
   signInEnded: 'hatch.host.signIn.ended',
+  /** 1.6, in a signed-in engine: the user opened a `hatch:` link to a
+   * page of this instance; the UI shows that page. */
+  linkOpen: 'hatch.host.link.open',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -153,7 +158,10 @@ export type HostCapability =
   | 'instances'
   /** 1.5: a signed-in engine may leave for the picker
    * (`instances.choose`). */
-  | 'instances.choose';
+  | 'instances.choose'
+  /** 1.6: the host opens `hatch:` links: it sends `link.open` with the
+   * page's path on this instance. */
+  | 'links';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -169,6 +177,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'licenses',
   'instances',
   'instances.choose',
+  'links',
 ];
 
 /** What the UI sends with `hello`. */
@@ -793,6 +802,29 @@ export function readPushOpened(value: unknown): PushOpenedEvent {
   if (!record(value) || !text(value.notificationId, 64))
     throw invalid('push.opened');
   return { notificationId: value.notificationId };
+}
+
+/** `link.open`'s payload (1.6): the page's path on the instance, as a
+ * `hatch:` link names it (`hatchLinkPath`): segments, the query without
+ * `instance`, and the fragment. */
+export type LinkOpenEvent = { path: string };
+
+/** The longest path `link.open` carries: the `hatchLinkPath` of the
+ * longest `hatch:` link (`MAX_DEEP_LINK_LENGTH`), which is one written
+ * without slashes (`hatch:agent/c1`): its path gains the leading `/`. */
+export const LINK_PATH_MAX = MAX_DEEP_LINK_LENGTH - 'hatch:'.length + 1;
+
+/** Reads `link.open`'s payload (1.6). Only its shape: `core/links.ts`
+ * reads the path itself, by the shared link grammar. */
+export function readLinkOpen(value: unknown): LinkOpenEvent {
+  if (
+    !record(value) ||
+    typeof value.path !== 'string' ||
+    !value.path.startsWith('/') ||
+    value.path.length > LINK_PATH_MAX
+  )
+    throw invalid('link.open');
+  return { path: value.path };
 }
 
 /** Reads `push.set`'s answer (1.3). A `null` error is absent. */

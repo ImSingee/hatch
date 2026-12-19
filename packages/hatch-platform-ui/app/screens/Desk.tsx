@@ -431,8 +431,24 @@ type Route = { name: 'desk' } | { name: 'app'; appId: string };
 export function Desk(props: {
   ctx: Ctx;
   openApp: (target: AppTarget) => void;
+  /** A dashboard to show, from a link: kept until the Desk takes it; `at`
+   * tells one request from the next. */
+  opening?: () => { dashboardId: string | null; at: number } | null;
+  onOpening?: () => void;
 }) {
   const nav = createNavStack<Route>([{ name: 'desk' }]);
+  /** The dashboard asked for, until the Desk's home shows it. One it does
+   * not have shows the first, as an unknown pick does. */
+  const wanted = signal<string | null>(null);
+  effect(() => {
+    const request = props.opening?.();
+    if (!request) return;
+    untracked(() => {
+      nav.popToRoot();
+      if (request.dashboardId !== null) wanted.set(request.dashboardId);
+      props.onOpening?.();
+    });
+  });
   return (
     <NavStack stack={nav}>
       {(route) =>
@@ -452,6 +468,8 @@ export function Desk(props: {
             ctx={props.ctx}
             openApp={props.openApp}
             details={(appId) => nav.push({ name: 'app', appId })}
+            wanted={wanted}
+            onWanted={() => wanted.set(null)}
           />
         )
       }
@@ -463,10 +481,21 @@ function DeskHome(props: {
   ctx: Ctx;
   openApp: (target: AppTarget) => void;
   details: (appId: string) => void;
+  /** A dashboard to show, from a link. */
+  wanted: () => string | null;
+  onWanted: () => void;
 }) {
   const { ctx } = props;
   const desk = createDesk(ctx);
   cleanup(() => desk.dispose());
+  effect(() => {
+    const id = props.wanted();
+    if (id === null) return;
+    untracked(() => {
+      desk.select(id);
+      props.onWanted();
+    });
+  });
   const seen = onScreen();
   /** On screen, and the app is not in the background. */
   const visible = () => seen() && lifecycle() !== 'background';

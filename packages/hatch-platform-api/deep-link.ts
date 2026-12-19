@@ -23,6 +23,12 @@ export const RESERVED_LINK_ROOTS: ReadonlySet<string> = new Set([
   'login',
 ]);
 
+/** Whether a path's first segment is a reserved root, in any letter case:
+ * the instance routes `/CLI/…` as it routes `/cli/…`. */
+export function isReservedLinkRoot(segment: string): boolean {
+  return RESERVED_LINK_ROOTS.has(segment.toLowerCase());
+}
+
 export type HatchLink = {
   /** Canonical origin the link names, or null for the instance showing it. */
   instance: string | null;
@@ -202,7 +208,7 @@ export function parseHatchLink(
   const segments = linkPathSegments(path);
   const hash = linkFragment(fragment);
   if (!segments || hash === null) return null;
-  if (segments.length && RESERVED_LINK_ROOTS.has(segments[0])) return null;
+  if (segments.length && isReservedLinkRoot(segments[0])) return null;
   return {
     instance,
     segments,
