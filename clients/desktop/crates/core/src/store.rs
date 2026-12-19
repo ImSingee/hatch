@@ -954,24 +954,19 @@ mod tests {
 
     #[test]
     fn a_new_session_the_list_never_names_is_deleted_at_the_next_start() {
-        /// Notes whether the list named the origin unused as the token went
-        /// in: what a host stopped right then leaves.
-        struct Watching {
+        /// Keeps the list as it is on disk when the token goes in: what a
+        /// host stopped right then would start from.
+        struct Stopping {
             inner: MemoryCredentials,
             list: PathBuf,
-            listed_unused: std::sync::atomic::AtomicBool,
+            stopped: PathBuf,
         }
-        impl Credentials for Watching {
+        impl Credentials for Stopping {
             fn get(&self, origin: &str) -> Result<Option<String>, String> {
                 self.inner.get(origin)
             }
             fn set(&self, origin: &str, token: &str) -> Result<(), String> {
-                let text = std::fs::read_to_string(&self.list).unwrap_or_default();
-                let unused = read(&text).saved.unused;
-                self.listed_unused.store(
-                    unused.iter().any(|u| u == origin),
-                    std::sync::atomic::Ordering::SeqCst,
-                );
+                std::fs::copy(&self.list, &self.stopped).unwrap();
                 self.inner.set(origin, token)
             }
             fn delete(&self, origin: &str) -> Result<(), String> {
@@ -979,31 +974,31 @@ mod tests {
             }
         }
         let dir = tempfile::tempdir().unwrap();
-        let credentials = Arc::new(Watching {
+        let credentials = Arc::new(Stopping {
             inner: MemoryCredentials::default(),
             list: dir.path().join("instances.json"),
-            listed_unused: Default::default(),
+            stopped: dir.path().join("stopped.json"),
         });
         let mut saved = store(dir.path(), credentials.clone());
         saved.add("https://a.example.com").unwrap();
         saved
             .sign_in("https://a.example.com", "t1", user("u1"))
             .unwrap();
-        assert!(
-            credentials
-                .listed_unused
-                .load(std::sync::atomic::Ordering::SeqCst)
-        );
-        // Once the list names it, it is no longer listed unused.
+        // Signed in, the list names the token and no longer lists it unused.
         let text = std::fs::read_to_string(dir.path().join("instances.json")).unwrap();
         assert!(!text.contains("unused"), "{text}");
         assert_eq!(
-            store(dir.path(), credentials)
+            store(dir.path(), credentials.clone())
                 .session("https://a.example.com")
                 .unwrap()
                 .token,
             "t1"
         );
+        // Stopped as the token went in, the next start deletes it.
+        let mut restarted =
+            InstanceStore::load(Some(dir.path().join("stopped.json")), credentials.clone());
+        assert!(restarted.session("https://a.example.com").is_none());
+        assert_eq!(credentials.get("https://a.example.com").unwrap(), None);
     }
 
     #[test]
