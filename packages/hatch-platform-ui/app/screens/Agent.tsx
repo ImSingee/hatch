@@ -180,16 +180,22 @@ export function Agent(props: {
     markOpenSeen();
   };
 
-  /** The chat a link asked for, while the list is read on to find it. A
-   * chat on no page (gone, or never this user's) shows the list, with the
-   * chat open before closed; so does a page that fails, once. */
+  /** The chat a link asked for, while the list is read on to find it. Past
+   * the last page the first page is read again, for a chat made since the
+   * list was read. A chat on no page (gone, or never this user's) shows the
+   * list, with the chat open before closed; so does a page that fails,
+   * once. The user picking a chat meanwhile ends the search. */
   const seeking = signal<string | null>(null);
   let askedFrom: string | null = null;
+  /** Whether this search read the first page again: not yet, reading, or
+   * read. */
+  const reread = signal<'no' | 'reading' | 'read'>('no');
   effect(() => {
     const request = props.opening?.();
     if (!request) return;
     untracked(() => {
       askedFrom = null;
+      reread.set('no');
       seeking.set(request.chatId);
       // The Agent's own page: the list, with no chat open over it.
       if (request.chatId === null) select(null);
@@ -198,7 +204,9 @@ export function Agent(props: {
   });
   effect(() => {
     const id = seeking();
-    if (id === null || loading() || loadingMore()) return;
+    const again = reread();
+    if (id === null || loading() || loadingMore() || again === 'reading')
+      return;
     const { sessions, nextCursor } = list();
     untracked(() => {
       if (sessions.some((row) => row.id === id)) {
@@ -207,6 +215,9 @@ export function Agent(props: {
       } else if (nextCursor !== null && nextCursor !== askedFrom) {
         askedFrom = nextCursor;
         more();
+      } else if (again === 'no') {
+        reread.set('reading');
+        void refresh().finally(() => reread.set('read'));
       } else {
         // Not on any page: the list, not the chat open before.
         seeking.set(null);
@@ -365,7 +376,11 @@ export function Agent(props: {
         loadingMore={loadingMore()}
         onEndReached={more}
         selectedKey={selected()}
-        onSelect={select}
+        onSelect={(id) => {
+          // The user's pick wins over a link still looking for its chat.
+          seeking.set(null);
+          select(id);
+        }}
         empty={
           loadFailed() && list().sessions.length === 0
             ? {

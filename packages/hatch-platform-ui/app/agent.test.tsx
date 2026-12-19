@@ -2421,13 +2421,70 @@ test('leaves the list showing for a link to a chat on no page', async () => {
       .requests()
       .some((request) => (request.body ?? '').includes('"cursor":"90"')),
   );
+  await app.waitFor('text:Nothing selected');
   const reads = listReads(app);
   await app.wait(1_000);
-  // Every page read once, and nothing opened or read again for it.
+  // Every page read once (the first again), and nothing opened or read
+  // again for it.
   expect(listReads(app)).toBe(reads);
   expect(sessionReads(app, 'gone')).toBe(0);
   expect(app.shows('text:Chat 120')).toBe(true);
   expect(app.shows('text:Nothing selected')).toBe(true);
+});
+
+test('opens a chat a link names that was made after the list was read', async () => {
+  const chats = manyChats(3);
+  const { network } = instance(chats);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network,
+    host: linkHost(),
+  });
+  await app.waitFor('text:Agent');
+  await app.press('text:Agent');
+  await app.waitFor('text:Chat 3');
+  // Made on another device: the list read so far does not have it.
+  chats.unshift({ id: 'c9', title: 'Chat 9', updatedAt: at(9) });
+  await app.host.send('hatch.host.link.open', { path: '/agent/c9' });
+  await app.waitUntil(() => sessionReads(app, 'c9') > 0);
+  expect(app.shows('text:Chat 9')).toBe(true);
+});
+
+test('keeps the chat the user picks while a link still looks for its own', async () => {
+  const { network } = instance(manyChats(3));
+  // The instance answers at once; the stand-in makes its list reads slow.
+  const post = network[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse;
+  let slow = false;
+  network[`POST ${ORIGIN}/*`] = (request: StubRequest) => {
+    const answer = post(request);
+    return slow && request.url.endsWith('/ListSessions')
+      ? { ...answer, delay: 2_000 }
+      : answer;
+  };
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network,
+    host: linkHost(),
+  });
+  await app.waitFor('text:Agent');
+  await app.press('text:Agent');
+  await app.waitFor('text:Chat 3');
+  slow = true;
+  const reads = listReads(app);
+  await app.host.send('hatch.host.link.open', { path: '/agent/gone' });
+  await app.waitUntil(() => listReads(app) > reads);
+  await app.press('text:Chat 2');
+  await app.waitUntil(() => sessionReads(app, 'c2') > 0);
+  // The list read again for the link ends: the user's pick stays open.
+  await app.wait(2_500);
+  expect(app.shows('text:Nothing selected')).toBe(false);
+  expect(sessionReads(app, 'gone')).toBe(0);
 });
 
 test('queues a message sent while a retry is starting', async () => {
