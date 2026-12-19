@@ -1,15 +1,16 @@
 /**
- * The dev harness's host: what a native host would answer, from the
- * instance and token `scripts/dev-sign-in.ts` wrote to `instance.gen.ts`
- * (gitignored). Only `dev.tsx` imports it, so no credential code reaches
- * the built-in bundle.
+ * The dev harness's host for one engine: what a native host would answer,
+ * with the instances and sessions the harness keeps (`harness.ts`). A
+ * signed-in engine gets the session of its instance; the picker engine
+ * gets `instances` and no session. Only `dev.tsx` imports it, so no
+ * credential code reaches the built-in bundle.
  */
 import { View, openUrl, platform } from 'nsh';
 import { Stack, Text, signal } from '@hatch/ui';
 import { applyHostTheme } from '@hatch/ui/surfaces';
 import { linkNotOpened } from '../core/errors';
 import type { HostApi, HostWidgets } from '../host/api';
-import { HOST_CONTRACT_MAJOR, readSession } from '../host/contract';
+import { HOST_CONTRACT_MAJOR } from '../host/contract';
 import type {
   AppsClosedEvent,
   HostSession,
@@ -21,7 +22,9 @@ import type {
   WidgetUnits,
 } from '../host/contract';
 import { pickFiles, pickPhotos } from '../host/picker';
-import { DEV_INSTANCE } from './instance.gen';
+import type { DevEngine, Harness } from './harness';
+import { REVOKE_DEADLINE_MS } from './harness';
+import { revokeSession } from './instance-host';
 import { DEV_PUSH_OPENED } from './push-opened.gen';
 
 /** How long after `pnpm platform-ui:push-opened` a harness that starts
@@ -45,10 +48,6 @@ function launchedFromPush(): PushOpenedEvent | null {
   return { notificationId: value.notificationId };
 }
 
-/** How long the harness waits for the instance to revoke the token: less
- * than the UI waits for `session.signOut` (`SIGN_OUT_TIMEOUT_MS`). */
-const SIGN_OUT_DEADLINE_MS = 20_000;
-
 /** How long the stand-in widget takes to start, and to refresh. */
 const WIDGET_START_MS = 400;
 const WIDGET_REFRESH_MS = 700;
@@ -63,9 +62,11 @@ type StandIn = {
   running: boolean;
 };
 
-export function mockHost(): HostApi {
+export function mockHost(harness: Harness, engine: DevEngine): HostApi {
   const listeners = new Set<(session: HostSession) => void>();
-  let session: HostSession = DEV_INSTANCE ? readSession(DEV_INSTANCE) : null;
+  let session: HostSession =
+    engine.kind === 'signed' ? harness.session(engine.origin) : null;
+  const picker = engine.kind === 'picker';
   /** The harness runs no App engine: it shows an App on the instance's own
    * App page in the browser (which signs in there on its own), and keeps
    * a session per App so the screens follow one. A session id is never
@@ -97,7 +98,7 @@ export function mockHost(): HostApi {
   /** A push opened before the UI listened waits, as a host keeps an event
    * until the UI listens (`host.on`). */
   const opened: PushOpenedEvent[] = [];
-  const launched = launchedFromPush();
+  const launched = picker ? null : launchedFromPush();
   if (launched) opened.push(launched);
   const openedListeners = new Set<(event: PushOpenedEvent) => void>();
   const closedListeners = new Set<(event: AppsClosedEvent) => void>();
@@ -135,6 +136,10 @@ export function mockHost(): HostApi {
         listener({ sessionId, reason: 'signed_out' });
     }
   }
+
+  // Stopping this engine ends its App sessions (`signed_out`: the host
+  // switched instance or signed out).
+  harness.onStop(() => closeEverySession());
 
   const widgets: HostWidgets = {
     units(sessionId, units) {
@@ -186,19 +191,31 @@ export function mockHost(): HostApi {
     hello: {
       contract: { min: HOST_CONTRACT_MAJOR, max: HOST_CONTRACT_MAJOR },
       host: { name: 'Dev harness', version: '0', platform: platform.os },
-      capabilities: [
-        'url.open',
-        'apps.open',
-        'apps.attach',
-        'apps.close',
-        'widgets',
-        'push',
-        'session.signOut',
-        'theme',
-        'language',
-        'licenses',
-      ],
+      // The picker gets the instance calls and no session; a signed-in
+      // engine gets the rest, and the way back to the picker.
+      capabilities: picker
+        ? ['url.open', 'instances']
+        : [
+            'url.open',
+            'apps.open',
+            'apps.attach',
+            'apps.close',
+            'widgets',
+            'push',
+            'session.signOut',
+            'theme',
+            'language',
+            'licenses',
+            'instances.choose',
+          ],
     },
+    instances: picker ? harness.instances : null,
+    chooseInstance: picker
+      ? null
+      : async () => {
+          harness.start({ kind: 'picker' });
+          return true;
+        },
     push: {
       async get() {
         return push;
@@ -314,14 +331,14 @@ export function mockHost(): HostApi {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    sessionExpired() {
-      // A native host would sign in again; the harness signs out, and
-      // `pnpm platform-ui:sign-in` gets a new token.
-      console.warn(
-        'platform-ui dev: the instance refused the token; run the dev sign-in again.',
-      );
+    sessionExpired(expired) {
+      // The host forgets the session and shows the picker, which asks to
+      // sign in again.
+      if (!session || expired.token !== session.token) return;
+      console.warn('platform-ui dev: the instance refused the token.');
       session = null;
       for (const listener of listeners) listener(null);
+      harness.expire(expired.origin, expired.token);
     },
     async signOut() {
       const now = session;
@@ -331,34 +348,17 @@ export function mockHost(): HostApi {
       // the token on the instance, then every session, then the sign-in.
       push = { enabled: false, permission: push.permission };
       for (const listener of pushListeners) listener(push);
-      // Revokes the token, as a host does before it forgets it; the
-      // harness takes no new one until `pnpm platform-ui:sign-in`.
-      // Within the UI's wait for the answer; past it the harness forgets
-      // the session anyway, as a host does offline.
-      const deadline = new AbortController();
-      const timer = setTimeout(() => deadline.abort(), SIGN_OUT_DEADLINE_MS);
-      try {
-        await fetch(`${now.origin}/api/auth/sign-out`, {
-          method: 'POST',
-          signal: deadline.signal,
-          headers: {
-            authorization: `Bearer ${now.token}`,
-            'content-type': 'application/json',
-            origin: now.origin,
-          },
-          body: '{}',
-        });
-      } catch (error) {
-        console.warn(`platform-ui dev: sign-out failed: ${String(error)}`);
-      } finally {
-        clearTimeout(timer);
-      }
+      // Revokes the token, as a host does before it forgets it, within
+      // the UI's wait for the answer; past it the harness forgets the
+      // session anyway, as a host does offline.
+      if (!(await revokeSession(now.origin, now.token, REVOKE_DEADLINE_MS)))
+        console.warn('platform-ui dev: the instance did not revoke the token');
       closeEverySession();
       session = null;
+      harness.forget(now.origin);
       for (const listener of listeners) listener(null);
-      console.info(
-        'platform-ui dev: signed out; run the dev sign-in again to come back.',
-      );
+      // A 1.5 host then shows the picker, in an engine of its own.
+      harness.start({ kind: 'picker' });
       return { signedOut: true };
     },
     themeChanged() {

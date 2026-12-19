@@ -24,6 +24,7 @@ import {
   IconLogout,
   IconMessage,
   IconPalette,
+  IconRepeat,
   IconServer,
   IconWorld,
   If,
@@ -270,6 +271,17 @@ function Overview(props: {
     }
   };
 
+  // The host shows its instance picker (1.5): it may stop this engine.
+  const chooseInstance = host.chooseInstance;
+  const switchInstance = async (choose: () => Promise<boolean>) => {
+    try {
+      if (!(await choose())) Toast.error(t('instances.chooseFailed'));
+    } catch (error) {
+      if (!isCancelled(error))
+        Toast.error(t('instances.chooseFailed'), errorText(error));
+    }
+  };
+
   const signOut = host.signOut;
   const askToSignOut = async () => {
     if (!signOut || signingOut()) return;
@@ -374,6 +386,14 @@ function Overview(props: {
               description={t('me.openWebDescription')}
               onPress={() => openWeb('/settings')}
             />
+            {chooseInstance ? (
+              <ListItem
+                icon={IconRepeat}
+                title={t('me.switchInstance')}
+                description={t('me.switchInstanceDescription')}
+                onPress={() => void switchInstance(chooseInstance)}
+              />
+            ) : null}
           </List>
         </Section>
 

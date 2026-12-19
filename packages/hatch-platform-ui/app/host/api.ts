@@ -11,11 +11,16 @@ import type {
   AppsOpenResponse,
   HelloResponse,
   HostSession,
+  InstancesAddResponse,
+  InstancesListResponse,
+  InstancesSelectResponse,
   PushOpenedEvent,
   PushSetResponse,
   PushState,
   SessionExpired,
   SessionSignOutResponse,
+  SignInBeginResponse,
+  SignInEndedEvent,
   WidgetRefreshableEvent,
   WidgetRefreshedEvent,
   WidgetStartedEvent,
@@ -82,6 +87,26 @@ export interface HostPush {
   onOpened(listener: (event: PushOpenedEvent) => void): () => void;
 }
 
+/** The instance picker (1.5, capability `instances`): only in an engine
+ * the host started, signed out, from its built-in copy. */
+export interface HostInstances {
+  /** The saved instances. */
+  list(): Promise<InstancesListResponse>;
+  /** Checks that `origin` is a Hatch instance and saves it. */
+  add(origin: string): Promise<InstancesAddResponse>;
+  /** Signs out there and forgets the instance; whether it was saved. */
+  remove(origin: string): Promise<boolean>;
+  /** Runs the platform UI for a saved instance with a session: the host
+   * stops this engine. */
+  select(origin: string): Promise<InstancesSelectResponse>;
+  /** Starts the native sign-in to a saved instance. */
+  beginSignIn(origin: string): Promise<SignInBeginResponse>;
+  /** Stops a sign-in; the host sends nothing more for it. */
+  cancelSignIn(attemptId: string): void;
+  /** A sign-in ended. */
+  onSignInEnded(listener: (event: SignInEndedEvent) => void): () => void;
+}
+
 export interface HostApi {
   /** The host's answer to `hello`. */
   readonly hello: HelloResponse;
@@ -119,4 +144,10 @@ export interface HostApi {
   /** Shows the host's open source notices (1.4); whether they opened.
    * `null` without `licenses`. */
   readonly showLicenses: (() => Promise<boolean>) | null;
+  /** The instance picker (1.5); `null` in any engine the host did not
+   * start for it (no `instances`). */
+  readonly instances: HostInstances | null;
+  /** Leaves for the instance picker (1.5); whether the host shows it.
+   * `null` without `instances.choose`. */
+  readonly chooseInstance: (() => Promise<boolean>) | null;
 }

@@ -11,7 +11,7 @@
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 4;
+export const HOST_CONTRACT_MINOR = 5;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -53,6 +53,21 @@ export const HOST_CALLS = {
   languageChanged: 'hatch.host.language.changed',
   /** 1.4: shows the notices of the software the app is built with. */
   licensesShow: 'hatch.host.licenses.show',
+  /** 1.5, in a signed-in engine: leave for the instance picker. */
+  instancesChoose: 'hatch.host.instances.choose',
+  /** 1.5, in the picker only: the saved instances. */
+  instancesList: 'hatch.host.instances.list',
+  /** 1.5, in the picker only: checks an instance and saves it. */
+  instancesAdd: 'hatch.host.instances.add',
+  /** 1.5, in the picker only: signs out there and forgets the instance. */
+  instancesRemove: 'hatch.host.instances.remove',
+  /** 1.5, in the picker only: runs the platform UI for a saved instance
+   * that has a session. */
+  instancesSelect: 'hatch.host.instances.select',
+  /** 1.5, in the picker only: starts the native sign-in to an instance. */
+  signInBegin: 'hatch.host.signIn.begin',
+  /** A post (1.5), in the picker only: stops a sign-in. */
+  signInCancel: 'hatch.host.signIn.cancel',
 } as const;
 
 /** The events of version 1 (`host.on`). */
@@ -74,6 +89,9 @@ export const HOST_EVENTS = {
   /** 1.3: the user opened a push from the instance: the UI shows that
    * notification. */
   pushOpened: 'hatch.host.push.opened',
+  /** 1.5, in the picker: a sign-in ended (approved, declined, expired,
+   * failed). */
+  signInEnded: 'hatch.host.signIn.ended',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -127,7 +145,15 @@ export type HostCapability =
   /** 1.4: the host takes the user's language (`language.changed`). */
   | 'language'
   /** 1.4: the host shows its open source notices (`licenses.show`). */
-  | 'licenses';
+  | 'licenses'
+  /** 1.5: this engine is the instance picker: the host started the
+   * built-in copy, signed out, to manage instances and sign in. It answers
+   * `instances.list`, `add`, `remove`, `select` and `signIn.*` and sends
+   * `signIn.ended`. No engine with a session lists it. */
+  | 'instances'
+  /** 1.5: a signed-in engine may leave for the picker
+   * (`instances.choose`). */
+  | 'instances.choose';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -141,6 +167,8 @@ const CAPABILITIES: readonly HostCapability[] = [
   'theme',
   'language',
   'licenses',
+  'instances',
+  'instances.choose',
 ];
 
 /** What the UI sends with `hello`. */
@@ -381,6 +409,137 @@ export type LanguageChangedPost = { language: string | null };
 /** `licenses.show`'s answer (1.4). */
 export type LicensesShowResponse = { opened: boolean };
 
+/** A saved instance, as `instances.list` names it (1.5). */
+export type SavedInstance = {
+  /** The origin, as `instanceOrigin` writes it. */
+  origin: string;
+  /** The account signed in there; `null` while none is (never signed in,
+   * signed out, or the session ended). */
+  user: HostUser | null;
+  /** The instance refused its last session: the picker asks to sign in
+   * again. */
+  expired: boolean;
+};
+
+/** `instances.list`'s answer (1.5). */
+export type InstancesListResponse = {
+  /** The saved instances, most recently used first. */
+  instances: SavedInstance[];
+  /** The instance the host ran last (or still runs, beneath the picker);
+   * `null` before the first one. */
+  current: string | null;
+};
+
+/** `instances.add` (1.5): the origin as the user typed it, written as
+ * `instanceOrigin` writes it (the UI does that first; the host checks it
+ * again). */
+export type InstancesAddRequest = { origin: string };
+
+/** Why `instances.add` did not save the instance. An open set: the UI
+ * shows a generic failure for a code it does not know. */
+export type InstancesAddErrorCode =
+  /** Not `https://host[:port]` (or `http://` on loopback). */
+  | 'invalid_origin'
+  /** No answer: the network, a timeout, a certificate the system refused. */
+  | 'unreachable'
+  /** It answered, but not as a Hatch instance does. */
+  | 'not_hatch'
+  | (string & {});
+
+export type InstancesAddResponse =
+  | { instance: SavedInstance }
+  | { error: { code: InstancesAddErrorCode; message: string } };
+
+/** `instances.remove` and `instances.select` (1.5). */
+export type InstanceRequest = { origin: string };
+
+/** `instances.remove`'s answer (1.5): `false` when no such instance was
+ * saved. */
+export type InstancesRemoveResponse = { removed: boolean };
+
+/** Why `instances.select` did not switch. An open set. */
+export type InstancesSelectErrorCode =
+  /** No such instance is saved. */
+  | 'not_found'
+  /** No session is saved for it: sign in first. */
+  | 'signed_out'
+  | (string & {});
+
+/** `instances.select`'s answer (1.5). The host stops this engine once it
+ * switched, so the UI may never read `{ selected: true }`. */
+export type InstancesSelectResponse =
+  | { selected: boolean }
+  | { error: { code: InstancesSelectErrorCode; message: string } };
+
+/** `signIn.begin` (1.5): the saved instance to sign in to. */
+export type SignInBeginRequest = { origin: string };
+
+/** Why `signIn.begin` did not start. An open set. */
+export type SignInBeginErrorCode =
+  /** No such instance is saved. */
+  | 'not_found'
+  /** No answer from the instance. */
+  | 'unreachable'
+  /** The instance refused to start a sign-in for this app: one too old
+   * for its sign-in client, or with sign-in turned off. */
+  | 'refused'
+  | (string & {});
+
+/** A sign-in the host started (1.5): the user approves `userCode` on the
+ * instance's page at `verificationUrl`, in the browser. */
+export type SignInAttempt = {
+  /** Names the attempt in `signIn.cancel` and `signIn.ended`. */
+  attemptId: string;
+  /** The code the instance's page shows, for the user to compare. */
+  userCode: string;
+  /** `<origin>/cli/authorize?user_code=<userCode>`. */
+  verificationUrl: string;
+  /** When the host gives up, in milliseconds since the epoch. */
+  expiresAt: number;
+};
+
+export type SignInBeginResponse =
+  | SignInAttempt
+  | { error: { code: SignInBeginErrorCode; message: string } };
+
+/** `signIn.cancel` (a post, 1.5). */
+export type SignInCancelPost = { attemptId: string };
+
+/** How a sign-in ended (1.5). An open set: the UI reads one it does not
+ * know as `failed`. */
+export type SignInOutcome =
+  /** The host saved the session and now runs the platform UI for the
+   * instance: this engine stops. */
+  | 'signed_in'
+  /** The user declined the request on the instance. */
+  | 'denied'
+  /** The request expired before anyone approved it. */
+  | 'expired'
+  /** The instance serves a platform UI for a newer host contract than
+   * this app serves: update the app. */
+  | 'too_new'
+  /** The instance serves a platform UI for an older host contract than
+   * this app still serves: update the instance. */
+  | 'too_old'
+  /** Anything else: an answer the host could not use, a session the
+   * instance refused at once. */
+  | 'failed';
+
+const SIGN_IN_OUTCOMES: readonly SignInOutcome[] = [
+  'signed_in',
+  'denied',
+  'expired',
+  'too_new',
+  'too_old',
+  'failed',
+];
+
+/** `signIn.ended`'s payload (1.5). */
+export type SignInEndedEvent = { attemptId: string; outcome: SignInOutcome };
+
+/** `instances.choose`'s answer (1.5): whether the host shows the picker. */
+export type InstancesChooseResponse = { opened: boolean };
+
 /** A host answer the UI cannot use. */
 export class HostContractError extends Error {
   constructor(
@@ -483,16 +642,7 @@ export function readSession(value: unknown): HostSession {
   if (!origin) throw invalid('instance origin');
   if (!text(value.token, 4096) || /\s/.test(value.token))
     throw invalid('session token');
-  const { id, name, email } = value.user;
-  if (!text(id, 200) || typeof name !== 'string' || name.length > 200)
-    throw invalid('user');
-  if (email !== undefined && email !== null && typeof email !== 'string')
-    throw invalid('user');
-  return {
-    origin,
-    token: value.token,
-    user: { id, name, email: typeof email === 'string' ? email : null },
-  };
+  return { origin, token: value.token, user: readUser(value.user) };
 }
 
 /** Reads `url.open`'s answer. */
@@ -507,17 +657,8 @@ export function readUrlOpen(value: unknown): UrlOpenResponse {
  * Kotlin encoders write optional fields. */
 export function readAppsOpen(value: unknown): AppsOpenResponse {
   if (!record(value)) throw invalid('apps.open answer');
-  if (value.error !== undefined && value.error !== null) {
-    if (!record(value.error) || !text(value.error.code, 100))
-      throw invalid('apps.open error');
-    const { message } = value.error;
-    return {
-      error: {
-        code: value.error.code,
-        message: typeof message === 'string' ? message.slice(0, 2000) : '',
-      },
-    };
-  }
+  const error = readError(value, 'apps.open');
+  if (error) return { error };
   if (!text(value.sessionId, 200)) throw invalid('App session');
   const presentation = value.presentation ?? undefined;
   if (
@@ -639,17 +780,8 @@ export function readPushOpened(value: unknown): PushOpenedEvent {
 
 /** Reads `push.set`'s answer (1.3). A `null` error is absent. */
 export function readPushSet(value: unknown): PushSetResponse {
-  if (record(value) && value.error !== undefined && value.error !== null) {
-    if (!record(value.error) || !text(value.error.code, 100))
-      throw invalid('push.set error');
-    const { message } = value.error;
-    return {
-      error: {
-        code: value.error.code,
-        message: typeof message === 'string' ? message.slice(0, 2000) : '',
-      },
-    };
-  }
+  const error = record(value) ? readError(value, 'push.set') : null;
+  if (error) return { error };
   return readPushState(value);
 }
 
@@ -660,17 +792,8 @@ export function readPushSet(value: unknown): PushSetResponse {
 export function readSessionSignOut(value: unknown): SessionSignOutResponse {
   if (value === null || value === undefined) return { signedOut: true };
   if (!record(value)) throw invalid('session.signOut answer');
-  if (value.error !== undefined && value.error !== null) {
-    if (!record(value.error) || !text(value.error.code, 100))
-      throw invalid('session.signOut error');
-    const { message } = value.error;
-    return {
-      error: {
-        code: value.error.code,
-        message: typeof message === 'string' ? message.slice(0, 2000) : '',
-      },
-    };
-  }
+  const error = readError(value, 'session.signOut');
+  if (error) return { error };
   const signedOut = value.signedOut ?? true;
   if (typeof signedOut !== 'boolean') throw invalid('session.signOut answer');
   return { signedOut };
@@ -681,4 +804,157 @@ export function readLicensesShow(value: unknown): LicensesShowResponse {
   if (!record(value) || typeof value.opened !== 'boolean')
     throw invalid('licenses.show answer');
   return { opened: value.opened };
+}
+
+/** Reads a host's `{ error: { code, message } }`, or `null` when the
+ * answer has no error (a `null` error is absent). */
+function readError(
+  value: Record<string, unknown>,
+  what: string,
+): { code: string; message: string } | null {
+  if (value.error === undefined || value.error === null) return null;
+  if (!record(value.error) || !text(value.error.code, 100))
+    throw invalid(`${what} error`);
+  const { message } = value.error;
+  return {
+    code: value.error.code,
+    message: typeof message === 'string' ? message.slice(0, 2000) : '',
+  };
+}
+
+function readUser(value: unknown): HostUser {
+  if (!record(value)) throw invalid('user');
+  const { id, name, email } = value;
+  if (!text(id, 200) || typeof name !== 'string' || name.length > 200)
+    throw invalid('user');
+  if (email !== undefined && email !== null && typeof email !== 'string')
+    throw invalid('user');
+  return { id, name, email: typeof email === 'string' ? email : null };
+}
+
+function readSavedInstance(value: unknown): SavedInstance {
+  if (!record(value)) throw invalid('instance');
+  const origin = instanceOrigin(value.origin);
+  if (!origin) throw invalid('instance origin');
+  const user =
+    value.user === undefined || value.user === null
+      ? null
+      : readUser(value.user);
+  return { origin, user, expired: value.expired === true };
+}
+
+/** Reads `instances.list`'s answer (1.5). An origin listed twice is kept
+ * once, where it first shows. */
+export function readInstancesList(value: unknown): InstancesListResponse {
+  if (!record(value) || !Array.isArray(value.instances))
+    throw invalid('instance list');
+  const seen = new Set<string>();
+  const instances: SavedInstance[] = [];
+  for (const item of value.instances.slice(0, 100)) {
+    const instance = readSavedInstance(item);
+    if (seen.has(instance.origin)) continue;
+    seen.add(instance.origin);
+    instances.push(instance);
+  }
+  const current =
+    value.current === undefined || value.current === null
+      ? null
+      : instanceOrigin(value.current);
+  return {
+    instances,
+    current: current && seen.has(current) ? current : null,
+  };
+}
+
+/** Reads `instances.add`'s answer (1.5). */
+export function readInstancesAdd(value: unknown): InstancesAddResponse {
+  if (!record(value)) throw invalid('instances.add answer');
+  const error = readError(value, 'instances.add');
+  if (error) return { error };
+  return { instance: readSavedInstance(value.instance) };
+}
+
+/** Reads `instances.remove`'s answer (1.5). */
+export function readInstancesRemove(value: unknown): InstancesRemoveResponse {
+  if (!record(value) || typeof value.removed !== 'boolean')
+    throw invalid('instances.remove answer');
+  return { removed: value.removed };
+}
+
+/** Reads `instances.select`'s answer (1.5). A `null` answer, or one
+ * without `selected`, is a switch: the host may stop the engine before it
+ * answers. */
+export function readInstancesSelect(value: unknown): InstancesSelectResponse {
+  if (value === null || value === undefined) return { selected: true };
+  if (!record(value)) throw invalid('instances.select answer');
+  const error = readError(value, 'instances.select');
+  if (error) return { error };
+  const selected = value.selected ?? true;
+  if (typeof selected !== 'boolean') throw invalid('instances.select answer');
+  return { selected };
+}
+
+/** The page where the user approves a sign-in to `origin`:
+ * `<origin>/cli/authorize?user_code=<userCode>` and nothing else, or
+ * `null`. The UI opens no other page for a sign-in, whatever the host
+ * sends. */
+export function signInPage(
+  origin: string,
+  value: unknown,
+  userCode: string,
+): string | null {
+  // Controls, spaces and backslashes, before the URL parser drops them.
+  // oxlint-disable-next-line no-control-regex
+  if (!text(value, 2048) || /[\u0000-\u0020\u007f\\]/.test(value)) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (
+    url.origin !== origin ||
+    url.username ||
+    url.password ||
+    url.hash ||
+    url.pathname !== '/cli/authorize'
+  )
+    return null;
+  const keys = [...url.searchParams.keys()];
+  if (keys.length !== 1 || keys[0] !== 'user_code') return null;
+  if (url.searchParams.get('user_code') !== userCode) return null;
+  return url.href;
+}
+
+/** A user code as Better Auth's device flow writes one. */
+const USER_CODE = /^[A-Za-z0-9-]{1,64}$/;
+
+/** Reads `signIn.begin`'s answer (1.5) for a sign-in to `origin`. */
+export function readSignInBegin(
+  origin: string,
+  value: unknown,
+): SignInBeginResponse {
+  if (!record(value)) throw invalid('signIn.begin answer');
+  const error = readError(value, 'signIn.begin');
+  if (error) return { error };
+  const { attemptId, userCode, expiresAt } = value;
+  if (!text(attemptId, 200)) throw invalid('sign-in attempt');
+  if (typeof userCode !== 'string' || !USER_CODE.test(userCode))
+    throw invalid('sign-in code');
+  const verificationUrl = signInPage(origin, value.verificationUrl, userCode);
+  if (!verificationUrl) throw invalid('sign-in page');
+  if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt))
+    throw invalid('sign-in expiry');
+  return { attemptId, userCode, verificationUrl, expiresAt };
+}
+
+/** Reads `signIn.ended`'s payload (1.5); `null` when it names no attempt.
+ * An outcome the UI does not know is `failed`. */
+export function readSignInEnded(value: unknown): SignInEndedEvent | null {
+  if (!record(value) || !text(value.attemptId, 200)) return null;
+  return {
+    attemptId: value.attemptId,
+    outcome:
+      SIGN_IN_OUTCOMES.find((known) => known === value.outcome) ?? 'failed',
+  };
 }

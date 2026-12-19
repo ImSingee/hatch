@@ -17,12 +17,18 @@ import {
   readAppsOpen,
   readCameraCapture,
   readHello,
+  readInstancesAdd,
+  readInstancesList,
+  readInstancesRemove,
+  readInstancesSelect,
   readLicensesShow,
   readPushOpened,
   readPushSet,
   readPushState,
   readSession,
   readSessionSignOut,
+  readSignInBegin,
+  readSignInEnded,
   readUrlOpen,
   readWidgetRefreshable,
   readWidgetRefreshed,
@@ -32,9 +38,13 @@ import type {
   AppsAttachRequest,
   AppsCloseRequest,
   HelloRequest,
+  InstanceRequest,
+  InstancesAddRequest,
   LanguageChangedPost,
   PushSetRequest,
   SessionExpired,
+  SignInBeginRequest,
+  SignInCancelPost,
   UrlOpenRequest,
   WidgetsRefreshPost,
   WidgetsUnitsPost,
@@ -53,6 +63,9 @@ const PUSH_SET_TIMEOUT_MS = 120_000;
 /** `session.signOut` tells the instance (and drops this device's push
  * registration) before it answers. */
 const SIGN_OUT_TIMEOUT_MS = 30_000;
+/** The picker's calls reach the instance first (a check, a sign-out, the
+ * start of a sign-in) before they answer. */
+const INSTANCE_CALL_TIMEOUT_MS = 30_000;
 
 /** Listens for `event`, passing on the payloads `read` takes. */
 function listen<T>(
@@ -193,11 +206,65 @@ export async function connectHost(): Promise<HostApi> {
         },
       }
     : null;
+  const call = async (name: string, request: unknown) =>
+    host.call(name, request, { timeout: INSTANCE_CALL_TIMEOUT_MS });
+  const instances: HostApi['instances'] = can('instances')
+    ? {
+        async list() {
+          return readInstancesList(await call(HOST_CALLS.instancesList, null));
+        },
+        async add(origin) {
+          return readInstancesAdd(
+            await call(HOST_CALLS.instancesAdd, {
+              origin,
+            } satisfies InstancesAddRequest),
+          );
+        },
+        async remove(origin) {
+          return readInstancesRemove(
+            await call(HOST_CALLS.instancesRemove, {
+              origin,
+            } satisfies InstanceRequest),
+          ).removed;
+        },
+        async select(origin) {
+          return readInstancesSelect(
+            await call(HOST_CALLS.instancesSelect, {
+              origin,
+            } satisfies InstanceRequest),
+          );
+        },
+        async beginSignIn(origin) {
+          return readSignInBegin(
+            origin,
+            await call(HOST_CALLS.signInBegin, {
+              origin,
+            } satisfies SignInBeginRequest),
+          );
+        },
+        cancelSignIn(attemptId) {
+          host.post(HOST_CALLS.signInCancel, {
+            attemptId,
+          } satisfies SignInCancelPost);
+        },
+        onSignInEnded: (listener) =>
+          listen(HOST_EVENTS.signInEnded, readSignInEnded, listener),
+      }
+    : null;
   return {
     hello,
     apps,
     widgets,
     push,
+    instances,
+    chooseInstance: can('instances.choose')
+      ? async () =>
+          readUrlOpen(
+            await host.call(HOST_CALLS.instancesChoose, null, {
+              timeout: CALL_TIMEOUT_MS,
+            }),
+          ).opened
+      : null,
     signOut: can('session.signOut')
       ? async () =>
           readSessionSignOut(

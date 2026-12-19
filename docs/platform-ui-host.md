@@ -4,25 +4,27 @@
 written in NSH TSX with `@hatch/ui`. A native app (the desktop, iOS and
 Android shells) embeds it as a built-in bundle and answers the `hatch.host.*`
 calls below; the UI talks to the instance itself, as the Mobile app does.
-It has two sections: the Agent (the chat list and a chat) and the
-instance's Apps, which the host runs.
+Signed in, it shows the instance's Desk, Agent, Apps, Notifications and
+Me. Signed out, a host that has one runs it as the instance picker: the
+user adds an instance, signs in to it and switches between instances
+(see "The instance picker").
 
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
 
 ## Layout
 
-| Path                     | What it is                                                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `app/main.tsx`           | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                   |
-| `app/dev.tsx`            | The dev harness: the same screens with a mock host (`app/dev/mock-host.tsx`) signed in to a local instance.                    |
-| `app/host/`              | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                             |
-| `app/core/`              | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.               |
-| `app/screens/`           | `Root` (host and sign-in state, the sections), `Desk`, `Agent`, `Chat`, `Apps`, `AppDetails`, `Notifications`, `Me`.           |
-| `locales/`               | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                   |
-| `scripts/prepare.ts`     | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored). |
-| `scripts/dev-sign-in.ts` | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                        |
-| `scripts/identity.ts`    | The package's NSH id and the version string that signs its host contract (see "The instance's package").                       |
+| Path                     | What it is                                                                                                                       |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `app/main.tsx`           | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                     |
+| `app/dev.tsx`            | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.        |
+| `app/host/`              | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                               |
+| `app/core/`              | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                 |
+| `app/screens/`           | `Root` (host and sign-in state, the sections), `Instances` (the picker), `Desk`, `Agent`, `Chat`, `Apps`, `Notifications`, `Me`. |
+| `locales/`               | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                     |
+| `scripts/prepare.ts`     | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored).   |
+| `scripts/dev-sign-in.ts` | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                          |
+| `scripts/identity.ts`    | The package's NSH id and the version string that signs its host contract (see "The instance's package").                         |
 
 The package is an NSH app root, not a pnpm workspace member. Each entry
 picks its host adapter, so the harness's credential code never reaches the
@@ -44,7 +46,8 @@ HATCH_DEV_PASSWORD=... pnpm platform-ui:sign-in --origin http://localhost:3000 -
 This signs in with email and password and writes the instance, the session
 token and the user to `app/dev/instance.gen.ts` (mode 600, gitignored). The
 password comes only from `HATCH_DEV_PASSWORD`. Use
-`pnpm platform-ui:sign-in --sign-out` to clear it.
+`pnpm platform-ui:sign-in --sign-out` to clear it. It is optional: the
+harness can sign in itself.
 
 ```bash
 cd packages/hatch-platform-ui && nsh run app/dev.tsx
@@ -53,8 +56,16 @@ cd packages/hatch-platform-ui && nsh run app/dev.tsx
 The harness runs on the current platform; add `--target ios` (or `android`)
 to run it on a simulator. The UI takes plain `http://` only on loopback, so
 on the Android emulator forward the port (`adb reverse tcp:3000 tcp:3000`)
-and keep `localhost` as the origin. A refused token signs the harness out; sign in
-again to continue.
+and keep `localhost` as the origin.
+
+The harness plays a 1.5 host (`app/dev/harness.ts`). It keeps the instances
+and their session tokens in the harness's own NSH storage, as a host keeps
+them in the Keychain; the first time it takes the instance
+`pnpm platform-ui:sign-in` wrote. It starts signed in to the instance it
+used last, else as the instance picker, and signs in with the Mobile app's
+device client (`hatch-mobile`), whose approval page opens no app
+afterwards. To play a new engine (a switch, the picker, a sign-in, a
+sign-out, a refused token), it builds the UI again with a new mock host.
 
 Tests:
 
@@ -72,6 +83,13 @@ Tests:
   refreshed and stopped as the Desk leaves; a widget the host ended; a host
   without `widgets`; web widgets signing in once; automatic refresh;
   pinned Apps and `apps.navigate`.
+- `nsh test app/instances.test.tsx` plays a 1.5 host whose engine is the
+  instance picker: adding an instance the host checks first, signing in
+  (the approval page opened in the browser, every way a sign-in ends, a
+  cancelled one and a page left, a sign-in page that is not the
+  instance's), switching, removing, a session that ended, and the way to
+  the picker from a signed-out engine. `app/me.test.tsx` covers Switch
+  instance in Me.
 - `nsh test app/notifications.test.tsx` plays a host and a stubbed
   instance with its event stream, whose read state counts from a read
   position as `GetNotificationReadState` does: the stream and its unread
@@ -106,7 +124,7 @@ host come from `app/dev.tsx` against a local instance.
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements.
 
-- **Major 1**, minor 4. **Minor 1** finalized the App session calls
+- **Major 1**, minor 5. **Minor 1** finalized the App session calls
   (`apps.*`). It added fields to `apps.open`'s request, its error answer
   and `presentation`, all readable by a host written for 1.0. It also
   redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
@@ -138,6 +156,14 @@ majors it serves and the optional calls it implements.
   to sign out from the app's menu (no `session.signOut`), shows the theme
   without offering another (no `theme`), keeps the language to the UI
   itself (no `language`) or shows no licenses (no `licenses`).
+- **Minor 5** added the instance picker: the `instances` capability, which
+  a host lists only to the engine it started as the picker, with the
+  `instances.list`, `instances.add`, `instances.remove`,
+  `instances.select`, `signIn.begin` and `signIn.cancel` calls and the
+  `signIn.ended` event; and `instances.choose` (capability
+  `instances.choose`), with which a signed-in engine leaves for the picker
+  (all below, marked 1.5). A 1.4 host lists neither: signed out, the UI
+  says to sign in in the app, and Me offers no switch.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so a host that lacks one keeps
   working. A minor that adds a call name also adds it to the grant, so a
@@ -172,7 +198,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 4 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 5 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -219,7 +245,10 @@ spelled differently from the one the host sent: a host matches the post by
 `token`, the session's own secret, and compares origins only after
 normalizing its own the same way (for example Rust's `url` crate,
 `Url::origin().ascii_serialization()`). The host signs in again (or signs
-out) and sends `hatch.host.session.changed`.
+out) and sends `hatch.host.session.changed`. A 1.5 host with a picker
+marks the instance's session as ended, ends the engine's App sessions
+(`apps.closed`, `signed_out`), stops the engine and starts the picker,
+which asks the user to sign in again (`expired` in `instances.list`).
 
 ### Optional
 
@@ -567,8 +596,9 @@ capability, once the user confirms. A host that signs out:
 4. forgets the token and sends `session.changed` with `null`;
 
 then answers. The UI shows the signed-out screen on `session.changed`, not
-on the answer. A step the instance cannot take (offline) does not stop
-the host: it still forgets the token. `{ signedOut: false }` means the
+on the answer. A 1.5 host with a picker then stops the engine and starts
+the picker once it answered; the instance stays saved, signed out. A
+step the instance cannot take (offline) does not stop the host: it still forgets the token. `{ signedOut: false }` means the
 host did not sign out (the user cancelled a prompt of its own, say); the
 UI says it could not sign out and stays as it was, as it does when the
 call fails. An `error` is shown the same way, with its `message` (in the
@@ -609,10 +639,168 @@ offers the row only with the capability.
 The mock host (`app/dev/mock-host.tsx`) plays all four. Its sign-out
 follows the order above: it turns push off (it has no device registration
 of its own), revokes the dev token on the instance, ends its App and
-widget sessions with `signed_out` and sends `session.changed` with `null`;
-`pnpm platform-ui:sign-in` signs the harness in again. It draws the user's
+widget sessions with `signed_out`, sends `session.changed` with `null`
+and then starts the picker. It draws the user's
 theme from `/api/theme/native` at start and after `theme.changed`, and
 logs the language and the licenses it would show.
+
+#### The instance picker (1.5)
+
+A host keeps the instances the user signs in to and a session for each,
+where it keeps secrets (the Keychain, Android's Keystore, the system's
+credential store). Signed out, or when the user asks to switch, it starts
+an engine of its own for the **picker**: the built-in copy, with no
+session. That engine, and only that one, lists the capability `instances`
+in its `hello` answer and gets the calls below. The picker never sees a
+token: the host runs the sign-in and keeps what it gets.
+
+Which engines get the picker's calls is the host's to enforce, by how it
+started each engine, never by what the engine asks or which package it
+runs:
+
+- The host starts the picker from its built-in copy, at launch when no
+  saved instance has a session, after a sign-out, a refused session or a
+  removal of the instance it ran, and on `instances.choose`. It answers
+  `session.get` with `null` there and sends that engine no
+  `session.changed` with a session.
+- It answers `instances.*` and `signIn.*` only from that engine. From any
+  other engine (a signed-in one, whichever copy it runs, the instance's
+  package included, and every App engine) it refuses them as calls it does
+  not handle, and it leaves `instances` out of their `hello`. Both copies
+  share one grant, so the grant does not tell them apart: the host's own
+  record of what it started does. An instance's code therefore never
+  learns which other instances the user has, or reaches their sessions.
+- A signed-in engine may only ask to leave for the picker
+  (`instances.choose`): no origin, no list, no answer but whether the
+  picker shows.
+
+The picker's calls, each answered within 30 seconds (the UI's limit):
+
+`hatch.host.instances.list` (capability `instances`). Request `null`.
+Answer:
+
+```ts
+{
+  // Most recently used first; one entry per origin.
+  instances: {
+    origin: string; // as `instanceOrigin` writes it
+    user: { id: string; name: string; email: string | null } | null; // signed in there
+    expired: boolean; // the instance refused its last session
+  }[];
+  current: string | null; // the instance the host ran last
+}
+```
+
+`hatch.host.instances.add` (capability `instances`). Request
+`{ origin: string }`: what the user typed, as the UI wrote it with
+`instanceOrigin` (an address without a scheme is `https://`). The host
+writes it the same way again (WHATWG URL rules: `https://host[:port]`,
+`http://` only on loopback, nothing after the authority) and refuses
+anything else with `invalid_origin`. It then checks that the address is a
+Hatch instance before it saves it: an anonymous
+`POST /api/rpc/hatch.platform.v1.AuthService/GetStatus` with `{}` must be
+refused with HTTP 401 and Connect's `unauthenticated` (`not_hatch`
+otherwise; no answer, a timeout of about 15 seconds or a certificate the
+system refuses is `unreachable`). It follows no redirect. An instance
+already saved is answered as it is, unchecked. Answer
+`{ instance: <entry as in list> }` or
+`{ error: { code: 'invalid_origin' | 'unreachable' | 'not_hatch' | string; message: string } }`.
+
+`hatch.host.instances.remove` (capability `instances`). Request
+`{ origin: string }`. With a session there, the host first signs out as
+`session.signOut` does (steps 1 and 2: the push registration, then the
+session on the instance; offline, it forgets the session anyway). It
+cancels a sign-in under way to that instance, forgets the instance with
+its session, its cached platform UI package and the platform UI's storage
+for that origin, and answers `{ removed: boolean }` (`false`: it was not
+saved).
+
+`hatch.host.instances.select` (capability `instances`). Request
+`{ origin: string }`. With a session saved for it, the host makes it the
+current instance, stops the picker and starts the platform UI for it
+("Starting it" below). It may answer `{ selected: true }` first or stop
+the engine without answering. Otherwise it answers
+`{ error: { code: 'not_found' | 'signed_out' | string; message: string } }`;
+on `signed_out` the UI shows the sign-in.
+
+`hatch.host.signIn.begin` (capability `instances`). Request
+`{ origin: string }`, a saved instance (`not_found` otherwise). The host
+starts Better Auth's device login (RFC 8628) under its own device client:
+`POST /api/auth/device/code` with `{ client_id }`, where the client is
+`hatch-mobile` on iOS and Android and `hatch-desktop` on the desktops
+(`src/auth/device-clients.ts`: the approval page names it, and
+`hatch-desktop`'s brings the app back to the front afterwards). No answer
+is `unreachable`; a refusal or an answer it cannot use is `refused` (an
+instance that does not know the client is too old for the app). It
+answers:
+
+```ts
+{
+  attemptId: string; // names this sign-in in cancel and ended
+  userCode: string; // [A-Za-z0-9-]{1,64}
+  verificationUrl: string; // exactly <origin>/cli/authorize?user_code=<userCode>
+  expiresAt: number; // ms since the epoch; at most 30 minutes ahead
+}
+```
+
+and polls `POST /api/auth/device/token` at the grant's interval (5
+seconds when it names none, 5 more after each `slow_down` or HTTP 429).
+Only the grant's own answers end the sign-in: no answer, a 5xx or a body
+it cannot read is asked again at the next interval. One sign-in runs at a
+time: `signIn.begin` cancels the one before.
+
+The UI checks `verificationUrl` itself and opens only that page, in the
+browser (`url.open` with `browser`), at once and again on request, and
+shows `userCode` for the user to compare. The browser is where passkeys,
+password managers and an existing session work; the instance's approval
+page names the app and refuses any other client.
+
+On approval the host checks the token it got (printable ASCII, at most 8
+KiB), asks `AuthService.GetStatus` with it, which must name a sign-in
+session and its user, and describes the instance's platform UI package
+(`GetPlatformUiPackage` with `description_only`). If the package is built
+for a host contract major the host does not serve, the host revokes the
+new session and the sign-in ends `too_new` (above its range) or `too_old`
+(below it). An instance that serves no package, or does not answer the
+description, passes: the host runs its built-in copy there, as for any
+start. Otherwise it saves the session (revoking the one it held for that
+instance before, if any), makes the instance current, sends
+`signIn.ended` with `signed_in`, stops the picker and starts the platform
+UI for the instance.
+
+`hatch.host.signIn.cancel` (post, capability `instances`). Payload
+`{ attemptId: string }`. The host stops polling and sends nothing more for
+that attempt; a token that still arrives is revoked, never saved. The UI
+cancels when the user does and when they leave the page.
+
+`hatch.host.signIn.ended` (event). Payload
+`{ attemptId: string; outcome: 'signed_in' | 'denied' | 'expired' | 'too_new' | 'too_old' | 'failed' | string }`:
+`denied` when the user declined on the instance, `expired` at
+`expiresAt` or the grant's `expired_token`, `failed` for anything else.
+The UI reads an outcome it does not know as `failed`, and an event for an
+attempt it no longer waits for changes nothing. Should the host never send
+one, the UI stops waiting 15 seconds after `expiresAt` and cancels.
+
+`hatch.host.instances.choose` (capability `instances.choose`, any
+signed-in engine). Request `null`. Answer `{ opened: boolean }`. The host
+shows the picker: it ends the engine's App sessions with `apps.closed`
+(`signed_out`), stops it and starts the picker, where the current
+instance shows as current; selecting it again starts it again. A host may
+instead keep the signed-in engine running beneath a picker it shows over
+it, and end it only once the user switches to another instance; selecting
+the current one then returns to it. Me offers Switch instance with this
+capability; a signed-out engine that is not the picker offers the way to
+it.
+
+**Switching.** Whatever starts another instance's engine (`select`, a
+sign-in, a removal or sign-out followed by another choice), the host first
+ends every App and widget session of the engine it stops with
+`apps.closed`, reason `signed_out` (the reason that already covers a
+switch of instance), as in "One instance per engine".
+
+The mock host plays the picker against real instances: it checks
+addresses, signs in with `hatch-mobile`, checks the session and the
+package's host contract, and keeps what it saved across runs.
 
 ### Events
 
@@ -626,6 +814,7 @@ logs the language and the licenses it would show.
 | `hatch.host.widgets.refreshed` (1.2)   | `{ sessionId: string; requestId: string; ok: boolean }`: the widget finished the refresh `requestId`.                                                                                                          |
 | `hatch.host.push.changed` (1.3)        | The `push.get` answer: push turned on or off, or the system's permission changed outside the UI.                                                                                                               |
 | `hatch.host.push.opened` (1.3)         | `{ notificationId: string }`: the user opened this notification's push; the UI shows its detail.                                                                                                               |
+| `hatch.host.signIn.ended` (1.5)        | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
 
@@ -833,8 +1022,10 @@ account:
 - To switch to another instance, to the instance picker or to sign-in, the
   host stops the engine and starts the right copy: the other instance's
   package (or the built-in copy where it falls back), or the built-in copy
-  for the picker and sign-in. The same holds for the built-in copy once it
-  has received a session.
+  for the picker and sign-in (see "The instance picker"). The same holds
+  for the built-in copy once it has received a session. Before it stops
+  an engine to switch, it ends the engine's App sessions with
+  `apps.closed`, reason `signed_out`.
 - Stopping an engine ends the App sessions it opened (`apps.open`), as
   `apps.close` would. An `apps.open` whose App session the host creates
   after the stop is ended at once and answered to no one: no App session
@@ -997,9 +1188,13 @@ no shared core for this yet.
 
 **Sign-in.** Sign-in and the instance picker run the built-in copy: before
 sign-in there is no credential to fetch with and no trust to verify
-against. Once the user is signed in, the host stops that engine and starts
-the instance's copy as below. This is the one-engine rule above: the
-signed-in engine is a new one.
+against, and the picker's calls reach every saved instance's session,
+which no instance's code may. The host starts the picker from the copy it
+bundles, never from a package it fetched, and records that this engine is
+the picker; that record, not the package or its grant, is what lets the
+engine make the `instances` and `signIn` calls. Once the user is signed
+in, the host stops the picker and starts the instance's copy as below.
+This is the one-engine rule above: the signed-in engine is a new one.
 
 **At each start for an instance**, the host does not wait on the network
 before it shows the UI:
@@ -1179,7 +1374,10 @@ Both copies get the `hatch.host.*` calls, which carry the user's session
 token. The host answers them only for an engine it started as the platform
 UI, from the built-in copy or from a package that passed the checks above.
 It decides this from how it started the engine, never from the
-capabilities a package declares. An App package is never the platform UI:
+capabilities a package declares. The instance picker's calls (1.5) go
+further: only the engine the host started as the picker, from its built-in
+copy and with no session, gets them; a signed-in engine of either copy may
+only ask for the picker (`instances.choose`). See "The instance picker". An App package is never the platform UI:
 a host refuses an App package whose id is `dev.hatch.app.platform-ui`, and
 App engines get no `hatch.host.*` calls. The instance is the authority for
 the account in either case. It can already act as the user, so serving
@@ -1192,6 +1390,12 @@ Loading, the sidebar toggle and the like); the platform UI gives them in
 the user's language with `setLabels`. The screen reader names of a card's
 step states (`@hatch/ui/card`, shared with the Web) stay in English.
 
+An instance tells no one its version before sign-in, so the picker learns
+that an instance is too new or too old for the app only once the user
+approved the sign-in (the host then revokes that session). A saved
+instance that becomes too new later, after an upgrade, runs the host's
+built-in copy (the fallback table above) without saying so.
+
 The UI shows the device's language until `GetInterfacePreferences`
 answers after sign-in: it keeps no copy of the user's language. A user
 cannot go back to following the device once they picked a language, as
@@ -1199,13 +1403,12 @@ on the Web: the instance has no call to clear it.
 
 Not in this slice:
 
-- signing in inside the UI (hosts sign in natively);
 - the pending tray (edit, steer, send now);
 - answering an environment-value request (shown as a notice);
 - retry;
 - choosing a model other than the default;
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
-- contracts 1.2 to 1.4 in a real host: only the dev harness's mock host plays them
+- contracts 1.2 to 1.5 in a real host: only the dev harness's mock host plays them
   (the Expo and Tauri apps will not host the platform UI; the new desktop,
   iOS and Android shells will);
 - web widgets in Android's web view (checked in iOS's and macOS's);
