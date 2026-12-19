@@ -77,14 +77,20 @@ function network(
       }
       if (request.url.endsWith('/hatch.platform.v1.AppService/GetApp')) {
         const { id } = JSON.parse(request.body ?? '{}') as { id: string };
-        const app = APPS.find((entry) => entry.id === id);
+        // As the instance resolves it: an exact id, then a slug.
+        const app =
+          APPS.find((entry) => entry.id === id) ??
+          APPS.find((entry) => entry.slug === id);
         return app
           ? {
               delay: getAppDelay(),
               body: {
                 resource: {
                   ...app,
-                  view: { ...app.view, frontend: { runtime: RUNTIMES[id] } },
+                  view: {
+                    ...app.view,
+                    frontend: { runtime: RUNTIMES[app.id] },
+                  },
                 },
               },
             }
@@ -448,4 +454,33 @@ test('writes an instance origin, and blocks the handoff, as the URL standard doe
   expect(openableLink('/apps/seeds', 'https://127.1')).toBe(
     'https://127.0.0.1/apps/seeds',
   );
+});
+
+test('shows the details a link names by slug, and opens other pages outside', async () => {
+  const app = await openApps({
+    host: host(['url.open', 'links'], {
+      'hatch.host.url.open': { opened: true },
+    }),
+  });
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/harvest-log/manage',
+  });
+  await app.waitFor('text:Manage on the web');
+  expect(app.shows('text:Harvest log')).toBe(true);
+  expect(app.shows('text:Deployed')).toBe(true);
+  // A page this UI has no screen for opens on the instance, outside.
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/harvest-log/data?table=rows',
+  });
+  await app.waitUntil(() => calls(app, 'url.open').length === 1);
+  expect(calls(app, 'url.open')[0].data).toEqual({
+    url: `${ORIGIN}/app/harvest-log/data?table=rows`,
+    mode: 'browser',
+  });
+  // A reserved page never opens.
+  await app.host.send('hatch.host.link.open', {
+    path: '/api/auth/handoffs/h1',
+  });
+  await app.wait(500);
+  expect(calls(app, 'url.open')).toHaveLength(1);
 });

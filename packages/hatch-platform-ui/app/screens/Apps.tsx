@@ -262,8 +262,21 @@ export function Apps(props: {
   /** An App another screen asked to open, newest first; `at` tells one
    * request from the next. */
   request?: () => (AppTarget & { at: number }) | null;
+  /** An App's details to show, from a link (its id or slug, as `GetApp`
+   * takes either): kept until Apps takes it. */
+  details?: () => { appId: string; at: number } | null;
+  onDetails?: () => void;
 }) {
   const nav = createNavStack<Route>([{ name: 'apps' }]);
+  effect(() => {
+    const request = props.details?.();
+    if (!request) return;
+    untracked(() => {
+      nav.popToRoot();
+      nav.push({ name: 'app', appId: request.appId });
+      props.onDetails?.();
+    });
+  });
   /** The App to open on the list: one another screen asked for, or one
    * opened from its details. */
   const wanted = signal<(AppTarget & { at: number }) | null>(null);

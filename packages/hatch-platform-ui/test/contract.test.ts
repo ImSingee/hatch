@@ -23,6 +23,7 @@ import {
   readInstancesRemove,
   readInstancesSelect,
   readLicensesShow,
+  readLinkOpen,
   readPushOpened,
   readPushSet,
   readPushState,
@@ -349,6 +350,25 @@ describe('host contract', () => {
     });
     for (const bad of [null, {}, { notificationId: '' }, { notificationId: 7 }])
       expect(() => readPushOpened(bad)).toThrow(HostContractError);
+  });
+
+  it('reads the 1.6 link event, by its shape only', () => {
+    expect(
+      readHello(hello({ min: 1, max: 1 }, ['links'])).capabilities,
+    ).toEqual(['links']);
+    expect(readLinkOpen({ path: '/agent/c1#x', extra: true })).toEqual({
+      path: '/agent/c1#x',
+    });
+    for (const bad of [
+      null,
+      {},
+      { path: 7 },
+      { path: '' },
+      { path: 'agent/c1' },
+      { path: 'https://elsewhere.test/' },
+      { path: `/${'a'.repeat(4096)}` },
+    ])
+      expect(() => readLinkOpen(bad)).toThrow(HostContractError);
   });
 
   it('reads the 1.4 answers, from a host that answers sign-out with nothing', () => {

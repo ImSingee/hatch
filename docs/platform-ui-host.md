@@ -62,7 +62,7 @@ to run it on a simulator. The UI takes plain `http://` only on loopback, so
 on the Android emulator forward the port (`adb reverse tcp:3000 tcp:3000`)
 and keep `localhost` as the origin.
 
-The harness plays a 1.5 host (`app/dev/harness.ts`). It keeps the instances
+The harness plays a 1.6 host (`app/dev/harness.ts`). It keeps the instances
 and their session tokens in the harness's own NSH storage, as a host keeps
 them in the Keychain; the first time it takes the instance
 `pnpm platform-ui:sign-in` wrote. It starts signed in to the instance it
@@ -138,7 +138,7 @@ host come from `app/dev.tsx` against a local instance.
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements.
 
-- **Major 1**, minor 5. **Minor 1** finalized the App session calls
+- **Major 1**, minor 6. **Minor 1** finalized the App session calls
   (`apps.*`). It added fields to `apps.open`'s request, its error answer
   and `presentation`, all readable by a host written for 1.0. It also
   redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
@@ -182,6 +182,11 @@ majors it serves and the optional calls it implements.
   passes, else its built-in copy, until it is updated. A host built with
   the 1.5 grant that lists neither capability: signed out, the UI says to
   sign in in the app, and Me offers no switch.
+- **Minor 6** added links: the `links` capability and the `link.open`
+  event, with which the host hands a signed-in engine a `hatch:` link the
+  user opened (below, marked 1.6). It adds no call, so the grant is the
+  1.5 grant and a 1.5 host runs a 1.6 instance package; it lists no
+  `links`, sends no `link.open`, and the UI never listens for one.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so a host that lacks one keeps
   working. A minor that adds a call name also adds it to the grant, so a
@@ -606,6 +611,57 @@ sends `push.opened` for it if it starts within the next minute, as for a
 push that launched the app. `pnpm platform-ui:push-opened --clear` forgets
 it.
 
+#### Links: `hatch.host.link.open` (1.6)
+
+Capability `links`. The host owns the `hatch:` URL scheme and the links
+the system gives it; the UI owns what a page of the instance shows. When
+the user opens a link to a page of the instance the engine is signed in
+to, the host sends the `link.open` event with `{ path: string }`: the
+link's path on the instance, with its query and fragment
+(`/agent/c1`, `/app/seed-swap#/orders/7`). Only a signed-in engine gets
+it; the picker never does.
+
+The host reads the link by the grammar of `packages/hatch-platform-api/deep-link.ts`,
+which the Web and the Mobile app share: `hatch://<path>`, or
+`hatch://<instance host>/<path>` naming an instance, at most 4,096
+characters. It finds the instance the link names among those it holds,
+by origin. A link that names none opens the one the app shows. Before it
+leaves the instance it shows for another, the host asks the user, then
+stops this engine and starts one signed in to that instance, which gets
+the event once it listens. A link to an instance the host does not hold
+is not sent: the host may offer to add it. The path the UI gets never
+names an instance; one that does, or that is not a path, is dropped.
+
+The UI shows these pages, by the same table as the Mobile app
+(`platformTarget` in `mobile/src/core/deep-link.ts`):
+
+| Path                                                         | Shows                                                                                          |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `/`, `/dashboard`, `/dashboards`                             | the Desk                                                                                       |
+| `/dashboard/<id>`                                            | the Desk on that dashboard (the one it opens on when the instance has no such one)             |
+| `/apps`, `/app`                                              | Apps                                                                                           |
+| `/app/<slug>`, `/app/<slug>/embed`, with `#<route>`          | the App, at its route, as a pinned App opens (its page on the instance on a host without Apps) |
+| `/app/<slug>/manage`                                         | the App's details                                                                              |
+| `/agent`                                                     | the Agent                                                                                      |
+| `/agent/<chat id>`                                           | that chat, read on through the list until it shows (the list alone if no page has it)          |
+| `/notifications`, `/notifications/log`                       | Notifications                                                                                  |
+| `/notifications/log/<id>`, `/more/notification-history/<id>` | that notification's detail, as an opened push shows it                                         |
+
+Any other page of the instance (`/app/<slug>/data`, settings, documents)
+opens on the instance with `url.open` in the browser, as a chat link does.
+Nothing opens for a reserved root (`/api`, `/cli`, `/login`), an id or
+slug the pages do not take, or another Mobile app page under `/more`: the
+UI logs it and stays where it was. A link the host sends before the UI
+listens waits, as `push.opened` does; the UI listens as soon as it is
+signed in.
+
+The mock host (`app/dev/mock-host.tsx`) lists `links` to a signed-in
+engine. To play an opened link, run
+`pnpm platform-ui:link-open <path>` before starting the harness (or
+while `nsh run` reloads it); the harness sends `link.open` for it if it
+starts within the next minute. `pnpm platform-ui:link-open --clear`
+forgets it.
+
 #### Signing out, the theme, the language and licenses (1.4)
 
 These serve the Me section (see "Navigation"). Each has a capability of
@@ -893,6 +949,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.widgets.refreshed` (1.2)   | `{ sessionId: string; requestId: string; ok: boolean }`: the widget finished the refresh `requestId`.                                                                                                          |
 | `hatch.host.push.changed` (1.3)        | The `push.get` answer: push turned on or off, or the system's permission changed outside the UI.                                                                                                               |
 | `hatch.host.push.opened` (1.3)         | `{ notificationId: string }`: the user opened this notification's push; the UI shows its detail.                                                                                                               |
+| `hatch.host.link.open` (1.6)           | `{ path: string }`: the user opened a `hatch:` link to this page of the instance (see "Links").                                                                                                                |
 | `hatch.host.signIn.ended` (1.5)        | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
@@ -1512,7 +1569,7 @@ Not in this slice:
 - choosing a thinking level (the chat's own on its model, else the
   model's default);
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
-- contracts 1.2 to 1.5 in a real host: only the dev harness's mock host plays them
+- contracts 1.2 to 1.6 in a real host: only the dev harness's mock host plays them
   (the Expo and Tauri apps will not host the platform UI; the new desktop,
   iOS and Android shells will);
 - web widgets in Android's web view (checked in iOS's and macOS's);

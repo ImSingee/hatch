@@ -157,3 +157,89 @@ export function notificationLink(
   }
   return { kind: 'url', url };
 }
+
+/** The page a `link.open` path names (1.6), on the instance the UI shows. */
+export type LinkTarget =
+  /** The Desk; `dashboardId`: that dashboard. */
+  | { kind: 'desk'; dashboardId?: string }
+  | { kind: 'apps' }
+  /** An App, at `route` (its own route, after `#` in its address). */
+  | { kind: 'app'; slug: string; route: string }
+  /** The App's details: the web's management page. */
+  | { kind: 'appDetails'; slug: string }
+  /** The Agent; `chatId`: that chat. */
+  | { kind: 'agent'; chatId?: string }
+  /** Notifications; `notificationId`: that notification. */
+  | { kind: 'notifications'; notificationId?: string }
+  /** A page of the instance the UI has no screen for: the host opens it. */
+  | { kind: 'url'; url: string };
+
+// What the App and resource screens accept, as the Mobile app reads links.
+const SLUG = /^[A-Za-z0-9_-]{1,191}$/;
+const ID = /^[A-Za-z0-9_-]{1,256}$/;
+
+/**
+ * The page `path` names on `origin`, by the `hatch:` link grammar the Web
+ * and the Mobile app share (`platformTarget` in
+ * `mobile/src/core/deep-link.ts`): `/` the Desk, `/dashboard/<id>`,
+ * `/app/<slug>[#route]`, `/app/<slug>/manage`, `/agent/<id>`,
+ * `/notifications/log/<id>`, the sections at `/apps`, `/agent`,
+ * `/notifications`, and the Mobile app's notification history. Any other
+ * page of the instance opens outside, as `openableLink` allows. `null`:
+ * nothing opens — a malformed path, a reserved root (`api`, `cli`,
+ * `login`), a path that names an instance (the host resolves that), an id
+ * no screen takes, or a phone-only page.
+ */
+export function linkTarget(path: string, origin: string): LinkTarget | null {
+  if (!path.startsWith('/')) return null;
+  const link = parseHatchLink(`hatch://${path}`);
+  if (!link || link.instance !== null) return null;
+  const { segments, hash = '' } = link;
+  const [first, second, third] = segments;
+  const count = segments.length;
+  const outside = (): LinkTarget | null => {
+    const url = openableLink(hatchLinkPath(link), origin);
+    return url ? { kind: 'url', url } : null;
+  };
+  if (!count) return { kind: 'desk' };
+  switch (first) {
+    case 'dashboard':
+    case 'dashboards':
+      if (count === 1) return { kind: 'desk' };
+      if (first === 'dashboard' && count === 2)
+        return ID.test(second) ? { kind: 'desk', dashboardId: second } : null;
+      return outside();
+    case 'apps':
+      return count === 1 ? { kind: 'apps' } : outside();
+    case 'app':
+      if (count === 1) return { kind: 'apps' };
+      if (!SLUG.test(second)) return null;
+      // The web page and the App's own embed address are the same App.
+      if (count === 2 || (count === 3 && third === 'embed'))
+        return { kind: 'app', slug: second, route: hash };
+      if (count === 3 && third === 'manage')
+        return { kind: 'appDetails', slug: second };
+      return outside();
+    case 'agent':
+      if (count === 1) return { kind: 'agent' };
+      if (count === 2)
+        return ID.test(second) ? { kind: 'agent', chatId: second } : null;
+      return outside();
+    case 'notifications':
+      if (count === 1 || (count === 2 && second === 'log'))
+        return { kind: 'notifications' };
+      if (count === 3 && second === 'log')
+        return ID.test(third)
+          ? { kind: 'notifications', notificationId: third }
+          : null;
+      return outside();
+    case 'more':
+      // The Mobile app's own pages: only a notification's history has a
+      // page here, its notification's.
+      return count === 3 && second === 'notification-history' && ID.test(third)
+        ? { kind: 'notifications', notificationId: third }
+        : null;
+    default:
+      return outside();
+  }
+}

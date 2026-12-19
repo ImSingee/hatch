@@ -14,6 +14,7 @@ import type {
   InstancesAddResponse,
   InstancesListResponse,
   InstancesSelectResponse,
+  LinkOpenEvent,
   PushOpenedEvent,
   PushSetResponse,
   PushState,
@@ -87,6 +88,13 @@ export interface HostPush {
   onOpened(listener: (event: PushOpenedEvent) => void): () => void;
 }
 
+/** `hatch:` links (1.6, capability `links`). */
+export interface HostLinks {
+  /** The user opened a link to a page of this instance. One the host sent
+   * before anything listened reaches the first listener. */
+  onOpen(listener: (event: LinkOpenEvent) => void): () => void;
+}
+
 /** The instance picker (1.5, capability `instances`): only in an engine
  * the host started, signed out, from its built-in copy. */
 export interface HostInstances {
@@ -130,6 +138,8 @@ export interface HostApi {
   readonly widgets: HostWidgets | null;
   /** Push notifications; `null` where the host takes none (no `push`). */
   readonly push: HostPush | null;
+  /** `hatch:` links (1.6); `null` where the host opens none (no `links`). */
+  readonly links: HostLinks | null;
   /** Signs out (1.4): the host ends every App session and sends
    * `session.changed` with `null`. Whether it signed out, or why it could
    * not; `null` where the host offers no sign-out here (no

@@ -25,6 +25,7 @@ import type { LibraryLabels } from '@hatch/ui';
 import { cleanup, platform, untracked } from 'nsh';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
+import { linkTarget } from '../core/links';
 import type { HostApi } from '../host/api';
 import { HostContractError } from '../host/contract';
 import type { HostSession } from '../host/contract';
@@ -124,6 +125,58 @@ function Signed(props: {
         section.set('notifications');
       }),
     );
+  /** What a link asked the Agent, the Desk and Apps to show, until they
+   * take it; `at` tells one request from the next. */
+  const chatOpening = signal<{ chatId: string; at: number } | null>(null);
+  const dashboardOpening = signal<{
+    dashboardId: string;
+    at: number;
+  } | null>(null);
+  const appDetails = signal<{ appId: string; at: number } | null>(null);
+  let linkCount = 0;
+  if (host.links)
+    cleanup(
+      host.links.onOpen((event) => {
+        const target = linkTarget(event.path, session.origin);
+        const at = ++linkCount;
+        switch (target?.kind) {
+          case undefined:
+            console.warn('platform-ui: a link names no page this UI opens');
+            return;
+          case 'desk':
+            if (target.dashboardId)
+              dashboardOpening.set({ dashboardId: target.dashboardId, at });
+            section.set('desk');
+            return;
+          case 'apps':
+            section.set('apps');
+            return;
+          case 'app':
+            openApp({ appId: null, slug: target.slug, route: target.route });
+            return;
+          case 'appDetails':
+            appDetails.set({ appId: target.slug, at });
+            section.set('apps');
+            return;
+          case 'agent':
+            if (target.chatId) chatOpening.set({ chatId: target.chatId, at });
+            section.set('agent');
+            return;
+          case 'notifications':
+            if (target.notificationId)
+              pushOpened.set({ notificationId: target.notificationId });
+            section.set('notifications');
+            return;
+          case 'url':
+            host.openUrl(target.url).catch((error: unknown) => {
+              console.warn(
+                `platform-ui: a link did not open: ${String(error)}`,
+              );
+            });
+            return;
+        }
+      }),
+    );
   const unread = () => notifications.unread();
   // A tab bar on phones, a sidebar on wide panes, as each platform has it.
   return (
@@ -136,19 +189,39 @@ function Signed(props: {
           id: 'desk',
           label: t('desk.title'),
           icon: IconDashboard,
-          content: () => <Desk ctx={ctx} openApp={openApp} />,
+          content: () => (
+            <Desk
+              ctx={ctx}
+              openApp={openApp}
+              opening={dashboardOpening}
+              onOpening={() => dashboardOpening.set(null)}
+            />
+          ),
         },
         {
           id: 'agent',
           label: t('agent.title'),
           icon: IconMessages,
-          content: () => <Agent ctx={ctx} />,
+          content: () => (
+            <Agent
+              ctx={ctx}
+              opening={chatOpening}
+              onOpening={() => chatOpening.set(null)}
+            />
+          ),
         },
         {
           id: 'apps',
           label: t('apps.title'),
           icon: IconApps,
-          content: () => <Apps ctx={ctx} request={request} />,
+          content: () => (
+            <Apps
+              ctx={ctx}
+              request={request}
+              details={appDetails}
+              onDetails={() => appDetails.set(null)}
+            />
+          ),
         },
         {
           id: 'notifications',

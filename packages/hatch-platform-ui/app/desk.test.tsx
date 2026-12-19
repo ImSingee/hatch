@@ -867,3 +867,17 @@ test('opens a pinned App, an App a widget asked for, and pins another', async ()
     ifAbsent: true,
   });
 });
+
+test('shows the dashboard a link names', async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host([...ALL, 'links']) });
+  await app.host.send('hatch.host.link.open', { path: '/dashboard/d2' });
+  // Greenhouse holds Harvest only; the first dashboard's Counter goes.
+  await app.waitUntil(() => !app.shows('text:Counter'));
+  await app.waitFor('text:Harvest');
+  expect(
+    rpcs(app, 'GetDashboard').some((request) =>
+      (request.body ?? '').includes('"d2"'),
+    ),
+  ).toBe(true);
+});

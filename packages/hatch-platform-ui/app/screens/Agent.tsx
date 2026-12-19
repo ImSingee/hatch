@@ -69,7 +69,13 @@ function status(row: Row): ListItemProps['status'] {
   }
 }
 
-export function Agent(props: { ctx: Ctx }) {
+export function Agent(props: {
+  ctx: Ctx;
+  /** A chat to open, from a link: kept until the Agent takes it; `at`
+   * tells one request from the next. */
+  opening?: () => { chatId: string; at: number } | null;
+  onOpening?: () => void;
+}) {
   const { ctx } = props;
   const list = signal<SessionList>(EMPTY_LIST);
   const loading = signal(true);
@@ -173,6 +179,35 @@ export function Agent(props: { ctx: Ctx }) {
     selected.set(id);
     markOpenSeen();
   };
+
+  /** The chat a link asked for, while the list is read on to find it. A
+   * chat on no page (gone, or never this user's) leaves the list showing;
+   * so does a page that fails, once. */
+  const seeking = signal<string | null>(null);
+  let askedFrom: string | null = null;
+  effect(() => {
+    const request = props.opening?.();
+    if (!request) return;
+    untracked(() => {
+      askedFrom = null;
+      seeking.set(request.chatId);
+      props.onOpening?.();
+    });
+  });
+  effect(() => {
+    const id = seeking();
+    if (id === null || loading() || loadingMore()) return;
+    const { sessions, nextCursor } = list();
+    untracked(() => {
+      if (sessions.some((row) => row.id === id)) {
+        seeking.set(null);
+        select(id);
+      } else if (nextCursor !== null && nextCursor !== askedFrom) {
+        askedFrom = nextCursor;
+        more();
+      } else seeking.set(null);
+    });
+  });
 
   const startRename = (row: Row) => {
     title.set(row.title);

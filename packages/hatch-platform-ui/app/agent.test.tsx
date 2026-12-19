@@ -2348,3 +2348,77 @@ test('says a value named like a built-in is shared when it is', async () => {
     ),
   ).toBe(true);
 });
+
+/** `host()` on a host that opens `hatch:` links (1.6). */
+function linkHost() {
+  const base = host();
+  return {
+    ...base,
+    handlers: {
+      ...base.handlers,
+      'hatch.host.hello': {
+        contract: { min: 1, max: 1 },
+        host: { name: 'Test host', version: '1.6.0', platform: 'macos' },
+        capabilities: ['url.open', 'links'],
+      },
+    },
+  };
+}
+
+const sessionReads = (app: App, id: string) =>
+  app
+    .requests()
+    .filter(
+      (request) =>
+        request.url.endsWith('/GetSession') &&
+        (request.body ?? '').includes(`"id":"${id}"`),
+    ).length;
+const listReads = (app: App) =>
+  app.requests().filter((request) => request.url.endsWith('/ListSessions'))
+    .length;
+
+test('opens the chat a link names, reading on to the page it is on', async () => {
+  const { network } = instance(manyChats(120));
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network,
+    host: linkHost(),
+  });
+  await app.waitFor('text:Chat 120');
+  expect(app.shows('text:Chat 3')).toBe(false);
+  await app.host.send('hatch.host.link.open', { path: '/agent/c3' });
+  // Chat 3 is on the last page: the list reads on to it, then opens it.
+  await app.waitUntil(() => sessionReads(app, 'c3') > 0);
+  expect(
+    app
+      .requests()
+      .some((request) => (request.body ?? '').includes('"cursor":"90"')),
+  ).toBe(true);
+  expect(app.shows('text:Chat 3')).toBe(true);
+});
+
+test('leaves the list showing for a link to a chat on no page', async () => {
+  const { network } = instance(manyChats(120));
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network,
+    host: linkHost(),
+  });
+  await app.waitFor('text:Chat 120');
+  await app.host.send('hatch.host.link.open', { path: '/agent/gone' });
+  await app.waitUntil(() =>
+    app
+      .requests()
+      .some((request) => (request.body ?? '').includes('"cursor":"90"')),
+  );
+  const reads = listReads(app);
+  await app.wait(1_000);
+  // Every page read once, and nothing opened or read again for it.
+  expect(listReads(app)).toBe(reads);
+  expect(sessionReads(app, 'gone')).toBe(0);
+  expect(app.shows('text:Chat 120')).toBe(true);
+});
