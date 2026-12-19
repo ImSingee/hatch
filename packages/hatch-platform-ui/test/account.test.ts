@@ -182,7 +182,40 @@ describe("the user's language", () => {
     expect(language.language()).toBe('en');
     expect(applied).toEqual(['en']);
     expect(posted).toEqual(['en']);
+    // Signed out, the host follows the device too.
     language.dispose();
     expect(applied).toEqual(['en', null]);
+    expect(posted).toEqual(['en', null]);
+  });
+
+  it("has the host follow the device when a new user's language cannot be read, and forgets the failure on a retry", async () => {
+    let fails = true;
+    let answer: (value: Response) => void = () => undefined;
+    const { client } = instance(() =>
+      fails
+        ? new Response('{}', { status: 503 })
+        : new Promise<Response>((resolve) => {
+            answer = resolve;
+          }),
+    );
+    const posted: (string | null)[] = [];
+    const language = createLanguage(
+      {
+        instance: client,
+        host: {
+          languageChanged: (value: string | null) => posted.push(value),
+        },
+      } as unknown as Pick<Ctx, 'instance' | 'host'>,
+      () => undefined,
+    );
+    await language.load();
+    expect(language.failed()).not.toBeNull();
+    expect(posted).toEqual([null]);
+    fails = false;
+    const retry = language.load();
+    expect(language.failed()).toBeNull();
+    answer(json({ preferences: { language: 'zh-CN' } }));
+    await retry;
+    expect(posted).toEqual([null, 'zh-CN']);
   });
 });

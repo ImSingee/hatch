@@ -6,6 +6,9 @@
  */
 import { signal } from 'nsh';
 
+/** The library's own words, by key, for `setLabels`: give any of them in
+ * the App's language; those left out stay in English (the word each one
+ * describes: Back, Cancel, Close, …). */
 export type LibraryLabels = {
   /** A pushed page's back button, where it shows no page title. */
   back: string;
@@ -15,9 +18,11 @@ export type LibraryLabels = {
   close: string;
   /** A sheet's grabber, for screen readers. */
   resize: string;
-  /** The search field of a long `Select` list. */
+  /** The search field of a long `Select` list, and the start of a
+   * `ListDetailPage` search field's default name ("Search <title>"). */
   search: string;
-  /** Empties a `Select` that may be left empty. */
+  /** Empties a `Select` or `DatePicker` that may be left empty ("Clear
+   * <field>"). */
   clear: string;
   /** Acknowledges an `AlertDialog.alert`. */
   ok: string;
@@ -27,12 +32,18 @@ export type LibraryLabels = {
   loading: string;
   /** The `AppShell`'s list of sections, for screen readers. */
   sections: string;
-  /** Shows and hides the `AppShell`'s sidebar. */
+  /** Shows the `AppShell`'s sidebar. */
   showSidebar: string;
+  /** Hides the `AppShell`'s sidebar. */
   hideSidebar: string;
-  /** A `DatePicker`'s calendar pages. */
+  /** Turns a `DatePicker`'s calendar to the month before. */
   previousMonth: string;
+  /** Turns a `DatePicker`'s calendar to the month after. */
   nextMonth: string;
+  /** A `DatePicker`'s time field (`withTime`). */
+  time: string;
+  /** A `Form` that brought back what was typed before the App closed. */
+  restored: string;
   /** The detail pane of a `ListDetailPage` before anything is picked. */
   nothingSelected: string;
   /** What that pane says under it. */
@@ -54,6 +65,8 @@ export const DEFAULT_LABELS: LibraryLabels = {
   hideSidebar: 'Hide sidebar',
   previousMonth: 'Previous month',
   nextMonth: 'Next month',
+  time: 'Time',
+  restored: 'Restored your unsent changes.',
   nothingSelected: 'Nothing selected',
   nothingSelectedDescription: 'Choose an item to see it here.',
 };

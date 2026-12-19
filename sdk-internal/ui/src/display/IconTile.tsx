@@ -20,7 +20,15 @@ const COLUMN_GAP = 16;
 /** An icon tile's picture: the image at `src`, else the first letter of
  * `name` on a colour picked by `colorKey` (pass an id, so it stays when
  * the name changes), as `Avatar` draws a tile. */
-export type IconTileIcon = { name: string; src?: string; colorKey?: string };
+export type IconTileIcon = {
+  /** The name whose first letter shows without an image. */
+  name: string;
+  /** An image URL; the monogram shows while it loads and when it fails. */
+  src?: string;
+  /** Picks the monogram's colour: an id, so it stays when the name
+   * changes. */
+  colorKey?: string;
+};
 
 export type IconTileProps = {
   /** The name under the icon; screen readers read it as the button's. */
