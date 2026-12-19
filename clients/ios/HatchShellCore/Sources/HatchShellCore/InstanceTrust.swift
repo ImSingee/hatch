@@ -1,0 +1,172 @@
+import Foundation
+import HatchAppCore
+
+/// A package the trust store verified: what NSH read from its signed header,
+/// and NSH's own package for the engine to run (`handle`, nil in tests).
+public struct OpenedPackage: @unchecked Sendable {
+    public let id: String
+    public let version: String
+    public let build: UInt64
+    public let handle: AnyObject?
+
+    public init(id: String, version: String, build: UInt64, handle: AnyObject? = nil) {
+        self.id = id
+        self.version = version
+        self.build = build
+        self.handle = handle
+    }
+}
+
+/// An NSH trust store as the host uses it (`NshTrust`).
+public protocol PackageStore: TrustStore {
+    /// Verifies the package at `file` (signature, release key, revocations,
+    /// runtime, its build against the highest accepted) and records its
+    /// build as accepted. Throws when the store refuses it.
+    func openPackage(at file: URL) async throws -> OpenedPackage
+}
+
+/// The one trust store of an instance (`docs/platform-ui-host.md`, "Verifying
+/// it"), kept in `<directory>/trust`. The platform UI's packages and, later,
+/// the instance's App packages open in it, so it is shared by everything the
+/// host starts for the instance, and one caller uses it at a time.
+///
+/// NSH opens a store trusting no root and saves only its revocation list and
+/// accepted builds. The roots of the last material applied are kept beside
+/// it (`roots.json`), so a cached package opens before the network answers,
+/// against the last revocation list applied.
+///
+/// NSH records a package's build when it opens it. `probe` therefore opens a
+/// package in a throwaway copy of the store: a package a later check refuses
+/// must not make the store refuse the cached one.
+@MainActor
+public final class InstanceTrust {
+    /// Nothing was applied yet: the store trusts no root.
+    public struct NoRoots: Error {}
+
+    private let directory: URL
+    private let makeStore: (URL) throws -> PackageStore
+    private var store: PackageStore?
+    private var busy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    /// `makeStore` opens a store kept in the directory it is given.
+    public init(directory: URL, makeStore: @escaping (URL) throws -> PackageStore) {
+        self.directory = directory
+        self.makeStore = makeStore
+    }
+
+    private var stateDirectory: URL { directory.appendingPathComponent("trust", isDirectory: true) }
+    private var rootsFile: URL { stateDirectory.appendingPathComponent("roots.json") }
+
+    /// The roots of the last material applied.
+    public var savedRoots: [String] {
+        (try? Data(contentsOf: rootsFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String] } ?? []
+    }
+
+    /// Brings the store up to the instance's material: its roots, and its
+    /// revocation list when it is newer than the one applied.
+    public func apply(_ material: RuntimeTrust) async throws {
+        try await turn {
+            let refresh = TrustRefresh(
+                marker: stateDirectory.appendingPathComponent("revocations-sequence"),
+                state: stateDirectory.appendingPathComponent("nsh-trust.json"))
+            try refresh.refresh(
+                try current(), material: material,
+                reopen: {
+                    let reopened = try makeStore(stateDirectory)
+                    store = reopened
+                    return reopened
+                },
+                fresh: { try ThrowawayStore(self.makeStore) })
+            try FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
+            try JSONSerialization.data(withJSONObject: material.roots).write(to: rootsFile, options: .atomic)
+        }
+    }
+
+    /// Opens `file` in the store, which records its build as accepted.
+    /// Throws `PackageRefused` when the store refuses it, `NoRoots` before
+    /// any material was applied.
+    public func open(_ file: URL) async throws -> OpenedPackage {
+        try await turn {
+            let store = try current()
+            let roots = savedRoots
+            guard !roots.isEmpty else { throw NoRoots() }
+            for root in roots { try store.addRoot(root) }
+            do {
+                return try await store.openPackage(at: file)
+            } catch {
+                throw PackageRefused("\(error)")
+            }
+        }
+    }
+
+    /// Opens `file` in a copy of the store and throws the copy away: the
+    /// same verdict as `open`, and nothing recorded.
+    public func probe(_ file: URL) async throws -> OpenedPackage {
+        try await turn {
+            let roots = savedRoots
+            guard !roots.isEmpty else { throw NoRoots() }
+            let copy = FileManager.default.temporaryDirectory
+                .appendingPathComponent("hatch-trust-probe-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: copy) }
+            try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
+            let state = stateDirectory.appendingPathComponent("nsh-trust.json")
+            if FileManager.default.fileExists(atPath: state.path) {
+                try FileManager.default.copyItem(at: state, to: copy.appendingPathComponent("nsh-trust.json"))
+            }
+            let probe = try makeStore(copy)
+            for root in roots { try probe.addRoot(root) }
+            do {
+                return try await probe.openPackage(at: file)
+            } catch {
+                throw PackageRefused("\(error)")
+            }
+        }
+    }
+
+    /// Forgets the store and everything kept with it.
+    public func remove() async {
+        await turn {
+            store = nil
+            try? FileManager.default.removeItem(at: stateDirectory)
+        }
+    }
+
+    private func current() throws -> PackageStore {
+        if let store { return store }
+        let opened = try makeStore(stateDirectory)
+        store = opened
+        return opened
+    }
+
+    /// Runs `body` once no other caller uses the store.
+    private func turn<T>(_ body: () async throws -> T) async rethrows -> T {
+        if busy {
+            await withCheckedContinuation { waiting.append($0) }
+        } else {
+            busy = true
+        }
+        defer {
+            if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
+        }
+        return try await body()
+    }
+}
+
+/// A store in a directory of its own, removed with it: `TrustRefresh`'s
+/// check of a revocation list the real store refused.
+private final class ThrowawayStore: TrustStore {
+    private let store: PackageStore
+    private let directory: URL
+
+    init(_ makeStore: (URL) throws -> PackageStore) throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("hatch-trust-fresh-\(UUID().uuidString)", isDirectory: true)
+        store = try makeStore(directory)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: directory) }
+
+    func addRoot(_ publicKey: String) throws { try store.addRoot(publicKey) }
+    func updateRevocations(_ json: String) throws { try store.updateRevocations(json) }
+}

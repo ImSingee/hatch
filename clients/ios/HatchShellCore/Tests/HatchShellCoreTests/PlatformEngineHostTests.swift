@@ -11,7 +11,9 @@ import XCTest
 final class PlatformEngineHostTests: XCTestCase {
     final class Events: EngineEvents {
         var sent: [(String, Any?)] = []
+        var hellos: [Int?] = []
         func send(_ event: String, _ data: Any?) { sent.append((event, data)) }
+        func helloReceived(contractMajor: Int?) { hellos.append(contractMajor) }
         func names() -> [String] { sent.map(\.0) }
     }
 

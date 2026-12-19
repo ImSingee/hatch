@@ -55,6 +55,13 @@ public struct RuntimeTrust: Sendable, Equatable {
     /// only a list newer than the one it has.
     public let revocations: String?
     public let revocationSequence: Int
+
+    public init(initialized: Bool, roots: [String], revocations: String?, revocationSequence: Int) {
+        self.initialized = initialized
+        self.roots = roots
+        self.revocations = revocations
+        self.revocationSequence = revocationSequence
+    }
 }
 
 /// Incremental SHA-256 (CryptoKit on iOS, MessageDigest on Android).

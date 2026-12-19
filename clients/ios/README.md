@@ -12,12 +12,12 @@ Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with Keychain
 items of their own, so a development or acceptance build never replaces the
 Expo app on a Simulator or device.
 
-| Path               | What it is                                                                                                                                                 |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HatchShellCore/`  | The host logic without UIKit or NSH: saved instances, the native sign-in, which calls each engine may make, the grant it runs under. `swift test` runs it. |
-| `App/`             | The app target: scenes, the engine that runs the platform UI, the Keychain, open source notices.                                                           |
-| `project.yml`      | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                           |
-| `scripts/build.sh` | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                  |
+| Path               | What it is                                                                                                                                                                                          |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HatchShellCore/`  | The host logic without UIKit or NSH: saved instances, the native sign-in, which calls each engine may make, the grant it runs under, each instance's package and trust store. `swift test` runs it. |
+| `App/`             | The app target: scenes, the engine that runs the platform UI, the Keychain, open source notices.                                                                                                    |
+| `project.yml`      | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                                                                    |
+| `scripts/build.sh` | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                                                           |
 
 The App runtime it will embed (`HatchAppCore`, `HatchAppRuntime`) still
 lives in `mobile/native/ios` and is referenced from there.
@@ -46,6 +46,29 @@ a session.
 Debug builds take plain `http://` for an instance on this Mac's loopback
 (`http://127.0.0.1:3000`), which the Simulator reaches; Release builds take
 `https://` only.
+
+## The instance's package
+
+A signed-in engine runs the platform UI its instance serves once it passed
+every check (`docs/platform-ui-host.md`, "The instance's package"), and the
+built-in copy otherwise; the picker and sign-in always run the built-in
+copy. A start never waits on the network: it runs the cached package if it
+still opens against the last trust material applied, and checks the
+instance in the background. A newer package runs from the next start; a
+revocation restarts the engine at once.
+
+| On the device                                    | What it holds                                                                                                       |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `Library/Caches/PlatformUI/<key>/`               | The verified packages by SHA-256 and `current.json`, the description of the one a start runs.                       |
+| `Application Support/Instances/<key>/trust/`     | The instance's NSH trust store (`nsh-trust.json`), the roots it was last given (`roots.json`) and the list applied. |
+| `Application Support/PlatformUI/instance-<key>/` | The platform UI's storage for the instance, shared by both copies.                                                  |
+
+NSH's Swift API records a package's build when it opens it, so a
+downloaded package is first opened in a throwaway copy of the trust store
+and accepted only once every check passed. Removing an instance deletes all
+three. Me → This app → Interface version tells the copies apart: the
+built-in copy shows `1.0.0`, the instance's package its signed version
+(`0.1.0+hostapi.1.5.<commit>`).
 
 ## Tests
 

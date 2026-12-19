@@ -1,6 +1,7 @@
 import HatchAppCore
 import HatchShellCore
 import NativeShell
+import Network
 import OSLog
 import SafariServices
 import UIKit
@@ -12,17 +13,30 @@ import UIKit
 final class ShellController: UIViewController, InstanceHostDelegate, ShellServices {
     private static let log = Logger(subsystem: "app.hatch.mobile", category: "shell")
 
+    private let transport = URLSessionTransport()
     private let client: InstanceClient
     private let instances: InstanceHost
     private var engine: PlatformEngine?
     /// The role asked for last: a start waits until the call that asked has
     /// its answer, and only the newest one runs.
     private var pending: HostContract.Role?
+    /// Counts starts: a start that waits for its package runs only if no
+    /// newer one began meanwhile.
+    private var starts = 0
     private let failure = UILabel()
+    /// Each instance's package and trust store, per origin.
+    private let instancesDirectory: URL
+    private var packages: PlatformUiPackages?
+    private var trusts: [String: InstanceTrust] = [:]
+    /// When the running instance's engine checks its package and trust.
+    private var schedule: RefreshSchedule?
+    private let network = NWPathMonitor()
+    private var online = true
 
     init() {
-        client = InstanceClient(transport: URLSessionTransport())
+        client = InstanceClient(transport: transport)
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        instancesDirectory = support.appendingPathComponent("Instances", isDirectory: true)
         #if DEBUG
             let loopbackHTTP = true
         #else
@@ -33,6 +47,36 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             client: client, allowLoopbackHTTP: loopbackHTTP)
         super.init(nibName: nil, bundle: nil)
         instances.delegate = self
+        if let grant = BuiltInPlatformUI.grant.flatMap({ try? StrictJSON.read($0) }),
+            let hostGrant = try? PlatformUiGrant(reading: grant)
+        {
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            packages = PlatformUiPackages(
+                cacheRoot: caches.appendingPathComponent("PlatformUI", isDirectory: true),
+                trust: { [unowned self] in self.trust(for: $0) }, hostGrant: hostGrant,
+                hostMajors: HostContract.major...HostContract.major)
+        } else {
+            Self.log.error("the built-in grant is unreadable: instances' packages are not used")
+        }
+        network.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            DispatchQueue.main.async { self?.networkChanged(online: online) }
+        }
+        network.start(queue: .global(qos: .utility))
+    }
+
+    /// The instance's one trust store, shared by everything started for it.
+    private func trust(for origin: String) -> InstanceTrust {
+        if let trust = trusts[origin] { return trust }
+        let trust = InstanceTrust(
+            directory: instanceDirectory(origin), makeStore: { try NshStore(directory: $0) })
+        trusts[origin] = trust
+        return trust
+    }
+
+    private func instanceDirectory(_ origin: String) -> URL {
+        let key = URL(string: origin).map(InstanceKey.of) ?? "invalid"
+        return instancesDirectory.appendingPathComponent(key, isDirectory: true)
     }
 
     @available(*, unavailable)
@@ -57,7 +101,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
         // An engine runs while its view is in a window.
-        if engine == nil && failure.isHidden { start(instances.launchRole) }
+        if starts == 0 { start(instances.launchRole) }
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle { NshAppView.preferredStatusBarStyle }
@@ -65,9 +109,29 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
 
     // MARK: - Engines
 
+    /// Stops the engine and starts `role`'s: for a signed-in instance, the
+    /// instance's package if one on this device passes every check, else the
+    /// built-in copy. The network is not waited for.
     private func start(_ role: HostContract.Role) {
+        starts += 1
+        let start = starts
+        stopEngine()
+        guard case .signedIn(let origin) = role, let packages else { return run(role, .builtIn) }
+        Task {
+            let choice = await packages.choose(origin)
+            guard start == starts else { return }
+            run(role, choice)
+        }
+    }
+
+    private func stopEngine() {
+        schedule?.stop()
+        schedule = nil
         engine?.stop()
         engine = nil
+    }
+
+    private func run(_ role: HostContract.Role, _ choice: PlatformUiChoice) {
         let next = PlatformEngine(role: role, instances: instances, client: client, services: self)
         next.view.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(next.view, at: 0)
@@ -79,24 +143,69 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         ])
         engine = next
         do {
-            try next.load()
+            try next.load(choice)
             failure.isHidden = true
         } catch {
             Self.log.error("cannot start the platform UI: \(String(describing: error), privacy: .public)")
             next.stop()
             engine = nil
-            // An instance's engine that cannot start leaves the way to the
-            // others open; only a picker that cannot start is the end.
-            if case .signedIn = role { return start(.picker) }
+            if case .signedIn(let origin) = role {
+                // The instance's package that cannot start is dropped; then
+                // the built-in copy, then the picker.
+                if case .instance = choice {
+                    packages?.drop(origin)
+                    return run(role, .builtIn)
+                }
+                return start(.picker)
+            }
             failure.text = "Hatch could not start. Reinstall the app."
             failure.isHidden = false
         }
+        if case .signedIn(let origin) = role {
+            next.onFailedStart = { [weak self, weak next] in
+                guard let self, let next, self.engine === next else { return }
+                self.packages?.drop(origin)
+                self.start(role)
+            }
+            watch(origin, role: role, engine: next)
+        }
         setNeedsStatusBarAppearanceUpdate()
+    }
+
+    /// Checks the instance's package and trust in the background while its
+    /// engine runs: a newer package runs from the next start; a revocation
+    /// of the package that runs restarts the engine at once.
+    private func watch(_ origin: String, role: HostContract.Role, engine: PlatformEngine) {
+        guard let packages, let url = URL(string: origin) else { return }
+        let transport = transport
+        let schedule = RefreshSchedule(check: { [weak self, weak engine] in
+            guard let self, let engine, self.engine === engine,
+                let token = self.instances.session(for: origin)?.token
+            else { return true }
+            let source = InstancePackageSource(origin: url, token: token, transport: transport)
+            do {
+                let found = try await packages.refresh(origin, source: source, running: engine.running)
+                Self.log.notice("platform UI package check: \(String(describing: found), privacy: .public)")
+                if found == .revoked, self.engine === engine { self.start(role) }
+                return true
+            } catch {
+                Self.log.notice("platform UI package check failed: \(String(describing: error), privacy: .public)")
+                return false
+            }
+        })
+        self.schedule = schedule
+        schedule.now()
+    }
+
+    private func networkChanged(online: Bool) {
+        defer { self.online = online }
+        if online && !self.online { schedule?.now() }
     }
 
     /// The app is back in front: the session may have ended meanwhile, and
     /// the theme may have changed.
     func enteredForeground() {
+        schedule?.now()
         guard let host = engine?.host else { return }
         host.refreshTheme()
         Task { await host.checkSession() }
@@ -124,6 +233,14 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
 
     func instanceHost(removed origin: String) {
         try? FileManager.default.removeItem(at: BuiltInPlatformUI.storage(of: origin))
+        packages?.remove(origin)
+        let trust = trusts.removeValue(forKey: origin)
+        let directory = instanceDirectory(origin)
+        Task {
+            // After any check that still uses the store.
+            await trust?.remove()
+            try? FileManager.default.removeItem(at: directory)
+        }
     }
 
     // MARK: - ShellServices

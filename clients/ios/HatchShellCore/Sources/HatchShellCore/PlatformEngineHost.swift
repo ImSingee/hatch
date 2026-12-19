@@ -4,6 +4,9 @@ import Foundation
 @MainActor
 public protocol EngineEvents: AnyObject {
     func send(_ event: String, _ data: Any?)
+    /// The UI called `hello` with its contract major (nil if unreadable):
+    /// it runs, and it refuses this host unless the host serves that major.
+    func helloReceived(contractMajor: Int?)
 }
 
 /// What the app does for the platform UI outside the engine.
@@ -99,6 +102,8 @@ public final class PlatformEngineHost {
         let input = data as? [String: Any] ?? [:]
         switch call {
         case .hello:
+            let contract = input["contract"] as? [String: Any]
+            events?.helloReceived(contractMajor: (contract?["major"] as? NSNumber)?.intValue)
             return HostContract.hello(
                 role: role, implemented: Self.implemented, hostName: "Hatch", hostVersion: hostVersion)
         case .sessionGet:
