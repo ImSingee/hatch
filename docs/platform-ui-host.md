@@ -253,12 +253,12 @@ an origin (`new URL(origin).origin`: lower case, no default port, an IPv4
 address in dotted decimal, an IPv6 address compressed), so `https://127.1`
 and `https://127.0.0.1` are one instance, and compares every other origin
 (a response's, a link's) written the same way. A host writes origins the
-same way: `origin-vectors.json` holds the cases both must agree on. Every request carries the
-token, so the origin must be HTTPS; plain `http://` is taken only for
-`localhost`, `127.0.0.1` and `[::1]`, which never leave the device. The
-desktop app takes it there, the Mobile app only in development builds, and
-both refuse `http://` on a LAN address. Any other `http://` origin is an
-invalid answer.
+same way: `origin-vectors.json` holds the cases both must agree on. Every
+request carries the token, so the origin must be HTTPS; plain `http://` is
+taken only for `localhost`, `127.0.0.1` and `[::1]`, which never leave the
+device. The desktop app takes it there, the Mobile and iOS apps only in
+development builds, and all refuse `http://` on a LAN address. Any other
+`http://` origin is an invalid answer.
 
 #### `hatch.host.session.expired` (post)
 

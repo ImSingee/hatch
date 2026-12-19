@@ -331,8 +331,13 @@ public final class InstanceHost {
         storage.setToken(token, for: origin)
         // A session the device cannot keep (no Keychain) is given back
         // rather than run once and lost.
-        guard storage.token(for: origin) == token else {
+        let kept = storage.token(for: origin)
+        guard kept == token else {
             await client.revoke(origin, token: token)
+            // Nor is the session it replaced, once the write dropped it.
+            if let previous, kept != previous {
+                await client.revoke(origin, token: previous)
+            }
             return ended(id, "failed")
         }
         // A session the instance still had for this device is replaced.

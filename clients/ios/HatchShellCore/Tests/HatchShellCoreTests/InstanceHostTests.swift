@@ -246,11 +246,13 @@ final class InstanceHostTests: XCTestCase {
 
         // A Keychain that cannot keep the token: the session is given back
         // and no signed-in engine starts without it.
+        storage.tokens[Self.origin] = "token-kept"
         storage.refusesTokens = true
         instance.polls = [json(200, ["access_token": "token-unkept"])]
         (_, outcome) = try await signIn(host)
         XCTAssertEqual(outcome, "failed")
-        XCTAssertEqual(instance.revoked.last, "token-unkept")
+        // Both the new session and the one the failed write dropped.
+        XCTAssertEqual(instance.revoked.suffix(2), ["token-unkept", "token-kept"])
         XCTAssertTrue(delegate.started.isEmpty)
         XCTAssertEqual(host.launchRole, .picker)
     }
