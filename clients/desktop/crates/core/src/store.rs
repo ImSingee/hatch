@@ -176,15 +176,13 @@ fn read(text: &str) -> Read {
     if value.get("version").and_then(serde_json::Value::as_u64) != Some(FILE_VERSION as u64) {
         return unreadable;
     }
+    let Some(items) = value.get("instances").and_then(serde_json::Value::as_array) else {
+        return unreadable;
+    };
     let mut saved = Saved::default();
     let mut whole = true;
     let mut renamed = false;
-    for item in value
-        .get("instances")
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-    {
+    for item in items {
         let Ok(entry) = serde_json::from_value::<Entry>(item.clone()) else {
             whole = false;
             continue;
@@ -275,8 +273,9 @@ impl InstanceStore {
             endings: 0,
             ended: HashMap::new(),
         };
-        if read.renamed {
-            // Kept, so each start names an entry's storage the same.
+        if read.renamed && read.whole {
+            // Kept, so each start names an entry's storage the same. Not
+            // over a list with entries left out, which would lose them.
             let _ = store.commit_anyway(store.saved.clone());
         }
         for origin in store.saved.unused.clone() {
@@ -451,6 +450,7 @@ impl InstanceStore {
         }
         saved.unused(origin);
         self.commit(saved)?;
+        self.tokens.remove(origin);
         self.delete_unused(origin);
         Ok(true)
     }
@@ -942,6 +942,8 @@ mod tests {
         assert!(!at("dir.json").whole());
         std::fs::write(dir.path().join("newer.json"), r#"{"version":2}"#).unwrap();
         assert!(!at("newer.json").whole());
+        std::fs::write(dir.path().join("torn.json"), r#"{"version":1}"#).unwrap();
+        assert!(!at("torn.json").whole());
         // Entries saved before ids get one, kept for the next start.
         std::fs::write(
             dir.path().join("old.json"),
@@ -955,6 +957,15 @@ mod tests {
         assert_eq!(
             at("old.json").storage("https://a.example.com"),
             Some(storage)
+        );
+        // ... but a list with an entry left out is not written over.
+        let damaged =
+            r#"{"version":1,"instances":[{"origin":"https://a.example.com"},{"origin":42}]}"#;
+        std::fs::write(dir.path().join("damaged.json"), damaged).unwrap();
+        assert!(!at("damaged.json").whole());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("damaged.json")).unwrap(),
+            damaged
         );
     }
 
@@ -1027,6 +1038,11 @@ mod tests {
         assert!(!saved.remove("https://a.example.com").unwrap());
         assert_eq!(saved.current(), None);
         assert_eq!(credentials.get("https://a.example.com").unwrap(), None);
+        // Saved again, it holds nothing of the removed entry's session.
+        saved.add("https://a.example.com").unwrap();
+        assert_eq!(saved.any_token("https://a.example.com"), None);
+        assert!(!saved.expire("https://a.example.com", "t1"));
+        assert!(!saved.listed("https://a.example.com").unwrap().expired);
     }
 
     #[test]
