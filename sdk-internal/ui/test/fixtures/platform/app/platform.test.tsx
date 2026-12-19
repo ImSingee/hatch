@@ -37,10 +37,10 @@ function look(app: App) {
   };
 }
 
-// NSH reports no family for the system font, SF Pro on iOS.
+// The system font, SF Pro on iOS, asked for as `system-ui`.
 const IOS = {
   title: [34, 700],
-  font: '',
+  font: 'system-ui',
   button: 44,
   field: 44,
   row: 44,
@@ -56,11 +56,11 @@ const ANDROID = {
 };
 
 // The desktops keep the pointer sizes: macOS's 13-point body and 28-point
-// controls, Fluent's 32-point ones and 28-point page title. NSH reports no
-// family for the system font (SF Pro); Windows names Segoe UI Variable.
+// controls, Fluent's 32-point ones and 28-point page title. macOS asks for
+// the system font (SF Pro) as `system-ui`; Windows names Segoe UI Variable.
 const MACOS = {
   title: [22, 700],
-  font: '',
+  font: 'system-ui',
   button: 28,
   // The input inside the well's 1-point border.
   field: 26,

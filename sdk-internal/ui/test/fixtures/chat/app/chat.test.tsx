@@ -297,7 +297,15 @@ for (const platform of ['ios', 'android', 'macos', 'web'] as const) {
     expect(thread.height).toBeGreaterThan(300);
     expect(composer.y).toBeGreaterThan(thread.y + thread.height - 1);
     expect(app.shows('text:Message 39')).toBe(true);
-    expect(app.shows('text:Message 0')).toBe(false);
+    // The first message is out of view: Android's list recycles the rows it
+    // scrolled past, the others lay it out above the pane, clipped.
+    const first = app.layout('text:Message 0');
+    if (platform === 'android') {
+      expect(first).toBeNull();
+    } else {
+      expect(first).not.toBeNull();
+      if (first) expect(first.y + first.height).toBeLessThan(thread.y + 1);
+    }
     // On iOS and Android the tab bar stays clear of the composer.
     const bar = app.layout('label:Sections');
     if (bar && (platform === 'ios' || platform === 'android'))

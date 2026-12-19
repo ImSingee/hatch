@@ -51,6 +51,8 @@ page stayed open starts again when the app returns.
 
 - CI (`mobile-native` job): `swift test` in `ios/HatchAppCore` and
   `./gradlew :hatch-app-core:test` in `android`.
-- Engines (local): `scripts/test-ios.sh` (iOS Simulator; needs Xcode, nsh and
+- Engines (local): `scripts/test-ios.sh` (iOS Simulator; needs Xcode and
   xcodegen) and `scripts/test-android.sh` (a device or emulator; needs the
-  Android SDK and nsh).
+  Android SDK). Both build their fixture with the SDK's own `nsh`, the
+  release `nsh-sdk.json` pins: set `NSH_BIN` to it (default: `nsh` on
+  `PATH`); the scripts stop when its version differs.

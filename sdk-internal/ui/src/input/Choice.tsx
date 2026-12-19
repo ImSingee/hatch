@@ -42,7 +42,9 @@ const CHOICE_ROW =
  * 16-point box and radio filled with the accent when on, the 38 by 22
  * switch, a white knob. Windows (Fluent): the 20-point box, the radio's
  * white dot on the accent, the outlined 40 by 20 toggle whose thumb turns
- * white when on, and the slider's accent thumb in a white ring.
+ * white when on, and the slider's accent thumb in a white ring. The boxes
+ * take the platform's checkbox corner (`--radius-checkbox`), not the
+ * theme's radius scale.
  */
 export const CHOICE_STYLE = byLook({
   web: {
@@ -95,7 +97,7 @@ export const CHOICE_STYLE = byLook({
     checkbox:
       'size-10 items-center justify-center rounded-full transition-colors group-active:bg-surface-pressed',
     checkboxBox:
-      'size-4.5 items-center justify-center rounded-sm border-2 border-control-border group-checked:border-primary group-checked:bg-primary group-indeterminate:border-primary group-indeterminate:bg-primary',
+      'size-4.5 items-center justify-center rounded-(--radius-checkbox) border-2 border-control-border group-checked:border-primary group-checked:bg-primary group-indeterminate:border-primary group-indeterminate:bg-primary',
     radio:
       'size-10 items-center justify-center rounded-full transition-colors group-active:bg-surface-pressed',
     radioDot: 'size-2.5 rounded-full group-checked:bg-primary',
@@ -117,7 +119,7 @@ export const CHOICE_STYLE = byLook({
       'text-mac-callout font-regular text-muted-foreground text-pretty',
     value: 'text-mac-body font-medium text-foreground',
     checkbox:
-      'mt-px size-4 items-center justify-center rounded-sm border border-control-border bg-card shadow-card transition-colors checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary',
+      'mt-px size-4 items-center justify-center rounded-(--radius-checkbox) border border-control-border bg-card shadow-card transition-colors checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary',
     checkboxBox: '',
     radio:
       'mt-px size-4 items-center justify-center rounded-full border border-control-border bg-card shadow-card group-checked:border-primary group-checked:bg-primary',
@@ -138,7 +140,7 @@ export const CHOICE_STYLE = byLook({
       'text-win-caption font-regular text-muted-foreground text-pretty',
     value: 'text-win-body font-semibold text-foreground',
     checkbox:
-      'size-5 items-center justify-center rounded-sm border border-control-border bg-card transition-colors hover:bg-muted checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary',
+      'size-5 items-center justify-center rounded-(--radius-checkbox) border border-control-border bg-card transition-colors hover:bg-muted checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary',
     checkboxBox: '',
     radio:
       'size-5 items-center justify-center rounded-full border border-control-border bg-card group-checked:border-primary group-checked:bg-primary',

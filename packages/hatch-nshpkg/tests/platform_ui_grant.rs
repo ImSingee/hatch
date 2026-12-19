@@ -1,5 +1,5 @@
 //! Checks the platform UI's grant check (check 5 of
-//! `docs/platform-ui-host.md`) against NSH 0.7.0 itself: every vector of
+//! `docs/platform-ui-host.md`) against NSH 0.10.1 itself: every vector of
 //! `packages/hatch-platform-ui/grant-vectors.json`, which `scripts/grant.ts`
 //! and the Swift and Kotlin cores run, is read by NSH's own parse and tried
 //! with NSH's own permission checks. A vector the check covers must allow
@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use nsh_core::access::{Access, Capabilities, WebMedia};
+use nsh_core::access::{Access, Capabilities, TrustedPaths, WebMedia};
 use nsh_core::desktop::{WindowAttributes, WindowKind, WindowLevel, WindowPointerEvents};
 use serde_json::{Map, Value, json};
 
@@ -71,6 +71,10 @@ fn probes(declared: &Value, grant: &Value) -> Vec<Probe> {
     ] {
         add(name.into(), Box::new(f));
     }
+    add(
+        "mediaLibrary".into(),
+        Box::new(|a| a.allows_media("content://media/external/images/media/1")),
+    );
     for media in [WebMedia::Microphone, WebMedia::Camera] {
         add(
             format!("webMedia {media:?}"),
@@ -159,12 +163,17 @@ fn probes(declared: &Value, grant: &Value) -> Vec<Probe> {
     }
 
     let data_dir = Path::new("/hatch-oracle-data");
-    // `${dataDir}` as written and as the absolute path a host resolves it to.
+    let mut trusted = TrustedPaths::default();
+    trusted.cache_dir = Some("/hatch-oracle-cache".into());
+    // `${dataDir}` and `${cacheDir}` as written and as the absolute paths a
+    // host resolves them to.
     let mut files: BTreeSet<String> = [
         "/",
         "/etc/hatch-probe",
         "${dataDir}/probe",
         "/hatch-oracle-data/probe",
+        "${cacheDir}/probe",
+        "/hatch-oracle-cache/probe",
     ]
     .map(String::from)
     .into();
@@ -177,9 +186,13 @@ fn probes(declared: &Value, grant: &Value) -> Vec<Probe> {
     for file in files {
         for write in [false, true] {
             let file = file.clone();
+            let trusted = trusted.clone();
             add(
                 format!("fs {} {file}", if write { "write" } else { "read" }),
-                Box::new(move |a| a.authorize_file(Path::new(&file), data_dir, write).is_ok()),
+                Box::new(move |a| {
+                    a.authorize_file_with_paths(Path::new(&file), data_dir, &trusted, write)
+                        .is_ok()
+                }),
             );
         }
     }
@@ -197,6 +210,7 @@ fn probes(declared: &Value, grant: &Value) -> Vec<Probe> {
         Some(WindowLevel::Floating),
         Some(WindowLevel::AboveDock),
         Some(WindowLevel::DesktopIcon),
+        Some(WindowLevel::ScreenSaver),
     ];
     for kind in kinds {
         for level in levels {

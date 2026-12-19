@@ -69,7 +69,7 @@ public enum PlatformUiRefusal: Error, Equatable, Sendable {
     /// Its signed header declares no capabilities, which NSH reads as everything.
     case undeclaredCapabilities
     /// It declares a capability the host's grant does not allow, at `path`
-    /// (`fs.read`, `openUrl.schemes`), or one NSH 0.7.0 would not read whole.
+    /// (`fs.read`, `openUrl.schemes`), or one NSH 0.10.1 would not read whole.
     case exceedsGrant(path: String)
 }
 
