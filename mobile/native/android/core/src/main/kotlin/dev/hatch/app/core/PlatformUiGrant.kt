@@ -1,7 +1,7 @@
 package dev.hatch.app.core
 
 /**
- * What a capability declaration or grant allows, as NSH 0.7.0 reads it: check 5 of `docs/platform-ui-host.md`
+ * What a capability declaration or grant allows, as NSH 0.10.1 reads it: check 5 of `docs/platform-ui-host.md`
  * ("How check 5 reads capabilities" lists every leaf). `scripts/grant.ts` and the Swift core read the same way;
  * `packages/hatch-platform-ui/grant-vectors.json` holds the vectors all three run, which `packages/hatch-nshpkg`
  * checks against NSH itself. A declaration NSH would not read whole (an unknown capability or key, a value of
@@ -73,13 +73,14 @@ class PlatformUiGrant private constructor(
     }
 
     companion object {
-        /** The keys NSH 0.7.0 reads in each object of `capabilities`, in its order. */
+        /** The keys NSH 0.10.1 reads in each object of `capabilities`, in its order. */
         val KEYS: Map<String, List<String>> =
             mapOf(
                 "capabilities" to
                     listOf(
                         "windows", "network", "webview", "statusBar", "clipboard", "picker", "share", "speech",
-                        "notifications", "audio", "application", "homeDir", "openUrl", "process", "fs", "host",
+                        "notifications", "audio", "mediaLibrary", "application", "homeDir", "openUrl", "process", "fs",
+                        "host",
                     ),
                 "network" to listOf("hosts", "http", "sockets"),
                 "network.http[]" to
@@ -95,14 +96,17 @@ class PlatformUiGrant private constructor(
             )
 
         private val FLAGS =
-            listOf("statusBar", "clipboard", "picker", "share", "speech", "notifications", "audio", "application", "homeDir")
+            listOf(
+                "statusBar", "clipboard", "picker", "share", "speech", "notifications", "audio", "mediaLibrary",
+                "application", "homeDir",
+            )
 
         /** Every one of a list: none listed. */
         private val ALL = emptyList<String>()
 
         /**
          * The host's grant: the JSON of its built-in copy's `nsh.json` `capabilities`. Null when it is not plain
-         * JSON or NSH 0.7.0 would not read it whole.
+         * JSON or NSH 0.10.1 would not read it whole.
          */
         fun fromJson(bytes: ByteArray): PlatformUiGrant? =
             try {
@@ -232,16 +236,16 @@ class PlatformUiGrant private constructor(
                 else -> throw Refused(path)
             }
 
-        // What NSH 0.7.0's strict parse accepts in each leaf (`access.rs`), read as on a Unix-like host. The values
+        // What NSH 0.10.1's strict parse accepts in each leaf (`access.rs`), read as on a Unix-like host. The values
         // are compared as written, so a value NSH would rewrite (` Example.com `, `get`) is covered only by the same
         // spelling.
 
         private val WINDOW_KINDS = setOf("normal", "dialog", "panel", "popup", "overlay")
-        private val WINDOW_LEVELS = setOf("normal", "floating", "aboveDock", "desktopIcon")
+        private val WINDOW_LEVELS = setOf("normal", "floating", "aboveDock", "desktopIcon", "screenSaver")
         private val WEB_MEDIA = setOf("microphone", "camera")
         private val HTTP_SCHEMES = setOf("http", "https", "ws", "wss")
         private val HOME_PREFIXES = listOf("\$HOME", "\${HOME}", "\$USERPROFILE", "\${USERPROFILE}", "%USERPROFILE%", "~")
-        private val PLACEHOLDERS = listOf("\${dataDir}", "\${pluginDir}", "\${homeDir}")
+        private val PLACEHOLDERS = listOf("\${dataDir}", "\${pluginDir}", "\${homeDir}", "\${cacheDir}")
         private val HOST = Regex("[a-z0-9.:\\[\\]-]+")
         private val SOCKET_PORT = Regex("\\+?([0-9]+)")
         private val SOCKET_V6 = Regex("[0-9a-f:.]+")
@@ -277,10 +281,13 @@ class PlatformUiGrant private constructor(
             return SOCKET_HOST.matches(host)
         }
 
-        /** `valid_command`: an exact executable name or a rooted path. */
+        /** `valid_command`: an exact executable name, a rooted path or a bundled program (`asset:/…`). */
         private fun command(name: String): Boolean =
             name.isNotEmpty() && name.none { it == '\u0000' || it == '*' } &&
-                (name.startsWith('/') || (name.none { it in "/\\:" } && name != "." && name != ".."))
+                (
+                    name.startsWith('/') || (name.none { it in "/\\:" } && name != "." && name != "..") ||
+                        name.startsWith("asset:/")
+                )
 
         /** `process.env`: a nonempty name without `=`. */
         private fun envName(name: String): Boolean = name.isNotEmpty() && name.none { it == '=' || it == '\u0000' }

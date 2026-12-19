@@ -31,9 +31,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-/// The QuickJS bytecode format of the NSH 0.7.0 runtime. Packages carry
-/// bytecode only for this version; the version of `nsh-package` pins it.
-const BYTECODE_VERSION: &str = "quickjs-ng-0.16.2+0fdea21/bc28/le";
+/// The QuickJS bytecode format of the NSH 0.10.1 runtime (that release's
+/// `nsh_js::BYTECODE_VERSION`). Packages carry bytecode only for this
+/// version; the version of `nsh-package` pins it.
+const BYTECODE_VERSION: &str = "quickjs-ng-0.18.0+d7215b0/bc29/le";
 const NSH_PACKAGE_VERSION: &str = nsh_package::RUNTIME_VERSION;
 /// The format of the package input directory (`package-input.json`).
 const INPUT_FORMAT: &str = "hatch-nsh-package-input-v1";
@@ -756,20 +757,20 @@ fn read_input(dir: &Path) -> Result<(Input, Contents, String)> {
             "the input declares no capabilities",
         ));
     }
-    let contents = Contents {
-        app: App {
+    let mut contents = Contents::new(
+        App {
             id: input.app.id.clone(),
             name: input.app.name.clone(),
             version: input.app.version.clone(),
             build: 0,
         },
-        capabilities: Some(input.capabilities.clone()),
         source,
-        bytecode,
-        source_map,
-        assets,
-        min_runtime: Some(input.min_runtime.clone()),
-    };
+    )
+    .capabilities(input.capabilities.clone())
+    .min_runtime(input.min_runtime.clone());
+    contents.bytecode = bytecode;
+    contents.source_map = source_map;
+    contents.assets = assets;
     Ok((input, contents, sha256(&raw)))
 }
 
@@ -980,20 +981,17 @@ mod tests {
             &fs::read_to_string(dir.join(format!("release/{}.cert", key.public().id()))).unwrap(),
         )
         .unwrap();
-        let contents = Contents {
-            app: App {
+        let contents = Contents::new(
+            App {
                 id: "dev.hatch.app.sample".into(),
                 name: "Sample".into(),
                 version: "1.0.0".into(),
                 build: build_number,
             },
-            capabilities: Some(json!({})),
-            source: "export default 1;\n".into(),
-            bytecode: None,
-            source_map: None,
-            assets: Vec::new(),
-            min_runtime: Some(NSH_PACKAGE_VERSION.into()),
-        };
+            "export default 1;\n",
+        )
+        .capabilities(json!({}))
+        .min_runtime(NSH_PACKAGE_VERSION);
         build(&contents, &key, &certificate).unwrap()
     }
 

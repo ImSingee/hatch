@@ -9,8 +9,8 @@ publish = false
 
 [dependencies]
 # Exactly the NSH release the platform pins (src/server/apps/native/nsh-toolchain.ts).
-# `^0.7.0` would resolve to 0.7.1.
-nsh-package = "=0.7.0"
+# `^0.10.1` would resolve to a later 0.10 release.
+nsh-package = "=0.10.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -19,9 +19,9 @@ sha2 = "0.10"
 # NSH's own reading of capabilities, which tests/platform_ui_grant.rs checks
 # the platform UI's grant check (packages/hatch-platform-ui/grant-vectors.json)
 # against. The same release as nsh-package; nsh-macros pinned with it, since
-# nsh-core 0.7.0 asks for `^0.7.0`.
-nsh-core = { version = "=0.7.0", default-features = false }
-nsh-macros = "=0.7.0"
+# nsh-core 0.10.1 asks for `^0.10.1`.
+nsh-core = { version = "=0.10.1", default-features = false }
+nsh-macros = "=0.10.1"
 
 [profile.release]
 strip = true

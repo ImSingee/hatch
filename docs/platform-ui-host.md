@@ -1228,8 +1228,12 @@ this order:
    not certify for this id or one that is revoked, a revoked package, a
    package for a newer NSH runtime than the host's, and a build older than
    one it accepted. It accepts an equal build, which is what a rotation
-   re-signs. Opening a package records nothing: the host records its build
-   as accepted (`TrustStore::accept`) only once every check below has
+   re-signs. A package whose minimum runtime is newer than the host's NSH
+   runtime is incompatible: the host runs its cached package if that still
+   passes, else its built-in copy ("Fallback"). Once the platform builds
+   with a newer NSH release, a host on an older one keeps doing so until
+   it is updated. Opening a package records nothing: the host records its
+   build as accepted (`TrustStore::accept`) only once every check below has
    passed and the package replaces the cached one, so a build that a later
    check refuses never makes the store refuse the cached package. The id is
    the same on every instance, so trust state never crosses instances: one
@@ -1245,7 +1249,7 @@ this order:
    `capabilities` before it makes them.
 5. **Capabilities.** The package's signed header is plain JSON with no key
    twice, and the capabilities it declares are within the host's built-in
-   grant as NSH 0.7.0 reads both ("The grant it runs under", "How check 5
+   grant as NSH 0.10.1 reads both ("The grant it runs under", "How check 5
    reads capabilities"). A package whose header is anything else, or that
    declares no capabilities, or more, is refused.
 
@@ -1415,7 +1419,7 @@ scalar), a byte order mark, invalid UTF-8, a lone surrogate, more than 127
 nested containers (`serde_json`'s limit, as NSH reads the header) or
 anything beyond plain JSON is refused, whatever NSH would make of it.
 
-It then compares the declaration with the grant leaf by leaf, as NSH 0.7.0
+It then compares the declaration with the grant leaf by leaf, as NSH 0.10.1
 reads each (`nsh-core` `access.rs`, `Capabilities::parse` and the
 `allows` checks). NSH runs an app with what both its declaration and its
 grant allow, and an empty or absent leaf means nothing in some places and
@@ -1435,7 +1439,7 @@ everything in others:
 | `windows.max`                                                                                                                                                                          | any number                                                                                            | the grant has none, or the declaration has one no larger                                                                         |
 
 Absent sections `network`, `process` and `fs` grant nothing. A declaration
-NSH 0.7.0 would not read whole is refused at that path: an unknown
+NSH 0.10.1 would not read whole is refused at that path: an unknown
 capability or key (`bluetooth`, `fs.exec`), a value of another type
 (`clipboard: "yes"`, `null`, `windows.max: 1.5`), no object at all, or a
 value NSH's parse refuses. Those are a window kind or level, web view
@@ -1457,7 +1461,7 @@ reads one string as a list of one.
 `packages/hatch-platform-ui/grant-vectors.json` holds the keys NSH reads
 and the vectors all three readers run. `packages/hatch-nshpkg`'s
 `tests/platform_ui_grant.rs` checks every capability vector against
-NSH 0.7.0 itself: a vector check 5 covers must allow nothing beyond its
+NSH 0.10.1 itself: a vector check 5 covers must allow nothing beyond its
 grant through NSH's own permission checks, one it refuses as wider must
 allow something, and the keys NSH names for an unknown one must equal the
 file's. It also reads every header vector with `serde_json`, as NSH

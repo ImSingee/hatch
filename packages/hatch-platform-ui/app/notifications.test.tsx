@@ -1772,8 +1772,10 @@ test('turns push on through the host, and offers the settings when refused', asy
   await app.waitFor('text:Push notifications');
   await app.press('label:Push notifications from this instance');
   await app.waitFor('text:Notifications are off');
-  // The dialog's, not the note's under the switch.
-  await app.press('text:Open settings >> nth=1');
+  // The dialog's, not the note's under the switch: a selector looks in the
+  // top modal first.
+  await app.press('text:Open settings >> nth=0');
+  await app.waitUntil(() => !app.shows('text:Notifications are off'));
   await app.waitUntil(() =>
     app.host
       .calls()

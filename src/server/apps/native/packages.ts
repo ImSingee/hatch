@@ -26,6 +26,7 @@ import { WORKSPACE_ROOT, deploymentArtifactDir } from '~agent/paths';
 import { AppError } from '~server/errors';
 import { NATIVE_PACKAGE_APP_VERSION } from '../../../app-build/format';
 import { nshAppId } from './nsh-config';
+import { NSH_VERSION } from './nsh-toolchain';
 import {
   NATIVE_PACKAGE_INPUT_DIR,
   NshpkgRefusedError,
@@ -292,6 +293,10 @@ async function pruneOthers(
  * The package `resolve` names, packed and signed with the active release
  * key now if it was not yet. Creates the instance's signing keys the first
  * time. `resolve` runs again when what it names changed while packing.
+ * The file is named for the NSH release whose `hatch-nshpkg` packs it, so an
+ * upgrade packs the input again: a package an older release packed keeps
+ * bytecode only that release's runtime reads. Its file stays until a newer
+ * build prunes it.
  * With `{ bytes: false }` it describes the package without reading it,
  * when this process read the same file before.
  */
@@ -311,7 +316,10 @@ export async function signedPackage<T extends PackTarget>(
     const target = await resolve();
     const state = await ensureSigningKeys();
     const key = activeReleaseKeyFiles(state);
-    const file = path.join(target.dir, `${target.stem}-${key.id}.nshpkg`);
+    const file = path.join(
+      target.dir,
+      `${target.stem}-nsh${NSH_VERSION}-${key.id}.nshpkg`,
+    );
     try {
       await ensurePackage(file, target, key);
     } catch (error) {

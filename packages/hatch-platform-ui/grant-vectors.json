@@ -1,5 +1,5 @@
 {
-  "$comment": "Check 5 of docs/platform-ui-host.md, shared by scripts/grant.ts, the Swift and Kotlin cores (PlatformUiCheck) and packages/hatch-nshpkg/tests/platform_ui_grant.rs, which checks every capability vector against NSH 0.7.0's own parse and permission checks. `keys`: what NSH 0.7.0 reads in each object. `capabilities`: `declared` against `grants[grant]` (`platformUi` when absent), the first path it exceeds the grant at (`excess`, null when covered) and what NSH makes of it (`nsh`): `within` (covered), `wider` (NSH lets the declaration do something the grant does not), `unreadable` (NSH's strict parse refuses it) or `conservative` (NSH would keep it within the grant, but check 5 refuses it anyway). `headers`: a package header's JSON text, refused for a key it has twice (`duplicate`, the path of the second), refused as no JSON (`unreadable`), declaring no capabilities (`undeclared`) or read, with its `excess` over `platformUi`.",
+  "$comment": "Check 5 of docs/platform-ui-host.md, shared by scripts/grant.ts, the Swift and Kotlin cores (PlatformUiCheck) and packages/hatch-nshpkg/tests/platform_ui_grant.rs, which checks every capability vector against NSH 0.10.1's own parse and permission checks. `keys`: what NSH 0.10.1 reads in each object. `capabilities`: `declared` against `grants[grant]` (`platformUi` when absent), the first path it exceeds the grant at (`excess`, null when covered) and what NSH makes of it (`nsh`): `within` (covered), `wider` (NSH lets the declaration do something the grant does not), `unreadable` (NSH's strict parse refuses it) or `conservative` (NSH would keep it within the grant, but check 5 refuses it anyway). `headers`: a package header's JSON text, refused for a key it has twice (`duplicate`, the path of the second), refused as no JSON (`unreadable`), declaring no capabilities (`undeclared`) or read, with its `excess` over `platformUi`.",
   "keys": {
     "capabilities": [
       "windows",
@@ -12,6 +12,7 @@
       "speech",
       "notifications",
       "audio",
+      "mediaLibrary",
       "application",
       "homeDir",
       "openUrl",
@@ -71,6 +72,7 @@
     },
     "files": { "fs": { "read": ["/data"], "write": ["${dataDir}"] } },
     "hostPrefix": { "host": ["hatch.theme.*"] },
+    "mediaLibrary": { "mediaLibrary": true },
     "webview": {
       "webview": { "hosts": ["docs.example.test"], "media": ["microphone"] }
     }
@@ -157,6 +159,18 @@
       "nsh": "wider"
     },
     { "declared": { "audio": true }, "excess": "audio", "nsh": "wider" },
+    { "declared": { "mediaLibrary": false }, "excess": null, "nsh": "within" },
+    {
+      "declared": { "mediaLibrary": true },
+      "excess": "mediaLibrary",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "mediaLibrary": true },
+      "grant": "mediaLibrary",
+      "excess": null,
+      "nsh": "within"
+    },
     {
       "declared": { "application": true },
       "excess": "application",
@@ -304,6 +318,14 @@
     {
       "declared": {
         "windows": { "kinds": ["dialog"], "levels": ["floating"], "max": 1 }
+      },
+      "grant": "windows",
+      "excess": "windows.levels",
+      "nsh": "wider"
+    },
+    {
+      "declared": {
+        "windows": { "kinds": ["dialog"], "levels": ["screenSaver"], "max": 1 }
       },
       "grant": "windows",
       "excess": "windows.levels",
@@ -539,6 +561,16 @@
       "declared": { "process": { "execute": ["/bin/sh"] } },
       "excess": "process.execute",
       "nsh": "wider"
+    },
+    {
+      "declared": { "process": { "execute": ["asset:/bin/tool"] } },
+      "excess": "process.execute",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "process": { "execute": ["asset:bin/tool"] } },
+      "excess": "process.execute",
+      "nsh": "unreadable"
     },
     {
       "declared": {
@@ -839,6 +871,18 @@
       "nsh": "unreadable"
     },
     {
+      "declared": { "fs": { "read": ["${cacheDir}"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "fs": { "read": ["${cacheDir}notes"] } },
+      "grant": "files",
+      "excess": "fs.read",
+      "nsh": "unreadable"
+    },
+    {
       "declared": { "fs": { "read": ["/data/../etc"] } },
       "grant": "files",
       "excess": "fs.read",
@@ -916,6 +960,11 @@
     {
       "declared": { "clipboard": "yes" },
       "excess": "clipboard",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "mediaLibrary": "yes" },
+      "excess": "mediaLibrary",
       "nsh": "unreadable"
     },
     {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a capability declaration or grant allows, as NSH 0.7.0 reads it:
+/// What a capability declaration or grant allows, as NSH 0.10.1 reads it:
 /// check 5 of `docs/platform-ui-host.md` ("How check 5 reads
 /// capabilities" lists every leaf). `scripts/grant.ts` and the Kotlin core
 /// read the same way; `packages/hatch-platform-ui/grant-vectors.json` holds
@@ -15,11 +15,11 @@ public struct PlatformUiGrant: Sendable {
         public let path: String
     }
 
-    /// The keys NSH 0.7.0 reads in each object of `capabilities`, in its order.
+    /// The keys NSH 0.10.1 reads in each object of `capabilities`, in its order.
     public static let keys: [String: [String]] = [
         "capabilities": [
             "windows", "network", "webview", "statusBar", "clipboard", "picker", "share", "speech",
-            "notifications", "audio", "application", "homeDir", "openUrl", "process", "fs", "host",
+            "notifications", "audio", "mediaLibrary", "application", "homeDir", "openUrl", "process", "fs", "host",
         ],
         "network": ["hosts", "http", "sockets"],
         "network.http[]": [
@@ -33,7 +33,8 @@ public struct PlatformUiGrant: Sendable {
     ]
 
     static let flags = [
-        "statusBar", "clipboard", "picker", "share", "speech", "notifications", "audio", "application", "homeDir",
+        "statusBar", "clipboard", "picker", "share", "speech", "notifications", "audio", "mediaLibrary",
+        "application", "homeDir",
     ]
 
     /// Every one of a list (`nil`), or the names listed.
@@ -70,7 +71,7 @@ public struct PlatformUiGrant: Sendable {
     var host: [String]
 
     /// The host's grant: the JSON of its built-in copy's `nsh.json`
-    /// `capabilities`. Nil when it is not plain JSON or NSH 0.7.0 would not
+    /// `capabilities`. Nil when it is not plain JSON or NSH 0.10.1 would not
     /// read it whole.
     public init?(json: Data) {
         guard let value = try? StrictJSON.read(json), let grant = try? PlatformUiGrant(reading: value) else {
@@ -255,7 +256,7 @@ public struct PlatformUiGrant: Sendable {
 
     // MARK: Values
     //
-    // What NSH 0.7.0's strict parse accepts in each leaf (`access.rs`), read
+    // What NSH 0.10.1's strict parse accepts in each leaf (`access.rs`), read
     // as on a Unix-like host. The values are compared as written, so a value
     // NSH would rewrite (` Example.com `, `get`) is covered only by the same
     // spelling.
@@ -263,11 +264,11 @@ public struct PlatformUiGrant: Sendable {
     typealias Scalars = [Unicode.Scalar]
 
     static let windowKinds = ["normal", "dialog", "panel", "popup", "overlay"]
-    static let windowLevels = ["normal", "floating", "aboveDock", "desktopIcon"]
+    static let windowLevels = ["normal", "floating", "aboveDock", "desktopIcon", "screenSaver"]
     static let webMedia = ["microphone", "camera"]
     static let httpSchemes = ["http", "https", "ws", "wss"]
     static let homePrefixes = ["$HOME", "${HOME}", "$USERPROFILE", "${USERPROFILE}", "%USERPROFILE%", "~"]
-    static let placeholders = ["${dataDir}", "${pluginDir}", "${homeDir}"]
+    static let placeholders = ["${dataDir}", "${pluginDir}", "${homeDir}", "${cacheDir}"]
 
     static func oneOf(_ allowed: [String]) -> (String) -> Bool {
         { name in allowed.contains { same($0, name) } }
@@ -338,11 +339,11 @@ public struct PlatformUiGrant: Sendable {
         return !host.isEmpty && host.allSatisfy { alphanumeric($0) || any($0, of: ".-") }
     }
 
-    /// `valid_command`: an exact executable name or a rooted path.
+    /// `valid_command`: an exact executable name, a rooted path or a bundled program (`asset:/…`).
     static func command(_ name: String) -> Bool {
         let s = Scalars(name.unicodeScalars)
         guard !s.isEmpty, !s.contains(where: { any($0, of: "\0*") }) else { return false }
-        if s.first == "/" { return true }
+        if s.first == "/" || name.hasPrefix("asset:/") { return true }
         return !s.contains(where: { any($0, of: "/\\:") }) && s != ["."] && s != [".", "."]
     }
 

@@ -5,9 +5,10 @@
 # SDK's nsh and xcodegen.
 set -eu
 native="$(cd "$(dirname "$0")/.." && pwd)"
-# The fixture is built with the SDK's own NSH release: Android's engine
-# refuses bytecode another release compiled. NSH_BIN names that nsh
-# (default: nsh).
+# The fixture is built with the SDK's own NSH release: the tests load its
+# bundle.js, which imports the runtime internals (`nsh:rt`) of the release
+# that built it, and an engine from an older release lacks them. NSH_BIN
+# names that nsh (default: nsh).
 nsh="${NSH_BIN:-nsh}"
 # A relative path names the nsh in this directory; the build below runs in
 # the fixture's.

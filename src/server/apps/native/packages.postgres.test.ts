@@ -5,6 +5,7 @@
  * RPCs serve every credential without exposing a private key. Built and
  * signed with the real pinned `nsh` and `hatch-nshpkg`.
  */
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createConnectTransport } from '@connectrpc/connect-web';
@@ -366,7 +367,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       };
 
       // A package already signed is served without the signing tool.
-      const real = nshpkg.nshpkgBinary();
+      const configured = process.env.HATCH_NSHPKG_BIN;
       vi.stubEnv('HATCH_NSHPKG_BIN', path.join(dataDir, 'no-hatch-nshpkg'));
       nshpkg.resetNshpkgBinary();
       try {
@@ -375,7 +376,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
           bytecode: true,
         });
       } finally {
-        vi.stubEnv('HATCH_NSHPKG_BIN', real);
+        vi.stubEnv('HATCH_NSHPKG_BIN', configured);
         nshpkg.resetNshpkgBinary();
       }
 
@@ -593,7 +594,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         [true, 4],
       ]);
       expect(await fs.readdir(packages.appNativePackagesDir(appId))).toEqual([
-        `4-${rotated.description.deploymentId}-${state.activeReleaseKeyId}.nshpkg`,
+        `4-${rotated.description.deploymentId}-nsh${NSH_VERSION}-${state.activeReleaseKeyId}.nshpkg`,
       ]);
 
       // Revoking: never the active key, never one this instance lacks, and
@@ -686,6 +687,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
     ) => {
       const gate = path.join(dataDir, name);
       await fs.mkdir(gate);
+      const configured = process.env.HATCH_NSHPKG_BIN;
       const real = nshpkg.nshpkgBinary();
       const wrapper = path.join(gate, 'hatch-nshpkg');
       await fs.writeFile(
@@ -700,7 +702,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       try {
         await body(gate);
       } finally {
-        vi.stubEnv('HATCH_NSHPKG_BIN', real);
+        vi.stubEnv('HATCH_NSHPKG_BIN', configured);
         nshpkg.resetNshpkgBinary();
       }
     };
@@ -889,7 +891,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       const older = state.releaseKeys[0].id;
       const dir = packages.appNativePackagesDir(appId);
       const name = (build: number, key: string) =>
-        `${build}-${live.deploymentId}-${key}.nshpkg`;
+        `${build}-${live.deploymentId}-nsh${NSH_VERSION}-${key}.nshpkg`;
       // Another process's package for a key this one has not seen yet, and
       // its newer activation, stay; the replaced key's copy goes.
       for (const file of [
@@ -906,6 +908,35 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
           name(5, live.keyId),
         ].sort(),
       );
+    }, 60_000);
+
+    it('packs the live input again after an NSH upgrade', async () => {
+      const { appId } = packaged;
+      fixture.credential = CREDENTIALS.session;
+      const { package: live } = await client.apps.nativePackage.get({
+        id: appId,
+      });
+      const dir = packages.appNativePackagesDir(appId);
+      const stem = `${live.build}-${live.deploymentId}`;
+      const current = `${stem}-nsh${NSH_VERSION}-${live.keyId}.nshpkg`;
+      // What an earlier platform release packed for the same build and key:
+      // bytecode in its runtime's format, which this release's shells skip.
+      const stale = 'packed by another release';
+      for (const file of [
+        `${stem}-${live.keyId}.nshpkg`,
+        `${stem}-nsh0.0.1-${live.keyId}.nshpkg`,
+      ])
+        await fs.writeFile(path.join(dir, file), stale);
+      await fs.rm(path.join(dir, current));
+      const { package: served, bytes } = await client.apps.nativePackage.get({
+        id: appId,
+      });
+      expect(Buffer.from(bytes).toString('latin1', 0, 4)).toBe('NSHP');
+      expect(served).toMatchObject({ build: live.build, size: bytes.length });
+      expect(served.sha256).not.toBe(
+        createHash('sha256').update(stale).digest('hex'),
+      );
+      await expect(fs.access(path.join(dir, current))).resolves.toBeUndefined();
     }, 60_000);
 
     it('finishes an interrupted revocation when it is asked again', async () => {

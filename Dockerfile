@@ -17,11 +17,11 @@ RUN CGO_ENABLED=0 go build -trimpath -o /hatch-tailscale .
 # runtime component is installed beside it so deploys never download it.
 FROM debian:trixie-slim AS nsh
 ARG TARGETARCH
-ARG NSH_VERSION=0.7.0
-ARG NSH_COMMIT=3f8ecd8
-ARG NSH_LINUX_X86_64_SHA256=d281bfa3d93d84e9831e1a97dfdb63104329fcc87a0a48c78db5aeabb00c0073
-ARG NSH_LINUX_ARM64_SHA256=8392ec026bd32d1554b22f5ae8b574abcb746b502bc6ac93bcdca1436fdbbffc
-ARG NSH_WEB_SHA256=e951e78966a65af4d7a0bbcd08a4a5eef4f3b6b4adaec3b4b502df7c4fe8b4e6
+ARG NSH_VERSION=0.10.1
+ARG NSH_COMMIT=b799cb0
+ARG NSH_LINUX_X86_64_SHA256=2db39dbf996459f477d34d7ab95e730ec4af1902965fd0b6cb9ea34bc1a18ed6
+ARG NSH_LINUX_ARM64_SHA256=5930aa77a4ad1d809f06dabf4dafd65f474e6ac0e751d51923c14e68a4e3acbf
+ARG NSH_WEB_SHA256=e116f1238110b28cc9418fbd09a467998222819ac1ed259925b755b9c8b9c79f
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && rm -rf /var/lib/apt/lists/*
@@ -47,14 +47,14 @@ RUN set -eu; \
 
 # --- Package signing tool (hatch-nshpkg) --------------------------------------
 # Built from the repository's source with its committed Cargo.lock, which pins
-# `nsh-package` =0.7.0 (the NSH release above) and every dependency by
+# `nsh-package` =0.10.1 (the NSH release above) and every dependency by
 # checksum. It repacks native App packages with an activation's build number.
 FROM rust:1.97.1-slim-trixie AS nshpkg
 WORKDIR /build
 COPY packages/hatch-nshpkg/Cargo.toml packages/hatch-nshpkg/Cargo.lock ./
 COPY packages/hatch-nshpkg/src ./src
 RUN cargo build --locked --release \
-  && ./target/release/hatch-nshpkg version | grep -q '"nshPackage":"0.7.0"'
+  && ./target/release/hatch-nshpkg version | grep -q '"nshPackage":"0.10.1"'
 
 # --- Base image with pnpm ----------------------------------------------------
 # pnpm installs the platform itself and, at deploy time, the dependencies of
@@ -146,7 +146,7 @@ COPY --from=tailscale /hatch-tailscale /app/bin/hatch-tailscale
 # Signs native App packages (src/server/apps/native/nshpkg.ts finds it here).
 COPY --from=nshpkg /build/target/release/hatch-nshpkg /app/bin/hatch-nshpkg
 # It must run on this image's libc, not only where it was built.
-RUN /app/bin/hatch-nshpkg version | grep -q '"nshPackage":"0.7.0"'
+RUN /app/bin/hatch-nshpkg version | grep -q '"nshPackage":"0.10.1"'
 
 # Runtime needs: the built server, the full dependency tree (esbuild bundling,
 # tsc type checks and buf/protoc-gen-es codegen happen on every deploy, and
