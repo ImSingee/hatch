@@ -226,6 +226,7 @@ function host(
       'hatch.host.theme.changed': null,
       'hatch.host.language.changed': null,
       'hatch.host.licenses.show': { opened: true },
+      'hatch.host.instances.choose': { opened: true },
       ...handlers,
     },
   };
@@ -392,6 +393,25 @@ test('signs out through the host once the user confirms', async () => {
   await app.waitFor(
     'text:Sign in to your Hatch instance in the app to see your chats.',
   );
+});
+
+test('leaves for the instance picker where the host has one (1.5)', async () => {
+  const { network } = instance();
+  const older = await openMe({ network, host: host() });
+  expect(older.shows('text:Switch instance')).toBe(false);
+
+  const app = await openMe({
+    network,
+    host: host([...ALL, 'instances.choose']),
+  });
+  await app.press('text:Switch instance');
+  await app.waitUntil(() => calls(app, 'instances.choose').length === 1);
+  // The host stops this engine; until it does, nothing else changes.
+  await app.waitFor('text:Avery Example');
+  // Signed out (the host stops the engine after), the way to the picker.
+  await app.host.send('hatch.host.session.changed', null);
+  await app.press('text:Choose an instance');
+  await app.waitUntil(() => calls(app, 'instances.choose').length === 2);
 });
 
 test('signs no one out when another user signed in while it asked', async () => {
