@@ -15,15 +15,15 @@ Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with Keychain
 items of their own, so a development or acceptance build never replaces the
 Expo app on a Simulator or device.
 
-| Path               | What it is                                                                                                                                                                                          |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HatchShellCore/`  | The host logic without UIKit or NSH: saved instances, the native sign-in, which calls each engine may make, the grant it runs under, each instance's package and trust store. `swift test` runs it. |
-| `App/`             | The app target: scenes, the engine that runs the platform UI, the Keychain, open source notices.                                                                                                    |
-| `project.yml`      | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                                                                    |
-| `scripts/build.sh` | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                                                           |
+| Path               | What it is                                                                                                                                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `HatchShellCore/`  | The host logic without UIKit or NSH: saved instances, the native sign-in, which calls each engine may make, the grant it runs under, each instance's package and trust store, App sessions and the `web` App's page rules. `swift test` runs it. |
+| `App/`             | The app target: scenes, the engine that runs the platform UI, the App engines and web views, the Keychain, open source notices.                                                                                                                  |
+| `project.yml`      | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                                                                                                                 |
+| `scripts/build.sh` | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                                                                                                        |
 
-The App runtime it will embed (`HatchAppCore`, `HatchAppRuntime`) still
-lives in `mobile/native/ios` and is referenced from there.
+The App runtime it embeds (`HatchAppCore`, `HatchAppRuntime`) still lives
+in `mobile/native/ios` and is referenced from there.
 
 ## Building
 
@@ -87,6 +87,24 @@ a shorter hash are moved on launch. Removing an instance first waits for
 its refresh under way, then deletes all four. Me → This app → Interface version tells the copies apart: the
 built-in copy shows `1.0.0`, the instance's package its signed version
 (`0.1.0+hostapi.1.5.<commit>`).
+
+## Apps
+
+The signed-in platform UI opens Apps with `apps.open` and shows them in its
+`HatchAppSurface` views (`docs/platform-ui-host.md`, "App sessions").
+`AppSessions` keeps them: one session per App, ended at the limit, after
+the background minutes off screen, on sign-out and when the engine stops.
+
+- A `native` App runs in an NSH engine of its own. Its package is
+  downloaded to `Caches/Apps/<key>/packages` and opened in the instance's
+  one trust store, after the instance's roots and revocations are applied;
+  what it saves lives under `Instances/<key>/accounts/<account>`, which a
+  sign-out deletes.
+- A `web` App runs in a web view with a store nothing keeps. It signs in
+  with a handoff of its own (`AuthService.CreateHandoff`) posted into that
+  view, then loads `/app/<slug>/embed/`. `WebSurface` keeps it there: other
+  pages of the instance are blocked, other sites open in the browser, and
+  the sign-in page ends the session.
 
 ## Tests
 

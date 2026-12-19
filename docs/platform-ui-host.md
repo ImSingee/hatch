@@ -455,6 +455,18 @@ sessions, which it draws as stand-ins that start, take units and refresh
 for every App and widget session), and never `apps.navigate`: the NSH tests
 (`app/apps.test.tsx`, `app/desk.test.tsx`) play those.
 
+The iOS host (`clients/ios`) runs `native` and `web` Apps `embedded`. A
+`native` App's package opens in the instance's one NSH trust store, the
+one its platform UI package uses; a `web` App gets a web view of its own
+with a store nothing keeps, signed in with a handoff of its own and kept
+on the App's page. It runs 3 sessions on a phone and 6 on a tablet: an
+open past that ends the one shown least recently (`evicted`). A session
+off screen, or with the app in the background, for the user's background
+minutes ends with `closed`, as does a `web` App whose page lands on the
+sign-in page; a `web` App whose page process dies ends with `crashed`.
+Widgets (1.2) are not served yet: a widget surface answers
+`unsupported_runtime`.
+
 ##### Desk widgets (1.2, capability `widgets`)
 
 The Desk runs each `native` widget of the dashboard on show as an App

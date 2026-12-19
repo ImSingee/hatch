@@ -26,6 +26,8 @@ final class PlatformEngineHostTests: XCTestCase {
         }
         func showLicenses() -> Bool { true }
         func languageChanged(_ language: String?) { languages.append(language) }
+        var signedOut: [String] = []
+        func appsSignedOut(_ origin: String) { signedOut.append(origin) }
     }
 
     let origin = InstanceHostTests.origin
@@ -130,7 +132,10 @@ final class PlatformEngineHostTests: XCTestCase {
         let signedInHello = try await object(signedIn, .hello, nil)
         XCTAssertEqual(
             signedInHello["capabilities"] as? [String],
-            ["url.open", "session.signOut", "theme", "language", "licenses", "instances.choose"])
+            [
+                "url.open", "apps.open", "apps.attach", "apps.close", "session.signOut", "theme", "language", "licenses",
+                "instances.choose",
+            ])
         // An App host call this host does not serve answers with the flat
         // envelope of `docs/app-native-runtime.md`, not a rejection.
         let opened = try await object(signedIn, .navOpen, ["url": "/apps/notes"])
@@ -159,6 +164,14 @@ final class PlatformEngineHostTests: XCTestCase {
 
     func testSignOutRevokesThenSignsTheEngineOutAndStartsThePicker() async throws {
         let engine = engine(.signedIn(origin: origin))
+        let launcher = AppSessionsTests.Launcher()
+        let events = events!
+        let apps = AppSessions(launcher: launcher, limit: 3) { id, reason in
+            events.send(HostContract.Event.appsClosed.rawValue, ["sessionId": id, "reason": reason])
+        }
+        engine.apps = apps
+        let opened = try await object(engine, .appsOpen, ["appId": "a1", "route": ""])
+        let sessionId = try XCTUnwrap(opened["sessionId"] as? String)
         let session = try await object(engine, .sessionGet, nil)
         XCTAssertEqual(session["token"] as? String, "token-1")
         let answer = try await object(engine, .sessionSignOut, nil)
@@ -166,7 +179,13 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(delegate.signedOut, [origin])
         XCTAssertEqual(instance.revoked, ["token-1"])
         XCTAssertNil(storage.tokens[origin])
-        XCTAssertEqual(events.names().last, "hatch.host.session.changed")
+        // The App sessions end first, then the UI hears it is signed out.
+        XCTAssertEqual(events.names().suffix(2), ["hatch.host.apps.closed", "hatch.host.session.changed"])
+        let closed = events.sent.suffix(2).first?.1 as? [String: Any]
+        XCTAssertEqual(closed?["sessionId"] as? String, sessionId)
+        XCTAssertEqual(closed?["reason"] as? String, "signed_out")
+        XCTAssertTrue(launcher.runners[0].stopped)
+        XCTAssertEqual(services.signedOut, [origin])
         XCTAssertTrue(events.sent.last?.1 is NSNull)
         XCTAssertEqual(delegate.started, [.picker])
         // Still saved, signed out.
@@ -329,7 +348,8 @@ final class PlatformEngineHostTests: XCTestCase {
         let calls = try XCTUnwrap(signedIn["host"] as? [String])
         XCTAssertFalse(calls.contains { HostContract.Call(rawValue: $0)?.pickerOnly == true })
         XCTAssertTrue(calls.contains("hatch.host.instances.choose"))
-        XCTAssertFalse(calls.contains("hatch.host.apps.open"))
+        XCTAssertTrue(calls.contains("hatch.host.apps.open"))
+        XCTAssertFalse(calls.contains("hatch.host.widgets.units"))
         // Everything else is the built-in grant as it is.
         for key in original.keys where !["network", "webview", "host"].contains(key) {
             XCTAssertEqual(

@@ -1,0 +1,133 @@
+import Foundation
+import HatchAppCore
+import HatchShellCore
+import NativeShell
+import UIKit
+
+/// Starts the App sessions of one signed-in platform UI engine, with the
+/// session it started with: the App's description (`GetApp`), then a
+/// native App's verified package (`AppPackages`, in the instance's one
+/// trust store) or a web App's signed-in view.
+@MainActor
+final class AppLauncher: AppSessionLauncher {
+    private let origin: String
+    private let url: URL
+    private let token: String
+    private let transport: HTTPTransport
+    private let client: PlatformClient
+    private let packages: AppPackages
+    private let accountDirectory: URL
+    private let cacheRoot: URL
+    private let unauthorized: () -> Void
+    weak var sessions: AppSessions?
+
+    struct Source: AppPackageSource {
+        let client: PlatformClient
+        func describe(_ appId: String) async throws -> AppDescription { try await client.describeApp(appId) }
+        func runtimeTrust() async throws -> RuntimeTrust { try await client.runtimeTrust() }
+        func download(_ appId: String, to file: URL) async throws -> AppPackageInfo {
+            try await client.downloadPackage(appId: appId, to: file, hasher: SHA256Digest())
+        }
+    }
+
+    /// `unauthorized` runs when the instance refused the session's token.
+    init(
+        origin: String, url: URL, token: String, transport: HTTPTransport, packages: AppPackages,
+        accountDirectory: URL, cacheRoot: URL, unauthorized: @escaping () -> Void
+    ) {
+        self.origin = origin
+        self.url = url
+        self.token = token
+        self.transport = transport
+        client = PlatformClient(origin: url, credential: { token }, transport: transport)
+        self.packages = packages
+        self.accountDirectory = accountDirectory
+        self.cacheRoot = cacheRoot
+        self.unauthorized = unauthorized
+    }
+
+    /// The user's background minutes (`GetDeskPreferences`), nil without an
+    /// answer.
+    func backgroundMinutes() async -> Int? {
+        try? await client.backgroundAppMinutes()
+    }
+
+    func launch(_ request: AppOpenRequest, end: @escaping @MainActor (String) -> Void) async throws
+        -> AppSessionRunner
+    {
+        let app: AppDescription
+        do {
+            app = try await client.describeApp(request.appId)
+        } catch {
+            if (error as? PlatformError)?.code == "unauthenticated" { unauthorized() }
+            throw AppOpenFailure.describing(error)
+        }
+        try Task.checkCancellation()
+        switch try AppOpenFailure.runtime(of: app) {
+        case "native": return try await native(app, route: request.route)
+        default: return try await web(app, route: request.route, end: end)
+        }
+    }
+
+    private func native(_ app: AppDescription, route: String) async throws -> AppSessionRunner {
+        let opened = try await packages.open(app, source: Source(client: client))
+        guard let package = opened.package.handle as? NshPackage else {
+            throw AppOpenFailure(AppOpenFailure.untrustedPackage, "The package was not opened by NSH.")
+        }
+        try Task.checkCancellation()
+        let client = client
+        let appId = app.appId
+        let shell = NativeAppRunner.Shell(
+            themeJSON: { [weak self] in self?.themeJSON },
+            unauthorized: { [weak self] in self?.unauthorized() },
+            describe: { try? await client.describeApp(appId) })
+        do {
+            return try NativeAppRunner(
+                package: package, app: opened.app, route: route, origin: url, token: token, transport: transport,
+                accountDirectory: accountDirectory, cacheRoot: cacheRoot, shell: shell)
+        } catch let failure as AppOpenFailure {
+            throw failure
+        } catch {
+            throw AppOpenFailure(AppOpenFailure.packageUnavailable, String(describing: error))
+        }
+    }
+
+    private func web(_ app: AppDescription, route: String, end: @escaping @MainActor (String) -> Void) async throws
+        -> AppSessionRunner
+    {
+        guard let page = WebSurface.appPage(origin: origin, slug: app.slug, route: route) else {
+            throw AppOpenFailure(AppOpenFailure.notFound, "The App's address is not a plain one.")
+        }
+        let answer: [String: Any]
+        do {
+            answer = try await client.unary("hatch.platform.v1.AuthService", "CreateHandoff")
+        } catch {
+            if (error as? PlatformError)?.code == "unauthenticated" { unauthorized() }
+            throw AppOpenFailure(AppOpenFailure.packageUnavailable, String(describing: error))
+        }
+        guard
+            let handoff = WebHandoff(
+                origin: origin, url: answer["url"] as? String ?? "", ticket: answer["ticket"] as? String ?? "",
+                expiresAt: answer["expiresAt"] as? String ?? "", completionUrl: answer["completionUrl"] as? String ?? "")
+        else { throw AppOpenFailure(AppOpenFailure.packageUnavailable, "The sign-in handoff is invalid or expired.") }
+        try Task.checkCancellation()
+        let runner = WebAppRunner(
+            origin: origin, handoff: handoff, target: page.target, page: page.url, end: end,
+            openOutside: { url in UIApplication.shared.open(url) })
+        do {
+            try await runner.start()
+        } catch {
+            runner.stop()
+            throw error
+        }
+        return runner
+    }
+
+    /// The NSH theme native Apps read (`hatch.theme.get`).
+    private var themeJSON: String? {
+        guard let theme = sessions?.theme, JSONSerialization.isValidJSONObject(theme),
+            let data = try? JSONSerialization.data(withJSONObject: theme)
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}

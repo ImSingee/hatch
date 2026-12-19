@@ -1,3 +1,4 @@
+import CryptoKit
 import HatchAppCore
 import HatchShellCore
 import NativeShell
@@ -28,6 +29,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     private let directories: InstanceDirectories
     private var packages: PlatformUiPackages?
     private var trusts: [String: InstanceTrust] = [:]
+    /// Each instance's native App packages, opened in its one trust store.
+    private var appPackages: [String: AppPackages] = [:]
     /// When the running instance's engine checks its package and trust.
     private var schedule: RefreshSchedule?
     private let network = NWPathMonitor()
@@ -75,6 +78,34 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             directory: directories.instance(origin), makeStore: { try NshStore(directory: $0) })
         trusts[origin] = trust
         return trust
+    }
+
+    private func appPackages(for origin: String) -> AppPackages {
+        if let packages = appPackages[origin] { return packages }
+        let packages = AppPackages(
+            directory: directories.apps(origin).appendingPathComponent("packages", isDirectory: true),
+            trust: trust(for: origin))
+        appPackages[origin] = packages
+        return packages
+    }
+
+    /// What starts the App sessions of `origin`'s engine, with the session
+    /// it starts with.
+    private func launcher(for role: HostContract.Role) -> AppLauncher? {
+        guard case .signedIn(let origin) = role, let url = URL(string: origin),
+            let session = instances.session(for: origin)
+        else { return nil }
+        let token = session.token
+        // Each account keeps its own App storage.
+        let account = SHA256.hash(data: Data(session.user.id.utf8)).map { String(format: "%02x", $0) }.joined()
+        return AppLauncher(
+            origin: origin, url: url, token: token, transport: transport, packages: appPackages(for: origin),
+            accountDirectory: AppStorage.accountDirectory(directories.instance(origin), accountKey: account),
+            cacheRoot: directories.apps(origin).appendingPathComponent("engine", isDirectory: true),
+            unauthorized: { [weak self] in
+                guard let self, self.instances.expire(origin: origin, token: token) else { return }
+                self.instanceHost(start: .picker)
+            })
     }
 
     @available(*, unavailable)
@@ -131,7 +162,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
 
     private func run(_ role: HostContract.Role, _ choice: PlatformUiChoice) {
         let next = PlatformEngine(
-            role: role, instances: instances, client: client, services: self, directories: directories)
+            role: role, instances: instances, client: client, services: self, directories: directories,
+            launcher: launcher(for: role))
         next.view.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(next.view, at: 0)
         NSLayoutConstraint.activate([
@@ -239,6 +271,10 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         // step, and the store is removed once no caller uses it. Then
         // nothing writes there again, and the files go now.
         await packages?.remove(origin)
+        if let apps = appPackages[origin] {
+            await apps.remove()
+            if appPackages[origin] === apps { appPackages[origin] = nil }
+        }
         if let trust = trusts[origin] {
             await trust.remove()
             if trusts[origin] === trust { trusts[origin] = nil }
@@ -276,6 +312,14 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         let navigation = UINavigationController(rootViewController: notices)
         topmost.present(navigation, animated: true)
         return true
+    }
+
+    func appsSignedOut(_ origin: String) {
+        // Each account has its own storage, so another account never finds
+        // it even if this fails.
+        if !AppStorage.forget(directories.instance(origin)) {
+            Self.log.error("could not delete what Apps saved for a signed-out account")
+        }
     }
 
     func languageChanged(_ language: String?) {

@@ -246,7 +246,7 @@ public final class AppSessions {
         return ["sessionId": id, "presentation": "embedded"]
     }
 
-    private static func answer(_ failure: AppOpenFailure) -> [String: Any] {
+    public static func answer(_ failure: AppOpenFailure) -> [String: Any] {
         ["error": ["code": failure.code, "message": failure.message]]
     }
 

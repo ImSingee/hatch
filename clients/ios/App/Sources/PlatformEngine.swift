@@ -50,15 +50,40 @@ final class PlatformEngine: EngineEvents {
     private var watch: StartWatch?
 
     private let directories: InstanceDirectories
+    /// The App sessions of a signed-in engine; nil for the picker.
+    private(set) var apps: AppSessions?
+    private var observers: [NSObjectProtocol] = []
 
+    /// `launcher` starts the App sessions of a signed-in engine.
     init(
         role: HostContract.Role, instances: InstanceHost, client: InstanceClient, services: ShellServices,
-        directories: InstanceDirectories
+        directories: InstanceDirectories, launcher: AppLauncher?
     ) {
         self.directories = directories
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         host = PlatformEngineHost(
             role: role, instances: instances, client: client, events: self, services: services, hostVersion: version)
+        guard let launcher, case .signedIn = role else { return }
+        let limit = UIDevice.current.userInterfaceIdiom == .pad ? RunLedger.tabletLimit : RunLedger.phoneLimit
+        let apps = AppSessions(launcher: launcher, limit: limit) { [weak self] sessionId, reason in
+            self?.send(HostContract.Event.appsClosed.rawValue, ["sessionId": sessionId, "reason": reason])
+        }
+        launcher.sessions = apps
+        self.apps = apps
+        host.apps = apps
+        apps.setAppActive(UIApplication.shared.applicationState != .background)
+        let center = NotificationCenter.default
+        for (name, active) in [
+            (UIApplication.didEnterBackgroundNotification, false), (UIApplication.willEnterForegroundNotification, true),
+        ] {
+            observers.append(
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak apps] _ in
+                    MainActor.assumeIsolated { apps?.setAppActive(active) }
+                })
+        }
+        Task { [weak apps] in
+            if let minutes = await launcher.backgroundMinutes() { apps?.setBackgroundMinutes(minutes) }
+        }
     }
 
     var role: HostContract.Role { host.role }
@@ -85,6 +110,9 @@ final class PlatformEngine: EngineEvents {
                 guard let host else { return reply.reject("The engine stopped.") }
                 Task { await host.reply(call, data, resolve: reply.resolve, reject: reply.reject) }
             }
+        }
+        if let apps {
+            view.register(component: AppSurfaceComponent.name) { [weak apps] _ in AppSurfaceComponent(sessions: apps) }
         }
         host.start()
         switch choice {
@@ -114,6 +142,8 @@ final class PlatformEngine: EngineEvents {
 
     /// Stops the engine: it is released with its view.
     func stop() {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers = []
         watch?.cancel()
         host.stop()
         view.removeFromSuperview()
