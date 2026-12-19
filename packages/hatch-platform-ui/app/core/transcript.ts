@@ -6,7 +6,13 @@
  * the saved reply is in the transcript the live one gives way to it.
  */
 import type { StreamState } from './stream';
-import type { AskQuestion, JsonValue, RunTiming } from './types';
+import type {
+  AskQuestion,
+  JsonValue,
+  PendingEnv,
+  RetryState,
+  RunTiming,
+} from './types';
 import { record } from './types';
 
 export type StepState = 'running' | 'done' | 'failed';
@@ -37,7 +43,6 @@ export type NoticeKind =
   | 'stopped'
   | 'failed'
   | 'cut_short'
-  | 'needs_environment'
   /** The live reply's connection broke; it resumes where it stopped. */
   | 'reconnecting';
 
@@ -61,7 +66,11 @@ export type ChatItem =
       questions: AskQuestion[];
       /** The run took an answer, or this device sent one. */
       answered: boolean;
-    };
+    }
+  /** The run waits for environment values the user gives or declines. */
+  | ({ kind: 'env'; key: string; runId: string } & PendingEnv)
+  /** The failed turn can be replayed (`GetSession`'s `retry`). */
+  | { kind: 'retry'; key: string; retry: RetryState };
 
 type FileRef = { id: string; name: string; mimeType: string; size: number };
 
@@ -197,6 +206,12 @@ class Rows {
     this.steps.push(step);
   }
 
+  /** A row with a key of its own (`askKey`, `envKey`). */
+  add(item: ChatItem): void {
+    this.steps = null;
+    this.items.push(item);
+  }
+
   push(id: string, item: DistributiveOmit<ChatItem, 'key'>): void {
     this.steps = null;
     this.items.push({
@@ -216,22 +231,36 @@ export function askKey(runId: string, askId: string): string {
   return rowKey(`${runId}:`, 'ask', askId);
 }
 
+/** The key of a run's environment request, wherever it is read from. */
+export function envKey(runId: string, requestId: string): string {
+  return rowKey(`${runId}:`, 'env', requestId);
+}
+
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
   : never;
 
-/** The rows of the stored transcript. A run that failed or was
- * interrupted before it saved a reply says so under its message, from
- * what `runs` recorded. */
+/** The rows of the stored transcript. A turn whose latest run failed or
+ * was interrupted before it saved a reply says so under its message, from
+ * what `runs` recorded; a later run of the turn (a retry) replaces it.
+ * `live` names the run whose own ending the live reply shows. */
 export function storedItems(
   messages: JsonValue[],
   runs: RunTiming[] = [],
+  live: string | null = null,
 ): ChatItem[] {
   const rows = new Rows('m:');
   const results = resultsByCall(messages);
+  const latest = new Map<number, RunTiming>();
+  for (const run of runs) {
+    const before = latest.get(run.userTurn);
+    if (!before || Date.parse(run.startedAt) >= Date.parse(before.startedAt))
+      latest.set(run.userTurn, run);
+  }
   const unanswered = new Map<number, RunTiming>();
-  for (const run of runs)
+  for (const run of latest.values())
     if (
+      run.id !== live &&
       (run.status === 'failed' || run.status === 'interrupted') &&
       !replySaved(messages, run.userTurn)
     )
@@ -378,10 +407,11 @@ export function liveItems(
       answered: answered.has(state.pendingAsk.askId),
     });
   if (state.pendingEnv)
-    rows.push(`env:${state.pendingEnv.requestId}`, {
-      kind: 'notice',
-      notice: 'needs_environment',
-      detail: state.pendingEnv.reason || null,
+    rows.add({
+      kind: 'env',
+      key: envKey(runId, state.pendingEnv.requestId),
+      runId,
+      ...state.pendingEnv,
     });
   if (state.terminal === 'cancelled')
     rows.push('end', { kind: 'notice', notice: 'stopped', detail: null });
@@ -400,6 +430,21 @@ function role(message: JsonValue): string | undefined {
     : typeof message.role === 'string'
       ? message.role
       : undefined;
+}
+
+/** The index of the message that starts the given (zero-based) user
+ * turn; -1 when the transcript has none. */
+export function userMessageIndex(
+  messages: JsonValue[],
+  userTurn: number,
+): number {
+  let turn = -1;
+  for (let index = 0; index < messages.length; index += 1)
+    if (role(messages[index]) === 'user') {
+      turn += 1;
+      if (turn === userTurn) return index;
+    }
+  return -1;
 }
 
 /** Whether the transcript holds a reply to the given (zero-based) user

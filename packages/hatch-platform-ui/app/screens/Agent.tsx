@@ -253,7 +253,7 @@ export function Agent(props: { ctx: Ctx }) {
     if (creating()) return;
     creating.set(true);
     try {
-      const model = await ctx.model();
+      const model = await ctx.models.forNewChat();
       if (!model) throw new UiError('no_model', 'The instance has no model.');
       const id = await ctx.instance.createSession(model);
       await refresh();

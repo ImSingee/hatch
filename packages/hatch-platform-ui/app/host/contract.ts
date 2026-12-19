@@ -634,14 +634,24 @@ export function instanceOrigin(value: unknown): string | null {
   return origin;
 }
 
+/** A session token as a host may hold one: printable ASCII, at most 8 KiB
+ * (the limit the hosts apply to the token they get at sign-in). */
+export function sessionToken(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 8192 &&
+    /^[\x21-\x7e]+$/.test(value)
+  );
+}
+
 /** Reads `session.get`'s answer or `session.changed`'s payload. */
 export function readSession(value: unknown): HostSession {
   if (value === null) return null;
   if (!record(value) || !record(value.user)) throw invalid('session');
   const origin = instanceOrigin(value.origin);
   if (!origin) throw invalid('instance origin');
-  if (!text(value.token, 4096) || /\s/.test(value.token))
-    throw invalid('session token');
+  if (!sessionToken(value.token)) throw invalid('session token');
   return { origin, token: value.token, user: readUser(value.user) };
 }
 
@@ -649,6 +659,13 @@ export function readSession(value: unknown): HostSession {
 export function readUrlOpen(value: unknown): UrlOpenResponse {
   if (!record(value) || typeof value.opened !== 'boolean')
     throw invalid('url.open answer');
+  return { opened: value.opened };
+}
+
+/** Reads `instances.choose`'s answer (1.5). */
+export function readInstancesChoose(value: unknown): InstancesChooseResponse {
+  if (!record(value) || typeof value.opened !== 'boolean')
+    throw invalid('instances.choose answer');
   return { opened: value.opened };
 }
 
@@ -844,14 +861,21 @@ function readSavedInstance(value: unknown): SavedInstance {
 }
 
 /** Reads `instances.list`'s answer (1.5). An origin listed twice is kept
- * once, where it first shows. */
+ * once, where it first shows; an entry the UI cannot read is left out
+ * (and logged), so one bad entry does not hide the others. */
 export function readInstancesList(value: unknown): InstancesListResponse {
   if (!record(value) || !Array.isArray(value.instances))
     throw invalid('instance list');
   const seen = new Set<string>();
   const instances: SavedInstance[] = [];
   for (const item of value.instances.slice(0, 100)) {
-    const instance = readSavedInstance(item);
+    let instance: SavedInstance;
+    try {
+      instance = readSavedInstance(item);
+    } catch (error) {
+      console.warn(`platform-ui: left out a saved instance: ${String(error)}`);
+      continue;
+    }
     if (seen.has(instance.origin)) continue;
     seen.add(instance.origin);
     instances.push(instance);
@@ -929,6 +953,16 @@ export function signInPage(
 /** A user code as Better Auth's device flow writes one. */
 const USER_CODE = /^[A-Za-z0-9-]{1,64}$/;
 
+/** How far ahead a sign-in's `expiresAt` may be: a device login lasts at
+ * most 30 minutes. */
+export const SIGN_IN_MAX_MS = 30 * 60_000;
+
+/** The attempt a `signIn.begin` answer names, even one the UI refuses:
+ * the UI cancels it, so that the host stops polling. */
+export function signInAttemptId(value: unknown): string | null {
+  return record(value) && text(value.attemptId, 200) ? value.attemptId : null;
+}
+
 /** Reads `signIn.begin`'s answer (1.5) for a sign-in to `origin`. */
 export function readSignInBegin(
   origin: string,
@@ -943,7 +977,12 @@ export function readSignInBegin(
     throw invalid('sign-in code');
   const verificationUrl = signInPage(origin, value.verificationUrl, userCode);
   if (!verificationUrl) throw invalid('sign-in page');
-  if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt))
+  // Milliseconds since the epoch: a time in seconds reads as 1970.
+  if (
+    typeof expiresAt !== 'number' ||
+    !Number.isFinite(expiresAt) ||
+    expiresAt < 1e12
+  )
     throw invalid('sign-in expiry');
   return { attemptId, userCode, verificationUrl, expiresAt };
 }

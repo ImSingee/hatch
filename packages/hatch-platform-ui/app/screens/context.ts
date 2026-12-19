@@ -19,6 +19,8 @@ export function errorText(error: unknown): string {
       return t('error.ambiguous');
     case 'not_found':
       return t('error.notFound');
+    case 'conflict':
+      return t('error.conflict');
     case 'no_model':
       return t('error.noModel');
     case 'model_unavailable':

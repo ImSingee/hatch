@@ -23,6 +23,10 @@ export type TextFieldKind =
   | 'email'
   | 'password'
   | 'new-password'
+  /** A key or token someone pastes in: hidden like a password, but not
+   * one. Autofill is off, so the host does not fill it from saved
+   * passwords; a web browser may still offer to save what was typed. */
+  | 'secret'
   | 'url'
   | 'tel'
   | 'search'
@@ -65,6 +69,12 @@ const KIND: Record<TextFieldKind, InputBehaviour> = {
     autoCapitalize: 'none',
     autoCorrect: false,
   },
+  secret: {
+    masked: true,
+    autoComplete: 'off',
+    autoCapitalize: 'none',
+    autoCorrect: false,
+  },
   url: {
     keyboardType: 'url',
     autoComplete: 'url',
@@ -104,7 +114,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
   const kind = () => props.kind ?? 'text';
   const behaviour = () => KIND[kind()];
   const field = bindField<string>(form, props, '', {
-    secret: () => kind() === 'password' || kind() === 'new-password',
+    secret: () =>
+      kind() === 'password' || kind() === 'new-password' || kind() === 'secret',
   });
   const error = fieldError(props);
   const disabled = () => props.disabled === true || (form?.disabled() ?? false);

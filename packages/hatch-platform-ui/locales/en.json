@@ -122,8 +122,70 @@
     "failed": "The run failed.",
     "failedWith": "The run failed: %{detail}",
     "cutShort": "The reply was cut short at the model's output limit.",
-    "needsEnvironment": "The Agent needs environment values. Answer on the web: %{detail}",
     "reconnecting": "Reconnecting…",
+    "placeholderRunning": "Message while the Agent works",
+    "model": "Model",
+    "modelChoice": "%{provider} · %{model}",
+    "pending": {
+      "paused": "Paused after the last reply stopped. These messages wait until you resume.",
+      "resume": "Resume",
+      "queue": "Queued",
+      "steer": "Steer",
+      "toSteer": "Steer the current reply",
+      "toQueue": "Send after the current reply",
+      "attachmentsOnly": "Attachments only",
+      "attachments": {
+        "one": "1 attachment",
+        "other": "%{count} attachments"
+      },
+      "actions": "Message actions",
+      "edit": "Edit message",
+      "editTitle": "Edit message",
+      "editField": "Message text",
+      "sendNow": "Stop the reply and send now",
+      "cancel": "Cancel message",
+      "sending": "Sending…",
+      "failed": "Could not change the message"
+    },
+    "env": {
+      "title": "The Agent needs environment values",
+      "note": "Every value is saved in this chat's workspace. Keep private stops this form from sending the value to the AI, while Agent commands can still use it. Turn it off only for settings that are not sensitive: the plain value is sent to the AI and kept in the chat history.",
+      "keepPrivate": "Keep %{key} private",
+      "privateDescription": "Saved for Agent commands, not sent to the AI.",
+      "sharedDescription": "This plain value is sent to the AI and kept in the chat history.",
+      "variableCount": {
+        "one": "1 variable",
+        "other": "%{count} variables"
+      },
+      "valueCount": {
+        "one": "1 value",
+        "other": "%{count} values"
+      },
+      "summaryPrivate": "%{variables} will be saved privately. No value is shared with the AI.",
+      "summaryShared": "%{variables} will be saved. %{values} will be shared with the AI and kept in the chat history.",
+      "save": "Save values",
+      "notSaved": "Environment values were not saved",
+      "gone": "The Agent no longer waits for these values.",
+      "decline": "Decline",
+      "declineTitle": "Decline and stop the reply?",
+      "declineDescription": "The Agent cannot go on without these values, so declining stops its reply. Nothing you typed is sent.",
+      "declineConfirm": "Decline and stop"
+    },
+    "retry": {
+      "retry": "Retry",
+      "now": "Retry now",
+      "stop": "Stop retrying",
+      "in": "Retrying automatically in %{remaining} · attempt %{attempt} of %{max}",
+      "due": "Retrying now · attempt %{attempt} of %{max}",
+      "waitingForRunner": "Retrying automatically once the Agent Runner reconnects · attempt %{attempt} of %{max}",
+      "exhausted": {
+        "one": "Stopped after 1 automatic retry.",
+        "other": "Stopped after %{count} automatic retries."
+      },
+      "stopped": "Automatic retry stopped.",
+      "failed": "Could not retry",
+      "stopFailed": "Could not stop retrying"
+    },
     "tool": {
       "list_files": "List files",
       "read_file": "Read file",
@@ -145,15 +207,17 @@
       "web_fetch": "Fetch web page",
       "ask": "Ask the user",
       "request_env": "Request environment values"
-    }
+    },
+    "problemDismiss": "Dismiss the message"
   },
   "error": {
     "network": "The instance did not answer. Check the connection and try again.",
     "unauthenticated": "Your sign-in expired. Sign in again in the app.",
     "ambiguous": "Your message may have been sent. Check the chat before sending it again.",
     "noModel": "No model is set up on the instance. Add one in Settings on the web.",
-    "modelUnavailable": "The model this message was for is no longer available. Send it again to use the current default model.",
+    "modelUnavailable": "The model this message was for is no longer available. Pick another model, or send it again to use the chat's model or the instance's default.",
     "notFound": "This chat no longer exists.",
+    "conflict": "The chat changed meanwhile. Check it and try again.",
     "linkNotOpened": "No app on this device could open the link.",
     "linkBlocked": "This link can't be opened from a chat.",
     "redirectBlocked": "The instance answered with a redirect, which is never followed. Check the instance's address.",
@@ -503,6 +567,8 @@
     "addDescription": "Enter the address of your Hatch instance, as you open it in the browser.",
     "address": "Instance address",
     "invalidAddress": "Enter an address like https://hatch.example.com, without a path.",
+    "insecureAddress": "Use the https:// address of your instance. Plain http:// works only for an instance on this device (localhost), and only in some Hatch apps.",
+    "tryHttp": "If it serves plain HTTP on this device, try %{address}. Some Hatch apps do not accept it.",
     "continue": "Continue",
     "addFailed": "Could not add the instance",
     "notHatchTitle": "Not a Hatch instance",

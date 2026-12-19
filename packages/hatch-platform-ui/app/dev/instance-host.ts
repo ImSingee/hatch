@@ -7,6 +7,7 @@
  * imports it; real hosts do the same in Swift, Kotlin and Rust
  * (`docs/platform-ui-host.md`, "The instance picker").
  */
+import { sessionToken } from '../host/contract';
 import type { HostUser } from '../host/contract';
 
 /** The device client the harness signs in as: the Mobile app's, whose
@@ -149,24 +150,17 @@ export type Poll =
   | { kind: 'expired' }
   | { kind: 'failed' };
 
-/** A token Better Auth issued: printable ASCII, bounded. */
-function validToken(value: string): boolean {
-  return (
-    value.length > 0 && value.length <= 8192 && /^[\x21-\x7e]+$/.test(value)
-  );
-}
-
-/** Asks once whether the user approved the device login. */
+/** Asks once whether the user approved the device login. Never cut short
+ * by a cancel: the instance may already have issued the session, which
+ * the caller then revokes. */
 export async function pollDeviceToken(
   origin: string,
   deviceCode: string,
-  signal: AbortSignal,
 ): Promise<Poll> {
   let response: Response;
   try {
     response = await request(`${origin}/api/auth/device/token`, {
       method: 'POST',
-      signal,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         client_id: DEV_DEVICE_CLIENT,
@@ -188,7 +182,7 @@ export async function pollDeviceToken(
       ? (body as Record<string, unknown>)
       : null;
   if (typeof value?.access_token === 'string')
-    return validToken(value.access_token)
+    return sessionToken(value.access_token)
       ? { kind: 'approved', token: value.access_token }
       : { kind: 'failed' };
   switch (value?.error) {
@@ -230,7 +224,7 @@ export async function sessionUser(
 }
 
 /** One Connect envelope: a flag byte, a big-endian length, the message. */
-function envelope(message: string): Uint8Array {
+function envelope(message: string): Uint8Array<ArrayBuffer> {
   const bytes = new TextEncoder().encode(message);
   const framed = new Uint8Array(5 + bytes.length);
   new DataView(framed.buffer).setUint32(1, bytes.length);
