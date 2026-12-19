@@ -437,6 +437,12 @@ export function createChat(
     controller = own;
     let state = initialStreamState();
     live.set({ runId, state });
+    /** The last event shown before the stream started over from the run's
+     * start: the chat reconnects until the replay is back there. */
+    let replayTo = 0;
+    const caughtUp = () => {
+      if (state.lastSeq >= replayTo) reconnecting.set(false);
+    };
     let attempt = 0;
     let streamErrors = 0;
     while (alive && !own.signal.aborted) {
@@ -444,9 +450,13 @@ export function createChat(
         const result = await ctx.instance.streamRun(runId, {
           after: state.lastSeq,
           signal: own.signal,
+          // A run that waits (on a question, on values) sends only
+          // heartbeats: the stream is back once it opens.
+          onOpen: caughtUp,
           onEvent: (packet) => {
             state = reduceStreamEvent(state, packet);
             attempt = 0;
+            caughtUp();
             // Values typed for a request the run has taken are forgotten
             // at once, whoever gave them.
             if (packet.event.type === 'env_stored') {
@@ -469,6 +479,8 @@ export function createChat(
           if (!alive || own.signal.aborted) return;
           if (now && now.activeRun?.id !== runId) break;
           live.set({ runId, state: { ...state, terminal: null, error: null } });
+          // Shown up to the event before the error.
+          replayTo = Math.max(replayTo, state.lastSeq - 1);
           state = initialStreamState();
           reconnecting.set(true);
           await sleep(
@@ -496,6 +508,7 @@ export function createChat(
           break;
         if (error instanceof UiError && error.code === 'invalid_response') {
           // A gap or an unreadable event: replay the run from its start.
+          replayTo = Math.max(replayTo, state.lastSeq);
           state = initialStreamState();
         }
       }
