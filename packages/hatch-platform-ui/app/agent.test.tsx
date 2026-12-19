@@ -2315,3 +2315,36 @@ test("takes the default after the model picked, also the chat's own, is refused"
   await app.waitUntil(() => runStarts(app).length === 2);
   expect(runStarts(app).map((start) => start.modelId)).toEqual(['m1', 'm2']);
 });
+
+test('says a value named like a built-in is shared when it is', async () => {
+  const chat = envChat();
+  chat.activeRun = {
+    ...chat.activeRun!,
+    pendingEnvRequest: {
+      requestId: 'e1',
+      reason: 'Deploying needs a hook.',
+      variables: [{ key: 'toString', description: '', secret: false }],
+    },
+  } as Chat['activeRun'];
+  const server = chatServer(chat, { r1: () => sse([]) }, {});
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Deploying needs a hook.');
+  await app.type('label:toString', 'invented-hook');
+  expect(
+    app.shows(
+      'text:1 variable will be saved. 1 value will be shared with the AI and kept in the chat history.',
+    ),
+  ).toBe(true);
+  expect(
+    app.shows(
+      'text:This plain value is sent to the AI and kept in the chat history.',
+    ),
+  ).toBe(true);
+});

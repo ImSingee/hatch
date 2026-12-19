@@ -54,8 +54,16 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
   const { chat } = props;
   const item = props.item;
   const typed = () => chat.envDrafts()[item().requestId];
-  const isPrivate = (key: string, secret: boolean) =>
-    typed()?.private[key] ?? secret;
+  // Only what was chosen or typed here counts: a variable named like a
+  // built-in (`toString`) must not read one.
+  const isPrivate = (key: string, secret: boolean) => {
+    const chosen = typed()?.private;
+    return chosen && Object.hasOwn(chosen, key) ? chosen[key] : secret;
+  };
+  const valueOf = (key: string) => {
+    const values = typed()?.values;
+    return values && Object.hasOwn(values, key) ? values[key] : '';
+  };
   const shared = () =>
     item().variables.filter(
       (variable) => !isPrivate(variable.key, variable.secret),
@@ -118,7 +126,7 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
                 icon={IconKey}
                 label={variable().key}
                 description={variable().description || undefined}
-                value={typed()?.values[variable().key] ?? ''}
+                value={valueOf(variable().key)}
                 onChange={(value) =>
                   chat.setEnvDraft(item().requestId, (draft) => ({
                     ...draft,

@@ -442,6 +442,10 @@ export function createChat(
           onEvent: (packet) => {
             state = reduceStreamEvent(state, packet);
             attempt = 0;
+            // Values typed for a request the run has taken are forgotten
+            // at once, whoever gave them.
+            if (packet.event.type === 'env_stored')
+              forgetEnvDraft(packet.event.requestId);
             if (following === runId) live.set({ runId, state });
           },
         });
@@ -1056,6 +1060,13 @@ export function createChat(
     } finally {
       envSending.set(null);
     }
+  }
+
+  function forgetEnvDraft(requestId: string) {
+    const drafts = untracked(envDrafts);
+    if (!Object.hasOwn(drafts, requestId)) return;
+    const { [requestId]: _taken, ...rest } = drafts;
+    envDrafts.set(rest);
   }
 
   // Values typed for a request are forgotten once it no longer waits:

@@ -875,8 +875,10 @@ known only at run time; the host may narrow it to the signed-in origin.
   value stays out of the model and the transcript; one the user chose to
   share goes to the AI and stays in the chat's history, as the card says.
   The instance has no route to decline a request: declining stops the run
-  that asked, after a confirmation that says so, and only while it still
-  waits.
+  that asked, after a confirmation that says so, and only while this
+  screen still shows the request. The cancel names no request, so when
+  another device answers it a moment before this one hears so, the run is
+  stopped all the same.
 - The model of a new chat is the one last picked on this device (NSH
   storage, keyed by origin and user, as the Web keeps it per browser) when
   the catalog still offers it, else the instance's default. A reply uses
