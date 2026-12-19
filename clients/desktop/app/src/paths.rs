@@ -158,10 +158,68 @@ impl Paths {
 
     /// The platform UI's storage for `origin`.
     pub fn origin_storage(&self, origin: &str) -> PathBuf {
-        self.root
-            .join("ui")
-            .join("instances")
-            .join(origin_key(origin))
+        self.instances_storage().join(origin_key(origin))
+    }
+
+    fn instances_storage(&self) -> PathBuf {
+        self.root.join("ui").join("instances")
+    }
+
+    /// Where storage of removed instances waits to be deleted.
+    fn removed_storage(&self) -> PathBuf {
+        self.root.join("ui").join("removed")
+    }
+
+    /// Takes `origin`'s storage away: moved aside in one step, so the
+    /// origin, added again, starts with none; then deleted, and what is
+    /// left of it is deleted at the next start ([`Self::sweep`]). An error
+    /// when it could not be moved.
+    pub fn discard_origin_storage(&self, origin: &str) -> Result<(), String> {
+        let storage = self.origin_storage(origin);
+        let removed = self.removed_storage();
+        std::fs::create_dir_all(&removed)
+            .map_err(|e| format!("{} could not be created: {e}", removed.display()))?;
+        let aside = removed.join(format!(
+            "{}-{}",
+            origin_key(origin),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        match std::fs::rename(&storage, &aside) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(format!("{} could not be moved: {e}", storage.display())),
+        }
+        if let Err(e) = std::fs::remove_dir_all(&aside) {
+            log::warn!(
+                "hatch: {} is deleted at the next start: {e}",
+                aside.display()
+            );
+        }
+        Ok(())
+    }
+
+    /// Deletes the storage of instances no longer saved: what a removal
+    /// left behind, and a directory no saved origin names.
+    pub fn sweep<'a>(&self, saved: impl IntoIterator<Item = &'a str>) {
+        let keep: std::collections::HashSet<String> = saved.into_iter().map(origin_key).collect();
+        let doomed = |dir: PathBuf, keep: &dyn Fn(&str) -> bool| {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if keep(&name.to_string_lossy()) {
+                    continue;
+                }
+                if let Err(e) = std::fs::remove_dir_all(entry.path()) {
+                    log::warn!("hatch: {} was not deleted: {e}", entry.path().display());
+                }
+            }
+        };
+        doomed(self.removed_storage(), &|_| false);
+        doomed(self.instances_storage(), &|name| keep.contains(name));
     }
 }
 
@@ -217,6 +275,34 @@ mod tests {
                 origin: "https://picker".into()
             })
         );
+    }
+
+    #[test]
+    fn a_removed_origin_starts_again_with_no_storage() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::at(dir.path().to_owned());
+        let (kept, removed) = ("https://kept.example", "https://gone.example");
+        for origin in [kept, removed] {
+            let storage = paths.origin_storage(origin);
+            std::fs::create_dir_all(&storage).unwrap();
+            std::fs::write(storage.join("data"), origin).unwrap();
+        }
+        paths.discard_origin_storage(removed).unwrap();
+        assert!(!paths.origin_storage(removed).exists());
+        assert!(paths.origin_storage(kept).join("data").exists());
+        // Nothing there: nothing to do.
+        paths.discard_origin_storage(removed).unwrap();
+
+        // What a removal or a crash left behind goes at the next start.
+        std::fs::create_dir_all(paths.removed_storage().join("left")).unwrap();
+        std::fs::create_dir_all(paths.origin_storage(removed)).unwrap();
+        paths.sweep([kept]);
+        assert!(!paths.origin_storage(removed).exists());
+        assert_eq!(
+            std::fs::read_dir(paths.removed_storage()).unwrap().count(),
+            0
+        );
+        assert!(paths.origin_storage(kept).join("data").exists());
     }
 
     #[test]

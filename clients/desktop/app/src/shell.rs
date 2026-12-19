@@ -129,12 +129,7 @@ impl Shell for DesktopShell {
         platform::open_url(url)
     }
 
-    fn forget_instance(&self, origin: &str) {
-        let storage = self.paths.origin_storage(origin);
-        match std::fs::remove_dir_all(&storage) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => log::warn!("hatch: {} was not removed: {error}", storage.display()),
-        }
+    fn forget_instance(&self, origin: &str) -> Result<(), String> {
+        self.paths.discard_origin_storage(origin)
     }
 }

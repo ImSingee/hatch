@@ -13,6 +13,8 @@ struct Recorded {
     sent: Vec<(EngineId, String, Value)>,
     opened: Vec<String>,
     forgotten: Vec<String>,
+    /// Refuse to forget an instance's storage.
+    keep_storage: bool,
 }
 
 #[derive(Clone, Default)]
@@ -33,8 +35,13 @@ impl Shell for FakeShell {
         self.0.lock().unwrap().opened.push(url.to_owned());
         true
     }
-    fn forget_instance(&self, origin: &str) {
-        self.0.lock().unwrap().forgotten.push(origin.to_owned());
+    fn forget_instance(&self, origin: &str) -> Result<(), String> {
+        let mut recorded = self.0.lock().unwrap();
+        if recorded.keep_storage {
+            return Err("the storage is in use".into());
+        }
+        recorded.forgotten.push(origin.to_owned());
+        Ok(())
     }
 }
 
@@ -68,14 +75,18 @@ struct Fixture {
 }
 
 fn fixture_with(store: impl FnOnce(&mut InstanceStore)) -> Fixture {
+    let credentials = Arc::new(MemoryCredentials::default());
+    let mut saved = InstanceStore::load(None, credentials.clone());
+    store(&mut saved);
+    fixture_from(saved, credentials)
+}
+
+fn fixture_from(saved: InstanceStore, credentials: Arc<MemoryCredentials>) -> Fixture {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
         .unwrap();
-    let credentials = Arc::new(MemoryCredentials::default());
-    let mut saved = InstanceStore::load(None, credentials.clone());
-    store(&mut saved);
     let shell = FakeShell::default();
     let host = Host::new(
         shell.clone(),
@@ -113,7 +124,7 @@ fn signed_in(origin: &str, token: &str) -> impl FnOnce(&mut InstanceStore) {
     let origin = origin.to_owned();
     let token = token.to_owned();
     move |store| {
-        store.add(&origin);
+        store.add(&origin).unwrap();
         store.set_session(&origin, &token, user("u1")).unwrap();
         store.use_instance(&origin);
     }
@@ -271,6 +282,11 @@ fn adding_checks_the_address_is_a_hatch_instance() {
         )
         .unwrap();
     assert_eq!(answer["error"]["code"], "not_hatch");
+    assert!(
+        !hatch.requests().iter().any(|r| r.ends_with(" /elsewhere")),
+        "the redirect was followed: {:?}",
+        hatch.requests()
+    );
 
     let closed = StubInstance::start();
     let origin = closed.origin();
@@ -333,7 +349,7 @@ fn sign_in_routes(stub: &StubInstance, major: i64) {
 fn picker_with(stub: &StubInstance) -> Fixture {
     let origin = stub.origin();
     fixture_with(move |store| {
-        store.add(&origin);
+        store.add(&origin).unwrap();
     })
 }
 
@@ -550,6 +566,11 @@ fn a_refused_token_ends_the_session_once() {
         .unwrap();
     let picker = signed.shell.last_start();
     assert_eq!(picker.role, Role::Picker);
+    // The engine heard its session ended before it gave way.
+    assert_eq!(
+        signed.shell.sent(SESSION_CHANGED),
+        vec![(engine, Value::Null)]
+    );
     let list = signed.call(picker.id, INSTANCES_LIST, Value::Null).unwrap();
     assert_eq!(list["instances"][0]["expired"], true);
     assert_eq!(list["instances"][0]["user"], Value::Null);
@@ -663,8 +684,8 @@ fn the_foreground_check_ends_only_a_refused_session() {
 #[test]
 fn selecting_needs_a_live_session() {
     let fx = fixture_with(|store| {
-        store.add("https://a.example.com");
-        store.add("https://b.example.com");
+        store.add("https://a.example.com").unwrap();
+        store.add("https://b.example.com").unwrap();
         store
             .set_session("https://b.example.com", "t1", user("u1"))
             .unwrap();
@@ -709,9 +730,9 @@ fn removing_signs_out_there_and_forgets_its_data() {
     stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
     let origin = stub.origin();
     let fx = fixture_with(|store| {
-        store.add(&origin);
+        store.add(&origin).unwrap();
         store.set_session(&origin, "t1", user("u1")).unwrap();
-        store.add("https://other.example.com");
+        store.add("https://other.example.com").unwrap();
     });
     let engine = fx.engine();
     let answer = fx
@@ -729,6 +750,159 @@ fn removing_signs_out_there_and_forgets_its_data() {
         .call(engine, INSTANCES_REMOVE, json!({ "origin": stub.origin() }))
         .unwrap();
     assert_eq!(again, json!({ "removed": false }));
+}
+
+#[test]
+fn an_instance_being_removed_cannot_be_selected_or_signed_in_to() {
+    let stub = StubInstance::start();
+    let gate = Gate::new();
+    stub.route(
+        "POST /api/auth/sign-out",
+        Answer::json(200, json!({})).gated(&gate),
+    );
+    let origin = stub.origin();
+    let fx = fixture_with(|store| {
+        store.add(&origin).unwrap();
+        store.set_session(&origin, "t1", user("u1")).unwrap();
+    });
+    let engine = fx.engine();
+    let (tx, rx) = mpsc::channel();
+    fx.host.call(
+        engine,
+        INSTANCES_REMOVE,
+        json!({ "origin": origin }),
+        Box::new(move |answer| {
+            let _ = tx.send(answer);
+        }),
+    );
+    gate.wait_reached();
+    // While the instance takes its time to revoke, it is already gone here.
+    for call in [INSTANCES_SELECT, SIGN_IN_BEGIN] {
+        let answer = fx.call(engine, call, json!({ "origin": origin })).unwrap();
+        assert_eq!(answer["error"]["code"], "not_found", "{call}");
+    }
+    let list = fx.call(engine, INSTANCES_LIST, Value::Null).unwrap();
+    assert_eq!(list["instances"], json!([]));
+    assert_eq!(fx.credentials.get(&origin).unwrap(), None);
+    assert_eq!(fx.shell.0.lock().unwrap().forgotten, vec![origin.clone()]);
+    gate.open();
+    let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
+    assert_eq!(answer.unwrap(), json!({ "removed": true }));
+}
+
+#[test]
+fn an_instance_whose_storage_stays_is_not_removed() {
+    let stub = StubInstance::start();
+    stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+    let origin = stub.origin();
+    let fx = fixture_with(|store| {
+        store.add(&origin).unwrap();
+        store.set_session(&origin, "t1", user("u1")).unwrap();
+    });
+    fx.shell.0.lock().unwrap().keep_storage = true;
+    let engine = fx.engine();
+    assert!(
+        fx.call(engine, INSTANCES_REMOVE, json!({ "origin": origin }))
+            .is_err()
+    );
+    // Still saved and signed in, so removing it can be tried again.
+    let list = fx.call(engine, INSTANCES_LIST, Value::Null).unwrap();
+    assert_eq!(list["instances"][0]["origin"], origin);
+    assert_eq!(list["instances"][0]["user"]["id"], "u1");
+    assert!(stub.requests().is_empty(), "nothing was revoked");
+    fx.shell.0.lock().unwrap().keep_storage = false;
+    let answer = fx
+        .call(engine, INSTANCES_REMOVE, json!({ "origin": origin }))
+        .unwrap();
+    assert_eq!(answer, json!({ "removed": true }));
+}
+
+/// Credentials whose delete fails: a credential store that is locked.
+#[derive(Default)]
+struct UndeletableCredentials(MemoryCredentials);
+
+impl Credentials for UndeletableCredentials {
+    fn get(&self, origin: &str) -> Result<Option<String>, String> {
+        self.0.get(origin)
+    }
+    fn set(&self, origin: &str, token: &str) -> Result<(), String> {
+        self.0.set(origin, token)
+    }
+    fn delete(&self, _: &str) -> Result<(), String> {
+        Err("the credential store is locked".into())
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sign_out_nothing_held_is_reported_and_undone() {
+    use std::os::unix::fs::PermissionsExt;
+    let closed = StubInstance::start();
+    let origin = closed.origin();
+    drop(closed);
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("list");
+    std::fs::create_dir(&list).unwrap();
+    let credentials = Arc::new(UndeletableCredentials::default());
+    let mut saved = InstanceStore::load(Some(list.join("instances.json")), credentials.clone());
+    saved.add(&origin).unwrap();
+    saved.set_session(&origin, "t1", user("u1")).unwrap();
+    saved.use_instance(&origin);
+    let fx = fixture_from(saved, Arc::new(MemoryCredentials::default()));
+    let engine = fx.engine();
+    // The list cannot be written, the credential not deleted, and the
+    // instance does not answer.
+    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let answer = fx.call(engine, SESSION_SIGN_OUT, Value::Null).unwrap();
+    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(answer["error"]["code"], "not_signed_out");
+    assert!(fx.shell.sent(SESSION_CHANGED).is_empty());
+    assert_eq!(fx.engine(), engine);
+    let session = fx.call(engine, SESSION_GET, Value::Null).unwrap();
+    assert_eq!(session["token"], "t1");
+    // What the next run reads is the same session.
+    let mut next = InstanceStore::load(Some(list.join("instances.json")), credentials);
+    assert_eq!(next.session(&origin).unwrap().token, "t1");
+}
+
+#[test]
+fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
+    let stub = StubInstance::start();
+    let theme = |primary: &str| json!({ "cssVars": { "light": { "primary": primary } } });
+    let gate = Gate::new();
+    stub.route(
+        "GET /api/theme/native",
+        Answer::json(200, theme("#000001")).gated(&gate),
+    );
+    let fx = fixture_with(signed_in(&stub.origin(), "t1"));
+    let engine = fx.engine();
+    fx.call(engine, THEME_CHANGED, Value::Null).unwrap();
+    gate.wait_reached();
+    // A second change is read while the first is still under way, and
+    // answers first.
+    stub.route("GET /api/theme/native", Answer::json(200, theme("#000002")));
+    fx.call(engine, THEME_CHANGED, Value::Null).unwrap();
+    fx.wait_until("the second theme", |f| {
+        !f.shell.sent(THEME_EVENT).is_empty()
+    });
+    gate.open();
+    fx.wait_until("the first read", |_| {
+        stub.requests()
+            .iter()
+            .filter(|r| r.starts_with("GET /api/theme/native"))
+            .count()
+            == 2
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let sent: Vec<_> = fx
+        .shell
+        .sent(THEME_EVENT)
+        .into_iter()
+        .map(|(_, theme)| theme["cssVars"]["light"]["primary"].clone())
+        .collect();
+    assert_eq!(sent, vec![json!("#000002")]);
+    let kept = fx.call(engine, THEME_GET, Value::Null).unwrap();
+    assert_eq!(kept["cssVars"]["light"]["primary"], "#000002");
 }
 
 #[test]

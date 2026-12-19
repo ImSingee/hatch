@@ -57,8 +57,9 @@ pub trait Shell: Send + Sync + 'static {
     /// Opens `url` in the system's browser (or mail, phone) app.
     fn open_url(&self, url: &str) -> bool;
     /// Drops what the host keeps for a removed instance: the platform UI's
-    /// storage for its origin and its cached package.
-    fn forget_instance(&self, origin: &str);
+    /// storage for its origin and its cached package. An error leaves the
+    /// instance saved, so its removal can be tried again.
+    fn forget_instance(&self, origin: &str) -> Result<(), String>;
 }
 
 /// The answer to a call: a value, or a refusal with its message.
@@ -114,7 +115,10 @@ struct State {
     next_attempt: u64,
     /// The theme of the signed-in instance, once read.
     theme: Option<(String, Value)>,
+    /// Theme reads begun, and the latest of them whose theme was kept: an
+    /// older read that ends later is neither kept nor sent.
     theme_reads: u64,
+    theme_kept: u64,
     language: Option<String>,
     last_check: Option<Instant>,
     /// Tokens refused this run, so a refusal is acted on once.
@@ -181,6 +185,7 @@ impl<S: Shell> Host<S> {
                 next_attempt: 0,
                 theme: None,
                 theme_reads: 0,
+                theme_kept: 0,
                 language: None,
                 last_check: None,
                 refused: Vec::new(),
@@ -229,8 +234,17 @@ impl<S: Shell> Host<S> {
 
     /// Stops the running engine and starts one for `role`.
     fn start(&self, role: Role) {
+        self.start_from(None, role);
+    }
+
+    /// [`Self::start`], if `from` is still the engine running (`None`:
+    /// whichever runs); whether it started.
+    fn start_from(&self, from: Option<EngineId>, role: Role) -> bool {
         let start = {
             let mut state = self.state();
+            if from.is_some_and(|from| state.engine.as_ref().map(|(id, _)| *id) != Some(from)) {
+                return false;
+            }
             state.next_engine += 1;
             let id = EngineId(state.next_engine);
             // A sign-in belongs to the picker that began it.
@@ -246,6 +260,7 @@ impl<S: Shell> Host<S> {
         };
         log::info!("hatch: engine {} starts {:?}", start.id.0, start.role);
         self.shell.start_engine(start);
+        true
     }
 
     /// The UI's calls and posts. A call from an engine that no longer runs,
@@ -291,7 +306,7 @@ impl<S: Shell> Host<S> {
             }
             (INSTANCES_CHOOSE, Role::SignedIn { .. }) => {
                 reply(Ok(json!({ "opened": true })));
-                self.start(Role::Picker);
+                self.start_from(Some(engine), Role::Picker);
             }
             (INSTANCES_LIST, _) => reply(Ok(self.list())),
             (INSTANCES_ADD, _) => self.add(data, reply),
@@ -300,7 +315,7 @@ impl<S: Shell> Host<S> {
                 let (answer, next) = self.select(&data);
                 reply(Ok(answer));
                 if let Some(next) = next {
-                    self.start(next);
+                    self.start_from(Some(engine), next);
                 }
             }
             (SIGN_IN_BEGIN, _) => self.begin_sign_in(engine, data, reply),
@@ -384,7 +399,10 @@ impl<S: Shell> Host<S> {
             state.refused.push(token.to_owned());
         }
         log::warn!("hatch: {origin} refused the session; showing the picker");
-        self.start(Role::Picker);
+        // The engine hears its session ended, then gives way to the picker:
+        // unless the user went elsewhere meanwhile.
+        self.shell.send(engine, SESSION_CHANGED, Value::Null);
+        self.start_from(Some(engine), Role::Picker);
     }
 
     /// Checks the signed-in session when the app comes back to the
@@ -392,6 +410,8 @@ impl<S: Shell> Host<S> {
     pub fn foreground(self: &Arc<Self>) {
         let (engine, session) = {
             let mut state = self.state();
+            // A list write that failed is tried again.
+            state.store.flush();
             let Some((engine, Role::SignedIn { origin })) = state.engine.clone() else {
                 return;
             };
@@ -422,28 +442,38 @@ impl<S: Shell> Host<S> {
     fn sign_out(self: &Arc<Self>, engine: EngineId, origin: String, reply: Reply) {
         // The token is forgotten here, before any request: while the
         // instance takes its time, the picker cannot start an engine with it.
-        let token = {
+        let (token, forgotten) = {
             let mut state = self.state();
             let token = state.store.session(&origin).map(|s| s.token);
-            state.store.forget(&origin);
-            token
+            (token, state.store.forget(&origin))
         };
         let host = self.clone();
         self.runtime.spawn(async move {
             // 1. This device's push registration (none yet: contract 1.3).
             // 2. The session on the instance; offline, it is forgotten anyway.
-            if let Some(token) = &token
-                && !host.instances.revoke(&origin, token, REVOKE_DEADLINE).await
-            {
+            let revoked = match &token {
+                Some(token) => host.instances.revoke(&origin, token, REVOKE_DEADLINE).await,
+                None => true,
+            };
+            if !revoked {
                 log::warn!("hatch: {origin} did not revoke the session");
+            }
+            // Neither the instance nor this device let go of the session:
+            // the next run would find it again. It is put back, and the UI
+            // says it could not sign out.
+            if !revoked && !forgotten.held {
+                host.state().store.restore(forgotten);
+                reply(Ok(error(
+                    "not_signed_out",
+                    "Hatch could not forget the session on this device, and the instance did not answer.",
+                )));
+                return;
             }
             // 3. The engine's App sessions (contract 1.1, none yet).
             // 4. The UI hears it is signed out.
             host.shell.send(engine, SESSION_CHANGED, Value::Null);
             reply(Ok(json!({ "signedOut": true })));
-            if host.role(engine).is_some() {
-                host.start(Role::Picker);
-            }
+            host.start_from(Some(engine), Role::Picker);
         });
     }
 
@@ -458,7 +488,7 @@ impl<S: Shell> Host<S> {
         }
         let host = self.clone();
         self.runtime.spawn(async move {
-            match host.read_theme(&origin).await {
+            match host.read_theme(&origin, None).await {
                 Some(theme) => reply(Ok(theme)),
                 None => reply(Err("the theme is not available".into())),
             }
@@ -468,16 +498,14 @@ impl<S: Shell> Host<S> {
     fn theme_changed(self: &Arc<Self>, engine: EngineId, origin: String) {
         let host = self.clone();
         self.runtime.spawn(async move {
-            if let Some(theme) = host.read_theme(&origin).await
-                && host.role(engine).is_some()
-            {
-                host.shell.send(engine, THEME_EVENT, theme);
-            }
+            host.read_theme(&origin, Some(engine)).await;
         });
     }
 
-    /// Reads the user's theme; only the newest read is kept.
-    async fn read_theme(&self, origin: &str) -> Option<Value> {
+    /// Reads the user's theme, and sends it to `to` while that engine runs.
+    /// A read is kept and sent only if no read begun after it was: themes
+    /// reach the engine in the order they were asked for.
+    async fn read_theme(&self, origin: &str, to: Option<EngineId>) -> Option<Value> {
         let (session, read) = {
             let mut state = self.state();
             state.theme_reads += 1;
@@ -489,8 +517,15 @@ impl<S: Shell> Host<S> {
             .await
             .ok()?;
         let mut state = self.state();
-        if state.theme_reads == read {
+        if read > state.theme_kept {
+            state.theme_kept = read;
             state.theme = Some((origin.to_owned(), theme.clone()));
+            if let Some(engine) = to
+                && state.engine.as_ref().map(|(id, _)| *id) == Some(engine)
+            {
+                // Under the lock, so a later read cannot be sent first.
+                self.shell.send(engine, THEME_EVENT, theme.clone());
+            }
         }
         Some(theme)
     }
@@ -517,10 +552,16 @@ impl<S: Shell> Host<S> {
         let host = self.clone();
         self.runtime.spawn(async move {
             let answer = match host.instances.probe(&origin).await {
-                Probe::Hatch => {
-                    let entry = host.state().store.add(&origin);
-                    json!({ "instance": listed(entry) })
-                }
+                Probe::Hatch => match host.state().store.add(&origin) {
+                    Ok(entry) => json!({ "instance": listed(entry) }),
+                    Err(failure) => {
+                        log::warn!("hatch: {failure}");
+                        error(
+                            "not_saved",
+                            "Hatch could not save the instance on this device.",
+                        )
+                    }
+                },
                 Probe::Unreachable => error("unreachable", "No answer from the instance."),
                 Probe::NotHatch => error("not_hatch", "Not a Hatch instance."),
             };
@@ -533,6 +574,9 @@ impl<S: Shell> Host<S> {
             reply(Ok(json!({ "removed": false })));
             return;
         };
+        // Gone from this device first, before any request: while the
+        // instance takes its time, no picker can select it or sign in to
+        // it, and adding it again starts afresh.
         let token = {
             let mut state = self.state();
             if !state.store.contains(&origin) {
@@ -545,7 +589,23 @@ impl<S: Shell> Host<S> {
             {
                 attempt.cancel.cancel();
             }
-            state.store.any_token(&origin)
+            let token = state.store.any_token(&origin);
+            // Its storage, then the list: a failure leaves it saved, to be
+            // removed again.
+            let removed = self
+                .shell
+                .forget_instance(&origin)
+                .and_then(|()| state.store.remove(&origin).map(|_| ()));
+            if let Err(failure) = removed {
+                drop(state);
+                log::warn!("hatch: {origin} was not removed: {failure}");
+                reply(Err(format!("{origin} was not removed")));
+                return;
+            }
+            if state.theme.as_ref().is_some_and(|(o, _)| *o == origin) {
+                state.theme = None;
+            }
+            token
         };
         let host = self.clone();
         self.runtime.spawn(async move {
@@ -557,17 +617,7 @@ impl<S: Shell> Host<S> {
             {
                 log::warn!("hatch: {origin} did not revoke the session it is removed with");
             }
-            let removed = {
-                let mut state = host.state();
-                if state.theme.as_ref().is_some_and(|(o, _)| *o == origin) {
-                    state.theme = None;
-                }
-                state.store.remove(&origin)
-            };
-            if removed {
-                host.shell.forget_instance(&origin);
-            }
-            reply(Ok(json!({ "removed": removed })));
+            reply(Ok(json!({ "removed": true })));
         });
     }
 
@@ -794,11 +844,12 @@ impl<S: Shell> Host<S> {
                     SIGN_IN_ENDED,
                     json!({ "attemptId": id, "outcome": "signed_in" }),
                 );
-                if self.role(engine).is_some() {
-                    self.start(Role::SignedIn {
+                self.start_from(
+                    Some(engine),
+                    Role::SignedIn {
                         origin: origin.to_owned(),
-                    });
-                }
+                    },
+                );
             }
             Err(None) => self.revoke_later(origin, token),
             Err(Some(failure)) => {
