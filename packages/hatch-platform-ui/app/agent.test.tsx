@@ -2415,3 +2415,34 @@ test('queues a message sent while a retry is starting', async () => {
   expect(runStarts(app).map((start) => start.retry ?? false)).toEqual([true]);
   await app.clock?.runFor(6000);
 });
+
+test("shows the default in the model menu once the chat's own is refused", async () => {
+  const chat = { ...quietChat(), providerId: 'p1', modelId: 'm1' };
+  const server = chatServer(
+    chat,
+    {},
+    {
+      'POST /api/agent/runs': () => ({
+        status: 409,
+        headers: { 'hatch-error-code': 'agent.modelUnavailable' },
+        body: 'The selected Agent model is unavailable.',
+      }),
+    },
+    THREE_MODELS,
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('label:Sprout');
+  await app.type('label:Message', 'Plant these.');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  // The next message takes the default: the menu says so.
+  await app.waitFor('label:Bean');
+  expect(app.shows('label:Sprout')).toBe(false);
+});

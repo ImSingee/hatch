@@ -215,7 +215,7 @@ export function createChat(
   const sentWith = new Map<string, string>();
   /** The model the instance last refused for this chat: while the chat
    * still names it, replies take the default instead. */
-  let refusedModel: string | null = null;
+  const refusedModel = signal<string | null>(null);
   /** What each file was picked as, to upload it again. */
   const sources = new Map<string, LocalFile>();
   const uploadControllers = new Map<string, AbortController>();
@@ -661,14 +661,19 @@ export function createChat(
   });
 
   /** The model the next message uses, as the picker shows it: the one
-   * picked here, else the chat's own; `null` is the instance's default. */
+   * picked here, else the chat's own unless the instance refused it;
+   * `null` is the instance's default. */
   const model = computed<ModelSelection | null>(() => {
     const chosen = picked();
     if (chosen) return chosen;
     const current = detail();
-    return current?.providerId && current.modelId
-      ? { providerId: current.providerId, modelId: current.modelId }
-      : null;
+    const own =
+      current?.providerId && current.modelId
+        ? { providerId: current.providerId, modelId: current.modelId }
+        : null;
+    // A chat's own model the instance refused gives way to the default,
+    // as the next message does (`nextModel`).
+    return own && modelKey(own) !== refusedModel() ? own : null;
   });
 
   /** The user picked a model for this chat's next messages; new chats on
@@ -695,7 +700,7 @@ export function createChat(
         ? { providerId: chat.providerId, modelId: chat.modelId }
         : null;
     const current =
-      own && modelKey(own) !== refusedModel
+      own && modelKey(own) !== untracked(refusedModel)
         ? own
         : await ctx.models.defaultModel();
     if (!current) throw new UiError('no_model', 'The instance has no model.');
@@ -707,7 +712,7 @@ export function createChat(
    * own gives way to the default. The catalog is read again. */
   function modelRefused(refused: ModelSelection) {
     if (sameModel(untracked(picked), refused)) picked.set(null);
-    refusedModel = modelKey(refused);
+    refusedModel.set(modelKey(refused));
     void ctx.models.load().catch(() => undefined);
   }
 
