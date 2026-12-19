@@ -92,7 +92,8 @@ session check when the app comes to the front, the instance's theme
 the platform UI, granted what that copy declares but narrowed: the picker
 reaches no host itself, and a signed-in engine reaches only its instance's
 host, scheme and port (one `network.http` rule). A loopback instance is
-reached directly, never through a system proxy. Not yet: the instance's package, Apps and their engines,
+reached directly, never through a system proxy; others through the
+proxy the system names, trusting the system's certificate roots. Not yet: the instance's package, Apps and their engines,
 the Desk's widgets, the menu's sections and shortcuts, `hatch://` links,
 notifications, downloads, updates and announcements, and a release package
 (`scripts/bundle-macos.sh` builds a development app).

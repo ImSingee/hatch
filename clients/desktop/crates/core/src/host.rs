@@ -159,6 +159,14 @@ fn listed(entry: crate::store::Listed) -> Value {
     })
 }
 
+/// Why an approved sign-in was not kept.
+enum NotKept {
+    /// Its time ran out.
+    Late,
+    /// The list or the credential store refused it.
+    Unsaved(String),
+}
+
 fn origin_of(data: &Value) -> Option<String> {
     data.get("origin")
         .and_then(Value::as_str)
@@ -636,7 +644,13 @@ impl<S: Shell> Host<S> {
         if state.store.session(&origin).is_none() {
             return (error("signed_out", "Sign in first."), None);
         }
-        state.store.use_instance(&origin);
+        if let Err(failure) = state.store.use_instance(&origin) {
+            log::warn!("hatch: {origin} could not be made the current instance: {failure}");
+            return (
+                error("not_saved", "Hatch could not save the instance list."),
+                None,
+            );
+        }
         (json!({ "selected": true }), Some(Role::SignedIn { origin }))
     }
 
@@ -784,6 +798,7 @@ impl<S: Shell> Host<S> {
         cancel: &Cancel,
         late: impl Fn() -> bool,
     ) {
+        use NotKept::{Late, Unsaved};
         // Approved after the time the UI was given: not kept.
         if late() {
             self.revoke_later(origin, token);
@@ -825,15 +840,17 @@ impl<S: Shell> Host<S> {
             if state.attempt.as_ref().map(|a| a.id.as_str()) != Some(id) {
                 // Cancelled or replaced while it was checked.
                 Err(None)
+            } else if late() {
+                // The time ran out while another call held the state.
+                Err(Some(Late))
             } else {
                 state.attempt = None;
-                match state.store.set_session(origin, &token, user) {
+                match state.store.sign_in(origin, &token, user) {
                     Ok(previous) => {
-                        state.store.use_instance(origin);
                         state.refused.retain(|refused| *refused != token);
                         Ok(previous)
                     }
-                    Err(failure) => Err(Some(failure)),
+                    Err(failure) => Err(Some(Unsaved(failure))),
                 }
             }
         };
@@ -855,7 +872,11 @@ impl<S: Shell> Host<S> {
                 );
             }
             Err(None) => self.revoke_later(origin, token),
-            Err(Some(failure)) => {
+            Err(Some(Late)) => {
+                self.revoke_later(origin, token);
+                self.ended(id, engine, "expired");
+            }
+            Err(Some(Unsaved(failure))) => {
                 log::warn!("hatch: the session for {origin} could not be kept: {failure}");
                 self.revoke_later(origin, token);
                 self.ended(id, engine, "failed");

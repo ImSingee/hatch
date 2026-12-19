@@ -353,30 +353,64 @@ impl InstanceStore {
     }
 
     /// Keeps a new session for a saved instance. Returns the token it held
-    /// before (to revoke), or an error when the credential store refused it.
+    /// before (to revoke), or an error when the credential store or the
+    /// list refused it: then the session before it stays as it was.
     pub fn set_session(
         &mut self,
         origin: &str,
         token: &str,
         user: User,
     ) -> Result<Option<String>, String> {
+        self.keep_session(origin, token, user, false)
+    }
+
+    /// [`Self::set_session`], making the instance the current one in the
+    /// same write: a sign-in.
+    pub fn sign_in(
+        &mut self,
+        origin: &str,
+        token: &str,
+        user: User,
+    ) -> Result<Option<String>, String> {
+        self.keep_session(origin, token, user, true)
+    }
+
+    fn keep_session(
+        &mut self,
+        origin: &str,
+        token: &str,
+        user: User,
+        current: bool,
+    ) -> Result<Option<String>, String> {
         if self.find(origin).is_none() {
             return Err("the instance is not saved".into());
         }
-        let previous = self.token(origin).filter(|previous| previous != token);
+        let before = self.token(origin);
         // The credential first: until the list names it, the token is used
-        // by nothing, and a list that fails to name it leaves the session
-        // before it in place for this run.
+        // by nothing.
         self.credentials.set(origin, token)?;
-        let saved = self.changed(origin, |entry| {
+        let mut saved = self.changed(origin, |entry| {
             entry.user = Some(user);
             entry.expired = false;
             entry.signed_in = true;
             entry.token_hash = Some(fingerprint(token));
         });
-        self.commit(saved)?;
+        if current {
+            make_current(&mut saved, origin);
+        }
+        if let Err(failure) = self.commit(saved) {
+            // The list still names the token before: put it back.
+            let undone = match &before {
+                Some(before) => self.credentials.set(origin, before),
+                None => self.credentials.delete(origin),
+            };
+            if let Err(error) = undone {
+                log::warn!("hatch: the session for {origin} could not be put back: {error}");
+            }
+            return Err(failure);
+        }
         self.tokens.insert(origin.to_owned(), token.to_owned());
-        Ok(previous)
+        Ok(before.filter(|before| before != token))
     }
 
     /// Ends `origin`'s session at once, marked by `mark`; whether the list
@@ -439,22 +473,14 @@ impl InstanceStore {
         self.tokens.insert(origin, session.token);
     }
 
-    /// Makes `origin` the current instance, at the top of the list.
-    pub fn use_instance(&mut self, origin: &str) {
-        let Some(index) = self
-            .saved
-            .instances
-            .iter()
-            .position(|entry| entry.origin == origin)
-        else {
-            return;
-        };
+    /// Makes `origin` the current instance, at the top of the list; an
+    /// error, and nothing changed, when the list cannot be written.
+    pub fn use_instance(&mut self, origin: &str) -> Result<(), String> {
         let mut saved = self.saved.clone();
-        let entry = saved.instances.remove(index);
-        saved.instances.insert(0, entry);
-        saved.current = Some(origin.to_owned());
-        // The order of the list only: kept for this run if it fails.
-        let _ = self.commit_anyway(saved);
+        if make_current(&mut saved, origin) {
+            self.commit(saved)?;
+        }
+        Ok(())
     }
 
     fn drop_token(&mut self, origin: &str) -> Result<(), String> {
@@ -463,6 +489,22 @@ impl InstanceStore {
             log::warn!("hatch: the session for {origin} could not be deleted: {error}");
         })
     }
+}
+
+/// Moves `origin` to the top of `saved` and makes it current; whether it
+/// is saved there.
+fn make_current(saved: &mut Saved, origin: &str) -> bool {
+    let Some(index) = saved
+        .instances
+        .iter()
+        .position(|entry| entry.origin == origin)
+    else {
+        return false;
+    };
+    let entry = saved.instances.remove(index);
+    saved.instances.insert(0, entry);
+    saved.current = Some(origin.to_owned());
+    true
 }
 
 /// Writes `bytes` to `path` through a temporary file in the same directory,
@@ -509,7 +551,7 @@ mod tests {
         saved
             .set_session("https://a.example.com", "secret-token", user("u1"))
             .unwrap();
-        saved.use_instance("https://a.example.com");
+        saved.use_instance("https://a.example.com").unwrap();
         let text = std::fs::read_to_string(dir.path().join("instances.json")).unwrap();
         assert!(!text.contains("secret-token"));
         assert_eq!(
@@ -559,16 +601,28 @@ mod tests {
         saved
             .set_session("https://a.example.com", "t1", user("u1"))
             .unwrap();
+        saved.add("https://c.example.com").unwrap();
         let lock = |mode| {
             std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap()
         };
         lock(0o500);
         let added = saved.add("https://b.example.com");
         let removed = saved.remove("https://a.example.com");
-        let signed = saved.set_session("https://a.example.com", "t2", user("u2"));
+        let signed = saved.sign_in("https://a.example.com", "t2", user("u2"));
+        let chosen = saved.use_instance("https://a.example.com");
         lock(0o700);
-        assert!(added.is_err() && removed.is_err() && signed.is_err());
-        assert_eq!(saved.list().len(), 1);
+        assert!(added.is_err() && removed.is_err() && signed.is_err() && chosen.is_err());
+        let origins = |saved: &InstanceStore| {
+            saved
+                .list()
+                .iter()
+                .map(|listed| listed.origin.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            origins(&saved),
+            ["https://c.example.com", "https://a.example.com"]
+        );
         // This run and the next keep the session before.
         let session = saved.session("https://a.example.com").unwrap();
         assert_eq!(
@@ -576,11 +630,14 @@ mod tests {
             ("t1", "u1")
         );
         let mut again = store(dir.path(), credentials);
-        assert_eq!(again.list().len(), 1);
-        assert!(
-            again
-                .session("https://a.example.com")
-                .is_none_or(|s| s.user.id == "u1")
+        assert_eq!(
+            origins(&again),
+            ["https://c.example.com", "https://a.example.com"]
+        );
+        let session = again.session("https://a.example.com").unwrap();
+        assert_eq!(
+            (session.token.as_str(), session.user.id.as_str()),
+            ("t1", "u1")
         );
     }
 
@@ -634,7 +691,7 @@ mod tests {
         saved.add("https://a.example.com").unwrap();
         let origins: Vec<_> = saved.list().into_iter().map(|e| e.origin).collect();
         assert_eq!(origins, ["https://b.example.com", "https://a.example.com"]);
-        saved.use_instance("https://a.example.com");
+        saved.use_instance("https://a.example.com").unwrap();
         let origins: Vec<_> = saved.list().into_iter().map(|e| e.origin).collect();
         assert_eq!(origins, ["https://a.example.com", "https://b.example.com"]);
     }
@@ -690,7 +747,7 @@ mod tests {
         saved
             .set_session("https://a.example.com", "t1", user("u1"))
             .unwrap();
-        saved.use_instance("https://a.example.com");
+        saved.use_instance("https://a.example.com").unwrap();
         assert!(saved.remove("https://a.example.com").unwrap());
         assert!(!saved.remove("https://a.example.com").unwrap());
         assert_eq!(saved.current(), None);

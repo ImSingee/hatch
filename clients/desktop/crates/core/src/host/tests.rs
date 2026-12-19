@@ -126,7 +126,7 @@ fn signed_in(origin: &str, token: &str) -> impl FnOnce(&mut InstanceStore) {
     move |store| {
         store.add(&origin).unwrap();
         store.set_session(&origin, &token, user("u1")).unwrap();
-        store.use_instance(&origin);
+        store.use_instance(&origin).unwrap();
     }
 }
 
@@ -502,6 +502,64 @@ fn an_approval_after_the_sign_in_expired_is_revoked() {
 }
 
 #[test]
+fn an_approval_kept_waiting_past_the_expiry_is_revoked() {
+    let stub = StubInstance::start();
+    sign_in_routes(&stub, 1);
+    let origin = stub.origin();
+    stub.route(
+        "POST /api/auth/device/code",
+        Answer::json(
+            200,
+            json!({
+                "device_code": "dev-code",
+                "user_code": "ABCD-1234",
+                "verification_uri_complete": format!("{origin}/cli/authorize?user_code=ABCD-1234"),
+                "expires_in": 3,
+                "interval": 1,
+            }),
+        ),
+    );
+    // The approval's last check leaves in time ...
+    let gate = Gate::new();
+    let mut stream = crate::instance::connect_envelope(
+        &json!({ "package": { "hostApi": { "major": 1, "minor": 5 } } }),
+    );
+    stream.extend_from_slice(&[2, 0, 0, 0, 2]);
+    stream.extend_from_slice(b"{}");
+    stub.route(
+        "POST /api/rpc/hatch.platform.v1.ServerService/GetPlatformUiPackage",
+        Answer::bytes(200, "application/connect+json", stream).gated(&gate),
+    );
+    let picker = picker_with(&stub);
+    let engine = picker.engine();
+    let begun = picker
+        .call(engine, SIGN_IN_BEGIN, json!({ "origin": origin }))
+        .unwrap();
+    gate.wait_reached();
+    let expires_at = begun["expiresAt"].as_u64().unwrap();
+    assert!(now_ms() < expires_at, "the approval came too late to test");
+    // ... but another call holds the host's state past the expiry.
+    let held = picker.host.state();
+    gate.open();
+    while now_ms() <= expires_at {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    drop(held);
+    picker.wait_until("the outcome", |f| !f.shell.sent(SIGN_IN_ENDED).is_empty());
+    assert_eq!(picker.shell.sent(SIGN_IN_ENDED)[0].1["outcome"], "expired");
+    picker.wait_until("the revocation", |_| {
+        stub.header_of("POST /api/auth/sign-out", "authorization")
+            .is_some()
+    });
+    assert_eq!(
+        stub.header_of("POST /api/auth/sign-out", "authorization")
+            .as_deref(),
+        Some("Bearer new-token")
+    );
+    assert_eq!(picker.credentials.get(&origin).unwrap(), None);
+}
+
+#[test]
 fn a_sign_in_page_elsewhere_is_refused() {
     let stub = StubInstance::start();
     sign_in_routes(&stub, 1);
@@ -818,9 +876,11 @@ fn an_instance_whose_storage_stays_is_not_removed() {
 }
 
 /// Credentials whose delete fails: a credential store that is locked.
+#[cfg(unix)]
 #[derive(Default)]
 struct UndeletableCredentials(MemoryCredentials);
 
+#[cfg(unix)]
 impl Credentials for UndeletableCredentials {
     fn get(&self, origin: &str) -> Result<Option<String>, String> {
         self.0.get(origin)
@@ -847,7 +907,7 @@ fn a_sign_out_nothing_held_is_reported_and_undone() {
     let mut saved = InstanceStore::load(Some(list.join("instances.json")), credentials.clone());
     saved.add(&origin).unwrap();
     saved.set_session(&origin, "t1", user("u1")).unwrap();
-    saved.use_instance(&origin);
+    saved.use_instance(&origin).unwrap();
     let fx = fixture_from(saved, Arc::new(MemoryCredentials::default()));
     let engine = fx.engine();
     // The list cannot be written, the credential not deleted, and the

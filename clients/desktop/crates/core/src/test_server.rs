@@ -39,15 +39,18 @@ impl Gate {
         self.changed.notify_all();
     }
 
-    fn pass(&self) {
+    /// Waits for the test to open the gate; false, and no reply is sent,
+    /// when it never does.
+    fn pass(&self) -> bool {
         let mut state = self.state.lock().unwrap();
         state.0 = true;
         self.changed.notify_all();
-        let (state, _) = self
+        let (state, timeout) = self
             .changed
             .wait_timeout_while(state, Duration::from_secs(20), |(_, open)| !*open)
             .unwrap();
         drop(state);
+        !timeout.timed_out()
     }
 }
 
@@ -266,8 +269,11 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
     if !reply.delay.is_zero() {
         std::thread::sleep(reply.delay);
     }
-    if let Some(gate) = &reply.gate {
-        gate.pass();
+    if let Some(gate) = &reply.gate
+        && !gate.pass()
+    {
+        // Closed past the test's patience: the connection ends unanswered.
+        return;
     }
     let mut response = format!(
         "HTTP/1.1 {} X\r\ncontent-type: {}\r\nconnection: close\r\n",
