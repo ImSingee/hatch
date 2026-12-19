@@ -79,7 +79,15 @@ final class RecordingDelegate: InstanceHostDelegate {
     var signedOut: [String] = []
     var removed: [String] = []
     var onEnded: (() -> Void)?
-    func instanceHost(start role: HostContract.Role) { started.append(role) }
+    /// What happened, in order, with the answers a test records.
+    var log: [String] = []
+    /// As the app starts an engine: once the call that asked has its answer.
+    func instanceHost(start role: HostContract.Role) {
+        CallScope.afterReply { [self] in
+            started.append(role)
+            log.append("start \(role)")
+        }
+    }
     func instanceHost(signInEnded attemptId: String, outcome: String) {
         ended.append((attemptId, outcome))
         onEnded?()

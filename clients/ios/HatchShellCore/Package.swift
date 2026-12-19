@@ -2,8 +2,8 @@
 // The iOS client's host logic that needs no UIKit and no NSH: the saved
 // instances and their sessions, the native sign-in, the `hatch.host.*`
 // contract (which calls each engine may make) and the checks the platform
-// UI's host owes it (`docs/platform-ui-host.md`). Foundation only, so
-// `swift test` runs it on any Mac (and Linux). The app target
+// UI's host owes it (`docs/platform-ui-host.md`). Foundation and CryptoKit
+// only, so `swift test` runs it on any Mac. The app target
 // (`clients/ios/App`) wires it to NSH and the Keychain.
 import PackageDescription
 

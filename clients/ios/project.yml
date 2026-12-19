@@ -45,6 +45,9 @@ targets:
         TARGETED_DEVICE_FAMILY: '1,2'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
+        # Preprocessed, so a key can belong to one configuration.
+        INFOPLIST_FILE: App/Info.plist
+        INFOPLIST_PREPROCESS: YES
       configs:
         # Release keeps the Expo app's identifier: APNs credentials are
         # issued for it, and this app replaces that one on the device.
@@ -56,38 +59,10 @@ targets:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.next.dev
           HATCH_DISPLAY_NAME: Hatch Dev
-    info:
-      path: App/Info.plist
-      properties:
-        CFBundleDisplayName: $(HATCH_DISPLAY_NAME)
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        ITSAppUsesNonExemptEncryption: false
-        LSRequiresIPhoneOS: true
-        UILaunchScreen:
-          UIColorName: ''
-        UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
-          UISceneConfigurations:
-            UIWindowSceneSessionRoleApplication:
-              - UISceneConfigurationName: Default
-                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
-        UIViewControllerBasedStatusBarAppearance: true
-        UIRequiresFullScreen: false
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
-        UISupportedInterfaceOrientations~ipad:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationPortraitUpsideDown
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
-        CADisableMinimumFrameDurationOnPhone: true
-        # Plain http reaches only this device's own loopback instance, and
-        # only in development builds (the host refuses it in Release).
-        NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+          # Plain http to this device's own loopback instance (App
+          # Transport Security's local networking exception); the host
+          # refuses http in Release, and Release has no exception.
+          INFOPLIST_PREPROCESSOR_DEFINITIONS: HATCH_LOCAL_NETWORKING=1
 schemes:
   Hatch:
     build:

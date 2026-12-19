@@ -151,15 +151,6 @@ public enum HostContract {
             "capabilities": capabilities(for: role, implemented: implemented),
         ]
     }
-
-    /// The host calls `role`'s grant names: the built-in copy's list, less
-    /// the picker's calls in every other engine, so that NSH refuses them
-    /// before they reach the host (a second wall; the host's own refusal is
-    /// the rule).
-    public static func grantedCalls(_ grant: [String], role: Role) -> [String] {
-        guard case .signedIn = role else { return grant }
-        return grant.filter { Call(rawValue: $0)?.pickerOnly != true }
-    }
 }
 
 /// A user as the host keeps one with a session.

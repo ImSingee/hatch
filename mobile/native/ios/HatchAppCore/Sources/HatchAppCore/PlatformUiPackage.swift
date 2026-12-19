@@ -33,6 +33,24 @@ public struct PlatformUiPackageInfo: Sendable, Equatable {
     }
 }
 
+extension PlatformUiPackageInfo {
+    /// The description as the instance sends it (`json`), for a host that
+    /// keeps it with its cached package.
+    public init?(json object: [String: Any]) {
+        guard let info = Self.parse(object) else { return nil }
+        self = info
+    }
+
+    /// The fields `init(json:)` reads.
+    public var json: [String: Any] {
+        [
+            "nshAppId": nshAppId, "version": version, "build": build,
+            "hostApi": ["major": hostApiMajor, "minor": hostApiMinor], "nshVersion": nshVersion, "sha256": sha256,
+            "size": size, "keyId": keyId,
+        ]
+    }
+}
+
 /// Why a host runs its built-in platform UI instead of a package the trust
 /// store verified.
 public enum PlatformUiRefusal: Error, Equatable, Sendable {

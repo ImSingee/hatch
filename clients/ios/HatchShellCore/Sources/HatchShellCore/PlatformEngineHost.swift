@@ -4,6 +4,9 @@ import Foundation
 @MainActor
 public protocol EngineEvents: AnyObject {
     func send(_ event: String, _ data: Any?)
+    /// The UI called `hello` with its contract major (nil if unreadable):
+    /// it runs, and it refuses this host unless the host serves that major.
+    func helloReceived(contractMajor: Int?)
 }
 
 /// What the app does for the platform UI outside the engine.
@@ -68,10 +71,13 @@ public final class PlatformEngineHost {
     }
 
     /// The calls the engine may make: the app registers handlers for these
-    /// only.
-    public var handled: [HostContract.Call] {
+    /// only, and its grant names no other (`PlatformGrant`).
+    public var handled: [HostContract.Call] { Self.handled(for: role) }
+
+    /// The calls an engine of `role` may make.
+    public static func handled(for role: HostContract.Role) -> [HostContract.Call] {
         HostContract.Call.allCases.filter {
-            !Self.notServed.contains($0) && HostContract.allows($0, role: role, implemented: Self.implemented)
+            !notServed.contains($0) && HostContract.allows($0, role: role, implemented: implemented)
         }
     }
 
@@ -94,11 +100,31 @@ public final class PlatformEngineHost {
 
     // MARK: - Calls
 
+    /// Answers `call` and hands the answer to `resolve`, or its refusal to
+    /// `reject`, before anything the call started that must wait for it
+    /// (`CallScope.afterReply`): an engine that asked to be replaced, by
+    /// signing out or choosing another instance, gets its answer first.
+    public func reply(
+        _ call: HostContract.Call, _ data: Any?, resolve: (Any?) -> Void, reject: (String) -> Void
+    ) async {
+        let scope = CallScope()
+        await CallScope.$current.withValue(scope) {
+            do {
+                resolve(try await answer(call, data))
+            } catch {
+                reject(String(describing: error))
+            }
+        }
+        scope.finish()
+    }
+
     public func answer(_ call: HostContract.Call, _ data: Any?) async throws -> Any? {
         guard running, handled.contains(call) else { throw Refusal(message: "\(call.rawValue) is not handled here.") }
         let input = data as? [String: Any] ?? [:]
         switch call {
         case .hello:
+            let contract = input["contract"] as? [String: Any]
+            events?.helloReceived(contractMajor: (contract?["major"] as? NSNumber)?.intValue)
             return HostContract.hello(
                 role: role, implemented: Self.implemented, hostName: "Hatch", hostVersion: hostVersion)
         case .sessionGet:
@@ -141,10 +167,10 @@ public final class PlatformEngineHost {
             // The platform UI draws its own title and keeps its own route.
             return ["ok": true]
         case .navOpen:
-            return [
-                "ok": false,
-                "error": ["code": "unimplemented", "message": "The platform UI opens Apps itself."],
-            ] as [String: Any]
+            // The flat envelope every App host call answers with
+            // (`docs/app-native-runtime.md`).
+            return ["ok": false, "code": "unimplemented", "message": "The platform UI opens Apps itself."]
+                as [String: Any]
         case .appsOpen, .appsAttach, .appsClose, .widgetsUnits, .widgetsRefresh, .cameraCapture, .pushGet, .pushSet,
             .pushOpenSettings:
             throw Refusal(message: "\(call.rawValue) is not handled here.")
@@ -230,5 +256,28 @@ public final class PlatformEngineHost {
         case .unknown:
             break
         }
+    }
+}
+
+/// The engine call a task is answering, if any.
+@MainActor
+public final class CallScope {
+    @TaskLocal public static var current: CallScope?
+    private var after: [() -> Void] = []
+    private var answered = false
+
+    /// Runs `action` once the call being answered has its answer, or now
+    /// when no call is being answered (or a task that outlived its call
+    /// inherited the scope).
+    public static func afterReply(_ action: @escaping () -> Void) {
+        guard let scope = current, !scope.answered else { return action() }
+        scope.after.append(action)
+    }
+
+    fileprivate func finish() {
+        answered = true
+        let actions = after
+        after = []
+        for action in actions { action() }
     }
 }
