@@ -1245,9 +1245,11 @@ send order. A change applies to messages sent afterwards.
 `backgroundAppMinutes` (1–1440, default 5) is how long a minimised App keeps
 running on the Desk, listeners and all; after that the Desk stops it and
 reopens it on the page it was left on when it is opened again. `language` is
-the Web UI language (`en` or `zh-CN`) of every browser the user signs in to; it
-is `null` until the user picks one, and each browser then follows its own
-language. `set` changes only the flags it is given and prints every preference.
+the language (`en` or `zh-CN`) of the Web UI in every browser the user signs in
+to and of the Hatch apps; open pages switch the next time they load the
+preference, and an app the next time it signs in. It is `null` until the user
+picks one, and each browser and app then follows its own language. `set`
+changes only the flags it is given and prints every preference.
 
 Local rejections exit 2: `invalid_arguments` (a missing or unknown operation,
 `set` without any flag, a flag given twice, a mode other than `queue` or

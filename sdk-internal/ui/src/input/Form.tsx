@@ -360,7 +360,7 @@ export function Form(props: FormProps): JSX.Element {
           <View class="flex-row items-center gap-2 self-stretch rounded-(--radius-md) bg-surface-hover px-3 py-1.5">
             <Glyph icon={IconHistory} size="sm" color="muted-foreground" />
             <Text class="flex-1 text-caption font-strong text-muted-foreground">
-              Restored your unsent changes.
+              {label('restored')}
             </Text>
             <Button
               label={label('discard')}

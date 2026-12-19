@@ -316,9 +316,13 @@ function docOf(node: Node): string {
     .trim();
 }
 
+/** A type as one line, without the doc comments of its members (their
+ * backticks would end the cell's code span). */
 function typeText(node: Node, module: Module): string {
   return node
     .getText(module.source)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|\s)\/\/[^\n]*/g, '$1')
     .replace(/\s+/g, ' ')
     .replace(/;\s*}/g, ' }')
     .trim();
@@ -622,6 +626,8 @@ const SHARED_TYPES = [
   'MenuEntry',
   'DataTableColumn',
   'ToastOptions',
+  'IconTileIcon',
+  'LibraryLabels',
 ];
 
 function sharedType(name: string): { doc: string; props: Prop[] } {

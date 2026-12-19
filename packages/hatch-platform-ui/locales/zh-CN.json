@@ -399,7 +399,9 @@
     "showSidebar": "显示侧边栏",
     "hideSidebar": "隐藏侧边栏",
     "previousMonth": "上个月",
-    "nextMonth": "下个月"
+    "nextMonth": "下个月",
+    "time": "时间",
+    "restored": "已恢复你未发送的更改。"
   },
   "me": {
     "title": "我",
@@ -463,6 +465,8 @@
   "appDetails": {
     "title": "App 详情",
     "loadFailed": "无法读取这个 App",
+    "refresh": "刷新",
+    "refreshFailed": "无法刷新这个 App",
     "noDescription": "你的 Hatch 实例上的一个 App。",
     "pinned": "已固定",
     "atAGlance": "概览",

@@ -342,20 +342,24 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
     },
     async signOut() {
       const now = session;
-      if (!now) return true;
+      if (!now) return { signedOut: true };
+      // In a host's order: this device's push first (the harness has no
+      // registration of its own, so turning push off stands for it), then
+      // the token on the instance, then every session, then the sign-in.
+      push = { enabled: false, permission: push.permission };
+      for (const listener of pushListeners) listener(push);
       // Revokes the token, as a host does before it forgets it, within
       // the UI's wait for the answer; past it the harness forgets the
       // session anyway, as a host does offline.
       if (!(await revokeSession(now.origin, now.token, REVOKE_DEADLINE_MS)))
         console.warn('platform-ui dev: the instance did not revoke the token');
       closeEverySession();
-      push = { enabled: false, permission: push.permission };
       session = null;
       harness.forget(now.origin);
       for (const listener of listeners) listener(null);
       // A 1.5 host then shows the picker, in an engine of its own.
       harness.start({ kind: 'picker' });
-      return true;
+      return { signedOut: true };
     },
     themeChanged() {
       void followTheme();
