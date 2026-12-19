@@ -17,6 +17,7 @@ import {
   HOST_CONTRACT_MAJOR,
   instanceOrigin,
   readSession,
+  signInPage,
 } from '../host/contract';
 import type {
   HostSession,
@@ -214,7 +215,11 @@ export function createHarness(): Harness {
       if (abort.aborted) return;
       if (Date.now() >= expiresAt) break;
       const poll = await pollDeviceToken(origin, code.deviceCode, abort);
-      if (abort.aborted) return;
+      if (abort.aborted) {
+        // Approved as the user cancelled: the session is never saved.
+        if (poll.kind === 'approved') void revokeSession(origin, poll.token);
+        return;
+      }
       switch (poll.kind) {
         case 'pending':
         case 'unavailable':
@@ -247,13 +252,14 @@ export function createHarness(): Harness {
           // An instance whose platform UI needs another host contract:
           // the session goes, before anything uses it.
           const major = await platformUiMajor(origin, token);
+          // Cancelled meanwhile: nothing more is said about this attempt.
+          if (abort.aborted) {
+            void revokeSession(origin, token);
+            return;
+          }
           if (major !== null && major !== HOST_CONTRACT_MAJOR) {
             void revokeSession(origin, token);
             ended(id, major > HOST_CONTRACT_MAJOR ? 'too_new' : 'too_old');
-            return;
-          }
-          if (abort.aborted) {
-            void revokeSession(origin, token);
             return;
           }
           const entry = find(origin);
@@ -323,6 +329,9 @@ export function createHarness(): Harness {
       // Signs out there first, as `session.signOut` does.
       if (entry.token)
         await revokeSession(origin, entry.token, REVOKE_DEADLINE_MS);
+      // A native host also drops the instance's cached package and the
+      // platform UI's storage for it; the harness has neither (it runs the
+      // source, in one engine's storage).
       saved.instances = saved.instances.filter((other) => other !== entry);
       if (saved.current === origin) saved.current = null;
       persist();
@@ -343,26 +352,39 @@ export function createHarness(): Harness {
       if (!find(origin))
         return { error: { code: 'not_found', message: 'Not saved.' } };
       if (attempt) instances.cancelSignIn(attempt.id);
+      // Recorded before the instance answers, so that a removal or a newer
+      // sign-in can give it up meanwhile.
+      const id = `dev-sign-in-${++attempts}`;
+      const abort = new AbortController();
+      attempt = { id, origin, abort };
       const code = await requestDeviceCode(origin);
-      if (typeof code === 'string')
+      if (abort.signal.aborted)
+        return {
+          error: { code: 'cancelled', message: 'The sign-in was given up.' },
+        };
+      // The approval page must be this instance's own, as the apps check.
+      const page =
+        typeof code === 'string'
+          ? null
+          : signInPage(origin, code.verificationUrl, code.userCode);
+      if (typeof code === 'string' || !page) {
+        if (attempt?.id === id) attempt = null;
         return {
           error: {
-            code,
+            code: code === 'unreachable' ? code : 'refused',
             message:
               code === 'unreachable'
                 ? 'No answer from the instance.'
                 : 'The instance did not start a sign-in.',
           },
         };
-      const id = `dev-sign-in-${++attempts}`;
-      const abort = new AbortController();
-      attempt = { id, origin, abort };
+      }
       const expiresAt = Date.now() + code.expiresIn * 1000;
       void follow(id, origin, code, expiresAt, abort.signal);
       return {
         attemptId: id,
         userCode: code.userCode,
-        verificationUrl: code.verificationUrl,
+        verificationUrl: page,
         expiresAt,
       };
     },

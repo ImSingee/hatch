@@ -27,7 +27,9 @@ import {
   readSession,
   readSessionSignOut,
   readSignInBegin,
+  signInAttemptId,
   readSignInEnded,
+  readInstancesChoose,
   readUrlOpen,
   readWidgetRefreshable,
   readWidgetRefreshed,
@@ -234,12 +236,21 @@ export async function connectHost(): Promise<HostApi> {
           );
         },
         async beginSignIn(origin) {
-          return readSignInBegin(
+          const answer = await call(HOST_CALLS.signInBegin, {
             origin,
-            await call(HOST_CALLS.signInBegin, {
-              origin,
-            } satisfies SignInBeginRequest),
-          );
+          } satisfies SignInBeginRequest);
+          try {
+            return readSignInBegin(origin, answer);
+          } catch (error) {
+            // A sign-in the UI will not show (a page on another origin,
+            // say): the host stops polling for it.
+            const attemptId = signInAttemptId(answer);
+            if (attemptId)
+              host.post(HOST_CALLS.signInCancel, {
+                attemptId,
+              } satisfies SignInCancelPost);
+            throw error;
+          }
         },
         cancelSignIn(attemptId) {
           host.post(HOST_CALLS.signInCancel, {
@@ -258,7 +269,7 @@ export async function connectHost(): Promise<HostApi> {
     instances,
     chooseInstance: can('instances.choose')
       ? async () =>
-          readUrlOpen(
+          readInstancesChoose(
             await host.call(HOST_CALLS.instancesChoose, null, {
               timeout: CALL_TIMEOUT_MS,
             }),

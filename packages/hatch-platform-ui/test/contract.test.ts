@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import {
   GRANTED_HOST_CALLS,
   HOST_CALLS,
+  HOST_EVENTS,
   HostContractError,
   instanceOrigin,
   readAppsAttach,
@@ -17,6 +18,7 @@ import {
   readAppsOpen,
   readHello,
   readInstancesAdd,
+  readInstancesChoose,
   readInstancesList,
   readInstancesRemove,
   readInstancesSelect,
@@ -27,6 +29,7 @@ import {
   readSessionSignOut,
   readSignInBegin,
   readSignInEnded,
+  signInAttemptId,
   readWidgetRefreshable,
   readWidgetRefreshed,
   readWidgetStarted,
@@ -166,8 +169,22 @@ describe('host contract', () => {
         user: { id: 'u1', name: '' },
       },
       { origin: 'https://example.test', token: 't', user: { name: '' } },
+      // Longer than the 8 KiB a host takes at sign-in.
+      {
+        origin: 'https://example.test',
+        token: 'a'.repeat(8193),
+        user: { id: 'u1', name: '' },
+      },
     ])
       expect(() => readSession(bad)).toThrow(HostContractError);
+    // A token as long as a host may hold one.
+    expect(
+      readSession({
+        origin: 'https://example.test',
+        token: 'a'.repeat(8192),
+        user: { id: 'u1', name: 'Avery' },
+      })?.token,
+    ).toHaveLength(8192);
   });
 
   it('writes an instance origin as the URL standard does, so one instance has one origin', () => {
@@ -367,18 +384,28 @@ describe('host contract', () => {
       ],
       current: 'https://hatch.example.test',
     });
+    // An entry the UI cannot read is left out; the others stay.
+    expect(
+      readInstancesList({
+        instances: [
+          { origin: 'http://hatch.example.test', user: null },
+          { origin: 'https://hatch.example.test', user: {} },
+          { origin: 'https://ok.example.test', user: null },
+        ],
+        current: 'https://hatch.example.test',
+      }),
+    ).toEqual({
+      instances: [
+        { origin: 'https://ok.example.test', user: null, expired: false },
+      ],
+      current: null,
+    });
     // A current instance that is not listed is none.
     expect(
       readInstancesList({ instances: [], current: 'https://other.test' })
         .current,
     ).toBeNull();
-    for (const bad of [
-      null,
-      {},
-      { instances: [{ origin: 'http://hatch.example.test' }] },
-      { instances: [{ origin: 'https://hatch.example.test/app' }] },
-      { instances: [{ origin: 'https://hatch.example.test', user: {} }] },
-    ])
+    for (const bad of [null, {}, { instances: 'https://hatch.example.test' }])
       expect(() => readInstancesList(bad)).toThrow(HostContractError);
 
     expect(
@@ -403,6 +430,8 @@ describe('host contract', () => {
     expect(
       readInstancesSelect({ error: { code: 'signed_out', message: '' } }),
     ).toEqual({ error: { code: 'signed_out', message: '' } });
+    expect(readInstancesChoose({ opened: false })).toEqual({ opened: false });
+    expect(() => readInstancesChoose(null)).toThrow('instances.choose answer');
   });
 
   it("opens no page for a sign-in but the instance's own approval page", () => {
@@ -436,8 +465,15 @@ describe('host contract', () => {
       { ...attempt, attemptId: '' },
       { ...attempt, userCode: 'AB CD' },
       { ...attempt, expiresAt: 'soon' },
+      // Seconds, not milliseconds: it would expire at once.
+      { ...attempt, expiresAt: 1_800_000_000 },
     ])
       expect(() => readSignInBegin(origin, bad)).toThrow(HostContractError);
+    // A refused answer still names the attempt the UI cancels.
+    expect(
+      signInAttemptId({ ...attempt, verificationUrl: 'https://evil.test/' }),
+    ).toBe('a1');
+    expect(signInAttemptId({ error: { code: 'refused' } })).toBeNull();
 
     expect(readSignInEnded({ attemptId: 'a1', outcome: 'denied' })).toEqual({
       attemptId: 'a1',
@@ -454,6 +490,19 @@ describe('host contract', () => {
   it('grants every host call the UI and @hatch/ui make', () => {
     const granted = platformUiCapabilities().host as string[];
     expect([...granted].sort()).toEqual([...GRANTED_HOST_CALLS].sort());
+    // The 1.5 names hosts answer, spelled out: renaming one breaks hosts.
+    expect(granted).toEqual(
+      expect.arrayContaining([
+        'hatch.host.instances.list',
+        'hatch.host.instances.add',
+        'hatch.host.instances.remove',
+        'hatch.host.instances.select',
+        'hatch.host.instances.choose',
+        'hatch.host.signIn.begin',
+        'hatch.host.signIn.cancel',
+      ]),
+    );
+    expect(HOST_EVENTS.signInEnded).toBe('hatch.host.signIn.ended');
     const used = calledNames([
       ...sources(path.join(ROOT, 'app')),
       ...sources(LIBRARY),

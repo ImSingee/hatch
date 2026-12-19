@@ -7,6 +7,7 @@
  * imports it; real hosts do the same in Swift, Kotlin and Rust
  * (`docs/platform-ui-host.md`, "The instance picker").
  */
+import { sessionToken } from '../host/contract';
 import type { HostUser } from '../host/contract';
 
 /** The device client the harness signs in as: the Mobile app's, whose
@@ -149,13 +150,6 @@ export type Poll =
   | { kind: 'expired' }
   | { kind: 'failed' };
 
-/** A token Better Auth issued: printable ASCII, bounded. */
-function validToken(value: string): boolean {
-  return (
-    value.length > 0 && value.length <= 8192 && /^[\x21-\x7e]+$/.test(value)
-  );
-}
-
 /** Asks once whether the user approved the device login. */
 export async function pollDeviceToken(
   origin: string,
@@ -188,7 +182,7 @@ export async function pollDeviceToken(
       ? (body as Record<string, unknown>)
       : null;
   if (typeof value?.access_token === 'string')
-    return validToken(value.access_token)
+    return sessionToken(value.access_token)
       ? { kind: 'approved', token: value.access_token }
       : { kind: 'failed' };
   switch (value?.error) {

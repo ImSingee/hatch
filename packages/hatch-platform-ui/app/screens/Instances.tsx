@@ -33,7 +33,8 @@ import {
   createNavStack,
   signal,
 } from '@hatch/ui';
-import { instanceLabel, typedOrigin } from '../core/instances';
+import { instanceLabel, typedAddress } from '../core/instances';
+import { newestAnswers } from '../core/promises';
 import type { HostApi, HostInstances } from '../host/api';
 import type {
   InstancesListResponse,
@@ -120,13 +121,16 @@ export function Instances(props: { host: HostApi; instances: HostInstances }) {
     alive = false;
   });
 
+  /** The host's list; an answer older than one shown is dropped, so
+   * overlapping reads never bring back a removed instance. */
+  const readList = newestAnswers(() => instances.list());
   /** Reads the list again; the first read also picks the first page. */
   const reads = { first: true };
   const load = async () => {
     failed.set(null);
     try {
-      const list = await instances.list();
-      if (!alive) return;
+      const list = await readList();
+      if (!alive || !list) return;
       saved.set(list);
       if (reads.first) {
         reads.first = false;
@@ -222,11 +226,12 @@ function InstanceList(props: {
           Toast.error(t('instances.switchFailed'), answer.error.message);
           void props.reload();
         }
-      } else if (!answer.selected) {
+      } else {
+        // Switched: the host stops this engine, or keeps it beneath the
+        // instance it shows, where the list must work again.
         switching.set(null);
-        Toast.error(t('instances.switchFailed'));
+        if (!answer.selected) Toast.error(t('instances.switchFailed'));
       }
-      // Switched: the host stops this engine.
     } catch (error) {
       switching.set(null);
       if (!isCancelled(error))
@@ -267,10 +272,16 @@ function InstanceList(props: {
         <Text tone="muted">{t('instances.description')}</Text>
         <If when={props.failed()}>
           {(error) => (
-            <Problem
-              title={t('instances.listFailed')}
-              body={errorText(error())}
-            />
+            <Stack gap="sm" align="stretch">
+              <Problem
+                title={t('instances.listFailed')}
+                body={errorText(error())}
+              />
+              <Button
+                label={t('app.retry')}
+                onPress={() => void props.reload()}
+              />
+            </Stack>
           )}
         </If>
         <List
@@ -296,6 +307,8 @@ function InstanceList(props: {
                   label: t('instances.remove'),
                   icon: IconTrash,
                   destructive: true,
+                  // Not the instance the host is switching to.
+                  disabled: switching() === instance().origin,
                   onPress: () => void remove(instance()),
                 },
               ]}
@@ -317,6 +330,7 @@ function InstanceList(props: {
                   label: t('instances.remove'),
                   icon: IconTrash,
                   destructive: true,
+                  disabled: switching() === instance().origin,
                   onSelect: () => void remove(instance()),
                 },
               ]}
@@ -338,7 +352,8 @@ function AddInstance(props: {
   onAdded: (instance: SavedInstance) => void;
 }) {
   const address = signal('');
-  const invalid = signal(false);
+  /** Why the typed address is refused, if it is. */
+  const invalid = signal<'invalid' | 'insecure' | null>(null);
   const checking = signal(false);
   const problem = signal<{ title: string; body: string } | null>(null);
   let alive = true;
@@ -349,10 +364,24 @@ function AddInstance(props: {
   const submit = async () => {
     if (checking()) return;
     problem.set(null);
-    const origin = typedOrigin(address());
-    invalid.set(origin === null);
-    if (!origin) return;
+    const typed = typedAddress(address());
+    if (typed.kind !== 'origin') {
+      invalid.set(typed.kind);
+      return;
+    }
+    invalid.set(null);
+    const { origin } = typed;
     const label = instanceLabel(origin);
+    // `localhost:3000` reads as HTTPS; a dev instance there serves HTTP.
+    const withHint = (shown: { title: string; body: string }) =>
+      typed.schemeAssumed && typed.loopback
+        ? {
+            ...shown,
+            body: `${shown.body} ${t('instances.tryHttp', {
+              address: origin.replace(/^https:/, 'http:'),
+            })}`,
+          }
+        : shown;
     checking.set(true);
     try {
       // The host checks that it answers as a Hatch instance, then saves it.
@@ -361,16 +390,18 @@ function AddInstance(props: {
       if ('error' in answer) {
         switch (answer.error.code) {
           case 'invalid_origin':
-            invalid.set(true);
+            invalid.set('invalid');
             break;
           case 'unreachable':
-            problem.set(noteText('unreachable', label));
+            problem.set(withHint(noteText('unreachable', label)));
             break;
           case 'not_hatch':
-            problem.set({
-              title: t('instances.notHatchTitle'),
-              body: t('instances.notHatchBody', { instance: label }),
-            });
+            problem.set(
+              withHint({
+                title: t('instances.notHatchTitle'),
+                body: t('instances.notHatchBody', { instance: label }),
+              }),
+            );
             break;
           default:
             problem.set({
@@ -403,10 +434,16 @@ function AddInstance(props: {
           value={address()}
           onChange={(value) => {
             address.set(value);
-            invalid.set(false);
+            invalid.set(null);
           }}
           onSubmit={() => void submit()}
-          error={invalid() ? t('instances.invalidAddress') : undefined}
+          error={
+            invalid() === 'insecure'
+              ? t('instances.insecureAddress')
+              : invalid() === 'invalid'
+                ? t('instances.invalidAddress')
+                : undefined
+          }
           disabled={checking()}
         />
         <If when={problem()}>
