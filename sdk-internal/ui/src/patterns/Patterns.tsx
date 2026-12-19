@@ -73,8 +73,9 @@ export type ListDetailPageProps<T> = {
   /** The selected item's id, when the App controls it. */
   selectedKey?: string | null;
   onSelect?: (key: string | null) => void;
-  /** A search field above the list, labelled by its placeholder (default
-   * "Search <title>"). Filtering is the App's. */
+  /** A search field above the list. `label` names it for screen readers
+   * and is its placeholder unless `placeholder` is given (default "Search
+   * <title>", from the `search` label). Filtering is the App's. */
   search?: {
     value: string;
     onChange: (value: string) => void;
@@ -152,7 +153,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   };
   claimTitle(column, () => props.title);
   const searchLabel = () =>
-    props.search?.label ?? `Search ${props.title.toLowerCase()}`;
+    props.search?.label ?? `${label('search')} ${props.title.toLowerCase()}`;
 
   // `If`, not ternaries: the App passes a new `search` object and a new
   // `items` array as they change, and a ternary would rebuild the search

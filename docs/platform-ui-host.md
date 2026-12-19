@@ -147,10 +147,15 @@ majors it serves and the optional calls it implements.
   then say push is not available on this device.
 - **Minor 4** added the Me section's host calls: `session.signOut`, the
   `theme.changed` and `language.changed` posts and `licenses.show`, each
-  under a capability of its own (all below, marked 1.4). A 1.3 host lists
-  none of them: Me then says to sign out from the app's menu, shows the
-  theme without offering another, keeps the language to the UI itself and
-  shows no licenses.
+  under a capability of its own (all below, marked 1.4). The UI's grant
+  names the four calls, and a 1.3 host's built-in grant does not, so a
+  1.3 host refuses a 1.4 instance package at check 5 ("Verifying it"): it
+  keeps running its cached package if that still passes, else its built-in
+  copy, and the user sees no Me section until the host is updated. A host
+  built with the 1.4 grant may still leave a capability out: Me then says
+  to sign out from the app's menu (no `session.signOut`), shows the theme
+  without offering another (no `theme`), keeps the language to the UI
+  itself (no `language`) or shows no licenses (no `licenses`).
 - **Minor 5** added the instance picker: the `instances` capability, which
   a host lists only to the engine it started as the picker, with the
   `instances.list`, `instances.add`, `instances.remove`,
@@ -160,7 +165,10 @@ majors it serves and the optional calls it implements.
   (all below, marked 1.5). A 1.4 host lists neither: signed out, the UI
   says to sign in in the app, and Me offers no switch.
 - A minor version adds calls or fields. The UI calls an optional method only
-  when the host lists its capability, so an older host keeps working.
+  when the host lists its capability, so a host that lacks one keeps
+  working. A minor that adds a call name also adds it to the grant, so a
+  host built before it runs its cached or built-in copy instead of a newer
+  instance package (check 5), until it is updated.
 - Within 1.1, both copies now ignore a session for another origin than the
   first one the engine received: a `session.changed` event or `session.get`
   answer for another instance leaves the UI signed out and sends that
@@ -572,10 +580,12 @@ These serve the Me section (see "Navigation"). Each has a capability of
 its own; without it the UI makes no such call.
 
 `hatch.host.session.signOut` (capability `session.signOut`). Request
-`null`. Answer `{ signedOut: boolean }`; a host may answer `null`, read as
-signed out. The host owns the session, so the UI never calls the
-instance's sign-out itself. Me offers Sign out with this capability, once
-the user confirms. A host that signs out:
+`null`. Answer `{ signedOut: boolean }`, or
+`{ error: { code: string; message?: string } }` when it could not sign
+out; a host may answer `null` or `{}`, read as signed out. An `error` that
+is not `null` wins over `signedOut`. The host owns the session, so the UI
+never calls the instance's sign-out itself. Me offers Sign out with this
+capability, once the user confirms. A host that signs out:
 
 1. drops this device's push registration (`UnregisterDevice`), as the
    Mobile app does;
@@ -591,9 +601,13 @@ the picker once it answered; the instance stays saved, signed out. A
 step the instance cannot take (offline) does not stop the host: it still forgets the token. `{ signedOut: false }` means the
 host did not sign out (the user cancelled a prompt of its own, say); the
 UI says it could not sign out and stays as it was, as it does when the
-call fails. The UI waits up to 30 seconds. An open or a Show again still
-out when its App ends with `signed_out` reports no failure: a late
-session in its answer is closed, not kept.
+call fails. An `error` is shown the same way, with its `message` (in the
+user's language, as the host words it) under the failure. The UI waits up
+to 30 seconds for the answer, and after a `signedOut` answer up to 30
+seconds more for `session.changed`; past either it says it could not sign
+out and offers Sign out again. An open or a Show again still in flight
+when its App ends with `signed_out` reports no failure: a late session in
+its answer is closed, not kept.
 
 `hatch.host.theme.changed` (post, capability `theme`). Payload `null`.
 The user picked another theme or accent in Me (`ThemeService.SetTheme`).
@@ -610,18 +624,23 @@ follows its device. The UI posts it once it reads the language after
 signing in, and each time the user picks another in Me. The UI has shown
 itself in that language already (`setLocale`); the host may show its own
 screens (menus, sign-in) in it. Signing out returns the UI to the
-device's language. The instance cannot clear a language once picked, so
-the UI posts `null` only for a user who never picked one.
+device's language and posts `null`, so the host's screens follow the
+device again; so does a failed read of the language of a user who just
+signed in (the UI then shows a retry in Me). The instance cannot clear a
+language once picked, so a signed-in user's `null` means they never
+picked one. The UI does not post the same value twice in a row.
 
 `hatch.host.licenses.show` (capability `licenses`). Request `null`.
-Answer `{ opened: boolean }`. The host shows the open source notices of
+Answer `{ opened: boolean }`; `false`, or a failed call, shows that the
+notices could not open. The host shows the open source notices of
 what it bundles: the engine, the platform UI and their dependencies. Me
 offers the row only with the capability.
 
 The mock host (`app/dev/mock-host.tsx`) plays all four. Its sign-out
-revokes the dev token on the instance, ends its App and widget sessions
-with `signed_out`, turns push off, sends `session.changed` with `null` and
-then starts the picker. It draws the user's
+follows the order above: it turns push off (it has no device registration
+of its own), revokes the dev token on the instance, ends its App and
+widget sessions with `signed_out`, sends `session.changed` with `null`
+and then starts the picker. It draws the user's
 theme from `/api/theme/native` at start and after `theme.changed`, and
 logs the language and the licenses it would show.
 
@@ -885,7 +904,10 @@ a pinned App's menu on the Desk and from an App's row menu: its icon, name
 and description, a Pinned mark, Open, its status, when it was updated and
 created, Manage on the web (the App's management page on the instance:
 data, schedules, webhooks, API and deployments) and its slug and id.
-Open from the details opens the App in the Apps section.
+Open from the details opens the App in the Apps section, even one with
+nothing deployed, where Apps says why it does not run; the Desk returns
+to its tiles. Refresh reads the App again, and a failed refresh keeps the
+details with Try again.
 
 Me follows the Mobile app's settings and the Web's account menu: the
 user's picture, name and email; the instance's address and the commit it

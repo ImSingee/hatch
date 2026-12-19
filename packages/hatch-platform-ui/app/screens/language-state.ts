@@ -3,7 +3,8 @@
  * Web's Settings → Appearance → Language): read once a user signs in, shown
  * in the UI (`apply`), and handed to the host (`language.changed`, 1.4) so
  * its own screens follow. Until the user picks one, each client follows its
- * device.
+ * device; so do the UI and the host once the user signs out, or when the
+ * language of a user who just signed in cannot be read.
  */
 import { signal, untracked } from 'nsh';
 import type { Language } from '../core/account';
@@ -21,7 +22,7 @@ export type LanguageState = {
   /** Makes `language` the user's on every client; throws when the instance
    * refused it. */
   set(language: Language): Promise<void>;
-  /** Signed out: the UI follows the device again. */
+  /** Signed out: the UI and the host follow the device again. */
   dispose(): void;
 };
 
@@ -37,23 +38,36 @@ export function createLanguage(
   /** Counts the languages shown: a read is older than any shown after it
    * began (the user's own pick). */
   let shown = 0;
+  /** Tells the host, unless it was told this already. */
+  let told: Language | null | undefined;
+  const tell = (next: Language | null) => {
+    if (told === next) return;
+    told = next;
+    ctx.host.languageChanged?.(next);
+  };
   const show = (next: Language | null) => {
     shown++;
     language.set(next);
     failed.set(null);
     apply(next);
-    ctx.host.languageChanged?.(next);
+    tell(next);
   };
   return {
     language,
     failed,
     async load() {
       const before = shown;
+      failed.set(null);
       try {
         const next = await ctx.instance.language(controller.signal);
         if (shown === before && !controller.signal.aborted) show(next);
       } catch (error) {
-        if (shown === before && !isCancelled(error)) failed.set(error);
+        if (shown === before && !isCancelled(error)) {
+          failed.set(error);
+          // Nothing shown for this user yet: the host may still show the
+          // last user's language.
+          if (shown === 0) tell(null);
+        }
       }
     },
     async set(next) {
@@ -64,6 +78,7 @@ export function createLanguage(
     dispose() {
       controller.abort();
       apply(null);
+      tell(null);
     },
   };
 }

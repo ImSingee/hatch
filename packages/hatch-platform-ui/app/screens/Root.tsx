@@ -21,6 +21,7 @@ import {
   setLabels,
   signal,
 } from '@hatch/ui';
+import type { LibraryLabels } from '@hatch/ui';
 import { cleanup, platform, untracked } from 'nsh';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
@@ -176,25 +177,31 @@ function Signed(props: {
 
 export function Root(props: { connect: () => Promise<HostApi> }) {
   // The library's own words (a page's Back, a sheet's Cancel) in the
-  // user's language.
-  setLabels(() => ({
-    back: t('common.back'),
-    cancel: t('common.cancel'),
-    close: t('common.close'),
-    resize: t('common.resize'),
-    search: t('common.search'),
-    clear: t('common.clear'),
-    ok: t('common.ok'),
-    discard: t('common.discard'),
-    loading: t('common.loading'),
-    sections: t('common.sections'),
-    showSidebar: t('common.showSidebar'),
-    hideSidebar: t('common.hideSidebar'),
-    previousMonth: t('common.previousMonth'),
-    nextMonth: t('common.nextMonth'),
-    nothingSelected: t('common.nothingSelected'),
-    nothingSelectedDescription: t('common.nothingSelectedDescription'),
-  }));
+  // user's language: every one, so a word the library adds cannot stay in
+  // English.
+  setLabels(
+    () =>
+      ({
+        back: t('common.back'),
+        cancel: t('common.cancel'),
+        close: t('common.close'),
+        resize: t('common.resize'),
+        search: t('common.search'),
+        clear: t('common.clear'),
+        ok: t('common.ok'),
+        discard: t('common.discard'),
+        loading: t('common.loading'),
+        sections: t('common.sections'),
+        showSidebar: t('common.showSidebar'),
+        hideSidebar: t('common.hideSidebar'),
+        previousMonth: t('common.previousMonth'),
+        nextMonth: t('common.nextMonth'),
+        time: t('common.time'),
+        restored: t('common.restored'),
+        nothingSelected: t('common.nothingSelected'),
+        nothingSelectedDescription: t('common.nothingSelectedDescription'),
+      }) satisfies LibraryLabels,
+  );
   const state = signal<State>({ kind: 'connecting' });
   /** Stops the current attempt: its session listener, and its answers. */
   const attempt = { stop: () => undefined as void };

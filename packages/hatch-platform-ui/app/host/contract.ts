@@ -117,8 +117,10 @@ export const REQUIRED_HOST_CALLS: readonly string[] = [
   HOST_CALLS.sessionExpired,
 ];
 
-/** Optional calls, each answered only by a host that lists it in
- * `capabilities` (the name after `hatch.host.`). */
+/** What a host lists in `capabilities` for each group of optional calls
+ * it answers. Some are a call's name after `hatch.host.` (`url.open`);
+ * others name a group (`widgets`, `push`, `theme`, `language`,
+ * `licenses`), whose calls each one documents. */
 export type HostCapability =
   | 'url.open'
   | 'apps.open'
@@ -394,9 +396,11 @@ export type PushSetResponse =
   | PushState
   | { error: { code: PushErrorCode; message: string } };
 
-/** `session.signOut`'s answer (1.4): the host signed out here, whether
- * or not the instance could be told. */
-export type SessionSignOutResponse = { signedOut: boolean };
+/** `session.signOut`'s answer (1.4): whether the host signed out here
+ * (whether or not the instance could be told), or why it could not. */
+export type SessionSignOutResponse =
+  | { signedOut: boolean }
+  | { error: { code: string; message: string } };
 
 /** `language.changed`'s payload (1.4): the user's language preference on
  * the instance (`en`, `zh-CN`), `null` while they have picked none. */
@@ -781,15 +785,25 @@ export function readPushSet(value: unknown): PushSetResponse {
   return readPushState(value);
 }
 
-/** Reads `session.signOut`'s answer (1.4). A `null` answer, or one
+/** Reads `session.signOut`'s answer (1.4). An `error` (not `null`) is a
+ * failure: the host did not sign out. Otherwise a `null` answer, or one
  * without `signedOut`, is a sign-out: the host ends the session whether or
  * not the instance answered. */
 export function readSessionSignOut(value: unknown): SessionSignOutResponse {
   if (value === null || value === undefined) return { signedOut: true };
   if (!record(value)) throw invalid('session.signOut answer');
+  const error = readError(value, 'session.signOut');
+  if (error) return { error };
   const signedOut = value.signedOut ?? true;
   if (typeof signedOut !== 'boolean') throw invalid('session.signOut answer');
   return { signedOut };
+}
+
+/** Reads `licenses.show`'s answer (1.4). */
+export function readLicensesShow(value: unknown): LicensesShowResponse {
+  if (!record(value) || typeof value.opened !== 'boolean')
+    throw invalid('licenses.show answer');
+  return { opened: value.opened };
 }
 
 /** Reads a host's `{ error: { code, message } }`, or `null` when the

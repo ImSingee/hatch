@@ -21,6 +21,7 @@ import {
   readInstancesList,
   readInstancesRemove,
   readInstancesSelect,
+  readLicensesShow,
   readPushOpened,
   readPushSet,
   readPushState,
@@ -270,7 +271,7 @@ export async function connectHost(): Promise<HostApi> {
             await host.call(HOST_CALLS.sessionSignOut, null, {
               timeout: SIGN_OUT_TIMEOUT_MS,
             }),
-          ).signedOut
+          )
       : null,
     themeChanged: can('theme')
       ? () => host.post(HOST_CALLS.themeChanged, null)
@@ -283,7 +284,7 @@ export async function connectHost(): Promise<HostApi> {
       : null,
     showLicenses: can('licenses')
       ? async () =>
-          readUrlOpen(
+          readLicensesShow(
             await host.call(HOST_CALLS.licensesShow, null, {
               timeout: CALL_TIMEOUT_MS,
             }),

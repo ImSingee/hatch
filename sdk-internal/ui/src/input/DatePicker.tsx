@@ -120,7 +120,7 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
         hourCycle={localeSettings().hourCycle === 'h12' ? 'h12' : 'h23'}
         firstDayOfWeek={localeSettings().firstDayOfWeek % 7}
         cleanable={props.clearable}
-        clearButtonAccessibilityLabel={`Clear ${props.label}`}
+        clearButtonAccessibilityLabel={`${label('clear')} ${props.label}`}
         clearButton={<Glyph icon={IconX} size="sm" color="muted-foreground" />}
         clearButtonClass="absolute right-9 top-0 bottom-0 w-8 items-center justify-center"
         disabled={disabled()}
@@ -139,9 +139,11 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
         renderItem={(item) => <CalendarItem item={item} />}
         timeClass="mt-3 flex-row items-center gap-3"
         timeLabel={
-          <Text class="text-body font-label text-field-label">Time</Text>
+          <Text class="text-body font-label text-field-label">
+            {label('time')}
+          </Text>
         }
-        timeAccessibilityLabel={`${props.label} time`}
+        timeAccessibilityLabel={`${props.label} ${label('time').toLowerCase()}`}
         timeFieldClass="flex-row rounded-(--radius-md) border border-input px-2 py-1"
         segmentClass="text-body font-strong text-foreground focus:bg-primary-tint"
         trigger={
