@@ -90,6 +90,19 @@ final class PlatformEngineHostTests: XCTestCase {
             services: services, hostVersion: "1.0")
     }
 
+    func testASignInDiesWithThePickerThatBeganIt() async throws {
+        let picker = engine(.picker)
+        picker.start()
+        let attempt = await instances.beginSignIn(origin)
+        XCTAssertNotNil(attempt["attemptId"], "\(attempt)")
+        picker.stop()
+        // The approval that lands afterwards switches nothing.
+        instance.polls = [json(200, ["access_token": "token-late"])]
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertTrue(delegate.started.isEmpty)
+        XCTAssertEqual(storage.tokens[origin], "token-1")
+    }
+
     func testEachRoleGetsOnlyItsOwnCalls() async throws {
         let picker = engine(.picker)
         let signedIn = engine(.signedIn(origin: origin))
@@ -247,9 +260,29 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual((picker["network"] as? [String: Any])?["hosts"] as? [String], [])
         XCTAssertNil(picker["webview"])
         XCTAssertTrue((picker["host"] as? [String])?.contains("hatch.host.instances.list") == true)
+        func network(_ origin: String) throws -> [String: Any] {
+            let grant = try read(PlatformGrant.narrowed(builtIn, role: .signedIn(origin: origin)))
+            return try XCTUnwrap(grant["network"] as? [String: Any])
+        }
+        // Only the instance itself: its scheme, host and port, never the
+        // whole host. The host as NSH reads requests: an `xn--` name as
+        // written, an IPv6 address in brackets, no trailing dot.
+        for (origin, host, scheme, port) in [
+            ("http://127.0.0.1:3000", "127.0.0.1", "http", 3000),
+            ("https://xn--bcher-kva.example", "xn--bcher-kva.example", "https", 443),
+            ("https://hatch.example.com.", "hatch.example.com", "https", 443),
+            ("https://[2001:db8::1]:8443", "[2001:db8::1]", "https", 8443),
+        ] {
+            let granted = try network(origin)
+            XCTAssertEqual(granted["hosts"] as? [String], [], origin)
+            let rules = try XCTUnwrap(granted["http"] as? [[String: Any]], origin)
+            XCTAssertEqual(rules.count, 1, origin)
+            XCTAssertEqual(rules.first?["host"] as? String, host, origin)
+            XCTAssertEqual(rules.first?["schemes"] as? [String], [scheme], origin)
+            XCTAssertEqual(rules.first?["port"] as? Int, port, origin)
+        }
         let signedIn = try read(
             PlatformGrant.narrowed(builtIn, role: .signedIn(origin: "http://127.0.0.1:3000")))
-        XCTAssertEqual((signedIn["network"] as? [String: Any])?["hosts"] as? [String], ["127.0.0.1"])
         XCTAssertNotNil(signedIn["webview"])
         let calls = try XCTUnwrap(signedIn["host"] as? [String])
         XCTAssertFalse(calls.contains { HostContract.Call(rawValue: $0)?.pickerOnly == true })

@@ -14,8 +14,9 @@ public enum PlatformGrant {
     ///
     /// - The picker reaches no instance itself (the host runs its sign-in) and
     ///   shows no web content: no network host and no web views.
-    /// - A signed-in engine reaches only its own instance's host, and gets
-    ///   none of the picker's calls.
+    /// - A signed-in engine reaches only its own instance (its scheme, host
+    ///   and port; not another port or plain http on the same host), and
+    ///   gets none of the picker's calls.
     public static func narrowed(_ builtIn: Data, role: HostContract.Role) throws -> String {
         guard var caps = try JSONSerialization.jsonObject(with: builtIn) as? [String: Any] else {
             throw Unreadable(path: "capabilities")
@@ -23,20 +24,18 @@ public enum PlatformGrant {
         guard let calls = caps["host"] as? [String] else { throw Unreadable(path: "host") }
         caps["host"] = HostContract.grantedCalls(calls, role: role)
         var network = caps["network"] as? [String: Any] ?? [:]
+        // No host as a whole: NSH matches `hosts` without scheme or port.
+        network["hosts"] = [String]()
         switch role {
         case .picker:
-            network["hosts"] = [String]()
+            network["http"] = [Any]()
             caps.removeValue(forKey: "webview")
         case .signedIn(let origin):
-            guard let host = URLComponents(string: origin)?.host, !host.isEmpty else {
-                throw Unreadable(path: "network.hosts")
+            guard let parts = InstanceOrigin.parts(of: origin) else {
+                throw Unreadable(path: "network.http")
             }
-            // NSH matches a request's host, without its port.
-            network["hosts"] = [host]
+            network["http"] = [["host": parts.host, "schemes": [parts.scheme], "port": parts.port]]
         }
-        // Rules per host would widen nothing (they need a granted host) but
-        // the built-in grant has none to keep.
-        network["http"] = [Any]()
         caps["network"] = network
         let data = try JSONSerialization.data(withJSONObject: caps, options: [.sortedKeys])
         return String(decoding: data, as: UTF8.self)

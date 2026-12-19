@@ -88,5 +88,8 @@ final class HostContractTests: XCTestCase {
             XCTAssertNil(SignInPage.check(origin: origin, page: page, userCode: "AB-1"), page)
         }
         XCTAssertNil(SignInPage.check(origin: origin, page: "\(origin)/cli/authorize?user_code=a%20b", userCode: "a b"))
+        // An internationalized name, as the origin writes it.
+        let idn = "https://xn--bcher-kva.example"
+        XCTAssertNotNil(SignInPage.check(origin: idn, page: "\(idn)/cli/authorize?user_code=AB-1", userCode: "AB-1"))
     }
 }

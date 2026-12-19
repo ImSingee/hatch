@@ -85,6 +85,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             Self.log.error("cannot start the platform UI: \(String(describing: error), privacy: .public)")
             next.stop()
             engine = nil
+            // An instance's engine that cannot start leaves the way to the
+            // others open; only a picker that cannot start is the end.
+            if case .signedIn = role { return start(.picker) }
             failure.text = "Hatch could not start. Reinstall the app."
             failure.isHidden = false
         }

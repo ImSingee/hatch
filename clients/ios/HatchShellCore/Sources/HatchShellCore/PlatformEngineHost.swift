@@ -84,6 +84,7 @@ public final class PlatformEngineHost {
     public func stop() {
         running = false
         themeRead?.cancel()
+        if role == .picker { instances.cancelSignIn() }
     }
 
     /// Starts reading the instance's theme, before the engine asks for it.

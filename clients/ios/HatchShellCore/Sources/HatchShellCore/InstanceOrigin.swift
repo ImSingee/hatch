@@ -71,6 +71,35 @@ public enum InstanceOrigin {
     }
 }
 
+extension InstanceOrigin {
+    /// The scheme, host and port of an origin `normalize` wrote, read from
+    /// the string itself (Foundation's URL types decode `xn--` hosts and
+    /// percent-encode them back). The host is lower case, an IPv6 address
+    /// keeps its brackets, and a trailing dot is dropped, as NSH drops it
+    /// from the hosts it checks. The port is the scheme's default when the
+    /// origin names none.
+    public struct Parts: Equatable, Sendable {
+        public let scheme: String
+        public let host: String
+        public let port: Int
+    }
+
+    public static func parts(of origin: String) -> Parts? {
+        guard normalize(origin) == origin, let schemeEnd = origin.range(of: "://") else { return nil }
+        let scheme = String(origin[..<schemeEnd.lowerBound])
+        let authority = origin[schemeEnd.upperBound...]
+        let hostEnd = authority.hasPrefix("[")
+            ? authority.index(after: authority.firstIndex(of: "]")!)
+            : authority.firstIndex(of: ":") ?? authority.endIndex
+        var host = String(authority[..<hostEnd])
+        while host.hasSuffix(".") { host.removeLast() }
+        let portText = authority[hostEnd...].dropFirst()
+        guard !host.isEmpty else { return nil }
+        let port = portText.isEmpty ? (scheme == "https" ? 443 : 80) : Int(portText)
+        return port.map { Parts(scheme: scheme, host: host, port: $0) }
+    }
+}
+
 /// The URL standard's IPv4 parser, for a host that ends in a number.
 enum IPv4 {
     enum Result: Equatable {

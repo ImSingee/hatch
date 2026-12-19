@@ -132,6 +132,17 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertEqual(error(lan), "invalid_origin")
     }
 
+    func testABuildWithoutPlainHTTPDropsTheHTTPInstanceAnotherSaved() async throws {
+        let development = host(allowLoopbackHTTP: true)
+        transport.answer = { _ in json(401, ["code": "unauthenticated"]) }
+        _ = await development.add("http://localhost:3000")
+        storage.tokens["http://localhost:3000"] = "token-dev"
+        XCTAssertEqual((development.list()["instances"] as? [Any])?.count, 1)
+        let release = host()
+        XCTAssertEqual((release.list()["instances"] as? [Any])?.count, 0)
+        XCTAssertEqual(release.launchRole, .picker)
+    }
+
     func testSignsInOnApprovalAndStartsTheInstance() async throws {
         let host = host()
         _ = await host.add(Self.origin)

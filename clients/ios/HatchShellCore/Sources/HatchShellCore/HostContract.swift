@@ -193,14 +193,16 @@ public enum SignInPage {
         guard page.utf8.count <= 2048, !page.isEmpty,
             !page.unicodeScalars.contains(where: { $0.value <= 0x20 || $0.value == 0x7f || $0 == "\\" }),
             isUserCode(userCode),
-            let components = URLComponents(string: page), let scheme = components.scheme?.lowercased(),
-            let host = components.percentEncodedHost, components.user == nil, components.password == nil,
+            let components = URLComponents(string: page), components.user == nil, components.password == nil,
             components.fragment == nil, components.percentEncodedPath == "/cli/authorize",
             let items = components.percentEncodedQueryItems, items.count == 1, items[0].name == "user_code",
-            items[0].value == userCode
+            items[0].value == userCode,
+            // The origin as the page writes it: Foundation's host accessors
+            // decode an `xn--` host.
+            let schemeEnd = page.range(of: "://"),
+            let pathStart = page[schemeEnd.upperBound...].firstIndex(of: "/")
         else { return nil }
-        let authority = components.port.map { "\(scheme)://\(host):\($0)" } ?? "\(scheme)://\(host)"
-        guard InstanceOrigin.normalize(authority) == origin else { return nil }
+        guard InstanceOrigin.normalize(String(page[..<pathStart])) == origin else { return nil }
         return page
     }
 

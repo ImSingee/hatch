@@ -94,7 +94,7 @@ public final class InstanceHost {
         else { return }
         var instances: [Entry] = []
         for entry in decoded.instances {
-            guard let origin = InstanceOrigin.normalize(entry.origin), origin == entry.origin,
+            guard let origin = InstanceOrigin.normalize(entry.origin), origin == entry.origin, takes(origin),
                 !instances.contains(where: { $0.origin == origin })
             else { continue }
             instances.append(entry)
@@ -106,6 +106,12 @@ public final class InstanceHost {
 
     private func persist() {
         if let data = try? JSONEncoder().encode(saved) { storage.saveRecords(data) }
+    }
+
+    /// Plain http (loopback only) in development builds; a build that
+    /// takes none also drops an http instance another build saved.
+    private func takes(_ origin: String) -> Bool {
+        allowLoopbackHTTP || origin.hasPrefix("https://")
     }
 
     private func index(_ origin: String) -> Int? { saved.instances.firstIndex { $0.origin == origin } }
@@ -195,8 +201,7 @@ public final class InstanceHost {
 
     /// Checks an address and saves it.
     public func add(_ typed: String) async -> [String: Any] {
-        guard let origin = InstanceOrigin.normalize(typed),
-            allowLoopbackHTTP || origin.hasPrefix("https://")
+        guard let origin = InstanceOrigin.normalize(typed), takes(origin)
         else { return error("invalid_origin", "Enter the instance's https:// address.") }
         if let at = index(origin) { return ["instance": shown(saved.instances[at])] }
         switch await client.probe(origin) {
@@ -221,6 +226,10 @@ public final class InstanceHost {
         guard let at = index(origin) else { return ["removed": false] }
         saved.instances.remove(at: at)
         if saved.current == origin { saved.current = nil }
+        // A session saved while the sign-out waited on the instance.
+        if let late = storage.token(for: origin) {
+            Task { [client] in await client.revoke(origin, token: late) }
+        }
         storage.setToken(nil, for: origin)
         persist()
         delegate?.instanceHost(removed: origin)
@@ -268,6 +277,12 @@ public final class InstanceHost {
     /// Stops polling; a token that still arrives is revoked, never saved.
     public func cancelSignIn(_ attemptId: String) {
         guard attempt?.id == attemptId else { return }
+        attempt = nil
+    }
+
+    /// Gives up the sign-in under way, if any: the picker that began it is
+    /// gone, and an approval must not switch the app on its own.
+    public func cancelSignIn() {
         attempt = nil
     }
 
