@@ -33,6 +33,15 @@ const APPS = [
     updatedAt: '2026-12-07T08:00:00.000Z',
     view: { currentVersion: 4 },
   },
+  {
+    id: 'a3',
+    slug: 'plot-planner',
+    name: 'Plot planner',
+    status: 'draft',
+    createdAt: '2026-11-04T09:00:00.000Z',
+    updatedAt: '2026-12-06T09:00:00.000Z',
+    view: {},
+  },
 ];
 
 const THEMES = [
@@ -65,6 +74,10 @@ type Instance = {
   themeDelay: number;
   /** Reading the theme fails. */
   themeFails: boolean;
+  /** Saving the theme (`SetTheme`) takes this long, in milliseconds. */
+  saveDelay: number;
+  /** Reading an App fails. */
+  appFails: boolean;
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -76,6 +89,8 @@ function instance(settings: Partial<Instance> = {}) {
     appDelay: 0,
     themeDelay: 0,
     themeFails: false,
+    saveDelay: 0,
+    appFails: false,
     ...settings,
   };
   const themeState = () => ({
@@ -150,6 +165,8 @@ function instance(settings: Partial<Instance> = {}) {
         return { resources: APPS };
       case 'GetApp': {
         const app = APPS.find((entry) => entry.id === body.id);
+        if (state.appFails)
+          return { status: 503, body: { code: 'unavailable' } };
         return app
           ? {
               resource: {
@@ -179,7 +196,9 @@ function instance(settings: Partial<Instance> = {}) {
           ? state.appDelay
           : method === 'GetTheme'
             ? state.themeDelay
-            : 0;
+            : method === 'SetTheme'
+              ? state.saveDelay
+              : 0;
       return 'status' in answer
         ? { ...(answer as StubResponse), delay }
         : { body: answer as StubResponse['body'], delay };
@@ -348,6 +367,36 @@ test('keeps a saved theme over a read that answers after it', async () => {
   expect(app.shows('text:Paper')).toBe(false);
 });
 
+test('lands a theme saved just before going back, for the overview and the host', async () => {
+  const { network, state } = instance({ saveDelay: 2_000 });
+  const app = await openMe({ network, host: host(), clock: {} });
+  await app.press('text:Appearance');
+  await app.press('text:Night garden');
+  await app.press('label:Back');
+  await app.clock?.runFor(2_000);
+  await app.waitUntil(() => state.theme === 'night-garden');
+  await app.waitFor('text:Night garden');
+  await app.waitUntil(() => posts(app, 'theme.changed').length === 1);
+});
+
+test('keeps the overview offering to read the theme again after Appearance read it', async () => {
+  // The overview's read fails; Appearance reads again, slowly, and the
+  // user goes back before it answers.
+  const { network, state } = instance({ themeFails: true });
+  const app = await openMe({ network, host: host(), clock: {} });
+  await app.waitFor('text:Could not load your theme');
+  state.themeDelay = 2_000;
+  await app.press('text:Appearance');
+  await app.waitFor('text:Night garden');
+  await app.press('label:Back');
+  await app.clock?.runFor(2_000);
+  await app.waitFor('text:Could not load your theme');
+  state.themeFails = false;
+  state.themeDelay = 0;
+  await app.press('label:Try again');
+  await app.waitFor('text:Paper');
+});
+
 test('offers to read the theme again on Appearance', async () => {
   const { network, state } = instance({ themeFails: true });
   const app = await openMe({ network, host: host() });
@@ -379,7 +428,7 @@ test('signs out through the host once the user confirms', async () => {
   await app.press('label:Sign out');
   await app.waitFor('text:Sign out?');
   await app.press('text:Cancel');
-  await app.wait(50);
+  await app.waitUntil(() => !app.shows('text:Sign out?'));
   expect(calls(app, 'session.signOut')).toHaveLength(0);
 
   await app.press('label:Sign out');
@@ -404,9 +453,11 @@ test('signs no one out when another user signed in while it asked', async () => 
     token: 't2',
     user: { id: 'u2', name: 'Blake', email: null },
   });
-  await app.wait(100);
-  if (app.shows('text:Sign out?')) await app.press('label:Sign out >> nth=0');
-  await app.wait(100);
+  // Blake's screens read their account; the question stays open.
+  await app.waitUntil(() => rpcs(app, 'GetStatus').length === 2);
+  await app.waitFor('text:Sign out?');
+  await app.press('label:Sign out >> nth=0');
+  await app.waitUntil(() => !app.shows('text:Sign out?'));
   expect(calls(app, 'session.signOut')).toHaveLength(0);
 });
 
@@ -420,6 +471,36 @@ test('says so when the host did not sign out', async () => {
   await app.waitFor('text:Sign out?');
   // The dialog's button, over the section's.
   await app.press('label:Sign out >> nth=0');
+  await app.waitFor('text:Could not sign out');
+  expect(app.shows('text:Avery Example')).toBe(true);
+});
+
+test('says why the host did not sign out', async () => {
+  const { network } = instance();
+  const app = await openMe({
+    network,
+    host: host(ALL, {
+      'hatch.host.session.signOut': {
+        error: { code: 'keychain', message: 'The keychain is locked.' },
+      },
+    }),
+  });
+  await app.press('label:Sign out');
+  await app.waitFor('text:Sign out?');
+  await app.press('label:Sign out >> nth=0');
+  await app.waitFor('text:Could not sign out');
+  await app.waitFor('text:The keychain is locked.');
+  expect(app.shows('text:Avery Example')).toBe(true);
+});
+
+test('stops waiting for a host that said it signed out but never did', async () => {
+  const { network } = instance();
+  const app = await openMe({ network, host: host(), clock: {} });
+  await app.press('label:Sign out');
+  await app.waitFor('text:Sign out?');
+  await app.press('label:Sign out >> nth=0');
+  await app.waitUntil(() => calls(app, 'session.signOut').length === 1);
+  await app.clock?.runFor(30_000);
   await app.waitFor('text:Could not sign out');
   expect(app.shows('text:Avery Example')).toBe(true);
 });
@@ -453,6 +534,10 @@ test("shows a pinned App's details from the Desk, and opens it", async () => {
     appId: 'a1',
     route: '',
   });
+  // Back on the Desk, the Desk shows, not the details.
+  await app.press('label:Desk');
+  await app.waitFor('label:Garden beds');
+  expect(app.shows('text:garden-desk · a1')).toBe(false);
 });
 
 test("shows an App's details from the Apps list", async () => {
@@ -478,6 +563,47 @@ test("shows an App's details from the Apps list", async () => {
   await app.waitFor('text:Seed swap is open in its own window');
 });
 
+test('opens an App with nothing deployed from its details, where Apps says why', async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: host(),
+  });
+  await app.press('label:Apps');
+  await app.rightClick('text:Plot planner');
+  await app.press('label:App details');
+  await app.waitFor('text:plot-planner · a3');
+  await app.press('label:Open');
+  await app.waitFor('text:Plot planner is not deployed yet');
+  expect(calls(app, 'apps.open')).toHaveLength(0);
+});
+
+test("refreshes an App's details, and keeps them when a refresh fails", async () => {
+  const { network, state } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: host(),
+  });
+  await app.press('label:Apps');
+  await app.rightClick('text:Seed swap');
+  await app.press('label:App details');
+  await app.waitFor('text:seed-swap · a2');
+  state.appFails = true;
+  await app.press('label:Refresh');
+  await app.waitFor("text:Couldn't refresh this App");
+  expect(app.shows('text:seed-swap · a2')).toBe(true);
+  state.appFails = false;
+  await app.press('label:Try again');
+  await app.waitUntil(() => !app.shows("text:Couldn't refresh this App"));
+  expect(rpcs(app, 'GetApp')).toHaveLength(3);
+});
+
 test('gives up on an App that is still opening', async () => {
   // The App is read before the host is asked to open it, slowly.
   const { network } = instance({ appDelay: 5_000 });
@@ -497,6 +623,28 @@ test('gives up on an App that is still opening', async () => {
   await app.clock?.runFor(5_000);
   expect(calls(app, 'apps.open')).toHaveLength(0);
   expect(app.shows('text:Opening Seed swap')).toBe(false);
+});
+
+test("gives up on an App that is still opening from its row's menu", async () => {
+  const { network } = instance({ appDelay: 5_000 });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    clock: {},
+    network,
+    host: host(),
+  });
+  await app.press('label:Apps');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Opening Seed swap');
+  await app.rightClick('text:Seed swap >> nth=0');
+  // The menu's, after the Opening page's own.
+  await app.waitUntil(() => app.shows('label:App details'));
+  await app.press('label:Cancel >> nth=1');
+  await app.waitFor('text:Seed swap is closed');
+  await app.clock?.runFor(5_000);
+  expect(calls(app, 'apps.open')).toHaveLength(0);
 });
 
 test("shows the library's own words, such as a sheet's Cancel, in the user's language", async () => {

@@ -399,7 +399,9 @@
     "showSidebar": "Show sidebar",
     "hideSidebar": "Hide sidebar",
     "previousMonth": "Previous month",
-    "nextMonth": "Next month"
+    "nextMonth": "Next month",
+    "time": "Time",
+    "restored": "Restored your unsent changes."
   },
   "me": {
     "title": "Me",
@@ -461,6 +463,8 @@
   "appDetails": {
     "title": "App details",
     "loadFailed": "Could not load this App",
+    "refresh": "Refresh",
+    "refreshFailed": "Couldn't refresh this App",
     "noDescription": "An App on your Hatch instance.",
     "pinned": "Pinned",
     "atAGlance": "At a glance",

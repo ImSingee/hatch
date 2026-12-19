@@ -15,6 +15,7 @@ import type {
   PushSetResponse,
   PushState,
   SessionExpired,
+  SessionSignOutResponse,
   WidgetRefreshableEvent,
   WidgetRefreshedEvent,
   WidgetStartedEvent,
@@ -105,9 +106,10 @@ export interface HostApi {
   /** Push notifications; `null` where the host takes none (no `push`). */
   readonly push: HostPush | null;
   /** Signs out (1.4): the host ends every App session and sends
-   * `session.changed` with `null`. Whether it signed out; `null` where the
-   * host offers no sign-out here (no `session.signOut`). */
-  readonly signOut: (() => Promise<boolean>) | null;
+   * `session.changed` with `null`. Whether it signed out, or why it could
+   * not; `null` where the host offers no sign-out here (no
+   * `session.signOut`). */
+  readonly signOut: (() => Promise<SessionSignOutResponse>) | null;
   /** Tells the host the user's theme changed on the instance (1.4);
    * `null` where the host applies no theme of the user's (no `theme`). */
   readonly themeChanged: (() => void) | null;

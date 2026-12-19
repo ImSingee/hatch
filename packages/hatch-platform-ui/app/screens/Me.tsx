@@ -6,7 +6,7 @@
  * 1.4). The account itself (name, picture, password, sign-in methods, API
  * keys) is managed on the web.
  */
-import { View, appInfo, cleanup, locale, platform } from 'nsh';
+import { View, appInfo, cleanup, locale, platform, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -89,39 +89,73 @@ function shortCommit(commit: string): string {
   return commit.slice(0, 7);
 }
 
-/** The user's theme, shared by the overview and the appearance page. A
- * read that began before a save answers with the theme as it was, so it
- * is dropped. */
+/** After the host answers that it signed out, how long the UI waits for
+ * its `session.changed` before it says it could not sign out. */
+const SIGNED_OUT_WAIT_MS = 30_000;
+
+/** The user's theme, shared by the overview and the appearance page. Its
+ * reads and saves belong to the section, not to a page: one the user left
+ * still lands, so the overview and the host follow a save made just
+ * before going back. A read that began before a save answers with the
+ * theme as it was, so it is dropped. */
 type ThemeStore = {
   value: () => ThemeSettings | null;
   failed: () => unknown;
-  read: (signal: AbortSignal) => void;
-  saved: (settings: ThemeSettings) => void;
+  saving: () => boolean;
+  /** Reads the theme, unless a read is under way. */
+  read: () => void;
+  /** Saves a change and has the host draw it; throws when the instance
+   * refused it. */
+  save: (change: { theme: string } | { accent: string }) => Promise<void>;
+  dispose: () => void;
 };
 
 function createThemeStore(ctx: Ctx): ThemeStore {
+  const controller = new AbortController();
   const value = signal<ThemeSettings | null>(null);
   const failed = signal<unknown>(null);
+  const saving = signal(false);
   let saves = 0;
+  let reading = false;
   return {
     value,
     failed,
-    read(abort) {
+    saving,
+    read() {
+      if (reading) return;
+      reading = true;
       const since = saves;
       failed.set(null);
-      ctx.instance.themeSettings(abort).then(
-        (settings) => {
-          if (since === saves) value.set(settings);
-        },
-        (error) => {
-          if (since === saves && !isCancelled(error)) failed.set(error);
-        },
-      );
+      ctx.instance
+        .themeSettings(controller.signal)
+        .then(
+          (settings) => {
+            if (since === saves) value.set(settings);
+          },
+          (error) => {
+            if (since === saves && !isCancelled(error)) failed.set(error);
+          },
+        )
+        .finally(() => {
+          reading = false;
+        });
     },
-    saved(settings) {
-      saves++;
-      failed.set(null);
-      value.set(settings);
+    async save(change) {
+      if (untracked(saving)) return;
+      saving.set(true);
+      try {
+        const settings = await ctx.instance.setTheme(change, controller.signal);
+        saves++;
+        failed.set(null);
+        value.set(settings);
+        // The host reads the theme again and draws it, here and in Apps.
+        ctx.host.themeChanged?.();
+      } finally {
+        saving.set(false);
+      }
+    },
+    dispose() {
+      controller.abort();
     },
   };
 }
@@ -129,6 +163,7 @@ function createThemeStore(ctx: Ctx): ThemeStore {
 export function Me(props: { ctx: Ctx; language: LanguageState }) {
   const nav = createNavStack<Route>([{ name: 'me' }]);
   const theme = createThemeStore(props.ctx);
+  cleanup(() => theme.dispose());
   return (
     <NavStack stack={nav}>
       {(route) => {
@@ -188,7 +223,7 @@ function Overview(props: {
       modeFailed.set(error),
     );
   };
-  const readTheme = () => props.theme.read(controller.signal);
+  const readTheme = () => props.theme.read();
   void settle(instance.account(controller.signal), account.set);
   void settle(instance.userAvatar(ctx.user.id, controller.signal), avatar.set);
   void settle(instance.serverBuild(controller.signal), build.set);
@@ -248,16 +283,25 @@ function Overview(props: {
     // host's sign-out would end their session.
     if (!sure || controller.signal.aborted) return;
     signingOut.set(true);
+    const failed = (description?: string) => {
+      signingOut.set(false);
+      Toast.error(t('me.signOutFailed'), description);
+    };
     try {
+      const answer = await signOut();
+      if ('error' in answer) failed(answer.error.message || undefined);
+      else if (!answer.signedOut) failed();
       // The host ends every App session and sends `session.changed` with
       // `null`: this section goes with the rest of the signed-in screens.
-      if (!(await signOut())) {
-        signingOut.set(false);
-        Toast.error(t('me.signOutFailed'));
+      // A host that never does leaves the user where they were.
+      else if (!controller.signal.aborted) {
+        const timer = setTimeout(() => {
+          if (!controller.signal.aborted) failed();
+        }, SIGNED_OUT_WAIT_MS);
+        controller.signal.addEventListener('abort', () => clearTimeout(timer));
       }
     } catch (error) {
-      signingOut.set(false);
-      Toast.error(t('me.signOutFailed'), errorText(error));
+      failed(errorText(error));
     }
   };
 
@@ -505,30 +549,22 @@ function Appearance(props: { ctx: Ctx; theme: ThemeStore }) {
   cleanup(() => controller.abort());
   const themes = signal<ThemeChoice[] | null>(null);
   const failed = signal<unknown>(null);
-  const saving = signal(false);
+  const saving = () => props.theme.saving();
   const read = () => {
     failed.set(null);
     ctx.instance.themes(controller.signal).then(themes.set, (error) => {
       if (!isCancelled(error)) failed.set(error);
     });
-    if (!props.theme.value()) props.theme.read(controller.signal);
+    if (!untracked(props.theme.value)) props.theme.read();
   };
   read();
 
-  const save = async (change: { theme: string } | { accent: string }) => {
-    if (saving()) return;
-    saving.set(true);
-    try {
-      props.theme.saved(await ctx.instance.setTheme(change, controller.signal));
-      // The host reads the theme again and draws it, here and in Apps.
-      ctx.host.themeChanged?.();
-    } catch (error) {
+  // Outlives the page: a failure shows wherever the user went.
+  const save = (change: { theme: string } | { accent: string }) =>
+    props.theme.save(change).catch((error) => {
       if (!isCancelled(error))
         Toast.error(t('me.appearance.saveFailed'), errorText(error));
-    } finally {
-      saving.set(false);
-    }
-  };
+    });
 
   const chosen = (yes: boolean) =>
     yes ? <Icon icon={IconCheck} tone="accent" label={t('me.chosen')} /> : null;
@@ -547,7 +583,7 @@ function Appearance(props: { ctx: Ctx; theme: ThemeStore }) {
                 <RetryNote
                   title={t('me.appearance.readFailed')}
                   description={errorText(props.theme.failed())}
-                  onRetry={() => props.theme.read(controller.signal)}
+                  onRetry={() => props.theme.read()}
                 />
               ) : (
                 <Skeleton />

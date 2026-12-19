@@ -5,7 +5,8 @@
  * keep the detail and survive resizes, tiles take their grid places, cards keep
  * their content as their title changes, page dots their page (kept in view
  * among more than fit), toast actions run, the library follows
- * the shell's theme, sections and stack pages keep the shell's route and
+ * the shell's theme and the App's words for its own, sections and stack
+ * pages keep the shell's route and
  * title, notification cards draw what the platform compiles on every look
  * and take answers, composers send only outside a composition, list rows
  * swipe, open menus and page, a page that does not scroll fills its pane,
@@ -100,6 +101,12 @@ describe.skipIf(!nsh)('with NSH', () => {
   it('places tiles on their grid, keeps card content, shows the page among pages and fits icon tiles', () => {
     expect(run(['test', 'app/tiles.test.tsx'], fixture('tiles'))).toMatch(
       /^ok\n[\s\S]*9 passed/,
+    );
+  }, 240_000);
+
+  it("shows the App's words for the library's own, as they change", () => {
+    expect(run(['test', 'app/labels.test.tsx'], fixture('labels'))).toMatch(
+      /^ok\n[\s\S]*1 passed/,
     );
   }, 240_000);
 

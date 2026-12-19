@@ -16,6 +16,7 @@ import {
   readAppsNavigate,
   readAppsOpen,
   readHello,
+  readLicensesShow,
   readPushOpened,
   readPushSet,
   readPushState,
@@ -334,10 +335,36 @@ describe('host contract', () => {
     expect(readSessionSignOut({ signedOut: false })).toEqual({
       signedOut: false,
     });
-    for (const done of [null, undefined, {}, { signedOut: true }])
+    for (const done of [
+      null,
+      undefined,
+      {},
+      { signedOut: true },
+      { signedOut: true, error: null },
+    ])
       expect(readSessionSignOut(done)).toEqual({ signedOut: true });
-    for (const bad of ['yes', { signedOut: 'no' }])
+    // An error is a failure, even beside `signedOut`.
+    expect(
+      readSessionSignOut({
+        signedOut: true,
+        error: { code: 'keychain', message: 'The keychain is locked.' },
+      }),
+    ).toEqual({
+      error: { code: 'keychain', message: 'The keychain is locked.' },
+    });
+    expect(readSessionSignOut({ error: { code: 'offline' } })).toEqual({
+      error: { code: 'offline', message: '' },
+    });
+    for (const bad of [
+      'yes',
+      { signedOut: 'no' },
+      { error: 'no' },
+      { error: { message: 'no code' } },
+    ])
       expect(() => readSessionSignOut(bad)).toThrow(HostContractError);
+    expect(readLicensesShow({ opened: false })).toEqual({ opened: false });
+    for (const bad of [null, {}, { opened: 'yes' }])
+      expect(() => readLicensesShow(bad)).toThrow(HostContractError);
   });
 
   it('grants every host call the UI and @hatch/ui make', () => {

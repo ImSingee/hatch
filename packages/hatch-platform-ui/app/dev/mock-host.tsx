@@ -325,7 +325,12 @@ export function mockHost(): HostApi {
     },
     async signOut() {
       const now = session;
-      if (!now) return true;
+      if (!now) return { signedOut: true };
+      // In a host's order: this device's push first (the harness has no
+      // registration of its own, so turning push off stands for it), then
+      // the token on the instance, then every session, then the sign-in.
+      push = { enabled: false, permission: push.permission };
+      for (const listener of pushListeners) listener(push);
       // Revokes the token, as a host does before it forgets it; the
       // harness takes no new one until `pnpm platform-ui:sign-in`.
       // Within the UI's wait for the answer; past it the harness forgets
@@ -349,13 +354,12 @@ export function mockHost(): HostApi {
         clearTimeout(timer);
       }
       closeEverySession();
-      push = { enabled: false, permission: push.permission };
       session = null;
       for (const listener of listeners) listener(null);
       console.info(
         'platform-ui dev: signed out; run the dev sign-in again to come back.',
       );
-      return true;
+      return { signedOut: true };
     },
     themeChanged() {
       void followTheme();

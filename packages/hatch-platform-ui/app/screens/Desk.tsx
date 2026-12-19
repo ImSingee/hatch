@@ -440,9 +440,12 @@ export function Desk(props: {
           <AppDetails
             ctx={props.ctx}
             appId={route.appId}
-            onOpen={(app) =>
-              props.openApp({ appId: app.id, slug: app.slug, route: '' })
-            }
+            onOpen={(app) => {
+              // The App opens in Apps; the Desk is the Desk again on the
+              // way back.
+              nav.popToRoot();
+              props.openApp({ appId: app.id, slug: app.slug, route: '' });
+            }}
           />
         ) : (
           <DeskHome

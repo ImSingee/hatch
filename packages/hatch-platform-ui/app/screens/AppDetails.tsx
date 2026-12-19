@@ -2,7 +2,9 @@
  * An App's details, as the Mobile app's App page shows them: its icon,
  * name and description, whether it is pinned, Open, its status and dates,
  * and a link to manage it on the web (its data, schedules, webhooks, API
- * and deployments). Reached from a Desk pin and from the Apps list.
+ * and deployments). Reached from a Desk pin and from the Apps list. Open
+ * works for an App with nothing deployed too: Apps then says why it does
+ * not run.
  */
 import { cleanup, locale } from 'nsh';
 import { t } from 'nsh/i18n';
@@ -12,8 +14,10 @@ import {
   Button,
   EmptyState,
   IconAlertTriangle,
+  IconButton,
   IconExternalLink,
   IconPlayerPlay,
+  IconRefresh,
   If,
   List,
   ListItem,
@@ -29,6 +33,7 @@ import {
 import type { AppSummary } from '../core/apps';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
+import { RetryNote } from './notification-parts';
 
 /** An App's status in words. */
 export function appStatusText(status: string): string {
@@ -61,21 +66,33 @@ export function AppDetails(props: {
   const failed = signal<unknown>(null);
   const pinned = signal(false);
   const icon = signal<string | null>(null);
+  const refreshing = signal(false);
+  /** The icon read, so a refresh reads it again only when it changed. */
+  let iconPath: string | null = null;
 
+  /** Reads the App and the pins; a failed read keeps what showed, with a
+   * note to try again. */
   const read = () => {
+    if (refreshing()) return;
+    refreshing.set(true);
     failed.set(null);
-    ctx.instance.app(props.appId, controller.signal).then(
-      (found) => {
-        app.set(found);
-        if (found.iconPath)
-          ctx.instance
-            .appIcon(found.iconPath, 128, controller.signal)
-            .then(icon.set, () => undefined);
-      },
-      (error) => {
-        if (!isCancelled(error)) failed.set(error);
-      },
-    );
+    ctx.instance
+      .app(props.appId, controller.signal)
+      .then(
+        (found) => {
+          app.set(found);
+          if (found.iconPath && found.iconPath !== iconPath) {
+            iconPath = found.iconPath;
+            ctx.instance
+              .appIcon(found.iconPath, 128, controller.signal)
+              .then(icon.set, () => undefined);
+          }
+        },
+        (error) => {
+          if (!isCancelled(error)) failed.set(error);
+        },
+      )
+      .finally(() => refreshing.set(false));
     // Without the pins, the page shows no Pinned mark.
     ctx.instance.listPins(controller.signal).then(
       (pins) => pinned.set(pins.some((pin) => pin.appId === props.appId)),
@@ -103,7 +120,18 @@ export function AppDetails(props: {
       });
 
   return (
-    <Page title={app()?.name ?? t('appDetails.title')} width="narrow">
+    <Page
+      title={app()?.name ?? t('appDetails.title')}
+      width="narrow"
+      actions={
+        <IconButton
+          icon={IconRefresh}
+          label={t('appDetails.refresh')}
+          disabled={refreshing()}
+          onPress={read}
+        />
+      }
+    >
       <If
         when={app()}
         else={
@@ -148,9 +176,17 @@ export function AppDetails(props: {
               label={t('apps.open')}
               icon={IconPlayerPlay}
               kind="primary"
-              disabled={!current().live}
               onPress={() => props.onOpen(current())}
             />
+            <If when={failed()}>
+              {(error) => (
+                <RetryNote
+                  title={t('appDetails.refreshFailed')}
+                  description={errorText(error())}
+                  onRetry={read}
+                />
+              )}
+            </If>
             <Section title={t('appDetails.atAGlance')}>
               <List>
                 <ListItem
