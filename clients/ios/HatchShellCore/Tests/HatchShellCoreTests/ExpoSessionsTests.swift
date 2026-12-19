@@ -10,9 +10,9 @@ import XCTest
 final class ExpoSessionsTests: XCTestCase {
     final class Keychain: LegacyKeychain {
         var services: [String: [String: Data]] = [:]
-        var locked = false
+        var locked: Set<String> = []
         func items(service: String) throws -> [(account: String, value: Data)] {
-            if locked { throw CocoaError(.fileReadNoPermission) }
+            if locked.contains(service) { throw CocoaError(.fileReadNoPermission) }
             return (services[service] ?? [:]).map { ($0.key, $0.value) }
         }
         func delete(service: String, account: String) { services[service]?[account] = nil }
@@ -60,14 +60,16 @@ final class ExpoSessionsTests: XCTestCase {
         var revoked: [String] { instances.lock.withLock { instances.revoked } }
         let client = InstanceClient(transport: transport)
 
-        // A Keychain out of reach is not an empty one.
-        keychain.locked = true
+        // A Keychain out of reach is not an empty one: without the list of
+        // origins no token is deleted unrevoked.
+        keychain.locked = ["app:no-auth"]
         do {
             _ = try await ExpoSessions.retire(keychain: keychain, client: client)
             XCTFail("a locked Keychain was taken for an empty one")
         } catch {}
-        keychain.locked = false
+        keychain.locked = []
         XCTAssertEqual(revoked, [])
+        XCTAssertEqual(keychain.left["app.hatch.mobile.credentials:no-auth"]?.count, 3)
 
         // b does not answer: its session stays for the next launch.
         let first = try await ExpoSessions.retire(keychain: keychain, client: client)
