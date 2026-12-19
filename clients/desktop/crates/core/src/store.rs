@@ -134,6 +134,10 @@ struct Saved {
     /// deleted from the credential store.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     unused: Vec<String>,
+    /// Written from a list read with entries left out: the storage of
+    /// those may still be in use, so no later start reads it as whole.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    incomplete: bool,
 }
 
 impl Saved {
@@ -180,7 +184,7 @@ fn read(text: &str) -> Read {
         return unreadable;
     };
     let mut saved = Saved::default();
-    let mut whole = true;
+    let mut whole = value.get("incomplete") != Some(&serde_json::Value::Bool(true));
     let mut renamed = false;
     for item in items {
         let Ok(entry) = serde_json::from_value::<Entry>(item.clone()) else {
@@ -275,9 +279,14 @@ impl InstanceStore {
             endings: 0,
             ended: HashMap::new(),
         };
-        if read.renamed && read.whole {
-            // Kept, so each start names an entry's storage the same. Not
-            // over a list with entries left out, which would lose them.
+        if !read.whole {
+            // Nothing is written at this start (each write would drop the
+            // entries left out); the next change to the list says so.
+            store.saved.incomplete = true;
+            return store;
+        }
+        if read.renamed {
+            // Kept, so each start names an entry's storage the same.
             let _ = store.commit_anyway(store.saved.clone());
         }
         for origin in store.saved.unused.clone() {
@@ -1042,6 +1051,24 @@ mod tests {
             std::fs::read_to_string(dir.path().join("damaged.json")).unwrap(),
             damaged
         );
+        // Nor is it at a start that would delete an unused credential ...
+        let unused =
+            r#"{"version":1,"instances":[{"origin":42}],"unused":["https://b.example.com"]}"#;
+        std::fs::write(dir.path().join("unused.json"), unused).unwrap();
+        credentials.set("https://b.example.com", "t").unwrap();
+        assert!(!at("unused.json").whole());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("unused.json")).unwrap(),
+            unused
+        );
+        assert_eq!(
+            credentials.get("https://b.example.com").unwrap().as_deref(),
+            Some("t")
+        );
+        // ... and once a change writes it, it is still not read whole.
+        let mut changed = at("unused.json");
+        changed.add("https://c.example.com").unwrap();
+        assert!(!at("unused.json").whole());
     }
 
     #[test]

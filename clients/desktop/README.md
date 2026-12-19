@@ -74,8 +74,10 @@ What it keeps:
   the picker. Removing an instance takes it off the list first, then
   deletes its directory. A start whose list was read whole deletes any
   directory no entry names; one whose list could not be read deletes
-  none. The next change to the list still writes over one it could not
-  read, so the entries it held are lost from then on.
+  none, and deletes no credential. The next change to the list still
+  writes over one it could not read, so the entries it held are lost from
+  then on; it is written marked incomplete, so no later start deletes
+  storage either.
 - `host.lock`: one process holds a copy's data at a time, and a second one
   started on the same data says so and quits.
 - Session tokens in the Keychain (macOS) or the Credential Manager
