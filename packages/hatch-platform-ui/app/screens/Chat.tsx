@@ -321,7 +321,7 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
       <Composer
         label={t('chat.message')}
         placeholder={
-          chat.running() ? t('chat.placeholderRunning') : t('chat.placeholder')
+          chat.busy() ? t('chat.placeholderRunning') : t('chat.placeholder')
         }
         value={chat.text()}
         onChange={(value) => chat.text.set(value)}

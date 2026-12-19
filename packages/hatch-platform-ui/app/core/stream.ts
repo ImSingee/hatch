@@ -479,6 +479,9 @@ export type StreamOptions = {
   idleTimeoutMs?: number;
   /** Bounds initial connection independently from the live body watchdog. */
   headerTimeoutMs?: number;
+  /** The instance took the request and the stream is open: events follow,
+   * or only heartbeats while the run waits. */
+  onOpen?: () => void;
   onEvent: (packet: RunStreamEvent) => void;
 };
 export type StreamResult = {
@@ -492,6 +495,8 @@ export type EventStreamOptions = {
   /** The longest quiet stretch, in ms, before the connection counts as
    * dead; the instance sends a heartbeat every 20 seconds. */
   idleTimeoutMs: number;
+  /** The response is an event stream, about to be read. */
+  onOpen?: () => void;
   /** One event's data. `true` ends the reading: nothing after it counts. */
   onData: (data: string) => boolean | void;
   /** The connection stopped responding. */
@@ -536,6 +541,7 @@ export async function readEventStream(
   if (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
     throw new RangeError('Stream idle timeout must be positive.');
   }
+  options.onOpen?.();
   let stopped = false;
   let lastActivity = Date.now();
   const reader = response.body.getReader();
@@ -627,6 +633,7 @@ export async function streamRunEvents(
   let lastSeq = options.after ?? 0;
   const end = await readEventStream(response, {
     signal: options.signal,
+    onOpen: options.onOpen,
     idleTimeoutMs: options.idleTimeoutMs ?? 45_000,
     idleMessage:
       'The connection stopped responding. Reconnect to resume this run.',

@@ -3,7 +3,7 @@
  * build makes it on the package it signs and as the native cores make it
  * (`PlatformUiCheck` in Swift and Kotlin) on a served package: read the
  * package header strictly, then compare the capabilities it declares with
- * a grant the way NSH 0.7.0 reads both. The doc's "How check 5 reads
+ * a grant the way NSH 0.10.1 reads both. The doc's "How check 5 reads
  * capabilities" lists every leaf; `grant-vectors.json` holds the vectors
  * all three run, and `packages/hatch-nshpkg/tests/platform_ui_grant.rs`
  * checks those against NSH's own parse and permission checks.
@@ -232,7 +232,7 @@ export function headerCapabilities(text: string): PackageCapabilities {
 // -------------------------------------------------------------- the model
 
 /**
- * The keys NSH 0.7.0 reads in each object of `capabilities` (`access.rs`,
+ * The keys NSH 0.10.1 reads in each object of `capabilities` (`access.rs`,
  * `Capabilities::parse`), in its order. `grant-vectors.json` names them
  * too, and NSH's tests there compare them with what NSH reads.
  */
@@ -248,6 +248,7 @@ export const CAPABILITY_KEYS = {
     'speech',
     'notifications',
     'audio',
+    'mediaLibrary',
     'application',
     'homeDir',
     'openUrl',
@@ -282,6 +283,7 @@ const FLAGS = [
   'speech',
   'notifications',
   'audio',
+  'mediaLibrary',
   'application',
   'homeDir',
 ] as const;
@@ -290,7 +292,7 @@ const FLAGS = [
 const ALL = 'all';
 type Some = readonly string[] | typeof ALL;
 
-/** What a declaration or grant allows, as NSH 0.7.0 reads it. */
+/** What a declaration or grant allows, as NSH 0.10.1 reads it. */
 interface Grant {
   windows: null | {
     kinds: Some;
@@ -385,7 +387,7 @@ function someOrAll(
 
 // ------------------------------------------------------------ the values
 //
-// What NSH 0.7.0's strict parse accepts in each leaf (`access.rs`), read
+// What NSH 0.10.1's strict parse accepts in each leaf (`access.rs`), read
 // as on a Unix-like host. The values are compared as written, so a value
 // NSH would rewrite (` Example.com `, `get`) is covered only by the same
 // spelling.
@@ -420,13 +422,17 @@ function socket(grant: string): boolean {
   return /^[a-z0-9.-]+$/.test(host);
 }
 
-/** `valid_command`: an exact executable name or a rooted path. */
+/**
+ * `valid_command`: an exact executable name, a rooted path or a bundled
+ * program (`asset:/…`).
+ */
 function command(name: string): boolean {
   return (
     name !== '' &&
     !/[\0*]/.test(name) &&
     (name.startsWith('/') ||
-      (!/[/\\:]/.test(name) && name !== '.' && name !== '..'))
+      (!/[/\\:]/.test(name) && name !== '.' && name !== '..') ||
+      name.startsWith('asset:/'))
   );
 }
 
@@ -443,7 +449,12 @@ const HOME_PREFIXES = [
   '%USERPROFILE%',
   '~',
 ];
-const PLACEHOLDERS = ['${dataDir}', '${pluginDir}', '${homeDir}'];
+const PLACEHOLDERS = [
+  '${dataDir}',
+  '${pluginDir}',
+  '${homeDir}',
+  '${cacheDir}',
+];
 
 /** `validate_path_pattern`: a root with a known placeholder, no `..`. */
 function pathPattern(path: string): boolean {
@@ -488,7 +499,13 @@ const oneOf =
   (name: string) =>
     allowed.includes(name);
 const WINDOW_KIND = oneOf('normal', 'dialog', 'panel', 'popup', 'overlay');
-const WINDOW_LEVEL = oneOf('normal', 'floating', 'aboveDock', 'desktopIcon');
+const WINDOW_LEVEL = oneOf(
+  'normal',
+  'floating',
+  'aboveDock',
+  'desktopIcon',
+  'screenSaver',
+);
 const WEB_MEDIA = oneOf('microphone', 'camera');
 const HTTP_SCHEME = oneOf('http', 'https', 'ws', 'wss');
 
@@ -674,6 +691,17 @@ function some(declared: Some, grant: Some): boolean {
   return declared !== ALL && listed(declared, grant);
 }
 
+/**
+ * `windows.levels`: NSH reads every level in an empty list but
+ * `screenSaver`, which a grant allows only by naming it.
+ */
+function levels(declared: Some, grant: Some): boolean {
+  if (grant === ALL) {
+    return declared === ALL || !declared.includes('screenSaver');
+  }
+  return some(declared, grant);
+}
+
 /** Host patterns: listed, or `*` in the grant. */
 function hosts(declared: readonly string[], grant: readonly string[]) {
   return grant.includes('*') || listed(declared, grant);
@@ -694,7 +722,7 @@ function excess(d: Grant, g: Grant): string | null {
   if (d.windows) {
     if (!g.windows) return 'windows';
     if (!some(d.windows.kinds, g.windows.kinds)) return 'windows.kinds';
-    if (!some(d.windows.levels, g.windows.levels)) return 'windows.levels';
+    if (!levels(d.windows.levels, g.windows.levels)) return 'windows.levels';
     if (
       g.windows.max !== null &&
       (d.windows.max === null || d.windows.max > g.windows.max)
@@ -735,7 +763,7 @@ function excess(d: Grant, g: Grant): string | null {
 /**
  * The first thing `declared` allows that `grant` does not, as a path
  * (`openUrl.schemes`, `windows.max`), or `null` when `grant` covers all of
- * it. A declaration NSH 0.7.0 would not read whole (an unknown capability
+ * it. A declaration NSH 0.10.1 would not read whole (an unknown capability
  * or key, a value of another type or one NSH refuses, no object) is
  * refused at that path, though NSH would drop some of what it cannot read:
  * the check does not depend on the runtime's version. A grant that is not

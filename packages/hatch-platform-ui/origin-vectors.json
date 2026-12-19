@@ -1,0 +1,281 @@
+{
+  "description": "Instance origins as the platform UI writes them (instanceOrigin in app/host/contract.ts): the WHATWG origin of https://host[:port], or http:// on loopback; null for anything else. The TypeScript, Swift and Kotlin hosts read the same vectors.",
+  "vectors": [
+    {
+      "input": "https://hatch.example.com",
+      "origin": "https://hatch.example.com"
+    },
+    {
+      "input": "https://Hatch.Example.COM/",
+      "origin": "https://hatch.example.com"
+    },
+    {
+      "input": "HTTPS://hatch.example.com:443",
+      "origin": "https://hatch.example.com"
+    },
+    {
+      "input": "https://hatch.example.com:8443",
+      "origin": "https://hatch.example.com:8443"
+    },
+    {
+      "input": "https://hatch.example.com:08443",
+      "origin": "https://hatch.example.com:8443"
+    },
+    {
+      "input": "https://hatch.example.com:0443",
+      "origin": "https://hatch.example.com"
+    },
+    {
+      "input": "https://hatch.example.com:65535",
+      "origin": "https://hatch.example.com:65535"
+    },
+    {
+      "input": "https://hatch.example.com:65536",
+      "origin": null
+    },
+    {
+      "input": "https://hatch.example.com:",
+      "origin": null
+    },
+    {
+      "input": "https://hatch.example.com/path",
+      "origin": null
+    },
+    {
+      "input": "https://hatch.example.com/?q",
+      "origin": null
+    },
+    {
+      "input": "https://hatch.example.com#x",
+      "origin": null
+    },
+    {
+      "input": "https://user@hatch.example.com",
+      "origin": null
+    },
+    {
+      "input": "hatch.example.com",
+      "origin": null
+    },
+    {
+      "input": "ftp://hatch.example.com",
+      "origin": null
+    },
+    {
+      "input": "https://",
+      "origin": null
+    },
+    {
+      "input": "https://hatch.example.com.",
+      "origin": "https://hatch.example.com."
+    },
+    {
+      "input": "https://a..b",
+      "origin": "https://a..b"
+    },
+    {
+      "input": "https://-a.example",
+      "origin": "https://-a.example"
+    },
+    {
+      "input": "https://xn--bcher-kva.example",
+      "origin": "https://xn--bcher-kva.example"
+    },
+    {
+      "input": "https://127.1",
+      "origin": "https://127.0.0.1"
+    },
+    {
+      "input": "https://127.0.0.1",
+      "origin": "https://127.0.0.1"
+    },
+    {
+      "input": "https://0x7f.1",
+      "origin": "https://127.0.0.1"
+    },
+    {
+      "input": "https://0177.0.0.1",
+      "origin": "https://127.0.0.1"
+    },
+    {
+      "input": "https://2130706433",
+      "origin": "https://127.0.0.1"
+    },
+    {
+      "input": "https://127.0.0.256",
+      "origin": null
+    },
+    {
+      "input": "https://256.0.0.0",
+      "origin": null
+    },
+    {
+      "input": "https://1.2.3.4.5",
+      "origin": null
+    },
+    {
+      "input": "https://1.2.3",
+      "origin": "https://1.2.0.3"
+    },
+    {
+      "input": "https://09.1.2.3",
+      "origin": null
+    },
+    {
+      "input": "https://0x.1.2.3",
+      "origin": "https://0.1.2.3"
+    },
+    {
+      "input": "https://1.2.3.4.",
+      "origin": "https://1.2.3.4"
+    },
+    {
+      "input": "https://example.123",
+      "origin": null
+    },
+    {
+      "input": "https://example.0x1",
+      "origin": null
+    },
+    {
+      "input": "https://4294967295",
+      "origin": "https://255.255.255.255"
+    },
+    {
+      "input": "https://4294967296",
+      "origin": null
+    },
+    {
+      "input": "https://[::1]",
+      "origin": "https://[::1]"
+    },
+    {
+      "input": "https://[0:0:0:0:0:0:0:1]",
+      "origin": "https://[::1]"
+    },
+    {
+      "input": "https://[2001:DB8::1]",
+      "origin": "https://[2001:db8::1]"
+    },
+    {
+      "input": "https://[2001:db8:0:0:1:0:0:1]",
+      "origin": "https://[2001:db8::1:0:0:1]"
+    },
+    {
+      "input": "https://[2001:db8:0:1:1:1:1:1]",
+      "origin": "https://[2001:db8:0:1:1:1:1:1]"
+    },
+    {
+      "input": "https://[::ffff:127.0.0.1]",
+      "origin": "https://[::ffff:7f00:1]"
+    },
+    {
+      "input": "https://[::ffff:7f00:1]",
+      "origin": "https://[::ffff:7f00:1]"
+    },
+    {
+      "input": "https://[1::]",
+      "origin": "https://[1::]"
+    },
+    {
+      "input": "https://[::]",
+      "origin": "https://[::]"
+    },
+    {
+      "input": "https://[1:2:3:4:5:6:7:8:9]",
+      "origin": null
+    },
+    {
+      "input": "https://[1::2::3]",
+      "origin": null
+    },
+    {
+      "input": "https://[0:0:1:0:0:0:1:0]",
+      "origin": "https://[0:0:1::1:0]"
+    },
+    {
+      "input": "https://[::1.2.3.4]",
+      "origin": "https://[::102:304]"
+    },
+    {
+      "input": "https://[::1.2.3]",
+      "origin": null
+    },
+    {
+      "input": "https://[1:0:0:2:0:0:0:3]",
+      "origin": "https://[1:0:0:2::3]"
+    },
+    {
+      "input": "http://localhost",
+      "origin": "http://localhost"
+    },
+    {
+      "input": "http://localhost:3000",
+      "origin": "http://localhost:3000"
+    },
+    {
+      "input": "http://LOCALHOST:3000/",
+      "origin": "http://localhost:3000"
+    },
+    {
+      "input": "http://127.0.0.1:3000",
+      "origin": "http://127.0.0.1:3000"
+    },
+    {
+      "input": "http://127.1:3000",
+      "origin": "http://127.0.0.1:3000"
+    },
+    {
+      "input": "http://[::1]:3000",
+      "origin": "http://[::1]:3000"
+    },
+    {
+      "input": "http://[0::1]",
+      "origin": "http://[::1]"
+    },
+    {
+      "input": "http://localhost.",
+      "origin": null
+    },
+    {
+      "input": "http://192.168.1.10:3000",
+      "origin": null
+    },
+    {
+      "input": "http://hatch.example.com",
+      "origin": null
+    },
+    {
+      "input": "http://localhost:80",
+      "origin": "http://localhost"
+    },
+    {
+      "input": "https://localhost",
+      "origin": "https://localhost"
+    },
+    {
+      "input": " https://hatch.example.com",
+      "origin": null
+    },
+    {
+      "input": "https://hatch example.com",
+      "origin": null
+    },
+    {
+      "input": "https://hatch_example.com",
+      "origin": null
+    },
+    {
+      "input": "https://hatch.example.com\\",
+      "origin": null
+    },
+    {
+      "input": "https://hatch.example.com//",
+      "origin": null
+    },
+    {
+      "input": "https:/hatch.example.com",
+      "origin": null
+    }
+  ]
+}

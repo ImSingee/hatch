@@ -1,4 +1,4 @@
-# The NSH embedding SDKs, fetched by scripts/fetch-nsh-sdk.mjs (nsh-sdk.json pins them).
+# The NSH embedding SDKs and command line, fetched by scripts/fetch-nsh-sdk.mjs (nsh-sdk.json pins them).
 /ios/vendor/
 /android/vendor/
 # SwiftPM and Gradle outputs.
@@ -13,3 +13,4 @@
 /ios/RuntimeTests/*.xcodeproj/
 /android/runtime/src/androidTest/assets/
 /fixtures/**/.nsh/
+/cli/

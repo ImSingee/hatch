@@ -109,13 +109,14 @@ const PLATFORM_SANS: Record<Exclude<Look, 'web'>, string> = {
 };
 
 /** The radii of a platform's signature shapes, which the theme's radius
- * scale does not set: iOS's sheet corner and Material's bottom sheet.
- * Desktops have no bottom sheet and keep the theme's (the window radius). */
+ * scale does not set: iOS's sheet corner, Material's bottom sheet and the
+ * square checkbox's small corner (iOS draws round ones). Desktops have no
+ * bottom sheet and keep the theme's (the window radius). */
 const PLATFORM_RADII: Record<Exclude<Look, 'web'>, Record<string, string>> = {
   ios: { 'radius-sheet': '24px' },
-  android: { 'radius-sheet': '28px' },
-  macos: {},
-  windows: {},
+  android: { 'radius-sheet': '28px', 'radius-checkbox': '4px' },
+  macos: { 'radius-checkbox': '4px' },
+  windows: { 'radius-checkbox': '4px' },
 };
 
 /**

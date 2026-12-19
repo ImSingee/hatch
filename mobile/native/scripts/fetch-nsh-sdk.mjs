@@ -7,12 +7,16 @@
  * - Android: `android/vendor/maven/com/longbridge/nsh/nsh/<version>/` (the
  *   release `nsh.aar` as a local Maven artifact: an Android library may not
  *   depend on a local `.aar` file)
+ * - cli (Apple silicon Macs only): `cli/nsh/bin/nsh`, the same release's
+ *   command line, which compiles the iOS client's built-in platform UI
+ *   (`clients/ios`) to the bytecode the SDK's runtime runs
  *
  * Archives are cached in `~/.cache/hatch/nsh-sdk` (or `$HATCH_NSH_SDK_CACHE`)
  * and checked against the pin before use; a mismatch fails without unpacking.
  * A platform whose unpacked SDK already matches the pin is left alone.
  *
- * Usage: node fetch-nsh-sdk.mjs [ios|android|all]
+ * Usage: node fetch-nsh-sdk.mjs [ios|android|cli|all] (`all` is ios and
+ * android)
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -43,14 +47,14 @@ function sha256(file) {
   });
 }
 
-async function archive(platform) {
+async function archive(platform, name = `nsh-embed-${platform}.zip`) {
   const { url, sha256: expected } = pin[platform];
   const cache = join(
     process.env.HATCH_NSH_SDK_CACHE ?? join(homedir(), '.cache/hatch/nsh-sdk'),
     pin.version,
   );
   mkdirSync(cache, { recursive: true });
-  const file = join(cache, `nsh-embed-${platform}.zip`);
+  const file = join(cache, name);
   if (existsSync(file) && (await sha256(file)) === expected) return file;
   const partial = `${file}.${process.pid}.partial`;
   process.stderr.write(`Downloading ${url}\n`);
@@ -71,12 +75,14 @@ async function archive(platform) {
 }
 
 /** Unpacks into a temporary directory next to `target`, then swaps it in. */
-function unpack(zip, target, place) {
+function unpack(archiveFile, target, place) {
   const parent = dirname(target);
   mkdirSync(parent, { recursive: true });
   const scratch = mkdtempSync(join(parent, '.unpack-'));
   try {
-    execFileSync('unzip', ['-q', zip, '-d', scratch]);
+    if (archiveFile.endsWith('.zip'))
+      execFileSync('unzip', ['-q', archiveFile, '-d', scratch]);
+    else execFileSync('tar', ['-xzf', archiveFile, '-C', scratch]);
     const staged = join(scratch, 'staged');
     place(scratch, staged);
     rmSync(target, { recursive: true, force: true });
@@ -135,10 +141,30 @@ async function fetchAndroid() {
   });
 }
 
+async function fetchCli() {
+  const key = 'cli-macos-arm64';
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') {
+    throw new Error(
+      `nsh-sdk.json pins the nsh command line for Apple silicon Macs only (${key}).`,
+    );
+  }
+  const target = join(root, 'cli');
+  if (current(target, key)) return;
+  const file = await archive(key, `nsh-${key.slice('cli-'.length)}.tar.gz`);
+  unpack(file, target, (scratch, staged) => {
+    mkdirSync(staged);
+    renameSync(join(scratch, 'nsh'), join(staged, 'nsh'));
+    writeFileSync(join(staged, '.nsh-sdk'), stampOf(key));
+  });
+}
+
 const platform = process.argv[2] ?? 'all';
-if (!['ios', 'android', 'all'].includes(platform)) {
-  process.stderr.write('usage: fetch-nsh-sdk.mjs [ios|android|all]\n');
+if (!['ios', 'android', 'cli', 'all'].includes(platform)) {
+  process.stderr.write('usage: fetch-nsh-sdk.mjs [ios|android|cli|all]\n');
   process.exit(2);
 }
-if (platform !== 'android') await fetchIos();
-if (platform !== 'ios') await fetchAndroid();
+if (platform === 'cli') await fetchCli();
+else {
+  if (platform !== 'android') await fetchIos();
+  if (platform !== 'ios') await fetchAndroid();
+}

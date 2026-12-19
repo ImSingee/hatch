@@ -121,7 +121,7 @@ final class PlatformUiPackageTests: XCTestCase {
         throw CocoaError(.fileNoSuchFile)
     }
 
-    /// A package laid out as NSH 0.7.0 writes one: `NSHP`, format 1, the
+    /// A package laid out as NSH 0.10.1 writes one: `NSHP`, format 1, the
     /// header's length, the header, the files, a signature.
     static func package(header: String) -> Data {
         let json = Data(header.utf8)

@@ -33,6 +33,24 @@ public struct PlatformUiPackageInfo: Sendable, Equatable {
     }
 }
 
+extension PlatformUiPackageInfo {
+    /// The description as the instance sends it (`json`), for a host that
+    /// keeps it with its cached package.
+    public init?(json object: [String: Any]) {
+        guard let info = Self.parse(object) else { return nil }
+        self = info
+    }
+
+    /// The fields `init(json:)` reads.
+    public var json: [String: Any] {
+        [
+            "nshAppId": nshAppId, "version": version, "build": build,
+            "hostApi": ["major": hostApiMajor, "minor": hostApiMinor], "nshVersion": nshVersion, "sha256": sha256,
+            "size": size, "keyId": keyId,
+        ]
+    }
+}
+
 /// Why a host runs its built-in platform UI instead of a package the trust
 /// store verified.
 public enum PlatformUiRefusal: Error, Equatable, Sendable {
@@ -51,7 +69,7 @@ public enum PlatformUiRefusal: Error, Equatable, Sendable {
     /// Its signed header declares no capabilities, which NSH reads as everything.
     case undeclaredCapabilities
     /// It declares a capability the host's grant does not allow, at `path`
-    /// (`fs.read`, `openUrl.schemes`), or one NSH 0.7.0 would not read whole.
+    /// (`fs.read`, `openUrl.schemes`), or one NSH 0.10.1 would not read whole.
     case exceedsGrant(path: String)
 }
 

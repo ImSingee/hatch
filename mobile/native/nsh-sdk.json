@@ -7,5 +7,9 @@
   "android": {
     "url": "https://github.com/longbridge/nsh/releases/download/v0.10.1/nsh-embed-android.zip",
     "sha256": "0ca6a19943dd2a2bbde5deb31962554875a0c6e41e157e8a350dc4931d68b888"
+  },
+  "cli-macos-arm64": {
+    "url": "https://github.com/longbridge/nsh/releases/download/v0.10.1/nsh-macos-arm64.tar.gz",
+    "sha256": "cc5d47a2b914517ccf87d1077562daf8c4f1849ae2bd5a885290642f1aa50678"
   }
 }

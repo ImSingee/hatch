@@ -783,7 +783,13 @@ export class Instance {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(
             'text' in change
-              ? { content: [{ type: 'text', text: change.text }] }
+              ? // As a new message: no text is no text part, so a message
+                // of files only stays one.
+                {
+                  content: change.text
+                    ? [{ type: 'text', text: change.text }]
+                    : [],
+                }
               : { mode: change.mode },
           ),
           signal,

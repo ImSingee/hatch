@@ -18,6 +18,6 @@
   },
   "sideEffects": false,
   "peerDependencies": {
-    "nsh": "0.7.0"
+    "nsh": "0.10.1"
   }
 }
