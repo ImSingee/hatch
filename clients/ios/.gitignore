@@ -1,0 +1,8 @@
+# Written by scripts/build.sh: the built-in platform UI, the notices, the
+# Xcode project and its Info.plist (both generated from project.yml), and
+# Xcode's build output.
+/build/
+/Hatch.xcodeproj/
+/App/Info.plist
+/HatchShellCore/.build/
+/HatchShellCore/.swiftpm/

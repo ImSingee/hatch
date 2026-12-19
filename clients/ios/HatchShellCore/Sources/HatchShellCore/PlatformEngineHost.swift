@@ -1,0 +1,234 @@
+import Foundation
+
+/// Where the host sends an engine its events (`NshAppView.send`).
+@MainActor
+public protocol EngineEvents: AnyObject {
+    func send(_ event: String, _ data: Any?)
+}
+
+/// What the app does for the platform UI outside the engine.
+@MainActor
+public protocol ShellServices: AnyObject {
+    /// Opens a link the UI may open: in the browser, or in the app.
+    func open(_ url: URL, inApp: Bool) async -> Bool
+    /// Shows the open source notices of what the app bundles.
+    func showLicenses() -> Bool
+    /// The user's language as the instance stores it, nil to follow the device.
+    func languageChanged(_ language: String?)
+}
+
+/// Answers the `hatch.host.*` calls of one engine of the platform UI, for
+/// the role the host started it in and for that engine's whole life
+/// (`docs/platform-ui-host.md`). The app registers a handler only for the
+/// calls `handled` lists: any other call is one the host does not handle.
+@MainActor
+public final class PlatformEngineHost {
+    /// A refused call: NSH rejects it with this message.
+    public struct Refusal: Error, Equatable, CustomStringConvertible {
+        public let message: String
+        public var description: String { message }
+        public init(message: String) { self.message = message }
+    }
+
+    /// The optional capabilities this host implements.
+    public static let implemented: Set<HostContract.Capability> = [
+        .urlOpen, .sessionSignOut, .theme, .language, .licenses, .instances, .instancesChoose,
+    ]
+
+    /// Calls this host does not serve yet: no engine gets them, whatever
+    /// its role, and `hello` lists no capability for them.
+    public static let notServed: Set<HostContract.Call> = [
+        .appsOpen, .appsAttach, .appsClose, .widgetsUnits, .widgetsRefresh, .cameraCapture, .pushGet, .pushSet,
+        .pushOpenSettings,
+    ]
+
+    public let role: HostContract.Role
+    private let instances: InstanceHost
+    private let client: InstanceClient
+    private weak var events: EngineEvents?
+    private weak var services: ShellServices?
+    private let hostVersion: String
+    /// False once the engine stopped: its late calls change nothing.
+    public private(set) var running = true
+    /// The theme sent last, and the newest read under way.
+    private var theme: [String: Any]?
+    private var themeRead: Task<Void, Never>?
+    private var themeReads = 0
+
+    public init(
+        role: HostContract.Role, instances: InstanceHost, client: InstanceClient, events: EngineEvents,
+        services: ShellServices, hostVersion: String
+    ) {
+        self.role = role
+        self.instances = instances
+        self.client = client
+        self.events = events
+        self.services = services
+        self.hostVersion = hostVersion
+    }
+
+    /// The calls the engine may make: the app registers handlers for these
+    /// only.
+    public var handled: [HostContract.Call] {
+        HostContract.Call.allCases.filter {
+            !Self.notServed.contains($0) && HostContract.allows($0, role: role, implemented: Self.implemented)
+        }
+    }
+
+    private var origin: String? {
+        if case .signedIn(let origin) = role { return origin }
+        return nil
+    }
+
+    /// Ends the engine's part: nothing it asked for afterwards runs.
+    public func stop() {
+        running = false
+        themeRead?.cancel()
+        if role == .picker { instances.cancelSignIn() }
+    }
+
+    /// Starts reading the instance's theme, before the engine asks for it.
+    public func start() {
+        refreshTheme()
+    }
+
+    // MARK: - Calls
+
+    public func answer(_ call: HostContract.Call, _ data: Any?) async throws -> Any? {
+        guard running, handled.contains(call) else { throw Refusal(message: "\(call.rawValue) is not handled here.") }
+        let input = data as? [String: Any] ?? [:]
+        switch call {
+        case .hello:
+            return HostContract.hello(
+                role: role, implemented: Self.implemented, hostName: "Hatch", hostVersion: hostVersion)
+        case .sessionGet:
+            return origin.map { instances.sessionAnswer(for: $0) } ?? NSNull()
+        case .sessionExpired:
+            sessionExpired(input)
+            return nil
+        case .sessionSignOut:
+            return await signOut()
+        case .urlOpen:
+            return ["opened": await open(input)]
+        case .themeChanged:
+            refreshTheme()
+            return nil
+        case .languageChanged:
+            services?.languageChanged(input["language"] as? String)
+            return nil
+        case .licensesShow:
+            return ["opened": services?.showLicenses() ?? false]
+        case .instancesChoose:
+            instances.delegate?.instanceHost(start: .picker)
+            return ["opened": true]
+        case .instancesList:
+            return instances.list()
+        case .instancesAdd:
+            return await instances.add(try text(input, "origin"))
+        case .instancesRemove:
+            return await instances.remove(try text(input, "origin"))
+        case .instancesSelect:
+            return instances.select(try text(input, "origin"))
+        case .signInBegin:
+            return await instances.beginSignIn(try text(input, "origin"))
+        case .signInCancel:
+            instances.cancelSignIn(try text(input, "attemptId"))
+            return nil
+        case .themeGet:
+            await themeRead?.value
+            return ["ok": true, "theme": theme ?? NSNull()] as [String: Any]
+        case .navSetTitle, .navSetRoute:
+            // The platform UI draws its own title and keeps its own route.
+            return ["ok": true]
+        case .navOpen:
+            return [
+                "ok": false,
+                "error": ["code": "unimplemented", "message": "The platform UI opens Apps itself."],
+            ] as [String: Any]
+        case .appsOpen, .appsAttach, .appsClose, .widgetsUnits, .widgetsRefresh, .cameraCapture, .pushGet, .pushSet,
+            .pushOpenSettings:
+            throw Refusal(message: "\(call.rawValue) is not handled here.")
+        }
+    }
+
+    private func text(_ input: [String: Any], _ key: String) throws -> String {
+        guard let value = input[key] as? String, value.utf8.count <= 2048 else {
+            throw Refusal(message: "\(key) must be a string.")
+        }
+        return value
+    }
+
+    /// The UI's report of a refused token: matched by the token, the origin
+    /// compared once written the same way.
+    private func sessionExpired(_ input: [String: Any]) {
+        guard let origin, let token = input["token"] as? String,
+            let reported = (input["origin"] as? String).flatMap(InstanceOrigin.normalize), reported == origin,
+            instances.expire(origin: origin, token: token)
+        else { return }
+        instances.delegate?.instanceHost(start: .picker)
+    }
+
+    /// `session.signOut`: the push registration, the session on the
+    /// instance, the App sessions (none run yet), then `session.changed`
+    /// with `null`; the picker starts once the UI has the answer.
+    private func signOut() async -> Any {
+        guard let origin else { return ["signedOut": false] }
+        await instances.signOut(origin: origin)
+        guard running else { return ["signedOut": true] }
+        events?.send(HostContract.Event.sessionChanged.rawValue, NSNull())
+        instances.delegate?.instanceHost(start: .picker)
+        return ["signedOut": true]
+    }
+
+    private func open(_ input: [String: Any]) async -> Bool {
+        guard let text = input["url"] as? String, text.utf8.count <= 8192, let url = URL(string: text),
+            let scheme = url.scheme?.lowercased(), ["https", "http", "mailto", "tel"].contains(scheme)
+        else { return false }
+        let inApp = input["mode"] as? String == "inApp" && (scheme == "https" || scheme == "http")
+        return await services?.open(url, inApp: inApp) ?? false
+    }
+
+    // MARK: - Theme
+
+    /// Reads the user's theme again and sends it if it is still the newest.
+    public func refreshTheme() {
+        guard running, let origin, let token = instances.session(for: origin)?.token else { return }
+        themeReads += 1
+        let read = themeReads
+        let previous = themeRead
+        themeRead = Task { [weak self, client] in
+            let fetched = await client.theme(origin, token: token)
+            await previous?.value
+            guard let self, self.running, read == self.themeReads, let fetched else { return }
+            self.theme = fetched
+            self.events?.send(HostContract.Event.theme.rawValue, ["theme": fetched])
+        }
+    }
+
+    // MARK: - From the host
+
+    /// A sign-in the picker started ended.
+    public func signInEnded(_ attemptId: String, outcome: String) {
+        guard running, role == .picker else { return }
+        events?.send(HostContract.Event.signInEnded.rawValue, ["attemptId": attemptId, "outcome": outcome])
+    }
+
+    /// The app came back to the foreground: asks the instance whether the
+    /// session still stands. A refusal ends it (the picker starts); no
+    /// answer keeps it; a renamed user is sent along.
+    public func checkSession() async {
+        guard running, let origin, let token = instances.session(for: origin)?.token else { return }
+        let check = await client.checkSession(origin, token: token)
+        guard running, instances.session(for: origin)?.token == token else { return }
+        switch check {
+        case .refused:
+            if instances.expire(origin: origin, token: token) { instances.delegate?.instanceHost(start: .picker) }
+        case .user(let user):
+            guard instances.session(for: origin)?.user != user else { return }
+            instances.update(user: user, for: origin)
+            events?.send(HostContract.Event.sessionChanged.rawValue, instances.sessionAnswer(for: origin))
+        case .unknown:
+            break
+        }
+    }
+}

@@ -25,6 +25,7 @@ validators are in `app/host/contract.ts`; keep the two in step.
 | `scripts/prepare.ts`     | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored).                 |
 | `scripts/dev-sign-in.ts` | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                                        |
 | `scripts/identity.ts`    | The package's NSH id and the version string that signs its host contract (see "The instance's package").                                       |
+| `origin-vectors.json`    | Addresses and the origin each names (or `null`), as `instanceOrigin` writes them; the UI's tests and every native host read them.              |
 
 The package is an NSH app root, not a pnpm workspace member. Each entry
 picks its host adapter, so the harness's credential code never reaches the
@@ -257,12 +258,13 @@ request while signed out. It writes the origin as the URL standard writes
 an origin (`new URL(origin).origin`: lower case, no default port, an IPv4
 address in dotted decimal, an IPv6 address compressed), so `https://127.1`
 and `https://127.0.0.1` are one instance, and compares every other origin
-(a response's, a link's) written the same way. Every request carries the
-token, so the origin must be HTTPS; plain `http://` is taken only for
-`localhost`, `127.0.0.1` and `[::1]`, which never leave the device. The
-desktop app takes it there, the Mobile app only in development builds, and
-both refuse `http://` on a LAN address. Any other `http://` origin is an
-invalid answer.
+(a response's, a link's) written the same way. A host writes origins the
+same way: `origin-vectors.json` holds the cases both must agree on. Every
+request carries the token, so the origin must be HTTPS; plain `http://` is
+taken only for `localhost`, `127.0.0.1` and `[::1]`, which never leave the
+device. The desktop app takes it there, the Mobile and iOS apps only in
+development builds, and all refuse `http://` on a LAN address. Any other
+`http://` origin is an invalid answer.
 
 #### `hatch.host.session.expired` (post)
 

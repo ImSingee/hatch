@@ -1,0 +1,371 @@
+import Foundation
+import HatchAppCore
+
+/// Where the host keeps the saved instances: their list (no secrets) and a
+/// session token per origin (the Keychain in the app).
+public protocol InstanceStorage: AnyObject {
+    func loadRecords() -> Data?
+    func saveRecords(_ data: Data)
+    func token(for origin: String) -> String?
+    func setToken(_ token: String?, for origin: String)
+}
+
+/// Time for the sign-in's polling, replaceable in tests.
+public protocol HostClock: Sendable {
+    func now() -> Date
+    func sleep(seconds: Double) async
+}
+
+public struct SystemClock: HostClock {
+    public init() {}
+    public func now() -> Date { Date() }
+    public func sleep(seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1e9))
+    }
+}
+
+/// What the instance host asks of the app.
+@MainActor
+public protocol InstanceHostDelegate: AnyObject {
+    /// Stop the running engine (ending its App sessions) and start one for
+    /// `role`, after the call that asked has answered.
+    func instanceHost(start role: HostContract.Role)
+    /// A sign-in the picker started ended: send `signIn.ended`.
+    func instanceHost(signInEnded attemptId: String, outcome: String)
+    /// Before a session is revoked by a sign-out or a removal: drop the
+    /// device's push registration there (step 1 of `session.signOut`).
+    func instanceHost(willSignOut origin: String, token: String) async
+    /// The instance was forgotten: drop its cached platform UI package and
+    /// the platform UI's storage for that origin.
+    func instanceHost(removed origin: String)
+}
+
+/// The saved instances and their sessions, and the instance picker's calls
+/// (`docs/platform-ui-host.md`, "The instance picker"). The app answers the
+/// picker's calls through it only from the engine it started as the picker.
+@MainActor
+public final class InstanceHost {
+    /// How long a sign-out or a removal waits for the instance to revoke the
+    /// session: less than the UI waits for the answer (30 seconds).
+    public static let revokeDeadline: TimeInterval = 20
+
+    struct Entry: Codable, Equatable {
+        var origin: String
+        var user: HostUser?
+        var expired: Bool
+    }
+
+    struct Saved: Codable, Equatable {
+        var instances: [Entry] = []
+        var current: String?
+    }
+
+    public weak var delegate: InstanceHostDelegate?
+    private let storage: InstanceStorage
+    private let client: InstanceClient
+    private let clock: HostClock
+    /// Plain `http://` on loopback (development builds only).
+    private let allowLoopbackHTTP: Bool
+    private var saved = Saved()
+
+    private struct Attempt {
+        let id: String
+        let origin: String
+    }
+
+    private var attempt: Attempt?
+    private var attempts = 0
+
+    public init(
+        storage: InstanceStorage, client: InstanceClient, clock: HostClock = SystemClock(),
+        allowLoopbackHTTP: Bool
+    ) {
+        self.storage = storage
+        self.client = client
+        self.clock = clock
+        self.allowLoopbackHTTP = allowLoopbackHTTP
+        load()
+    }
+
+    // MARK: - State
+
+    private func load() {
+        guard let data = storage.loadRecords(), let decoded = try? JSONDecoder().decode(Saved.self, from: data)
+        else { return }
+        var instances: [Entry] = []
+        for entry in decoded.instances {
+            guard let origin = InstanceOrigin.normalize(entry.origin), origin == entry.origin, takes(origin),
+                !instances.contains(where: { $0.origin == origin })
+            else { continue }
+            instances.append(entry)
+        }
+        saved = Saved(
+            instances: instances,
+            current: decoded.current.flatMap { current in instances.contains { $0.origin == current } ? current : nil })
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(saved) { storage.saveRecords(data) }
+    }
+
+    /// Plain http (loopback only) in development builds; a build that
+    /// takes none also drops an http instance another build saved.
+    private func takes(_ origin: String) -> Bool {
+        allowLoopbackHTTP || origin.hasPrefix("https://")
+    }
+
+    private func index(_ origin: String) -> Int? { saved.instances.firstIndex { $0.origin == origin } }
+
+    /// Moves an instance to the top, as the one used last.
+    private func use(_ origin: String) {
+        guard let at = index(origin) else { return }
+        let entry = saved.instances.remove(at: at)
+        saved.instances.insert(entry, at: 0)
+        saved.current = origin
+    }
+
+    /// The engine to start at launch: the instance used last if it has a
+    /// session, else the picker.
+    public var launchRole: HostContract.Role {
+        if let current = saved.current, session(for: current) != nil { return .signedIn(origin: current) }
+        return .picker
+    }
+
+    /// The instance's session: its token and user, while it has one.
+    public func session(for origin: String) -> (token: String, user: HostUser)? {
+        guard let at = index(origin), !saved.instances[at].expired, let user = saved.instances[at].user,
+            let token = storage.token(for: origin), SessionToken.isValid(token)
+        else { return nil }
+        return (token, user)
+    }
+
+    /// `session.get`'s answer for an engine of `origin`.
+    public func sessionAnswer(for origin: String) -> Any {
+        guard let session = session(for: origin) else { return NSNull() }
+        return ["origin": origin, "token": session.token, "user": session.user.json] as [String: Any]
+    }
+
+    /// The user's name and email changed on the instance (the foreground
+    /// check read them).
+    public func update(user: HostUser, for origin: String) {
+        guard let at = index(origin), saved.instances[at].user != user else { return }
+        saved.instances[at].user = user
+        persist()
+    }
+
+    /// The instance refused `token`: the session ended. Answers whether it
+    /// was the saved session (a refusal of an older token changes nothing).
+    @discardableResult
+    public func expire(origin: String, token: String) -> Bool {
+        guard let at = index(origin), storage.token(for: origin) == token else { return false }
+        storage.setToken(nil, for: origin)
+        saved.instances[at].expired = true
+        persist()
+        return true
+    }
+
+    /// Signs out of `origin` as `session.signOut` does: the push registration,
+    /// then the session on the instance (offline, it forgets the session
+    /// anyway). The instance stays saved, signed out.
+    public func signOut(origin: String) async {
+        guard let token = storage.token(for: origin) else { return }
+        await delegate?.instanceHost(willSignOut: origin, token: token)
+        await client.revoke(origin, token: token, timeout: Self.revokeDeadline)
+        // Gone already if another sign-out or a sign-in replaced it meanwhile.
+        if storage.token(for: origin) == token { storage.setToken(nil, for: origin) }
+        if let at = index(origin) {
+            saved.instances[at].user = nil
+            saved.instances[at].expired = false
+            persist()
+        }
+    }
+
+    // MARK: - The picker's calls
+
+    private func shown(_ entry: Entry) -> [String: Any] {
+        let signedIn = storage.token(for: entry.origin) != nil && !entry.expired
+        return [
+            "origin": entry.origin,
+            "user": signedIn ? (entry.user?.json ?? NSNull()) : NSNull(),
+            "expired": entry.expired,
+        ]
+    }
+
+    private func error(_ code: String, _ message: String) -> [String: Any] {
+        ["error": ["code": code, "message": message]]
+    }
+
+    public func list() -> [String: Any] {
+        ["instances": saved.instances.map(shown), "current": saved.current as Any? ?? NSNull()]
+    }
+
+    /// Checks an address and saves it.
+    public func add(_ typed: String) async -> [String: Any] {
+        guard let origin = InstanceOrigin.normalize(typed), takes(origin)
+        else { return error("invalid_origin", "Enter the instance's https:// address.") }
+        if let at = index(origin) { return ["instance": shown(saved.instances[at])] }
+        switch await client.probe(origin) {
+        case .ok: break
+        case .unreachable: return error("unreachable", "No answer from the instance.")
+        case .notHatch: return error("not_hatch", "This address is not a Hatch instance.")
+        }
+        // Saved meanwhile by another call.
+        if let at = index(origin) { return ["instance": shown(saved.instances[at])] }
+        let entry = Entry(origin: origin, user: nil, expired: false)
+        saved.instances.insert(entry, at: 0)
+        persist()
+        return ["instance": shown(entry)]
+    }
+
+    /// Signs out there first, cancels a sign-in under way to it, then
+    /// forgets the instance with its session.
+    public func remove(_ origin: String) async -> [String: Any] {
+        guard index(origin) != nil else { return ["removed": false] }
+        if let attempt, attempt.origin == origin { cancelSignIn(attempt.id) }
+        await signOut(origin: origin)
+        guard let at = index(origin) else { return ["removed": false] }
+        saved.instances.remove(at: at)
+        if saved.current == origin { saved.current = nil }
+        // A session saved while the sign-out waited on the instance.
+        if let late = storage.token(for: origin) {
+            Task { [client] in await client.revoke(origin, token: late) }
+        }
+        storage.setToken(nil, for: origin)
+        persist()
+        delegate?.instanceHost(removed: origin)
+        return ["removed": true]
+    }
+
+    public func select(_ origin: String) -> [String: Any] {
+        guard index(origin) != nil else { return error("not_found", "This instance is not saved.") }
+        guard session(for: origin) != nil else { return error("signed_out", "Sign in to this instance first.") }
+        use(origin)
+        persist()
+        delegate?.instanceHost(start: .signedIn(origin: origin))
+        return ["selected": true]
+    }
+
+    /// Starts the device login to a saved instance; one at a time.
+    public func beginSignIn(_ origin: String) async -> [String: Any] {
+        guard index(origin) != nil else { return error("not_found", "This instance is not saved.") }
+        if let attempt { cancelSignIn(attempt.id) }
+        attempts += 1
+        let id = "sign-in-\(attempts)-\(UUID().uuidString.prefix(8))"
+        attempt = Attempt(id: id, origin: origin)
+        let answer = await client.requestDeviceCode(origin)
+        guard live(id) else {
+            return error("cancelled", "The sign-in was given up.")
+        }
+        guard case .code(let code) = answer,
+            let page = SignInPage.check(origin: origin, page: code.verificationUrl, userCode: code.userCode)
+        else {
+            attempt = nil
+            return answer == .unreachable
+                ? error("unreachable", "No answer from the instance.")
+                : error("refused", "The instance did not start a sign-in. It may be too old for this app.")
+        }
+        let expiresAt = clock.now().addingTimeInterval(TimeInterval(code.expiresIn))
+        Task { [weak self] in
+            await self?.follow(id: id, origin: origin, code: code, expiresAt: expiresAt)
+        }
+        return [
+            "attemptId": id, "userCode": code.userCode, "verificationUrl": page,
+            "expiresAt": Int64((expiresAt.timeIntervalSince1970 * 1000).rounded()),
+        ]
+    }
+
+    /// Stops polling; a token that still arrives is revoked, never saved.
+    public func cancelSignIn(_ attemptId: String) {
+        guard attempt?.id == attemptId else { return }
+        attempt = nil
+    }
+
+    /// Gives up the sign-in under way, if any: the picker that began it is
+    /// gone, and an approval must not switch the app on its own.
+    public func cancelSignIn() {
+        attempt = nil
+    }
+
+    private func live(_ id: String) -> Bool { attempt?.id == id }
+
+    private func ended(_ id: String, _ outcome: String) {
+        guard live(id) else { return }
+        attempt = nil
+        delegate?.instanceHost(signInEnded: id, outcome: outcome)
+    }
+
+    /// Polls until the user approves, declines or the request expires, then
+    /// checks the session and the instance's host contract before it saves it.
+    private func follow(id: String, origin: String, code: InstanceClient.DeviceCode, expiresAt: Date) async {
+        var interval = Double(code.interval)
+        while clock.now() < expiresAt {
+            await clock.sleep(seconds: min(interval, max(0, expiresAt.timeIntervalSince(clock.now()))))
+            guard live(id) else { return }
+            if clock.now() >= expiresAt { break }
+            // A poll under way runs to its answer.
+            let poll = await client.poll(origin, deviceCode: code.deviceCode)
+            guard live(id) else {
+                if case .approved(let token) = poll { await client.revoke(origin, token: token) }
+                return
+            }
+            switch poll {
+            case .pending, .unavailable: continue
+            case .slowDown:
+                interval += 5
+                continue
+            case .denied: return ended(id, "denied")
+            case .expired: return ended(id, "expired")
+            case .failed: return ended(id, "failed")
+            case .approved(let token):
+                return await approved(id: id, origin: origin, token: token)
+            }
+        }
+        ended(id, "expired")
+    }
+
+    private func approved(id: String, origin: String, token: String) async {
+        let check = await client.checkSession(origin, token: token)
+        guard live(id) else { return void(await client.revoke(origin, token: token)) }
+        guard case .user(let user) = check else {
+            await client.revoke(origin, token: token)
+            return ended(id, "failed")
+        }
+        // An instance whose platform UI needs another host contract: the
+        // session goes before anything uses it.
+        let major = await client.platformUiMajor(origin, token: token)
+        guard live(id) else { return void(await client.revoke(origin, token: token)) }
+        if let major, major != HostContract.major {
+            await client.revoke(origin, token: token)
+            return ended(id, major > HostContract.major ? "too_new" : "too_old")
+        }
+        guard let at = index(origin) else {
+            await client.revoke(origin, token: token)
+            return ended(id, "failed")
+        }
+        let previous = storage.token(for: origin)
+        storage.setToken(token, for: origin)
+        // A session the device cannot keep (no Keychain) is given back
+        // rather than run once and lost.
+        let kept = storage.token(for: origin)
+        guard kept == token else {
+            await client.revoke(origin, token: token)
+            // Nor is the session it replaced, once the write dropped it.
+            if let previous, kept != previous {
+                await client.revoke(origin, token: previous)
+            }
+            return ended(id, "failed")
+        }
+        // A session the instance still had for this device is replaced.
+        if let previous, previous != token {
+            Task { [client] in await client.revoke(origin, token: previous) }
+        }
+        saved.instances[at].user = user
+        saved.instances[at].expired = false
+        use(origin)
+        persist()
+        ended(id, "signed_in")
+        delegate?.instanceHost(start: .signedIn(origin: origin))
+    }
+
+    private func void(_: Bool) {}
+}
