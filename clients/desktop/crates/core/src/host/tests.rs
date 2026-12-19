@@ -906,6 +906,32 @@ fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
 }
 
 #[test]
+fn engines_reach_the_shell_in_the_order_they_start() {
+    let fx = fixture();
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                for _ in 0..200 {
+                    fx.host.start(Role::Picker);
+                }
+            });
+        }
+    });
+    let starts: Vec<u64> = fx
+        .shell
+        .0
+        .lock()
+        .unwrap()
+        .starts
+        .iter()
+        .map(|s| s.id.0)
+        .collect();
+    assert!(starts.is_sorted(), "out of order");
+    let current = fx.host.state().engine.as_ref().map(|(id, _)| *id);
+    assert_eq!(Some(fx.engine()), current);
+}
+
+#[test]
 fn url_open_takes_only_links_a_chat_may_open() {
     let fx = fixture();
     let engine = fx.engine();

@@ -49,8 +49,9 @@ pub struct EngineStart {
 /// The platform layer: engines, windows and the system.
 pub trait Shell: Send + Sync + 'static {
     /// Stops the engine running now, if any, and starts `start`'s. Called
-    /// after the call that caused the switch was answered; the platform
-    /// layer runs it on its UI thread.
+    /// after the call that caused the switch was answered, in the order of
+    /// the engines' ids, while the host holds its state: it must not call
+    /// the host back, and hands the work to the platform layer's UI thread.
     fn start_engine(&self, start: EngineStart);
     /// Sends event `name` to `engine`, if it still runs.
     fn send(&self, engine: EngineId, name: &str, data: Value);
@@ -240,8 +241,10 @@ impl<S: Shell> Host<S> {
     /// [`Self::start`], if `from` is still the engine running (`None`:
     /// whichever runs); whether it started.
     fn start_from(&self, from: Option<EngineId>, role: Role) -> bool {
-        let start = {
-            let mut state = self.state();
+        // The shell hears of the start under the same lock that numbered
+        // it, so starts reach it in the order the host made them.
+        let mut state = self.state();
+        {
             if from.is_some_and(|from| state.engine.as_ref().map(|(id, _)| *id) != Some(from)) {
                 return false;
             }
@@ -256,10 +259,10 @@ impl<S: Shell> Host<S> {
                 state.theme = None;
             }
             state.engine = Some((id, role.clone()));
-            EngineStart { id, role }
-        };
-        log::info!("hatch: engine {} starts {:?}", start.id.0, start.role);
-        self.shell.start_engine(start);
+            log::info!("hatch: engine {} starts {:?}", id.0, role);
+            self.shell.start_engine(EngineStart { id, role });
+        }
+        drop(state);
         true
     }
 
