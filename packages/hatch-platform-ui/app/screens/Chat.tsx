@@ -1,6 +1,8 @@
 /**
- * A chat: the thread of messages, the Agent's live reply and its question,
- * and the composer with attachments. It fills its pane (`ListDetailPage`'s
+ * A chat: the thread of messages, the Agent's live reply, its question
+ * and its request for environment values, the replay of a failed turn,
+ * the messages waiting while it works, and the composer with attachments
+ * and the model. It fills its pane (`ListDetailPage`'s
  * `detailScroll={false}`).
  */
 import { t } from 'nsh/i18n';
@@ -30,6 +32,7 @@ import type { ChatState, Upload } from './chat-state';
 import type { Ctx } from './context';
 import { errorText } from './context';
 import { openableLink } from '../core/links';
+import { EnvCard, ModelMenu, PendingTray, RetryRow } from './chat-parts';
 
 function noticeText(notice: NoticeKind, detail: string | null): string {
   switch (notice) {
@@ -45,8 +48,6 @@ function noticeText(notice: NoticeKind, detail: string | null): string {
       return detail ? t('chat.failedWith', { detail }) : t('chat.failed');
     case 'cut_short':
       return t('chat.cutShort');
-    case 'needs_environment':
-      return t('chat.needsEnvironment', { detail: detail ?? '' });
     case 'reconnecting':
       return t('chat.reconnecting');
   }
@@ -246,6 +247,20 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
         />
       );
     }
+    if (kind === 'env')
+      return (
+        <EnvCard
+          chat={chat}
+          item={() => item() as Extract<ChatItem, { kind: 'env' }>}
+        />
+      );
+    if (kind === 'retry')
+      return (
+        <RetryRow
+          chat={chat}
+          retry={() => (item() as Extract<ChatItem, { kind: 'retry' }>).retry}
+        />
+      );
     if (kind === 'notice') {
       const notice = () => item() as Extract<ChatItem, { kind: 'notice' }>;
       return (
@@ -292,12 +307,16 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
           </If>
         }
       />
+      <PendingTray chat={chat} />
       <Composer
         label={t('chat.message')}
-        placeholder={t('chat.placeholder')}
+        placeholder={
+          chat.running() ? t('chat.placeholderRunning') : t('chat.placeholder')
+        }
         value={chat.text()}
         onChange={(value) => chat.text.set(value)}
         running={chat.running()}
+        sendWhileRunning
         onStop={() => {
           chat.stop().catch((error) => Toast.error(errorText(error)));
         }}
@@ -305,15 +324,18 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
         onRemoveAttachment={chat.removeUpload}
         disabled={chat.detail() === null}
         tools={
-          <Menu
-            label={t('chat.attach')}
-            icon={IconPaperclip}
-            items={props.ctx.host.sources().map((source) => ({
-              label: SOURCE_LABEL[source](),
-              icon: SOURCE_ICON[source],
-              onSelect: () => pick(source),
-            }))}
-          />
+          <>
+            <Menu
+              label={t('chat.attach')}
+              icon={IconPaperclip}
+              items={props.ctx.host.sources().map((source) => ({
+                label: SOURCE_LABEL[source](),
+                icon: SOURCE_ICON[source],
+                onSelect: () => pick(source),
+              }))}
+            />
+            <ModelMenu ctx={props.ctx} chat={chat} />
+          </>
         }
         onSend={(text) =>
           chat.send(text).catch((error) => {

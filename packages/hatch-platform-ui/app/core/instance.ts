@@ -49,14 +49,18 @@ import type { ReplyAnswers } from './shared/reply.gen';
 import { readEventStream, streamRunEvents } from './stream';
 import type { StreamOptions, StreamResult } from './stream';
 import {
-  readDefaultModel,
+  readModelCatalog,
+  readPending,
   readSessionDetail,
   readSessionPage,
   record,
 } from './types';
 import type {
   AskAnswer,
+  MessageMode,
+  ModelCatalog,
   ModelSelection,
+  PendingMessages,
   SessionDetail,
   SessionPage,
   StoredAttachment,
@@ -78,6 +82,16 @@ export type RunCreated = {
   startedAt: string;
   userTurn: number | null;
 };
+
+/** The tray after a change to it, and the run that change started. */
+export type PendingResult = {
+  pending: PendingMessages;
+  startedRunId: string | null;
+};
+
+/** An environment value the Agent asked for, as the user gives it.
+ * `secret` keeps it from the model (the Web's "Keep private"). */
+export type EnvEntry = { key: string; value: string; secret: boolean };
 
 /** A photo the model sees, as the run API takes it. */
 export type MessageImage = { data: string; mimeType: string };
@@ -115,6 +129,22 @@ function originOf(url: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** The run a start or a retry answered; `null` when unreadable. */
+function runCreated(answer: unknown): RunCreated | null {
+  if (
+    !record(answer) ||
+    typeof answer.runId !== 'string' ||
+    !/^[A-Za-z0-9_-]{1,256}$/.test(answer.runId) ||
+    typeof answer.startedAt !== 'string'
+  )
+    return null;
+  return {
+    runId: answer.runId,
+    startedAt: answer.startedAt,
+    userTurn: typeof answer.userTurn === 'number' ? answer.userTurn : null,
+  };
 }
 
 function pathId(id: string): string {
@@ -478,8 +508,9 @@ export class Instance {
     );
   }
 
-  async defaultModel(signal?: AbortSignal): Promise<ModelSelection | null> {
-    return readDefaultModel(
+  /** The models messages can use and the instance's default. */
+  async modelCatalog(signal?: AbortSignal): Promise<ModelCatalog> {
+    return readModelCatalog(
       await this.rpc('AgentService', 'GetModelCatalog', {}, signal),
     );
   }
@@ -499,15 +530,7 @@ export class Instance {
     try {
       answer = await this.post(
         '/api/agent/runs',
-        {
-          sessionId,
-          providerId: message.providerId,
-          modelId: message.modelId,
-          clientMessageId: message.clientMessageId,
-          content: message.text ? [{ type: 'text', text: message.text }] : [],
-          attachmentIds: message.attachmentIds,
-          ...(message.images.length ? { images: message.images } : {}),
-        },
+        { sessionId, ...this.messageBody(message) },
         signal,
       );
     } catch (error) {
@@ -522,21 +545,233 @@ export class Instance {
       throw error;
     }
     if (record(answer) && answer.queued === true) return null;
-    if (
-      !record(answer) ||
-      typeof answer.runId !== 'string' ||
-      !/^[A-Za-z0-9_-]{1,256}$/.test(answer.runId) ||
-      typeof answer.startedAt !== 'string'
-    )
+    const run = runCreated(answer);
+    if (!run)
       throw new UiError(
         'ambiguous_run',
         'The instance sent an invalid run. Read the chat before sending again.',
       );
+    return run;
+  }
+
+  /** The body of a new message, as the run and tray routes take it. */
+  private messageBody(message: NewMessage) {
     return {
-      runId: answer.runId,
-      startedAt: answer.startedAt,
-      userTurn: typeof answer.userTurn === 'number' ? answer.userTurn : null,
+      providerId: message.providerId,
+      modelId: message.modelId,
+      clientMessageId: message.clientMessageId,
+      content: message.text ? [{ type: 'text', text: message.text }] : [],
+      attachmentIds: message.attachmentIds,
+      ...(message.images.length ? { images: message.images } : {}),
     };
+  }
+
+  /** The tray after a change, as the instance answers it. */
+  private pendingResult(answer: unknown): PendingResult {
+    const started = record(answer) ? answer.startedRunId : undefined;
+    if (
+      !record(answer) ||
+      !record(answer.pending) ||
+      (started !== undefined &&
+        started !== null &&
+        (typeof started !== 'string' ||
+          !/^[A-Za-z0-9_-]{1,256}$/.test(started)))
+    )
+      throw new UiError(
+        'invalid_response',
+        'The instance sent an invalid message list.',
+      );
+    return {
+      pending: readPending(answer.pending),
+      startedRunId: typeof started === 'string' ? started : null,
+    };
+  }
+
+  /**
+   * Sends a message while the chat's run works: it waits in the chat's
+   * tray and is delivered in the user's queue or steer mode (an idle chat
+   * takes it at once: `startedRunId`). A request whose answer is lost may
+   * have queued it: that is `ambiguous_run`, as for `createRun`.
+   */
+  async enqueueMessage(
+    sessionId: string,
+    message: NewMessage,
+    signal?: AbortSignal,
+  ): Promise<PendingResult> {
+    let answer: unknown;
+    try {
+      answer = await this.post(
+        `/api/agent/sessions/${pathId(sessionId)}/pending`,
+        this.messageBody(message),
+        signal,
+      );
+    } catch (error) {
+      if (
+        error instanceof UiError &&
+        (error.code === 'network' || error.code === 'invalid_response')
+      )
+        throw new UiError(
+          'ambiguous_run',
+          'The message may have been queued. Read the chat before sending again.',
+        );
+      throw error;
+    }
+    try {
+      return this.pendingResult(answer);
+    } catch {
+      throw new UiError(
+        'ambiguous_run',
+        'The instance sent an invalid message list. Read the chat before sending again.',
+      );
+    }
+  }
+
+  /** Changes a waiting message: its text (its photos and files stay) or
+   * how it is delivered. */
+  async updatePendingMessage(
+    sessionId: string,
+    messageId: string,
+    change: { text: string } | { mode: MessageMode },
+    signal?: AbortSignal,
+  ): Promise<PendingResult> {
+    return this.pendingResult(
+      await this.request(
+        `/api/agent/sessions/${pathId(sessionId)}/pending/${pathId(messageId)}`,
+        {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(
+            'text' in change
+              ? { content: [{ type: 'text', text: change.text }] }
+              : { mode: change.mode },
+          ),
+          signal,
+        },
+        (response) => this.json(response),
+      ),
+    );
+  }
+
+  async cancelPendingMessage(
+    sessionId: string,
+    messageId: string,
+    signal?: AbortSignal,
+  ): Promise<PendingResult> {
+    return this.pendingResult(
+      await this.request(
+        `/api/agent/sessions/${pathId(sessionId)}/pending/${pathId(messageId)}`,
+        { method: 'DELETE', signal },
+        (response) => this.json(response),
+      ),
+    );
+  }
+
+  /** Stops the running reply and starts a run with this message. */
+  async sendPendingNow(
+    sessionId: string,
+    messageId: string,
+    signal?: AbortSignal,
+  ): Promise<PendingResult> {
+    return this.pendingResult(
+      await this.post(
+        `/api/agent/sessions/${pathId(sessionId)}/pending/${pathId(messageId)}/send-now`,
+        {},
+        signal,
+      ),
+    );
+  }
+
+  /** Delivers a paused tray again. */
+  async resumePending(
+    sessionId: string,
+    signal?: AbortSignal,
+  ): Promise<PendingResult> {
+    return this.pendingResult(
+      await this.post(
+        `/api/agent/sessions/${pathId(sessionId)}/pending/resume`,
+        {},
+        signal,
+      ),
+    );
+  }
+
+  /**
+   * Replays the chat's failed turn (`GetSession`'s `retry`) with `model`.
+   * `revision` is the chat's `updatedAt` the retry was offered on: a
+   * chat that changed since answers `conflict`. A lost answer is
+   * `ambiguous_run`.
+   */
+  async retryRun(
+    sessionId: string,
+    revision: string,
+    model: ModelSelection,
+    signal?: AbortSignal,
+  ): Promise<RunCreated> {
+    let answer: unknown;
+    try {
+      answer = await this.post(
+        '/api/agent/runs',
+        {
+          sessionId,
+          retry: true,
+          expectedSessionUpdatedAt: revision,
+          providerId: model.providerId,
+          modelId: model.modelId,
+        },
+        signal,
+      );
+    } catch (error) {
+      if (
+        error instanceof UiError &&
+        (error.code === 'network' || error.code === 'invalid_response')
+      )
+        throw new UiError(
+          'ambiguous_run',
+          'The run may have started. Read the chat before retrying.',
+        );
+      throw error;
+    }
+    const run = runCreated(answer);
+    if (!run)
+      throw new UiError(
+        'ambiguous_run',
+        'The instance sent an invalid run. Read the chat before retrying.',
+      );
+    return run;
+  }
+
+  /** Stops the chat's scheduled automatic retry. */
+  async stopAutoRetry(sessionId: string, signal?: AbortSignal): Promise<void> {
+    await this.request(
+      `/api/agent/sessions/${pathId(sessionId)}/auto-retry`,
+      { method: 'DELETE', signal },
+      (response) => this.json(response),
+    );
+  }
+
+  /**
+   * Gives the run the environment values it asked for. They go to this
+   * route only, in this request's body, and nothing keeps or logs them:
+   * the instance's answers carry no value either.
+   */
+  async submitEnvironment(
+    runId: string,
+    requestId: string,
+    entries: readonly EnvEntry[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.post(
+      `/api/agent/runs/${pathId(runId)}/env`,
+      {
+        requestId,
+        entries: entries.map((entry) => ({
+          key: entry.key,
+          value: entry.value,
+          secret: entry.secret,
+        })),
+      },
+      signal,
+    );
   }
 
   async cancelRun(runId: string, signal?: AbortSignal): Promise<void> {

@@ -60,8 +60,10 @@ Tests:
 
 - `nsh test app/agent.test.tsx` plays a host (`OpenOptions.host.handlers`)
   and a stubbed instance on every look: paging and unread, rename and delete,
-  answering a question and following the reply, contract and sign-out
-  refusals. `test/nsh.test.ts` runs it, and `nsh check` on both entries, from
+  answering a question and following the reply, the message tray (queue,
+  edit, steer, send now, cancel, resume), environment values (given or
+  declined, kept nowhere), retrying a failed turn, picking a model, and
+  contract and sign-out refusals. `test/nsh.test.ts` runs it, and `nsh check` on both entries, from
   Vitest in a fresh copy.
 - `nsh test app/apps.test.tsx` plays a host that runs Apps: opening an
   App into the host's view and closing it, the host ending a session, the
@@ -587,10 +589,30 @@ known only at run time; the host may narrow it to the signed-in origin.
   when the stream connects, then `notification.*` events by id. They keep
   the stream, the unread count and an open notification current, and the
   UI connects again after a failure, waiting longer each time.
-- The run routes under `/api/agent/*`, which the Mobile app also uses:
-  start a run, cancel it, answer a question, upload attachments, and follow
-  the event stream (`GET /api/agent/runs/:id/events?after=<seq>`), which
-  resumes after the last sequence number when the connection breaks.
+- The run routes under `/api/agent/*`, which the Web and Mobile apps also
+  use: start a run, cancel it, answer a question, upload attachments, and
+  follow the event stream (`GET /api/agent/runs/:id/events?after=<seq>`),
+  which resumes after the last sequence number when the connection breaks.
+  A message sent while a run works goes to the chat's tray
+  (`POST /api/agent/sessions/:id/pending`), which `GetSession` returns;
+  the tray's messages are edited (text only, as on Mobile) or switched
+  between queue and steer with `PATCH`, cancelled with `DELETE`, sent now
+  with `POST .../pending/:messageId/send-now`, and a paused tray goes on
+  with `POST .../pending/resume`. Retrying a failed turn is
+  `POST /api/agent/runs` with `retry: true`, and stopping the automatic
+  retry `GetSession` reports is `DELETE /api/agent/sessions/:id/auto-retry`.
+- Environment values a run asks for go only to
+  `POST /api/agent/runs/:id/env`, each with the Agent's or the user's
+  `secret` choice. They are typed into secure fields, held in memory only
+  while the run waits, and never written to NSH storage, logged or put in
+  the transcript. The instance has no route to decline a request: declining
+  stops the reply, after a confirmation that says so.
+- The model of a new chat is the one last picked on this device (NSH
+  storage, keyed by origin and user, as the Web keeps it per browser) when
+  the catalog still offers it, else the instance's default. A reply uses
+  the chat's own model unless the user picks another for it; the pick
+  covers only the model, and the instance keeps the chat's thinking
+  level.
 
 Unread state is per device. The UI stores in NSH storage when each chat
 was last opened on this device, keyed by origin and user. A chat is unread
@@ -1079,10 +1101,8 @@ here rather than patched one at a time.
 Not in this slice:
 
 - signing in inside the UI (hosts sign in natively);
-- the pending tray (edit, steer, send now);
-- answering an environment-value request (shown as a notice);
-- retry;
-- choosing a model other than the default;
+- choosing a thinking level (the chat's own, or the model's default, is
+  kept);
 - settings;
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
 - contracts 1.2 and 1.3 in a real host: only the dev harness's mock host plays them

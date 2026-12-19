@@ -121,8 +121,71 @@
     "failed": "运行失败。",
     "failedWith": "运行失败：%{detail}",
     "cutShort": "回复达到模型的输出上限，被截断了。",
-    "needsEnvironment": "Agent 需要环境变量，请在网页上填写：%{detail}",
     "reconnecting": "正在重新连接…",
+    "placeholderRunning": "Agent 工作时也可以发消息",
+    "model": "模型",
+    "modelChoice": "%{provider} · %{model}",
+    "pending": {
+      "paused": "上一条回复已停止，这些消息已暂停，恢复后才会发送。",
+      "resume": "恢复",
+      "queue": "排队",
+      "steer": "插话",
+      "toSteer": "改为插入当前回复",
+      "toQueue": "改为在当前回复后发送",
+      "attachmentsOnly": "仅附件",
+      "attachments": {
+        "one": "1 个附件",
+        "other": "%{count} 个附件"
+      },
+      "actions": "消息操作",
+      "edit": "编辑消息",
+      "editTitle": "编辑消息",
+      "editField": "消息内容",
+      "sendNow": "停止回复并立即发送",
+      "cancel": "取消消息",
+      "sending": "发送中…",
+      "failed": "无法修改这条消息"
+    },
+    "env": {
+      "title": "Agent 需要环境变量",
+      "note": "所有值都会保存在这个对话的工作区。开启“保密”后，这个表单不会把值发给 AI，但 Agent 的命令仍然可以使用。只有不敏感的配置才应关闭保密：明文值会发给 AI 并保留在对话记录中。",
+      "keepPrivate": "保密 %{key}",
+      "privateDescription": "保存供 Agent 命令使用，不发给 AI。",
+      "sharedDescription": "明文值会发给 AI，并保留在对话记录中。",
+      "variableCount": {
+        "one": "1 个变量",
+        "other": "%{count} 个变量"
+      },
+      "valueCount": {
+        "one": "1 个值",
+        "other": "%{count} 个值"
+      },
+      "summaryPrivate": "将保密保存%{variables}，不会有值发给 AI。",
+      "summaryShared": "将保存%{variables}，其中%{values}会发给 AI 并保留在对话记录中。",
+      "save": "保存%{variables}，向 AI 公开 %{shared} 个",
+      "saved": "环境变量已保存",
+      "notSaved": "环境变量未保存",
+      "gone": "Agent 已不再等待这些值。",
+      "decline": "拒绝",
+      "declineTitle": "拒绝并停止回复？",
+      "declineDescription": "没有这些值 Agent 无法继续，拒绝会停止这次回复。你输入的内容不会被发送。",
+      "declineConfirm": "拒绝并停止"
+    },
+    "retry": {
+      "retry": "重试",
+      "now": "立即重试",
+      "stop": "停止自动重试",
+      "in": "%{remaining} 后自动重试 · 第 %{attempt} / %{max} 次",
+      "due": "正在重试 · 第 %{attempt} / %{max} 次",
+      "waitingForRunner": "Agent Runner 重新连接后自动重试 · 第 %{attempt} / %{max} 次",
+      "exhausted": {
+        "one": "自动重试 1 次后已停止。",
+        "other": "自动重试 %{count} 次后已停止。"
+      },
+      "stopped": "已停止自动重试。",
+      "failed": "无法重试",
+      "stopFailed": "无法停止自动重试"
+    },
     "tool": {
       "list_files": "列出文件",
       "read_file": "读取文件",
@@ -151,8 +214,9 @@
     "unauthenticated": "登录已过期，请在应用中重新登录。",
     "ambiguous": "消息可能已经发出。再次发送前请先查看对话。",
     "noModel": "实例上还没有配置模型。请在网页的设置中添加。",
-    "modelUnavailable": "这条消息所用的模型已不可用。再次发送即可改用当前的默认模型。",
+    "modelUnavailable": "这条消息所用的模型已不可用。请换一个模型，或再次发送以改用对话的模型或实例的默认模型。",
     "notFound": "此对话已不存在。",
+    "conflict": "对话在此期间有变化，请查看后再试。",
     "linkNotOpened": "这台设备上没有应用能打开这个链接。",
     "linkBlocked": "聊天里的这个链接不能打开。",
     "redirectBlocked": "实例返回了重定向，请求不会跟随。请检查实例地址。",

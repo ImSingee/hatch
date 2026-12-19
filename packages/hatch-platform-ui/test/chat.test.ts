@@ -380,6 +380,42 @@ describe('stored transcript', () => {
     ).toBe(false);
   });
 
+  it('says a turn failed only while its latest run did, and not twice', () => {
+    const run = (
+      id: string,
+      status: 'failed' | 'interrupted' | 'running',
+      minute: number,
+    ) => ({
+      id,
+      status,
+      userTurn: 1,
+      startedAt: `2026-12-07T09:0${minute}:00.000Z`,
+      completedAt: null,
+      error: `${id} failed.`,
+    });
+    const notices = (rows: ReturnType<typeof storedItems>) =>
+      rows.filter((row) => row.key === 'm:notice/5.run');
+    // The retry failed too: its error is the one shown.
+    expect(
+      notices(
+        storedItems(messages, [run('r2', 'failed', 2), run('r1', 'failed', 1)]),
+      ),
+    ).toMatchObject([{ notice: 'failed', detail: 'r2 failed.' }]);
+    // A retry is working: the old failure is gone.
+    expect(
+      notices(
+        storedItems(messages, [
+          run('r1', 'failed', 1),
+          run('r2', 'running', 2),
+        ]),
+      ),
+    ).toEqual([]);
+    // The live reply shows how its own run ended.
+    expect(
+      notices(storedItems(messages, [run('r1', 'interrupted', 1)], 'r1')),
+    ).toEqual([]);
+  });
+
   it('puts a failure under the message that started its turn', () => {
     // Turn 0 took a steered message; turn 1's run failed before replying.
     const steered: JsonValue[] = [
@@ -447,6 +483,74 @@ describe('instance answers', () => {
       messages: [],
       activeRun: null,
       runs: [],
+      pending: { paused: false, messages: [] },
+      retry: null,
+      serverTime: null,
+    });
+    // A tray and an automatic retry, with their defaults left out.
+    expect(
+      readSessionDetail({
+        session: {
+          id: 'c1',
+          updatedAt: '2026-12-07T05:57:44.940Z',
+          pending: {
+            messages: [
+              { id: 'p1', content: [{ type: 'text', text: 'Water them.' }] },
+              {
+                id: 'p2',
+                mode: 'steer',
+                status: 'sending',
+                text: 'Label them.',
+                content: [
+                  { type: 'text', text: 'Label them.' },
+                  { type: 'image', mimeType: 'image/png' },
+                ],
+                images: [{ mimeType: 'image/png' }],
+                attachments: [{ id: 'f1', name: 'jars.csv' }],
+              },
+              // A state this UI does not know is not editable.
+              { id: 'p3', status: 'parked', content: [] },
+            ],
+          },
+          retry: { runId: 'r1', maxAttempts: 3, nextRetryAt: 'soon' },
+          serverTime: '2026-12-07T05:58:00.000Z',
+        },
+      }),
+    ).toMatchObject({
+      pending: {
+        paused: false,
+        messages: [
+          {
+            id: 'p1',
+            mode: 'queue',
+            status: 'pending',
+            plainText: true,
+            text: '',
+            images: 0,
+            files: [],
+          },
+          {
+            id: 'p2',
+            mode: 'steer',
+            status: 'sending',
+            plainText: false,
+            text: 'Label them.',
+            images: 1,
+            files: ['jars.csv'],
+          },
+          { id: 'p3', status: 'claimed' },
+        ],
+      },
+      retry: {
+        runId: 'r1',
+        userTurn: 0,
+        attempt: 0,
+        maxAttempts: 3,
+        // A time it cannot read is no time.
+        nextRetryAt: null,
+        waitingForRunner: false,
+      },
+      serverTime: '2026-12-07T05:58:00.000Z',
     });
     expect(
       readSessionDetail({

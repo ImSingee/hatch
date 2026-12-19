@@ -77,6 +77,47 @@ export type RunTiming = {
   error: string | null;
 };
 
+/** How a message sent while a run works is delivered: `queue` as its
+ * own message after the reply, `steer` into the running reply. */
+export type MessageMode = 'queue' | 'steer';
+
+/** A message sent while a run worked that is not delivered yet. */
+export type PendingMessage = {
+  id: string;
+  mode: MessageMode;
+  /** `pending` can be edited, cancelled or sent now; `claimed` is being
+   * handed to the running run; `sending` is starting its own run. */
+  status: 'pending' | 'claimed' | 'sending';
+  /** Only text: the UI edits it (mentions and files are edited on the
+   * web, as on Mobile). */
+  plainText: boolean;
+  /** Display text; resource mentions read as `@name`. */
+  text: string;
+  images: number;
+  files: string[];
+};
+
+/** The chat's tray: undelivered messages in send order. */
+export type PendingMessages = {
+  /** Delivery stopped after the user stopped a run or a run failed for
+   * good: the messages wait until the user resumes. */
+  paused: boolean;
+  messages: PendingMessage[];
+};
+
+/** The latest failed run whose turn a retry replays (`AgentRetryState`). */
+export type RetryState = {
+  runId: string;
+  userTurn: number;
+  /** Consecutive failed runs; the scheduled retry is this attempt. */
+  attempt: number;
+  maxAttempts: number;
+  /** When the automatic retry starts; null once stopped or exhausted. */
+  nextRetryAt: string | null;
+  /** The automatic retry waits for the Agent Runner to settle the run. */
+  waitingForRunner: boolean;
+};
+
 export type SessionDetail = {
   id: string;
   title: string;
@@ -86,9 +127,26 @@ export type SessionDetail = {
   messages: JsonValue[];
   activeRun: ActiveRun | null;
   runs: RunTiming[];
+  /** An instance from before the tray reads as an empty one. */
+  pending: PendingMessages;
+  retry: RetryState | null;
+  /** The instance's clock when it answered, for the retry countdown. */
+  serverTime: string | null;
 };
 
 export type ModelSelection = { providerId: string; modelId: string };
+
+/** A model a message can use (`GetModelCatalog`). */
+export type ModelChoice = ModelSelection & {
+  name: string;
+  providerName: string;
+};
+
+/** The models the instance offers, by provider, and its default. */
+export type ModelCatalog = {
+  models: ModelChoice[];
+  defaultModel: ModelSelection | null;
+};
 
 /** An uploaded file, as the instance keeps it with a message. */
 export type StoredAttachment = {
@@ -236,6 +294,60 @@ function readPendingEnv(value: unknown): PendingEnv | null {
   };
 }
 
+const MODES: readonly MessageMode[] = ['queue', 'steer'];
+const PENDING_STATUSES: readonly PendingMessage['status'][] = [
+  'pending',
+  'claimed',
+  'sending',
+];
+
+export function readPending(value: unknown): PendingMessages {
+  if (value === undefined || value === null)
+    return { paused: false, messages: [] };
+  if (!record(value)) throw invalid('message tray');
+  return {
+    paused: value.paused === true,
+    messages: list(value.messages, 'message tray').map((item) => {
+      if (!record(item)) throw invalid('waiting message');
+      const status = item.status ?? 'pending';
+      const content = list(item.content, 'waiting message');
+      return {
+        id: id(item.id, 'waiting message id'),
+        mode: MODES.includes(item.mode as MessageMode)
+          ? (item.mode as MessageMode)
+          : 'queue',
+        // A newer instance's state the UI does not know: not editable.
+        status: PENDING_STATUSES.includes(status as PendingMessage['status'])
+          ? (status as PendingMessage['status'])
+          : 'claimed',
+        plainText: content.every(
+          (part) => record(part) && part.type === 'text',
+        ),
+        text: text(item.text, 'waiting message'),
+        images: list(item.images, 'waiting message images').length,
+        files: list(item.attachments, 'waiting message files').map((file) =>
+          record(file) && typeof file.name === 'string' ? file.name : '',
+        ),
+      };
+    }),
+  };
+}
+
+function readRetry(value: unknown): RetryState | null {
+  if (value === undefined || value === null) return null;
+  if (!record(value)) throw invalid('retry');
+  const next = optionalText(value.nextRetryAt, 'retry time');
+  return {
+    runId: id(value.runId, 'run id'),
+    userTurn: count(value.userTurn, 'user turn'),
+    attempt: count(value.attempt, 'retry attempt'),
+    maxAttempts: count(value.maxAttempts, 'retry attempts'),
+    nextRetryAt:
+      next !== null && Number.isFinite(Date.parse(next)) ? next : null,
+    waitingForRunner: value.waitingForRunner === true,
+  };
+}
+
 function runStatus(value: unknown): RunStatus {
   if (!RUN_STATUSES.includes(value as RunStatus)) throw invalid('run status');
   return value as RunStatus;
@@ -279,7 +391,41 @@ export function readSessionDetail(value: unknown): SessionDetail {
         error: optionalText(run.error, 'run error'),
       };
     }),
+    pending: readPending(session.pending),
+    retry: readRetry(session.retry),
+    serverTime:
+      typeof session.serverTime === 'string' &&
+      Number.isFinite(Date.parse(session.serverTime))
+        ? session.serverTime
+        : null,
   };
+}
+
+/** The models of `GetModelCatalog`, in the instance's order, and its
+ * default (else the first model). */
+export function readModelCatalog(value: unknown): ModelCatalog {
+  if (!record(value)) throw invalid('model catalog');
+  const models: ModelChoice[] = [];
+  for (const provider of list(value.providers, 'providers')) {
+    if (!record(provider) || typeof provider.id !== 'string' || !provider.id)
+      continue;
+    const providerName =
+      typeof provider.name === 'string' && provider.name
+        ? provider.name
+        : provider.id;
+    for (const model of list(provider.models, 'models'))
+      if (record(model) && typeof model.modelId === 'string' && model.modelId)
+        models.push({
+          providerId: provider.id,
+          modelId: model.modelId,
+          name:
+            typeof model.name === 'string' && model.name
+              ? model.name
+              : model.modelId,
+          providerName,
+        });
+  }
+  return { models, defaultModel: readDefaultModel(value) };
 }
 
 /** The model a new message uses (`GetModelCatalog`): the instance's

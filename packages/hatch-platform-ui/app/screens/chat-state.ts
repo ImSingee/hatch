@@ -1,22 +1,52 @@
 /**
  * One open chat: its stored transcript, the run it follows live, the
- * question it asks, the attachments of the next message and sending.
+ * question and the environment request it shows, the attachments and the
+ * model of the next message, sending (into the chat's tray while a run
+ * works), the tray's messages and replaying a failed turn.
  */
 import { batch, cleanup, computed, effect, signal, untracked } from 'nsh';
 import { UiError, UnauthenticatedError } from '../core/errors';
 import type { AskDraft } from '@hatch/ui';
-import type { MessageImage, RunCreated } from '../core/instance';
-import type { ModelSelection } from '../core/types';
+import type {
+  EnvEntry,
+  MessageImage,
+  NewMessage,
+  PendingResult,
+  RunCreated,
+} from '../core/instance';
+import type {
+  MessageMode,
+  ModelSelection,
+  PendingMessage,
+  PendingMessages,
+} from '../core/types';
 import { initialStreamState, reduceStreamEvent } from '../core/stream';
 import type { StreamState } from '../core/stream';
 import { newestAnswers } from '../core/promises';
-import { askKey, liveItems, replySaved, storedItems } from '../core/transcript';
+import {
+  askKey,
+  envKey,
+  liveItems,
+  replySaved,
+  storedItems,
+  userMessageIndex,
+} from '../core/transcript';
 import type { ChatItem } from '../core/transcript';
 import type { AskAnswer, SessionDetail } from '../core/types';
 import type { LocalFile } from '../host/api';
 import { base64Of } from '../host/picker';
 import type { Ctx } from './context';
 import { isCancelled, randomId } from './context';
+import { sameModel } from './models-state';
+
+/** What the user typed for one environment request, in memory only: never
+ * stored, logged or sent anywhere but the request's run. `private` keeps
+ * a value from the model, as the Web's "Keep private" (by key, else what
+ * the Agent asked for). */
+export type EnvDraft = {
+  values: Record<string, string>;
+  private: Record<string, boolean>;
+};
 
 /** A file of the next message. */
 export type Upload = {
@@ -95,6 +125,11 @@ const SETTLE_DELAYS_MS = [0, 1000, 2000, 4000, 8000];
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 5000, 10_000];
 /** Waits before reading a chat again after a read of a change failed. */
 const CHANGE_RETRY_DELAYS_MS = [2000, 5000, 15_000, 30_000];
+/** Reads of an idle chat whose tray waits: the instance starts the run
+ * that delivers it on its own. */
+const DELIVERY_DELAYS_MS = [1500, 1500, 3000, 5000, 10_000];
+/** After a scheduled automatic retry is due, the chat is read again. */
+const AUTO_RETRY_READ_MS = 1500;
 
 const modelKey = (model: ModelSelection) =>
   JSON.stringify([model.providerId, model.modelId]);
@@ -128,6 +163,20 @@ export function createChat(
    * when the pane crosses the wide/narrow width. */
   const text = signal('');
   const askDrafts = signal<Record<string, AskDraft>>({});
+  /** The model the user picked for this chat's next messages; `null`
+   * replies with the chat's own (`detail`), else the instance's default. */
+  const picked = signal<ModelSelection | null>(null);
+  /** A change to the tray is out: one at a time. */
+  const trayBusy = signal(false);
+  /** The environment values typed, by request: see `EnvDraft`. */
+  const envDrafts = signal<Record<string, EnvDraft>>({});
+  /** The environment request whose values are being sent. */
+  const envSending = signal<string | null>(null);
+  const retrying = signal(false);
+  const stoppingRetry = signal(false);
+  /** The instance's clock minus this device's, from the chat's last read:
+   * the automatic retry's time is the instance's. */
+  const clockOffset = signal(0);
   let alive = true;
   let following: string | null = null;
   let controller: AbortController | null = null;
@@ -152,12 +201,22 @@ export function createChat(
   const sources = new Map<string, LocalFile>();
   const uploadControllers = new Map<string, AbortController>();
   const lifetime = new AbortController();
+  /** Changes to the tray made here: a read that began before one shows
+   * the tray that change answered with, not its own older one. */
+  let trayWrites = 0;
+  let deliveryTimer: ReturnType<typeof setTimeout> | undefined;
+  let deliveryWaits = 0;
+  let autoRetryTimer: ReturnType<typeof setTimeout> | undefined;
 
   cleanup(() => {
     alive = false;
     lifetime.abort();
     controller?.abort();
     for (const upload of uploadControllers.values()) upload.abort();
+    clearTimeout(deliveryTimer);
+    clearTimeout(autoRetryTimer);
+    // The typed secrets go with the chat.
+    envDrafts.set({});
   });
 
   /** Waits for the host to replace the token the instance refused: `true`
@@ -193,14 +252,22 @@ export function createChat(
   /** The chat as this read found it; `null` when it failed, or when a read
    * started after it already answered. */
   async function reload(): Promise<SessionDetail | null> {
+    const writes = trayWrites;
     try {
-      const next = await readChat();
+      let next = await readChat();
       if (!alive || next === null) return null;
+      if (writes !== trayWrites)
+        next = { ...next, pending: untracked(detail)?.pending ?? next.pending };
+      const read = next;
       batch(() => {
-        detail.set(next);
+        detail.set(read);
         loadError.set(null);
-        settleLive(next);
+        if (read.serverTime)
+          clockOffset.set(Date.parse(read.serverTime) - Date.now());
+        settleLive(read);
       });
+      watchDelivery(read);
+      watchAutoRetry(read);
       return next;
     } catch (error) {
       if (!alive || isCancelled(error)) return null;
@@ -289,6 +356,51 @@ export function createChat(
     if (following !== runId) return;
     following = null;
     readPendingChange();
+    const now = untracked(detail);
+    if (now) watchDelivery(now);
+  }
+
+  /**
+   * An idle chat whose tray waits (not paused): the instance starts the
+   * run that delivers it on its own, so the chat is read until that run
+   * shows (and is followed) or the tray empties.
+   */
+  function watchDelivery(next: SessionDetail) {
+    if (deliveryTimer !== undefined || following !== null) return;
+    if (
+      next.activeRun ||
+      next.pending.paused ||
+      next.pending.messages.length === 0
+    ) {
+      deliveryWaits = 0;
+      return;
+    }
+    const delay =
+      DELIVERY_DELAYS_MS[
+        Math.min(deliveryWaits, DELIVERY_DELAYS_MS.length - 1)
+      ];
+    deliveryWaits += 1;
+    deliveryTimer = setTimeout(() => {
+      deliveryTimer = undefined;
+      if (alive && following === null) void open();
+    }, delay);
+  }
+
+  /** A scheduled automatic retry starts a run on the instance: the chat is
+   * read once it is due, to follow it. */
+  function watchAutoRetry(next: SessionDetail) {
+    clearTimeout(autoRetryTimer);
+    autoRetryTimer = undefined;
+    const at = next.retry?.nextRetryAt;
+    if (!at || next.activeRun) return;
+    const due = Date.parse(at) - untracked(clockOffset) - Date.now();
+    autoRetryTimer = setTimeout(
+      () => {
+        autoRetryTimer = undefined;
+        if (alive && following === null) void open();
+      },
+      Math.max(0, due) + AUTO_RETRY_READ_MS,
+    );
   }
 
   /** Follows a run's events, replaying them from the start, and
@@ -429,6 +541,17 @@ export function createChat(
     return detail()?.activeRun != null;
   });
 
+  /** The failed turn a retry replays, as the instance offers it, while
+   * nothing runs and its message is still in the transcript. */
+  const retryable = computed(() => {
+    const current = detail();
+    const retry = current?.retry;
+    if (!current || !retry || running()) return null;
+    return userMessageIndex(current.messages, retry.userTurn) === -1
+      ? null
+      : retry;
+  });
+
   /** The rows the thread shows. */
   const items = computed<ChatItem[]>(() => {
     const current = detail();
@@ -437,13 +560,15 @@ export function createChat(
     // The run followed live tells how it ended itself.
     const rows = storedItems(
       current.messages,
-      current.runs.filter((run) => run.id !== shown?.runId),
+      current.runs,
+      shown?.runId ?? null,
     );
     const answered = new Set(Object.keys(answers()));
     const active = current.activeRun;
     if (active?.answeredAskId) answered.add(active.answeredAskId);
     if (shown) rows.push(...liveItems(shown.runId, shown.state, answered));
-    // Before the replay reaches it, the open question comes from the chat.
+    // Before the replay reaches them, the open question and environment
+    // request come from the chat.
     if ((!shown || shown.state.lastSeq === 0) && active?.pendingAsk)
       rows.push({
         kind: 'ask',
@@ -452,6 +577,15 @@ export function createChat(
         questions: active.pendingAsk.questions,
         answered: answered.has(active.pendingAsk.askId),
       });
+    if ((!shown || shown.state.lastSeq === 0) && active?.pendingEnvRequest)
+      rows.push({
+        kind: 'env',
+        key: envKey(active.id, active.pendingEnvRequest.requestId),
+        runId: active.id,
+        ...active.pendingEnvRequest,
+      });
+    const retry = retryable();
+    if (retry) rows.push({ kind: 'retry', key: `retry/${retry.runId}`, retry });
     if (reconnecting())
       rows.push({
         kind: 'notice',
@@ -461,6 +595,70 @@ export function createChat(
       });
     return rows;
   });
+
+  /** The tray as it shows: a message the live reply already took in
+   * leaves it before the chat is read again. */
+  const pending = computed<PendingMessages>(() => {
+    const tray = detail()?.pending ?? { paused: false, messages: [] };
+    const blocks = live()?.state.blocks ?? [];
+    const taken = new Set(
+      blocks.flatMap((block) => (block.kind === 'steer' ? [block.id] : [])),
+    );
+    return taken.size
+      ? {
+          ...tray,
+          messages: tray.messages.filter((message) => !taken.has(message.id)),
+        }
+      : tray;
+  });
+
+  /** The model the next message uses, as the picker shows it: the one
+   * picked here, else the chat's own; `null` is the instance's default. */
+  const model = computed<ModelSelection | null>(() => {
+    const chosen = picked();
+    if (chosen) return chosen;
+    const current = detail();
+    return current?.providerId && current.modelId
+      ? { providerId: current.providerId, modelId: current.modelId }
+      : null;
+  });
+
+  /** The user picked a model for this chat's next messages; new chats on
+   * this device start with it too. */
+  function pick(next: ModelSelection) {
+    picked.set(next);
+    ctx.models.remember(next);
+  }
+
+  /** The model of a message about to go: the one picked here, else the
+   * chat's own unless the instance refused it, else the default. */
+  async function nextModel(): Promise<{
+    model: ModelSelection;
+    pickedHere: boolean;
+  }> {
+    const chosen = untracked(picked);
+    if (chosen) return { model: chosen, pickedHere: true };
+    const chat = untracked(detail);
+    const own =
+      chat?.providerId && chat.modelId
+        ? { providerId: chat.providerId, modelId: chat.modelId }
+        : null;
+    const current =
+      own && modelKey(own) !== refusedModel
+        ? own
+        : await ctx.models.defaultModel();
+    if (!current) throw new UiError('no_model', 'The instance has no model.');
+    return { model: current, pickedHere: false };
+  }
+
+  /** The instance no longer offers `refused`: a model picked here is
+   * dropped (the user sees the refusal and the picker go back), the chat's
+   * own gives way to the default. The catalog is read again. */
+  function modelRefused(refused: ModelSelection) {
+    if (sameModel(untracked(picked), refused)) picked.set(null);
+    else refusedModel = modelKey(refused);
+    void ctx.models.load().catch(() => undefined);
+  }
 
   async function answer(askId: string, given: AskAnswer[]) {
     const runId = live()?.runId ?? detail()?.activeRun?.id;
@@ -614,38 +812,40 @@ export function createChat(
     return ids as string[];
   }
 
+  /** The tray after a change made here, and the run it started. */
+  function applyPending(result: PendingResult) {
+    trayWrites += 1;
+    const current = untracked(detail);
+    if (current) detail.set({ ...current, pending: result.pending });
+    if (result.startedRunId) {
+      void follow(result.startedRunId);
+      onChange();
+    }
+  }
+
   /**
    * Sends a message. `false` keeps the draft (the Composer's contract):
-   * the run did not start, or may have and the chat is read first.
+   * the message did not go, or may have and the chat is read first.
+   * While a run works it waits in the chat's tray and is delivered in the
+   * user's queue or steer mode, as on the Web and Mobile.
    */
   async function send(text: string): Promise<boolean> {
-    if (sending() || running()) return false;
+    if (sending()) return false;
     sending.set(true);
     try {
       const included = untracked(uploads).filter(ready);
       const key = JSON.stringify([text, included.map((upload) => upload.id)]);
-      // A new draft replies with the chat's own model, as the Web and
-      // Mobile do: naming another would move the chat to it. A chat
-      // without one, or whose model the instance refused, takes the
-      // instance's current default. An unchanged draft goes again with
-      // its own, so it is the same message.
+      // A new draft replies with the model picked here, else the chat's
+      // own, as the Web and Mobile do: naming another would move the chat
+      // to it. A chat without one, or whose model the instance refused,
+      // takes the instance's current default. An unchanged draft goes
+      // again with its own, so it is the same message.
       if (draft?.key !== key)
         draft = { key, clientMessageId: randomId(), model: null };
-      if (!draft.model) {
-        const chat = untracked(detail);
-        const own =
-          chat?.providerId && chat.modelId
-            ? { providerId: chat.providerId, modelId: chat.modelId }
-            : null;
-        const current =
-          own && modelKey(own) !== refusedModel ? own : await ctx.model();
-        if (!current)
-          throw new UiError('no_model', 'The instance has no model.');
-        draft.model = current;
-      }
+      if (!draft.model) draft.model = (await nextModel()).model;
       const { clientMessageId, model } = draft;
       const files = included.filter((upload) => upload.storedId !== null);
-      const message = {
+      const message: NewMessage = {
         ...model,
         text,
         attachmentIds: await attachmentIdsFor(files, clientMessageId),
@@ -654,27 +854,37 @@ export function createChat(
         ),
         clientMessageId,
       };
-      // A model the instance no longer offers: the next send takes the
-      // current default (also when it was the chat's own). It keeps the id and the files, since an earlier
-      // copy of this send may still be on its way in; the instance leaves
-      // the model out of what makes two sends the same message, so it
-      // takes the message once either way.
-      const start = () =>
-        ctx.instance.createRun(sessionId, message).catch((error: unknown) => {
+      // While a run works the message joins the tray; an idle chat takes
+      // it at once. Every send of the draft goes the same way.
+      const queue = untracked(running);
+      // A model the instance no longer offers: the next send takes
+      // another. It keeps the id and the files, since an earlier copy of
+      // this send may still be on its way in; the instance leaves the
+      // model out of what makes two sends the same message, so it takes
+      // the message once either way.
+      const start = (): Promise<RunCreated | PendingResult | null> =>
+        (queue
+          ? ctx.instance.enqueueMessage(sessionId, message)
+          : ctx.instance.createRun(sessionId, message)
+        ).catch((error: unknown) => {
           if (
             error instanceof UiError &&
             error.code === 'model_unavailable' &&
             draft?.clientMessageId === clientMessageId
           ) {
-            refusedModel = modelKey(model);
+            modelRefused(model);
             draft.model = null;
           }
           throw error;
         });
-      let run: RunCreated | null;
+      let result: RunCreated | PendingResult | null;
       try {
-        run = await start();
+        result = await start();
       } catch (error) {
+        if (error instanceof UiError && error.code === 'conflict' && alive)
+          // A run started elsewhere meanwhile: the chat follows it, and
+          // the next send of the draft joins its tray.
+          await open();
         if (!(error instanceof UiError && error.code === 'ambiguous_run'))
           throw error;
         if (!alive) throw error;
@@ -685,7 +895,7 @@ export function createChat(
         // the first send's outcome if it arrived, so this never sends it
         // twice, and tells whether it did.
         try {
-          run = await start();
+          result = await start();
         } catch (again) {
           if (again instanceof UiError && again.code === 'ambiguous_run') {
             const next = alive ? await reload() : null;
@@ -704,14 +914,162 @@ export function createChat(
       }
       uploads.set(untracked(uploads).filter((upload) => !sent.has(upload.id)));
       if (!alive) return true;
+      if (result && 'pending' in result) {
+        applyPending(result);
+        void reload();
+        return true;
+      }
       const next = await reload();
-      const runId = run?.runId ?? next?.activeRun?.id;
+      const runId = result?.runId ?? next?.activeRun?.id;
       if (runId) void follow(runId);
       onChange();
       return true;
     } finally {
       sending.set(false);
       readPendingChange();
+    }
+  }
+
+  /** One change to the tray at a time; the chat is read after it, and
+   * after a failure (the message may have been delivered meanwhile). */
+  async function changeTray(
+    change: () => Promise<PendingResult>,
+  ): Promise<void> {
+    if (untracked(trayBusy)) return;
+    trayBusy.set(true);
+    try {
+      const result = await change();
+      if (!alive) return;
+      applyPending(result);
+    } finally {
+      trayBusy.set(false);
+      if (alive) void reload();
+    }
+  }
+
+  const editPending = (message: PendingMessage, text: string) =>
+    changeTray(() =>
+      ctx.instance.updatePendingMessage(sessionId, message.id, { text }),
+    );
+  const setPendingMode = (message: PendingMessage, mode: MessageMode) =>
+    changeTray(() =>
+      ctx.instance.updatePendingMessage(sessionId, message.id, { mode }),
+    );
+  const cancelPending = (message: PendingMessage) =>
+    changeTray(() => ctx.instance.cancelPendingMessage(sessionId, message.id));
+  /** Stops the running reply and sends this message now. */
+  const sendPendingNow = (message: PendingMessage) =>
+    changeTray(() => ctx.instance.sendPendingNow(sessionId, message.id));
+  const resumePending = () =>
+    changeTray(() => ctx.instance.resumePending(sessionId));
+
+  /** What is typed for one environment request. */
+  function setEnvDraft(
+    requestId: string,
+    change: (draft: EnvDraft) => EnvDraft,
+  ) {
+    const drafts = untracked(envDrafts);
+    envDrafts.set({
+      ...drafts,
+      [requestId]: change(drafts[requestId] ?? { values: {}, private: {} }),
+    });
+  }
+
+  /**
+   * Gives a run the environment values it asked for, each kept from the
+   * model unless the user turned that off. `true` once the run took them:
+   * what was typed is forgotten. A request that no longer waits is a
+   * `conflict` (the chat is read again).
+   */
+  async function submitEnv(
+    item: Extract<ChatItem, { kind: 'env' }>,
+  ): Promise<boolean> {
+    if (untracked(envSending) !== null) return false;
+    const typed = untracked(envDrafts)[item.requestId] ?? {
+      values: {},
+      private: {},
+    };
+    const entries: EnvEntry[] = item.variables.map((variable) => ({
+      key: variable.key,
+      value: typed.values[variable.key] ?? '',
+      secret: typed.private[variable.key] ?? variable.secret,
+    }));
+    envSending.set(item.requestId);
+    try {
+      await ctx.instance.submitEnvironment(item.runId, item.requestId, entries);
+      const rest = { ...untracked(envDrafts) };
+      delete rest[item.requestId];
+      envDrafts.set(rest);
+      return true;
+    } catch (error) {
+      if (alive && error instanceof UiError && error.code === 'conflict')
+        void reload();
+      throw error;
+    } finally {
+      envSending.set(null);
+    }
+  }
+
+  // Values typed for a run that ended are forgotten with it: once the
+  // chat has no active run and no live reply goes on (a stream that
+  // breaks off and replays keeps them).
+  effect(() => {
+    const shown = live();
+    const idle =
+      !detail()?.activeRun && (shown === null || shown.state.terminal !== null);
+    if (idle) untracked(() => envDrafts.set({}));
+  });
+
+  /** Replays the failed turn the instance offers with the model the next
+   * message would use. */
+  async function retry(): Promise<void> {
+    const current = untracked(detail);
+    const offered = untracked(retryable);
+    if (
+      !current ||
+      !offered ||
+      untracked(retrying) ||
+      untracked(sending) ||
+      untracked(running)
+    )
+      return;
+    retrying.set(true);
+    try {
+      const { model: chosen } = await nextModel();
+      let run: RunCreated;
+      try {
+        run = await ctx.instance.retryRun(sessionId, current.updatedAt, chosen);
+      } catch (error) {
+        if (error instanceof UiError && error.code === 'model_unavailable')
+          modelRefused(chosen);
+        // The chat changed (another device retried, or a run started), or
+        // the answer was lost: read it before anything else.
+        if (
+          alive &&
+          error instanceof UiError &&
+          (error.code === 'conflict' || error.code === 'ambiguous_run')
+        )
+          await open();
+        throw error;
+      }
+      if (!alive) return;
+      void follow(run.runId);
+      void reload();
+      onChange();
+    } finally {
+      retrying.set(false);
+    }
+  }
+
+  /** Stops the chat's scheduled automatic retry. */
+  async function stopAutoRetry(): Promise<void> {
+    if (untracked(stoppingRetry)) return;
+    stoppingRetry.set(true);
+    try {
+      await ctx.instance.stopAutoRetry(sessionId);
+    } finally {
+      stoppingRetry.set(false);
+      if (alive) void reload();
     }
   }
 
@@ -734,6 +1092,24 @@ export function createChat(
     attach,
     removeUpload,
     send,
+    model,
+    pick,
+    pending,
+    trayBusy,
+    editPending,
+    setPendingMode,
+    cancelPending,
+    sendPendingNow,
+    resumePending,
+    envDrafts,
+    envSending,
+    setEnvDraft,
+    submitEnv,
+    retrying,
+    stoppingRetry,
+    clockOffset,
+    retry,
+    stopAutoRetry,
   };
 }
 

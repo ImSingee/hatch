@@ -104,7 +104,8 @@ a pattern page or a `NavStack`.
   for screen readers. `ListDetailPage`'s `search` is such a field. Errors say what to do: "Enter a date
   after the start date", not "Invalid".
 - Pick the control by the data: `TextField` (with `kind` for email, URL,
-  password, phone, search), `TextArea`, `NumberField`, `Select` for one of
+  password, phone, search, or `secret` for a key or token that is hidden
+  but no password), `TextArea`, `NumberField`, `Select` for one of
   many, `RadioGroup` for one of a few that should all be visible, `Checkbox`
   for options set on submit, `Switch` for settings that apply at once,
   `Combobox` for searching many or choosing several, `DatePicker`, `Slider`
