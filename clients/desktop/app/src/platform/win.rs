@@ -133,7 +133,13 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
     ) {
         Ok(view) => view,
         Err(error) => {
+            // The engine before is gone and the host answers only the new
+            // one: no window to keep open. Say so, then quit.
             log::error!("hatch: the platform UI's view was not made: {error}");
+            alert(&format!(
+                "Hatch cannot show the platform UI and will quit: {error}"
+            ));
+            quit(1);
             return;
         }
     };
@@ -186,11 +192,16 @@ pub fn quit(code: u8) {
 
 pub fn fatal(message: &str) {
     eprintln!("Hatch cannot start: {message}");
+    alert(&format!("Hatch cannot start: {message}"));
+}
+
+/// An error dialog, modal.
+fn alert(text: &str) {
     // SAFETY: a modal message box with strings that live through it.
     unsafe {
         let _ = MessageBoxW(
             None,
-            &HSTRING::from(format!("Hatch cannot start: {message}")),
+            &HSTRING::from(text),
             w!("Hatch"),
             MB_OK | MB_ICONERROR,
         );
@@ -272,46 +283,51 @@ impl CredentialManager {
     }
 }
 
+/// One origin's records in the Credential Manager.
+struct OriginRecords<'a> {
+    store: &'a CredentialManager,
+    origin: &'a str,
+}
+
+impl chunks::Records for OriginRecords<'_> {
+    fn read(&self, index: usize) -> Result<Option<Vec<u8>>, String> {
+        self.store.read(self.origin, index)
+    }
+    fn write(&self, index: usize, blob: &[u8]) -> Result<(), String> {
+        self.store.write(self.origin, index, blob)
+    }
+    fn remove(&self, index: usize) -> Result<(), String> {
+        self.store.remove(self.origin, index)
+    }
+}
+
+impl CredentialManager {
+    fn records<'a>(&'a self, origin: &'a str) -> OriginRecords<'a> {
+        OriginRecords {
+            store: self,
+            origin,
+        }
+    }
+}
+
+/// The secret in records that `chunks` writes and reads: a new one commits
+/// with its head, and a failed write leaves the one before.
 impl Credentials for CredentialManager {
     fn get(&self, origin: &str) -> Result<Option<String>, String> {
-        let Some(first) = self.read(origin, 0)? else {
+        let Some(secret) = chunks::load(&self.records(origin))? else {
             return Ok(None);
         };
-        let Some((count, _)) = chunks::head(&first) else {
-            return Err("the saved session is unreadable".into());
-        };
-        let mut records = vec![first];
-        for record in 1..count {
-            match self.read(origin, record)? {
-                Some(bytes) => records.push(bytes),
-                None => return Err("the saved session is incomplete".into()),
-            }
-        }
-        let secret = chunks::join(&records).ok_or("the saved session is unreadable")?;
         String::from_utf8(secret)
             .map(Some)
             .map_err(|_| "the saved session is unreadable".to_owned())
     }
 
     fn set(&self, origin: &str, token: &str) -> Result<(), String> {
-        let records = chunks::split(token.as_bytes(), CREDENTIAL_CAPACITY)?;
-        // Records 1.. first: record 0 names them.
-        for (index, record) in records.iter().enumerate().skip(1) {
-            self.write(origin, index, record)?;
-        }
-        self.write(origin, 0, &records[0])?;
-        for stale in records.len()..chunks::MAX_RECORDS {
-            self.remove(origin, stale)?;
-        }
-        Ok(())
+        chunks::store(&self.records(origin), token.as_bytes(), CREDENTIAL_CAPACITY)
     }
 
     fn delete(&self, origin: &str) -> Result<(), String> {
-        // Record 0 first: without it the rest is never read.
-        for record in 0..chunks::MAX_RECORDS {
-            self.remove(origin, record)?;
-        }
-        Ok(())
+        chunks::erase(&self.records(origin))
     }
 }
 

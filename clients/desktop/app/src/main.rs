@@ -58,11 +58,14 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     )?;
     let (paths, credentials, smoke): (Paths, Arc<dyn Credentials>, _) = if smoke {
         let root = std::env::temp_dir().join(format!("hatch-desktop-smoke-{}", std::process::id()));
-        std::thread::spawn(|| {
+        // Its own thread, so it fires even when the UI thread hangs.
+        let scratch = root.clone();
+        std::thread::spawn(move || {
             std::thread::sleep(SMOKE_DEADLINE);
             eprintln!(
                 "hatch-desktop smoke: the platform UI did not answer within {SMOKE_DEADLINE:?}"
             );
+            let _ = std::fs::remove_dir_all(scratch);
             std::process::exit(1);
         });
         (

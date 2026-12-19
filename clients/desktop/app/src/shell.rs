@@ -16,7 +16,8 @@ pub type DesktopHost = Host<DesktopShell>;
 
 /// A smoke run (`HATCH_DESKTOP_SMOKE=1`) ends once the built-in UI has
 /// started and asked the host for its contract and the instances: the
-/// engine loaded, its calls reach the host and the answers reach it back.
+/// engine loaded, its calls reach the host, and the host replied to both.
+/// It does not wait for the UI to read the replies.
 #[derive(Default)]
 pub struct Smoke {
     hello: AtomicBool,
