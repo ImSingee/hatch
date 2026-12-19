@@ -162,6 +162,52 @@ jobs:
           go test ./...
           CGO_ENABLED=0 go build -trimpath .
 
+  ios-client:
+    name: iOS client
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+          cache: 'pnpm'
+
+      # The NSH SDK's Swift interface needs the Swift 6.4 compiler (Xcode
+      # 27): use the newest Xcode the runner has, and say so when it is too
+      # old.
+      - name: Select Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+          case "$(xcrun swift --version 2>&1)" in
+            *"Swift version 6.4"* | *"Swift version 6.5"* | *"Swift version 7."*) ;;
+            *) echo "The NSH SDK needs Swift 6.4 or newer (Xcode 27)." >&2; exit 1 ;;
+          esac
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      # The host logic: saved instances, the native sign-in, which calls each
+      # engine may make, and the origins the UI writes.
+      - name: Swift tests
+        working-directory: clients/ios/HatchShellCore
+        run: swift test
+
+      # The built-in platform UI built with the SDK's NSH, then the app for
+      # the Simulator.
+      - name: Build for the Simulator
+        run: clients/ios/scripts/build.sh
+
   mobile-native:
     name: Mobile native runtime core
     runs-on: ubuntu-latest

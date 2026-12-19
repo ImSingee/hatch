@@ -1,0 +1,91 @@
+# The Hatch iOS client: the platform UI on NSH in a native host.
+# `scripts/build.sh` fetches the NSH SDK, builds the built-in platform UI
+# into build/PlatformUI and generates Hatch.xcodeproj from this file.
+name: Hatch
+options:
+  bundleIdPrefix: app.hatch
+  deploymentTarget:
+    iOS: '16.4'
+  createIntermediateGroups: true
+packages:
+  HatchShellCore:
+    path: HatchShellCore
+  HatchAppRuntime:
+    path: ../../mobile/native/ios/HatchAppRuntime
+settings:
+  base:
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 4
+    SWIFT_VERSION: '5.0'
+    # Signing stays ad hoc or development; set DEVELOPMENT_TEAM to sign for a
+    # device.
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ${HATCH_IOS_TEAM}
+targets:
+  Hatch:
+    type: application
+    platform: iOS
+    sources:
+      - App/Sources
+      - App/Assets.xcassets
+      # The built-in platform UI (bytecode, its grant) and the notices,
+      # written by scripts/build.sh.
+      - path: build/PlatformUI
+        type: folder
+        buildPhase: resources
+      - path: build/Notices
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: HatchShellCore
+      - package: HatchAppRuntime
+    settings:
+      base:
+        # The Expo app's identifier: APNs credentials are issued for it, and
+        # this app replaces that one on the device.
+        PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile
+        PRODUCT_NAME: Hatch
+        TARGETED_DEVICE_FAMILY: '1,2'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Hatch
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: ''
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        UIViewControllerBasedStatusBarAppearance: true
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CADisableMinimumFrameDurationOnPhone: true
+        # Plain http reaches only this device's own loopback instance, and
+        # only in development builds (the host refuses it in Release).
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+schemes:
+  Hatch:
+    build:
+      targets:
+        Hatch: all
+    run:
+      config: Debug
+    archive:
+      config: Release

@@ -1,0 +1,23 @@
+// swift-tools-version:5.9
+// The iOS client's host logic that needs no UIKit and no NSH: the saved
+// instances and their sessions, the native sign-in, the `hatch.host.*`
+// contract (which calls each engine may make) and the checks the platform
+// UI's host owes it (`docs/platform-ui-host.md`). Foundation only, so
+// `swift test` runs it on any Mac (and Linux). The app target
+// (`clients/ios/App`) wires it to NSH and the Keychain.
+import PackageDescription
+
+let package = Package(
+    name: "HatchShellCore",
+    platforms: [.iOS("16.4"), .macOS(.v13)],
+    products: [.library(name: "HatchShellCore", targets: ["HatchShellCore"])],
+    dependencies: [.package(path: "../../../mobile/native/ios/HatchAppCore")],
+    targets: [
+        .target(
+            name: "HatchShellCore",
+            dependencies: [.product(name: "HatchAppCore", package: "HatchAppCore")]
+        ),
+        .testTarget(name: "HatchShellCoreTests", dependencies: ["HatchShellCore"]),
+    ],
+    swiftLanguageVersions: [.v5]
+)

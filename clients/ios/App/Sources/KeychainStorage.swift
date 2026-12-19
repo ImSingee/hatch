@@ -1,0 +1,57 @@
+import Foundation
+import HatchShellCore
+import OSLog
+import Security
+
+/// The saved instances: their list in Application Support, each session's
+/// token in the Keychain, on this device only.
+final class KeychainStorage: InstanceStorage {
+    private static let log = Logger(subsystem: "app.hatch.mobile", category: "keychain")
+    private static let service = "app.hatch.mobile.instance-session"
+    private let records: URL
+
+    init(directory: URL) {
+        records = directory.appendingPathComponent("instances.json")
+    }
+
+    func loadRecords() -> Data? {
+        try? Data(contentsOf: records)
+    }
+
+    func saveRecords(_ data: Data) {
+        try? FileManager.default.createDirectory(
+            at: records.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: records, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    private func query(_ origin: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.service,
+            kSecAttrAccount as String: origin,
+        ]
+    }
+
+    func token(for origin: String) -> String? {
+        var query = query(origin)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
+    }
+
+    func setToken(_ token: String?, for origin: String) {
+        SecItemDelete(query(origin) as CFDictionary)
+        guard let token else { return }
+        var item = query(origin)
+        item[kSecValueData as String] = Data(token.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(item as CFDictionary, nil)
+        // An app without a signature has no Keychain (-34018): the session is
+        // then lost, and the user signs in again.
+        if status != errSecSuccess { Self.log.error("cannot keep a session: OSStatus \(status, privacy: .public)") }
+    }
+}

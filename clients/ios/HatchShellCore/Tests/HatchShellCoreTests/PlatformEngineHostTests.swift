@@ -1,0 +1,263 @@
+import Foundation
+import HatchAppCore
+import XCTest
+
+@testable import HatchShellCore
+
+/// One engine's calls: what each role gets, and what the host does for a
+/// signed-in engine (sign-out, a refused token, the foreground check, the
+/// theme) and for the picker.
+@MainActor
+final class PlatformEngineHostTests: XCTestCase {
+    final class Events: EngineEvents {
+        var sent: [(String, Any?)] = []
+        func send(_ event: String, _ data: Any?) { sent.append((event, data)) }
+        func names() -> [String] { sent.map(\.0) }
+    }
+
+    final class Services: ShellServices {
+        var opened: [(URL, Bool)] = []
+        var languages: [String?] = []
+        func open(_ url: URL, inApp: Bool) async -> Bool {
+            opened.append((url, inApp))
+            return true
+        }
+        func showLicenses() -> Bool { true }
+        func languageChanged(_ language: String?) { languages.append(language) }
+    }
+
+    let origin = InstanceHostTests.origin
+    var instance: InstanceHostTests.Instance!
+    var transport: FakeTransport!
+    var storage: MemoryStorage!
+    var delegate: RecordingDelegate!
+    var instances: InstanceHost!
+    var events: Events!
+    var services: Services!
+    /// What `/api/theme/native` answers.
+    final class Answer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _value: HTTPResponse?
+        var value: HTTPResponse? {
+            get { lock.withLock { _value } }
+            set { lock.withLock { _value = newValue } }
+        }
+    }
+    let themeBox = Answer()
+    var themeAnswer: HTTPResponse? {
+        get { themeBox.value }
+        set { themeBox.value = newValue }
+    }
+
+    override func setUp() async throws {
+        instance = InstanceHostTests.Instance()
+        let played = instance!
+        themeAnswer = json(200, ["appearance": "light", "key": "k1", "theme": Self.theme("#111111")])
+        let theme = themeBox
+        transport = FakeTransport { request in
+            request.url.path == "/api/theme/native" ? theme.value : played.answer(request)
+        }
+        storage = MemoryStorage()
+        // A saved session for the instance.
+        storage.records = try JSONEncoder().encode(
+            InstanceHost.Saved(
+                instances: [
+                    .init(origin: origin, user: HostUser(id: "u1", name: "Avery", email: nil), expired: false)
+                ], current: origin))
+        storage.tokens[origin] = "token-1"
+        delegate = RecordingDelegate()
+        instances = InstanceHost(
+            storage: storage, client: InstanceClient(transport: transport), clock: VirtualClock(),
+            allowLoopbackHTTP: false)
+        instances.delegate = delegate
+        events = Events()
+        services = Services()
+    }
+
+    /// An answer that must be an object.
+    func object(_ engine: PlatformEngineHost, _ call: HostContract.Call, _ data: Any?) async throws -> [String: Any] {
+        let answer = try await engine.answer(call, data)
+        return try XCTUnwrap(answer as? [String: Any], "\(call.rawValue): \(String(describing: answer))")
+    }
+
+    static func theme(_ primary: String) -> [String: Any] {
+        ["cssVars": ["theme": ["radius": "12px"], "light": ["primary": primary]]]
+    }
+
+    func engine(_ role: HostContract.Role) -> PlatformEngineHost {
+        PlatformEngineHost(
+            role: role, instances: instances, client: InstanceClient(transport: transport), events: events,
+            services: services, hostVersion: "1.0")
+    }
+
+    func testEachRoleGetsOnlyItsOwnCalls() async throws {
+        let picker = engine(.picker)
+        let signedIn = engine(.signedIn(origin: origin))
+        for call in HostContract.Call.allCases {
+            // Every call the grant names is served to some role, or listed
+            // as not served by this host yet.
+            XCTAssertNotEqual(
+                picker.handled.contains(call) || signedIn.handled.contains(call),
+                PlatformEngineHost.notServed.contains(call), call.rawValue)
+            if call.pickerOnly { XCTAssertFalse(signedIn.handled.contains(call), call.rawValue) }
+        }
+        XCTAssertTrue(picker.handled.contains(.instancesList))
+        XCTAssertFalse(picker.handled.contains(.sessionSignOut))
+        XCTAssertFalse(picker.handled.contains(.instancesChoose))
+        XCTAssertTrue(signedIn.handled.contains(.instancesChoose))
+        // A call the engine may not make is refused before anything runs.
+        do {
+            _ = try await signedIn.answer(.instancesList, nil)
+            XCTFail("a signed-in engine listed the instances")
+        } catch {}
+        let hello = try await object(picker, .hello, nil)
+        XCTAssertEqual(hello["capabilities"] as? [String], ["url.open", "language", "licenses", "instances"])
+        let signedInHello = try await object(signedIn, .hello, nil)
+        XCTAssertEqual(
+            signedInHello["capabilities"] as? [String],
+            ["url.open", "session.signOut", "theme", "language", "licenses", "instances.choose"])
+    }
+
+    func testThePickerGetsNoSessionAndOnlyItHearsSignInsEnd() async throws {
+        let picker = engine(.picker)
+        let answer = try await picker.answer(.sessionGet, nil)
+        XCTAssertTrue(answer is NSNull)
+        picker.signInEnded("a1", outcome: "denied")
+        engine(.signedIn(origin: origin)).signInEnded("a1", outcome: "denied")
+        XCTAssertEqual(events.names(), ["hatch.host.signIn.ended"])
+        // A stopped engine hears nothing more and answers nothing.
+        picker.stop()
+        picker.signInEnded("a2", outcome: "failed")
+        XCTAssertEqual(events.sent.count, 1)
+        do {
+            _ = try await picker.answer(.instancesList, nil)
+            XCTFail("a stopped engine was answered")
+        } catch {}
+    }
+
+    func testSignOutRevokesThenSignsTheEngineOutAndStartsThePicker() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        let session = try await object(engine, .sessionGet, nil)
+        XCTAssertEqual(session["token"] as? String, "token-1")
+        let answer = try await object(engine, .sessionSignOut, nil)
+        XCTAssertEqual(answer["signedOut"] as? Bool, true)
+        XCTAssertEqual(delegate.signedOut, [origin])
+        XCTAssertEqual(instance.revoked, ["token-1"])
+        XCTAssertNil(storage.tokens[origin])
+        XCTAssertEqual(events.names().last, "hatch.host.session.changed")
+        XCTAssertTrue(events.sent.last?.1 is NSNull)
+        XCTAssertEqual(delegate.started, [.picker])
+        // Still saved, signed out.
+        let listed = (instances.list()["instances"] as? [[String: Any]])?.first
+        XCTAssertEqual(listed?["origin"] as? String, origin)
+        XCTAssertTrue(listed?["user"] is NSNull)
+    }
+
+    func testARefusedTokenEndsTheSessionOnlyWhenItIsTheSavedOne() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        // Another token, or another instance, changes nothing.
+        _ = try await engine.answer(.sessionExpired, ["origin": origin, "token": "older"])
+        _ = try await engine.answer(.sessionExpired, ["origin": "https://other.example.test", "token": "token-1"])
+        XCTAssertEqual(delegate.started, [])
+        // The origin as the UI writes it, spelled differently.
+        _ = try await engine.answer(.sessionExpired, ["origin": "HTTPS://Hatch.Example.test:443", "token": "token-1"])
+        XCTAssertEqual(delegate.started, [.picker])
+        XCTAssertTrue(instances.sessionAnswer(for: origin) is NSNull)
+        let listed = (instances.list()["instances"] as? [[String: Any]])?.first
+        XCTAssertEqual(listed?["expired"] as? Bool, true)
+    }
+
+    func testTheForegroundCheckEndsARefusedSessionAndKeepsOneWithoutAnswer() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        instance.statusFor["token-1"] = json(200, ["session": ["user": ["id": "u1", "name": "Avery Q", "email": nil]]])
+        await engine.checkSession()
+        XCTAssertEqual(events.names(), ["hatch.host.session.changed"])
+        let changed = events.sent.last?.1 as? [String: Any]
+        XCTAssertEqual((changed?["user"] as? [String: Any])?["name"] as? String, "Avery Q")
+        // The same user again: nothing to send.
+        await engine.checkSession()
+        XCTAssertEqual(events.sent.count, 1)
+        // No answer keeps the session.
+        let played = instance!
+        transport.answer = { _ in nil }
+        await engine.checkSession()
+        XCTAssertEqual(delegate.started, [])
+        transport.answer = { played.answer($0) }
+        instance.statusFor["token-1"] = json(401, ["code": "unauthenticated"])
+        await engine.checkSession()
+        XCTAssertEqual(delegate.started, [.picker])
+        XCTAssertTrue(instances.sessionAnswer(for: origin) is NSNull)
+    }
+
+    func testTheThemeIsTheInstancesAndTheNewestReadWins() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        engine.start()
+        let first = try await object(engine, .themeGet, nil)
+        XCTAssertEqual(first["ok"] as? Bool, true)
+        let vars = ((first["theme"] as? [String: Any])?["cssVars"] as? [String: Any])?["light"] as? [String: String]
+        XCTAssertEqual(vars?["primary"], "#111111")
+        themeAnswer = json(200, ["appearance": "light", "key": "k2", "theme": Self.theme("#222222")])
+        _ = try await engine.answer(.themeChanged, nil)
+        let second = try await object(engine, .themeGet, nil)
+        let next = ((second["theme"] as? [String: Any])?["cssVars"] as? [String: Any])?["light"] as? [String: String]
+        XCTAssertEqual(next?["primary"], "#222222")
+        XCTAssertEqual(events.names(), ["hatch.theme", "hatch.theme"])
+        // An answer that is no theme keeps the one shown.
+        themeAnswer = json(200, ["theme": "dark"])
+        _ = try await engine.answer(.themeChanged, nil)
+        _ = try await engine.answer(.themeGet, nil)
+        XCTAssertEqual(events.sent.count, 2)
+        // The picker has no instance to read a theme from.
+        let picker = self.engine(.picker)
+        picker.start()
+        do {
+            _ = try await picker.answer(.themeChanged, nil)
+            XCTFail("the picker changed the theme")
+        } catch {}
+        let none = try await object(picker, .themeGet, nil)
+        XCTAssertTrue(none["theme"] is NSNull)
+    }
+
+    func testOpensOnlyLinksTheUiMayOpen() async throws {
+        let engine = engine(.picker)
+        for (url, opened) in [
+            ("https://hatch.example.test/cli/authorize?user_code=AB", true), ("mailto:a@example.test", true),
+            ("javascript:alert(1)", false), ("file:///etc/hosts", false), ("hatch://open", false),
+        ] {
+            let answer = try await object(engine, .urlOpen, ["url": url, "mode": "browser"])
+            XCTAssertEqual(answer["opened"] as? Bool, opened, url)
+        }
+        _ = try await engine.answer(.urlOpen, ["url": "mailto:a@example.test", "mode": "inApp"])
+        _ = try await engine.answer(.urlOpen, ["url": "https://example.test/", "mode": "inApp"])
+        // In the app only for web pages.
+        XCTAssertEqual(services.opened.suffix(2).map(\.1), [false, true])
+    }
+
+    func testTheGrantIsTheBuiltInOneNarrowedForTheRole() throws {
+        let manifest = try JSONSerialization.jsonObject(
+            with: Data(contentsOf: Repo.file("packages/hatch-platform-ui/nsh.json"))) as? [String: Any]
+        let builtIn = try JSONSerialization.data(withJSONObject: XCTUnwrap(manifest?["capabilities"]))
+        func read(_ text: String) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        }
+        let picker = try read(PlatformGrant.narrowed(builtIn, role: .picker))
+        XCTAssertEqual((picker["network"] as? [String: Any])?["hosts"] as? [String], [])
+        XCTAssertNil(picker["webview"])
+        XCTAssertTrue((picker["host"] as? [String])?.contains("hatch.host.instances.list") == true)
+        let signedIn = try read(
+            PlatformGrant.narrowed(builtIn, role: .signedIn(origin: "http://127.0.0.1:3000")))
+        XCTAssertEqual((signedIn["network"] as? [String: Any])?["hosts"] as? [String], ["127.0.0.1"])
+        XCTAssertNotNil(signedIn["webview"])
+        let calls = try XCTUnwrap(signedIn["host"] as? [String])
+        XCTAssertFalse(calls.contains { HostContract.Call(rawValue: $0)?.pickerOnly == true })
+        XCTAssertTrue(calls.contains("hatch.host.instances.choose"))
+        // Everything else is the built-in grant as it is.
+        let original = try XCTUnwrap(manifest?["capabilities"] as? [String: Any])
+        for key in original.keys where !["network", "webview", "host"].contains(key) {
+            XCTAssertEqual(
+                try JSONSerialization.data(withJSONObject: [signedIn[key]!], options: .sortedKeys),
+                try JSONSerialization.data(withJSONObject: [original[key]!], options: .sortedKeys), key)
+        }
+        XCTAssertEqual(Set(signedIn.keys), Set(original.keys))
+    }
+}
