@@ -2487,6 +2487,47 @@ test('keeps the chat the user picks while a link still looks for its own', async
   expect(sessionReads(app, 'gone')).toBe(0);
 });
 
+test('keeps a chat the user starts while a link still looks for its own', async () => {
+  const chats = manyChats(60);
+  const { network } = instance(chats);
+  const post = network[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse;
+  network[`POST ${ORIGIN}/*`] = (request: StubRequest) => {
+    if (request.url.endsWith('/CreateSession')) {
+      chats.unshift({ id: 'c99', title: '', updatedAt: at(99), messages: [] });
+      return { body: { id: 'c99' } };
+    }
+    const answer = post(request);
+    // The link's next page is slow to come.
+    return (request.body ?? '').includes('"cursor"')
+      ? { ...answer, delay: 2_500 }
+      : answer;
+  };
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network,
+    host: linkHost(),
+  });
+  await app.waitFor('text:Agent');
+  await app.press('text:Agent');
+  await app.waitFor('text:Chat 60');
+  await app.host.send('hatch.host.link.open', { path: '/agent/gone' });
+  await app.waitUntil(() =>
+    app
+      .requests()
+      .some((request) => (request.body ?? '').includes('"cursor":"30"')),
+  );
+  await app.press('label:New chat');
+  await app.waitFor('text:Ask the Agent');
+  // The page comes and the search would end: the new chat stays open.
+  await app.wait(3_500);
+  expect(app.shows('text:Ask the Agent')).toBe(true);
+  expect(app.shows('text:Nothing selected')).toBe(false);
+});
+
 test('queues a message sent while a retry is starting', async () => {
   const chat: Chat & { retry?: unknown; pending?: unknown } = {
     id: 'c1',
