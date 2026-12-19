@@ -30,6 +30,7 @@ import type { HostSession } from '../host/contract';
 import { Agent } from './Agent';
 import { Apps } from './Apps';
 import { Desk } from './Desk';
+import { ChooseInstance, Instances } from './Instances';
 import { createLanguage } from './language-state';
 import { Me } from './Me';
 import type { Ctx } from './context';
@@ -267,6 +268,11 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
       ? { host: current.host, session: current.session }
       : null;
   };
+  /** The host, while it has no session for this engine. */
+  const signedOut = () => {
+    const current = state();
+    return current.kind === 'ready' && !signedIn() ? current.host : null;
+  };
   const identity = () => {
     const current = signedIn();
     return current
@@ -311,15 +317,30 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
           </Stack>
         </Page>
       </If>
-      <If when={state().kind === 'ready' && !signedIn()}>
-        <Page title={t('app.signedOutTitle')} hideTitle>
-          <EmptyState
-            icon={IconLogin}
-            title={t('app.signedOutTitle')}
-            description={t('app.signedOutDescription')}
-          />
-        </Page>
-      </If>
+      {/* Signed out: the instance picker where the host started this
+          engine for it (1.5), else the way to it, else a note. Built once
+          per answer, as the signed-in screens are. */}
+      <Each of={signedOut() ? ['signed-out'] : []}>
+        {() =>
+          untracked(() => {
+            const host = signedOut();
+            if (!host) return undefined;
+            if (host.instances)
+              return <Instances host={host} instances={host.instances} />;
+            if (host.chooseInstance)
+              return <ChooseInstance choose={host.chooseInstance} />;
+            return (
+              <Page title={t('app.signedOutTitle')} hideTitle>
+                <EmptyState
+                  icon={IconLogin}
+                  title={t('app.signedOutTitle')}
+                  description={t('app.signedOutDescription')}
+                />
+              </Page>
+            );
+          })
+        }
+      </Each>
       <If when={state().kind === 'incompatible' || state().kind === 'failed'}>
         <Page title={t('app.hostErrorTitle')} hideTitle>
           <EmptyState

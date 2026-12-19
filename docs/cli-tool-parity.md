@@ -109,6 +109,25 @@ actions belong to the native host and have no CLI command:
 - Open source licenses (`hatch.host.licenses.show`) shows the notices of
   what the host app bundles, which only the app has.
 
+## The platform UI's instance picker: host-bound exceptions
+
+The instance picker (contract 1.5) manages what a native app keeps on its
+device: the instances it signs in to and their sessions. It adds no RPC and
+has no CLI command of its own; the CLI does the same for its own profiles:
+
+- Adding an instance (`hatch.host.instances.add`) checks that the address
+  answers as a Hatch instance (an anonymous `AuthService/GetStatus` refused
+  with `unauthenticated`) and saves it on the device. The CLI names an
+  instance per profile (`hatch auth login --url`).
+- Signing in (`hatch.host.signIn.*`) is Better Auth's device login under the
+  app's own client (`hatch-mobile` or `hatch-desktop`), approved in the
+  browser: bound to the native login session it creates. The CLI signs in
+  with the same flow under `hatch-cli` (`hatch auth login`).
+- Switching (`hatch.host.instances.select`, `instances.choose`) and removing
+  (`hatch.host.instances.remove`, which signs out there first) change which
+  session the app uses. The CLI switches with `--profile` and signs out with
+  `hatch auth logout`.
+
 Source transfer and release are separate. `push` and the fetch behind `clone` /
 `update` / `adopt` speak Git smart HTTP at `/api/git/app/<id>.git`; `deploy`
 pushes, then creates a deployment of the pushed commit
