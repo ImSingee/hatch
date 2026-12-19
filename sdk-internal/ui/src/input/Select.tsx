@@ -72,7 +72,8 @@ export type SelectProps = FieldProps & {
   /** The chosen option's value, or `null` for none. */
   value?: string | null;
   onChange?: (value: string | null) => void;
-  /** Shown while nothing is chosen. */
+  /** Shown while nothing is chosen; the library's `choose` label
+   * ("Choose") by default. */
   placeholder?: string;
   /** Adds a search field above long lists. */
   searchable?: boolean;
@@ -133,7 +134,7 @@ export function Select(props: SelectProps): JSX.Element {
             <Text
               class={`flex-1 truncate ${WELL_TEXT} ${chosen() ? '' : 'text-muted-foreground'}`}
             >
-              {chosen() ?? props.placeholder ?? 'Choose'}
+              {chosen() ?? props.placeholder ?? label('choose')}
             </Text>
             <Glyph icon={IconSelector} size="md" color="muted-foreground" />
           </View>

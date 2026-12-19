@@ -70,6 +70,10 @@ export function AppDetails(props: {
   /** The icon shown, so a refresh reads it again only when it changed
    * (or when it could not be read). */
   let iconPath: string | null = null;
+  /** The icon being read, so a refresh does not read it twice. */
+  let iconReading: string | null = null;
+  /** Counts icon reads: only the latest one's answer shows. */
+  let iconReads = 0;
 
   /** Reads the App and the pins; a failed read keeps what showed, with a
    * note to try again. */
@@ -84,17 +88,27 @@ export function AppDetails(props: {
           app.set(found);
           const path = found.iconPath;
           if (!path) {
+            iconReads++;
             iconPath = null;
+            iconReading = null;
             icon.set(null);
-          } else if (path !== iconPath)
+          } else if (path !== iconPath && path !== iconReading) {
+            const read = ++iconReads;
+            iconReading = path;
             ctx.instance.appIcon(path, 128, controller.signal).then(
               (image) => {
+                // An older icon answers after a newer one was asked for.
+                if (read !== iconReads) return;
                 iconPath = path;
+                iconReading = null;
                 icon.set(image);
               },
               // The next refresh tries again.
-              () => undefined,
+              () => {
+                if (read === iconReads) iconReading = null;
+              },
             );
+          }
         },
         (error) => {
           if (!isCancelled(error)) failed.set(error);

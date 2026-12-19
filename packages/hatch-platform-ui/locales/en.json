@@ -465,7 +465,13 @@
     "previousMonth": "Previous month",
     "nextMonth": "Next month",
     "time": "Time",
-    "restored": "Restored your unsent changes."
+    "restored": "Restored your unsent changes.",
+    "fieldTime": "{field} time",
+    "choose": "Choose",
+    "pickDate": "Pick a date",
+    "empty": "Nothing here yet.",
+    "required": "Fill in this field.",
+    "submitFailed": "Could not submit. Try again."
   },
   "me": {
     "title": "Me",

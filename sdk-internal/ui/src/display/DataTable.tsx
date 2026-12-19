@@ -8,6 +8,7 @@ import {
   TABLE_HEADER_HEIGHT,
   TABLE_ROW_HEIGHT,
 } from '../core/metrics';
+import { label } from '../core/labels';
 import { Spinner } from './Spinner';
 import { Text } from './Text';
 
@@ -38,7 +39,8 @@ export type DataTableProps<T> = {
   visibleRows?: 5 | 10 | 15 | 20;
   /** Shows a spinner in place of rows that have not loaded yet. */
   loading?: boolean;
-  /** One line shown when there are no rows. */
+  /** One line shown when there are no rows; the library's `empty` label
+   * ("Nothing here yet.") by default. */
   empty?: string;
 };
 
@@ -165,7 +167,7 @@ export function DataTable<T extends object>(
         }
         empty={
           <View class="flex-1 items-center justify-center p-4">
-            <Text tone="muted">{props.empty ?? 'Nothing here yet.'}</Text>
+            <Text tone="muted">{props.empty ?? label('empty')}</Text>
           </View>
         }
       />

@@ -182,8 +182,12 @@ majors it serves and the optional calls it implements.
   `instances.select`, `signIn.begin` and `signIn.cancel` calls and the
   `signIn.ended` event; and `instances.choose` (capability
   `instances.choose`), with which a signed-in engine leaves for the picker
-  (all below, marked 1.5). A 1.4 host lists neither: signed out, the UI
-  says to sign in in the app, and Me offers no switch.
+  (all below, marked 1.5). The UI's grant names these calls, and a 1.4
+  host's built-in grant does not, so a 1.4 host refuses a 1.5 instance
+  package at check 5: it keeps running its cached package if that still
+  passes, else its built-in copy, until it is updated. A host built with
+  the 1.5 grant that lists neither capability: signed out, the UI says to
+  sign in in the app, and Me offers no switch.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so a host that lacks one keeps
   working. A minor that adds a call name also adds it to the grant, so a
@@ -664,7 +668,10 @@ device's language and posts `null`, so the host's screens follow the
 device again; so does a failed read of the language of a user who just
 signed in (the UI then shows a retry in Me). The instance cannot clear a
 language once picked, so a signed-in user's `null` means they never
-picked one. The UI does not post the same value twice in a row.
+picked one. While one user is signed in, the UI does not post the same
+value twice in a row. It forgets what it posted when a user signs in,
+so a sign-out's `null` may be followed by another `null` when the next
+user's first read fails.
 
 `hatch.host.licenses.show` (capability `licenses`). Request `null`.
 Answer `{ opened: boolean }`; `false`, or a failed call, shows that the
