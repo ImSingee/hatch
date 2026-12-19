@@ -638,7 +638,7 @@ final class FakeStore: PackageStore {
         let build = (object["build"] as! NSNumber).uint64Value
         let key = object["key"] as! String
         if (revocations?["keys"] as? [String] ?? []).contains(key) { throw PackageRefused("revoked") }
-        if let accepted = builds[id], build < accepted { throw PackageRefused("older than build \(accepted)") }
+        if let accepted = builds[id], build < accepted { throw PackageRefused("build \(build) is older than build \(accepted)") }
         builds[id] = max(builds[id] ?? 0, build)
         try save()
         return OpenedPackage(id: id, version: object["version"] as! String, build: build, handle: key as NSString)

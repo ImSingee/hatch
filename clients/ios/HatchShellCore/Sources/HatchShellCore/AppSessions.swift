@@ -1,0 +1,379 @@
+import Foundation
+import HatchAppCore
+
+/// What the platform UI asks `apps.open` for (`docs/platform-ui-host.md`,
+/// "App sessions"). A 1.0 request names only `appId` and `route`: an `app`
+/// surface of an App the host looks up itself.
+public struct AppOpenRequest: Equatable, Sendable {
+    public let appId: String
+    public let slug: String?
+    public let name: String?
+    /// The runtime the UI read; the host checks it again from `GetApp`.
+    public let runtime: String?
+    public let surface: String
+    public let route: String
+
+    public init(
+        appId: String, slug: String? = nil, name: String? = nil, runtime: String? = nil, surface: String = "app",
+        route: String = ""
+    ) {
+        self.appId = appId
+        self.slug = slug
+        self.name = name
+        self.runtime = runtime
+        self.surface = surface
+        self.route = route
+    }
+
+    /// Nil for a request the UI could not have sent.
+    public static func read(_ input: [String: Any]) -> AppOpenRequest? {
+        guard let appId = input["appId"] as? String, AppScope.isAppId(appId) else { return nil }
+        func optional(_ key: String, limit: Int) -> String?? {
+            switch input[key] {
+            case nil, is NSNull: return .some(nil)
+            case let value as String where value.utf8.count <= limit: return .some(value)
+            default: return nil
+            }
+        }
+        guard let slug = optional("slug", limit: 191), let name = optional("name", limit: 1024),
+            let runtime = optional("runtime", limit: 64), let surface = optional("surface", limit: 256),
+            let route = optional("route", limit: HostBridge.maxRouteLength)
+        else { return nil }
+        return AppOpenRequest(
+            appId: appId, slug: slug, name: name, runtime: runtime, surface: surface ?? "app", route: route ?? "")
+    }
+}
+
+/// Why an App did not open: one of the contract's codes, and a message for
+/// logs.
+public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
+    public let code: String
+    public let message: String
+    public var description: String { "\(code): \(message)" }
+
+    public init(_ code: String, _ message: String) {
+        self.code = code
+        self.message = message
+    }
+
+    public static let notFound = "not_found"
+    public static let notDeployed = "not_deployed"
+    public static let noFrontend = "no_frontend"
+    public static let unsupportedRuntime = "unsupported_runtime"
+    public static let packageUnavailable = "package_unavailable"
+    public static let untrustedPackage = "untrusted_package"
+    public static let incompatiblePackage = "incompatible_package"
+    public static let signedOut = "signed_out"
+
+    /// The instance's `GetApp` failed.
+    public static func describing(_ error: Error) -> AppOpenFailure {
+        guard let error = error as? PlatformError else {
+            return AppOpenFailure(packageUnavailable, String(describing: error))
+        }
+        switch error.code {
+        case "not_found", "permission_denied", "invalid_argument": return AppOpenFailure(notFound, error.message)
+        case "unauthenticated": return AppOpenFailure(signedOut, error.message)
+        default: return AppOpenFailure(packageUnavailable, error.message)
+        }
+    }
+
+    /// The runtime of the App's live deployment, or why it has none the
+    /// host can show.
+    public static func runtime(of app: AppDescription) throws -> String {
+        guard !app.archived, app.deploymentId != nil else {
+            throw AppOpenFailure(notDeployed, "The App has no live deployment.")
+        }
+        switch app.runtime {
+        case nil: throw AppOpenFailure(noFrontend, "The App's live deployment has no frontend.")
+        case "native", "web": return app.runtime!
+        case let other?: throw AppOpenFailure(unsupportedRuntime, "This app cannot show a \(other) frontend.")
+        }
+    }
+
+    /// The trust store refused the package. NSH says so in words: a package
+    /// for a newer runtime, or older than a build the store accepted, is
+    /// incompatible; any other refusal (its signature, a revoked or unknown
+    /// key, a damaged file) is a failed verification.
+    public static func refused(_ message: String) -> AppOpenFailure {
+        let incompatible = [
+            "or newer; the host runs", "or newer; this runtime is", "a newer runtime does",
+            "which the host does not link", "is older than build", "is not newer than the installed build",
+        ]
+        let code = incompatible.contains { message.contains($0) } ? incompatiblePackage : untrustedPackage
+        return AppOpenFailure(code, message)
+    }
+}
+
+/// One running App session: a native App's engine or a web App's view.
+@MainActor
+public protocol AppSessionRunner: AnyObject {
+    /// Ends it for good; the session's view goes with it.
+    func stop()
+    /// The host's NSH theme, as `hatch.theme` sends it.
+    func theme(_ theme: Any)
+    /// Whether the user can see it, or the app went to the background.
+    func visibilityChanged(_ visible: Bool)
+    /// Shown in a surface that is in a window now.
+    var isOnScreen: Bool { get }
+}
+
+/// Starts the runners of App sessions.
+@MainActor
+public protocol AppSessionLauncher: AnyObject {
+    /// Starts `request`'s App and answers once it runs, or throws
+    /// `AppOpenFailure`. `end` ends the session from the runner's side (it
+    /// crashed, its sign-in lapsed) with a `apps.closed` reason; before the
+    /// launch answers it does nothing, so a launch that fails throws.
+    func launch(_ request: AppOpenRequest, end: @escaping @MainActor (String) -> Void) async throws
+        -> AppSessionRunner
+}
+
+/// A `HatchAppSurface` the platform UI rendered, by its `viewId`.
+@MainActor
+public protocol AppSurfaceSlot: AnyObject {
+    /// Moves the session's view into this surface, out of any it showed in.
+    func show(_ runner: AppSessionRunner)
+}
+
+/// The App sessions of one engine of the platform UI, for the signed-in
+/// instance it runs for: `apps.open`, `apps.attach`, `apps.close` and the
+/// sessions' ends (`apps.closed`). The Desk's rules decide how many run
+/// (`RunLedger`): at the limit the session shown least recently ends
+/// (`evicted`), and one off screen ends (`closed`) once it waited the
+/// user's background minutes. A session outlives the surfaces that show it.
+@MainActor
+public final class AppSessions {
+    public enum Reason {
+        public static let closed = "closed"
+        public static let crashed = "crashed"
+        public static let evicted = "evicted"
+        public static let signedOut = "signed_out"
+    }
+
+    private struct Session {
+        let id: String
+        let key: String
+        let runner: AppSessionRunner
+    }
+
+    private final class WeakSlot {
+        weak var slot: AppSurfaceSlot?
+        init(_ slot: AppSurfaceSlot) { self.slot = slot }
+    }
+
+    private let launcher: AppSessionLauncher
+    private let closed: (String, String) -> Void
+    private let ledger: RunLedger
+    private let now: () -> ContinuousClock.Instant
+    private let sleep: @Sendable (TimeInterval) async throws -> Void
+    private var sessions: [String: Session] = [:]
+    private var byKey: [String: String] = [:]
+    private var opening: [String: Task<[String: Any], Never>] = [:]
+    private var slots: [String: WeakSlot] = [:]
+    /// `apps.attach` calls whose surface has no `viewId` yet.
+    private var waiting: [String: [(sessionId: String, answer: CheckedContinuation<Bool, Never>)]] = [:]
+    private var visible: Set<String> = []
+    private var appActive = true
+    private var timer: Task<Void, Never>?
+    /// Ended for good (the engine stops, or the user signed out).
+    public private(set) var stopped = false
+    /// The NSH theme every session gets.
+    public private(set) var theme: Any?
+
+    /// `closed` sends `apps.closed` (session id, reason). `sleep` and `now`
+    /// are the clock of the background time.
+    public init(
+        launcher: AppSessionLauncher, limit: Int, closed: @escaping (String, String) -> Void,
+        now: @escaping () -> ContinuousClock.Instant = { .now },
+        sleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
+            try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
+        }
+    ) {
+        self.launcher = launcher
+        self.closed = closed
+        ledger = RunLedger(limit: limit)
+        self.now = now
+        self.sleep = sleep
+    }
+
+    public var sessionIds: [String] { Array(sessions.keys) }
+
+    // MARK: - Calls
+
+    /// `apps.open`: the session that runs the App on that surface, or a new
+    /// one once it started. Opens of the same App and surface share one
+    /// start.
+    public func open(_ request: AppOpenRequest) async -> [String: Any] {
+        guard !stopped else { return Self.answer(AppOpenFailure(AppOpenFailure.signedOut, "Signed out.")) }
+        // Desk widgets (1.2) run from a later version of this app.
+        guard request.surface == "app" else {
+            return Self.answer(
+                AppOpenFailure(AppOpenFailure.unsupportedRuntime, "This app shows no widgets yet."))
+        }
+        let key = "\(request.appId)\n\(request.surface)"
+        if let id = byKey[key] { return ["sessionId": id, "presentation": "embedded"] }
+        if let started = opening[key] { return await started.value }
+        let id = UUID().uuidString.lowercased()
+        let started = Task { await start(request, id: id, key: key) }
+        opening[key] = started
+        let answer = await started.value
+        if opening[key] == started { opening[key] = nil }
+        return answer
+    }
+
+    private func start(_ request: AppOpenRequest, id: String, key: String) async -> [String: Any] {
+        let runner: AppSessionRunner
+        do {
+            runner = try await launcher.launch(request) { [weak self] reason in self?.end(id, reason: reason) }
+        } catch let failure as AppOpenFailure {
+            return Self.answer(failure)
+        } catch {
+            return Self.answer(AppOpenFailure(AppOpenFailure.packageUnavailable, String(describing: error)))
+        }
+        // The engine stopped while it started: answered to no one.
+        guard !stopped else {
+            runner.stop()
+            return Self.answer(AppOpenFailure(AppOpenFailure.signedOut, "Signed out."))
+        }
+        sessions[id] = Session(id: id, key: key, runner: runner)
+        byKey[key] = id
+        for victim in ledger.start(key, route: request.route, now: now()) {
+            if let victimId = byKey[victim] { end(victimId, reason: Reason.evicted) }
+        }
+        if let theme { runner.theme(theme) }
+        runner.visibilityChanged(false)
+        refreshVisibility()
+        return ["sessionId": id, "presentation": "embedded"]
+    }
+
+    private static func answer(_ failure: AppOpenFailure) -> [String: Any] {
+        ["error": ["code": failure.code, "message": failure.message]]
+    }
+
+    /// `apps.attach`: shows the session in the surface `viewId`, once that
+    /// surface has its `viewId`; false when the session ended.
+    public func attach(sessionId: String, viewId: String) async -> Bool {
+        guard sessions[sessionId] != nil else { return false }
+        if let slot = slots[viewId]?.slot {
+            show(sessionId, in: slot)
+            return true
+        }
+        return await withCheckedContinuation { answer in
+            waiting[viewId, default: []].append((sessionId, answer))
+        }
+    }
+
+    /// `apps.close`: ends the session; one that ended changes nothing. The
+    /// UI asked, so no `apps.closed` goes back.
+    public func close(sessionId: String) {
+        end(sessionId, reason: nil)
+    }
+
+    // MARK: - Surfaces
+
+    /// A `HatchAppSurface` got its `viewId`: an `apps.attach` waiting for
+    /// it shows its session there now.
+    public func register(_ slot: AppSurfaceSlot, viewId: String) {
+        slots = slots.filter { $0.value.slot != nil }
+        slots[viewId] = WeakSlot(slot)
+        for waiter in waiting.removeValue(forKey: viewId) ?? [] {
+            guard sessions[waiter.sessionId] != nil else {
+                waiter.answer.resume(returning: false)
+                continue
+            }
+            show(waiter.sessionId, in: slot)
+            waiter.answer.resume(returning: true)
+        }
+    }
+
+    private func show(_ sessionId: String, in slot: AppSurfaceSlot) {
+        guard let session = sessions[sessionId] else { return }
+        slot.show(session.runner)
+        refreshVisibility()
+    }
+
+    // MARK: - Ends
+
+    /// Ends one session; `reason` nil when the UI closed it.
+    public func end(_ sessionId: String, reason: String?) {
+        guard let session = sessions.removeValue(forKey: sessionId) else { return }
+        byKey[session.key] = nil
+        visible.remove(sessionId)
+        ledger.stop(session.key)
+        session.runner.stop()
+        answerWaiting(for: sessionId)
+        if let reason { closed(sessionId, reason) }
+        refreshVisibility()
+    }
+
+    /// Ends every session (`signed_out` when the engine stops or the user
+    /// signs out); no session starts afterwards, and one still starting is
+    /// stopped when it is ready.
+    public func endAll(reason: String) {
+        stopped = true
+        timer?.cancel()
+        timer = nil
+        for id in Array(sessions.keys) { end(id, reason: reason) }
+        for (_, waiters) in waiting {
+            for waiter in waiters { waiter.answer.resume(returning: false) }
+        }
+        waiting = [:]
+    }
+
+    private func answerWaiting(for sessionId: String) {
+        for (viewId, waiters) in waiting {
+            let (gone, kept) = (waiters.filter { $0.sessionId == sessionId }, waiters.filter { $0.sessionId != sessionId })
+            for waiter in gone { waiter.answer.resume(returning: false) }
+            waiting[viewId] = kept.isEmpty ? nil : kept
+        }
+    }
+
+    // MARK: - Theme, visibility and background time
+
+    public func setTheme(_ theme: Any) {
+        self.theme = theme
+        for session in sessions.values { session.runner.theme(theme) }
+    }
+
+    public func setAppActive(_ active: Bool) {
+        appActive = active
+        refreshVisibility()
+    }
+
+    public func setBackgroundMinutes(_ minutes: Int) {
+        ledger.setBackgroundMinutes(minutes)
+        refreshVisibility()
+    }
+
+    /// Which sessions the user sees: told to them, counted for the limit,
+    /// and the background time of the rest. Checked again on every change
+    /// the host hears of, and at least every 30 seconds while a session
+    /// runs (a surface hidden inside the UI says nothing).
+    public func refreshVisibility() {
+        guard !stopped else { return }
+        let shown = appActive ? Set(sessions.values.filter { $0.runner.isOnScreen }.map(\.id)) : []
+        for session in sessions.values where shown.contains(session.id) != visible.contains(session.id) {
+            session.runner.visibilityChanged(shown.contains(session.id))
+        }
+        visible = shown
+        let at = now()
+        ledger.setVisible(Set(shown.compactMap { sessions[$0]?.key }), now: at)
+        let (expired, nextDue) = ledger.stopWaiting(now: at)
+        for key in expired {
+            if let id = byKey[key] { end(id, reason: Reason.closed) }
+        }
+        timer?.cancel()
+        timer = nil
+        guard !sessions.isEmpty else { return }
+        var wait: TimeInterval = 30
+        if let nextDue {
+            let left = at.duration(to: nextDue).components
+            wait = min(wait, max(0.5, Double(left.seconds) + Double(left.attoseconds) / 1e18))
+        }
+        let sleep = sleep
+        timer = Task { [weak self] in
+            do { try await sleep(wait) } catch { return }
+            self?.refreshVisibility()
+        }
+    }
+}
