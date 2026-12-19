@@ -164,7 +164,9 @@ jobs:
 
   ios-client:
     name: iOS client
-    runs-on: macos-latest
+    # The NSH SDK's Swift interface needs the Swift 6.4 compiler of Xcode
+    # 27, which GitHub ships on its own image rather than on macos-latest.
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -178,18 +180,11 @@ jobs:
           node-version: 26.x
           cache: 'pnpm'
 
-      # The NSH SDK's Swift interface needs the Swift 6.4 compiler (Xcode
-      # 27): use the newest Xcode the runner has, and say so when it is too
-      # old.
       - name: Select Xcode
         run: |
-          xcode="$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"
-          sudo xcode-select -s "$xcode"
+          sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
-          case "$(xcrun swift --version 2>&1)" in
-            *"Swift version 6.4"* | *"Swift version 6.5"* | *"Swift version 7."*) ;;
-            *) echo "The NSH SDK needs Swift 6.4 or newer (Xcode 27)." >&2; exit 1 ;;
-          esac
+          xcrun swift --version
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
