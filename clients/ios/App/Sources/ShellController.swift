@@ -54,7 +54,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             packages = PlatformUiPackages(
                 cacheRoot: caches.appendingPathComponent("PlatformUI", isDirectory: true),
                 trust: { [unowned self] in self.trust(for: $0) }, hostGrant: hostGrant,
-                hostMajors: HostContract.major...HostContract.major)
+                hostMajors: HostContract.major...HostContract.major,
+                hostVersion: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0")
         } else {
             Self.log.error("the built-in grant is unreadable: instances' packages are not used")
         }
@@ -143,7 +144,13 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         ])
         engine = next
         do {
-            try next.load(choice)
+            try next.load(choice) { [weak self, weak next] in
+                guard let self, let next, self.engine === next, case .signedIn(let origin) = role,
+                    let running = next.running
+                else { return }
+                self.packages?.refuse(origin, sha256: running.sha256)
+                self.start(role)
+            }
             failure.isHidden = true
         } catch {
             Self.log.error("cannot start the platform UI: \(String(describing: error), privacy: .public)")
@@ -152,8 +159,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             if case .signedIn(let origin) = role {
                 // The instance's package that cannot start is dropped; then
                 // the built-in copy, then the picker.
-                if case .instance = choice {
-                    packages?.drop(origin)
+                if case .instance(_, let info) = choice {
+                    packages?.refuse(origin, sha256: info.sha256)
                     return run(role, .builtIn)
                 }
                 return start(.picker)
@@ -161,14 +168,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             failure.text = "Hatch could not start. Reinstall the app."
             failure.isHidden = false
         }
-        if case .signedIn(let origin) = role {
-            next.onFailedStart = { [weak self, weak next] in
-                guard let self, let next, self.engine === next else { return }
-                self.packages?.drop(origin)
-                self.start(role)
-            }
-            watch(origin, role: role, engine: next)
-        }
+        if case .signedIn(let origin) = role { watch(origin, role: role, engine: next) }
         setNeedsStatusBarAppearanceUpdate()
     }
 
@@ -187,6 +187,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
                 let found = try await packages.refresh(origin, source: source, running: engine.running)
                 Self.log.notice("platform UI package check: \(String(describing: found), privacy: .public)")
                 if found == .revoked, self.engine === engine { self.start(role) }
+                return true
+            } catch is CancellationError {
+                // The engine stopped during the check.
                 return true
             } catch {
                 Self.log.notice("platform UI package check failed: \(String(describing: error), privacy: .public)")

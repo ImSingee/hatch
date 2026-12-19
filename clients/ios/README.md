@@ -59,14 +59,19 @@ revocation restarts the engine at once.
 
 | On the device                                    | What it holds                                                                                                       |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `Library/Caches/PlatformUI/<key>/`               | The verified packages by SHA-256 and `current.json`, the description of the one a start runs.                       |
+| `Library/Caches/PlatformUI/<key>/`               | The verified packages by SHA-256, `current.json` (the description of the one a start runs) and `refused.json`.      |
 | `Application Support/Instances/<key>/trust/`     | The instance's NSH trust store (`nsh-trust.json`), the roots it was last given (`roots.json`) and the list applied. |
 | `Application Support/PlatformUI/instance-<key>/` | The platform UI's storage for the instance, shared by both copies.                                                  |
 
 NSH's Swift API records a package's build when it opens it, so a
 downloaded package is first opened in a throwaway copy of the trust store
-and accepted only once every check passed. Removing an instance deletes all
-three. Me → This app → Interface version tells the copies apart: the
+and accepted only once every check passed; the running package is checked
+for revocations in a copy without the builds accepted since, so a newer
+build waiting for the next start does not stop it. A package that fails a
+check, or does not call `hello` (an error first, a major the host does not
+serve, or nothing within 20 seconds), runs no more and is not downloaded
+again until the instance serves another or the app is updated
+(`refused.json`). Removing an instance deletes all three. Me → This app → Interface version tells the copies apart: the
 built-in copy shows `1.0.0`, the instance's package its signed version
 (`0.1.0+hostapi.1.5.<commit>`).
 

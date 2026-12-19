@@ -51,17 +51,21 @@ public final class PlatformUiPackages {
     private let trust: TrustFor
     private let hostGrant: PlatformUiGrant
     private let hostMajors: ClosedRange<Int>
+    /// The app's version: a package refused by one version may pass the
+    /// next one's checks.
+    private let hostVersion: String
     /// How long a refresh waits for the description and the trust material.
     private let budget: TimeInterval
 
     public init(
         cacheRoot: URL, trust: @escaping TrustFor, hostGrant: PlatformUiGrant, hostMajors: ClosedRange<Int>,
-        budget: TimeInterval = 5
+        hostVersion: String, budget: TimeInterval = 5
     ) {
         self.cacheRoot = cacheRoot
         self.trust = trust
         self.hostGrant = hostGrant
         self.hostMajors = hostMajors
+        self.hostVersion = hostVersion
         self.budget = budget
     }
 
@@ -96,6 +100,32 @@ public final class PlatformUiPackages {
         try? FileManager.default.removeItem(at: currentFile(origin))
     }
 
+    /// The package of `sha256` did not start, or failed a check: it is
+    /// dropped, and not downloaded again while the instance serves it and
+    /// this version of the app runs.
+    public func refuse(_ origin: String, sha256: String) {
+        if cached(origin)?.sha256 == sha256 { drop(origin) }
+        var digests = refused(origin)
+        guard !digests.contains(sha256) else { return }
+        digests.append(sha256)
+        let record: [String: Any] = ["hostVersion": hostVersion, "digests": Array(digests.suffix(8))]
+        try? FileManager.default.createDirectory(at: directory(origin), withIntermediateDirectories: true)
+        try? JSONSerialization.data(withJSONObject: record).write(to: refusedFile(origin), options: .atomic)
+    }
+
+    private func refusedFile(_ origin: String) -> URL {
+        directory(origin).appendingPathComponent("refused.json")
+    }
+
+    /// The digests this version of the app refused for the instance.
+    private func refused(_ origin: String) -> [String] {
+        guard let data = try? Data(contentsOf: refusedFile(origin)),
+            let record = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+            record["hostVersion"] as? String == hostVersion
+        else { return [] }
+        return record["digests"] as? [String] ?? []
+    }
+
     /// Forgets everything kept for the instance.
     public func remove(_ origin: String) {
         try? FileManager.default.removeItem(at: directory(origin))
@@ -119,9 +149,9 @@ public final class PlatformUiPackages {
         do {
             let opened = try await trust(origin).open(package)
             if passes(opened, info, file: package) { return .instance(opened, info) }
-            drop(origin)
+            refuse(origin, sha256: info.sha256)
         } catch is PackageRefused {
-            drop(origin)
+            refuse(origin, sha256: info.sha256)
         } catch {
             // No material applied yet, or the store did not open: keep it.
         }
@@ -155,42 +185,44 @@ public final class PlatformUiPackages {
     ///
     /// Throws when the instance did not answer within the budget, or with an
     /// error that asking again may cure: the caller asks again later. A
-    /// download that fails, or a package that fails a check, changes nothing
-    /// and is not retried before the next refresh.
+    /// download that fails changes nothing; a package that fails a check is
+    /// not downloaded again while the instance serves it.
     public func refresh(
         _ origin: String, source: PlatformUiSource, running: PlatformUiPackageInfo?
     ) async throws -> PlatformUiRefresh {
-        let instance = trust(origin)
-        var described: PlatformUiPackageInfo
+        // The description first: the instance creates its signing keys on
+        // the first package request.
+        var described: PlatformUiPackageInfo?
         do {
-            // Before the trust material: the instance creates its signing
-            // keys on the first package request.
             described = try await within(budget) { try await source.describe() }
-            let material = try await within(budget) { try await source.runtimeTrust() }
-            try await instance.apply(material)
         } catch let error as PlatformError where Self.isDefinite(error) {
             // The engine that runs keeps running; the next start runs the
-            // built-in copy.
+            // built-in copy. A package that runs is still checked against
+            // the trust material below.
             drop(origin)
-            return .dropped
+            guard running != nil else { return .dropped }
         }
+        let material = try await within(budget) { try await source.runtimeTrust() }
+        try await trust(origin).apply(material)
 
+        // Revocations, checked without the builds accepted since: a newer
+        // build accepted after this one started does not stop it.
         var revoked = false
-        if let running, (try? await check(origin, running)) == false {
+        if let running, (try? await check(origin, running, acceptedBuilds: false)) == false {
             revoked = true
         }
-        if let cached = cached(origin), cached.sha256 != running?.sha256 || revoked,
-            (try? await check(origin, cached)) == false
-        {
-            drop(origin)
+        if let cached = cached(origin) {
+            let passes = cached.sha256 == running?.sha256 ? !revoked : (try? await check(origin, cached)) != false
+            if !passes { refuse(origin, sha256: cached.sha256) }
         }
+        guard var described else { return revoked ? .revoked : .dropped }
         if revoked {
-            drop(origin)
             // The instance may serve the package re-signed since.
             if let again = try? await within(budget, { try await source.describe() }) { described = again }
         }
-
-        if described.sha256 != cached(origin)?.sha256, await stage(origin, source: source) {
+        if described.sha256 != cached(origin)?.sha256, !refused(origin).contains(described.sha256),
+            await stage(origin, source: source)
+        {
             return revoked ? .revoked : .staged
         }
         return revoked ? .revoked : .current
@@ -198,11 +230,13 @@ public final class PlatformUiPackages {
 
     /// Whether the store still takes the package of `info`; nil when its
     /// file is gone or the store could not be asked.
-    private func check(_ origin: String, _ info: PlatformUiPackageInfo) async throws -> Bool? {
+    private func check(_ origin: String, _ info: PlatformUiPackageInfo, acceptedBuilds: Bool = true) async throws
+        -> Bool?
+    {
         let package = file(origin, info.sha256)
         guard FileManager.default.fileExists(atPath: package.path) else { return nil }
         do {
-            let opened = try await trust(origin).probe(package)
+            let opened = try await trust(origin).probe(package, acceptedBuilds: acceptedBuilds)
             return passes(opened, info, file: package)
         } catch is PackageRefused {
             return false
@@ -222,7 +256,17 @@ public final class PlatformUiPackages {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try bytes.write(to: staging, options: .atomic)
             let trust = trust(origin)
-            guard passes(try await trust.probe(staging), info, file: staging) else { return false }
+            let opened: OpenedPackage
+            do {
+                opened = try await trust.probe(staging)
+            } catch is PackageRefused {
+                refuse(origin, sha256: info.sha256)
+                return false
+            }
+            guard passes(opened, info, file: staging) else {
+                refuse(origin, sha256: info.sha256)
+                return false
+            }
             let target = file(origin, info.sha256)
             try? FileManager.default.removeItem(at: target)
             try FileManager.default.moveItem(at: staging, to: target)

@@ -19,8 +19,13 @@ final class PlatformUiPackagesTests: XCTestCase {
     override func setUp() async throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("ui-packages-\(UUID().uuidString)")
         source = FakeSource()
+        packages = try makePackages(hostVersion: "1")
+    }
+
+    /// The packages as a version of the app sees them, over the same files.
+    func makePackages(hostVersion: String) throws -> PlatformUiPackages {
         let trustRoot = root.appendingPathComponent("instances")
-        packages = PlatformUiPackages(
+        return PlatformUiPackages(
             cacheRoot: root.appendingPathComponent("cache"),
             trust: { [unowned self] origin in
                 if let trust = self.trusts[origin] { return trust }
@@ -31,7 +36,7 @@ final class PlatformUiPackagesTests: XCTestCase {
                 return trust
             },
             hostGrant: try PlatformUiGrant(reading: try StrictJSON.read(Data(Self.grant.utf8))),
-            hostMajors: 1...1, budget: 1)
+            hostMajors: 1...1, hostVersion: hostVersion, budget: 1)
     }
 
     override func tearDown() async throws {
@@ -119,22 +124,67 @@ final class PlatformUiPackagesTests: XCTestCase {
     func testAPackageThatFailsACheckIsNotCachedAndDoesNotRetireTheCachedOne() async throws {
         source.serve(FakePackage(build: 1))
         _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        var garbage = FakePackage(build: 2).info.json
+        garbage["sha256"] = String(repeating: "f", count: 64)
         for refused in [
-            FakePackage(build: 2, capabilities: #"{"host":["hatch.host.hello","hatch.host.files"]}"#),
-            FakePackage(build: 2, capabilities: nil),
-            FakePackage(build: 2, hostApi: 2),
-            FakePackage(build: 2, id: "dev.hatch.app.other"),
+            FakePackage(build: 2, capabilities: #"{"host":["hatch.host.hello","hatch.host.files"]}"#).served,
+            FakePackage(build: 2, capabilities: nil).served,
+            FakePackage(build: 2, hostApi: 2).served,
+            FakePackage(build: 2, id: "dev.hatch.app.other").served,
+            (PlatformUiPackageInfo(json: garbage)!, Data("not a package".utf8)),
         ] {
-            source.serve(refused)
+            source.served = refused
             let refreshed = try await packages.refresh(Self.origin, source: source, running: nil)
             XCTAssertEqual(refreshed, .current)
             // Build 2 was never accepted: build 1 still opens.
             await assertStarts(FakePackage(build: 1).version)
+            // Not downloaded again while the instance serves it.
+            source.calls = []
+            _ = try await packages.refresh(Self.origin, source: source, running: nil)
+            XCTAssertFalse(source.calls.contains("download"))
         }
-        let described = source.served!.info
-        source.served = (described, Data("not a package".utf8))
+    }
+
+    func testAPackageThatDidNotStartRunsNoMoreUntilTheInstanceOrTheAppChanges() async throws {
+        source.serve(FakePackage(build: 1))
         _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        packages.refuse(Self.origin, sha256: running.sha256)
+        await assertStarts(nil)
+        source.calls = []
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertFalse(source.calls.contains("download"))
+        await assertStarts(nil)
+        // Another version of the app tries it again.
+        packages = try makePackages(hostVersion: "2")
+        let found1 = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(found1, .staged)
         await assertStarts(FakePackage(build: 1).version)
+        // So does a new package from the instance.
+        packages.refuse(Self.origin, sha256: running.sha256)
+        source.serve(FakePackage(build: 2))
+        let found2 = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(found2, .staged)
+        await assertStarts(FakePackage(build: 2).version)
+    }
+
+    func testANewerBuildStagedWhileAnOlderRunsDoesNotStopIt() async throws {
+        source.serve(FakePackage(build: 1))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        source.serve(FakePackage(build: 2))
+        let found3 = try await packages.refresh(Self.origin, source: source, running: running)
+        XCTAssertEqual(found3, .staged)
+        // Back in the foreground with build 1 still running.
+        source.calls = []
+        let found4 = try await packages.refresh(Self.origin, source: source, running: running)
+        XCTAssertEqual(found4, .current)
+        XCTAssertFalse(source.calls.contains("download"))
+        await assertStarts(FakePackage(build: 2).version)
     }
 
     func testAnOlderBuildThanOneAcceptedIsRefused() async throws {
@@ -160,6 +210,20 @@ final class PlatformUiPackagesTests: XCTestCase {
             return XCTFail("the re-signed package did not start")
         }
         XCTAssertEqual(next.handle as? String, "k2")
+    }
+
+    func testARevocationStopsTheRunningPackageWhenTheInstanceServesNoneAnyMore() async throws {
+        source.serve(FakePackage(build: 1, key: "k1"))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        source.revoke("k1")
+        source.describeError = PlatformError(
+            code: "failed_precondition", publicCode: "PLATFORM_UI_UNAVAILABLE", message: "none")
+        let found5 = try await packages.refresh(Self.origin, source: source, running: running)
+        XCTAssertEqual(found5, .revoked)
+        await assertStarts(nil)
     }
 
     func testARevokedPackageWithNoReplacementFallsBackToTheBuiltInCopy() async throws {
@@ -238,6 +302,65 @@ final class RefreshScheduleTests: XCTestCase {
     }
 }
 
+/// Whether the instance's package started.
+@MainActor
+final class StartWatchTests: XCTestCase {
+    var failures = 0
+    var timeout: CheckedContinuation<Void, Error>?
+
+    func watch() async -> StartWatch {
+        let watch = StartWatch(
+            major: 1, sleep: { [unowned self] _ in try await self.parkTimeout() },
+            failed: { [unowned self] in self.failures += 1 })
+        await settle()
+        return watch
+    }
+
+    func parkTimeout() async throws {
+        try await withCheckedThrowingContinuation { timeout = $0 }
+    }
+
+    func settle() async {
+        for _ in 0..<20 { await Task.yield() }
+        // `failed` runs on a later turn of the main queue.
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+    }
+
+    func testAHelloForTheHostsMajorStartedIt() async {
+        let watch = await watch()
+        watch.hello(contractMajor: 1)
+        watch.error()
+        timeout?.resume()
+        await settle()
+        XCTAssertEqual(failures, 0)
+    }
+
+    func testAnErrorBeforeHelloAWrongMajorOrNoHelloInTimeDidNot() async {
+        let errored = await watch()
+        errored.error()
+        errored.error()
+        await settle()
+        XCTAssertEqual(failures, 1)
+        let refused = await watch()
+        refused.hello(contractMajor: 2)
+        await settle()
+        XCTAssertEqual(failures, 2)
+        let silent = await watch()
+        timeout?.resume()
+        await settle()
+        XCTAssertEqual(failures, 3)
+        XCTAssertTrue(silent.settled)
+    }
+
+    func testAStoppedEngineDecidesNothing() async {
+        let watch = await watch()
+        watch.cancel()
+        watch.error()
+        await settle()
+        XCTAssertEqual(failures, 0)
+    }
+}
+
 // MARK: - Fakes
 
 /// A package as the fake store reads it: the NSH package layout (`NSHP`,
@@ -261,8 +384,15 @@ struct FakePackage {
         return out + Data(header.utf8) + Data(repeating: 0, count: 64)
     }
 
+    var served: (info: PlatformUiPackageInfo, bytes: Data) { (info, bytes) }
+
     var info: PlatformUiPackageInfo {
-        let digest = String(format: "%064llx", (build * 1000) &+ UInt64(key.hashValue & 0xffff) &+ UInt64(hostApi))
+        // A digest of the bytes (FNV-1a, four lanes): every variant differs.
+        let digest = (0..<4).map { lane -> String in
+            var hash: UInt64 = 0xcbf2_9ce4_8422_2325 &+ UInt64(lane)
+            for byte in bytes { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
+            return String(format: "%016llx", hash)
+        }.joined()
         return PlatformUiPackageInfo(json: [
             "nshAppId": PlatformUiPackageInfo.nshAppId, "version": version, "build": build,
             "hostApi": ["major": hostApi, "minor": 5], "sha256": digest, "size": bytes.count, "keyId": key,
@@ -333,7 +463,7 @@ final class FakeSource: PlatformUiSource, @unchecked Sendable {
     var hangs = false
     var calls: [String] = []
 
-    func serve(_ package: FakePackage) { served = (package.info, package.bytes) }
+    func serve(_ package: FakePackage) { served = package.served }
 
     func revoke(_ key: String) {
         revokedKeys.append(key)

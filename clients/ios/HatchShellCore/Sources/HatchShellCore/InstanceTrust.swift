@@ -101,8 +101,11 @@ public final class InstanceTrust {
     }
 
     /// Opens `file` in a copy of the store and throws the copy away: the
-    /// same verdict as `open`, and nothing recorded.
-    public func probe(_ file: URL) async throws -> OpenedPackage {
+    /// same verdict as `open`, and nothing recorded. Without
+    /// `acceptedBuilds` the copy keeps the revocations but not the builds
+    /// accepted, so a package that runs is not refused because a newer
+    /// build was accepted after it started.
+    public func probe(_ file: URL, acceptedBuilds: Bool = true) async throws -> OpenedPackage {
         try await turn {
             let roots = savedRoots
             guard !roots.isEmpty else { throw NoRoots() }
@@ -111,8 +114,13 @@ public final class InstanceTrust {
             defer { try? FileManager.default.removeItem(at: copy) }
             try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
             let state = stateDirectory.appendingPathComponent("nsh-trust.json")
-            if FileManager.default.fileExists(atPath: state.path) {
-                try FileManager.default.copyItem(at: state, to: copy.appendingPathComponent("nsh-trust.json"))
+            if let saved = try? Data(contentsOf: state) {
+                var copied = saved
+                if !acceptedBuilds, var object = try JSONSerialization.jsonObject(with: saved) as? [String: Any] {
+                    object["builds"] = [String: Any]()
+                    copied = try JSONSerialization.data(withJSONObject: object)
+                }
+                try copied.write(to: copy.appendingPathComponent("nsh-trust.json"))
             }
             let probe = try makeStore(copy)
             for root in roots { try probe.addRoot(root) }
