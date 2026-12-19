@@ -35,21 +35,40 @@ pub fn host_calls() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// What an engine of `role` is granted: what the copy declares, less the
-/// picker's calls for a signed-in engine. The host refuses those by role
-/// as well; the grant keeps them out of the engine too.
+/// What an engine of `role` is granted: what the copy declares, narrowed.
+/// The picker reaches no host itself (the host probes and signs in for
+/// it). A signed-in engine reaches only its own instance, and loses the
+/// picker's calls, which the host refuses by role as well.
 pub fn grant(role: &Role) -> Value {
     let mut grant = declared();
-    if matches!(role, Role::SignedIn { .. })
-        && let Some(calls) = grant.get_mut("host").and_then(Value::as_array_mut)
-    {
-        calls.retain(|call| {
-            !call
-                .as_str()
-                .is_some_and(|name| PICKER_CALLS.contains(&name))
-        });
+    let hosts = match role {
+        Role::Picker => vec![],
+        Role::SignedIn { origin } => {
+            if let Some(calls) = grant.get_mut("host").and_then(Value::as_array_mut) {
+                calls.retain(|call| {
+                    !call
+                        .as_str()
+                        .is_some_and(|name| PICKER_CALLS.contains(&name))
+                });
+            }
+            origin_host(origin).into_iter().collect()
+        }
+    };
+    if let Some(network) = grant.get_mut("network").and_then(Value::as_object_mut) {
+        network.insert("hosts".into(), Value::from(hosts));
     }
     grant
+}
+
+/// The host of an instance origin as NSH matches network requests: without
+/// the scheme or port, an IPv6 literal in brackets.
+fn origin_host(origin: &str) -> Option<String> {
+    let authority = origin.split_once("://")?.1;
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => format!("[{}]", v6.split_once(']')?.0),
+        None => authority.split(':').next()?.to_owned(),
+    };
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
 }
 
 /// The bundle an engine of `role` runs.
@@ -97,5 +116,34 @@ mod tests {
         let _ = bundle(&Role::SignedIn {
             origin: "https://hatch.example".into(),
         });
+    }
+
+    #[test]
+    fn each_engine_reaches_only_its_own_instance() {
+        let hosts = |role: &Role| grant(role)["network"]["hosts"].clone();
+        assert_eq!(hosts(&Role::Picker), serde_json::json!([]));
+        for (origin, host) in [
+            ("https://hatch.example", "hatch.example"),
+            ("http://127.0.0.1:3000", "127.0.0.1"),
+            ("http://[::1]:3000", "[::1]"),
+        ] {
+            let role = Role::SignedIn {
+                origin: origin.into(),
+            };
+            assert_eq!(hosts(&role), serde_json::json!([host]), "{origin}");
+            // As NSH checks a request: the copy's declaration and this grant.
+            let access = nsh_core::access::Access {
+                declared: Capabilities::from_json(&declared()).unwrap(),
+                granted: Some(Capabilities::from_json(&grant(&role)).unwrap()),
+            };
+            assert!(
+                access.allows_http("POST", &format!("{origin}/api/rpc")),
+                "{origin}"
+            );
+            assert!(
+                !access.allows_http("GET", "https://elsewhere.example/"),
+                "{origin}"
+            );
+        }
     }
 }

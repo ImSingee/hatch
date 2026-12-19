@@ -79,6 +79,9 @@ an older one saved.
 The picker and device sign-in (client `hatch-desktop`), sign-out, the
 session check when the app comes to the front, the instance's theme
 (`hatch.theme.get`) and `url.open`. Signed in, it runs its built-in copy of
-the platform UI. Not yet: the instance's package, Apps and their engines,
+the platform UI, granted what that copy declares but narrowed: the picker
+reaches no host itself, and a signed-in engine reaches only its instance's
+host. Not yet: the instance's package, Apps and their engines,
 the Desk's widgets, the menu's sections and shortcuts, `hatch://` links,
-notifications, downloads, updates and announcements, and a packaged app.
+notifications, downloads, updates and announcements, and a release package
+(`scripts/bundle-macos.sh` builds a development app).
