@@ -91,7 +91,13 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         .map_err(|e| format!("the I/O runtime did not start: {e}"))?;
     let version = env!("CARGO_PKG_VERSION");
     let store = InstanceStore::load(Some(paths.instances_file()), credentials);
-    paths.sweep(store.list().iter().map(|saved| saved.origin.as_str()));
+    // Only a list read whole names all the storage in use: one that could
+    // not be read leaves every instance's storage as it is.
+    if store.whole() {
+        paths.sweep(store.storages().iter().map(String::as_str));
+    } else {
+        log::warn!("hatch: the saved instances were not read whole; no storage is cleaned up");
+    }
     let instances = Instances::new(&format!("{PRODUCT}/{version} ({})", platform::NAME));
     let info = HostInfo {
         name: PRODUCT.into(),

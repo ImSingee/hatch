@@ -129,16 +129,17 @@ pub fn store(records: &dyn Records, secret: &[u8], capacity: usize) -> Result<()
     Ok(())
 }
 
-/// Removes every record, the head first (without it the rest is never
-/// read); each is tried, and the first failure is reported.
+/// Removes the secret: the head first, whose removal is the answer.
+/// Without the head the rest is never read, so a tail that stays only
+/// logs; a head that stays keeps every tail, and the secret readable.
 pub fn erase(records: &dyn Records) -> Result<(), String> {
-    let mut failure = None;
-    for index in 0..ALL_RECORDS {
+    records.remove(0)?;
+    for index in 1..ALL_RECORDS {
         if let Err(error) = records.remove(index) {
-            failure.get_or_insert(error);
+            log::warn!("hatch: a record of a removed session stays: {error}");
         }
     }
-    failure.map_or(Ok(()), Err)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -256,22 +257,24 @@ mod tests {
     }
 
     #[test]
-    fn erasing_tries_every_record() {
+    fn erasing_is_decided_by_the_head() {
         let records = Memory::default();
         store(&records, &token(7000, 1), CAPACITY).unwrap();
         store(&records, &token(7000, 2), CAPACITY).unwrap();
+        // A head that stays: not erased, and the secret still whole.
+        records.fail_remove.set(Some(0));
+        assert!(erase(&records).is_err());
+        assert_eq!(load(&records).unwrap(), Some(token(7000, 2)));
+        // A tail that stays: erased, since nothing reads it any more; the
+        // others still go.
         let first_tail = *records.records.borrow().keys().nth(1).unwrap();
         records.fail_remove.set(Some(first_tail));
-        assert!(erase(&records).is_err());
-        // Every other record went: one that failed stops none after it.
+        erase(&records).unwrap();
+        assert_eq!(load(&records).unwrap(), None);
         assert_eq!(
             records.records.borrow().keys().copied().collect::<Vec<_>>(),
             vec![first_tail]
         );
-        records.fail_remove.set(None);
-        erase(&records).unwrap();
-        assert!(records.records.borrow().is_empty());
-        assert_eq!(load(&records).unwrap(), None);
     }
 
     #[test]

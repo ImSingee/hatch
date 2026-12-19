@@ -65,11 +65,16 @@ What it keeps:
   on macOS, `%LOCALAPPDATA%\app.hatch.desktop\instances.json` on Windows.
   A profile uses `app.hatch.desktop.next.<profile>`.
   Each entry carries a SHA-256 fingerprint of its session token, and a
-  token is used only beside the entry that names it.
+  token is used only beside the entry that names it. A token the list
+  stops naming is listed as `unused` in the same write until the
+  credential store deletes it; each start tries again.
 - The platform UI's storage beside it, under `ui/`: one directory per
-  instance origin, named by the origin's SHA-256, and one for the picker.
-  Removing an instance moves its directory to `ui/removed/` before the
-  instance leaves the list; the next start deletes what is left there.
+  saved instance, named by its entry's random id (new each time the
+  instance is saved, so an instance added again starts empty), and one for
+  the picker. Removing an instance takes it off the list first, then
+  deletes its directory. A start whose list was read whole deletes any
+  directory no entry names; one whose list could not be read deletes
+  none.
 - `host.lock`: one process holds a copy's data at a time, and a second one
   started on the same data says so and quits.
 - Session tokens in the Keychain (macOS) or the Credential Manager
@@ -78,7 +83,8 @@ What it keeps:
   most 2,560 bytes, so a longer token takes up to four. The tail records
   live in two slots: a new token is written into the slot the current
   head does not name, and writing the head commits it, so a failed write
-  keeps the token before it (`crates/core/src/chunks.rs`).
+  keeps the token before it. Deleting removes the head first, and only a
+  removed head counts as deleted (`crates/core/src/chunks.rs`).
 
 Builds are signed ad hoc. macOS ties a Keychain item to the code signature
 of the build that wrote it, so a new build asks once to read the sessions

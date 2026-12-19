@@ -41,16 +41,29 @@ if [ "$profiled" = true ]; then
   name="Hatch Next ($app_profile)"
 fi
 
-# Built where this script reads it, whatever CARGO_TARGET_DIR says.
-cargo_args=(build --locked -p hatch-desktop --manifest-path "$here/Cargo.toml" --target-dir "$here/target")
+cargo_args=(build --locked -p hatch-desktop --bin hatch-desktop --manifest-path "$here/Cargo.toml"
+  --message-format=json-render-diagnostics)
 [ "$build" = release ] && cargo_args+=(--release)
-cargo "${cargo_args[@]}"
+# The executable Cargo reports, wherever CARGO_TARGET_DIR or
+# CARGO_BUILD_TARGET put it.
+executable="$(cargo "${cargo_args[@]}" | python3 -I -c '
+import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if message.get("reason") == "compiler-artifact" and message.get("executable") \
+            and message["target"]["name"] == "hatch-desktop":
+        print(message["executable"])
+')"
+if [ -z "$executable" ] || [ ! -x "$executable" ]; then
+  echo "cargo reported no hatch-desktop executable" >&2
+  exit 1
+fi
 
 version="$(sed -nE 's/^version = "([^"]+)"$/\1/p' "$here/Cargo.toml" | head -n 1)"
 app="$out/$name.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$here/target/$build/hatch-desktop" "$app/Contents/MacOS/hatch-desktop"
+cp "$executable" "$app/Contents/MacOS/hatch-desktop"
 cp "$here/../../desktop/src-tauri/icons/icon.icns" "$app/Contents/Resources/Hatch.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

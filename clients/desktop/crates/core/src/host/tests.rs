@@ -13,8 +13,6 @@ struct Recorded {
     sent: Vec<(EngineId, String, Value)>,
     opened: Vec<String>,
     forgotten: Vec<String>,
-    /// Refuse to forget an instance's storage.
-    keep_storage: bool,
 }
 
 #[derive(Clone, Default)]
@@ -35,13 +33,8 @@ impl Shell for FakeShell {
         self.0.lock().unwrap().opened.push(url.to_owned());
         true
     }
-    fn forget_instance(&self, origin: &str) -> Result<(), String> {
-        let mut recorded = self.0.lock().unwrap();
-        if recorded.keep_storage {
-            return Err("the storage is in use".into());
-        }
-        recorded.forgotten.push(origin.to_owned());
-        Ok(())
+    fn forget_instance(&self, storage: &str) {
+        self.0.lock().unwrap().forgotten.push(storage.to_owned());
     }
 }
 
@@ -501,62 +494,71 @@ fn an_approval_after_the_sign_in_expired_is_revoked() {
     assert_eq!(picker.shell.last_start().role, Role::Picker);
 }
 
-#[test]
-fn an_approval_kept_waiting_past_the_expiry_is_revoked() {
-    let stub = StubInstance::start();
-    sign_in_routes(&stub, 1);
+/// Runs an approval of `new-token` against `stub` (whose platform UI needs
+/// host contract `major`) with `late` as its clock; the outcome sent, and
+/// the picker.
+fn approve(
+    stub: &StubInstance,
+    major: i64,
+    late: impl Fn(&StubInstance) -> bool,
+) -> (Value, Fixture) {
+    sign_in_routes(stub, major);
     let origin = stub.origin();
-    stub.route(
-        "POST /api/auth/device/code",
-        Answer::json(
-            200,
-            json!({
-                "device_code": "dev-code",
-                "user_code": "ABCD-1234",
-                "verification_uri_complete": format!("{origin}/cli/authorize?user_code=ABCD-1234"),
-                "expires_in": 3,
-                "interval": 1,
-            }),
-        ),
-    );
-    // The approval's last check leaves in time ...
-    let gate = Gate::new();
-    let mut stream = crate::instance::connect_envelope(
-        &json!({ "package": { "hostApi": { "major": 1, "minor": 5 } } }),
-    );
-    stream.extend_from_slice(&[2, 0, 0, 0, 2]);
-    stream.extend_from_slice(b"{}");
-    stub.route(
-        "POST /api/rpc/hatch.platform.v1.ServerService/GetPlatformUiPackage",
-        Answer::bytes(200, "application/connect+json", stream).gated(&gate),
-    );
-    let picker = picker_with(&stub);
+    let picker = picker_with(stub);
     let engine = picker.engine();
-    let begun = picker
-        .call(engine, SIGN_IN_BEGIN, json!({ "origin": origin }))
-        .unwrap();
-    gate.wait_reached();
-    let expires_at = begun["expiresAt"].as_u64().unwrap();
-    assert!(now_ms() < expires_at, "the approval came too late to test");
-    // ... but another call holds the host's state past the expiry.
-    let held = picker.host.state();
-    gate.open();
-    while now_ms() <= expires_at {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    drop(held);
-    picker.wait_until("the outcome", |f| !f.shell.sent(SIGN_IN_ENDED).is_empty());
-    assert_eq!(picker.shell.sent(SIGN_IN_ENDED)[0].1["outcome"], "expired");
+    let cancel = Arc::new(Cancel::default());
+    let id = "sign-in-test".to_owned();
+    picker.host.state().attempt = Some(Attempt {
+        id: id.clone(),
+        origin: origin.clone(),
+        cancel: cancel.clone(),
+    });
+    picker.runtime.block_on(picker.host.approved(
+        &id,
+        &origin,
+        engine,
+        "new-token".into(),
+        &cancel,
+        || late(stub),
+    ));
+    let ended = picker.shell.sent(SIGN_IN_ENDED);
+    assert_eq!(ended.len(), 1);
+    (ended[0].1["outcome"].clone(), picker)
+}
+
+#[test]
+fn an_approval_is_checked_against_its_time_after_every_answer() {
+    let asked = |stub: &StubInstance, rpc: &str| {
+        stub.requests()
+            .iter()
+            .any(|r| r.starts_with(&format!("POST /api/rpc/hatch.platform.v1.{rpc}")))
+    };
+    // The time runs out as the user is read: the package is not asked for.
+    let stub = StubInstance::start();
+    let (outcome, picker) = approve(&stub, 2, |stub| asked(stub, "AuthService/GetStatus"));
+    assert_eq!(outcome, "expired");
+    assert!(!asked(&stub, "ServerService/GetPlatformUiPackage"));
     picker.wait_until("the revocation", |_| {
         stub.header_of("POST /api/auth/sign-out", "authorization")
-            .is_some()
+            .as_deref()
+            == Some("Bearer new-token")
     });
-    assert_eq!(
-        stub.header_of("POST /api/auth/sign-out", "authorization")
-            .as_deref(),
-        Some("Bearer new-token")
-    );
-    assert_eq!(picker.credentials.get(&origin).unwrap(), None);
+    // ... or as the package is read: expired, not too new.
+    let stub = StubInstance::start();
+    let (outcome, _) = approve(&stub, 2, |stub| {
+        asked(stub, "ServerService/GetPlatformUiPackage")
+    });
+    assert_eq!(outcome, "expired");
+    // ... or while another call holds the host's state, after the last
+    // answer was checked in time: the check under the state's lock.
+    let stub = StubInstance::start();
+    let checks = std::sync::atomic::AtomicUsize::new(0);
+    let (outcome, picker) = approve(&stub, 1, |_| {
+        checks.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= 3
+    });
+    assert_eq!(outcome, "expired");
+    assert_eq!(picker.credentials.get(&stub.origin()).unwrap(), None);
+    assert_eq!(picker.shell.last_start().role, Role::Picker);
 }
 
 #[test]
@@ -793,6 +795,7 @@ fn removing_signs_out_there_and_forgets_its_data() {
         store.add("https://other.example.com").unwrap();
     });
     let engine = fx.engine();
+    let storage = fx.host.state().store.storage(&origin).unwrap();
     let answer = fx
         .call(engine, INSTANCES_REMOVE, json!({ "origin": stub.origin() }))
         .unwrap();
@@ -802,12 +805,15 @@ fn removing_signs_out_there_and_forgets_its_data() {
             .as_deref(),
         Some("Bearer t1")
     );
-    assert_eq!(fx.shell.0.lock().unwrap().forgotten, vec![stub.origin()]);
+    assert_eq!(fx.shell.0.lock().unwrap().forgotten, vec![storage.clone()]);
     assert_eq!(fx.credentials.get(&stub.origin()).unwrap(), None);
     let again = fx
         .call(engine, INSTANCES_REMOVE, json!({ "origin": stub.origin() }))
         .unwrap();
     assert_eq!(again, json!({ "removed": false }));
+    // Saved again, it has storage of its own.
+    fx.host.state().store.add(&origin).unwrap();
+    assert_ne!(fx.host.state().store.storage(&origin), Some(storage));
 }
 
 #[test]
@@ -824,6 +830,7 @@ fn an_instance_being_removed_cannot_be_selected_or_signed_in_to() {
         store.set_session(&origin, "t1", user("u1")).unwrap();
     });
     let engine = fx.engine();
+    let storage = fx.host.state().store.storage(&origin).unwrap();
     let (tx, rx) = mpsc::channel();
     fx.host.call(
         engine,
@@ -842,37 +849,45 @@ fn an_instance_being_removed_cannot_be_selected_or_signed_in_to() {
     let list = fx.call(engine, INSTANCES_LIST, Value::Null).unwrap();
     assert_eq!(list["instances"], json!([]));
     assert_eq!(fx.credentials.get(&origin).unwrap(), None);
-    assert_eq!(fx.shell.0.lock().unwrap().forgotten, vec![origin.clone()]);
+    assert_eq!(fx.shell.0.lock().unwrap().forgotten, vec![storage]);
     gate.open();
     let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
     assert_eq!(answer.unwrap(), json!({ "removed": true }));
 }
 
+#[cfg(unix)]
 #[test]
-fn an_instance_whose_storage_stays_is_not_removed() {
+fn an_instance_the_list_cannot_drop_keeps_its_storage() {
+    use std::os::unix::fs::PermissionsExt;
     let stub = StubInstance::start();
     stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
     let origin = stub.origin();
-    let fx = fixture_with(|store| {
-        store.add(&origin).unwrap();
-        store.set_session(&origin, "t1", user("u1")).unwrap();
-    });
-    fx.shell.0.lock().unwrap().keep_storage = true;
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("list");
+    std::fs::create_dir(&list).unwrap();
+    let credentials = Arc::new(MemoryCredentials::default());
+    let mut saved = InstanceStore::load(Some(list.join("instances.json")), credentials.clone());
+    signed_in(&origin, "t1")(&mut saved);
+    let fx = fixture_from(saved, credentials);
+    let storage = fx.host.state().store.storage(&origin).unwrap();
+    fx.host.start(Role::Picker);
     let engine = fx.engine();
-    assert!(
-        fx.call(engine, INSTANCES_REMOVE, json!({ "origin": origin }))
-            .is_err()
-    );
-    // Still saved and signed in, so removing it can be tried again.
+    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let refused = fx.call(engine, INSTANCES_REMOVE, json!({ "origin": origin }));
+    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(refused.is_err());
+    // Still saved and signed in, its storage untouched, so removing it can
+    // be tried again.
     let list = fx.call(engine, INSTANCES_LIST, Value::Null).unwrap();
     assert_eq!(list["instances"][0]["origin"], origin);
     assert_eq!(list["instances"][0]["user"]["id"], "u1");
+    assert!(fx.shell.0.lock().unwrap().forgotten.is_empty());
     assert!(stub.requests().is_empty(), "nothing was revoked");
-    fx.shell.0.lock().unwrap().keep_storage = false;
     let answer = fx
         .call(engine, INSTANCES_REMOVE, json!({ "origin": origin }))
         .unwrap();
     assert_eq!(answer, json!({ "removed": true }));
+    assert_eq!(fx.shell.0.lock().unwrap().forgotten, vec![storage]);
 }
 
 /// Credentials whose delete fails: a credential store that is locked.
@@ -936,7 +951,11 @@ fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
     );
     let fx = fixture_with(signed_in(&stub.origin(), "t1"));
     let engine = fx.engine();
-    fx.call(engine, THEME_CHANGED, Value::Null).unwrap();
+    let host = fx.host.clone();
+    let origin = stub.origin();
+    let first = fx
+        .runtime
+        .spawn(async move { host.read_theme(&origin, Some(engine)).await });
     gate.wait_reached();
     // A second change is read while the first is still under way, and
     // answers first.
@@ -946,14 +965,8 @@ fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
         !f.shell.sent(THEME_EVENT).is_empty()
     });
     gate.open();
-    fx.wait_until("the first read", |_| {
-        stub.requests()
-            .iter()
-            .filter(|r| r.starts_with("GET /api/theme/native"))
-            .count()
-            == 2
-    });
-    std::thread::sleep(Duration::from_millis(300));
+    // The first read has ended, and was neither sent nor kept.
+    assert!(fx.runtime.block_on(first).unwrap().is_some());
     let sent: Vec<_> = fx
         .shell
         .sent(THEME_EVENT)
@@ -963,6 +976,39 @@ fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
     assert_eq!(sent, vec![json!("#000002")]);
     let kept = fx.call(engine, THEME_GET, Value::Null).unwrap();
     assert_eq!(kept["cssVars"]["light"]["primary"], "#000002");
+}
+
+#[test]
+fn a_theme_read_with_a_session_that_ended_is_dropped() {
+    let stub = StubInstance::start();
+    let gate = Gate::new();
+    stub.route(
+        "GET /api/theme/native",
+        Answer::json(
+            200,
+            json!({ "cssVars": { "light": { "primary": "#000001" } } }),
+        )
+        .gated(&gate),
+    );
+    let origin = stub.origin();
+    let fx = fixture_with(signed_in(&origin, "t1"));
+    let engine = fx.engine();
+    let host = fx.host.clone();
+    let read_origin = origin.clone();
+    let read = fx
+        .runtime
+        .spawn(async move { host.read_theme(&read_origin, Some(engine)).await });
+    gate.wait_reached();
+    // Signed out and in again, as another user, while it was read.
+    fx.host
+        .state()
+        .store
+        .set_session(&origin, "t2", user("u2"))
+        .unwrap();
+    gate.open();
+    assert_eq!(fx.runtime.block_on(read).unwrap(), None);
+    assert!(fx.shell.sent(THEME_EVENT).is_empty());
+    assert!(fx.host.state().theme.is_none());
 }
 
 #[test]

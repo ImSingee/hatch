@@ -8,8 +8,6 @@
 //! itself: the Tauri app's development build already uses
 //! `app.hatch.desktop.dev`.
 
-use hatch_desktop_core::host::Role;
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// The id the host's data and credentials are named after.
@@ -31,17 +29,6 @@ pub fn valid_profile(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-}
-
-/// `origin` as one directory name: the SHA-256 of the origin, in hex. Two
-/// origins never share it, and it is 64 characters whatever the origin's
-/// length, with nothing a file system rewrites (Windows drops a trailing
-/// dot, so `https://a.example.` and `https://a.example` would meet).
-pub fn origin_key(origin: &str) -> String {
-    Sha256::digest(origin.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 /// The profile this copy runs: the one its app bundle's id names
@@ -146,80 +133,58 @@ impl Paths {
         self.root.join("instances.json")
     }
 
-    /// The platform UI's storage for an engine of `role`: one directory per
-    /// instance origin, and one for the picker, so an instance's UI never
-    /// reads what another's wrote.
-    pub fn ui_storage(&self, role: &Role) -> PathBuf {
-        match role {
-            Role::Picker => self.root.join("ui").join("picker"),
-            Role::SignedIn { origin } => self.origin_storage(origin),
+    /// The platform UI's storage for an engine: one directory per saved
+    /// instance, named by its entry ([`EngineStart::storage`]), and one
+    /// for the picker, so an instance's UI never reads what another's (or
+    /// an earlier entry's for the same origin) wrote.
+    ///
+    /// [`EngineStart::storage`]: hatch_desktop_core::host::EngineStart::storage
+    pub fn ui_storage(&self, storage: Option<&str>) -> PathBuf {
+        match storage {
+            None => self.root.join("ui").join("picker"),
+            Some(storage) => self.instances_storage().join(storage),
         }
-    }
-
-    /// The platform UI's storage for `origin`.
-    pub fn origin_storage(&self, origin: &str) -> PathBuf {
-        self.instances_storage().join(origin_key(origin))
     }
 
     fn instances_storage(&self) -> PathBuf {
         self.root.join("ui").join("instances")
     }
 
-    /// Where storage of removed instances waits to be deleted.
-    fn removed_storage(&self) -> PathBuf {
-        self.root.join("ui").join("removed")
-    }
-
-    /// Takes `origin`'s storage away: moved aside in one step, so the
-    /// origin, added again, starts with none; then deleted, and what is
-    /// left of it is deleted at the next start ([`Self::sweep`]). An error
-    /// when it could not be moved.
-    pub fn discard_origin_storage(&self, origin: &str) -> Result<(), String> {
-        let storage = self.origin_storage(origin);
-        let removed = self.removed_storage();
-        std::fs::create_dir_all(&removed)
-            .map_err(|e| format!("{} could not be created: {e}", removed.display()))?;
-        let aside = removed.join(format!(
-            "{}-{}",
-            origin_key(origin),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        match std::fs::rename(&storage, &aside) {
+    /// Deletes a removed instance's storage; what stays is deleted at the
+    /// next start ([`Self::sweep`]).
+    pub fn forget_storage(&self, storage: &str) {
+        let path = self.ui_storage(Some(storage));
+        match std::fs::remove_dir_all(&path) {
             Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(format!("{} could not be moved: {e}", storage.display())),
-        }
-        if let Err(e) = std::fs::remove_dir_all(&aside) {
-            log::warn!(
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => log::warn!(
                 "hatch: {} is deleted at the next start: {e}",
-                aside.display()
-            );
+                path.display()
+            ),
         }
-        Ok(())
     }
 
-    /// Deletes the storage of instances no longer saved: what a removal
-    /// left behind, and a directory no saved origin names.
+    /// Deletes the instance storage `saved` does not name, given every
+    /// saved instance's: what a removal could not delete, or a crash left.
+    /// Also what builds before entry ids kept.
     pub fn sweep<'a>(&self, saved: impl IntoIterator<Item = &'a str>) {
-        let keep: std::collections::HashSet<String> = saved.into_iter().map(origin_key).collect();
-        let doomed = |dir: PathBuf, keep: &dyn Fn(&str) -> bool| {
-            let Ok(entries) = std::fs::read_dir(&dir) else {
-                return;
-            };
-            for entry in entries.flatten() {
-                let name = entry.file_name();
-                if keep(&name.to_string_lossy()) {
-                    continue;
-                }
-                if let Err(e) = std::fs::remove_dir_all(entry.path()) {
-                    log::warn!("hatch: {} was not deleted: {e}", entry.path().display());
-                }
+        let keep: std::collections::HashSet<&str> = saved.into_iter().collect();
+        let delete = |path: PathBuf| {
+            if let Err(e) = std::fs::remove_dir_all(&path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                log::warn!("hatch: {} was not deleted: {e}", path.display());
             }
         };
-        doomed(self.removed_storage(), &|_| false);
-        doomed(self.instances_storage(), &|name| keep.contains(name));
+        delete(self.root.join("ui").join("removed"));
+        let Ok(entries) = std::fs::read_dir(self.instances_storage()) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if !keep.contains(entry.file_name().to_string_lossy().as_ref()) {
+                delete(entry.path());
+            }
+        }
     }
 }
 
@@ -248,61 +213,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn origins_never_share_a_storage_directory() {
-        let long = format!("https://{}", vec!["a".repeat(62); 4].join("."));
-        let origins = [
-            "https://a-b.example",
-            "https://a_b.example",
-            "https://a.example:8443",
-            "https://a.example_3a8443",
-            "https://a.example",
-            "https://a.example.",
-            "http://localhost:3000",
-            "http://[::1]:3000",
-            long.as_str(),
-        ];
-        let keys: std::collections::HashSet<_> = origins.iter().map(|o| origin_key(o)).collect();
-        assert_eq!(keys.len(), origins.len());
-        for key in &keys {
-            // A name every file system keeps as it is, within its limit.
-            assert_eq!(key.len(), 64, "{key}");
-            assert!(key.bytes().all(|b| b.is_ascii_hexdigit()), "{key}");
-        }
-        let paths = Paths::at(PathBuf::from("/data"));
-        assert_ne!(
-            paths.ui_storage(&Role::Picker),
-            paths.ui_storage(&Role::SignedIn {
-                origin: "https://picker".into()
-            })
-        );
-    }
-
-    #[test]
-    fn a_removed_origin_starts_again_with_no_storage() {
+    fn storage_no_saved_instance_names_is_deleted() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::at(dir.path().to_owned());
-        let (kept, removed) = ("https://kept.example", "https://gone.example");
-        for origin in [kept, removed] {
-            let storage = paths.origin_storage(origin);
-            std::fs::create_dir_all(&storage).unwrap();
-            std::fs::write(storage.join("data"), origin).unwrap();
+        let (kept, removed) = ("0".repeat(32), "1".repeat(32));
+        for storage in [&kept, &removed] {
+            let path = paths.ui_storage(Some(storage));
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(path.join("data"), storage).unwrap();
         }
-        paths.discard_origin_storage(removed).unwrap();
-        assert!(!paths.origin_storage(removed).exists());
-        assert!(paths.origin_storage(kept).join("data").exists());
+        assert_ne!(paths.ui_storage(None), paths.ui_storage(Some(&kept)));
+        paths.forget_storage(&removed);
+        assert!(!paths.ui_storage(Some(&removed)).exists());
+        assert!(paths.ui_storage(Some(&kept)).join("data").exists());
         // Nothing there: nothing to do.
-        paths.discard_origin_storage(removed).unwrap();
+        paths.forget_storage(&removed);
 
-        // What a removal or a crash left behind goes at the next start.
-        std::fs::create_dir_all(paths.removed_storage().join("left")).unwrap();
-        std::fs::create_dir_all(paths.origin_storage(removed)).unwrap();
-        paths.sweep([kept]);
-        assert!(!paths.origin_storage(removed).exists());
-        assert_eq!(
-            std::fs::read_dir(paths.removed_storage()).unwrap().count(),
-            0
-        );
-        assert!(paths.origin_storage(kept).join("data").exists());
+        // What a removal or a crash left behind goes at the next start,
+        // and the picker's own storage stays.
+        std::fs::create_dir_all(paths.ui_storage(Some(&removed))).unwrap();
+        std::fs::create_dir_all(paths.root().join("ui").join("removed").join("old")).unwrap();
+        std::fs::create_dir_all(paths.ui_storage(None)).unwrap();
+        paths.sweep([kept.as_str()]);
+        assert!(!paths.ui_storage(Some(&removed)).exists());
+        assert!(!paths.root().join("ui").join("removed").exists());
+        assert!(paths.ui_storage(Some(&kept)).join("data").exists());
+        assert!(paths.ui_storage(None).exists());
     }
 
     #[test]

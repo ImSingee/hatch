@@ -435,7 +435,17 @@ pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, Value> {
 }
 
 fn read_poll(status: u16, body: &Value) -> Poll {
-    if let Some(token) = body.get("access_token").and_then(Value::as_str) {
+    // The status first: a server error or a throttle is asked again,
+    // whatever its body says.
+    if status >= 500 {
+        return Poll::Unavailable;
+    }
+    if status == 429 {
+        return Poll::SlowDown;
+    }
+    if (200..300).contains(&status)
+        && let Some(token) = body.get("access_token").and_then(Value::as_str)
+    {
         return if valid_token(token) {
             Poll::Approved(token.to_owned())
         } else {
@@ -443,18 +453,12 @@ fn read_poll(status: u16, body: &Value) -> Poll {
         };
     }
     match body.get("error").and_then(Value::as_str) {
-        Some("authorization_pending") => return Poll::Pending,
-        Some("slow_down") => return Poll::SlowDown,
-        Some("access_denied") => return Poll::Denied,
-        Some("expired_token") => return Poll::Expired,
-        _ => {}
-    }
-    if status == 429 {
-        Poll::SlowDown
-    } else if status >= 500 || !body.is_object() {
-        Poll::Unavailable
-    } else {
-        Poll::Failed
+        Some("authorization_pending") => Poll::Pending,
+        Some("slow_down") => Poll::SlowDown,
+        Some("access_denied") => Poll::Denied,
+        Some("expired_token") => Poll::Expired,
+        _ if !body.is_object() => Poll::Unavailable,
+        _ => Poll::Failed,
     }
 }
 
@@ -641,6 +645,19 @@ mod tests {
         );
         assert_eq!(read_poll(502, &json!({})), Poll::Unavailable);
         assert_eq!(read_poll(200, &Value::Null), Poll::Unavailable);
+        // A server error or a throttle is asked again whatever its body.
+        assert_eq!(
+            read_poll(503, &json!({ "error": "expired_token" })),
+            Poll::Unavailable
+        );
+        assert_eq!(
+            read_poll(500, &json!({ "access_token": "tok_123" })),
+            Poll::Unavailable
+        );
+        assert_eq!(
+            read_poll(429, &json!({ "error": "access_denied" })),
+            Poll::SlowDown
+        );
         assert_eq!(
             read_poll(400, &json!({ "error": "invalid_grant" })),
             Poll::Failed

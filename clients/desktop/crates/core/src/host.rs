@@ -44,6 +44,9 @@ pub struct EngineId(pub u64);
 pub struct EngineStart {
     pub id: EngineId,
     pub role: Role,
+    /// For a signed-in engine, the name of its instance's storage
+    /// ([`InstanceStore::storage`]); `None` for the picker.
+    pub storage: Option<String>,
 }
 
 /// The platform layer: engines, windows and the system.
@@ -57,10 +60,11 @@ pub trait Shell: Send + Sync + 'static {
     fn send(&self, engine: EngineId, name: &str, data: Value);
     /// Opens `url` in the system's browser (or mail, phone) app.
     fn open_url(&self, url: &str) -> bool;
-    /// Drops what the host keeps for a removed instance: the platform UI's
-    /// storage for its origin and its cached package. An error leaves the
-    /// instance saved, so its removal can be tried again.
-    fn forget_instance(&self, origin: &str) -> Result<(), String>;
+    /// Deletes what the host kept under a removed instance's storage name
+    /// ([`EngineStart::storage`]): the platform UI's storage and its cached
+    /// package. The list no longer names it, so what stays is deleted at
+    /// the next start.
+    fn forget_instance(&self, storage: &str);
 }
 
 /// The answer to a call: a value, or a refusal with its message.
@@ -114,8 +118,9 @@ struct State {
     next_engine: u64,
     attempt: Option<Attempt>,
     next_attempt: u64,
-    /// The theme of the signed-in instance, once read.
-    theme: Option<(String, Value)>,
+    /// The theme of the signed-in instance, once read: its origin, the
+    /// session it was read with, and the theme.
+    theme: Option<(String, String, Value)>,
     /// Theme reads begun, and the latest of them whose theme was kept: an
     /// older read that ends later is neither kept nor sent.
     theme_reads: u64,
@@ -256,19 +261,29 @@ impl<S: Shell> Host<S> {
             if from.is_some_and(|from| state.engine.as_ref().map(|(id, _)| *id) != Some(from)) {
                 return false;
             }
+            let storage = match &role {
+                Role::Picker => None,
+                Role::SignedIn { origin } => match state.store.storage(origin) {
+                    Some(storage) => Some(storage),
+                    None => {
+                        log::warn!("hatch: {origin} is not saved, and does not start");
+                        return false;
+                    }
+                },
+            };
             state.next_engine += 1;
             let id = EngineId(state.next_engine);
             // A sign-in belongs to the picker that began it.
             if let Some(attempt) = state.attempt.take() {
                 attempt.cancel.cancel();
             }
-            if !matches!(&role, Role::SignedIn { origin } if state.theme.as_ref().is_some_and(|(o, _)| o == origin))
+            if !matches!(&role, Role::SignedIn { origin } if state.theme.as_ref().is_some_and(|(o, _, _)| o == origin))
             {
                 state.theme = None;
             }
             state.engine = Some((id, role.clone()));
             log::info!("hatch: engine {} starts {:?}", id.0, role);
-            self.shell.start_engine(EngineStart { id, role });
+            self.shell.start_engine(EngineStart { id, role, storage });
         }
         drop(state);
         true
@@ -491,10 +506,17 @@ impl<S: Shell> Host<S> {
     // ---- the theme ----
 
     fn theme_get(self: &Arc<Self>, origin: String, reply: Reply) {
-        if let Some((cached, theme)) = &self.state().theme
-            && *cached == origin
-        {
-            reply(Ok(theme.clone()));
+        let cached = {
+            let mut state = self.state();
+            let token = state.store.session(&origin).map(|session| session.token);
+            state
+                .theme
+                .as_ref()
+                .filter(|(o, t, _)| *o == origin && Some(t) == token.as_ref())
+                .map(|(_, _, theme)| theme.clone())
+        };
+        if let Some(theme) = cached {
+            reply(Ok(theme));
             return;
         }
         let host = self.clone();
@@ -515,7 +537,8 @@ impl<S: Shell> Host<S> {
 
     /// Reads the user's theme, and sends it to `to` while that engine runs.
     /// A read is kept and sent only if no read begun after it was: themes
-    /// reach the engine in the order they were asked for.
+    /// reach the engine in the order they were asked for. One that ends
+    /// after its session did is dropped: it is not the user's now.
     async fn read_theme(&self, origin: &str, to: Option<EngineId>) -> Option<Value> {
         let (session, read) = {
             let mut state = self.state();
@@ -528,9 +551,12 @@ impl<S: Shell> Host<S> {
             .await
             .ok()?;
         let mut state = self.state();
+        if state.store.session(origin).map(|now| now.token) != Some(session.token.clone()) {
+            return None;
+        }
         if read > state.theme_kept {
             state.theme_kept = read;
-            state.theme = Some((origin.to_owned(), theme.clone()));
+            state.theme = Some((origin.to_owned(), session.token, theme.clone()));
             if let Some(engine) = to
                 && state.engine.as_ref().map(|(id, _)| *id) == Some(engine)
             {
@@ -588,7 +614,7 @@ impl<S: Shell> Host<S> {
         // Gone from this device first, before any request: while the
         // instance takes its time, no picker can select it or sign in to
         // it, and adding it again starts afresh.
-        let token = {
+        let (token, storage) = {
             let mut state = self.state();
             if !state.store.contains(&origin) {
                 drop(state);
@@ -601,23 +627,25 @@ impl<S: Shell> Host<S> {
                 attempt.cancel.cancel();
             }
             let token = state.store.any_token(&origin);
-            // Its storage, then the list: a failure leaves it saved, to be
-            // removed again.
-            let removed = self
-                .shell
-                .forget_instance(&origin)
-                .and_then(|()| state.store.remove(&origin).map(|_| ()));
-            if let Err(failure) = removed {
+            let storage = state.store.storage(&origin);
+            // The list decides: a failure leaves it saved, storage and all,
+            // to be removed again.
+            if let Err(failure) = state.store.remove(&origin) {
                 drop(state);
                 log::warn!("hatch: {origin} was not removed: {failure}");
                 reply(Err(format!("{origin} was not removed")));
                 return;
             }
-            if state.theme.as_ref().is_some_and(|(o, _)| *o == origin) {
+            if state.theme.as_ref().is_some_and(|(o, _, _)| *o == origin) {
                 state.theme = None;
             }
-            token
+            (token, storage)
         };
+        // Named by no entry now, and never again: an origin saved again
+        // gets storage of its own.
+        if let Some(storage) = storage {
+            self.shell.forget_instance(&storage);
+        }
         let host = self.clone();
         self.runtime.spawn(async move {
             if let Some(token) = token
@@ -799,41 +827,41 @@ impl<S: Shell> Host<S> {
         late: impl Fn() -> bool,
     ) {
         use NotKept::{Late, Unsaved};
-        // Approved after the time the UI was given: not kept.
-        if late() {
-            self.revoke_later(origin, token);
-            return self.ended(id, engine, "expired");
+        // After each answer, before it is used: a cancelled attempt ends
+        // quietly (the UI gave it up), one past the time the UI was given
+        // ends `expired`. Either way the session is not kept.
+        let over = || {
+            if cancel.is_cancelled() {
+                Some(None)
+            } else if late() {
+                Some(Some("expired"))
+            } else {
+                None
+            }
+        };
+        if let Some(outcome) = over() {
+            return self.not_kept(id, origin, engine, token, outcome);
         }
         let user = self.instances.session_user(origin, &token).await;
-        if cancel.is_cancelled() {
-            return self.revoke_later(origin, token);
+        if let Some(outcome) = over() {
+            return self.not_kept(id, origin, engine, token, outcome);
         }
         let Ok(user) = user else {
-            self.revoke_later(origin, token);
-            return self.ended(id, engine, "failed");
+            return self.not_kept(id, origin, engine, token, Some("failed"));
         };
         // An instance whose platform UI needs another host contract: the
         // session goes before anything uses it.
         let major = self.instances.platform_ui_major(origin, &token).await;
-        if cancel.is_cancelled() {
-            return self.revoke_later(origin, token);
+        if let Some(outcome) = over() {
+            return self.not_kept(id, origin, engine, token, outcome);
         }
         if let Some(major) = major {
-            let outcome = if major > CONTRACT_MAX as i64 {
-                Some("too_new")
-            } else if major < CONTRACT_MIN as i64 {
-                Some("too_old")
-            } else {
-                None
-            };
-            if let Some(outcome) = outcome {
-                self.revoke_later(origin, token);
-                return self.ended(id, engine, outcome);
+            if major > CONTRACT_MAX as i64 {
+                return self.not_kept(id, origin, engine, token, Some("too_new"));
             }
-        }
-        if late() {
-            self.revoke_later(origin, token);
-            return self.ended(id, engine, "expired");
+            if major < CONTRACT_MIN as i64 {
+                return self.not_kept(id, origin, engine, token, Some("too_old"));
+            }
         }
         let saved = {
             let mut state = self.state();
@@ -881,6 +909,22 @@ impl<S: Shell> Host<S> {
                 self.revoke_later(origin, token);
                 self.ended(id, engine, "failed");
             }
+        }
+    }
+
+    /// Revokes a session a sign-in did not keep, and ends the sign-in with
+    /// `outcome` (`None`: the UI gave it up, and hears nothing).
+    fn not_kept(
+        &self,
+        id: &str,
+        origin: &str,
+        engine: EngineId,
+        token: String,
+        outcome: Option<&str>,
+    ) {
+        self.revoke_later(origin, token);
+        if let Some(outcome) = outcome {
+            self.ended(id, engine, outcome);
         }
     }
 

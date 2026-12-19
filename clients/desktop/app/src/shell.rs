@@ -110,7 +110,7 @@ impl Shell for DesktopShell {
     fn start_engine(&self, start: EngineStart) {
         let channel = self.channel(start.id);
         *self.channel.lock().unwrap_or_else(|e| e.into_inner()) = Some((start.id, channel.clone()));
-        let storage = self.paths.ui_storage(&start.role);
+        let storage = self.paths.ui_storage(start.storage.as_deref());
         platform::on_main(Box::new(move || {
             platform::show_engine(start, channel, storage)
         }));
@@ -130,7 +130,7 @@ impl Shell for DesktopShell {
         platform::open_url(url)
     }
 
-    fn forget_instance(&self, origin: &str) -> Result<(), String> {
-        self.paths.discard_origin_storage(origin)
+    fn forget_instance(&self, storage: &str) {
+        self.paths.forget_storage(storage);
     }
 }
