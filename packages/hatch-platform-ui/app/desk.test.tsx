@@ -747,7 +747,8 @@ test("keeps a phone's Desk scrolled to its top as the dashboard changes", async 
   const before = top('Counter');
   if (before === undefined) throw new Error('no widget');
   expect(before > 0).toBe(true);
-  await app.press('label:Greenhouse');
+  await app.press('label:Garden >> nth=0');
+  await app.press('text:Greenhouse');
   await app.waitFor('text:Harvest');
   await app.wait(500);
   expect(top('Harvest')).toBe(before);

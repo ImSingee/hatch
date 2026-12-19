@@ -52,7 +52,8 @@ import type {
   WidgetsRefreshPost,
   WidgetsUnitsPost,
 } from './contract';
-import { base64Bytes, pickFiles, pickPhotos, streamOf } from './picker';
+import { base64Bytes, streamOf } from '../core/bytes';
+import { pickFiles, pickPhotos } from './picker';
 import { NativeSurface } from './surface';
 
 /** The UI bundle's version, sent with `hello`. */

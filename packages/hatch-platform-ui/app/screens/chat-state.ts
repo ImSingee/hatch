@@ -34,7 +34,7 @@ import {
 import type { ChatItem } from '../core/transcript';
 import type { AskAnswer, SessionDetail } from '../core/types';
 import type { LocalFile } from '../host/api';
-import { base64Of } from '../host/picker';
+import { base64Of } from '../core/bytes';
 import type { Ctx } from './context';
 import { errorText, isCancelled, randomId } from './context';
 import { sameModel } from './models-state';
@@ -44,6 +44,8 @@ import { sameModel } from './models-state';
  * a value from the model, as the Web's "Keep private" (by key, else what
  * the Agent asked for). */
 export type EnvDraft = {
+  /** The run that asked: what was typed goes once it ends. */
+  runId: string;
   values: Record<string, string>;
   private: Record<string, boolean>;
 };
@@ -125,8 +127,8 @@ const SETTLE_DELAYS_MS = [0, 1000, 2000, 4000, 8000];
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 5000, 10_000];
 /** Waits before reading a chat again after a read of a change failed. */
 const CHANGE_RETRY_DELAYS_MS = [2000, 5000, 15_000, 30_000];
-/** Reads of an idle chat whose tray waits: the instance starts the run
- * that delivers it on its own. */
+/** Reads of an idle chat whose tray waits, or whose automatic retry is
+ * due: the instance starts the run on its own. */
 const DELIVERY_DELAYS_MS = [1500, 1500, 3000, 5000, 10_000];
 /** After a scheduled automatic retry is due, the chat is read again. */
 const AUTO_RETRY_READ_MS = 1500;
@@ -198,6 +200,10 @@ export function createChat(
   const clockOffset = signal(0);
   let alive = true;
   let following: string | null = null;
+  /** The run whose requests take typed values: the one followed, until
+   * its stream ends. A request still shown after that (until the chat is
+   * read again) waits no more. */
+  let envRun: string | null = null;
   let controller: AbortController | null = null;
   /** The draft last sent and its id: every send of an unchanged draft
    * carries the same id, so the instance takes it once; a changed draft is
@@ -215,7 +221,7 @@ export function createChat(
   const sentWith = new Map<string, string>();
   /** The model the instance last refused for this chat: while the chat
    * still names it, replies take the default instead. */
-  let refusedModel: string | null = null;
+  const refusedModel = signal<string | null>(null);
   /** What each file was picked as, to upload it again. */
   const sources = new Map<string, LocalFile>();
   const uploadControllers = new Map<string, AbortController>();
@@ -226,6 +232,8 @@ export function createChat(
   let deliveryTimer: ReturnType<typeof setTimeout> | undefined;
   let deliveryWaits = 0;
   let autoRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Reads since the automatic retry fell due, for their backoff. */
+  let overdueReads = 0;
 
   cleanup(() => {
     alive = false;
@@ -406,20 +414,30 @@ export function createChat(
   }
 
   /** A scheduled automatic retry starts a run on the instance: the chat is
-   * read once it is due, to follow it. */
+   * read once it is due, to follow it, and less often while the instance
+   * has not started it yet. */
   function watchAutoRetry(next: SessionDetail) {
     clearTimeout(autoRetryTimer);
     autoRetryTimer = undefined;
     const at = next.retry?.nextRetryAt;
-    if (!at || next.activeRun) return;
+    if (!at || next.activeRun) {
+      overdueReads = 0;
+      return;
+    }
     const due = Date.parse(at) - untracked(clockOffset) - Date.now();
-    autoRetryTimer = setTimeout(
-      () => {
-        autoRetryTimer = undefined;
-        if (alive && following === null) void open();
-      },
-      Math.max(0, due) + AUTO_RETRY_READ_MS,
-    );
+    let delay = due + AUTO_RETRY_READ_MS;
+    if (due > 0) overdueReads = 0;
+    else {
+      delay =
+        DELIVERY_DELAYS_MS[
+          Math.min(overdueReads, DELIVERY_DELAYS_MS.length - 1)
+        ];
+      overdueReads += 1;
+    }
+    autoRetryTimer = setTimeout(() => {
+      autoRetryTimer = undefined;
+      if (alive && following === null) void open();
+    }, delay);
   }
 
   /** Follows a run's events, replaying them from the start, and
@@ -427,11 +445,21 @@ export function createChat(
   async function follow(runId: string): Promise<void> {
     if (following === runId) return;
     following = runId;
+    // One run works at a time: a run followed now means any other ended,
+    // and what was typed for it goes.
+    forgetEnvDrafts((draft) => draft.runId !== runId);
+    envRun = runId;
     controller?.abort();
     const own = new AbortController();
     controller = own;
     let state = initialStreamState();
     live.set({ runId, state });
+    /** The last event shown before the stream started over from the run's
+     * start: the chat reconnects until the replay is back there. */
+    let replayTo = 0;
+    const caughtUp = () => {
+      if (state.lastSeq >= replayTo) reconnecting.set(false);
+    };
     let attempt = 0;
     let streamErrors = 0;
     while (alive && !own.signal.aborted) {
@@ -439,13 +467,19 @@ export function createChat(
         const result = await ctx.instance.streamRun(runId, {
           after: state.lastSeq,
           signal: own.signal,
+          // A run that waits (on a question, on values) sends only
+          // heartbeats: the stream is back once it opens.
+          onOpen: caughtUp,
           onEvent: (packet) => {
             state = reduceStreamEvent(state, packet);
             attempt = 0;
+            caughtUp();
             // Values typed for a request the run has taken are forgotten
             // at once, whoever gave them.
-            if (packet.event.type === 'env_stored')
-              forgetEnvDraft(packet.event.requestId);
+            if (packet.event.type === 'env_stored') {
+              const taken = packet.event.requestId;
+              forgetEnvDrafts((_draft, requestId) => requestId === taken);
+            }
             if (following === runId) live.set({ runId, state });
           },
         });
@@ -462,6 +496,8 @@ export function createChat(
           if (!alive || own.signal.aborted) return;
           if (now && now.activeRun?.id !== runId) break;
           live.set({ runId, state: { ...state, terminal: null, error: null } });
+          // Shown up to the event before the error.
+          replayTo = Math.max(replayTo, state.lastSeq - 1);
           state = initialStreamState();
           reconnecting.set(true);
           await sleep(
@@ -489,6 +525,7 @@ export function createChat(
           break;
         if (error instanceof UiError && error.code === 'invalid_response') {
           // A gap or an unreadable event: replay the run from its start.
+          replayTo = Math.max(replayTo, state.lastSeq);
           state = initialStreamState();
         }
       }
@@ -500,6 +537,10 @@ export function createChat(
     }
     reconnecting.set(false);
     if (!alive || own.signal.aborted) return;
+    // The run ended, or this user can no longer see it: its requests wait
+    // no more.
+    if (envRun === runId) envRun = null;
+    forgetEnvDrafts((draft) => draft.runId === runId);
     onChange();
     await settle(runId);
   }
@@ -563,6 +604,10 @@ export function createChat(
     if (current) return current.state.terminal === null;
     return detail()?.activeRun != null;
   });
+
+  /** Whether a message now joins the tray: a run works, or a retry is
+   * starting one. */
+  const busy = computed(() => running() || retrying());
 
   /** The failed turn a retry replays, as the instance offers it, while
    * nothing runs and its message is still in the transcript. */
@@ -657,14 +702,19 @@ export function createChat(
   });
 
   /** The model the next message uses, as the picker shows it: the one
-   * picked here, else the chat's own; `null` is the instance's default. */
+   * picked here, else the chat's own unless the instance refused it;
+   * `null` is the instance's default. */
   const model = computed<ModelSelection | null>(() => {
     const chosen = picked();
     if (chosen) return chosen;
     const current = detail();
-    return current?.providerId && current.modelId
-      ? { providerId: current.providerId, modelId: current.modelId }
-      : null;
+    const own =
+      current?.providerId && current.modelId
+        ? { providerId: current.providerId, modelId: current.modelId }
+        : null;
+    // A chat's own model the instance refused gives way to the default,
+    // as the next message does (`nextModel`).
+    return own && modelKey(own) !== refusedModel() ? own : null;
   });
 
   /** The user picked a model for this chat's next messages; new chats on
@@ -691,7 +741,7 @@ export function createChat(
         ? { providerId: chat.providerId, modelId: chat.modelId }
         : null;
     const current =
-      own && modelKey(own) !== refusedModel
+      own && modelKey(own) !== untracked(refusedModel)
         ? own
         : await ctx.models.defaultModel();
     if (!current) throw new UiError('no_model', 'The instance has no model.');
@@ -703,7 +753,7 @@ export function createChat(
    * own gives way to the default. The catalog is read again. */
   function modelRefused(refused: ModelSelection) {
     if (sameModel(untracked(picked), refused)) picked.set(null);
-    refusedModel = modelKey(refused);
+    refusedModel.set(modelKey(refused));
     void ctx.models.load().catch(() => undefined);
   }
 
@@ -901,9 +951,10 @@ export function createChat(
         ),
         clientMessageId,
       };
-      // While a run works the message joins the tray; an idle chat takes
-      // it at once. Every send of the draft goes the same way.
-      const queue = untracked(running);
+      // While a run works, or a retry is starting one, the message joins
+      // the tray (as on the Web); an idle chat takes it at once. Every
+      // send of the draft goes the same way.
+      const queue = untracked(busy);
       // A model the instance no longer offers: the next send takes
       // another. It keeps the id and the files, since an earlier copy of
       // this send may still be on its way in; the instance leaves the
@@ -978,17 +1029,18 @@ export function createChat(
     }
   }
 
-  /** One change to the tray at a time; the chat is read after it, and
-   * after a failure (the message may have been delivered meanwhile). */
+  /** One change to the tray at a time: `false` when another was on its
+   * way, so this one was not sent. The chat is read after it, and after a
+   * failure (the message may have been delivered meanwhile). */
   async function changeTray(
     change: () => Promise<PendingResult>,
-  ): Promise<void> {
-    if (untracked(trayBusy)) return;
+  ): Promise<boolean> {
+    if (untracked(trayBusy)) return false;
     trayBusy.set(true);
     try {
       const result = await change();
-      if (!alive) return;
-      applyPending(result);
+      if (alive) applyPending(result);
+      return true;
     } finally {
       trayBusy.set(false);
       if (alive) void reload();
@@ -1013,13 +1065,17 @@ export function createChat(
 
   /** What is typed for one environment request. */
   function setEnvDraft(
-    requestId: string,
+    request: { runId: string; requestId: string },
     change: (draft: EnvDraft) => EnvDraft,
   ) {
     const drafts = untracked(envDrafts);
+    const { runId, requestId } = request;
+    if (runId !== envRun) return;
     envDrafts.set({
       ...drafts,
-      [requestId]: change(drafts[requestId] ?? { values: {}, private: {} }),
+      [requestId]: change(
+        drafts[requestId] ?? { runId, values: {}, private: {} },
+      ),
     });
   }
 
@@ -1034,6 +1090,7 @@ export function createChat(
   ): Promise<boolean> {
     if (untracked(envSending) !== null) return false;
     const typed = untracked(envDrafts)[item.requestId] ?? {
+      runId: item.runId,
       values: {},
       private: {},
     };
@@ -1048,10 +1105,14 @@ export function createChat(
     }));
     envSending.set(item.requestId);
     try {
-      await ctx.instance.submitEnvironment(item.runId, item.requestId, entries);
-      const rest = { ...untracked(envDrafts) };
-      delete rest[item.requestId];
-      envDrafts.set(rest);
+      // The values go with the chat: closed, it no longer sends them.
+      await ctx.instance.submitEnvironment(
+        item.runId,
+        item.requestId,
+        entries,
+        lifetime.signal,
+      );
+      forgetEnvDrafts((_draft, requestId) => requestId === item.requestId);
       return true;
     } catch (error) {
       if (alive && error instanceof UiError && error.code === 'conflict')
@@ -1062,32 +1123,19 @@ export function createChat(
     }
   }
 
-  function forgetEnvDraft(requestId: string) {
+  /** Forgets what was typed for the requests `gone` names. Only what the
+   * instance said ends a request does: a stream replaying the run from its
+   * start shows the request again, and what was typed stays. */
+  function forgetEnvDrafts(
+    gone: (draft: EnvDraft, requestId: string) => boolean,
+  ) {
     const drafts = untracked(envDrafts);
-    if (!Object.hasOwn(drafts, requestId)) return;
-    const { [requestId]: _taken, ...rest } = drafts;
-    envDrafts.set(rest);
-  }
-
-  // Values typed for a request are forgotten once it no longer waits:
-  // taken (from here or another device), or its run ended. While the
-  // stream reconnects, what it showed is not yet known, so they stay.
-  effect(() => {
-    if (reconnecting()) return;
-    const waiting = new Set(
-      items().flatMap((row) => (row.kind === 'env' ? [row.requestId] : [])),
+    const kept = Object.entries(drafts).filter(
+      ([requestId, draft]) => !gone(draft, requestId),
     );
-    untracked(() => {
-      const drafts = envDrafts();
-      const ids = Object.keys(drafts);
-      if (ids.every((id) => waiting.has(id))) return;
-      envDrafts.set(
-        Object.fromEntries(
-          ids.filter((id) => waiting.has(id)).map((id) => [id, drafts[id]]),
-        ),
-      );
-    });
-  });
+    if (kept.length < Object.keys(drafts).length)
+      envDrafts.set(Object.fromEntries(kept));
+  }
 
   /** Declines an environment request by stopping the run that made it,
    * only while that run still waits on it: a run started since goes on. */
@@ -1163,6 +1211,7 @@ export function createChat(
     loadError,
     items,
     running,
+    busy,
     answers,
     answering,
     uploads,

@@ -1,7 +1,7 @@
 /**
  * Check 5 as the instance's build makes it: `grant-vectors.json` holds the
  * vectors the Swift and Kotlin cores run too, and that
- * `packages/hatch-nshpkg` checks against NSH 0.7.0 itself.
+ * `packages/hatch-nshpkg` checks against NSH 0.10.1 itself.
  */
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';

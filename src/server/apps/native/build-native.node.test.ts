@@ -451,8 +451,11 @@ describe.skipIf(!nshAvailable())(
       expect(message).toContain('Start-up check (nsh test) failed');
       expect(message).toContain('starts widget:counter');
       expect(message).toContain('fixture widget failure');
-      // The App's own surface still started.
-      expect(message).toContain('✓ app/__hatch_surfaces.test.ts › starts app');
+      // The App's own surface still started (NSH capitalises a passing
+      // test's file in its report).
+      expect(message).toMatch(
+        /✓ app\/__hatch_surfaces\.test\.ts › starts app/i,
+      );
     });
 
     it('names a native widget whose component file is missing', async () => {

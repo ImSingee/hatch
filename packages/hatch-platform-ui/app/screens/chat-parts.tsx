@@ -3,7 +3,7 @@
  * environment values, the replay of a failed turn, the tray of messages
  * sent while the Agent works and the model picker.
  */
-import { Scroll, cleanup, computed, signal, untracked } from 'nsh';
+import { Scroll, cleanup, computed, effect, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -34,6 +34,7 @@ import { UiError } from '../core/errors';
 import type { ChatItem } from '../core/transcript';
 import type { ModelChoice, PendingMessage, RetryState } from '../core/types';
 import type { ChatState } from './chat-state';
+import { errorText } from './context';
 import type { Ctx } from './context';
 import { sameModel } from './models-state';
 
@@ -128,7 +129,7 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
                 description={variable().description || undefined}
                 value={valueOf(variable().key)}
                 onChange={(value) =>
-                  chat.setEnvDraft(item().requestId, (draft) => ({
+                  chat.setEnvDraft(item(), (draft) => ({
                     ...draft,
                     values: { ...draft.values, [variable().key]: value },
                   }))
@@ -144,7 +145,7 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
                 }
                 checked={isPrivate(variable().key, variable().secret)}
                 onChange={(checked) =>
-                  chat.setEnvDraft(item().requestId, (draft) => ({
+                  chat.setEnvDraft(item(), (draft) => ({
                     ...draft,
                     private: { ...draft.private, [variable().key]: checked },
                   }))
@@ -198,11 +199,23 @@ function autoRetryText(retry: RetryState, at: number | null, now: number) {
   return t('chat.retry.stopped');
 }
 
-/** The time now, again every second until the caller's scope ends. */
-function ticking(): () => number {
+/** The time now, again every second while `counting` holds and the
+ * caller's scope lasts. */
+function ticking(counting: (now: number) => boolean): () => number {
   const now = signal(Date.now());
-  const timer = setInterval(() => now.set(Date.now()), 1000);
-  cleanup(() => clearInterval(timer));
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const stop = () => {
+    clearInterval(timer);
+    timer = undefined;
+  };
+  effect(() => {
+    if (!counting(now())) stop();
+    else if (timer === undefined) {
+      untracked(() => now.set(Date.now()));
+      timer = setInterval(() => now.set(Date.now()), 1000);
+    }
+  });
+  cleanup(stop);
   return now;
 }
 
@@ -213,13 +226,17 @@ function ticking(): () => number {
  */
 export function RetryRow(props: { chat: ChatState; retry: () => RetryState }) {
   const { chat } = props;
-  const now = ticking();
   const at = () => {
     const next = props.retry().nextRetryAt;
     return next !== null && props.retry().attempt > 0
       ? Date.parse(next) - chat.clockOffset()
       : null;
   };
+  // Only a countdown shown changes with the time.
+  const now = ticking((time) => {
+    const due = at();
+    return due !== null && due > time;
+  });
   const scheduled = () =>
     props.retry().attempt > 0 &&
     (at() !== null || props.retry().waitingForRunner);
@@ -275,7 +292,7 @@ function PendingRow(props: {
   const { chat } = props;
   const message = props.message;
   const files = () => message().images + message().files.length;
-  const change = (run: () => Promise<void>) => {
+  const change = (run: () => Promise<unknown>) => {
     run().catch((error) => {
       chat.report(() => t('chat.pending.failed'), error);
     });
@@ -372,8 +389,17 @@ export function PendingTray(props: { chat: ChatState }) {
   const { chat } = props;
   const editing = signal<PendingMessage | null>(null);
   const text = signal('');
+  /** Why the last save failed, said in the dialog the user is in. */
+  const failed = signal<unknown>(null);
+  /** Says a failure where the user will see it: in the dialog while it is
+   * open on the message, else above the composer. */
+  const fail = (message: PendingMessage, error: unknown) => {
+    if (untracked(editing) === message) failed.set(error);
+    else chat.report(() => t('chat.pending.failed'), error);
+  };
   const startEdit = (message: PendingMessage) => {
     text.set(message.text);
+    failed.set(null);
     editing.set(message);
   };
   const save = () => {
@@ -381,9 +407,14 @@ export function PendingTray(props: { chat: ChatState }) {
     const next = untracked(text).trim();
     if (!message || (!next && message.images + message.files.length === 0))
       return;
+    failed.set(null);
     chat.editPending(message, next).then(
-      () => editing.set(null),
-      (error) => chat.report(() => t('chat.pending.failed'), error),
+      (saved) => {
+        // Another change to the tray was on its way: the dialog stays open
+        // with the text, to save again.
+        if (saved && untracked(editing) === message) editing.set(null);
+      },
+      (error) => fail(message, error),
     );
   };
   // A message the run took in while it was being edited can change no more.
@@ -398,6 +429,17 @@ export function PendingTray(props: { chat: ChatState }) {
         )
     );
   };
+  // Its edit ends with it, so the dialog does not open again by itself when
+  // the instance hands the message back. A failure the dialog said goes on
+  // being said above the composer (most often the run taking the message
+  // is why the save failed).
+  effect(() => {
+    if (!editing() || stillEditable()) return;
+    const error = untracked(failed);
+    failed.set(null);
+    editing.set(null);
+    if (error !== null) chat.report(() => t('chat.pending.failed'), error);
+  });
   return (
     <If when={chat.pending().messages.length > 0}>
       <Stack gap="sm">
@@ -455,6 +497,11 @@ export function PendingTray(props: { chat: ChatState }) {
             onChange={(value) => text.set(value)}
             maxLength={MAX_MESSAGE}
           />
+          <If when={failed() !== null}>
+            <Text size="sm" tone="danger" selectable>
+              {errorText(failed())}
+            </Text>
+          </If>
         </Dialog>
       </Stack>
     </If>

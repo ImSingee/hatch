@@ -2429,3 +2429,297 @@ test('leaves the list showing for a link to a chat on no page', async () => {
   expect(app.shows('text:Chat 120')).toBe(true);
   expect(app.shows('text:Nothing selected')).toBe(true);
 });
+
+test('queues a message sent while a retry is starting', async () => {
+  const chat: Chat & { retry?: unknown; pending?: unknown } = {
+    id: 'c1',
+    title: 'Seed swap',
+    updatedAt: at(5),
+    activity: 'failed',
+    providerId: 'p1',
+    modelId: 'm1',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'Swap seeds.' }] },
+    ],
+    runs: [
+      {
+        id: 'r1',
+        status: 'failed',
+        startedAt: at(5),
+        userTurn: 0,
+        error: 'The provider is overloaded.',
+      },
+    ],
+    // Stopped: no automatic retry is scheduled.
+    retry: { runId: 'r1', attempt: 1, maxAttempts: 3 },
+  };
+  const tray = { paused: false, messages: [] as ReturnType<typeof waiting>[] };
+  chat.pending = tray;
+  const server = chatServer(
+    chat,
+    { r2: () => sse([]) },
+    {
+      'POST /api/agent/runs': (body) =>
+        // The retry takes a while to start; a reply sent meanwhile would
+        // find the chat busy.
+        body.retry
+          ? {
+              delay: 5000,
+              body: { runId: 'r2', startedAt: at(6), userTurn: 0 },
+            }
+          : { status: 409, body: { code: 'conflict' } },
+      'POST /api/agent/sessions/c1/pending': (body) => {
+        const text = (body.content as { text: string }[])[0].text;
+        tray.messages.push(waiting('p1', text));
+        return { body: { pending: tray } };
+      },
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:The run failed: The provider is overloaded.');
+  await app.press('text:Retry');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await app.type('label:Message', 'Water them too.');
+  await app.press('label:Send');
+  await app.waitUntil(
+    () =>
+      requestsTo(app, 'POST', '/api/agent/sessions/c1/pending').length === 1,
+  );
+  expect(runStarts(app).map((start) => start.retry ?? false)).toEqual([true]);
+  await app.clock?.runFor(6000);
+});
+
+test("shows the default in the model menu once the chat's own is refused", async () => {
+  const chat = { ...quietChat(), providerId: 'p1', modelId: 'm1' };
+  const server = chatServer(
+    chat,
+    {},
+    {
+      'POST /api/agent/runs': () => ({
+        status: 409,
+        headers: { 'hatch-error-code': 'agent.modelUnavailable' },
+        body: 'The selected Agent model is unavailable.',
+      }),
+    },
+    THREE_MODELS,
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('label:Sprout');
+  await app.type('label:Message', 'Plant these.');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  // The next message takes the default: the menu says so.
+  await app.waitFor('label:Bean');
+  expect(app.shows('label:Sprout')).toBe(false);
+});
+
+test('does not open the edit dialog again when its message comes back to the tray', async () => {
+  const tray = { paused: false, messages: [waiting('p1', 'Water them.')] };
+  const chat = { ...quietChat(), pending: tray };
+  const server = chatServer(chat, {}, {});
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.press('label:Message actions');
+  await app.press('text:Edit message');
+  await app.waitFor('label:Message text');
+  // A run takes the message in, so it can be edited no more ...
+  tray.messages = [waiting('p1', 'Water them.', 'queue', 'claimed')];
+  await app.clock?.runFor(2000);
+  await app.waitUntil(() => !app.shows('label:Message text'));
+  // ... then hands it back: the dialog the user did not open stays shut.
+  tray.messages = [waiting('p1', 'Water them.')];
+  await app.clock?.runFor(2000);
+  expect(app.shows('label:Message text')).toBe(false);
+});
+
+test('keeps the edit dialog open, with why, when saving fails', async () => {
+  const tray = { paused: false, messages: [waiting('p1', 'Water them.')] };
+  const chat = { ...quietChat(), pending: tray };
+  const server = chatServer(
+    chat,
+    {},
+    {
+      'PATCH /api/agent/sessions/c1/pending/p1': () => ({
+        delay: 3000,
+        status: 409,
+        body: { code: 'conflict' },
+      }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.press('label:Message actions');
+  await app.press('text:Edit message');
+  await app.clear('label:Message text');
+  await app.type('label:Message text', 'Water the bean rows.');
+  await app.press('text:Save');
+  await app.clock?.runFor(4000);
+  const why = 'text:The chat changed meanwhile. Check it and try again.';
+  await app.waitFor(why);
+  expect(app.shows('label:Message text')).toBe(true);
+  expect(app.value('label:Message text')).toBe('Water the bean rows.');
+  // Said in the dialog, between its field and Save, not behind it.
+  expect(app.shows('text:Could not change the message')).toBe(false);
+  const said = app.layout(why)!;
+  expect(said.y).toBeGreaterThan(app.layout('label:Message text')!.y);
+  expect(said.y).toBeLessThan(app.layout('text:Save')!.y);
+  expect(
+    requestsTo(app, 'PATCH', '/api/agent/sessions/c1/pending/p1'),
+  ).toHaveLength(1);
+});
+
+test('keeps environment values typed while the reply replays from its start', async () => {
+  let broken = false;
+  const chat = envChat();
+  const server = chatServer(
+    chat,
+    {
+      r1: (after) => {
+        if (after === 0) return sse(ENV_ASKED);
+        // The instance cannot read the run once: its stream ends with an
+        // error of its own, while the run still waits.
+        if (broken) {
+          broken = false;
+          return sse([{ seq: 4, event: { type: 'error', message: 'Busy.' } }]);
+        }
+        return sse([]);
+      },
+    },
+    {},
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Deploying needs the seed vendor key.');
+  await app.type('label:SEED_API_KEY', 'typed-before-the-replay');
+  broken = true;
+  await app.clock?.runFor(5000);
+  await app.waitUntil(
+    () =>
+      app
+        .requests()
+        .filter((request) => request.url.endsWith('/runs/r1/events?after=0'))
+        .length === 2,
+  );
+  await app.clock?.runFor(5000);
+  await app.waitFor('label:SEED_API_KEY');
+  expect(app.value('label:SEED_API_KEY')).toBe('typed-before-the-replay');
+});
+
+test('reads a chat less often while its automatic retry is overdue', async () => {
+  const now = Date.now();
+  const chat: Chat & { retry?: unknown; serverTime?: string } = {
+    ...quietChat(),
+    activity: 'failed',
+    runs: [
+      {
+        id: 'r1',
+        status: 'failed',
+        startedAt: at(5),
+        userTurn: 0,
+        error: 'The provider is overloaded.',
+      },
+    ],
+    // Due a while ago, and the instance has not started it yet.
+    retry: {
+      runId: 'r1',
+      attempt: 1,
+      maxAttempts: 3,
+      nextRetryAt: new Date(now - 10_000).toISOString(),
+    },
+    serverTime: new Date(now).toISOString(),
+  };
+  const server = chatServer(chat, {}, {});
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Retrying now · attempt 1 of 3');
+  const reads = () =>
+    app.requests().filter((request) => request.url.endsWith('/GetSession'))
+      .length;
+  const before = reads();
+  await app.clock?.runFor(60_000);
+  // Every 1.5 s would be 40 reads; backing off as a waiting tray does
+  // (1.5, 1.5, 3, 5, then 10 s) makes 8.
+  expect(reads() - before).toBeLessThanOrEqual(9);
+  expect(reads() - before).toBeGreaterThanOrEqual(5);
+});
+
+test('says a save failed when the run took the message meanwhile', async () => {
+  const tray = { paused: false, messages: [waiting('p1', 'Water them.')] };
+  const chat = { ...quietChat(), pending: tray };
+  const server = chatServer(
+    chat,
+    {},
+    {
+      'PATCH /api/agent/sessions/c1/pending/p1': () => {
+        // The run took the message in before the edit arrived.
+        tray.messages = [waiting('p1', 'Water them.', 'queue', 'claimed')];
+        return { delay: 3000, status: 409, body: { code: 'conflict' } };
+      },
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.press('label:Message actions');
+  await app.press('text:Edit message');
+  await app.clear('label:Message text');
+  await app.type('label:Message text', 'Water the bean rows.');
+  await app.press('text:Save');
+  await app.clock?.runFor(4000);
+  await app.clock?.runFor(4000);
+  // The dialog went with the message; why the edit was not saved stays.
+  expect(app.shows('label:Message text')).toBe(false);
+  await app.waitFor('text:Could not change the message');
+  expect(
+    app.shows('text:The chat changed meanwhile. Check it and try again.'),
+  ).toBe(true);
+});

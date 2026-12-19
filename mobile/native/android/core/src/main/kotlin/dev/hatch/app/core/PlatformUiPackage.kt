@@ -65,7 +65,7 @@ sealed class PlatformUiRefusal {
 
     /**
      * It declares a capability the host's grant does not allow, at [path] (`fs.read`, `openUrl.schemes`), or one
-     * NSH 0.7.0 would not read whole.
+     * NSH 0.10.1 would not read whole.
      */
     data class ExceedsGrant(val path: String) : PlatformUiRefusal()
 }

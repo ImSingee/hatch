@@ -80,6 +80,12 @@ Tests:
   declined, kept nowhere), retrying a failed turn, picking a model, and
   contract and sign-out refusals. `test/nsh.test.ts` runs it, and `nsh check` on both entries, from
   Vitest in a fresh copy.
+- `test/chat-state.test.ts` follows a run over an event stream the
+  instance holds open, which NSH's stubs cannot (they answer a request
+  whole): a run waiting on a question sends only heartbeats, and the chat
+  stops saying it reconnects once that stream is open; environment values
+  typed for a run are forgotten when the run takes them or ends, kept
+  through a replay, and not kept for a run the user can no longer see.
 - `nsh test app/apps.test.tsx` plays a host that runs Apps: opening an
   App into the host's view and closing it, the host ending a session, the
   host's open errors, a host without Apps, the tab bar on phones, and the
@@ -1023,19 +1029,27 @@ known only at run time; the host may narrow it to the signed-in origin.
   use: start a run, cancel it, answer a question, upload attachments, and
   follow the event stream (`GET /api/agent/runs/:id/events?after=<seq>`),
   which resumes after the last sequence number when the connection breaks.
-  A message sent while a run works goes to the chat's tray
-  (`POST /api/agent/sessions/:id/pending`), which `GetSession` returns;
-  the tray's messages are edited (text only, as on Mobile) or switched
+  The chat says it reconnects until the stream is open again, or, when it
+  replays the run from its start, until the replay is back where it was.
+  A message sent while a run works, or while a retry starts one, goes to
+  the chat's tray (`POST /api/agent/sessions/:id/pending`), which
+  `GetSession` returns; the tray's messages are edited (text only, as on
+  Mobile; a message of files only edited down to no text sends no text
+  part, as a new one does) or switched
   between queue and steer with `PATCH`, cancelled with `DELETE`, sent now
   with `POST .../pending/:messageId/send-now`, and a paused tray goes on
   with `POST .../pending/resume`. Retrying a failed turn is
   `POST /api/agent/runs` with `retry: true`, and stopping the automatic
   retry `GetSession` reports is `DELETE /api/agent/sessions/:id/auto-retry`.
+  Once that retry is due the chat is read to follow the run it starts,
+  less often while the instance has not started it (after 1.5 s, then up
+  to every 10 s, as for a waiting tray).
 - Environment values a run asks for go only to
   `POST /api/agent/runs/:id/env`, each with the Agent's or the user's
   `secret` choice. They are typed into secure fields, held in memory only
   while the request waits (until the run takes them, from here or another
-  device, or ends), and never written to NSH storage or logged. A private
+  device, ends, or can no longer be followed; a stream that replays the
+  run from its start keeps them), and never written to NSH storage or logged. A private
   value stays out of the model and the transcript; one the user chose to
   share goes to the AI and stays in the chat's history, as the card says.
   The instance has no route to decline a request: declining stops the run
@@ -1303,8 +1317,12 @@ this order:
    not certify for this id or one that is revoked, a revoked package, a
    package for a newer NSH runtime than the host's, and a build older than
    one it accepted. It accepts an equal build, which is what a rotation
-   re-signs. Opening a package records nothing: the host records its build
-   as accepted (`TrustStore::accept`) only once every check below has
+   re-signs. A package whose minimum runtime is newer than the host's NSH
+   runtime is incompatible: the host runs its cached package if that still
+   passes, else its built-in copy ("Fallback"). Once the platform builds
+   with a newer NSH release, a host on an older one keeps doing so until
+   it is updated. Opening a package records nothing: the host records its
+   build as accepted (`TrustStore::accept`) only once every check below has
    passed and the package replaces the cached one, so a build that a later
    check refuses never makes the store refuse the cached package. The id is
    the same on every instance, so trust state never crosses instances: one
@@ -1320,7 +1338,7 @@ this order:
    `capabilities` before it makes them.
 5. **Capabilities.** The package's signed header is plain JSON with no key
    twice, and the capabilities it declares are within the host's built-in
-   grant as NSH 0.7.0 reads both ("The grant it runs under", "How check 5
+   grant as NSH 0.10.1 reads both ("The grant it runs under", "How check 5
    reads capabilities"). A package whose header is anything else, or that
    declares no capabilities, or more, is refused.
 
@@ -1490,27 +1508,28 @@ scalar), a byte order mark, invalid UTF-8, a lone surrogate, more than 127
 nested containers (`serde_json`'s limit, as NSH reads the header) or
 anything beyond plain JSON is refused, whatever NSH would make of it.
 
-It then compares the declaration with the grant leaf by leaf, as NSH 0.7.0
+It then compares the declaration with the grant leaf by leaf, as NSH 0.10.1
 reads each (`nsh-core` `access.rs`, `Capabilities::parse` and the
 `allows` checks). NSH runs an app with what both its declaration and its
 grant allow, and an empty or absent leaf means nothing in some places and
 everything in others:
 
-| Leaf                                                                                                                                                                                   | Absent or empty                                                                                       | Covered when                                                                                                                     |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `statusBar`, `clipboard`, `picker`, `share`, `speech`, `notifications`, `audio`, `application`, `homeDir`, `process.exit`, `webview.input`, `webview.runtimeOrigin`, `windows.overlay` | `false`                                                                                               | `false`, or `true` in the grant                                                                                                  |
-| `process.execute`, `process.env`, `fs.read`, `fs.write`, `network.sockets`, `webview.media`                                                                                            | none                                                                                                  | every item is in the grant's list; `*` and path prefixes are not patterns here                                                   |
-| `network.hosts`, `webview.hosts`                                                                                                                                                       | none                                                                                                  | every pattern is in the grant's list, or the grant's has `*`                                                                     |
-| `network.http`                                                                                                                                                                         | none (inside an entry, empty `methods`, `schemes`, `paths` and `pathPrefixes` and no `port` mean any) | each entry's `host` is in the grant's `network.hosts` (or that has `*`), or the grant has the same entry, written alike          |
-| `host` (`true`: `["*"]`; `false`: none)                                                                                                                                                | none                                                                                                  | every name is in the grant's list, or under a grant prefix ending in `*` (a declared prefix needs a grant prefix it starts with) |
-| `webview` (the section)                                                                                                                                                                | no web views; present, even `{}`, web views on the hosts listed                                       | the grant has `webview`                                                                                                          |
-| `openUrl` (`false`: none; `true`, `{}` or `schemes: []`: every scheme)                                                                                                                 | none                                                                                                  | none declared; or the grant allows every scheme; or both list schemes and every declared one (lower-cased) is in the grant's     |
-| `windows` (`false`: none; `true` or `{}`: every kind but overlays, every level, any number)                                                                                            | no window of the app's own; present, even `{ "max": 0 }`, a grant (levels for the main window)        | the grant has `windows`, and each of its leaves below is covered                                                                 |
-| `windows.kinds`, `windows.levels`                                                                                                                                                      | every one                                                                                             | the grant's is empty (every one), or both list and every declared one is in the grant's                                          |
-| `windows.max`                                                                                                                                                                          | any number                                                                                            | the grant has none, or the declaration has one no larger                                                                         |
+| Leaf                                                                                                                                                                                                   | Absent or empty                                                                                       | Covered when                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `statusBar`, `clipboard`, `picker`, `share`, `speech`, `notifications`, `audio`, `mediaLibrary`, `application`, `homeDir`, `process.exit`, `webview.input`, `webview.runtimeOrigin`, `windows.overlay` | `false`                                                                                               | `false`, or `true` in the grant                                                                                                                           |
+| `process.execute`, `process.env`, `fs.read`, `fs.write`, `network.sockets`, `webview.media`                                                                                                            | none                                                                                                  | every item is in the grant's list; `*` and path prefixes are not patterns here                                                                            |
+| `network.hosts`, `webview.hosts`                                                                                                                                                                       | none                                                                                                  | every pattern is in the grant's list, or the grant's has `*`                                                                                              |
+| `network.http`                                                                                                                                                                                         | none (inside an entry, empty `methods`, `schemes`, `paths` and `pathPrefixes` and no `port` mean any) | each entry's `host` is in the grant's `network.hosts` (or that has `*`), or the grant has the same entry, written alike                                   |
+| `host` (`true`: `["*"]`; `false`: none)                                                                                                                                                                | none                                                                                                  | every name is in the grant's list, or under a grant prefix ending in `*` (a declared prefix needs a grant prefix it starts with)                          |
+| `webview` (the section)                                                                                                                                                                                | no web views; present, even `{}`, web views on the hosts listed                                       | the grant has `webview`                                                                                                                                   |
+| `openUrl` (`false`: none; `true`, `{}` or `schemes: []`: every scheme)                                                                                                                                 | none                                                                                                  | none declared; or the grant allows every scheme; or both list schemes and every declared one (lower-cased) is in the grant's                              |
+| `windows` (`false`: none; `true` or `{}`: every kind but overlays, every level but `screenSaver`, any number)                                                                                          | no window of the app's own; present, even `{ "max": 0 }`, a grant (levels for the main window)        | the grant has `windows`, and each of its leaves below is covered                                                                                          |
+| `windows.kinds`                                                                                                                                                                                        | every one                                                                                             | the grant's is empty (every one), or both list and every declared one is in the grant's                                                                   |
+| `windows.levels`                                                                                                                                                                                       | every one but `screenSaver`                                                                           | the grant's is empty (every one but `screenSaver`) and the declaration does not list `screenSaver`, or both list and every declared one is in the grant's |
+| `windows.max`                                                                                                                                                                                          | any number                                                                                            | the grant has none, or the declaration has one no larger                                                                                                  |
 
 Absent sections `network`, `process` and `fs` grant nothing. A declaration
-NSH 0.7.0 would not read whole is refused at that path: an unknown
+NSH 0.10.1 would not read whole is refused at that path: an unknown
 capability or key (`bluetooth`, `fs.exec`), a value of another type
 (`clipboard: "yes"`, `null`, `windows.max: 1.5`), no object at all, or a
 value NSH's parse refuses. Those are a window kind or level, web view
@@ -1532,7 +1551,7 @@ reads one string as a list of one.
 `packages/hatch-platform-ui/grant-vectors.json` holds the keys NSH reads
 and the vectors all three readers run. `packages/hatch-nshpkg`'s
 `tests/platform_ui_grant.rs` checks every capability vector against
-NSH 0.7.0 itself: a vector check 5 covers must allow nothing beyond its
+NSH 0.10.1 itself: a vector check 5 covers must allow nothing beyond its
 grant through NSH's own permission checks, one it refuses as wider must
 allow something, and the keys NSH names for an unknown one must equal the
 file's. It also reads every header vector with `serde_json`, as NSH
