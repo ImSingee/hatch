@@ -262,11 +262,11 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
 
     /// Tells the user, over the picker, why the instance did not open.
     private func couldNotOpen(_ origin: String, because error: Error) {
-        let name = URL(string: origin)?.host ?? origin
+        // The instance as the picker and the sign-out name it: host and port.
+        let name = origin.components(separatedBy: "://").last ?? origin
         let alert = UIAlertController(
             title: "Couldn't open \(name)",
-            message: "Hatch could not start this instance's interface (\(String(describing: error))). "
-                + "You are still signed in: choose it to try again, or update the app.",
+            message: "\(error.localizedDescription)\n\nYou are still signed in. Choose it to try again, or update the app.",
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         // After the picker's own start, on a later turn.
