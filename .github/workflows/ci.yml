@@ -192,14 +192,17 @@ jobs:
       - name: Install xcodegen
         run: brew install xcodegen
 
+      # The built-in platform UI built with the SDK's NSH, and the project.
+      - name: Prepare the built-in platform UI
+        run: clients/ios/scripts/build.sh prepare
+
       # The host logic: saved instances, the native sign-in, which calls each
-      # engine may make, and the origins the UI writes.
+      # engine may make (against the grant just built), and the origins the
+      # UI writes.
       - name: Swift tests
         working-directory: clients/ios/HatchShellCore
         run: swift test
 
-      # The built-in platform UI built with the SDK's NSH, then the app for
-      # the Simulator.
       - name: Build for the Simulator
         run: clients/ios/scripts/build.sh
 

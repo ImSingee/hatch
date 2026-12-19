@@ -234,9 +234,12 @@ final class PlatformEngineHostTests: XCTestCase {
     }
 
     func testTheGrantIsTheBuiltInOneNarrowedForTheRole() throws {
-        let manifest = try JSONSerialization.jsonObject(
-            with: Data(contentsOf: Repo.file("packages/hatch-platform-ui/nsh.json"))) as? [String: Any]
-        let builtIn = try JSONSerialization.data(withJSONObject: XCTUnwrap(manifest?["capabilities"]))
+        // The grant the app ships, as `nsh build` wrote it
+        // (`clients/ios/scripts/build.sh prepare`).
+        guard let shipped = try? Repo.file("clients/ios/build/PlatformUI/capabilities.json") else {
+            return XCTFail("No built-in grant: run clients/ios/scripts/build.sh prepare first")
+        }
+        let builtIn = try Data(contentsOf: shipped)
         func read(_ text: String) throws -> [String: Any] {
             try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         }
@@ -252,7 +255,7 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertFalse(calls.contains { HostContract.Call(rawValue: $0)?.pickerOnly == true })
         XCTAssertTrue(calls.contains("hatch.host.instances.choose"))
         // Everything else is the built-in grant as it is.
-        let original = try XCTUnwrap(manifest?["capabilities"] as? [String: Any])
+        let original = try read(String(decoding: builtIn, as: UTF8.self))
         for key in original.keys where !["network", "webview", "host"].contains(key) {
             XCTAssertEqual(
                 try JSONSerialization.data(withJSONObject: [signedIn[key]!], options: .sortedKeys),

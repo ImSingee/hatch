@@ -53,5 +53,8 @@ Debug builds take plain `http://` for an instance on this Mac's loopback
 cd clients/ios/HatchShellCore && swift test
 ```
 
+after `scripts/build.sh prepare`: one test checks the narrowed grants
+against the built-in UI's grant, which `prepare` builds.
+
 CI runs these and the Simulator build on macOS (`ios-client` in
 `.github/workflows/ci.yml`).
