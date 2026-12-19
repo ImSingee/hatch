@@ -69,7 +69,13 @@ function status(row: Row): ListItemProps['status'] {
   }
 }
 
-export function Agent(props: { ctx: Ctx }) {
+export function Agent(props: {
+  ctx: Ctx;
+  /** A chat to open, from a link: kept until the Agent takes it; `at`
+   * tells one request from the next. */
+  opening?: () => { chatId: string | null; at: number } | null;
+  onOpening?: () => void;
+}) {
   const { ctx } = props;
   const list = signal<SessionList>(EMPTY_LIST);
   const loading = signal(true);
@@ -167,12 +173,70 @@ export function Agent(props: { ctx: Ctx }) {
     if (shown()) untracked(markOpenSeen);
   });
 
-  const select = (id: string | null) => {
+  /** The chat a link asked for, while the list is read on to find it. Past
+   * the last page the first page is read again, for a chat made since the
+   * list was read. A chat on no page (gone, or never this user's) shows the
+   * list, with the chat open before closed; so does a page that fails,
+   * once. Any chat the user opens or starts meanwhile ends the search. */
+  const seeking = signal<string | null>(null);
+  /** Shows a chat, or none. */
+  const show = (id: string | null) => {
     // Leaving a chat marks what it showed as read.
     markOpenSeen();
     selected.set(id);
     markOpenSeen();
   };
+  /** The user's pick, which wins over a link still looking for its chat. */
+  const select = (id: string | null) => {
+    seeking.set(null);
+    show(id);
+  };
+
+  let askedFrom: string | null = null;
+  /** Which link's search runs: a read again ends only its own search. */
+  let search = 0;
+  /** Whether this search read the first page again: not yet, reading, or
+   * read. */
+  const reread = signal<'no' | 'reading' | 'read'>('no');
+  effect(() => {
+    const request = props.opening?.();
+    if (!request) return;
+    untracked(() => {
+      askedFrom = null;
+      search += 1;
+      reread.set('no');
+      seeking.set(request.chatId);
+      // The Agent's own page: the list, with no chat open over it.
+      if (request.chatId === null) show(null);
+      props.onOpening?.();
+    });
+  });
+  effect(() => {
+    const id = seeking();
+    const again = reread();
+    if (id === null || loading() || loadingMore() || again === 'reading')
+      return;
+    const { sessions, nextCursor } = list();
+    untracked(() => {
+      if (sessions.some((row) => row.id === id)) {
+        seeking.set(null);
+        show(id);
+      } else if (nextCursor !== null && nextCursor !== askedFrom) {
+        askedFrom = nextCursor;
+        more();
+      } else if (again === 'no') {
+        reread.set('reading');
+        const mine = search;
+        void refresh().finally(() => {
+          if (mine === search) reread.set('read');
+        });
+      } else {
+        // Not on any page: the list, not the chat open before.
+        seeking.set(null);
+        show(null);
+      }
+    });
+  });
 
   const startRename = (row: Row) => {
     title.set(row.title);

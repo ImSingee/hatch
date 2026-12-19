@@ -14,6 +14,7 @@ import { HOST_CONTRACT_MAJOR } from '../host/contract';
 import type {
   AppsClosedEvent,
   HostSession,
+  LinkOpenEvent,
   PushOpenedEvent,
   PushState,
   WidgetRefreshableEvent,
@@ -25,6 +26,7 @@ import { pickFiles, pickPhotos } from '../host/picker';
 import type { DevEngine, Harness } from './harness';
 import { REVOKE_DEADLINE_MS } from './harness';
 import { revokeSession } from './instance-host';
+import { DEV_LINK_OPEN } from './link-open.gen';
 import { DEV_PUSH_OPENED } from './push-opened.gen';
 
 /** How long after `pnpm platform-ui:push-opened` a harness that starts
@@ -46,6 +48,20 @@ function launchedFromPush(): PushOpenedEvent | null {
   )
     return null;
   return { notificationId: value.notificationId };
+}
+
+/** The link `pnpm platform-ui:link-open` named, if it was just now: as
+ * fresh as a launching push. */
+function launchedFromLink(): LinkOpenEvent | null {
+  const value = DEV_LINK_OPEN as { path?: unknown; at?: unknown } | null;
+  if (
+    !value ||
+    typeof value.path !== 'string' ||
+    typeof value.at !== 'number' ||
+    Date.now() - value.at > PUSH_OPENED_FRESH_MS
+  )
+    return null;
+  return { path: value.path };
 }
 
 /** How long the stand-in widget takes to start, and to refresh. */
@@ -101,6 +117,10 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
   const launched = picker ? null : launchedFromPush();
   if (launched) opened.push(launched);
   const openedListeners = new Set<(event: PushOpenedEvent) => void>();
+  /** A link opened before the UI listened waits the same way. */
+  const links: LinkOpenEvent[] = [];
+  const launchedLink = picker ? null : launchedFromLink();
+  if (launchedLink) links.push(launchedLink);
   const closedListeners = new Set<(event: AppsClosedEvent) => void>();
 
   /** Reads of the theme so far: only the newest one is drawn. */
@@ -207,6 +227,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
             'language',
             'licenses',
             'instances.choose',
+            'links',
           ],
     },
     instances: picker ? harness.instances : null,
@@ -247,6 +268,19 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
         };
       },
     },
+    links: picker
+      ? null
+      : {
+          onOpen(listener) {
+            const waiting = links.splice(0);
+            // Sent after the listener returns, as `host.on` delivers.
+            if (waiting.length > 0)
+              void Promise.resolve().then(() => {
+                for (const event of waiting) listener(event);
+              });
+            return () => undefined;
+          },
+        },
     apps: {
       async open(request) {
         const origin = session?.origin;

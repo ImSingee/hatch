@@ -260,22 +260,60 @@ type Route = { name: 'apps' } | { name: 'app'; appId: string };
 export function Apps(props: {
   ctx: Ctx;
   /** An App another screen asked to open, newest first; `at` tells one
-   * request from the next. */
+   * request from the next, and orders it with `details`. */
   request?: () => (AppTarget & { at: number }) | null;
+  /** An App's details to show, from a link (its id or slug, as `GetApp`
+   * takes either): kept until Apps takes it; `at` as `request`'s. */
+  details?: () => { appId: string | null; at: number } | null;
+  onDetails?: () => void;
 }) {
   const nav = createNavStack<Route>([{ name: 'apps' }]);
+  /** A link to the section asked for the list itself, with no App shown
+   * beside or instead of it; its sessions keep running. */
+  const home = signal(0);
   /** The App to open on the list: one another screen asked for, or one
    * opened from its details. */
   const wanted = signal<(AppTarget & { at: number }) | null>(null);
+  /** Counts every request, also past one a link dropped. */
+  const asked = signal(0);
   const ask = (target: AppTarget) => {
     // A new `at` each time, so the same App asked for again opens again.
-    wanted.set({ ...target, at: (untracked(wanted)?.at ?? 0) + 1 });
+    const at = untracked(asked) + 1;
+    asked.set(at);
+    wanted.set({ ...target, at });
     // The list shows the App, beside or instead of the list.
     nav.popToRoot();
   };
+  /** When the newest App request was made (its `at`, ordered with the
+   * links'). */
+  let requestedAt = 0;
   effect(() => {
     const request = props.request?.();
-    if (request) untracked(() => ask(request));
+    if (!request) return;
+    untracked(() => {
+      requestedAt = request.at;
+      ask(request);
+    });
+  });
+  effect(() => {
+    const request = props.details?.();
+    if (!request) return;
+    untracked(() => {
+      // Both taken at once (Apps made after them): an App asked for after
+      // this link wins over it.
+      if (requestedAt > request.at) {
+        props.onDetails?.();
+        return;
+      }
+      // A newer link: an App asked for while the list was still read does
+      // not open once it is.
+      wanted.set(null);
+      nav.popToRoot();
+      if (request.appId !== null)
+        nav.push({ name: 'app', appId: request.appId });
+      else home.set(request.at);
+      props.onDetails?.();
+    });
   });
   return (
     <NavStack stack={nav}>
@@ -290,6 +328,7 @@ export function Apps(props: {
           <AppList
             ctx={props.ctx}
             request={wanted}
+            home={home}
             details={(appId) => nav.push({ name: 'app', appId })}
           />
         )
@@ -301,6 +340,9 @@ export function Apps(props: {
 function AppList(props: {
   ctx: Ctx;
   request: () => (AppTarget & { at: number }) | null;
+  /** Changes when a link asks for the list: the selected App is shown no
+   * more (its session keeps running). */
+  home: () => number;
   details: (appId: string) => void;
 }) {
   const { ctx } = props;
@@ -310,6 +352,9 @@ function AppList(props: {
     state;
   const query = signal('');
   const selected = signal<string | null>(null);
+  effect(() => {
+    if (props.home() > 0) untracked(() => selected.set(null));
+  });
 
   const actions: AppActions = {
     state,

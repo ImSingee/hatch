@@ -6,5 +6,7 @@
 /app/dev/instance.gen.ts
 # The push the dev harness opens at launch (scripts/dev-push-opened.ts).
 /app/dev/push-opened.gen.ts
+# The link the dev harness opens at launch (scripts/dev-link-open.ts).
+/app/dev/link-open.gen.ts
 # NSH's own output.
 .nsh/

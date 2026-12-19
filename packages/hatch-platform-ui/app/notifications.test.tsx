@@ -1949,3 +1949,35 @@ test('answers as the phone app, with the unread count on its tab', async () => {
     via: 'mobile',
   });
 });
+
+test('shows the notification and the App links name, on a host without push', async () => {
+  const server = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(['links', 'apps.open', 'apps.close'], {
+      'hatch.host.apps.open': { sessionId: 's1' },
+      'hatch.host.apps.close': {},
+    }),
+    clock: {},
+  });
+  // From the Desk, before Notifications ever showed.
+  await app.host.send('hatch.host.link.open', {
+    path: '/notifications/log/n3',
+  });
+  await app.waitFor('text:Wait a week');
+  expect(app.shows('text:Deliveries (2)')).toBe(true);
+  // An App at its route, as a pinned App opens.
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/seed-swap#plots/3',
+  });
+  await app.waitUntil(() =>
+    app.host.calls().some((call) => call.name === 'hatch.host.apps.open'),
+  );
+  const call = app.host
+    .calls()
+    .find((entry) => entry.name === 'hatch.host.apps.open');
+  expect(call?.data).toMatchObject({ slug: 'seed-swap', route: 'plots/3' });
+});

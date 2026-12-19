@@ -22,6 +22,7 @@ import {
   readInstancesRemove,
   readInstancesSelect,
   readLicensesShow,
+  readLinkOpen,
   readPushOpened,
   readPushSet,
   readPushState,
@@ -209,6 +210,21 @@ export async function connectHost(): Promise<HostApi> {
         },
       }
     : null;
+  const links: HostApi['links'] = can('links')
+    ? {
+        onOpen(listener) {
+          return host.on(HOST_EVENTS.linkOpen, (payload) => {
+            try {
+              listener(readLinkOpen(payload));
+            } catch (error) {
+              console.warn(
+                `platform-ui: ignored an opened link: ${String(error)}`,
+              );
+            }
+          });
+        },
+      }
+    : null;
   const call = async (name: string, request: unknown) =>
     host.call(name, request, { timeout: INSTANCE_CALL_TIMEOUT_MS });
   const instances: HostApi['instances'] = can('instances')
@@ -268,6 +284,7 @@ export async function connectHost(): Promise<HostApi> {
     apps,
     widgets,
     push,
+    links,
     instances,
     chooseInstance: can('instances.choose')
       ? async () =>

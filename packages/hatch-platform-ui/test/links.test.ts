@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { notificationLink, openableLink } from '../app/core/links';
+import {
+  HostContractError,
+  LINK_PATH_MAX,
+  readLinkOpen,
+} from '../app/host/contract';
+import { linkTarget, notificationLink, openableLink } from '../app/core/links';
+import {
+  hatchLinkPath,
+  MAX_DEEP_LINK_LENGTH,
+  parseHatchLink,
+} from '../app/core/shared/deep-link.gen';
 
 const ORIGIN = 'https://hatch.example.test';
 
@@ -156,5 +166,127 @@ describe("a notification's link", () => {
         link,
         opens: null,
       });
+  });
+});
+
+describe('a page a hatch: link opens (link.open, 1.6)', () => {
+  it('opens the pages the UI has, as the Mobile app reads their paths', () => {
+    const cases: [string, unknown][] = [
+      ['/', { kind: 'desk' }],
+      ['/dashboards', { kind: 'desk' }],
+      ['/dashboard/d1', { kind: 'desk', dashboardId: 'd1' }],
+      // The phone's dashboard canvas.
+      ['/mobile/dashboard/d1', { kind: 'desk', dashboardId: 'd1' }],
+      ['/apps', { kind: 'apps' }],
+      ['/app', { kind: 'apps' }],
+      ['/app/seeds', { kind: 'app', slug: 'seeds', route: '' }],
+      ['/app/seeds#/rows/2', { kind: 'app', slug: 'seeds', route: '/rows/2' }],
+      ['/app/seeds/embed#/x', { kind: 'app', slug: 'seeds', route: '/x' }],
+      ['/app/seeds/manage', { kind: 'appDetails', slug: 'seeds' }],
+      ['/agent', { kind: 'agent' }],
+      ['/agent/c1', { kind: 'agent', chatId: 'c1' }],
+      ['/notifications', { kind: 'notifications' }],
+      ['/notifications/log', { kind: 'notifications' }],
+      [
+        '/notifications/log/n1',
+        { kind: 'notifications', notificationId: 'n1' },
+      ],
+      [
+        '/more/notification-history/n1',
+        { kind: 'notifications', notificationId: 'n1' },
+      ],
+      // Percent escapes and a trailing slash read as the grammar reads them.
+      ['/agent/%63%31/', { kind: 'agent', chatId: 'c1' }],
+    ];
+    for (const [path, target] of cases)
+      expect({ path, target: linkTarget(path, ORIGIN) }).toEqual({
+        path,
+        target,
+      });
+  });
+
+  it('opens other pages of the instance outside, on the instance only', () => {
+    expect(linkTarget('/settings/members?tab=2#top', ORIGIN)).toEqual({
+      kind: 'url',
+      url: `${ORIGIN}/settings/members?tab=2#top`,
+    });
+    expect(linkTarget('/app/seeds/data', ORIGIN)).toEqual({
+      kind: 'url',
+      url: `${ORIGIN}/app/seeds/data`,
+    });
+    // An empty segment never turns the path into another host.
+    expect(linkTarget('//elsewhere.test/x', ORIGIN)).toEqual({
+      kind: 'url',
+      url: `${ORIGIN}/elsewhere.test/x`,
+    });
+  });
+
+  it('opens nothing for a malformed, reserved or instance-naming path', () => {
+    for (const path of [
+      '',
+      'agent/c1',
+      '/api/auth/handoffs/h1',
+      '/cli/authorize',
+      '/login',
+      // The instance routes reserved roots in any letter case.
+      '/CLI/authorize',
+      '/Login?next=/agent',
+      '/aPi/rpc',
+      // The phone's own pages.
+      '/mobile',
+      '/mobile/dashboard',
+      '/mobile/dashboard/d.1',
+      '/mobile/tabs',
+      '/agent/c1?instance=other.example.test',
+      '/agent/c%2F1',
+      '/agent/../api',
+      '/agent/c 1',
+      '/agent/c\\1',
+      '/dashboard/d.1',
+      '/app/se.eds',
+      '/notifications/log/n.1',
+      '/more',
+      '/more/tabs',
+      '/more/notification-history',
+      `/agent#${'x'.repeat(2049)}`,
+    ])
+      expect({ path, target: linkTarget(path, ORIGIN) }).toEqual({
+        path,
+        target: null,
+      });
+  });
+
+  it('carries the path of the longest link in every form', () => {
+    const body = `docs${'/abcdefgh'.repeat(600)}`;
+    const paths = ['hatch:', 'hatch://', 'hatch:///'].map((prefix) => {
+      const link = `${prefix}${body}`
+        .slice(0, MAX_DEEP_LINK_LENGTH)
+        .replace(/\/$/, 'x');
+      const parsed = parseHatchLink(link);
+      return parsed ? hatchLinkPath(parsed) : null;
+    });
+    // Written without slashes, the link's path is the longest.
+    expect(paths.map((path) => path?.length)).toEqual([
+      LINK_PATH_MAX,
+      LINK_PATH_MAX - 2,
+      LINK_PATH_MAX - 3,
+    ]);
+    for (const path of paths) expect(readLinkOpen({ path })).toEqual({ path });
+  });
+
+  it('reads every path the event may carry', () => {
+    // The longest path `link.open` carries still fits in a `hatch:` link.
+    const longest = `/docs${'/abcdefgh'.repeat(Math.ceil(LINK_PATH_MAX / 9))}`
+      .slice(0, LINK_PATH_MAX)
+      .replace(/\/$/, 'x');
+    expect(longest).toHaveLength(LINK_PATH_MAX);
+    const { path } = readLinkOpen({ path: longest });
+    expect(linkTarget(path, ORIGIN)).toEqual({
+      kind: 'url',
+      url: `${ORIGIN}${longest}`,
+    });
+    expect(() => readLinkOpen({ path: `${longest}x` })).toThrow(
+      HostContractError,
+    );
   });
 });
