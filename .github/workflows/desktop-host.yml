@@ -90,18 +90,20 @@ jobs:
           & $bin --version
           "HATCH_DESKTOP_NSH_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Build the built-in platform UI
-        run: pnpm desktop:platform-ui
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
 
       # Pull requests restore master's cache but do not save their own.
+      # Restored before the platform UI is built into target/: a restore
+      # cleans what it did not cache there.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: clients/desktop -> target
           save-if: ${{ github.event_name == 'push' }}
+
+      - name: Build the built-in platform UI
+        run: pnpm desktop:platform-ui
 
       - name: Format
         working-directory: clients/desktop

@@ -9,6 +9,7 @@
 //! `app.hatch.desktop.dev`.
 
 use hatch_desktop_core::host::Role;
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// The id the host's data and credentials are named after.
@@ -32,18 +33,15 @@ pub fn valid_profile(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// `origin` as one directory name: `a-z`, `0-9`, `.` and `-` kept, every
-/// other byte written `_` and two hex digits, so two origins never share a
-/// name.
+/// `origin` as one directory name: the SHA-256 of the origin, in hex. Two
+/// origins never share it, and it is 64 characters whatever the origin's
+/// length, with nothing a file system rewrites (Windows drops a trailing
+/// dot, so `https://a.example.` and `https://a.example` would meet).
 pub fn origin_key(origin: &str) -> String {
-    let mut key = String::with_capacity(origin.len() + 8);
-    for byte in origin.bytes() {
-        match byte {
-            b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' => key.push(byte as char),
-            _ => key.push_str(&format!("_{byte:02x}")),
-        }
-    }
-    key
+    Sha256::digest(origin.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// The profile this copy runs: the one its app bundle's id names
@@ -54,9 +52,16 @@ pub fn origin_key(origin: &str) -> String {
 /// profile is refused rather than ignored.
 pub fn profile_for(
     bundle_id: Option<&str>,
-    variable: Option<String>,
+    variable: Result<String, std::env::VarError>,
 ) -> Result<Option<String>, String> {
-    let variable = variable.filter(|name| !name.is_empty());
+    let variable = match variable {
+        Ok(name) => Some(name).filter(|name| !name.is_empty()),
+        Err(std::env::VarError::NotPresent) => None,
+        // Not a name a profile can have: never the released copy instead.
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err("HATCH_DESKTOP_PROFILE is not valid Unicode".into());
+        }
+    };
     let bundled = bundle_id
         .and_then(|id| id.strip_prefix(PROFILE_ID))
         .and_then(|rest| rest.strip_prefix('.'));
@@ -112,6 +117,30 @@ impl Paths {
         format!("{}.credentials", id(self.profile.as_deref()))
     }
 
+    /// Holds this copy for the calling process until the returned file is
+    /// dropped (an advisory lock on `host.lock`); an error when another
+    /// process holds it.
+    pub fn lock(&self) -> Result<std::fs::File, String> {
+        std::fs::create_dir_all(&self.root)
+            .map_err(|e| format!("{} could not be created: {e}", self.root.display()))?;
+        let path = self.root.join("host.lock");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|e| format!("{} could not be opened: {e}", path.display()))?;
+        match file.try_lock() {
+            Ok(()) => Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) => Err(
+                "Hatch is already running with this data; use that window, or quit it first".into(),
+            ),
+            Err(std::fs::TryLockError::Error(e)) => {
+                Err(format!("{} could not be locked: {e}", path.display()))
+            }
+        }
+    }
+
     /// The instance list (no secrets).
     pub fn instances_file(&self) -> PathBuf {
         self.root.join("instances.json")
@@ -162,22 +191,24 @@ mod tests {
 
     #[test]
     fn origins_never_share_a_storage_directory() {
+        let long = format!("https://{}", vec!["a".repeat(62); 4].join("."));
         let origins = [
             "https://a-b.example",
             "https://a_b.example",
             "https://a.example:8443",
             "https://a.example_3a8443",
+            "https://a.example",
+            "https://a.example.",
             "http://localhost:3000",
             "http://[::1]:3000",
+            long.as_str(),
         ];
         let keys: std::collections::HashSet<_> = origins.iter().map(|o| origin_key(o)).collect();
         assert_eq!(keys.len(), origins.len());
         for key in &keys {
-            assert!(
-                key.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
-                "{key}"
-            );
+            // A name every file system keeps as it is, within its limit.
+            assert_eq!(key.len(), 64, "{key}");
+            assert!(key.bytes().all(|b| b.is_ascii_hexdigit()), "{key}");
         }
         let paths = Paths::at(PathBuf::from("/data"));
         assert_ne!(
@@ -186,6 +217,16 @@ mod tests {
                 origin: "https://picker".into()
             })
         );
+    }
+
+    #[test]
+    fn one_process_holds_a_copy_at_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::at(dir.path().join("copy"));
+        let held = paths.lock().unwrap();
+        assert!(paths.lock().is_err(), "a second holder");
+        drop(held);
+        assert!(paths.lock().is_ok(), "free once the first lets go");
     }
 
     #[test]
@@ -213,22 +254,33 @@ mod tests {
         assert!(!dev.root().ends_with("app.hatch.desktop.dev"));
     }
 
+    fn unset() -> Result<String, std::env::VarError> {
+        Err(std::env::VarError::NotPresent)
+    }
+
     #[test]
     fn a_development_app_runs_the_profile_its_bundle_names() {
         let id = Some("app.hatch.desktop.next.acc");
-        assert_eq!(profile_for(id, None), Ok(Some("acc".into())));
-        assert_eq!(profile_for(id, Some("acc".into())), Ok(Some("acc".into())));
-        assert_eq!(profile_for(id, Some(String::new())), Ok(Some("acc".into())));
-        assert!(profile_for(id, Some("other".into())).is_err());
-        assert!(profile_for(Some("app.hatch.desktop.next.Bad"), None).is_err());
+        assert_eq!(profile_for(id, unset()), Ok(Some("acc".into())));
+        assert_eq!(profile_for(id, Ok("acc".into())), Ok(Some("acc".into())));
+        assert_eq!(profile_for(id, Ok(String::new())), Ok(Some("acc".into())));
+        assert!(profile_for(id, Ok("other".into())).is_err());
+        assert!(profile_for(Some("app.hatch.desktop.next.Bad"), unset()).is_err());
         // The released app and an unbundled binary follow the variable.
         for id in [Some("app.hatch.desktop"), None] {
-            assert_eq!(profile_for(id, None), Ok(None));
-            assert_eq!(profile_for(id, Some("x".into())), Ok(Some("x".into())));
+            assert_eq!(profile_for(id, unset()), Ok(None));
+            assert_eq!(profile_for(id, Ok("x".into())), Ok(Some("x".into())));
+        }
+        // A variable that is not Unicode is refused, not read as unset.
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let bad = std::ffi::OsString::from_vec(vec![0xff]);
+            assert!(profile_for(None, Err(std::env::VarError::NotUnicode(bad))).is_err());
         }
         // Not a profile id: the prefix must end at a dot.
         assert_eq!(
-            profile_for(Some("app.hatch.desktop.nextdoor"), None),
+            profile_for(Some("app.hatch.desktop.nextdoor"), unset()),
             Ok(None)
         );
     }

@@ -25,6 +25,11 @@ pub struct Smoke {
 }
 
 impl Smoke {
+    /// Whether the run did what a smoke run checks.
+    pub fn passed(&self) -> bool {
+        self.done.load(Ordering::SeqCst)
+    }
+
     fn answered(&self, name: &str) {
         match name {
             HELLO => self.hello.store(true, Ordering::SeqCst),

@@ -644,6 +644,8 @@ impl<S: Shell> Host<S> {
                     return;
                 }
             };
+            // One deadline: the one the UI is told is the one kept.
+            let started = Instant::now();
             let expires_at = now_ms() + code.expires_in.as_millis() as u64;
             reply(Ok(json!({
                 "attemptId": id,
@@ -651,7 +653,6 @@ impl<S: Shell> Host<S> {
                 "verificationUrl": code.verification_url,
                 "expiresAt": expires_at,
             })));
-            let started = Instant::now();
             let deadline = code.expires_in.min(MAX_SIGN_IN);
             host.follow(
                 &id,
@@ -713,7 +714,8 @@ impl<S: Shell> Host<S> {
                 Poll::Expired => return self.ended(id, engine, "expired"),
                 Poll::Failed => return self.ended(id, engine, "failed"),
                 Poll::Approved(token) => {
-                    return self.approved(id, origin, engine, token, cancel).await;
+                    let late = move || started.elapsed() >= deadline;
+                    return self.approved(id, origin, engine, token, cancel, late).await;
                 }
             }
         }
@@ -727,7 +729,13 @@ impl<S: Shell> Host<S> {
         engine: EngineId,
         token: String,
         cancel: &Cancel,
+        late: impl Fn() -> bool,
     ) {
+        // Approved after the time the UI was given: not kept.
+        if late() {
+            self.revoke_later(origin, token);
+            return self.ended(id, engine, "expired");
+        }
         let user = self.instances.session_user(origin, &token).await;
         if cancel.is_cancelled() {
             return self.revoke_later(origin, token);
@@ -754,6 +762,10 @@ impl<S: Shell> Host<S> {
                 self.revoke_later(origin, token);
                 return self.ended(id, engine, outcome);
             }
+        }
+        if late() {
+            self.revoke_later(origin, token);
+            return self.ended(id, engine, "expired");
         }
         let saved = {
             let mut state = self.state();

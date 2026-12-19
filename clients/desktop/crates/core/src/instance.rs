@@ -241,12 +241,16 @@ impl Instances {
             .get("expires_in")
             .and_then(Value::as_f64)
             .filter(|v| v.is_finite() && *v > 0.0);
+        // Never shorter than the instance asks for: an interval longer than
+        // the sign-in lasts ends it without a poll. Both are bounded before
+        // they become durations, which panic past their range.
+        let longest = MAX_SIGN_IN.as_secs_f64();
         let interval = body
             .get("interval")
             .and_then(Value::as_f64)
             .filter(|v| v.is_finite() && *v > 0.0)
             .unwrap_or(5.0)
-            .clamp(1.0, 60.0);
+            .clamp(1.0, longest);
         let (Some(device_code), Some(user_code), Some(verification), Some(expires_in)) =
             (device_code, user_code, verification, expires_in)
         else {
@@ -258,7 +262,7 @@ impl Instances {
             device_code: device_code.to_owned(),
             user_code: user_code.to_owned(),
             verification_url,
-            expires_in: Duration::from_secs_f64(expires_in).min(MAX_SIGN_IN),
+            expires_in: Duration::from_secs_f64(expires_in.min(longest)),
             interval: Duration::from_secs_f64(interval),
         })
     }
@@ -464,6 +468,35 @@ mod tests {
     use super::*;
     use crate::test_server::{Reply, StubInstance};
     use std::time::Instant;
+
+    /// The instance's interval is never shortened, and no expiry, however
+    /// large, panics on its way to a duration.
+    #[test]
+    fn a_sign_in_keeps_the_instances_timing_within_bounds() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let stub = StubInstance::start();
+        let origin = stub.origin();
+        stub.route(
+            "POST /api/auth/device/code",
+            Reply::json(
+                200,
+                json!({
+                    "device_code": "dev-code",
+                    "user_code": "ABCD-1234",
+                    "verification_uri_complete": format!("{origin}/cli/authorize?user_code=ABCD-1234"),
+                    "expires_in": 1e100,
+                    "interval": 120,
+                }),
+            ),
+        );
+        let instances = Instances::new(http_client("HatchDesktopTest/0"));
+        let code = runtime.block_on(instances.device_code(&origin)).unwrap();
+        assert_eq!(code.expires_in, MAX_SIGN_IN);
+        assert_eq!(code.interval, Duration::from_secs(120));
+    }
 
     /// An answer that never ends is read only to the limit: the host stops
     /// there instead of holding all of it until the request times out.

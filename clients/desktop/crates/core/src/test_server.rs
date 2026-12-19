@@ -6,8 +6,50 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
+
+/// Holds a reply until the test lets it go: the test knows the request
+/// arrived (`wait_reached`) and decides when its answer leaves (`open`).
+#[derive(Default)]
+pub struct Gate {
+    /// (a request reached it, it is open)
+    state: Mutex<(bool, bool)>,
+    changed: Condvar,
+}
+
+impl Gate {
+    pub fn new() -> Arc<Self> {
+        Arc::default()
+    }
+
+    /// Waits until a request reached the gate.
+    pub fn wait_reached(&self) {
+        let state = self.state.lock().unwrap();
+        let (state, timeout) = self
+            .changed
+            .wait_timeout_while(state, Duration::from_secs(20), |(reached, _)| !*reached)
+            .unwrap();
+        drop(state);
+        assert!(!timeout.timed_out(), "no request reached the gate");
+    }
+
+    pub fn open(&self) {
+        self.state.lock().unwrap().1 = true;
+        self.changed.notify_all();
+    }
+
+    fn pass(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.0 = true;
+        self.changed.notify_all();
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(state, Duration::from_secs(20), |(_, open)| !*open)
+            .unwrap();
+        drop(state);
+    }
+}
 
 #[derive(Clone)]
 pub struct Reply {
@@ -19,6 +61,7 @@ pub struct Reply {
     /// Sends no length and keeps sending after `body` until the client
     /// hangs up (at most 10 s): an answer with no end in sight.
     endless: bool,
+    gate: Option<Arc<Gate>>,
 }
 
 impl Reply {
@@ -38,6 +81,7 @@ impl Reply {
             body,
             delay: Duration::ZERO,
             endless: false,
+            gate: None,
         }
     }
 
@@ -49,6 +93,12 @@ impl Reply {
 
     pub fn delayed(mut self, delay: Duration) -> Self {
         self.delay = delay;
+        self
+    }
+
+    /// Answers once `gate` opens.
+    pub fn gated(mut self, gate: &Arc<Gate>) -> Self {
+        self.gate = Some(gate.clone());
         self
     }
 
@@ -215,6 +265,9 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
     let reply = reply.unwrap_or_else(|| Reply::bytes(404, "text/plain", b"no route".to_vec()));
     if !reply.delay.is_zero() {
         std::thread::sleep(reply.delay);
+    }
+    if let Some(gate) = &reply.gate {
+        gate.pass();
     }
     let mut response = format!(
         "HTTP/1.1 {} X\r\ncontent-type: {}\r\nconnection: close\r\n",

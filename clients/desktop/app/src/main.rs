@@ -54,7 +54,7 @@ fn main() -> ExitCode {
 fn run(smoke: bool) -> Result<ExitCode, String> {
     let profile = paths::profile_for(
         platform::bundle_id().as_deref(),
-        std::env::var("HATCH_DESKTOP_PROFILE").ok(),
+        std::env::var("HATCH_DESKTOP_PROFILE"),
     )?;
     let (paths, credentials, smoke): (Paths, Arc<dyn Credentials>, _) = if smoke {
         let root = std::env::temp_dir().join(format!("hatch-desktop-smoke-{}", std::process::id()));
@@ -75,6 +75,10 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         let credentials = platform::credentials(&paths.credentials_service());
         (paths, credentials, None)
     };
+    // One process per copy: two would each write the instance list and the
+    // same credentials from what they last read, and could pair one's
+    // user with the other's token. Held until the window closes.
+    let lock = paths.lock()?;
     log::info!("hatch: data in {}", paths.root().display());
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -102,10 +106,18 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         info,
     );
     DesktopShell::bind(&host);
-    let code = platform::run(host);
-    if smoke.is_some() {
-        let _ = std::fs::remove_dir_all(root);
-    }
+    let mut code = platform::run(host);
+    // Tasks still under way may write the list: they end before the lock
+    // goes, and the lock before its directory (Windows removes no open file).
     runtime.shutdown_timeout(Duration::from_secs(1));
+    drop(lock);
+    if let Some(smoke) = &smoke {
+        let _ = std::fs::remove_dir_all(root);
+        // The window closed before the UI answered: not a passing run.
+        if !smoke.passed() {
+            eprintln!("hatch-desktop smoke: the window closed before the platform UI answered");
+            code = ExitCode::FAILURE;
+        }
+    }
     Ok(code)
 }

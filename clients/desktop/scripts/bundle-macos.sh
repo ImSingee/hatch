@@ -16,11 +16,12 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 build=debug
 app_profile=
+profiled=false
 out="$here/target/bundle"
 while [ $# -gt 0 ]; do
   case "$1" in
     --release) build=release ;;
-    --profile) app_profile="${2-}"; shift ;;
+    --profile) profiled=true; app_profile="${2-}"; shift ;;
     --out) out="${2-}"; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -28,7 +29,9 @@ while [ $# -gt 0 ]; do
 done
 id=app.hatch.desktop
 name=Hatch
-if [ -n "$app_profile" ]; then
+# Only an absent --profile builds the released identity; an empty one is a
+# mistake, not a request for it.
+if [ "$profiled" = true ]; then
   # The rule a profile follows (`valid_profile`, app/src/paths.rs).
   if ! [[ "$app_profile" =~ ^[a-z0-9-]{1,32}$ ]]; then
     echo "--profile takes 1 to 32 of a-z, 0-9 and -" >&2
@@ -38,7 +41,8 @@ if [ -n "$app_profile" ]; then
   name="Hatch Next ($app_profile)"
 fi
 
-cargo_args=(build --locked -p hatch-desktop --manifest-path "$here/Cargo.toml")
+# Built where this script reads it, whatever CARGO_TARGET_DIR says.
+cargo_args=(build --locked -p hatch-desktop --manifest-path "$here/Cargo.toml" --target-dir "$here/target")
 [ "$build" = release ] && cargo_args+=(--release)
 cargo "${cargo_args[@]}"
 

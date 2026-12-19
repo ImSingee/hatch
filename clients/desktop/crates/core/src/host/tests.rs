@@ -5,7 +5,7 @@
 use super::*;
 use crate::instance::http_client;
 use crate::store::{Credentials, MemoryCredentials};
-use crate::test_server::{Reply as Answer, StubInstance};
+use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
 
 #[derive(Default)]
@@ -402,21 +402,17 @@ fn a_cancelled_sign_in_revokes_a_token_approved_after_it() {
     let stub = StubInstance::start();
     sign_in_routes(&stub, 1);
     // The approval lands only after the cancel.
+    let gate = Gate::new();
     stub.route(
         "POST /api/auth/device/token",
-        Answer::json(200, json!({ "access_token": "late-token" }))
-            .delayed(Duration::from_millis(600)),
+        Answer::json(200, json!({ "access_token": "late-token" })).gated(&gate),
     );
     let picker = picker_with(&stub);
     let engine = picker.engine();
     let begun = picker
         .call(engine, SIGN_IN_BEGIN, json!({ "origin": stub.origin() }))
         .unwrap();
-    picker.wait_until("the first poll", |_| {
-        stub.requests()
-            .iter()
-            .any(|r| r.starts_with("POST /api/auth/device/token"))
-    });
+    gate.wait_reached();
     picker
         .call(
             engine,
@@ -424,6 +420,7 @@ fn a_cancelled_sign_in_revokes_a_token_approved_after_it() {
             json!({ "attemptId": begun["attemptId"] }),
         )
         .unwrap();
+    gate.open();
     picker.wait_until("the revocation", |_| {
         stub.requests()
             .iter()
@@ -436,6 +433,56 @@ fn a_cancelled_sign_in_revokes_a_token_approved_after_it() {
     );
     assert!(picker.shell.sent(SIGN_IN_ENDED).is_empty());
     assert_eq!(picker.credentials.get(&stub.origin()).unwrap(), None);
+    assert_eq!(picker.shell.last_start().role, Role::Picker);
+}
+
+#[test]
+fn an_approval_after_the_sign_in_expired_is_revoked() {
+    let stub = StubInstance::start();
+    sign_in_routes(&stub, 1);
+    let origin = stub.origin();
+    stub.route(
+        "POST /api/auth/device/code",
+        Answer::json(
+            200,
+            json!({
+                "device_code": "dev-code",
+                "user_code": "ABCD-1234",
+                "verification_uri_complete": format!("{origin}/cli/authorize?user_code=ABCD-1234"),
+                "expires_in": 2,
+                "interval": 1,
+            }),
+        ),
+    );
+    // The poll leaves in time; its approval comes back after the expiry.
+    let gate = Gate::new();
+    stub.route(
+        "POST /api/auth/device/token",
+        Answer::json(200, json!({ "access_token": "late-token" })).gated(&gate),
+    );
+    let picker = picker_with(&stub);
+    let engine = picker.engine();
+    let begun = picker
+        .call(engine, SIGN_IN_BEGIN, json!({ "origin": origin }))
+        .unwrap();
+    gate.wait_reached();
+    let expires_at = begun["expiresAt"].as_u64().unwrap();
+    while now_ms() <= expires_at {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    gate.open();
+    picker.wait_until("the outcome", |f| !f.shell.sent(SIGN_IN_ENDED).is_empty());
+    assert_eq!(picker.shell.sent(SIGN_IN_ENDED)[0].1["outcome"], "expired");
+    picker.wait_until("the revocation", |_| {
+        stub.header_of("POST /api/auth/sign-out", "authorization")
+            .is_some()
+    });
+    assert_eq!(
+        stub.header_of("POST /api/auth/sign-out", "authorization")
+            .as_deref(),
+        Some("Bearer late-token")
+    );
+    assert_eq!(picker.credentials.get(&origin).unwrap(), None);
     assert_eq!(picker.shell.last_start().role, Role::Picker);
 }
 
