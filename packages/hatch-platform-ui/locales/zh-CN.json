@@ -406,7 +406,8 @@
     "choose": "请选择",
     "pickDate": "选择日期",
     "empty": "这里还没有内容。",
-    "required": "请填写此项。"
+    "required": "请填写此项。",
+    "submitFailed": "无法提交，请重试。"
   },
   "me": {
     "title": "我",

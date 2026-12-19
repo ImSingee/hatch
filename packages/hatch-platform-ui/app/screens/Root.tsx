@@ -202,6 +202,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
         pickDate: t('common.pickDate'),
         empty: t('common.empty'),
         required: t('common.required'),
+        submitFailed: t('common.submitFailed'),
         restored: t('common.restored'),
         nothingSelected: t('common.nothingSelected'),
         nothingSelectedDescription: t('common.nothingSelectedDescription'),

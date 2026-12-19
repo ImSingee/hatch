@@ -406,7 +406,8 @@
     "choose": "Choose",
     "pickDate": "Pick a date",
     "empty": "Nothing here yet.",
-    "required": "Fill in this field."
+    "required": "Fill in this field.",
+    "submitFailed": "Could not submit. Try again."
   },
   "me": {
     "title": "Me",

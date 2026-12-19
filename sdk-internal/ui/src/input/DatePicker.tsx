@@ -27,7 +27,7 @@ import {
 } from './Field';
 import type { FieldProps } from './Field';
 import { FormContext, bindField } from './form-context';
-import { label } from '../core/labels';
+import { fieldTimeLabel, label } from '../core/labels';
 
 export type DatePickerProps = FieldProps & {
   /** The date as ISO 8601: `2026-04-12`, or `2026-04-12T09:30` with
@@ -145,10 +145,7 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
             {label('time')}
           </Text>
         }
-        timeAccessibilityLabel={label('fieldTime').replace(
-          '{field}',
-          props.label,
-        )}
+        timeAccessibilityLabel={fieldTimeLabel(props.label)}
         timeFieldClass="flex-row rounded-(--radius-md) border border-input px-2 py-1"
         segmentClass="text-body font-strong text-foreground focus:bg-primary-tint"
         trigger={

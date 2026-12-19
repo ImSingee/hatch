@@ -59,6 +59,15 @@ const DRAFT_PREFIX = 'hatch.ui.draft.';
 const newestForm = new Map<string, number>();
 const formCount: { made: number } = { made: 0 };
 const SAVE_DELAY_MS = 400;
+/** An error the library writes, kept by name so it shows in the language
+ * of the moment rather than the one of the submit. */
+type LibraryError = { label: 'required' | 'submitFailed' };
+const REQUIRED: LibraryError = { label: 'required' };
+const SUBMIT_FAILED: LibraryError = { label: 'submitFailed' };
+
+function shown(error: string | LibraryError | undefined | null) {
+  return typeof error === 'object' && error ? label(error.label) : error;
+}
 
 function isEmpty(value: FieldValue | undefined): boolean {
   return (
@@ -86,9 +95,9 @@ function changedFrom(
 export function Form(props: FormProps): JSX.Element {
   const initial: FormValues = { ...props.initialValues };
   const values = signal<FormValues>({ ...initial });
-  const errors = signal<Record<string, string>>({});
+  const errors = signal<Record<string, string | LibraryError>>({});
   const submitting = signal(false);
-  const failure = signal<string | null>(null);
+  const failure = signal<string | LibraryError | null>(null);
   const restored = signal(false);
   const fields = new Map<string, FormField>();
   // Names never kept in a draft (passwords), remembered after their field
@@ -261,10 +270,9 @@ export function Form(props: FormProps): JSX.Element {
       // is sent.
       if (draft.gone) return;
       const current = untracked(effectiveValues);
-      const found: Record<string, string> = {};
+      const found: Record<string, string | LibraryError> = {};
       for (const [name, field] of fields) {
-        if (field.required() && isEmpty(current[name]))
-          found[name] = label('required');
+        if (field.required() && isEmpty(current[name])) found[name] = REQUIRED;
       }
       Object.assign(found, props.validate?.(current) ?? {});
       batch(() => {
@@ -280,9 +288,7 @@ export function Form(props: FormProps): JSX.Element {
       await (draft.gone ? forgetSentDraft(current) : writeDraft());
     } catch (error) {
       failure.set(
-        error instanceof Error && error.message
-          ? error.message
-          : 'Could not submit. Try again.',
+        error instanceof Error && error.message ? error.message : SUBMIT_FAILED,
       );
     } finally {
       submitting.set(false);
@@ -321,7 +327,7 @@ export function Form(props: FormProps): JSX.Element {
           : rest,
       );
     },
-    error: (name) => errors()[name],
+    error: (name) => shown(errors()[name]) ?? undefined,
     register: (name, field) => {
       const secret = field.secret ?? (() => false);
       // A password is remembered as one as soon as the field is one (when
@@ -382,7 +388,7 @@ export function Form(props: FormProps): JSX.Element {
               />
             </View>
             <Text class="flex-1 text-body font-strong text-danger-tint-foreground">
-              {failure() ?? ''}
+              {shown(failure()) ?? ''}
             </Text>
           </View>
         ) : null}

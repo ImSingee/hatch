@@ -1794,31 +1794,32 @@ An icon tile's picture: the image at `src`, else the first letter of `name` on a
 
 The library's own words, by key, for `setLabels`: give any of them in the App's language; those left out stay in English (the word each one describes: Back, Cancel, Close, …). An App that means to give every one can check its object with `satisfies Required<LibraryLabels>`.
 
-| Field                        | Type     | Description                                                                                                                   |
-| ---------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `back`                       | `string` | A pushed page's back button, where it shows no page title.                                                                    |
-| `cancel`                     | `string` | Leaves a sheet or a confirmation without acting.                                                                              |
-| `close`                      | `string` | Closes a desktop dialog or sheet.                                                                                             |
-| `resize`                     | `string` | A sheet's grabber, for screen readers.                                                                                        |
-| `search`                     | `string` | The search field of a long `Select` list, and the start of a `ListDetailPage` search field's default name ("Search <title>"). |
-| `clear`                      | `string` | Empties a `Select` or `DatePicker` that may be left empty ("Clear <field>").                                                  |
-| `ok`                         | `string` | Acknowledges an `AlertDialog.alert`.                                                                                          |
-| `discard`                    | `string` | Leaves a form and drops what was typed.                                                                                       |
-| `loading`                    | `string` | A placeholder while content loads, for screen readers.                                                                        |
-| `sections`                   | `string` | The `AppShell`'s list of sections, for screen readers.                                                                        |
-| `showSidebar`                | `string` | Shows the `AppShell`'s sidebar.                                                                                               |
-| `hideSidebar`                | `string` | Hides the `AppShell`'s sidebar.                                                                                               |
-| `previousMonth`              | `string` | Turns a `DatePicker`'s calendar to the month before.                                                                          |
-| `nextMonth`                  | `string` | Turns a `DatePicker`'s calendar to the month after.                                                                           |
-| `time`                       | `string` | A `DatePicker`'s time field (`withTime`).                                                                                     |
-| `fieldTime`                  | `string` | That time field's name for screen readers, with `{field}` where the picker's own label goes ("{field} time").                 |
-| `choose`                     | `string` | A `Select` with nothing chosen and no `placeholder`.                                                                          |
-| `pickDate`                   | `string` | A `DatePicker` with no date and no `placeholder`.                                                                             |
-| `empty`                      | `string` | A `List` or `DataTable` with no rows and no `empty`.                                                                          |
-| `required`                   | `string` | A `Form` field marked `required` that was left empty.                                                                         |
-| `restored`                   | `string` | A `Form` that brought back what was typed before the App closed.                                                              |
-| `nothingSelected`            | `string` | The detail pane of a `ListDetailPage` before anything is picked.                                                              |
-| `nothingSelectedDescription` | `string` | What that pane says under it.                                                                                                 |
+| Field                        | Type     | Description                                                                                                                                                                           |
+| ---------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `back`                       | `string` | A pushed page's back button, where it shows no page title.                                                                                                                            |
+| `cancel`                     | `string` | Leaves a sheet or a confirmation without acting.                                                                                                                                      |
+| `close`                      | `string` | Closes a desktop dialog or sheet.                                                                                                                                                     |
+| `resize`                     | `string` | A sheet's grabber, for screen readers.                                                                                                                                                |
+| `search`                     | `string` | The search field of a long `Select` list, and the start of a `ListDetailPage` search field's default name ("Search <title>").                                                         |
+| `clear`                      | `string` | Empties a `Select` or `DatePicker` that may be left empty ("Clear <field>").                                                                                                          |
+| `ok`                         | `string` | Acknowledges an `AlertDialog.alert`.                                                                                                                                                  |
+| `discard`                    | `string` | Leaves a form and drops what was typed.                                                                                                                                               |
+| `loading`                    | `string` | A placeholder while content loads, for screen readers.                                                                                                                                |
+| `sections`                   | `string` | The `AppShell`'s list of sections, for screen readers.                                                                                                                                |
+| `showSidebar`                | `string` | Shows the `AppShell`'s sidebar.                                                                                                                                                       |
+| `hideSidebar`                | `string` | Hides the `AppShell`'s sidebar.                                                                                                                                                       |
+| `previousMonth`              | `string` | Turns a `DatePicker`'s calendar to the month before.                                                                                                                                  |
+| `nextMonth`                  | `string` | Turns a `DatePicker`'s calendar to the month after.                                                                                                                                   |
+| `time`                       | `string` | A `DatePicker`'s time field (`withTime`).                                                                                                                                             |
+| `fieldTime`                  | `string` | That time field's name for screen readers, with `{field}` where the picker's own label goes ("{field} time"). Left out while `time` is given, it is the picker's label and that word. |
+| `choose`                     | `string` | A `Select` with nothing chosen and no `placeholder`.                                                                                                                                  |
+| `pickDate`                   | `string` | A `DatePicker` with no date and no `placeholder`.                                                                                                                                     |
+| `empty`                      | `string` | A `List` or `DataTable` with no rows and no `empty`.                                                                                                                                  |
+| `required`                   | `string` | A `Form` field marked `required` that was left empty.                                                                                                                                 |
+| `submitFailed`               | `string` | A `Form` whose `onSubmit` failed without a message of its own.                                                                                                                        |
+| `restored`                   | `string` | A `Form` that brought back what was typed before the App closed.                                                                                                                      |
+| `nothingSelected`            | `string` | The detail pane of a `ListDetailPage` before anything is picked.                                                                                                                      |
+| `nothingSelectedDescription` | `string` | What that pane says under it.                                                                                                                                                         |
 
 ### Icons
 

@@ -44,7 +44,8 @@ export type LibraryLabels = {
   /** A `DatePicker`'s time field (`withTime`). */
   time?: string;
   /** That time field's name for screen readers, with `{field}` where the
-   * picker's own label goes ("{field} time"). */
+   * picker's own label goes ("{field} time"). Left out while `time` is
+   * given, it is the picker's label and that word. */
   fieldTime?: string;
   /** A `Select` with nothing chosen and no `placeholder`. */
   choose?: string;
@@ -54,6 +55,8 @@ export type LibraryLabels = {
   empty?: string;
   /** A `Form` field marked `required` that was left empty. */
   required?: string;
+  /** A `Form` whose `onSubmit` failed without a message of its own. */
+  submitFailed?: string;
   /** A `Form` that brought back what was typed before the App closed. */
   restored?: string;
   /** The detail pane of a `ListDetailPage` before anything is picked. */
@@ -83,6 +86,7 @@ export const DEFAULT_LABELS: Required<LibraryLabels> = {
   pickDate: 'Pick a date',
   empty: 'Nothing here yet.',
   required: 'Fill in this field.',
+  submitFailed: 'Could not submit. Try again.',
   restored: 'Restored your unsent changes.',
   nothingSelected: 'Nothing selected',
   nothingSelectedDescription: 'Choose an item to see it here.',
@@ -103,4 +107,18 @@ export function setLabels(labels: () => LibraryLabels): void {
 /** The label the library shows for `key`, as the App gave it. */
 export function label(key: keyof LibraryLabels): string {
   return given()()[key] ?? DEFAULT_LABELS[key];
+}
+
+/** A `DatePicker` time field's name for screen readers, for the picker
+ * labelled `field`: the App's `fieldTime`, else its `time` after the
+ * picker's label, else English. */
+export function fieldTimeLabel(field: string): string {
+  const labels = given()();
+  const template =
+    labels.fieldTime ??
+    (labels.time === undefined
+      ? DEFAULT_LABELS.fieldTime
+      : `{field} ${labels.time}`);
+  // A function, so a `$` in the label stays as written.
+  return template.replace('{field}', () => field);
 }
