@@ -1,0 +1,57 @@
+//! The platform UI's host contract (`hatch.host.*`) as this host serves it:
+//! `docs/platform-ui-host.md` and `packages/hatch-platform-ui/app/host/contract.ts`.
+
+/// The contract majors this host serves (`hello`'s `contract`).
+pub const CONTRACT_MIN: u32 = 1;
+pub const CONTRACT_MAX: u32 = 1;
+
+pub const PREFIX: &str = "hatch.host.";
+
+pub const HELLO: &str = "hatch.host.hello";
+pub const SESSION_GET: &str = "hatch.host.session.get";
+pub const SESSION_EXPIRED: &str = "hatch.host.session.expired";
+pub const SESSION_SIGN_OUT: &str = "hatch.host.session.signOut";
+pub const SESSION_CHANGED: &str = "hatch.host.session.changed";
+pub const URL_OPEN: &str = "hatch.host.url.open";
+pub const THEME_CHANGED: &str = "hatch.host.theme.changed";
+pub const LANGUAGE_CHANGED: &str = "hatch.host.language.changed";
+pub const INSTANCES_CHOOSE: &str = "hatch.host.instances.choose";
+pub const INSTANCES_LIST: &str = "hatch.host.instances.list";
+pub const INSTANCES_ADD: &str = "hatch.host.instances.add";
+pub const INSTANCES_REMOVE: &str = "hatch.host.instances.remove";
+pub const INSTANCES_SELECT: &str = "hatch.host.instances.select";
+pub const SIGN_IN_BEGIN: &str = "hatch.host.signIn.begin";
+pub const SIGN_IN_CANCEL: &str = "hatch.host.signIn.cancel";
+pub const SIGN_IN_ENDED: &str = "hatch.host.signIn.ended";
+
+/// `@hatch/ui`'s own calls (not versioned).
+pub const THEME_GET: &str = "hatch.theme.get";
+pub const THEME_EVENT: &str = "hatch.theme";
+
+/// The calls only the engine the host started as the instance picker gets.
+pub const PICKER_CALLS: [&str; 6] = [
+    INSTANCES_LIST,
+    INSTANCES_ADD,
+    INSTANCES_REMOVE,
+    INSTANCES_SELECT,
+    SIGN_IN_BEGIN,
+    SIGN_IN_CANCEL,
+];
+
+/// The optional capabilities (`hello`'s `capabilities`) of the picker engine.
+pub const PICKER_CAPABILITIES: [&str; 2] = ["url.open", "instances"];
+
+/// The optional capabilities of a signed-in engine.
+pub const SIGNED_IN_CAPABILITIES: [&str; 5] = [
+    "url.open",
+    "session.signOut",
+    "theme",
+    "language",
+    "instances.choose",
+];
+
+/// Schemes `url.open` opens: those the UI asks for (`app/core/links.ts`).
+pub const OPENABLE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "tel"];
+
+/// The longest URL `url.open` takes.
+pub const MAX_URL: usize = 8192;

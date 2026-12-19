@@ -1,0 +1,715 @@
+//! The host's contract behavior against a stub instance: engine roles and
+//! their gates, the picker's calls, device sign-in to its end, refused and
+//! revoked sessions, and the switches between engines.
+
+use super::*;
+use crate::instance::http_client;
+use crate::store::{Credentials, MemoryCredentials};
+use crate::test_server::{Reply as Answer, StubInstance};
+use std::sync::mpsc;
+
+#[derive(Default)]
+struct Recorded {
+    starts: Vec<EngineStart>,
+    sent: Vec<(EngineId, String, Value)>,
+    opened: Vec<String>,
+    forgotten: Vec<String>,
+}
+
+#[derive(Clone, Default)]
+struct FakeShell(Arc<Mutex<Recorded>>);
+
+impl Shell for FakeShell {
+    fn start_engine(&self, start: EngineStart) {
+        self.0.lock().unwrap().starts.push(start);
+    }
+    fn send(&self, engine: EngineId, name: &str, data: Value) {
+        self.0
+            .lock()
+            .unwrap()
+            .sent
+            .push((engine, name.to_owned(), data));
+    }
+    fn open_url(&self, url: &str) -> bool {
+        self.0.lock().unwrap().opened.push(url.to_owned());
+        true
+    }
+    fn forget_instance(&self, origin: &str) {
+        self.0.lock().unwrap().forgotten.push(origin.to_owned());
+    }
+}
+
+impl FakeShell {
+    fn last_start(&self) -> EngineStart {
+        self.0
+            .lock()
+            .unwrap()
+            .starts
+            .last()
+            .cloned()
+            .expect("an engine started")
+    }
+    fn sent(&self, name: &str) -> Vec<(EngineId, Value)> {
+        self.0
+            .lock()
+            .unwrap()
+            .sent
+            .iter()
+            .filter(|(_, n, _)| n == name)
+            .map(|(e, _, v)| (*e, v.clone()))
+            .collect()
+    }
+}
+
+struct Fixture {
+    host: Arc<Host<FakeShell>>,
+    shell: FakeShell,
+    credentials: Arc<MemoryCredentials>,
+    runtime: tokio::runtime::Runtime,
+}
+
+fn fixture_with(store: impl FnOnce(&mut InstanceStore)) -> Fixture {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let credentials = Arc::new(MemoryCredentials::default());
+    let mut saved = InstanceStore::load(None, credentials.clone());
+    store(&mut saved);
+    let shell = FakeShell::default();
+    let host = Host::new(
+        shell.clone(),
+        Instances::new(http_client("HatchDesktopTest/0")),
+        runtime.handle().clone(),
+        saved,
+        HostInfo {
+            name: "Hatch".into(),
+            version: "0.0.0".into(),
+            platform: "test".into(),
+        },
+    );
+    host.launch();
+    Fixture {
+        host,
+        shell,
+        credentials,
+        runtime,
+    }
+}
+
+fn fixture() -> Fixture {
+    fixture_with(|_| {})
+}
+
+fn user(id: &str) -> User {
+    User {
+        id: id.into(),
+        name: "Ada".into(),
+        email: Some("ada@example.com".into()),
+    }
+}
+
+fn signed_in(origin: &str, token: &str) -> impl FnOnce(&mut InstanceStore) {
+    let origin = origin.to_owned();
+    let token = token.to_owned();
+    move |store| {
+        store.add(&origin);
+        store.set_session(&origin, &token, user("u1")).unwrap();
+        store.use_instance(&origin);
+    }
+}
+
+impl Fixture {
+    fn engine(&self) -> EngineId {
+        self.shell.last_start().id
+    }
+
+    /// Makes a call and waits for its answer.
+    fn call(&self, engine: EngineId, name: &str, data: Value) -> Result<Value, String> {
+        let (tx, rx) = mpsc::channel();
+        self.host.call(
+            engine,
+            name,
+            data,
+            Box::new(move |answer| {
+                let _ = tx.send(answer);
+            }),
+        );
+        rx.recv_timeout(Duration::from_secs(20)).expect("an answer")
+    }
+
+    fn wait_until(&self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done(self) {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+#[test]
+fn launches_the_picker_without_a_session_and_the_last_instance_with_one() {
+    let picker = fixture();
+    assert_eq!(picker.shell.last_start().role, Role::Picker);
+
+    let signed = fixture_with(signed_in("https://a.example.com", "t1"));
+    assert_eq!(
+        signed.shell.last_start().role,
+        Role::SignedIn {
+            origin: "https://a.example.com".into()
+        }
+    );
+    let session = signed
+        .call(signed.engine(), SESSION_GET, Value::Null)
+        .unwrap();
+    assert_eq!(session["origin"], "https://a.example.com");
+    assert_eq!(session["token"], "t1");
+    assert_eq!(session["user"]["id"], "u1");
+}
+
+#[test]
+fn hello_names_what_each_engine_may_ask() {
+    let picker = fixture();
+    let hello = picker.call(picker.engine(), HELLO, json!({})).unwrap();
+    assert_eq!(hello["contract"], json!({ "min": 1, "max": 1 }));
+    assert_eq!(hello["capabilities"], json!(["url.open", "instances"]));
+    assert_eq!(
+        picker
+            .call(picker.engine(), SESSION_GET, Value::Null)
+            .unwrap(),
+        Value::Null
+    );
+
+    let signed = fixture_with(signed_in("https://a.example.com", "t1"));
+    let caps = signed.call(signed.engine(), HELLO, json!({})).unwrap()["capabilities"].clone();
+    assert!(!caps.as_array().unwrap().contains(&json!("instances")));
+    assert!(
+        caps.as_array()
+            .unwrap()
+            .contains(&json!("instances.choose"))
+    );
+}
+
+#[test]
+fn only_the_picker_gets_the_picker_calls() {
+    let signed = fixture_with(signed_in("https://a.example.com", "t1"));
+    let engine = signed.engine();
+    for name in PICKER_CALLS {
+        assert!(
+            signed
+                .call(engine, name, json!({ "origin": "https://a.example.com" }))
+                .is_err(),
+            "{name}"
+        );
+    }
+    let picker = fixture();
+    let engine = picker.engine();
+    for name in [SESSION_SIGN_OUT, INSTANCES_CHOOSE, THEME_GET] {
+        assert!(picker.call(engine, name, Value::Null).is_err(), "{name}");
+    }
+}
+
+#[test]
+fn a_stopped_engine_gets_nothing() {
+    let signed = fixture_with(signed_in("https://a.example.com", "t1"));
+    let old = signed.engine();
+    assert_eq!(
+        signed.call(old, INSTANCES_CHOOSE, Value::Null).unwrap(),
+        json!({ "opened": true })
+    );
+    assert_eq!(signed.shell.last_start().role, Role::Picker);
+    // The signed-in engine that left is not served any more, its session
+    // least of all.
+    assert!(signed.call(old, SESSION_GET, Value::Null).is_err());
+    assert!(signed.call(old, HELLO, json!({})).is_err());
+}
+
+#[test]
+fn adding_checks_the_address_is_a_hatch_instance() {
+    let picker = fixture();
+    let engine = picker.engine();
+    let hatch = StubInstance::start();
+    hatch.route(
+        "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus",
+        Answer::json(401, json!({ "code": "unauthenticated", "message": "no" })),
+    );
+    let answer = picker
+        .call(engine, INSTANCES_ADD, json!({ "origin": hatch.origin() }))
+        .unwrap();
+    assert_eq!(answer["instance"]["origin"], hatch.origin());
+    assert_eq!(answer["instance"]["user"], Value::Null);
+    // An instance already saved is answered as it is, unchecked.
+    let before = hatch.requests().len();
+    picker
+        .call(engine, INSTANCES_ADD, json!({ "origin": hatch.origin() }))
+        .unwrap();
+    assert_eq!(hatch.requests().len(), before);
+    let list = picker.call(engine, INSTANCES_LIST, Value::Null).unwrap();
+    assert_eq!(list["instances"].as_array().unwrap().len(), 1);
+
+    let other = StubInstance::start();
+    other.route(
+        "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus",
+        Answer::json(200, json!({})),
+    );
+    let answer = picker
+        .call(engine, INSTANCES_ADD, json!({ "origin": other.origin() }))
+        .unwrap();
+    assert_eq!(answer["error"]["code"], "not_hatch");
+
+    // A redirect is an answer the host cannot use; it is not followed.
+    let redirect = StubInstance::start();
+    redirect.route(
+        "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus",
+        Answer::redirect(&format!("{}/elsewhere", hatch.origin())),
+    );
+    let answer = picker
+        .call(
+            engine,
+            INSTANCES_ADD,
+            json!({ "origin": redirect.origin() }),
+        )
+        .unwrap();
+    assert_eq!(answer["error"]["code"], "not_hatch");
+
+    let closed = StubInstance::start();
+    let origin = closed.origin();
+    drop(closed);
+    let answer = picker
+        .call(engine, INSTANCES_ADD, json!({ "origin": origin }))
+        .unwrap();
+    assert_eq!(answer["error"]["code"], "unreachable");
+
+    for origin in [
+        "http://192.168.1.5:3000",
+        "https://a.example.com/path",
+        "nope",
+    ] {
+        let answer = picker
+            .call(engine, INSTANCES_ADD, json!({ "origin": origin }))
+            .unwrap();
+        assert_eq!(answer["error"]["code"], "invalid_origin", "{origin}");
+    }
+}
+
+fn sign_in_routes(stub: &StubInstance, major: i64) {
+    let origin = stub.origin();
+    stub.route(
+        "POST /api/auth/device/code",
+        Answer::json(
+            200,
+            json!({
+                "device_code": "dev-code",
+                "user_code": "ABCD-1234",
+                "verification_uri_complete": format!("{origin}/cli/authorize?user_code=ABCD-1234"),
+                "expires_in": 600,
+                "interval": 1,
+            }),
+        ),
+    );
+    stub.route(
+        "POST /api/auth/device/token",
+        Answer::json(200, json!({ "access_token": "new-token" })),
+    );
+    stub.route(
+        "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus",
+        Answer::json(
+            200,
+            json!({ "session": { "user": { "id": "u7", "name": "Grace", "email": null } } }),
+        ),
+    );
+    let mut stream = crate::instance::connect_envelope(
+        &json!({ "package": { "hostApi": { "major": major, "minor": 5 } } }),
+    );
+    stream.extend_from_slice(&[2, 0, 0, 0, 2]);
+    stream.extend_from_slice(b"{}");
+    stub.route(
+        "POST /api/rpc/hatch.platform.v1.ServerService/GetPlatformUiPackage",
+        Answer::bytes(200, "application/connect+json", stream),
+    );
+    stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+}
+
+fn picker_with(stub: &StubInstance) -> Fixture {
+    let origin = stub.origin();
+    fixture_with(move |store| {
+        store.add(&origin);
+    })
+}
+
+#[test]
+fn a_device_sign_in_keeps_the_session_and_starts_the_instance() {
+    let stub = StubInstance::start();
+    sign_in_routes(&stub, 1);
+    let picker = picker_with(&stub);
+    let engine = picker.engine();
+    let begun = picker
+        .call(engine, SIGN_IN_BEGIN, json!({ "origin": stub.origin() }))
+        .unwrap();
+    assert_eq!(begun["userCode"], "ABCD-1234");
+    assert_eq!(
+        begun["verificationUrl"],
+        format!("{}/cli/authorize?user_code=ABCD-1234", stub.origin())
+    );
+    assert!(begun["expiresAt"].as_u64().unwrap() > now_ms());
+    let device = stub.body_of("POST /api/auth/device/code").unwrap();
+    assert_eq!(device["client_id"], "hatch-desktop");
+
+    picker.wait_until("the signed-in engine", |f| {
+        matches!(f.shell.last_start().role, Role::SignedIn { .. })
+    });
+    let ended = picker.shell.sent(SIGN_IN_ENDED);
+    assert_eq!(
+        ended,
+        vec![(
+            engine,
+            json!({ "attemptId": begun["attemptId"], "outcome": "signed_in" })
+        )]
+    );
+    assert_eq!(
+        picker.credentials.get(&stub.origin()).unwrap().as_deref(),
+        Some("new-token")
+    );
+    let signed = picker.engine();
+    let session = picker.call(signed, SESSION_GET, Value::Null).unwrap();
+    assert_eq!(session["user"]["id"], "u7");
+    assert_eq!(session["token"], "new-token");
+}
+
+#[test]
+fn a_sign_in_to_an_instance_too_new_is_revoked() {
+    let stub = StubInstance::start();
+    sign_in_routes(&stub, 2);
+    let picker = picker_with(&stub);
+    let engine = picker.engine();
+    picker
+        .call(engine, SIGN_IN_BEGIN, json!({ "origin": stub.origin() }))
+        .unwrap();
+    picker.wait_until("the outcome", |f| !f.shell.sent(SIGN_IN_ENDED).is_empty());
+    assert_eq!(picker.shell.sent(SIGN_IN_ENDED)[0].1["outcome"], "too_new");
+    picker.wait_until("the revocation", |_| {
+        stub.requests()
+            .iter()
+            .any(|r| r.starts_with("POST /api/auth/sign-out"))
+    });
+    assert_eq!(picker.credentials.get(&stub.origin()).unwrap(), None);
+    assert_eq!(picker.shell.last_start().role, Role::Picker);
+}
+
+#[test]
+fn a_cancelled_sign_in_revokes_a_token_approved_after_it() {
+    let stub = StubInstance::start();
+    sign_in_routes(&stub, 1);
+    // The approval lands only after the cancel.
+    stub.route(
+        "POST /api/auth/device/token",
+        Answer::json(200, json!({ "access_token": "late-token" }))
+            .delayed(Duration::from_millis(600)),
+    );
+    let picker = picker_with(&stub);
+    let engine = picker.engine();
+    let begun = picker
+        .call(engine, SIGN_IN_BEGIN, json!({ "origin": stub.origin() }))
+        .unwrap();
+    picker.wait_until("the first poll", |_| {
+        stub.requests()
+            .iter()
+            .any(|r| r.starts_with("POST /api/auth/device/token"))
+    });
+    picker
+        .call(
+            engine,
+            SIGN_IN_CANCEL,
+            json!({ "attemptId": begun["attemptId"] }),
+        )
+        .unwrap();
+    picker.wait_until("the revocation", |_| {
+        stub.requests()
+            .iter()
+            .any(|r| r.starts_with("POST /api/auth/sign-out"))
+    });
+    assert_eq!(
+        stub.header_of("POST /api/auth/sign-out", "authorization")
+            .as_deref(),
+        Some("Bearer late-token")
+    );
+    assert!(picker.shell.sent(SIGN_IN_ENDED).is_empty());
+    assert_eq!(picker.credentials.get(&stub.origin()).unwrap(), None);
+    assert_eq!(picker.shell.last_start().role, Role::Picker);
+}
+
+#[test]
+fn a_sign_in_page_elsewhere_is_refused() {
+    let stub = StubInstance::start();
+    sign_in_routes(&stub, 1);
+    stub.route(
+        "POST /api/auth/device/code",
+        Answer::json(
+            200,
+            json!({
+                "device_code": "dev-code",
+                "user_code": "ABCD-1234",
+                "verification_uri_complete": "https://evil.example.com/cli/authorize?user_code=ABCD-1234",
+                "expires_in": 600,
+            }),
+        ),
+    );
+    let picker = picker_with(&stub);
+    let answer = picker
+        .call(
+            picker.engine(),
+            SIGN_IN_BEGIN,
+            json!({ "origin": stub.origin() }),
+        )
+        .unwrap();
+    assert_eq!(answer["error"]["code"], "refused");
+    let unknown = picker
+        .call(
+            picker.engine(),
+            SIGN_IN_BEGIN,
+            json!({ "origin": "https://unknown.example.com" }),
+        )
+        .unwrap();
+    assert_eq!(unknown["error"]["code"], "not_found");
+}
+
+#[test]
+fn a_refused_token_ends_the_session_once() {
+    let signed = fixture_with(signed_in("https://a.example.com", "t1"));
+    let engine = signed.engine();
+    // Another token, or the same one for another origin, changes nothing.
+    signed
+        .call(
+            engine,
+            SESSION_EXPIRED,
+            json!({ "origin": "https://a.example.com", "token": "t0" }),
+        )
+        .unwrap();
+    signed
+        .call(
+            engine,
+            SESSION_EXPIRED,
+            json!({ "origin": "https://b.example.com", "token": "t1" }),
+        )
+        .unwrap();
+    assert_eq!(signed.engine(), engine);
+    // The UI writes the origin as the URL standard does.
+    signed
+        .call(
+            engine,
+            SESSION_EXPIRED,
+            json!({ "origin": "https://A.example.com", "token": "t1" }),
+        )
+        .unwrap();
+    let picker = signed.shell.last_start();
+    assert_eq!(picker.role, Role::Picker);
+    let list = signed.call(picker.id, INSTANCES_LIST, Value::Null).unwrap();
+    assert_eq!(list["instances"][0]["expired"], true);
+    assert_eq!(list["instances"][0]["user"], Value::Null);
+    assert_eq!(
+        signed.credentials.get("https://a.example.com").unwrap(),
+        None
+    );
+}
+
+#[test]
+fn signing_out_revokes_forgets_and_shows_the_picker() {
+    let stub = StubInstance::start();
+    stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+    let signed = fixture_with(signed_in(&stub.origin(), "t1"));
+    let engine = signed.engine();
+    let answer = signed.call(engine, SESSION_SIGN_OUT, Value::Null).unwrap();
+    assert_eq!(answer, json!({ "signedOut": true }));
+    assert_eq!(
+        stub.header_of("POST /api/auth/sign-out", "authorization")
+            .as_deref(),
+        Some("Bearer t1")
+    );
+    assert_eq!(
+        signed.shell.sent(SESSION_CHANGED),
+        vec![(engine, Value::Null)]
+    );
+    signed.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+    let list = signed
+        .call(signed.engine(), INSTANCES_LIST, Value::Null)
+        .unwrap();
+    assert_eq!(list["instances"][0]["origin"], stub.origin());
+    assert_eq!(list["instances"][0]["user"], Value::Null);
+    assert_eq!(list["instances"][0]["expired"], false);
+}
+
+#[test]
+fn signing_out_offline_still_forgets_the_session() {
+    let closed = StubInstance::start();
+    let origin = closed.origin();
+    drop(closed);
+    let signed = fixture_with(signed_in(&origin, "t1"));
+    let answer = signed
+        .call(signed.engine(), SESSION_SIGN_OUT, Value::Null)
+        .unwrap();
+    assert_eq!(answer, json!({ "signedOut": true }));
+    assert_eq!(signed.credentials.get(&origin).unwrap(), None);
+}
+
+#[test]
+fn the_foreground_check_ends_only_a_refused_session() {
+    let stub = StubInstance::start();
+    stub.route(
+        "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus",
+        Answer::json(503, json!({})),
+    );
+    let signed = fixture_with(signed_in(&stub.origin(), "t1"));
+    let engine = signed.engine();
+    signed.host.foreground();
+    signed.wait_until("the check", |_| !stub.requests().is_empty());
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(signed.engine(), engine, "no answer keeps the session");
+
+    signed.host.state().last_check = None;
+    stub.route(
+        "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus",
+        Answer::json(401, json!({ "code": "unauthenticated" })),
+    );
+    signed.host.foreground();
+    signed.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+}
+
+#[test]
+fn selecting_needs_a_live_session() {
+    let fx = fixture_with(|store| {
+        store.add("https://a.example.com");
+        store.add("https://b.example.com");
+        store
+            .set_session("https://b.example.com", "t1", user("u1"))
+            .unwrap();
+    });
+    let engine = fx.engine();
+    assert_eq!(fx.shell.last_start().role, Role::Picker);
+    let unknown = fx
+        .call(
+            engine,
+            INSTANCES_SELECT,
+            json!({ "origin": "https://c.example.com" }),
+        )
+        .unwrap();
+    assert_eq!(unknown["error"]["code"], "not_found");
+    let signed_out = fx
+        .call(
+            engine,
+            INSTANCES_SELECT,
+            json!({ "origin": "https://a.example.com" }),
+        )
+        .unwrap();
+    assert_eq!(signed_out["error"]["code"], "signed_out");
+    let selected = fx
+        .call(
+            engine,
+            INSTANCES_SELECT,
+            json!({ "origin": "https://b.example.com" }),
+        )
+        .unwrap();
+    assert_eq!(selected, json!({ "selected": true }));
+    assert_eq!(
+        fx.shell.last_start().role,
+        Role::SignedIn {
+            origin: "https://b.example.com".into()
+        }
+    );
+}
+
+#[test]
+fn removing_signs_out_there_and_forgets_its_data() {
+    let stub = StubInstance::start();
+    stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+    let origin = stub.origin();
+    let fx = fixture_with(|store| {
+        store.add(&origin);
+        store.set_session(&origin, "t1", user("u1")).unwrap();
+        store.add("https://other.example.com");
+    });
+    let engine = fx.engine();
+    let answer = fx
+        .call(engine, INSTANCES_REMOVE, json!({ "origin": stub.origin() }))
+        .unwrap();
+    assert_eq!(answer, json!({ "removed": true }));
+    assert_eq!(
+        stub.header_of("POST /api/auth/sign-out", "authorization")
+            .as_deref(),
+        Some("Bearer t1")
+    );
+    assert_eq!(fx.shell.0.lock().unwrap().forgotten, vec![stub.origin()]);
+    assert_eq!(fx.credentials.get(&stub.origin()).unwrap(), None);
+    let again = fx
+        .call(engine, INSTANCES_REMOVE, json!({ "origin": stub.origin() }))
+        .unwrap();
+    assert_eq!(again, json!({ "removed": false }));
+}
+
+#[test]
+fn url_open_takes_only_links_a_chat_may_open() {
+    let fx = fixture();
+    let engine = fx.engine();
+    assert_eq!(
+        fx.call(
+            engine,
+            URL_OPEN,
+            json!({ "url": "https://example.com/a", "mode": "browser" })
+        )
+        .unwrap(),
+        json!({ "opened": true })
+    );
+    fx.call(engine, URL_OPEN, json!({ "url": "mailto:ada@example.com" }))
+        .unwrap();
+    for url in [
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "hatch://x",
+        "not a url",
+    ] {
+        assert!(
+            fx.call(engine, URL_OPEN, json!({ "url": url })).is_err(),
+            "{url}"
+        );
+    }
+    assert_eq!(
+        fx.shell.0.lock().unwrap().opened,
+        ["https://example.com/a", "mailto:ada@example.com"]
+    );
+}
+
+#[test]
+fn the_theme_is_the_signed_in_instances() {
+    let stub = StubInstance::start();
+    stub.route(
+        "GET /api/theme/native",
+        Answer::json(
+            200,
+            json!({ "cssVars": { "light": { "primary": "#112233" } } }),
+        ),
+    );
+    let fx = fixture_with(signed_in(&stub.origin(), "t1"));
+    let engine = fx.engine();
+    let theme = fx.call(engine, THEME_GET, Value::Null).unwrap();
+    assert_eq!(theme["cssVars"]["light"]["primary"], "#112233");
+    assert_eq!(
+        stub.header_of("GET /api/theme/native", "authorization")
+            .as_deref(),
+        Some("Bearer t1")
+    );
+
+    stub.route(
+        "GET /api/theme/native",
+        Answer::json(
+            200,
+            json!({ "cssVars": { "light": { "primary": "#445566" } } }),
+        ),
+    );
+    fx.call(engine, THEME_CHANGED, Value::Null).unwrap();
+    fx.wait_until("the theme event", |f| !f.shell.sent(THEME_EVENT).is_empty());
+    assert_eq!(
+        fx.shell.sent(THEME_EVENT)[0].1["cssVars"]["light"]["primary"],
+        "#445566"
+    );
+    let _ = &fx.runtime;
+}

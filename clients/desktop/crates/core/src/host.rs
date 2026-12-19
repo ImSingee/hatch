@@ -1,0 +1,826 @@
+//! The host side of the platform UI's contract: which engine runs, what
+//! each engine may ask, the instance picker's calls, device sign-in, sign-out
+//! and the switches between engines (`docs/platform-ui-host.md`).
+//!
+//! The platform layer ([`Shell`]) starts and stops engines and talks to the
+//! system; this module decides. An engine's role is fixed by how the host
+//! started it ([`Role`]), never by what it asks or which copy it runs: only
+//! the engine started as the picker gets the picker's calls, and a signed-in
+//! engine gets the session of its own instance alone ("One instance per
+//! engine").
+
+use crate::contract::*;
+use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
+use crate::origin::instance_origin;
+use crate::store::{InstanceStore, Session};
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::Notify;
+
+/// How long a sign-out or a removal waits for the instance to revoke the
+/// session: less than the UI waits for the answer (30 seconds).
+pub const REVOKE_DEADLINE: Duration = Duration::from_secs(20);
+/// The foreground session check runs at most this often.
+const FOREGROUND_CHECK_GAP: Duration = Duration::from_secs(15);
+/// What a slow-down adds to the polling interval.
+const SLOW_DOWN: Duration = Duration::from_secs(5);
+
+/// What an engine was started for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Role {
+    /// The built-in copy with no session: the instance picker.
+    Picker,
+    /// The platform UI of one instance, signed in.
+    SignedIn { origin: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct EngineId(pub u64);
+
+/// An engine the host asks the platform layer to start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EngineStart {
+    pub id: EngineId,
+    pub role: Role,
+}
+
+/// The platform layer: engines, windows and the system.
+pub trait Shell: Send + Sync + 'static {
+    /// Stops the engine running now, if any, and starts `start`'s. Called
+    /// after the call that caused the switch was answered; the platform
+    /// layer runs it on its UI thread.
+    fn start_engine(&self, start: EngineStart);
+    /// Sends event `name` to `engine`, if it still runs.
+    fn send(&self, engine: EngineId, name: &str, data: Value);
+    /// Opens `url` in the system's browser (or mail, phone) app.
+    fn open_url(&self, url: &str) -> bool;
+    /// Drops what the host keeps for a removed instance: the platform UI's
+    /// storage for its origin and its cached package.
+    fn forget_instance(&self, origin: &str);
+}
+
+/// The answer to a call: a value, or a refusal with its message.
+pub type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
+
+/// How the host names itself in `hello`.
+#[derive(Debug, Clone)]
+pub struct HostInfo {
+    pub name: String,
+    pub version: String,
+    pub platform: String,
+}
+
+/// A cancellation a sleeping task wakes up for.
+#[derive(Default)]
+struct Cancel {
+    cancelled: AtomicBool,
+    notify: Notify,
+}
+
+impl Cancel {
+    fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.notify.notify_waiters();
+    }
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+    /// Sleeps `duration` unless cancelled first; whether it was cancelled.
+    async fn sleep(&self, duration: Duration) -> bool {
+        let notified = self.notify.notified();
+        if self.is_cancelled() {
+            return true;
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(duration) => self.is_cancelled(),
+            _ = notified => true,
+        }
+    }
+}
+
+struct Attempt {
+    id: String,
+    origin: String,
+    cancel: Arc<Cancel>,
+}
+
+struct State {
+    store: InstanceStore,
+    engine: Option<(EngineId, Role)>,
+    next_engine: u64,
+    attempt: Option<Attempt>,
+    next_attempt: u64,
+    /// The theme of the signed-in instance, once read.
+    theme: Option<(String, Value)>,
+    theme_reads: u64,
+    language: Option<String>,
+    last_check: Option<Instant>,
+    /// Tokens refused this run, so a refusal is acted on once.
+    refused: Vec<String>,
+}
+
+pub struct Host<S: Shell> {
+    shell: S,
+    instances: Instances,
+    runtime: tokio::runtime::Handle,
+    info: HostInfo,
+    state: Mutex<State>,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
+}
+
+fn random_id() -> String {
+    let mut bytes = [0u8; 9];
+    getrandom::fill(&mut bytes).expect("the system has randomness");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn error(code: &str, message: &str) -> Value {
+    json!({ "error": { "code": code, "message": message } })
+}
+
+fn listed(entry: crate::store::Listed) -> Value {
+    json!({
+        "origin": entry.origin,
+        "user": entry.user.as_ref().map(User::to_json),
+        "expired": entry.expired,
+    })
+}
+
+fn origin_of(data: &Value) -> Option<String> {
+    data.get("origin")
+        .and_then(Value::as_str)
+        .and_then(instance_origin)
+}
+
+impl<S: Shell> Host<S> {
+    pub fn new(
+        shell: S,
+        instances: Instances,
+        runtime: tokio::runtime::Handle,
+        store: InstanceStore,
+        info: HostInfo,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            shell,
+            instances,
+            runtime,
+            info,
+            state: Mutex::new(State {
+                store,
+                engine: None,
+                next_engine: 0,
+                attempt: None,
+                next_attempt: 0,
+                theme: None,
+                theme_reads: 0,
+                language: None,
+                last_check: None,
+                refused: Vec::new(),
+            }),
+        })
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn shell(&self) -> &S {
+        &self.shell
+    }
+
+    /// The role of `engine`, while it is the one running.
+    pub fn role(&self, engine: EngineId) -> Option<Role> {
+        match &self.state().engine {
+            Some((id, role)) if *id == engine => Some(role.clone()),
+            _ => None,
+        }
+    }
+
+    /// The engine running now.
+    pub fn current(&self) -> Option<(EngineId, Role)> {
+        self.state().engine.clone()
+    }
+
+    /// The language the signed-in user picked, as the UI last posted it.
+    pub fn language(&self) -> Option<String> {
+        self.state().language.clone()
+    }
+
+    /// Starts the first engine: the instance used last when its session
+    /// lives, else the picker.
+    pub fn launch(&self) {
+        let role = {
+            let mut state = self.state();
+            match state.store.current().map(str::to_owned) {
+                Some(origin) if state.store.session(&origin).is_some() => Role::SignedIn { origin },
+                _ => Role::Picker,
+            }
+        };
+        self.start(role);
+    }
+
+    /// Stops the running engine and starts one for `role`.
+    fn start(&self, role: Role) {
+        let start = {
+            let mut state = self.state();
+            state.next_engine += 1;
+            let id = EngineId(state.next_engine);
+            // A sign-in belongs to the picker that began it.
+            if let Some(attempt) = state.attempt.take() {
+                attempt.cancel.cancel();
+            }
+            if !matches!(&role, Role::SignedIn { origin } if state.theme.as_ref().is_some_and(|(o, _)| o == origin))
+            {
+                state.theme = None;
+            }
+            state.engine = Some((id, role.clone()));
+            EngineStart { id, role }
+        };
+        log::info!("hatch: engine {} starts {:?}", start.id.0, start.role);
+        self.shell.start_engine(start);
+    }
+
+    /// The UI's calls and posts. A call from an engine that no longer runs,
+    /// or that its role does not allow, is refused as one the host does not
+    /// handle.
+    pub fn call(self: &Arc<Self>, engine: EngineId, name: &str, data: Value, reply: Reply) {
+        let Some(role) = self.role(engine) else {
+            reply(Err("this engine has stopped".into()));
+            return;
+        };
+        let picker = role == Role::Picker;
+        if PICKER_CALLS.contains(&name) && !picker {
+            reply(Err(format!("{name} is not handled here")));
+            return;
+        }
+        match (name, &role) {
+            (HELLO, _) => reply(Ok(self.hello(&role))),
+            (SESSION_GET, _) => {
+                let session = self.session_of(&role);
+                reply(Ok(session.map(|s| session_json(&s)).unwrap_or(Value::Null)));
+            }
+            (SESSION_EXPIRED, Role::SignedIn { origin }) => {
+                reply(Ok(Value::Null));
+                self.session_refused(engine, origin, &data);
+            }
+            (URL_OPEN, _) => reply(self.open_url(&data)),
+            (THEME_GET, Role::SignedIn { origin }) => self.theme_get(origin.clone(), reply),
+            (THEME_CHANGED, Role::SignedIn { origin }) => {
+                reply(Ok(Value::Null));
+                self.theme_changed(engine, origin.clone());
+            }
+            (LANGUAGE_CHANGED, Role::SignedIn { .. }) => {
+                reply(Ok(Value::Null));
+                let language = data
+                    .get("language")
+                    .and_then(Value::as_str)
+                    .filter(|l| l.len() <= 35)
+                    .map(str::to_owned);
+                self.state().language = language;
+            }
+            (SESSION_SIGN_OUT, Role::SignedIn { origin }) => {
+                self.sign_out(engine, origin.clone(), reply)
+            }
+            (INSTANCES_CHOOSE, Role::SignedIn { .. }) => {
+                reply(Ok(json!({ "opened": true })));
+                self.start(Role::Picker);
+            }
+            (INSTANCES_LIST, _) => reply(Ok(self.list())),
+            (INSTANCES_ADD, _) => self.add(data, reply),
+            (INSTANCES_REMOVE, _) => self.remove(data, reply),
+            (INSTANCES_SELECT, _) => {
+                let (answer, next) = self.select(&data);
+                reply(Ok(answer));
+                if let Some(next) = next {
+                    self.start(next);
+                }
+            }
+            (SIGN_IN_BEGIN, _) => self.begin_sign_in(engine, data, reply),
+            (SIGN_IN_CANCEL, _) => {
+                reply(Ok(Value::Null));
+                if let Some(id) = data.get("attemptId").and_then(Value::as_str) {
+                    self.cancel_sign_in(id);
+                }
+            }
+            _ => reply(Err(format!("{name} is not handled here"))),
+        }
+    }
+
+    fn hello(&self, role: &Role) -> Value {
+        let capabilities: &[&str] = match role {
+            Role::Picker => &PICKER_CAPABILITIES,
+            Role::SignedIn { .. } => &SIGNED_IN_CAPABILITIES,
+        };
+        json!({
+            "contract": { "min": CONTRACT_MIN, "max": CONTRACT_MAX },
+            "host": {
+                "name": self.info.name,
+                "version": self.info.version,
+                "platform": self.info.platform,
+            },
+            "capabilities": capabilities,
+        })
+    }
+
+    /// A signed-in engine's session: its own instance's, never another's.
+    fn session_of(&self, role: &Role) -> Option<Session> {
+        match role {
+            Role::Picker => None,
+            Role::SignedIn { origin } => self.state().store.session(origin),
+        }
+    }
+
+    fn open_url(&self, data: &Value) -> Result<Value, String> {
+        let url = data
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|url| url.len() <= MAX_URL)
+            .and_then(|url| url::Url::parse(url).ok())
+            .filter(|url| OPENABLE_SCHEMES.contains(&url.scheme()))
+            .ok_or("not a link this host opens")?;
+        Ok(json!({ "opened": self.shell.open_url(url.as_str()) }))
+    }
+
+    // ---- sessions ----
+
+    /// The instance refused `data.token` (a post, or the foreground check).
+    fn session_refused(&self, engine: EngineId, origin: &str, data: &Value) {
+        let Some(token) = data.get("token").and_then(Value::as_str) else {
+            return;
+        };
+        // The UI writes the origin as the URL standard does; compare it so.
+        if data
+            .get("origin")
+            .and_then(Value::as_str)
+            .and_then(instance_origin)
+            .as_deref()
+            != Some(origin)
+        {
+            return;
+        }
+        self.expire(engine, origin, token);
+    }
+
+    fn expire(&self, engine: EngineId, origin: &str, token: &str) {
+        {
+            let mut state = self.state();
+            if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
+                return;
+            }
+            if state.refused.iter().any(|refused| refused == token) {
+                return;
+            }
+            if !state.store.expire(origin, token) {
+                return;
+            }
+            state.refused.push(token.to_owned());
+        }
+        log::warn!("hatch: {origin} refused the session; showing the picker");
+        self.start(Role::Picker);
+    }
+
+    /// Checks the signed-in session when the app comes back to the
+    /// foreground: a 401 ends it as a refused token does; no answer keeps it.
+    pub fn foreground(self: &Arc<Self>) {
+        let (engine, session) = {
+            let mut state = self.state();
+            let Some((engine, Role::SignedIn { origin })) = state.engine.clone() else {
+                return;
+            };
+            if state
+                .last_check
+                .is_some_and(|last| last.elapsed() < FOREGROUND_CHECK_GAP)
+            {
+                return;
+            }
+            state.last_check = Some(Instant::now());
+            let Some(session) = state.store.session(&origin) else {
+                return;
+            };
+            (engine, session)
+        };
+        let host = self.clone();
+        self.runtime.spawn(async move {
+            let answer = host
+                .instances
+                .session_user(&session.origin, &session.token)
+                .await;
+            if answer == Err(StatusError::Unauthorized) {
+                host.expire(engine, &session.origin, &session.token);
+            }
+        });
+    }
+
+    fn sign_out(self: &Arc<Self>, engine: EngineId, origin: String, reply: Reply) {
+        let token = self.state().store.session(&origin).map(|s| s.token);
+        let host = self.clone();
+        self.runtime.spawn(async move {
+            // 1. This device's push registration (none yet: contract 1.3).
+            // 2. The session on the instance; offline, it is forgotten anyway.
+            if let Some(token) = &token
+                && !host.instances.revoke(&origin, token, REVOKE_DEADLINE).await
+            {
+                log::warn!("hatch: {origin} did not revoke the session");
+            }
+            // 3. The engine's App sessions (contract 1.1, none yet).
+            // 4. The token, then the UI hears it is signed out.
+            host.state().store.forget(&origin);
+            host.shell.send(engine, SESSION_CHANGED, Value::Null);
+            reply(Ok(json!({ "signedOut": true })));
+            if host.role(engine).is_some() {
+                host.start(Role::Picker);
+            }
+        });
+    }
+
+    // ---- the theme ----
+
+    fn theme_get(self: &Arc<Self>, origin: String, reply: Reply) {
+        if let Some((cached, theme)) = &self.state().theme
+            && *cached == origin
+        {
+            reply(Ok(theme.clone()));
+            return;
+        }
+        let host = self.clone();
+        self.runtime.spawn(async move {
+            match host.read_theme(&origin).await {
+                Some(theme) => reply(Ok(theme)),
+                None => reply(Err("the theme is not available".into())),
+            }
+        });
+    }
+
+    fn theme_changed(self: &Arc<Self>, engine: EngineId, origin: String) {
+        let host = self.clone();
+        self.runtime.spawn(async move {
+            if let Some(theme) = host.read_theme(&origin).await
+                && host.role(engine).is_some()
+            {
+                host.shell.send(engine, THEME_EVENT, theme);
+            }
+        });
+    }
+
+    /// Reads the user's theme; only the newest read is kept.
+    async fn read_theme(&self, origin: &str) -> Option<Value> {
+        let (session, read) = {
+            let mut state = self.state();
+            state.theme_reads += 1;
+            (state.store.session(origin)?, state.theme_reads)
+        };
+        let theme = self
+            .instances
+            .native_theme(&session.origin, &session.token)
+            .await
+            .ok()?;
+        let mut state = self.state();
+        if state.theme_reads == read {
+            state.theme = Some((origin.to_owned(), theme.clone()));
+        }
+        Some(theme)
+    }
+
+    // ---- the picker ----
+
+    fn list(&self) -> Value {
+        let state = self.state();
+        json!({
+            "instances": state.store.list().into_iter().map(listed).collect::<Vec<_>>(),
+            "current": state.store.current(),
+        })
+    }
+
+    fn add(self: &Arc<Self>, data: Value, reply: Reply) {
+        let Some(origin) = origin_of(&data) else {
+            reply(Ok(error("invalid_origin", "Not an instance address.")));
+            return;
+        };
+        if let Some(known) = self.state().store.listed(&origin) {
+            reply(Ok(json!({ "instance": listed(known) })));
+            return;
+        }
+        let host = self.clone();
+        self.runtime.spawn(async move {
+            let answer = match host.instances.probe(&origin).await {
+                Probe::Hatch => {
+                    let entry = host.state().store.add(&origin);
+                    json!({ "instance": listed(entry) })
+                }
+                Probe::Unreachable => error("unreachable", "No answer from the instance."),
+                Probe::NotHatch => error("not_hatch", "Not a Hatch instance."),
+            };
+            reply(Ok(answer));
+        });
+    }
+
+    fn remove(self: &Arc<Self>, data: Value, reply: Reply) {
+        let Some(origin) = origin_of(&data) else {
+            reply(Ok(json!({ "removed": false })));
+            return;
+        };
+        let token = {
+            let mut state = self.state();
+            if !state.store.contains(&origin) {
+                drop(state);
+                reply(Ok(json!({ "removed": false })));
+                return;
+            }
+            if state.attempt.as_ref().is_some_and(|a| a.origin == origin)
+                && let Some(attempt) = state.attempt.take()
+            {
+                attempt.cancel.cancel();
+            }
+            state.store.any_token(&origin)
+        };
+        let host = self.clone();
+        self.runtime.spawn(async move {
+            if let Some(token) = token
+                && !host
+                    .instances
+                    .revoke(&origin, &token, REVOKE_DEADLINE)
+                    .await
+            {
+                log::warn!("hatch: {origin} did not revoke the session it is removed with");
+            }
+            let removed = {
+                let mut state = host.state();
+                if state.theme.as_ref().is_some_and(|(o, _)| *o == origin) {
+                    state.theme = None;
+                }
+                state.store.remove(&origin)
+            };
+            if removed {
+                host.shell.forget_instance(&origin);
+            }
+            reply(Ok(json!({ "removed": removed })));
+        });
+    }
+
+    /// The answer, and the engine to start once it is on its way.
+    fn select(&self, data: &Value) -> (Value, Option<Role>) {
+        let Some(origin) = origin_of(data) else {
+            return (error("not_found", "Not saved."), None);
+        };
+        let mut state = self.state();
+        if !state.store.contains(&origin) {
+            return (error("not_found", "Not saved."), None);
+        }
+        if state.store.session(&origin).is_none() {
+            return (error("signed_out", "Sign in first."), None);
+        }
+        state.store.use_instance(&origin);
+        (json!({ "selected": true }), Some(Role::SignedIn { origin }))
+    }
+
+    fn cancel_sign_in(&self, id: &str) {
+        let mut state = self.state();
+        if state.attempt.as_ref().is_some_and(|a| a.id == id)
+            && let Some(attempt) = state.attempt.take()
+        {
+            attempt.cancel.cancel();
+        }
+    }
+
+    fn begin_sign_in(self: &Arc<Self>, engine: EngineId, data: Value, reply: Reply) {
+        let Some(origin) = origin_of(&data) else {
+            reply(Ok(error("not_found", "Not saved.")));
+            return;
+        };
+        let (id, cancel) = {
+            let mut state = self.state();
+            if !state.store.contains(&origin) {
+                drop(state);
+                reply(Ok(error("not_found", "Not saved.")));
+                return;
+            }
+            // One sign-in at a time: a new one gives up the one before.
+            if let Some(previous) = state.attempt.take() {
+                previous.cancel.cancel();
+            }
+            state.next_attempt += 1;
+            let id = format!("sign-in-{}-{}", state.next_attempt, random_id());
+            let cancel = Arc::new(Cancel::default());
+            state.attempt = Some(Attempt {
+                id: id.clone(),
+                origin: origin.clone(),
+                cancel: cancel.clone(),
+            });
+            (id, cancel)
+        };
+        let host = self.clone();
+        self.runtime.spawn(async move {
+            let code = host.instances.device_code(&origin).await;
+            if cancel.is_cancelled() {
+                reply(Ok(error("cancelled", "The sign-in was given up.")));
+                return;
+            }
+            let code = match code {
+                Ok(code) => code,
+                Err(failure) => {
+                    host.cancel_sign_in(&id);
+                    reply(Ok(match failure {
+                        BeginError::Unreachable => {
+                            error("unreachable", "No answer from the instance.")
+                        }
+                        BeginError::Refused => {
+                            error("refused", "The instance did not start a sign-in.")
+                        }
+                    }));
+                    return;
+                }
+            };
+            let expires_at = now_ms() + code.expires_in.as_millis() as u64;
+            reply(Ok(json!({
+                "attemptId": id,
+                "userCode": code.user_code,
+                "verificationUrl": code.verification_url,
+                "expiresAt": expires_at,
+            })));
+            let started = Instant::now();
+            let deadline = code.expires_in.min(MAX_SIGN_IN);
+            host.follow(
+                &id,
+                &origin,
+                engine,
+                &code.device_code,
+                code.interval,
+                started,
+                deadline,
+                &cancel,
+            )
+            .await;
+        });
+    }
+
+    /// Polls until the user approves, declines or the request expires, then
+    /// checks the session and the instance's host contract before it keeps
+    /// the session.
+    #[allow(clippy::too_many_arguments)]
+    async fn follow(
+        self: &Arc<Self>,
+        id: &str,
+        origin: &str,
+        engine: EngineId,
+        device_code: &str,
+        interval: Duration,
+        started: Instant,
+        deadline: Duration,
+        cancel: &Cancel,
+    ) {
+        let mut interval = interval;
+        loop {
+            let left = deadline.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                break;
+            }
+            if cancel.sleep(interval.min(left)).await {
+                return;
+            }
+            if started.elapsed() >= deadline {
+                break;
+            }
+            // A poll under way runs to its answer: a session the instance
+            // issued as the user cancelled is revoked, never left behind.
+            let poll = self.instances.device_poll(origin, device_code).await;
+            if cancel.is_cancelled() {
+                if let Poll::Approved(token) = poll {
+                    self.revoke_later(origin, token);
+                }
+                return;
+            }
+            match poll {
+                Poll::Pending | Poll::Unavailable => continue,
+                Poll::SlowDown => {
+                    interval += SLOW_DOWN;
+                    continue;
+                }
+                Poll::Denied => return self.ended(id, engine, "denied"),
+                Poll::Expired => return self.ended(id, engine, "expired"),
+                Poll::Failed => return self.ended(id, engine, "failed"),
+                Poll::Approved(token) => {
+                    return self.approved(id, origin, engine, token, cancel).await;
+                }
+            }
+        }
+        self.ended(id, engine, "expired");
+    }
+
+    async fn approved(
+        self: &Arc<Self>,
+        id: &str,
+        origin: &str,
+        engine: EngineId,
+        token: String,
+        cancel: &Cancel,
+    ) {
+        let user = self.instances.session_user(origin, &token).await;
+        if cancel.is_cancelled() {
+            return self.revoke_later(origin, token);
+        }
+        let Ok(user) = user else {
+            self.revoke_later(origin, token);
+            return self.ended(id, engine, "failed");
+        };
+        // An instance whose platform UI needs another host contract: the
+        // session goes before anything uses it.
+        let major = self.instances.platform_ui_major(origin, &token).await;
+        if cancel.is_cancelled() {
+            return self.revoke_later(origin, token);
+        }
+        if let Some(major) = major {
+            let outcome = if major > CONTRACT_MAX as i64 {
+                Some("too_new")
+            } else if major < CONTRACT_MIN as i64 {
+                Some("too_old")
+            } else {
+                None
+            };
+            if let Some(outcome) = outcome {
+                self.revoke_later(origin, token);
+                return self.ended(id, engine, outcome);
+            }
+        }
+        let saved = {
+            let mut state = self.state();
+            if state.attempt.as_ref().map(|a| a.id.as_str()) != Some(id) {
+                // Cancelled or replaced while it was checked.
+                Err(None)
+            } else {
+                state.attempt = None;
+                match state.store.set_session(origin, &token, user) {
+                    Ok(previous) => {
+                        state.store.use_instance(origin);
+                        state.refused.retain(|refused| *refused != token);
+                        Ok(previous)
+                    }
+                    Err(failure) => Err(Some(failure)),
+                }
+            }
+        };
+        match saved {
+            Ok(previous) => {
+                if let Some(previous) = previous {
+                    self.revoke_later(origin, previous);
+                }
+                self.shell.send(
+                    engine,
+                    SIGN_IN_ENDED,
+                    json!({ "attemptId": id, "outcome": "signed_in" }),
+                );
+                if self.role(engine).is_some() {
+                    self.start(Role::SignedIn {
+                        origin: origin.to_owned(),
+                    });
+                }
+            }
+            Err(None) => self.revoke_later(origin, token),
+            Err(Some(failure)) => {
+                log::warn!("hatch: the session for {origin} could not be kept: {failure}");
+                self.revoke_later(origin, token);
+                self.ended(id, engine, "failed");
+            }
+        }
+    }
+
+    fn ended(&self, id: &str, engine: EngineId, outcome: &str) {
+        {
+            let mut state = self.state();
+            if state.attempt.as_ref().is_some_and(|a| a.id == id) {
+                state.attempt = None;
+            }
+        }
+        self.shell.send(
+            engine,
+            SIGN_IN_ENDED,
+            json!({ "attemptId": id, "outcome": outcome }),
+        );
+    }
+
+    fn revoke_later(&self, origin: &str, token: String) {
+        let instances = self.instances.clone();
+        let origin = origin.to_owned();
+        self.runtime.spawn(async move {
+            instances.revoke(&origin, &token, REVOKE_DEADLINE).await;
+        });
+    }
+}
+
+fn session_json(session: &Session) -> Value {
+    json!({
+        "origin": session.origin,
+        "token": session.token,
+        "user": session.user.to_json(),
+    })
+}
+
+#[cfg(test)]
+mod tests;
