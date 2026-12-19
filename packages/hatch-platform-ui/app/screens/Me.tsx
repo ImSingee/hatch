@@ -273,12 +273,18 @@ function Overview(props: {
 
   // The host shows its instance picker (1.5): it may stop this engine.
   const chooseInstance = host.chooseInstance;
+  const choosing = signal(false);
   const switchInstance = async (choose: () => Promise<boolean>) => {
+    // One request at a time: a second tap waits for the host's answer.
+    if (choosing()) return;
+    choosing.set(true);
     try {
       if (!(await choose())) Toast.error(t('instances.chooseFailed'));
     } catch (error) {
       if (!isCancelled(error))
         Toast.error(t('instances.chooseFailed'), errorText(error));
+    } finally {
+      choosing.set(false);
     }
   };
 
@@ -391,6 +397,7 @@ function Overview(props: {
                 icon={IconRepeat}
                 title={t('me.switchInstance')}
                 description={t('me.switchInstanceDescription')}
+                disabled={choosing()}
                 onPress={() => void switchInstance(chooseInstance)}
               />
             ) : null}

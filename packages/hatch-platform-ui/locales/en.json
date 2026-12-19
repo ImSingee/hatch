@@ -497,6 +497,8 @@
     "addDescription": "Enter the address of your Hatch instance, as you open it in the browser.",
     "address": "Instance address",
     "invalidAddress": "Enter an address like https://hatch.example.com, without a path.",
+    "insecureAddress": "Use the https:// address of your instance. Plain http:// works only for an instance on this device (localhost), and only in some Hatch apps.",
+    "tryHttp": "If it serves plain HTTP on this device, try %{address}. Some Hatch apps do not accept it.",
     "continue": "Continue",
     "addFailed": "Could not add the instance",
     "notHatchTitle": "Not a Hatch instance",

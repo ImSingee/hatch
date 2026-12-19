@@ -10,13 +10,13 @@
  * Keychain, in the harness's NSH storage: a dev tool on the developer's
  * own machine, like `instance.gen.ts`. Only `dev.tsx` imports it.
  */
-import { Storage } from 'nsh';
-import { signal } from '@hatch/ui';
+import { Storage, signal } from 'nsh';
 import type { HostInstances } from '../host/api';
 import {
   HOST_CONTRACT_MAJOR,
   instanceOrigin,
   readSession,
+  signInPage,
 } from '../host/contract';
 import type {
   HostSession,
@@ -25,7 +25,6 @@ import type {
   SignInEndedEvent,
   SignInOutcome,
 } from '../host/contract';
-import { DEV_INSTANCE } from './instance.gen';
 import {
   platformUiMajor,
   pollDeviceToken,
@@ -104,9 +103,10 @@ function read(value: unknown): Saved {
   };
 }
 
-/** The harness: it loads what it saved, or what `pnpm platform-ui:sign-in`
- * wrote when it saved nothing yet, then starts the first engine. */
-export function createHarness(): Harness {
+/** The harness: it loads what it saved, or `seed` (what
+ * `pnpm platform-ui:sign-in` wrote, `dev/instance.gen.ts`) when it saved
+ * nothing yet, then starts the first engine. */
+export function createHarness(seed: unknown = null): Harness {
   let saved: Saved = { instances: [], current: null };
   const persist = () => {
     Storage.setItem(STORAGE_KEY, JSON.stringify(saved)).catch(
@@ -134,26 +134,31 @@ export function createHarness(): Harness {
 
   let engine: DevEngine = { kind: 'picker' };
   const loaded = (async () => {
+    // The seed counts only until the harness saved anything itself: once
+    // the user removed its last instance, the seed's (revoked) session must
+    // not come back.
+    let savedBefore = false;
     try {
       const text = await Storage.getItem(STORAGE_KEY);
+      savedBefore = text !== null;
       if (text) saved = read(JSON.parse(text));
     } catch (error) {
       console.warn(
         `platform-ui dev: saved instances unreadable: ${String(error)}`,
       );
     }
-    const seed = DEV_INSTANCE ? readSession(DEV_INSTANCE) : null;
-    if (saved.instances.length === 0 && seed)
+    const session = seed ? readSession(seed) : null;
+    if (!savedBefore && session)
       saved = {
         instances: [
           {
-            origin: seed.origin,
-            token: seed.token,
-            user: seed.user,
+            origin: session.origin,
+            token: session.token,
+            user: session.user,
             expired: false,
           },
         ],
-        current: seed.origin,
+        current: session.origin,
       };
     const first = saved.current ? find(saved.current) : null;
     if (first?.token && !first.expired)
@@ -213,8 +218,13 @@ export function createHarness(): Harness {
       await wait(Math.min(interval, Math.max(0, expiresAt - Date.now())));
       if (abort.aborted) return;
       if (Date.now() >= expiresAt) break;
-      const poll = await pollDeviceToken(origin, code.deviceCode, abort);
-      if (abort.aborted) return;
+      // A poll under way runs to its answer: a session the instance issued
+      // as the user cancelled is revoked, never left behind.
+      const poll = await pollDeviceToken(origin, code.deviceCode);
+      if (abort.aborted) {
+        if (poll.kind === 'approved') void revokeSession(origin, poll.token);
+        return;
+      }
       switch (poll.kind) {
         case 'pending':
         case 'unavailable':
@@ -247,13 +257,14 @@ export function createHarness(): Harness {
           // An instance whose platform UI needs another host contract:
           // the session goes, before anything uses it.
           const major = await platformUiMajor(origin, token);
+          // Cancelled meanwhile: nothing more is said about this attempt.
+          if (abort.aborted) {
+            void revokeSession(origin, token);
+            return;
+          }
           if (major !== null && major !== HOST_CONTRACT_MAJOR) {
             void revokeSession(origin, token);
             ended(id, major > HOST_CONTRACT_MAJOR ? 'too_new' : 'too_old');
-            return;
-          }
-          if (abort.aborted) {
-            void revokeSession(origin, token);
             return;
           }
           const entry = find(origin);
@@ -323,6 +334,9 @@ export function createHarness(): Harness {
       // Signs out there first, as `session.signOut` does.
       if (entry.token)
         await revokeSession(origin, entry.token, REVOKE_DEADLINE_MS);
+      // A native host also drops the instance's cached package and the
+      // platform UI's storage for it; the harness has neither (it runs the
+      // source, in one engine's storage).
       saved.instances = saved.instances.filter((other) => other !== entry);
       if (saved.current === origin) saved.current = null;
       persist();
@@ -343,26 +357,39 @@ export function createHarness(): Harness {
       if (!find(origin))
         return { error: { code: 'not_found', message: 'Not saved.' } };
       if (attempt) instances.cancelSignIn(attempt.id);
+      // Recorded before the instance answers, so that a removal or a newer
+      // sign-in can give it up meanwhile.
+      const id = `dev-sign-in-${++attempts}`;
+      const abort = new AbortController();
+      attempt = { id, origin, abort };
       const code = await requestDeviceCode(origin);
-      if (typeof code === 'string')
+      if (abort.signal.aborted)
+        return {
+          error: { code: 'cancelled', message: 'The sign-in was given up.' },
+        };
+      // The approval page must be this instance's own, as the apps check.
+      const page =
+        typeof code === 'string'
+          ? null
+          : signInPage(origin, code.verificationUrl, code.userCode);
+      if (typeof code === 'string' || !page) {
+        if (attempt?.id === id) attempt = null;
         return {
           error: {
-            code,
+            code: code === 'unreachable' ? code : 'refused',
             message:
               code === 'unreachable'
                 ? 'No answer from the instance.'
                 : 'The instance did not start a sign-in.',
           },
         };
-      const id = `dev-sign-in-${++attempts}`;
-      const abort = new AbortController();
-      attempt = { id, origin, abort };
+      }
       const expiresAt = Date.now() + code.expiresIn * 1000;
       void follow(id, origin, code, expiresAt, abort.signal);
       return {
         attemptId: id,
         userCode: code.userCode,
-        verificationUrl: code.verificationUrl,
+        verificationUrl: page,
         expiresAt,
       };
     },

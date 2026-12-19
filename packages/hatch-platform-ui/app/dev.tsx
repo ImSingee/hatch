@@ -8,10 +8,11 @@
 import { untracked } from 'nsh';
 import { Each, mount } from '@hatch/ui';
 import { createHarness } from './dev/harness';
+import { DEV_INSTANCE } from './dev/instance.gen';
 import { mockHost } from './dev/mock-host';
 import { Root } from './screens/Root';
 
-const harness = createHarness();
+const harness = createHarness(DEV_INSTANCE);
 
 mount(() => (
   // A new engine for each start: the UI is built again, as a host runs a

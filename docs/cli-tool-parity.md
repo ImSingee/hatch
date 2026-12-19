@@ -94,40 +94,6 @@ preference of the user, read and set with `preferences get` / `preferences set
 last language it showed. The platform UI's Me section reads it at sign-in
 and sets it through the same RPCs, so the Hatch apps follow it too.
 
-## The platform UI's Me section: host-bound exceptions
-
-Me in the platform UI (`packages/hatch-platform-ui`) reads and sets only
-what the CLI already covers: the account (`auth status`), the instance's commit
-(`server info`), the language and how messages reach a working Agent
-(`preferences get` / `set`), and the theme and accent (`theme get` / `set` /
-`list`). App details read what `app get` and `pin list` print. Two of its
-actions belong to the native host and have no CLI command:
-
-- Sign out (`hatch.host.session.signOut`) ends the host's own login on the
-  device: its push registration, its token and its App sessions. The CLI
-  signs its own profile out with `hatch auth logout`.
-- Open source licenses (`hatch.host.licenses.show`) shows the notices of
-  what the host app bundles, which only the app has.
-
-## The platform UI's instance picker: host-bound exceptions
-
-The instance picker (contract 1.5) manages what a native app keeps on its
-device: the instances it signs in to and their sessions. It adds no RPC and
-has no CLI command of its own; the CLI does the same for its own profiles:
-
-- Adding an instance (`hatch.host.instances.add`) checks that the address
-  answers as a Hatch instance (an anonymous `AuthService/GetStatus` refused
-  with `unauthenticated`) and saves it on the device. The CLI names an
-  instance per profile (`hatch auth login --url`).
-- Signing in (`hatch.host.signIn.*`) is Better Auth's device login under the
-  app's own client (`hatch-mobile` or `hatch-desktop`), approved in the
-  browser: bound to the native login session it creates. The CLI signs in
-  with the same flow under `hatch-cli` (`hatch auth login`).
-- Switching (`hatch.host.instances.select`, `instances.choose`) and removing
-  (`hatch.host.instances.remove`, which signs out there first) change which
-  session the app uses. The CLI switches with `--profile` and signs out with
-  `hatch auth logout`.
-
 Source transfer and release are separate. `push` and the fetch behind `clone` /
 `update` / `adopt` speak Git smart HTTP at `/api/git/app/<id>.git`; `deploy`
 pushes, then creates a deployment of the pushed commit
@@ -182,6 +148,40 @@ Local acceptance records should distinguish observed outputs/side effects,
 programmatic quality gates, installed-package/container results, and genuinely
 untested operating systems. No host credential injection/renewal,
 storage/key management or durable operation service is part of this feature.
+
+## The platform UI's Me section: host-bound exceptions
+
+Me in the platform UI (`packages/hatch-platform-ui`) reads and sets only
+what the CLI already covers: the account (`auth status`), the instance's commit
+(`server info`), the language and how messages reach a working Agent
+(`preferences get` / `set`), and the theme and accent (`theme get` / `set` /
+`list`). App details read what `app get` and `pin list` print. Two of its
+actions belong to the native host and have no CLI command:
+
+- Sign out (`hatch.host.session.signOut`) ends the host's own login on the
+  device: its push registration, its token and its App sessions. The CLI
+  signs its own profile out with `hatch auth logout`.
+- Open source licenses (`hatch.host.licenses.show`) shows the notices of
+  what the host app bundles, which only the app has.
+
+## The platform UI's instance picker: host-bound exceptions
+
+The instance picker (contract 1.5) manages what a native app keeps on its
+device: the instances it signs in to and their sessions. It adds no RPC and
+has no CLI command of its own; the CLI does the same for its own profiles:
+
+- Adding an instance (`hatch.host.instances.add`) checks that the address
+  answers as a Hatch instance (an anonymous `AuthService/GetStatus` refused
+  with `unauthenticated`) and saves it on the device. The CLI names an
+  instance per profile (`hatch auth login --url`).
+- Signing in (`hatch.host.signIn.*`) is Better Auth's device login under the
+  app's own client (`hatch-mobile` or `hatch-desktop`), approved in the
+  browser: bound to the native login session it creates. The CLI signs in
+  with the same flow under `hatch-cli` (`hatch auth login`).
+- Switching (`hatch.host.instances.select`, `instances.choose`) and removing
+  (`hatch.host.instances.remove`, which signs out there first) change which
+  session the app uses. The CLI switches with `--profile` and signs out with
+  `hatch auth logout`.
 
 ## Notification center: CLI only, no Agent Tool
 
