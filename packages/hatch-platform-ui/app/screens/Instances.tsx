@@ -95,10 +95,10 @@ function noteText(note: Note, label: string): { title: string; body: string } {
   }
 }
 
-/** A problem, in a card the page keeps until the user tries again. */
 /** A problem to show: what went wrong, and what to try, if anything. */
 type Shown = { title: string; body: string; hint?: string };
 
+/** A problem, in a card the page keeps until the user tries again. */
 function Problem(props: Shown) {
   return (
     <Card padding="sm">
@@ -216,9 +216,11 @@ function InstanceList(props: {
   const { instances } = props;
   /** The instance the host is switching to: the others wait. */
   const switching = signal<string | null>(null);
+  /** The instance the host is removing: it cannot be chosen meanwhile. */
+  const removing = signal<string | null>(null);
 
   const select = async (instance: SavedInstance) => {
-    if (switching()) return;
+    if (switching() || removing() === instance.origin) return;
     if (!instance.user || instance.expired) {
       props.open({ name: 'signIn', origin: instance.origin });
       return;
@@ -258,11 +260,15 @@ function InstanceList(props: {
       destructive: true,
     });
     if (!sure) return;
+    // The host signs out there first: the row waits for it.
+    removing.set(instance.origin);
     try {
       await instances.remove(instance.origin);
     } catch (error) {
       if (!isCancelled(error))
         Toast.error(t('instances.removeFailed'), errorText(error));
+    } finally {
+      removing.set(null);
     }
     void props.reload();
   };
@@ -307,7 +313,8 @@ function InstanceList(props: {
                   : undefined
               }
               disabled={
-                switching() !== null && switching() !== instance().origin
+                (switching() !== null && switching() !== instance().origin) ||
+                removing() === instance().origin
               }
               onPress={() => void select(instance())}
               swipeActions={[

@@ -430,6 +430,10 @@ test('asks for the picker once while the host has not answered', async () => {
   const pressed = app.press('text:Switch instance');
   await app.waitUntil(() => calls(app, 'instances.choose').length === 1);
   expect(app.enabled('text:Switch instance')).toBe(false);
+  // A second tap meanwhile asks for nothing.
+  await expect(app.press('text:Switch instance')).rejects.toMatchObject({
+    code: 'ERR_NSH_TEST_DISABLED',
+  });
   answer({ opened: false });
   await pressed;
   await app.waitUntil(() => app.enabled('text:Switch instance'));

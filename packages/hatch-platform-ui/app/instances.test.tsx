@@ -377,6 +377,41 @@ test('keeps the instance it switches to, and its list, usable', async () => {
   await app.waitUntil(() => calls(app, 'instances.select').length === 2);
 });
 
+test('an instance being removed cannot be chosen', async () => {
+  let answer: (value: unknown) => void = () => undefined;
+  const app = await openPicker(
+    picker(
+      {
+        instances: [
+          { origin: A, user: AVERY },
+          { origin: B, user: AVERY },
+        ],
+        current: A,
+      },
+      {
+        'hatch.host.instances.remove': () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      },
+    ),
+  );
+  await app.rightClick('text:b.example.test');
+  await app.press('label:Remove');
+  await app.waitFor('text:Remove b.example.test?');
+  // The row's menu has closed: only the dialog's button is left.
+  await app.waitUntil(() => app.count('text:Remove') === 1);
+  // The step resolves once the host answered: look while it signs out.
+  const removed = app.press('text:Remove');
+  await app.waitUntil(() => calls(app, 'instances.remove').length === 1);
+  await expect(app.press('text:b.example.test')).rejects.toMatchObject({
+    code: 'ERR_NSH_TEST_DISABLED',
+  });
+  answer({ removed: true });
+  await removed;
+  expect(calls(app, 'instances.select')).toEqual([]);
+});
+
 test('asks to sign in again where the session ended', async () => {
   const app = await openPicker(
     picker({

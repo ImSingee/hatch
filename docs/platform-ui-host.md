@@ -46,11 +46,12 @@ HATCH_DEV_PASSWORD=... pnpm platform-ui:sign-in --origin http://localhost:3000 -
 This signs in with email and password and writes the instance, the session
 token and the user to `app/dev/instance.gen.ts` (mode 600, gitignored). The
 password comes only from `HATCH_DEV_PASSWORD`. It is optional: the
-harness can sign in itself. The harness reads the file only while it has
-saved no instance of its own: once it has, it keeps its instances and
-sessions in its own storage, and `pnpm platform-ui:sign-in --sign-out`
-(which clears the file) no longer signs it out. Sign out or remove the
-instance in the harness instead (Me → Sign out, or the picker).
+harness can sign in itself. The harness reads the file only on its first
+start, before it has saved anything: from then on it keeps its instances
+and sessions in its own storage, even once the user removed them all, and
+`pnpm platform-ui:sign-in --sign-out` (which clears the file) no longer
+signs it out. Sign out or remove the instance in the harness instead (Me →
+Sign out, or the picker).
 
 ```bash
 cd packages/hatch-platform-ui && nsh run app/dev.tsx
@@ -92,7 +93,8 @@ Tests:
   cancelled one and a page left, a sign-in page that is not the
   instance's), switching, removing, a session that ended, and the way to
   the picker from a signed-out engine. `app/me.test.tsx` covers Switch
-  instance in Me.
+  instance in Me, and `app/dev.test.tsx` the mock host's own sign-in
+  checks (the approval page, a session approved during a cancel).
 - `nsh test app/notifications.test.tsx` plays a host and a stubbed
   instance with its event stream, whose read state counts from a read
   position as `GetNotificationReadState` does: the stream and its unread
@@ -255,7 +257,8 @@ therefore checks the session when the app comes back to the foreground:
 it asks `AuthService.GetStatus` with the token, as at sign-in, and treats
 an HTTP 401 as this post (the session ended; the picker on a 1.5 host).
 No answer is not a refusal: it keeps the session. The desktop, iOS and
-Android shells (10.3 to 10.5) must do this; it needs no UI change.
+Android shells (10.3 to 10.5) must do this; it needs no UI change. The
+mock host does not: it has no foreground of its own to come back to.
 
 ### Optional
 

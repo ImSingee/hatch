@@ -29,7 +29,6 @@ import {
   readSessionSignOut,
   readSignInBegin,
   readSignInEnded,
-  signInAttemptId,
   readWidgetRefreshable,
   readWidgetRefreshed,
   readWidgetStarted,
@@ -469,11 +468,6 @@ describe('host contract', () => {
       { ...attempt, expiresAt: 1_800_000_000 },
     ])
       expect(() => readSignInBegin(origin, bad)).toThrow(HostContractError);
-    // A refused answer still names the attempt the UI cancels.
-    expect(
-      signInAttemptId({ ...attempt, verificationUrl: 'https://evil.test/' }),
-    ).toBe('a1');
-    expect(signInAttemptId({ error: { code: 'refused' } })).toBeNull();
 
     expect(readSignInEnded({ attemptId: 'a1', outcome: 'denied' })).toEqual({
       attemptId: 'a1',

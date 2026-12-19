@@ -135,8 +135,13 @@ export function createHarness(): Harness {
 
   let engine: DevEngine = { kind: 'picker' };
   const loaded = (async () => {
+    // The seed counts only until the harness saved anything itself: once
+    // the user removed its last instance, the seed's (revoked) session must
+    // not come back.
+    let savedBefore = false;
     try {
       const text = await Storage.getItem(STORAGE_KEY);
+      savedBefore = text !== null;
       if (text) saved = read(JSON.parse(text));
     } catch (error) {
       console.warn(
@@ -144,7 +149,7 @@ export function createHarness(): Harness {
       );
     }
     const seed = DEV_INSTANCE ? readSession(DEV_INSTANCE) : null;
-    if (saved.instances.length === 0 && seed)
+    if (!savedBefore && seed)
       saved = {
         instances: [
           {
