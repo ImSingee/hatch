@@ -870,15 +870,20 @@ known only at run time; the host may narrow it to the signed-in origin.
 - Environment values a run asks for go only to
   `POST /api/agent/runs/:id/env`, each with the Agent's or the user's
   `secret` choice. They are typed into secure fields, held in memory only
-  while the run waits, and never written to NSH storage, logged or put in
-  the transcript. The instance has no route to decline a request: declining
-  stops the reply, after a confirmation that says so.
+  while the request waits (until the run takes them, from here or another
+  device, or ends), and never written to NSH storage or logged. A private
+  value stays out of the model and the transcript; one the user chose to
+  share goes to the AI and stays in the chat's history, as the card says.
+  The instance has no route to decline a request: declining stops the run
+  that asked, after a confirmation that says so, and only while it still
+  waits.
 - The model of a new chat is the one last picked on this device (NSH
   storage, keyed by origin and user, as the Web keeps it per browser) when
   the catalog still offers it, else the instance's default. A reply uses
-  the chat's own model unless the user picks another for it; the pick
-  covers only the model, and the instance keeps the chat's thinking
-  level.
+  the chat's own model unless the user picks another for it. The pick
+  covers only the model, as on Mobile: the chat keeps its thinking level
+  while it stays on its model, and another model starts at that model's
+  default level (the instance's rule).
 
 Unread state is per device. The UI stores in NSH storage when each chat
 was last opened on this device, keyed by origin and user. A chat is unread
@@ -1403,8 +1408,8 @@ on the Web: the instance has no call to clear it.
 
 Not in this slice:
 
-- choosing a thinking level (the chat's own, or the model's default, is
-  kept);
+- choosing a thinking level (the chat's own on its model, else the
+  model's default);
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
 - contracts 1.2 to 1.5 in a real host: only the dev harness's mock host plays them
   (the Expo and Tauri apps will not host the platform UI; the new desktop,

@@ -2113,3 +2113,201 @@ test('fits an environment request on a phone', async () => {
     });
   }
 });
+
+test('keeps the composer in reach under a long tray', async () => {
+  const tray = {
+    messages: Array.from({ length: 20 }, (_, index) =>
+      waiting(`p${index}`, `Water row ${index + 1} of the bean field.`),
+    ),
+  };
+  const chat: Chat & { pending: unknown } = { ...quietChat(), pending: tray };
+  const server = chatServer(chat, {}, {});
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Agent');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Water row 1 of the bean field.');
+  const send = app.layout('label:Send');
+  expect(send?.clipped).toBe(false);
+  expect(send!.y + send!.height <= 844).toBe(true);
+  // The thread keeps room above the tray.
+  expect(app.layout('text:Swapped.')?.clipped).toBe(false);
+});
+
+test('stops nothing when another device answered the request being declined', async () => {
+  let answered = false;
+  const chat = envChat();
+  const server = chatServer(
+    chat,
+    {
+      // Each reconnect answers at once; once another device gave the
+      // values, the run takes them and goes on.
+      r1: (after) =>
+        after < 3
+          ? sse(ENV_ASKED.filter((packet) => packet.seq > after))
+          : sse(
+              answered
+                ? [
+                    {
+                      seq: 4,
+                      event: {
+                        type: 'env_stored',
+                        requestId: 'e1',
+                        variables: [{ key: 'SEED_API_KEY', secret: true }],
+                      },
+                    },
+                    { seq: 5, event: { type: 'text', delta: 'Deploying.' } },
+                  ].filter((packet) => packet.seq > after)
+                : [],
+            ),
+    },
+    {},
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Deploying needs the seed vendor key.');
+  await app.press('text:Decline');
+  await app.waitFor('text:Decline and stop the reply?');
+  answered = true;
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.startsWith('Deploying.')),
+  );
+  await app.press('text:Decline and stop');
+  await app.wait(300);
+  expect(requestsTo(app, 'POST', '/api/agent/runs/r1/cancel')).toEqual([]);
+});
+
+test('sends a variable named like a built-in as left, not as nothing', async () => {
+  const chat = envChat();
+  chat.activeRun = {
+    ...chat.activeRun!,
+    pendingEnvRequest: {
+      requestId: 'e1',
+      reason: 'Deploying needs a hook.',
+      variables: [{ key: 'toString', description: '', secret: true }],
+    },
+  } as Chat['activeRun'];
+  const server = chatServer(
+    chat,
+    { r1: () => sse([]) },
+    {
+      'POST /api/agent/runs/r1/env': () => ({ body: { ok: true } }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Deploying needs a hook.');
+  await app.press('text:Save values');
+  await app.waitUntil(
+    () => requestsTo(app, 'POST', '/api/agent/runs/r1/env').length === 1,
+  );
+  expect(requestsTo(app, 'POST', '/api/agent/runs/r1/env')).toEqual([
+    {
+      requestId: 'e1',
+      entries: [{ key: 'toString', value: '', secret: true }],
+    },
+  ]);
+});
+
+const THREE_MODELS = {
+  providers: [
+    {
+      id: 'p1',
+      name: 'Open Lab',
+      models: [
+        { modelId: 'm1', name: 'Sprout' },
+        { modelId: 'm2', name: 'Bean' },
+      ],
+    },
+    { id: 'p2', name: 'Field', models: [{ modelId: 'f1', name: 'Furrow' }] },
+  ],
+  defaultModel: { providerId: 'p1', modelId: 'm2' },
+};
+
+test('sends a kept draft again with the model picked since, under the same id', async () => {
+  const chat = { ...quietChat(), providerId: 'p1', modelId: 'm1' };
+  let starts = 0;
+  const server = chatServer(
+    chat,
+    { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+    {
+      'POST /api/agent/runs': () =>
+        ++starts === 1
+          ? { status: 409, body: { code: 'conflict' } }
+          : { body: { runId: 'r2', startedAt: at(6), userTurn: 1 } },
+    },
+    THREE_MODELS,
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.type('label:Message', 'Plant these.');
+  await app.press('label:Send');
+  await app.waitFor('text:The chat changed meanwhile. Check it and try again.');
+  await app.press('label:Sprout');
+  await app.press('text:Field · Furrow');
+  await app.waitFor('label:Furrow');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 2);
+  const [first, again] = runStarts(app);
+  expect(first).toMatchObject({ providerId: 'p1', modelId: 'm1' });
+  expect(again).toEqual({ ...first, providerId: 'p2', modelId: 'f1' });
+});
+
+test("takes the default after the model picked, also the chat's own, is refused", async () => {
+  const chat = { ...quietChat(), providerId: 'p1', modelId: 'm1' };
+  const server = chatServer(
+    chat,
+    { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+    {
+      'POST /api/agent/runs': (body) =>
+        body.modelId === 'm1'
+          ? {
+              status: 409,
+              headers: { 'hatch-error-code': 'agent.modelUnavailable' },
+              body: 'The selected Agent model is unavailable.',
+            }
+          : { body: { runId: 'r2', startedAt: at(6), userTurn: 1 } },
+    },
+    THREE_MODELS,
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.press('label:Sprout');
+  await app.press('text:Open Lab · Sprout');
+  await app.type('label:Message', 'Plant these.');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await app.waitFor('label:Send');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 2);
+  expect(runStarts(app).map((start) => start.modelId)).toEqual(['m1', 'm2']);
+});

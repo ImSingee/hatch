@@ -3,7 +3,7 @@
  * environment values, the replay of a failed turn, the tray of messages
  * sent while the Agent works and the model picker.
  */
-import { cleanup, computed, signal, untracked } from 'nsh';
+import { Scroll, cleanup, computed, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -88,6 +88,9 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
     });
   };
   const decline = async () => {
+    // The request declined is the one shown now, whatever happens while
+    // the question is open.
+    const { runId, requestId } = item();
     const confirmed = await AlertDialog.confirm({
       title: t('chat.env.declineTitle'),
       description: t('chat.env.declineDescription'),
@@ -96,7 +99,9 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
       destructive: true,
     });
     if (!confirmed) return;
-    chat.stop().catch((error) => chat.report(null, error));
+    chat
+      .declineEnv(runId, requestId)
+      .catch((error) => chat.report(null, error));
   };
 
   return (
@@ -407,11 +412,16 @@ export function PendingTray(props: { chat: ChatState }) {
             />
           </Stack>
         </If>
-        <Each of={chat.pending().messages} key={(message) => message.id}>
-          {(message) => (
-            <PendingRow chat={chat} message={message} onEdit={startEdit} />
-          )}
-        </Each>
+        {/* A long tray scrolls, so the composer below stays in reach. */}
+        <Scroll class="max-h-48 grow-0 self-stretch">
+          <Stack gap="sm">
+            <Each of={chat.pending().messages} key={(message) => message.id}>
+              {(message) => (
+                <PendingRow chat={chat} message={message} onEdit={startEdit} />
+              )}
+            </Each>
+          </Stack>
+        </Scroll>
         <Dialog
           open={stillEditable()}
           onOpenChange={(open) => {

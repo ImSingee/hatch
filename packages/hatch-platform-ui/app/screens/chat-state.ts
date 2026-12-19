@@ -652,6 +652,9 @@ export function createChat(
   function pick(next: ModelSelection) {
     picked.set(next);
     ctx.models.remember(next);
+    // A draft kept after a failed send goes with the new pick, under the
+    // same id: an earlier copy that did arrive is still the same message.
+    if (draft) draft.model = next;
   }
 
   /** The model of a message about to go: the one picked here, else the
@@ -680,7 +683,7 @@ export function createChat(
    * own gives way to the default. The catalog is read again. */
   function modelRefused(refused: ModelSelection) {
     if (sameModel(untracked(picked), refused)) picked.set(null);
-    else refusedModel = modelKey(refused);
+    refusedModel = modelKey(refused);
     void ctx.models.load().catch(() => undefined);
   }
 
@@ -1016,8 +1019,12 @@ export function createChat(
     };
     const entries: EnvEntry[] = item.variables.map((variable) => ({
       key: variable.key,
-      value: typed.values[variable.key] ?? '',
-      secret: typed.private[variable.key] ?? variable.secret,
+      value: Object.hasOwn(typed.values, variable.key)
+        ? typed.values[variable.key]
+        : '',
+      secret: Object.hasOwn(typed.private, variable.key)
+        ? typed.private[variable.key]
+        : variable.secret,
     }));
     envSending.set(item.requestId);
     try {
@@ -1035,15 +1042,37 @@ export function createChat(
     }
   }
 
-  // Values typed for a run that ended are forgotten with it: once the
-  // chat has no active run and no live reply goes on (a stream that
-  // breaks off and replays keeps them).
+  // Values typed for a request are forgotten once it no longer waits:
+  // taken (from here or another device), or its run ended. While the
+  // stream reconnects, what it showed is not yet known, so they stay.
   effect(() => {
-    const shown = live();
-    const idle =
-      !detail()?.activeRun && (shown === null || shown.state.terminal !== null);
-    if (idle) untracked(() => envDrafts.set({}));
+    if (reconnecting()) return;
+    const waiting = new Set(
+      items().flatMap((row) => (row.kind === 'env' ? [row.requestId] : [])),
+    );
+    untracked(() => {
+      const drafts = envDrafts();
+      const ids = Object.keys(drafts);
+      if (ids.every((id) => waiting.has(id))) return;
+      envDrafts.set(
+        Object.fromEntries(
+          ids.filter((id) => waiting.has(id)).map((id) => [id, drafts[id]]),
+        ),
+      );
+    });
   });
+
+  /** Declines an environment request by stopping the run that made it,
+   * only while that run still waits on it: a run started since goes on. */
+  async function declineEnv(runId: string, requestId: string) {
+    const waiting = untracked(items).some(
+      (row) =>
+        row.kind === 'env' &&
+        row.runId === runId &&
+        row.requestId === requestId,
+    );
+    if (waiting) await ctx.instance.cancelRun(runId);
+  }
 
   /** Replays the failed turn the instance offers with the model the next
    * message would use. */
@@ -1132,6 +1161,7 @@ export function createChat(
     envSending,
     setEnvDraft,
     submitEnv,
+    declineEnv,
     retrying,
     stoppingRetry,
     clockOffset,
