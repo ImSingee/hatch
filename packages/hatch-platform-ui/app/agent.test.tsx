@@ -2351,11 +2351,11 @@ test('says a value named like a built-in is shared when it is', async () => {
 
 /** `host()` on a host that opens `hatch:` links (1.6). */
 function linkHost() {
-  const base = host();
+  // Opens on the Desk: the link switches to the Agent.
+  const { handlers } = host();
   return {
-    ...base,
     handlers: {
-      ...base.handlers,
+      ...handlers,
       'hatch.host.hello': {
         contract: { min: 1, max: 1 },
         host: { name: 'Test host', version: '1.6.0', platform: 'macos' },
@@ -2386,8 +2386,8 @@ test('opens the chat a link names, reading on to the page it is on', async () =>
     network,
     host: linkHost(),
   });
-  await app.waitFor('text:Chat 120');
-  expect(app.shows('text:Chat 3')).toBe(false);
+  await app.waitFor('text:Agent');
+  expect(app.shows('text:Chat 120')).toBe(false);
   await app.host.send('hatch.host.link.open', { path: '/agent/c3' });
   // Chat 3 is on the last page: the list reads on to it, then opens it.
   await app.waitUntil(() => sessionReads(app, 'c3') > 0);
@@ -2408,7 +2408,7 @@ test('leaves the list showing for a link to a chat on no page', async () => {
     network,
     host: linkHost(),
   });
-  await app.waitFor('text:Chat 120');
+  await app.waitFor('text:Agent');
   await app.host.send('hatch.host.link.open', { path: '/agent/gone' });
   await app.waitUntil(() =>
     app

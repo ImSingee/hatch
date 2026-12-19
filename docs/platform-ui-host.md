@@ -635,17 +635,17 @@ names an instance; one that does, or that is not a path, is dropped.
 The UI shows these pages, by the same table as the Mobile app
 (`platformTarget` in `mobile/src/core/deep-link.ts`):
 
-| Path                                                         | Shows                                                                                          |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `/`, `/dashboard`, `/dashboards`                             | the Desk                                                                                       |
-| `/dashboard/<id>`                                            | the Desk on that dashboard (the one it opens on when the instance has no such one)             |
-| `/apps`, `/app`                                              | Apps                                                                                           |
-| `/app/<slug>`, `/app/<slug>/embed`, with `#<route>`          | the App, at its route, as a pinned App opens (its page on the instance on a host without Apps) |
-| `/app/<slug>/manage`                                         | the App's details                                                                              |
-| `/agent`                                                     | the Agent                                                                                      |
-| `/agent/<chat id>`                                           | that chat, read on through the list until it shows (the list alone if no page has it)          |
-| `/notifications`, `/notifications/log`                       | Notifications                                                                                  |
-| `/notifications/log/<id>`, `/more/notification-history/<id>` | that notification's detail, as an opened push shows it                                         |
+| Path                                                         | Shows                                                                                                                                                                                        |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`, `/dashboard`, `/dashboards`                             | the Desk                                                                                                                                                                                     |
+| `/dashboard/<id>`                                            | the Desk on that dashboard (the one it opens on when the instance has no such one)                                                                                                           |
+| `/apps`, `/app`                                              | Apps                                                                                                                                                                                         |
+| `/app/<slug>`, `/app/<slug>/embed`, with `#<route>`          | the App in Apps, at its route, as a pinned App opens: one that runs is shown where it is; on a host without Apps, its page offers Open in browser; a slug the instance does not list says so |
+| `/app/<slug>/manage`                                         | the App's details                                                                                                                                                                            |
+| `/agent`                                                     | the Agent                                                                                                                                                                                    |
+| `/agent/<chat id>`                                           | that chat, read on through the list until it shows (the list alone if no page has it)                                                                                                        |
+| `/notifications`, `/notifications/log`                       | Notifications                                                                                                                                                                                |
+| `/notifications/log/<id>`, `/more/notification-history/<id>` | that notification's detail, as an opened push shows it                                                                                                                                       |
 
 Any other page of the instance (`/app/<slug>/data`, settings, documents)
 opens on the instance with `url.open` in the browser, as a chat link does.
