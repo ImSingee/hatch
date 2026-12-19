@@ -1099,7 +1099,13 @@ export function createChat(
     }));
     envSending.set(item.requestId);
     try {
-      await ctx.instance.submitEnvironment(item.runId, item.requestId, entries);
+      // The values go with the chat: closed, it no longer sends them.
+      await ctx.instance.submitEnvironment(
+        item.runId,
+        item.requestId,
+        entries,
+        lifetime.signal,
+      );
       forgetEnvDrafts((_draft, requestId) => requestId === item.requestId);
       return true;
     } catch (error) {
