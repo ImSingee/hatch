@@ -42,7 +42,7 @@ class PlatformUiGrant private constructor(
         windows?.let { d ->
             val g = grant.windows ?: return "windows"
             if (!some(d.kinds, g.kinds)) return "windows.kinds"
-            if (!some(d.levels, g.levels)) return "windows.levels"
+            if (!levels(d.levels, g.levels)) return "windows.levels"
             if (g.max != null && (d.max == null || d.max > g.max)) return "windows.max"
             if (d.overlay && !g.overlay) return "windows.overlay"
         }
@@ -374,6 +374,13 @@ class PlatformUiGrant private constructor(
         /** As [listed], but an empty list is every one. */
         private fun some(declared: List<String>, grant: List<String>) =
             grant.isEmpty() || (declared.isNotEmpty() && listed(declared, grant))
+
+        /**
+         * `windows.levels`: NSH reads every level in an empty list but `screenSaver`, which a grant allows only by
+         * naming it.
+         */
+        private fun levels(declared: List<String>, grant: List<String>) =
+            if (grant.isEmpty()) "screenSaver" !in declared else some(declared, grant)
 
         private fun hosts(declared: List<String>, grant: List<String>) = "*" in grant || listed(declared, grant)
 

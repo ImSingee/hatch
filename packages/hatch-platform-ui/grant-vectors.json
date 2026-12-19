@@ -57,6 +57,9 @@
       }
     },
     "everyWindow": { "windows": true },
+    "windowsObject": { "windows": {} },
+    "bundledTool": { "process": { "execute": ["asset:/\u0301x"] } },
+    "screenSaver": { "windows": { "levels": ["screenSaver"] } },
     "everyScheme": { "openUrl": true },
     "http": {
       "network": {
@@ -332,6 +335,30 @@
       "nsh": "wider"
     },
     {
+      "declared": { "windows": { "levels": ["screenSaver"] } },
+      "grant": "everyWindow",
+      "excess": "windows.levels",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "windows": { "levels": ["screenSaver"] } },
+      "grant": "windowsObject",
+      "excess": "windows.levels",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "windows": { "levels": ["screenSaver"] } },
+      "grant": "screenSaver",
+      "excess": null,
+      "nsh": "within"
+    },
+    {
+      "declared": { "windows": {} },
+      "grant": "screenSaver",
+      "excess": "windows.levels",
+      "nsh": "wider"
+    },
+    {
       "declared": {
         "windows": { "kinds": ["normal"], "levels": ["normal"], "max": 3 }
       },
@@ -566,6 +593,17 @@
       "declared": { "process": { "execute": ["asset:/bin/tool"] } },
       "excess": "process.execute",
       "nsh": "wider"
+    },
+    {
+      "declared": { "process": { "execute": ["asset:/\u0301x"] } },
+      "excess": "process.execute",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "process": { "execute": ["asset:/\u0301x"] } },
+      "grant": "bundledTool",
+      "excess": null,
+      "nsh": "within"
     },
     {
       "declared": { "process": { "execute": ["asset:bin/tool"] } },

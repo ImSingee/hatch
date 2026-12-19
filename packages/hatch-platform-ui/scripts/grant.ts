@@ -691,6 +691,17 @@ function some(declared: Some, grant: Some): boolean {
   return declared !== ALL && listed(declared, grant);
 }
 
+/**
+ * `windows.levels`: NSH reads every level in an empty list but
+ * `screenSaver`, which a grant allows only by naming it.
+ */
+function levels(declared: Some, grant: Some): boolean {
+  if (grant === ALL) {
+    return declared === ALL || !declared.includes('screenSaver');
+  }
+  return some(declared, grant);
+}
+
 /** Host patterns: listed, or `*` in the grant. */
 function hosts(declared: readonly string[], grant: readonly string[]) {
   return grant.includes('*') || listed(declared, grant);
@@ -711,7 +722,7 @@ function excess(d: Grant, g: Grant): string | null {
   if (d.windows) {
     if (!g.windows) return 'windows';
     if (!some(d.windows.kinds, g.windows.kinds)) return 'windows.kinds';
-    if (!some(d.windows.levels, g.windows.levels)) return 'windows.levels';
+    if (!levels(d.windows.levels, g.windows.levels)) return 'windows.levels';
     if (
       g.windows.max !== null &&
       (d.windows.max === null || d.windows.max > g.windows.max)

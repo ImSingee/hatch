@@ -159,7 +159,7 @@ public struct PlatformUiGrant: Sendable {
         if let d = windows {
             guard let g = grant.windows else { return "windows" }
             if !Self.some(d.kinds, within: g.kinds) { return "windows.kinds" }
-            if !Self.some(d.levels, within: g.levels) { return "windows.levels" }
+            if !Self.levels(d.levels, within: g.levels) { return "windows.levels" }
             if let gmax = g.max, d.max.map({ $0 > gmax }) ?? true { return "windows.max" }
             if d.overlay && !g.overlay { return "windows.overlay" }
         }
@@ -343,7 +343,7 @@ public struct PlatformUiGrant: Sendable {
     static func command(_ name: String) -> Bool {
         let s = Scalars(name.unicodeScalars)
         guard !s.isEmpty, !s.contains(where: { any($0, of: "\0*") }) else { return false }
-        if s.first == "/" || name.hasPrefix("asset:/") { return true }
+        if s.first == "/" || s.starts(with: "asset:/".unicodeScalars) { return true }
         return !s.contains(where: { any($0, of: "/\\:") }) && s != ["."] && s != [".", "."]
     }
 
@@ -467,6 +467,13 @@ public struct PlatformUiGrant: Sendable {
         guard let grant else { return true }
         guard let declared else { return false }
         return listed(declared, within: grant)
+    }
+
+    /// `windows.levels`: NSH reads every level in an empty list but
+    /// `screenSaver`, which a grant allows only by naming it.
+    static func levels(_ declared: Some, within grant: Some) -> Bool {
+        guard grant != nil else { return !(declared ?? []).contains { same($0, "screenSaver") } }
+        return some(declared, within: grant)
     }
 
     static func hosts(_ declared: [String], within grant: [String]) -> Bool {
