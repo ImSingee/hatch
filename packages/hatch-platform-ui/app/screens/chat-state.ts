@@ -564,6 +564,10 @@ export function createChat(
     return detail()?.activeRun != null;
   });
 
+  /** Whether a message now joins the tray: a run works, or a retry is
+   * starting one. */
+  const busy = computed(() => running() || retrying());
+
   /** The failed turn a retry replays, as the instance offers it, while
    * nothing runs and its message is still in the transcript. */
   const retryable = computed(() => {
@@ -901,9 +905,10 @@ export function createChat(
         ),
         clientMessageId,
       };
-      // While a run works the message joins the tray; an idle chat takes
-      // it at once. Every send of the draft goes the same way.
-      const queue = untracked(running);
+      // While a run works, or a retry is starting one, the message joins
+      // the tray (as on the Web); an idle chat takes it at once. Every
+      // send of the draft goes the same way.
+      const queue = untracked(busy);
       // A model the instance no longer offers: the next send takes
       // another. It keeps the id and the files, since an earlier copy of
       // this send may still be on its way in; the instance leaves the
@@ -1163,6 +1168,7 @@ export function createChat(
     loadError,
     items,
     running,
+    busy,
     answers,
     answering,
     uploads,

@@ -2348,3 +2348,70 @@ test('says a value named like a built-in is shared when it is', async () => {
     ),
   ).toBe(true);
 });
+
+test('queues a message sent while a retry is starting', async () => {
+  const chat: Chat & { retry?: unknown; pending?: unknown } = {
+    id: 'c1',
+    title: 'Seed swap',
+    updatedAt: at(5),
+    activity: 'failed',
+    providerId: 'p1',
+    modelId: 'm1',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'Swap seeds.' }] },
+    ],
+    runs: [
+      {
+        id: 'r1',
+        status: 'failed',
+        startedAt: at(5),
+        userTurn: 0,
+        error: 'The provider is overloaded.',
+      },
+    ],
+    // Stopped: no automatic retry is scheduled.
+    retry: { runId: 'r1', attempt: 1, maxAttempts: 3 },
+  };
+  const tray = { paused: false, messages: [] as ReturnType<typeof waiting>[] };
+  chat.pending = tray;
+  const server = chatServer(
+    chat,
+    { r2: () => sse([]) },
+    {
+      'POST /api/agent/runs': (body) =>
+        // The retry takes a while to start; a reply sent meanwhile would
+        // find the chat busy.
+        body.retry
+          ? {
+              delay: 5000,
+              body: { runId: 'r2', startedAt: at(6), userTurn: 0 },
+            }
+          : { status: 409, body: { code: 'conflict' } },
+      'POST /api/agent/sessions/c1/pending': (body) => {
+        const text = (body.content as { text: string }[])[0].text;
+        tray.messages.push(waiting('p1', text));
+        return { body: { pending: tray } };
+      },
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:The run failed: The provider is overloaded.');
+  await app.press('text:Retry');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await app.type('label:Message', 'Water them too.');
+  await app.press('label:Send');
+  await app.waitUntil(
+    () =>
+      requestsTo(app, 'POST', '/api/agent/sessions/c1/pending').length === 1,
+  );
+  expect(runStarts(app).map((start) => start.retry ?? false)).toEqual([true]);
+  await app.clock?.runFor(6000);
+});
