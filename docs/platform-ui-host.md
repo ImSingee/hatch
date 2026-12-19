@@ -1301,7 +1301,9 @@ passed. NSH opens a store trusting no root, so the host keeps the roots of
 the last material it applied beside the store, to open its cached package
 before the network answers. An instance creates its signing keys on the
 first package request, so the host asks for the description before the
-trust material. It checks the running package for revocations in a copy
+trust material, and applies the trust material even when the description
+fails, reporting that failure for a retry only once the running package
+passed the revocation check. It checks the running package for revocations in a copy
 of the store without the builds accepted since, so a newer build staged for
 the next start does not count as a rollback of the one that runs, and it
 remembers the digest of a package that failed a check or did not start, so

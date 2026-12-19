@@ -189,7 +189,8 @@ public final class PlatformUiPackages {
     /// start.
     ///
     /// Throws when the instance did not answer within the budget, or with an
-    /// error that asking again may cure, a failed download included: the
+    /// error that asking again may cure, a failed download included, unless
+    /// the trust material it did give revokes the package that runs: the
     /// caller asks again later. A failed download changes nothing; a package
     /// that fails a check is not downloaded again while the instance serves
     /// it.
@@ -199,6 +200,10 @@ public final class PlatformUiPackages {
         // The description first: the instance creates its signing keys on
         // the first package request.
         var described: PlatformUiPackageInfo?
+        // A description that fails does not keep the trust material from
+        // being applied: the package that runs is checked for revocations
+        // first, and the failure reported after.
+        var describeFailure: Error?
         do {
             described = try await within(budget) { try await source.describe() }
         } catch let error as PlatformError where Self.isDefinite(error) {
@@ -207,6 +212,10 @@ public final class PlatformUiPackages {
             // the trust material below.
             drop(origin)
             guard running != nil else { return .dropped }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            describeFailure = error
         }
         let material = try await within(budget) { try await source.runtimeTrust() }
         try await trust(origin).apply(material)
@@ -228,6 +237,7 @@ public final class PlatformUiPackages {
         // A revoked package must not keep the session while a replacement
         // downloads.
         if revoked { return .revoked }
+        if let describeFailure { throw describeFailure }
         guard var described else { return .dropped }
         if cachedRefused {
             // The instance may serve the package re-signed since.

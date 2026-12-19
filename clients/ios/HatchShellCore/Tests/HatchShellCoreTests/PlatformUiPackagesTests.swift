@@ -219,6 +219,19 @@ final class PlatformUiPackagesTests: XCTestCase {
         XCTAssertEqual(opened.handle as? String, "k2")
     }
 
+    func testARevocationStopsTheRunningPackageWhenItsDescriptionFails() async throws {
+        source.serve(FakePackage(build: 1, key: "k1"))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        source.revoke("k1")
+        source.describeError = PlatformError(code: "aborted", publicCode: "PLATFORM_UI_CHANGED", message: "changed")
+        let refreshed = try await packages.refresh(Self.origin, source: source, running: running)
+        XCTAssertEqual(refreshed, .revoked)
+        await assertStarts(nil)
+    }
+
     func testARevocationStopsTheRunningPackageWhenTheInstanceServesNoneAnyMore() async throws {
         source.serve(FakePackage(build: 1, key: "k1"))
         _ = try await packages.refresh(Self.origin, source: source, running: nil)
