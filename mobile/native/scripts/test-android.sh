@@ -8,7 +8,12 @@ native="$(cd "$(dirname "$0")/.." && pwd)"
 # refuses bytecode another release compiled. NSH_BIN names that nsh
 # (default: nsh).
 nsh="${NSH_BIN:-nsh}"
-sdk="$(node -p "require('$native/nsh-sdk.json').version")"
+# A relative path names the nsh in this directory; the build below runs in
+# the fixture's.
+case "$nsh" in
+  */*) nsh="$(cd "$(dirname "$nsh")" && pwd)/$(basename "$nsh")" ;;
+esac
+sdk="$(node -p 'require(process.argv[1]).version' "$native/nsh-sdk.json")"
 case "$("$nsh" --version)" in
   "nsh $sdk "*) ;;
   *) echo "The engine tests need nsh $sdk (the SDK's release); set NSH_BIN to it." >&2; exit 1 ;;
