@@ -519,4 +519,8 @@ test('opens no App a link asked for once a newer link shows the list', async () 
   // The App opens once it is asked for again.
   await app.host.send('hatch.host.link.open', { path: '/app/seed-swap' });
   await app.waitUntil(() => calls(app, 'apps.open').length === 1);
+  // And an App asked for after the list was asked for opens too.
+  await app.host.send('hatch.host.link.open', { path: '/apps' });
+  await app.host.send('hatch.host.link.open', { path: '/app/harvest-log' });
+  await app.waitUntil(() => calls(app, 'apps.open').length === 2);
 });

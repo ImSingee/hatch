@@ -274,9 +274,13 @@ export function Apps(props: {
   /** The App to open on the list: one another screen asked for, or one
    * opened from its details. */
   const wanted = signal<(AppTarget & { at: number }) | null>(null);
+  /** Counts every request, also past one a link dropped. */
+  const asked = signal(0);
   const ask = (target: AppTarget) => {
     // A new `at` each time, so the same App asked for again opens again.
-    wanted.set({ ...target, at: (untracked(wanted)?.at ?? 0) + 1 });
+    const at = untracked(asked) + 1;
+    asked.set(at);
+    wanted.set({ ...target, at });
     // The list shows the App, beside or instead of the list.
     nav.popToRoot();
   };
