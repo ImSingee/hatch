@@ -127,8 +127,8 @@ const SETTLE_DELAYS_MS = [0, 1000, 2000, 4000, 8000];
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 5000, 10_000];
 /** Waits before reading a chat again after a read of a change failed. */
 const CHANGE_RETRY_DELAYS_MS = [2000, 5000, 15_000, 30_000];
-/** Reads of an idle chat whose tray waits: the instance starts the run
- * that delivers it on its own. */
+/** Reads of an idle chat whose tray waits, or whose automatic retry is
+ * due: the instance starts the run on its own. */
 const DELIVERY_DELAYS_MS = [1500, 1500, 3000, 5000, 10_000];
 /** After a scheduled automatic retry is due, the chat is read again. */
 const AUTO_RETRY_READ_MS = 1500;
@@ -228,6 +228,8 @@ export function createChat(
   let deliveryTimer: ReturnType<typeof setTimeout> | undefined;
   let deliveryWaits = 0;
   let autoRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Reads since the automatic retry fell due, for their backoff. */
+  let overdueReads = 0;
 
   cleanup(() => {
     alive = false;
@@ -408,20 +410,30 @@ export function createChat(
   }
 
   /** A scheduled automatic retry starts a run on the instance: the chat is
-   * read once it is due, to follow it. */
+   * read once it is due, to follow it, and less often while the instance
+   * has not started it yet. */
   function watchAutoRetry(next: SessionDetail) {
     clearTimeout(autoRetryTimer);
     autoRetryTimer = undefined;
     const at = next.retry?.nextRetryAt;
-    if (!at || next.activeRun) return;
+    if (!at || next.activeRun) {
+      overdueReads = 0;
+      return;
+    }
     const due = Date.parse(at) - untracked(clockOffset) - Date.now();
-    autoRetryTimer = setTimeout(
-      () => {
-        autoRetryTimer = undefined;
-        if (alive && following === null) void open();
-      },
-      Math.max(0, due) + AUTO_RETRY_READ_MS,
-    );
+    let delay = due + AUTO_RETRY_READ_MS;
+    if (due > 0) overdueReads = 0;
+    else {
+      delay =
+        DELIVERY_DELAYS_MS[
+          Math.min(overdueReads, DELIVERY_DELAYS_MS.length - 1)
+        ];
+      overdueReads += 1;
+    }
+    autoRetryTimer = setTimeout(() => {
+      autoRetryTimer = undefined;
+      if (alive && following === null) void open();
+    }, delay);
   }
 
   /** Follows a run's events, replaying them from the start, and

@@ -199,11 +199,23 @@ function autoRetryText(retry: RetryState, at: number | null, now: number) {
   return t('chat.retry.stopped');
 }
 
-/** The time now, again every second until the caller's scope ends. */
-function ticking(): () => number {
+/** The time now, again every second while `counting` holds and the
+ * caller's scope lasts. */
+function ticking(counting: (now: number) => boolean): () => number {
   const now = signal(Date.now());
-  const timer = setInterval(() => now.set(Date.now()), 1000);
-  cleanup(() => clearInterval(timer));
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const stop = () => {
+    clearInterval(timer);
+    timer = undefined;
+  };
+  effect(() => {
+    if (!counting(now())) stop();
+    else if (timer === undefined) {
+      untracked(() => now.set(Date.now()));
+      timer = setInterval(() => now.set(Date.now()), 1000);
+    }
+  });
+  cleanup(stop);
   return now;
 }
 
@@ -214,13 +226,17 @@ function ticking(): () => number {
  */
 export function RetryRow(props: { chat: ChatState; retry: () => RetryState }) {
   const { chat } = props;
-  const now = ticking();
   const at = () => {
     const next = props.retry().nextRetryAt;
     return next !== null && props.retry().attempt > 0
       ? Date.parse(next) - chat.clockOffset()
       : null;
   };
+  // Only a countdown shown changes with the time.
+  const now = ticking((time) => {
+    const due = at();
+    return due !== null && due > time;
+  });
   const scheduled = () =>
     props.retry().attempt > 0 &&
     (at() !== null || props.retry().waitingForRunner);

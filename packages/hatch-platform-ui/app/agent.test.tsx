@@ -2559,3 +2559,48 @@ test('keeps environment values typed while the reply replays from its start', as
   await app.waitFor('label:SEED_API_KEY');
   expect(app.value('label:SEED_API_KEY')).toBe('typed-before-the-replay');
 });
+
+test('reads a chat less often while its automatic retry is overdue', async () => {
+  const now = Date.now();
+  const chat: Chat & { retry?: unknown; serverTime?: string } = {
+    ...quietChat(),
+    activity: 'failed',
+    runs: [
+      {
+        id: 'r1',
+        status: 'failed',
+        startedAt: at(5),
+        userTurn: 0,
+        error: 'The provider is overloaded.',
+      },
+    ],
+    // Due a while ago, and the instance has not started it yet.
+    retry: {
+      runId: 'r1',
+      attempt: 1,
+      maxAttempts: 3,
+      nextRetryAt: new Date(now - 10_000).toISOString(),
+    },
+    serverTime: new Date(now).toISOString(),
+  };
+  const server = chatServer(chat, {}, {});
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Retrying now · attempt 1 of 3');
+  const reads = () =>
+    app.requests().filter((request) => request.url.endsWith('/GetSession'))
+      .length;
+  const before = reads();
+  await app.clock?.runFor(60_000);
+  // Every 1.5 s would be 40 reads; backing off as a waiting tray does
+  // (1.5, 1.5, 3, 5, then 10 s) makes 8.
+  expect(reads() - before).toBeLessThanOrEqual(9);
+  expect(reads() - before).toBeGreaterThanOrEqual(5);
+});
