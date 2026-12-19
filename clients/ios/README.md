@@ -77,8 +77,14 @@ for revocations in a copy without the builds accepted since, so a newer
 build waiting for the next start does not stop it. A package that fails a
 check, or does not call `hello` (an error first, a major the host does not
 serve, or nothing within 20 seconds), runs no more and is not downloaded
-again until the instance serves another or the app is updated
-(`refused.json`). Removing an instance deletes all four. Me → This app → Interface version tells the copies apart: the
+again until the instance serves another or the built-in copy changes
+(`refused.json`, keyed on the built-in copy's digest). A package larger than
+64 MiB is refused before it downloads. Only NSH's verdict refuses a package:
+a file the store could not read stays cached and is tried again, and a
+running package that can no longer be checked counts as revoked. `<key>` is
+the SHA-256 of the instance's origin; directories the first build named by
+a shorter hash are moved on launch. Removing an instance first waits for
+its refresh under way, then deletes all four. Me → This app → Interface version tells the copies apart: the
 built-in copy shows `1.0.0`, the instance's package its signed version
 (`0.1.0+hostapi.1.5.<commit>`).
 

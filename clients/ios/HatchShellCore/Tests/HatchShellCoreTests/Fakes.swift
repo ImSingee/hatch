@@ -93,5 +93,71 @@ final class RecordingDelegate: InstanceHostDelegate {
         onEnded?()
     }
     func instanceHost(willSignOut origin: String, token: String) async { signedOut.append(origin) }
-    func instanceHost(removed origin: String) { removed.append(origin) }
+    /// Holds a removal's deleting until the test opens it.
+    var removal: Gate?
+    func instanceHost(removed origin: String) async {
+        removed.append(origin)
+        try? await removal?.wait()
+    }
+}
+
+/// A wait the test ends: `open()` lets every wait through, and a wait whose
+/// task is cancelled throws at once, so no continuation is left behind.
+/// Plays a timer or a download.
+final class Gate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened = false
+    private var waiters: [UUID: CheckedContinuation<Void, Error>] = [:]
+    private var cancelled: Set<UUID> = []
+    private var watchers: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
+                enum Next { case pass, cancel, park }
+                let (next, watchers): (Next, [CheckedContinuation<Void, Never>]) = lock.withLock {
+                    if opened { return (.pass, []) }
+                    if cancelled.remove(id) != nil { return (.cancel, []) }
+                    waiters[id] = waiter
+                    defer { self.watchers = [] }
+                    return (.park, self.watchers)
+                }
+                switch next {
+                case .pass: waiter.resume()
+                case .cancel: waiter.resume(throwing: CancellationError())
+                case .park: break
+                }
+                for watcher in watchers { watcher.resume() }
+            }
+        } onCancel: {
+            let waiter = lock.withLock { () -> CheckedContinuation<Void, Error>? in
+                if let waiter = waiters.removeValue(forKey: id) { return waiter }
+                cancelled.insert(id)
+                return nil
+            }
+            waiter?.resume(throwing: CancellationError())
+        }
+    }
+
+    /// Returns once something waits here.
+    func waiting() async {
+        await withCheckedContinuation { (watcher: CheckedContinuation<Void, Never>) in
+            let now = lock.withLock { () -> Bool in
+                if !waiters.isEmpty { return true }
+                watchers.append(watcher)
+                return false
+            }
+            if now { watcher.resume() }
+        }
+    }
+
+    func open() {
+        let all = lock.withLock { () -> [CheckedContinuation<Void, Error>] in
+            opened = true
+            defer { waiters = [:] }
+            return Array(waiters.values)
+        }
+        for waiter in all { waiter.resume() }
+    }
 }

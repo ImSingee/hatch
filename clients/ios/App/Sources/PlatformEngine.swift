@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HatchAppCore
 import HatchShellCore
@@ -17,37 +18,19 @@ enum BuiltInPlatformUI {
             .flatMap { try? Data(contentsOf: $0) }
     }
 
-    /// The platform UI's storage (Application Support) and NSH's caches for
-    /// it (Caches): one directory per instance origin, and one of each for
-    /// the picker, so no engine sees another instance's.
-    static func storage(for role: HostContract.Role) -> URL { directory(for: role, in: storageRoot) }
-    static func cache(for role: HostContract.Role) -> URL { directory(for: role, in: cacheRoot) }
-
-    /// Both of an instance's directories, which go with it.
-    static func directories(of origin: String) -> [URL] {
-        [storageRoot, cacheRoot].map { directory(for: .signedIn(origin: origin), in: $0) }
-    }
-
-    private static var storageRoot: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("PlatformUI", isDirectory: true)
-    }
-
-    /// Not `Caches/PlatformUI`, which holds the instances' packages.
-    private static var cacheRoot: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("PlatformUIEngine", isDirectory: true)
-    }
-
-    private static func directory(for role: HostContract.Role, in root: URL) -> URL {
-        switch role {
-        case .picker:
-            return root.appendingPathComponent("picker", isDirectory: true)
-        case .signedIn(let origin):
-            let key = URL(string: origin).map(InstanceKey.of) ?? "invalid"
-            return root.appendingPathComponent("instance-\(key)", isDirectory: true)
+    /// SHA-256 of the bytecode and the grant: it changes with every build
+    /// of the built-in copy, and with it the NSH release and the host's
+    /// checks, so an instance's package refused by one build is tried again
+    /// by the next.
+    static let digest: String = {
+        var hash = SHA256()
+        for part in [bundle.flatMap { try? Data(contentsOf: $0) }, grant] {
+            let data = part ?? Data()
+            withUnsafeBytes(of: UInt64(data.count).bigEndian) { hash.update(bufferPointer: $0) }
+            hash.update(data: data)
         }
-    }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }()
 }
 
 /// One engine running the platform UI, for one role for its whole life: the
@@ -66,7 +49,13 @@ final class PlatformEngine: EngineEvents {
     /// which has nothing to fall back to.
     private var watch: StartWatch?
 
-    init(role: HostContract.Role, instances: InstanceHost, client: InstanceClient, services: ShellServices) {
+    private let directories: InstanceDirectories
+
+    init(
+        role: HostContract.Role, instances: InstanceHost, client: InstanceClient, services: ShellServices,
+        directories: InstanceDirectories
+    ) {
+        self.directories = directories
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         host = PlatformEngineHost(
             role: role, instances: instances, client: client, events: self, services: services, hostVersion: version)
@@ -86,10 +75,10 @@ final class PlatformEngine: EngineEvents {
             self?.watch?.error()
         }
         view.appearance = .light
-        let storage = BuiltInPlatformUI.storage(for: host.role)
+        let storage = directories.platformUiStorage(host.role)
         try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
         view.storageDirectory = storage
-        view.cacheOptions = NshCacheOptions(location: .directory(BuiltInPlatformUI.cache(for: host.role)))
+        view.cacheOptions = NshCacheOptions(location: .directory(directories.platformUiCache(host.role)))
         try view.grantCapabilities(PlatformGrant.narrowed(grant, role: host.role))
         for call in host.handled {
             view.handle(call.rawValue) { [weak host] data, reply in

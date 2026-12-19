@@ -38,43 +38,58 @@ public enum PlatformUiRefresh: Equatable, Sendable {
 /// last passed every check, per instance, started at once and checked against
 /// the instance in the background.
 ///
-/// Per instance, `<cacheRoot>/<key>/` holds each verified package by its
-/// SHA-256 (`<sha256>.nshpkg`) and `current.json`, the description of the one
-/// a start runs. The package an engine runs stays on disk while it runs, so
-/// a revocation can be checked against it; a start removes the others.
+/// Per instance, its directory holds each verified package by its SHA-256
+/// (`<sha256>.nshpkg`) and `current.json`, the description of the one a
+/// start runs. The package an engine runs stays on disk while it runs, so a
+/// revocation can be checked against it; a start removes the others. A
+/// package larger than `maxSize` is refused before it downloads.
 @MainActor
 public final class PlatformUiPackages {
     /// The instance's trust store (`InstanceTrust`, shared with its Apps).
     public typealias TrustFor = (String) -> InstanceTrust
 
-    private let cacheRoot: URL
+    /// The largest package the host downloads, as the desktop host.
+    public static let maxSize = 64 * 1024 * 1024
+
+    private let directory: (String) -> URL
     private let trust: TrustFor
     private let hostGrant: PlatformUiGrant
     private let hostMajors: ClosedRange<Int>
-    /// The app's version: a package refused by one version may pass the
-    /// next one's checks.
-    private let hostVersion: String
-    /// How long a refresh waits for the description and the trust material.
+    /// What identifies this build of the app (its built-in copy): a package
+    /// refused by one build may pass the next one's checks.
+    private let hostBuild: String
+    /// How long a refresh waits for the description and the trust material,
+    /// and how it waits.
     private let budget: TimeInterval
+    private let sleep: @Sendable (TimeInterval) async throws -> Void
+    /// Bumped when an instance is removed: a refresh begun before stops at
+    /// its next step and writes nothing.
+    private var generations: [String: Int] = [:]
+    /// Refreshes under way per instance, and who waits for them to end.
+    private var underway: [String: Int] = [:]
+    private var idle: [String: [CheckedContinuation<Void, Never>]] = [:]
+    /// Package files a refresh is staging: a start leaves them alone.
+    private var staging: Set<URL> = []
 
+    /// `directory` names where an instance's packages are kept
+    /// (`InstanceDirectories.platformUiPackages`).
     public init(
-        cacheRoot: URL, trust: @escaping TrustFor, hostGrant: PlatformUiGrant, hostMajors: ClosedRange<Int>,
-        hostVersion: String, budget: TimeInterval = 5
+        directory: @escaping (String) -> URL, trust: @escaping TrustFor, hostGrant: PlatformUiGrant,
+        hostMajors: ClosedRange<Int>, hostBuild: String, budget: TimeInterval = 5,
+        sleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
+            try await Task.sleep(nanoseconds: UInt64($0 * 1e9))
+        }
     ) {
-        self.cacheRoot = cacheRoot
+        self.directory = directory
         self.trust = trust
         self.hostGrant = hostGrant
         self.hostMajors = hostMajors
-        self.hostVersion = hostVersion
+        self.hostBuild = hostBuild
         self.budget = budget
+        self.sleep = sleep
     }
 
     // MARK: - The cache
-
-    private func directory(_ origin: String) -> URL {
-        let key = URL(string: origin).map(InstanceKey.of) ?? "invalid"
-        return cacheRoot.appendingPathComponent(key, isDirectory: true)
-    }
 
     private func file(_ origin: String, _ sha256: String) -> URL {
         directory(origin).appendingPathComponent("\(sha256).nshpkg")
@@ -102,13 +117,13 @@ public final class PlatformUiPackages {
 
     /// The package of `sha256` did not start, or failed a check: it is
     /// dropped, and not downloaded again while the instance serves it and
-    /// this version of the app runs.
+    /// this build of the app runs.
     public func refuse(_ origin: String, sha256: String) {
         if cached(origin)?.sha256 == sha256 { drop(origin) }
         var digests = refused(origin)
         guard !digests.contains(sha256) else { return }
         digests.append(sha256)
-        let record: [String: Any] = ["hostVersion": hostVersion, "digests": Array(digests.suffix(8))]
+        let record: [String: Any] = ["hostBuild": hostBuild, "digests": Array(digests.suffix(8))]
         try? FileManager.default.createDirectory(at: directory(origin), withIntermediateDirectories: true)
         try? JSONSerialization.data(withJSONObject: record).write(to: refusedFile(origin), options: .atomic)
     }
@@ -117,18 +132,28 @@ public final class PlatformUiPackages {
         directory(origin).appendingPathComponent("refused.json")
     }
 
-    /// The digests this version of the app refused for the instance.
+    /// The digests this build of the app refused for the instance.
     private func refused(_ origin: String) -> [String] {
         guard let data = try? Data(contentsOf: refusedFile(origin)),
             let record = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-            record["hostVersion"] as? String == hostVersion
+            record["hostBuild"] as? String == hostBuild
         else { return [] }
         return record["digests"] as? [String] ?? []
     }
 
-    /// Forgets everything kept for the instance.
-    public func remove(_ origin: String) {
+    /// Forgets everything kept for the instance, once the refreshes under
+    /// way for it stopped (they stop at their next step and write nothing).
+    public func remove(_ origin: String) async {
+        generations[origin, default: 0] += 1
+        while underway[origin, default: 0] > 0 {
+            await withCheckedContinuation { idle[origin, default: []].append($0) }
+        }
         try? FileManager.default.removeItem(at: directory(origin))
+    }
+
+    /// Throws once the instance was removed since `generation`.
+    private func ensure(_ origin: String, _ generation: Int) throws {
+        guard generations[origin, default: 0] == generation else { throw CancellationError() }
     }
 
     private static func isDigest(_ text: String) -> Bool {
@@ -153,17 +178,22 @@ public final class PlatformUiPackages {
         } catch is PackageRefused {
             refuse(origin, sha256: info.sha256)
         } catch {
-            // No material applied yet, or the store did not open: keep it.
+            // No material applied yet, the file could not be read or the
+            // store did not open: keep it.
         }
         return .builtIn
     }
 
-    /// Removes every package file but the cached one.
-    private func prune(_ origin: String) {
+    /// Removes every package file but the cached one and those a refresh
+    /// is staging.
+    func prune(_ origin: String) {
         let keep = cached(origin).map { "\($0.sha256).nshpkg" }
         let files = (try? FileManager.default.contentsOfDirectory(at: directory(origin), includingPropertiesForKeys: nil))
             ?? []
-        for file in files where file.pathExtension == "nshpkg" && file.lastPathComponent != keep {
+        let staged = Set(staging.map(\.lastPathComponent))
+        for file in files
+        where file.pathExtension == "nshpkg" && file.lastPathComponent != keep && !staged.contains(file.lastPathComponent)
+        {
             try? FileManager.default.removeItem(at: file)
         }
     }
@@ -197,6 +227,15 @@ public final class PlatformUiPackages {
     public func refresh(
         _ origin: String, source: PlatformUiSource, running: PlatformUiPackageInfo?
     ) async throws -> PlatformUiRefresh {
+        let generation = generations[origin, default: 0]
+        underway[origin, default: 0] += 1
+        defer {
+            underway[origin, default: 1] -= 1
+            if underway[origin] == 0 {
+                underway[origin] = nil
+                for waiter in idle.removeValue(forKey: origin) ?? [] { waiter.resume() }
+            }
+        }
         // The description first: the instance creates its signing keys on
         // the first package request.
         var described: PlatformUiPackageInfo?
@@ -205,11 +244,12 @@ public final class PlatformUiPackages {
         // first, and the failure reported after.
         var describeFailure: Error?
         do {
-            described = try await within(budget) { try await source.describe() }
+            described = try await within(budget, sleep) { try await source.describe() }
         } catch let error as PlatformError where Self.isDefinite(error) {
             // The engine that runs keeps running; the next start runs the
             // built-in copy. A package that runs is still checked against
             // the trust material below.
+            try ensure(origin, generation)
             drop(origin)
             guard running != nil else { return .dropped }
         } catch is CancellationError {
@@ -217,18 +257,25 @@ public final class PlatformUiPackages {
         } catch {
             describeFailure = error
         }
-        let material = try await within(budget) { try await source.runtimeTrust() }
+        try ensure(origin, generation)
+        let material = try await within(budget, sleep) { try await source.runtimeTrust() }
+        try ensure(origin, generation)
         try await trust(origin).apply(material)
+        try ensure(origin, generation)
 
         // Revocations, checked without the builds accepted since: a newer
-        // build accepted after this one started does not stop it.
+        // build accepted after this one started does not stop it. A package
+        // that cannot be checked (its file was purged, the store failed)
+        // counts as revoked: the engine starts again on what passes.
         var revoked = false
-        if let running, (try? await check(origin, running, acceptedBuilds: false)) == false {
+        if let running, (try? await check(origin, running, acceptedBuilds: false)) != true {
             revoked = true
         }
+        try ensure(origin, generation)
         var cachedRefused = false
         if let cached = cached(origin) {
             let passes = cached.sha256 == running?.sha256 ? !revoked : (try? await check(origin, cached)) != false
+            try ensure(origin, generation)
             if !passes {
                 refuse(origin, sha256: cached.sha256)
                 cachedRefused = true
@@ -241,14 +288,22 @@ public final class PlatformUiPackages {
         guard var described else { return .dropped }
         if cachedRefused {
             // The instance may serve the package re-signed since.
-            if let again = try? await within(budget, { try await source.describe() }) { described = again }
+            if let again = try? await within(budget, sleep, { try await source.describe() }) { described = again }
+            try ensure(origin, generation)
         }
-        if described.sha256 != cached(origin)?.sha256, !refused(origin).contains(described.sha256),
-            try await stage(origin, source: source)
-        {
-            return .staged
+        guard described.sha256 != cached(origin)?.sha256, !refused(origin).contains(described.sha256) else {
+            return .current
         }
-        return .current
+        // Too large to download: refused like a package that failed a check.
+        guard described.size <= Self.maxSize else {
+            refuse(origin, sha256: described.sha256)
+            return .current
+        }
+        switch try await stage(origin, source: source, generation: generation) {
+        case .staged: return .staged
+        case .refused: return .current
+        case .dropped: return .dropped
+        }
     }
 
     /// Whether the store still takes the package of `info`; nil when its
@@ -266,18 +321,35 @@ public final class PlatformUiPackages {
         }
     }
 
+    private enum Staged {
+        /// The package passed every check and is the cached one now.
+        case staged
+        /// It failed a check, or is too large: not downloaded again.
+        case refused
+        /// The instance serves none for hosts: the cache was dropped.
+        case dropped
+    }
+
     /// Downloads the instance's package into a staging file, checks it in a
     /// copy of the store and then the rest, and only then accepts it in the
-    /// store and makes it the cached package. False when the package was
-    /// refused or the instance serves none; throws when asking again may
-    /// succeed (the download or a write failed).
-    private func stage(_ origin: String, source: PlatformUiSource) async throws -> Bool {
+    /// store and makes it the cached package. Throws when asking again may
+    /// succeed (the download, a read or a write failed).
+    private func stage(_ origin: String, source: PlatformUiSource, generation: Int) async throws -> Staged {
         let dir = directory(origin)
         let staging = dir.appendingPathComponent("staging-\(UUID().uuidString).nshpkg")
-        defer { try? FileManager.default.removeItem(at: staging) }
+        self.staging.insert(staging)
+        defer {
+            try? FileManager.default.removeItem(at: staging)
+            self.staging.remove(staging)
+        }
         do {
             let (info, bytes) = try await source.download()
-            guard Self.isDigest(info.sha256) else { return false }
+            try ensure(origin, generation)
+            guard Self.isDigest(info.sha256) else { return .refused }
+            guard bytes.count <= Self.maxSize else {
+                refuse(origin, sha256: info.sha256)
+                return .refused
+            }
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try bytes.write(to: staging, options: .atomic)
             let trust = trust(origin)
@@ -285,42 +357,54 @@ public final class PlatformUiPackages {
             do {
                 opened = try await trust.probe(staging)
             } catch is PackageRefused {
+                try ensure(origin, generation)
                 refuse(origin, sha256: info.sha256)
-                return false
+                return .refused
             }
+            try ensure(origin, generation)
             guard passes(opened, info, file: staging) else {
                 refuse(origin, sha256: info.sha256)
-                return false
+                return .refused
             }
             let target = file(origin, info.sha256)
+            // Kept from a start's pruning until it is the cached package.
+            self.staging.insert(target)
+            defer { self.staging.remove(target) }
             try? FileManager.default.removeItem(at: target)
             try FileManager.default.moveItem(at: staging, to: target)
             // Records the build: older ones are refused from now on.
             _ = try await trust.open(target)
+            try ensure(origin, generation)
             try JSONSerialization.data(withJSONObject: info.json).write(to: currentFile(origin), options: .atomic)
-            return true
+            return .staged
         } catch let error as PlatformError where Self.isDefinite(error) {
+            try ensure(origin, generation)
             drop(origin)
-            return false
+            return .dropped
         }
     }
 
     /// An answer that holds until the instance changes: it has no package
-    /// for hosts, or it is older than the method.
+    /// for hosts, or it is older than the method (`unimplemented`, or
+    /// `not_found` from an instance older than the procedure).
     static func isDefinite(_ error: PlatformError) -> Bool {
-        error.code == "unimplemented" || error.publicCode == "PLATFORM_UI_UNAVAILABLE"
+        error.code == "unimplemented" || error.code == "not_found"
+            || error.publicCode == "PLATFORM_UI_UNAVAILABLE"
     }
 }
 
 /// The answer the instance did not give in time.
 public struct PlatformUiTimeout: Error {}
 
-/// `body`, or `PlatformUiTimeout` after `seconds`.
-func within<T: Sendable>(_ seconds: TimeInterval, _ body: @escaping @Sendable () async throws -> T) async throws -> T {
+/// `body`, or `PlatformUiTimeout` once `sleep` waited `seconds`.
+func within<T: Sendable>(
+    _ seconds: TimeInterval, _ sleep: @escaping @Sendable (TimeInterval) async throws -> Void,
+    _ body: @escaping @Sendable () async throws -> T
+) async throws -> T {
     try await withThrowingTaskGroup(of: T.self) { group in
         group.addTask { try await body() }
         group.addTask {
-            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            try await sleep(seconds)
             throw PlatformUiTimeout()
         }
         defer { group.cancelAll() }
