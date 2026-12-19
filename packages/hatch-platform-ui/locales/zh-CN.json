@@ -163,7 +163,7 @@
       },
       "summaryPrivate": "将保密保存%{variables}，不会有值发给 AI。",
       "summaryShared": "将保存%{variables}，其中%{values}会发给 AI 并保留在对话记录中。",
-      "save": "保存%{variables}，向 AI 公开 %{shared} 个",
+      "save": "保存这些值",
       "saved": "环境变量已保存",
       "notSaved": "环境变量未保存",
       "gone": "Agent 已不再等待这些值。",

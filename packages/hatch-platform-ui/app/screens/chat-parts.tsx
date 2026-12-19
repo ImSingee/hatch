@@ -159,10 +159,7 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
             onPress={() => void decline()}
           />
           <Button
-            label={t('chat.env.save', {
-              variables: counts().variables,
-              shared: shared(),
-            })}
+            label={t('chat.env.save')}
             kind="primary"
             loading={sending()}
             onPress={save}

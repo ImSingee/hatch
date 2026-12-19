@@ -1723,7 +1723,7 @@ test('gives the Agent the environment values it asks for, and keeps them nowhere
     'text:2 variables will be saved. 1 value will be shared with the AI and kept in the chat history.',
   );
   await app.press('label:Keep SEED_REGION private');
-  await app.press('text:Save 2 variables, share 0 with the AI');
+  await app.press('text:Save values');
   // The reply is still being written, so its text ends in the cursor.
   await app.waitUntil(() =>
     app.texts().some((text) => text.startsWith('Deploying now.')),
@@ -1970,4 +1970,40 @@ test('replies with a model picked for the chat, and starts new chats with it on 
   await app.press('label:New chat');
   await app.waitUntil(() => created.length === 1);
   expect(created[0]).toEqual({ providerId: 'p2', modelId: 'f1' });
+});
+
+test('fits an environment request on a phone', async () => {
+  const chat = envChat();
+  const server = chatServer(
+    chat,
+    {
+      r1: (after) =>
+        sse(after < 3 ? ENV_ASKED.filter((packet) => packet.seq > after) : []),
+    },
+    {},
+  );
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Agent');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Deploying needs the seed vendor key.');
+  // The summary says what is saved and shared; the buttons stay inside
+  // the card.
+  for (const selector of [
+    'text:Save values',
+    'text:Decline',
+    'label:SEED_API_KEY',
+    'label:Keep SEED_API_KEY private',
+  ]) {
+    const box = app.layout(selector);
+    expect({ selector, clipped: box?.clipped ?? true }).toEqual({
+      selector,
+      clipped: false,
+    });
+  }
 });

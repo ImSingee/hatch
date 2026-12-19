@@ -163,7 +163,7 @@
       },
       "summaryPrivate": "%{variables} will be saved privately. No value is shared with the AI.",
       "summaryShared": "%{variables} will be saved. %{values} will be shared with the AI and kept in the chat history.",
-      "save": "Save %{variables}, share %{shared} with the AI",
+      "save": "Save values",
       "saved": "Environment values saved",
       "notSaved": "Environment values were not saved",
       "gone": "The Agent no longer waits for these values.",
