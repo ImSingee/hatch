@@ -36,6 +36,8 @@ export type DatePickerProps = FieldProps & {
   onChange?: (value: string | null) => void;
   /** Also picks a time of day. */
   withTime?: boolean;
+  /** Shown while no date is picked; the library's `pickDate` label ("Pick
+   * a date") by default. */
   placeholder?: string;
   /** Lets the user go back to no date. */
   clearable?: boolean;
@@ -143,7 +145,10 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
             {label('time')}
           </Text>
         }
-        timeAccessibilityLabel={`${props.label} ${label('time').toLowerCase()}`}
+        timeAccessibilityLabel={label('fieldTime').replace(
+          '{field}',
+          props.label,
+        )}
         timeFieldClass="flex-row rounded-(--radius-md) border border-input px-2 py-1"
         segmentClass="text-body font-strong text-foreground focus:bg-primary-tint"
         trigger={
@@ -154,7 +159,7 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
             <Text
               class={`flex-1 truncate ${WELL_TEXT} ${shown() ? '' : 'text-muted-foreground'}`}
             >
-              {shown() ?? props.placeholder ?? 'Pick a date'}
+              {shown() ?? props.placeholder ?? label('pickDate')}
             </Text>
           </View>
         }

@@ -106,7 +106,7 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it("shows the App's words for the library's own, as they change", () => {
     expect(run(['test', 'app/labels.test.tsx'], fixture('labels'))).toMatch(
-      /^ok\n[\s\S]*1 passed/,
+      /^ok\n[\s\S]*3 passed/,
     );
   }, 240_000);
 

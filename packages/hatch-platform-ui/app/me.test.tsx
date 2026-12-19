@@ -81,6 +81,10 @@ type Instance = {
   appFails: boolean;
   /** Reading an App's icon fails, as offline. */
   iconFails: boolean;
+  /** The version of Seed swap's icon that `GetApp` names. */
+  iconVersion: number;
+  /** A version of that icon whose read takes a second. */
+  slowIcon: number | null;
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -95,6 +99,8 @@ function instance(settings: Partial<Instance> = {}) {
     saveDelay: 0,
     appFails: false,
     iconFails: false,
+    iconVersion: 1,
+    slowIcon: null,
     ...settings,
   };
   const themeState = () => ({
@@ -175,6 +181,10 @@ function instance(settings: Partial<Instance> = {}) {
           ? {
               resource: {
                 ...app,
+                iconPath: app.iconPath?.replace(
+                  /v=\d+$/,
+                  `v=${state.iconVersion}`,
+                ),
                 view: { ...app.view, frontend: { runtime: 'native' } },
               },
             }
@@ -207,10 +217,14 @@ function instance(settings: Partial<Instance> = {}) {
         ? { ...(answer as StubResponse), delay }
         : { body: answer as StubResponse['body'], delay };
     },
-    [`GET ${ORIGIN}/api/app/*`]: (): StubResponse =>
+    [`GET ${ORIGIN}/api/app/*`]: (request: StubRequest): StubResponse =>
       state.iconFails
         ? { error: 'offline' }
-        : { headers: { 'content-type': 'image/png' }, body: 'png' },
+        : {
+            headers: { 'content-type': 'image/png' },
+            body: 'png',
+            delay: request.url.includes(`v=${state.slowIcon}&`) ? 1_000 : 0,
+          },
     [`GET ${ORIGIN}/*`]: (): StubResponse => ({
       status: 404,
       body: 'Not found',
@@ -661,6 +675,43 @@ test("reads an App's icon again on Refresh when it could not", async () => {
   await app.press('label:Refresh');
   await app.waitUntil(() => rpcs(app, 'GetApp').length === 3);
   expect(icons()).toHaveLength(read);
+});
+
+test("reads an App's icon once, and shows the newest one", async () => {
+  const { network, state } = instance({ slowIcon: 1 });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: host(),
+  });
+  // The details' size; the list reads its own.
+  const icons = (version: number) =>
+    app
+      .requests()
+      .filter((request) =>
+        request.url.endsWith(`/a2/icon?v=${version}&size=128`),
+      );
+  await app.press('label:Apps');
+  await app.rightClick('text:Seed swap');
+  await app.press('label:App details');
+  await app.waitFor('text:seed-swap · a2');
+  await app.waitUntil(() => icons(1).length === 1);
+  // A refresh while the icon is still on its way does not ask again.
+  await app.press('label:Refresh');
+  await app.waitUntil(() => rpcs(app, 'GetApp').length === 2);
+  expect(icons(1)).toHaveLength(1);
+  // A new icon, read at once; then the old one answers.
+  state.iconVersion = 2;
+  await app.press('label:Refresh');
+  await app.waitUntil(() => icons(2).length === 1);
+  // Past the old icon's second (the stub's delay runs in real time).
+  await app.wait(1_500);
+  // The new icon stays: the next refresh has nothing to read.
+  await app.press('label:Refresh');
+  await app.waitUntil(() => rpcs(app, 'GetApp').length === 4);
+  expect(icons(2)).toHaveLength(1);
 });
 
 test('gives up on an App that is still opening', async () => {

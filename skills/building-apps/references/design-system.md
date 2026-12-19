@@ -561,7 +561,7 @@ One value chosen from a list: a popup on desktops, a sheet on phones.
 | `options` (required) | `readonly SelectOption[]`         | The choices.                                                                                                          |
 | `value`              | `string \| null`                  | The chosen option's value, or `null` for none.                                                                        |
 | `onChange`           | `(value: string \| null) => void` | Called with the new value as the user changes it.                                                                     |
-| `placeholder`        | `string`                          | Shown while nothing is chosen.                                                                                        |
+| `placeholder`        | `string`                          | Shown while nothing is chosen; the library's `choose` label ("Choose") by default.                                    |
 | `searchable`         | `boolean`                         | Adds a search field above long lists.                                                                                 |
 | `clearable`          | `boolean`                         | Lets the user go back to no choice.                                                                                   |
 
@@ -663,7 +663,7 @@ A date, or a date and time, picked from a calendar: a popup on desktops, a sheet
 | `value`            | `string \| null`                  | The date as ISO 8601: `2026-04-12`, or `2026-04-12T09:30` with `withTime`; `null` for none.                           |
 | `onChange`         | `(value: string \| null) => void` | Called with the new value as the user changes it.                                                                     |
 | `withTime`         | `boolean`                         | Also picks a time of day.                                                                                             |
-| `placeholder`      | `string`                          | An example shown while it is empty; never the only instruction.                                                       |
+| `placeholder`      | `string`                          | Shown while no date is picked; the library's `pickDate` label ("Pick a date") by default.                             |
 | `clearable`        | `boolean`                         | Lets the user go back to no date.                                                                                     |
 
 #### Form
@@ -757,7 +757,7 @@ Rows of related items on one sheet, divided by hairlines.
 | `renderItem`   | `(item: () => T) => JSX.Element` | One `ListItem` per item; `item()` follows the row.                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `getKey`       | `(item: T) => string`            | Keeps rows by an id of each item; default the item itself.                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `children`     | `JSX.Element`                    | Rows as children, when there is no `items`.                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `empty`        | `string`                         | The line shown when `items` is empty.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `empty`        | `string`                         | The line shown when `items` is empty; the library's `empty` label ("Nothing here yet.") by default.                                                                                                                                                                                                                                                                                                                                                                    |
 | `loading`      | `boolean`                        | Shows placeholder rows while the items load.                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `onEndReached` | `() => void`                     | The rows came within a screen of the end of the scroll view the list is in: load the next page of `items`. Called again as the list nears its end after it grows, and at once while the rows do not fill the screen. Needs `items` and `renderItem`; rows are then made as they come near the screen, so keep their state in the App's data. Keep passing it once there is nothing more to load (return without loading): adding or removing it makes every row again. |
 | `loadingMore`  | `boolean`                        | The next page is loading: a spinner after the rows, and `onEndReached` waits for it to end.                                                                                                                                                                                                                                                                                                                                                                            |
@@ -808,15 +808,15 @@ One tile of an `IconTileGrid`.
 
 Rows of records in columns, for data people compare and sort. It scrolls sideways in narrow panes and down past `visibleRows`.
 
-| Prop                 | Type                            | Description                                                |
-| -------------------- | ------------------------------- | ---------------------------------------------------------- |
-| `label` (required)   | `string`                        | What the table lists, for screen readers: "Expenses".      |
-| `columns` (required) | `readonly DataTableColumn<T>[]` |                                                            |
-| `rows` (required)    | `readonly T[]`                  |                                                            |
-| `onRowPress`         | `(row: T) => void`              | A row was pressed: open it.                                |
-| `visibleRows`        | `5 \| 10 \| 15 \| 20`           | Rows the table shows before it scrolls; default 10.        |
-| `loading`            | `boolean`                       | Shows a spinner in place of rows that have not loaded yet. |
-| `empty`              | `string`                        | One line shown when there are no rows.                     |
+| Prop                 | Type                            | Description                                                                                          |
+| -------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `label` (required)   | `string`                        | What the table lists, for screen readers: "Expenses".                                                |
+| `columns` (required) | `readonly DataTableColumn<T>[]` |                                                                                                      |
+| `rows` (required)    | `readonly T[]`                  |                                                                                                      |
+| `onRowPress`         | `(row: T) => void`              | A row was pressed: open it.                                                                          |
+| `visibleRows`        | `5 \| 10 \| 15 \| 20`           | Rows the table shows before it scrolls; default 10.                                                  |
+| `loading`            | `boolean`                       | Shows a spinner in place of rows that have not loaded yet.                                           |
+| `empty`              | `string`                        | One line shown when there are no rows; the library's `empty` label ("Nothing here yet.") by default. |
 
 #### Stat
 
@@ -1104,7 +1104,7 @@ Starts the App: renders `app` into the shell, follows the shell's theme, keeps t
 
 Gives the library's own words in the App's language: `labels` is read each time one shows, so pass a function that reads the App's translations (`() => ({ cancel: t('common.cancel') })`). Labels it leaves out stay in English.
 
-`setLabels(labels: () => Partial<LibraryLabels>): void`
+`setLabels(labels: () => LibraryLabels): void`
 
 #### signal
 
@@ -1792,28 +1792,33 @@ An icon tile's picture: the image at `src`, else the first letter of `name` on a
 
 #### LibraryLabels
 
-The library's own words, by key, for `setLabels`: give any of them in the App's language; those left out stay in English (the word each one describes: Back, Cancel, Close, …).
+The library's own words, by key, for `setLabels`: give any of them in the App's language; those left out stay in English (the word each one describes: Back, Cancel, Close, …). An App that means to give every one can check its object with `satisfies Required<LibraryLabels>`.
 
-| Field                                   | Type     | Description                                                                                                                   |
-| --------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `back` (required)                       | `string` | A pushed page's back button, where it shows no page title.                                                                    |
-| `cancel` (required)                     | `string` | Leaves a sheet or a confirmation without acting.                                                                              |
-| `close` (required)                      | `string` | Closes a desktop dialog or sheet.                                                                                             |
-| `resize` (required)                     | `string` | A sheet's grabber, for screen readers.                                                                                        |
-| `search` (required)                     | `string` | The search field of a long `Select` list, and the start of a `ListDetailPage` search field's default name ("Search <title>"). |
-| `clear` (required)                      | `string` | Empties a `Select` or `DatePicker` that may be left empty ("Clear <field>").                                                  |
-| `ok` (required)                         | `string` | Acknowledges an `AlertDialog.alert`.                                                                                          |
-| `discard` (required)                    | `string` | Leaves a form and drops what was typed.                                                                                       |
-| `loading` (required)                    | `string` | A placeholder while content loads, for screen readers.                                                                        |
-| `sections` (required)                   | `string` | The `AppShell`'s list of sections, for screen readers.                                                                        |
-| `showSidebar` (required)                | `string` | Shows the `AppShell`'s sidebar.                                                                                               |
-| `hideSidebar` (required)                | `string` | Hides the `AppShell`'s sidebar.                                                                                               |
-| `previousMonth` (required)              | `string` | Turns a `DatePicker`'s calendar to the month before.                                                                          |
-| `nextMonth` (required)                  | `string` | Turns a `DatePicker`'s calendar to the month after.                                                                           |
-| `time` (required)                       | `string` | A `DatePicker`'s time field (`withTime`).                                                                                     |
-| `restored` (required)                   | `string` | A `Form` that brought back what was typed before the App closed.                                                              |
-| `nothingSelected` (required)            | `string` | The detail pane of a `ListDetailPage` before anything is picked.                                                              |
-| `nothingSelectedDescription` (required) | `string` | What that pane says under it.                                                                                                 |
+| Field                        | Type     | Description                                                                                                                   |
+| ---------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `back`                       | `string` | A pushed page's back button, where it shows no page title.                                                                    |
+| `cancel`                     | `string` | Leaves a sheet or a confirmation without acting.                                                                              |
+| `close`                      | `string` | Closes a desktop dialog or sheet.                                                                                             |
+| `resize`                     | `string` | A sheet's grabber, for screen readers.                                                                                        |
+| `search`                     | `string` | The search field of a long `Select` list, and the start of a `ListDetailPage` search field's default name ("Search <title>"). |
+| `clear`                      | `string` | Empties a `Select` or `DatePicker` that may be left empty ("Clear <field>").                                                  |
+| `ok`                         | `string` | Acknowledges an `AlertDialog.alert`.                                                                                          |
+| `discard`                    | `string` | Leaves a form and drops what was typed.                                                                                       |
+| `loading`                    | `string` | A placeholder while content loads, for screen readers.                                                                        |
+| `sections`                   | `string` | The `AppShell`'s list of sections, for screen readers.                                                                        |
+| `showSidebar`                | `string` | Shows the `AppShell`'s sidebar.                                                                                               |
+| `hideSidebar`                | `string` | Hides the `AppShell`'s sidebar.                                                                                               |
+| `previousMonth`              | `string` | Turns a `DatePicker`'s calendar to the month before.                                                                          |
+| `nextMonth`                  | `string` | Turns a `DatePicker`'s calendar to the month after.                                                                           |
+| `time`                       | `string` | A `DatePicker`'s time field (`withTime`).                                                                                     |
+| `fieldTime`                  | `string` | That time field's name for screen readers, with `{field}` where the picker's own label goes ("{field} time").                 |
+| `choose`                     | `string` | A `Select` with nothing chosen and no `placeholder`.                                                                          |
+| `pickDate`                   | `string` | A `DatePicker` with no date and no `placeholder`.                                                                             |
+| `empty`                      | `string` | A `List` or `DataTable` with no rows and no `empty`.                                                                          |
+| `required`                   | `string` | A `Form` field marked `required` that was left empty.                                                                         |
+| `restored`                   | `string` | A `Form` that brought back what was typed before the App closed.                                                              |
+| `nothingSelected`            | `string` | The detail pane of a `ListDetailPage` before anything is picked.                                                              |
+| `nothingSelectedDescription` | `string` | What that pane says under it.                                                                                                 |
 
 ### Icons
 

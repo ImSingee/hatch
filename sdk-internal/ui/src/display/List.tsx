@@ -3,6 +3,7 @@ import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook, look, mobileLook } from '../core/env';
+import { label } from '../core/labels';
 import { SurfaceContext } from '../core/surface';
 import { FOCUS_RING_INSET, TONE_FILL } from '../core/styles';
 import type { Action, IconData, Tone } from '../core/types';
@@ -30,7 +31,8 @@ export type ListProps<T> = {
   getKey?: (item: T) => string;
   /** Rows as children, when there is no `items`. */
   children?: JSX.Element;
-  /** The line shown when `items` is empty. */
+  /** The line shown when `items` is empty; the library's `empty` label
+   * ("Nothing here yet.") by default. */
   empty?: string;
   /** Shows placeholder rows while the items load. */
   loading?: boolean;
@@ -222,9 +224,7 @@ export function List<T>(props: ListProps<T>): JSX.Element {
           }
         >
           <View class="items-center px-4 py-6">
-            <Text class={FRAME.empty}>
-              {props.empty ?? 'Nothing here yet.'}
-            </Text>
+            <Text class={FRAME.empty}>{props.empty ?? label('empty')}</Text>
           </View>
         </If>
       }

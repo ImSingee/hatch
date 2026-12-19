@@ -59,7 +59,6 @@ const DRAFT_PREFIX = 'hatch.ui.draft.';
 const newestForm = new Map<string, number>();
 const formCount: { made: number } = { made: 0 };
 const SAVE_DELAY_MS = 400;
-const REQUIRED_MESSAGE = 'Fill in this field.';
 
 function isEmpty(value: FieldValue | undefined): boolean {
   return (
@@ -265,7 +264,7 @@ export function Form(props: FormProps): JSX.Element {
       const found: Record<string, string> = {};
       for (const [name, field] of fields) {
         if (field.required() && isEmpty(current[name]))
-          found[name] = REQUIRED_MESSAGE;
+          found[name] = label('required');
       }
       Object.assign(found, props.validate?.(current) ?? {});
       batch(() => {
