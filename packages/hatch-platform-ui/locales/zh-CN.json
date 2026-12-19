@@ -465,7 +465,13 @@
     "previousMonth": "上个月",
     "nextMonth": "下个月",
     "time": "时间",
-    "restored": "已恢复你未发送的更改。"
+    "restored": "已恢复你未发送的更改。",
+    "fieldTime": "{field}时间",
+    "choose": "请选择",
+    "pickDate": "选择日期",
+    "empty": "这里还没有内容。",
+    "required": "请填写此项。",
+    "submitFailed": "无法提交，请重试。"
   },
   "me": {
     "title": "我",

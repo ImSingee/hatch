@@ -200,10 +200,16 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
         previousMonth: t('common.previousMonth'),
         nextMonth: t('common.nextMonth'),
         time: t('common.time'),
+        fieldTime: t('common.fieldTime'),
+        choose: t('common.choose'),
+        pickDate: t('common.pickDate'),
+        empty: t('common.empty'),
+        required: t('common.required'),
+        submitFailed: t('common.submitFailed'),
         restored: t('common.restored'),
         nothingSelected: t('common.nothingSelected'),
         nothingSelectedDescription: t('common.nothingSelectedDescription'),
-      }) satisfies LibraryLabels,
+      }) satisfies Required<LibraryLabels>,
   );
   const state = signal<State>({ kind: 'connecting' });
   /** Stops the current attempt: its session listener, and its answers. */
