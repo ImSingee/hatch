@@ -24,7 +24,8 @@ export type TextFieldKind =
   | 'password'
   | 'new-password'
   /** A key or token someone pastes in: hidden like a password, but not
-   * one, so no password manager offers or saves it. */
+   * one. Autofill is off, so the host does not fill it from saved
+   * passwords; a web browser may still offer to save what was typed. */
   | 'secret'
   | 'url'
   | 'tel'
