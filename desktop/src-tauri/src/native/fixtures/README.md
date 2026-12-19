@@ -5,8 +5,9 @@
 `dev.hatch.app.legacy` (Hatch App id `legacy`), with bytecode and minimum
 runtime 0.7.0. `nsh-0.7.0-root.pub` is the root that certified its release
 key; the secret keys were thrown away. The package tests load it to prove
-that packages an earlier NSH release built keep running, bytecode included,
-after the app moves to a newer runtime. Made with NSH 0.7.0:
+that packages an earlier NSH release built keep running after the app moves
+to a newer runtime (from NSH 0.10 on, from their source: their bytecode is
+for an older engine). Made with NSH 0.7.0:
 
 ```sh
 nsh keygen keys/root && nsh keygen keys/release

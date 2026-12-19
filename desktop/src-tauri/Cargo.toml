@@ -39,22 +39,22 @@ objc2-app-kit = "0.3"
 objc2-web-kit = "0.3"
 # NSH, at exactly one release: the platform's (src/server/apps/native/nsh-toolchain.ts)
 # or a newer one, which runs the packages older releases built. Every nsh
-# crate is named so that `^0.8.1` requirements inside NSH cannot resolve to a
+# crate is named so that `^0.10.1` requirements inside NSH cannot resolve to a
 # newer patch release.
-nsh-platform-macos = "=0.8.1"
-nsh-engine = { version = "=0.8.1", default-features = false, features = [
+nsh-platform-macos = "=0.10.1"
+nsh-engine = { version = "=0.10.1", default-features = false, features = [
   "js-core",
 ] }
-nsh-core = "=0.8.1"
-nsh-base = { version = "=0.8.1", default-features = false }
-nsh-js = "=0.8.1"
-nsh-i18n = "=0.8.1"
-nsh-macros = "=0.8.1"
-nsh-updater = "=0.8.1"
-nsh-package = "=0.8.1"
+nsh-core = "=0.10.1"
+nsh-base = { version = "=0.10.1", default-features = false }
+nsh-js = "=0.10.1"
+nsh-i18n = "=0.10.1"
+nsh-macros = "=0.10.1"
+nsh-updater = "=0.10.1"
+nsh-package = "=0.10.1"
 # Only NSH crates depend on these; they are named for the pin alone.
-nsh-gpu = "=0.8.1"
-nsh-platform-apple = "=0.8.1"
+nsh-gpu = "=0.10.1"
+nsh-platform-apple = "=0.10.1"
 objc2-quartz-core = { version = "0.3", features = [
   "CALayer",
   "objc2-core-graphics",

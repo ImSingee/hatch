@@ -33,6 +33,11 @@ function fetchSdk(platform) {
   );
 }
 
+/** The vendor repository earlier versions of this plugin added. */
+const LEGACY_VENDOR_REPOSITORY =
+  "    // NSH's nsh.aar (mobile/native/scripts/fetch-nsh-sdk.mjs).\n" +
+  '    maven { url "${rootDir}/../native/android/vendor/maven" }\n';
+
 /** Adds `block` after the line containing `anchor`, once (marked by `marker`). */
 function insertAfter(contents, anchor, marker, block, what) {
   if (contents.includes(marker)) return contents;
@@ -86,12 +91,14 @@ project(':hatch-app-runtime').projectDir = new File(rootDir, '../native/android/
   });
   config = withProjectBuildGradle(config, (config) => {
     config.modResults.contents = insertAfter(
-      config.modResults.contents,
+      // A project prebuilt before the repository became exclusive keeps its
+      // plain one unless removed here (prebuild without --clean).
+      config.modResults.contents.replace(LEGACY_VENDOR_REPOSITORY, ''),
       "maven { url 'https://www.jitpack.io' }",
       "includeGroup 'com.longbridge.nsh'",
-      "    // NSH's nsh.aar (mobile/native/scripts/fetch-nsh-sdk.mjs), checked by\n" +
-        '    // SHA-256 and served from here only: no other repository may\n' +
-        '    // provide com.longbridge.nsh.\n' +
+      "    // NSH's nsh.aar, which mobile/native/scripts/fetch-nsh-sdk.mjs\n" +
+        '    // downloads and checks by SHA-256, served from here only: no\n' +
+        '    // other repository may provide com.longbridge.nsh.\n' +
         '    exclusiveContent {\n' +
         '      forRepository {\n' +
         '        maven { url "${rootDir}/../native/android/vendor/maven" }\n' +

@@ -42,9 +42,12 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
+      # Pull requests restore master's Rust cache but do not save their own:
+      # a universal build's target is several gigabytes per branch.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop/src-tauri -> target
+          save-if: ${{ github.event_name == 'push' }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --filter @hatch/desktop
