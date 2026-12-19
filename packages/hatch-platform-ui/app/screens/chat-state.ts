@@ -44,6 +44,8 @@ import { sameModel } from './models-state';
  * a value from the model, as the Web's "Keep private" (by key, else what
  * the Agent asked for). */
 export type EnvDraft = {
+  /** The run that asked: what was typed goes once it ends. */
+  runId: string;
   values: Record<string, string>;
   private: Record<string, boolean>;
 };
@@ -427,6 +429,9 @@ export function createChat(
   async function follow(runId: string): Promise<void> {
     if (following === runId) return;
     following = runId;
+    // One run works at a time: a run followed now means any other ended,
+    // and what was typed for it goes.
+    forgetEnvDrafts((draft) => draft.runId !== runId);
     controller?.abort();
     const own = new AbortController();
     controller = own;
@@ -444,8 +449,10 @@ export function createChat(
             attempt = 0;
             // Values typed for a request the run has taken are forgotten
             // at once, whoever gave them.
-            if (packet.event.type === 'env_stored')
-              forgetEnvDraft(packet.event.requestId);
+            if (packet.event.type === 'env_stored') {
+              const taken = packet.event.requestId;
+              forgetEnvDrafts((_draft, requestId) => requestId === taken);
+            }
             if (following === runId) live.set({ runId, state });
           },
         });
@@ -500,6 +507,9 @@ export function createChat(
     }
     reconnecting.set(false);
     if (!alive || own.signal.aborted) return;
+    // The run ended, or this user can no longer see it: its requests wait
+    // no more.
+    forgetEnvDrafts((draft) => draft.runId === runId);
     onChange();
     await settle(runId);
   }
@@ -1025,13 +1035,16 @@ export function createChat(
 
   /** What is typed for one environment request. */
   function setEnvDraft(
-    requestId: string,
+    request: { runId: string; requestId: string },
     change: (draft: EnvDraft) => EnvDraft,
   ) {
     const drafts = untracked(envDrafts);
+    const { runId, requestId } = request;
     envDrafts.set({
       ...drafts,
-      [requestId]: change(drafts[requestId] ?? { values: {}, private: {} }),
+      [requestId]: change(
+        drafts[requestId] ?? { runId, values: {}, private: {} },
+      ),
     });
   }
 
@@ -1046,6 +1059,7 @@ export function createChat(
   ): Promise<boolean> {
     if (untracked(envSending) !== null) return false;
     const typed = untracked(envDrafts)[item.requestId] ?? {
+      runId: item.runId,
       values: {},
       private: {},
     };
@@ -1061,9 +1075,7 @@ export function createChat(
     envSending.set(item.requestId);
     try {
       await ctx.instance.submitEnvironment(item.runId, item.requestId, entries);
-      const rest = { ...untracked(envDrafts) };
-      delete rest[item.requestId];
-      envDrafts.set(rest);
+      forgetEnvDrafts((_draft, requestId) => requestId === item.requestId);
       return true;
     } catch (error) {
       if (alive && error instanceof UiError && error.code === 'conflict')
@@ -1074,32 +1086,19 @@ export function createChat(
     }
   }
 
-  function forgetEnvDraft(requestId: string) {
+  /** Forgets what was typed for the requests `gone` names. Only what the
+   * instance said ends a request does: a stream replaying the run from its
+   * start shows the request again, and what was typed stays. */
+  function forgetEnvDrafts(
+    gone: (draft: EnvDraft, requestId: string) => boolean,
+  ) {
     const drafts = untracked(envDrafts);
-    if (!Object.hasOwn(drafts, requestId)) return;
-    const { [requestId]: _taken, ...rest } = drafts;
-    envDrafts.set(rest);
-  }
-
-  // Values typed for a request are forgotten once it no longer waits:
-  // taken (from here or another device), or its run ended. While the
-  // stream reconnects, what it showed is not yet known, so they stay.
-  effect(() => {
-    if (reconnecting()) return;
-    const waiting = new Set(
-      items().flatMap((row) => (row.kind === 'env' ? [row.requestId] : [])),
+    const kept = Object.entries(drafts).filter(
+      ([requestId, draft]) => !gone(draft, requestId),
     );
-    untracked(() => {
-      const drafts = envDrafts();
-      const ids = Object.keys(drafts);
-      if (ids.every((id) => waiting.has(id))) return;
-      envDrafts.set(
-        Object.fromEntries(
-          ids.filter((id) => waiting.has(id)).map((id) => [id, drafts[id]]),
-        ),
-      );
-    });
-  });
+    if (kept.length < Object.keys(drafts).length)
+      envDrafts.set(Object.fromEntries(kept));
+  }
 
   /** Declines an environment request by stopping the run that made it,
    * only while that run still waits on it: a run started since goes on. */

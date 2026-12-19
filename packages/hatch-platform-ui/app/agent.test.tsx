@@ -2515,3 +2515,47 @@ test('keeps the edit dialog open, with why, when saving fails', async () => {
     requestsTo(app, 'PATCH', '/api/agent/sessions/c1/pending/p1'),
   ).toHaveLength(1);
 });
+
+test('keeps environment values typed while the reply replays from its start', async () => {
+  let broken = false;
+  const chat = envChat();
+  const server = chatServer(
+    chat,
+    {
+      r1: (after) => {
+        if (after === 0) return sse(ENV_ASKED);
+        // The instance cannot read the run once: its stream ends with an
+        // error of its own, while the run still waits.
+        if (broken) {
+          broken = false;
+          return sse([{ seq: 4, event: { type: 'error', message: 'Busy.' } }]);
+        }
+        return sse([]);
+      },
+    },
+    {},
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Deploying needs the seed vendor key.');
+  await app.type('label:SEED_API_KEY', 'typed-before-the-replay');
+  broken = true;
+  await app.clock?.runFor(5000);
+  await app.waitUntil(
+    () =>
+      app
+        .requests()
+        .filter((request) => request.url.endsWith('/runs/r1/events?after=0'))
+        .length === 2,
+  );
+  await app.clock?.runFor(5000);
+  await app.waitFor('label:SEED_API_KEY');
+  expect(app.value('label:SEED_API_KEY')).toBe('typed-before-the-replay');
+});

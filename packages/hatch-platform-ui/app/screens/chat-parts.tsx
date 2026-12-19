@@ -129,7 +129,7 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
                 description={variable().description || undefined}
                 value={valueOf(variable().key)}
                 onChange={(value) =>
-                  chat.setEnvDraft(item().requestId, (draft) => ({
+                  chat.setEnvDraft(item(), (draft) => ({
                     ...draft,
                     values: { ...draft.values, [variable().key]: value },
                   }))
@@ -145,7 +145,7 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
                 }
                 checked={isPrivate(variable().key, variable().secret)}
                 onChange={(checked) =>
-                  chat.setEnvDraft(item().requestId, (draft) => ({
+                  chat.setEnvDraft(item(), (draft) => ({
                     ...draft,
                     private: { ...draft.private, [variable().key]: checked },
                   }))
