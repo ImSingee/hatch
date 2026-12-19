@@ -1,0 +1,109 @@
+//! Hatch for the desktop (macOS and Windows): one window that runs the
+//! platform UI on NSH and answers its host contract
+//! (`docs/platform-ui-host.md`). The built-in copy is the instance picker;
+//! signed in, an engine runs the platform UI of that instance.
+//!
+//! Environment:
+//! - `HATCH_DESKTOP_PROFILE`: keep everything in a separate copy (see
+//!   `paths`), for acceptance runs.
+//! - `HATCH_DESKTOP_SMOKE=1`: keep nothing (a scratch directory and
+//!   credentials in memory), exit 0 once the platform UI started and its
+//!   first calls were answered, exit 1 after 60 seconds.
+//! - `HATCH_DESKTOP_LOG`: the log filter (`env_logger`), `info` by default.
+
+// A release build on Windows opens no console window.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod builtin;
+mod paths;
+mod platform;
+mod shell;
+
+use hatch_desktop_core::host::{Host, HostInfo};
+use hatch_desktop_core::instance::{Instances, http_client};
+use hatch_desktop_core::store::{Credentials, InstanceStore, MemoryCredentials};
+use paths::Paths;
+use shell::{DesktopShell, Smoke};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// How the host names itself to people and instances.
+const PRODUCT: &str = "Hatch Desktop";
+const SMOKE_DEADLINE: Duration = Duration::from_secs(60);
+
+fn main() -> ExitCode {
+    env_logger::Builder::from_env(
+        env_logger::Env::new()
+            .filter_or("HATCH_DESKTOP_LOG", "info")
+            .write_style("HATCH_DESKTOP_LOG_STYLE"),
+    )
+    .init();
+    let smoke = std::env::var("HATCH_DESKTOP_SMOKE").is_ok_and(|v| v == "1");
+    match run(smoke) {
+        Ok(code) => code,
+        Err(error) => {
+            log::error!("hatch: {error}");
+            platform::fatal(&error);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(smoke: bool) -> Result<ExitCode, String> {
+    let profile = std::env::var("HATCH_DESKTOP_PROFILE")
+        .ok()
+        .filter(|p| !p.is_empty());
+    let (paths, credentials, smoke): (Paths, Arc<dyn Credentials>, _) = if smoke {
+        let root = std::env::temp_dir().join(format!("hatch-desktop-smoke-{}", std::process::id()));
+        std::thread::spawn(|| {
+            std::thread::sleep(SMOKE_DEADLINE);
+            eprintln!(
+                "hatch-desktop smoke: the platform UI did not answer within {SMOKE_DEADLINE:?}"
+            );
+            std::process::exit(1);
+        });
+        (
+            Paths::at(root),
+            Arc::new(MemoryCredentials::default()),
+            Some(Arc::new(Smoke::default())),
+        )
+    } else {
+        let paths = Paths::for_profile(profile)?;
+        let credentials = platform::credentials(&paths.credentials_service());
+        (paths, credentials, None)
+    };
+    log::info!("hatch: data in {}", paths.root().display());
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_name("hatch-io")
+        .enable_all()
+        .build()
+        .map_err(|e| format!("the I/O runtime did not start: {e}"))?;
+    let version = env!("CARGO_PKG_VERSION");
+    let store = InstanceStore::load(Some(paths.instances_file()), credentials);
+    let instances = Instances::new(http_client(&format!(
+        "{PRODUCT}/{version} ({})",
+        platform::NAME
+    )));
+    let info = HostInfo {
+        name: PRODUCT.into(),
+        version: version.into(),
+        platform: platform::NAME.into(),
+    };
+    let root = paths.root().to_owned();
+    let host = Host::new(
+        DesktopShell::new(paths, smoke.clone()),
+        instances,
+        runtime.handle().clone(),
+        store,
+        info,
+    );
+    DesktopShell::bind(&host);
+    let code = platform::run(host);
+    if smoke.is_some() {
+        let _ = std::fs::remove_dir_all(root);
+    }
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    Ok(code)
+}

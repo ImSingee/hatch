@@ -9,6 +9,12 @@ Me. Signed out, a host that has one runs it as the instance picker: the
 user adds an instance, signs in to it and switches between instances
 (see "The instance picker").
 
+The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
+0.10.1; its README). It serves the picker, device sign-in and sign-out, the
+session check and `hatch.theme.get` so far; the instance's package, Apps,
+the Desk's widgets and the rest of 1.1 to 1.5 come in later changes, and it
+lists what it serves in `hello`'s capabilities.
+
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
 
@@ -1265,8 +1271,9 @@ store read from the package, the bytes it verified and the host's grant
 it reads the declaration from the package header, which the verified
 signature covers.
 Step 2 is the NSH trust store, which App packages already use. A host still
-has to wire these into its start-up, cache and fallback. The desktop host has
-no shared core for this yet.
+has to wire these into its start-up, cache and fallback. The desktop host
+(`clients/desktop`) does not fetch the package yet: it runs its built-in
+copy.
 
 ### Caching it
 
@@ -1505,9 +1512,10 @@ Not in this slice:
 - choosing a thinking level (the chat's own on its model, else the
   model's default);
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
-- contracts 1.2 to 1.5 in a real host: only the dev harness's mock host plays them
-  (the Expo and Tauri apps will not host the platform UI; the new desktop,
-  iOS and Android shells will);
+- contracts 1.2 to 1.5 in a real host: the dev harness's mock host plays
+  them, and the desktop host (`clients/desktop`) the picker and sign-in so
+  far (the Expo and Tauri apps will not host the platform UI; the new
+  desktop, iOS and Android shells will);
 - web widgets in Android's web view (checked in iOS's and macOS's);
 - managing an App (deployments, grants, data: its details link to the
   web), and reloading a running App;

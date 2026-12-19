@@ -12,7 +12,7 @@
 export const DEVICE_CLIENTS = {
   'hatch-cli': { name: 'Hatch CLI', returnUrl: null },
   'hatch-mobile': { name: 'Hatch Mobile', returnUrl: null },
-  'hatch-desktop': { name: 'Hatch for Mac', returnUrl: 'hatch://' },
+  'hatch-desktop': { name: 'Hatch Desktop', returnUrl: 'hatch://' },
 } as const satisfies Record<string, { name: string; returnUrl: string | null }>;
 
 export type DeviceClientId = keyof typeof DEVICE_CLIENTS;

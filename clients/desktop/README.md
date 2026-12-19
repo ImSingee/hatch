@@ -1,0 +1,75 @@
+# Hatch desktop host
+
+The Hatch app for macOS and Windows on NSH 0.10.1. One window runs the
+platform UI (`packages/hatch-platform-ui`) and answers its host contract
+(`docs/platform-ui-host.md`). It replaces the Tauri app in `desktop/`, which
+keeps shipping until this host reaches parity.
+
+## Layout
+
+| Path          | What it is                                                                                                                                                       |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/core` | `hatch-desktop-core`, platform-neutral: instance origins, the instance list, device sign-in, the session check, and which engine runs with which calls (`host`). |
+| `app`         | `hatch-desktop`, the binary: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                  |
+| `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy.                                                                                                        |
+
+## Building
+
+The binary embeds the platform UI compiled by the NSH CLI of the release
+the crates pin. Bytecode is valid only for the runtime that compiled it, so
+`app/build.rs` refuses a copy another release built.
+
+```bash
+pnpm install
+pnpm desktop:platform-ui
+cd clients/desktop && cargo run -p hatch-desktop
+```
+
+`pnpm desktop:platform-ui` uses `HATCH_DESKTOP_NSH_BIN`, else
+`~/.nsh-0.10.1/bin/nsh`, else `nsh` on the path, and writes
+`clients/desktop/target/platform-ui` (or `HATCH_PLATFORM_UI_DIR` for the
+build to read another directory).
+
+Checks, as CI runs them (`.github/workflows/desktop-host.yml`, on macOS and
+Windows):
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+HATCH_DESKTOP_SMOKE=1 cargo run -p hatch-desktop
+```
+
+## Running
+
+| Variable                | Effect                                                                                                                                                                |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HATCH_DESKTOP_PROFILE` | A separate copy of everything (instances, the UI's storage, credentials), named by 1 to 32 of `a-z`, `0-9` and `-`. Use one for development and acceptance.           |
+| `HATCH_DESKTOP_SMOKE=1` | Keeps nothing (a scratch directory, credentials in memory) and exits 0 once the platform UI started and its `hello` and `instances.list` were answered, 1 after 60 s. |
+| `HATCH_DESKTOP_LOG`     | The log filter (`env_logger` syntax), `info` by default.                                                                                                              |
+
+What it keeps:
+
+- The instance list, with no secrets: `~/Library/Application Support/app.hatch.desktop/instances.json`
+  on macOS, `%LOCALAPPDATA%\app.hatch.desktop\instances.json` on Windows.
+  A profile uses `app.hatch.desktop.<profile>`.
+- The platform UI's storage beside it, under `ui/`: one directory per
+  instance origin and one for the picker.
+- Session tokens in the Keychain (macOS) or the Credential Manager
+  (Windows), under the service `app.hatch.desktop.credentials` (with
+  `.<profile>`), one item per instance origin. A Windows credential holds at
+  most 2,560 bytes, so a longer token takes up to four
+  (`crates/core/src/chunks.rs`).
+
+Builds are signed ad hoc. macOS ties a Keychain item to the code signature
+of the build that wrote it, so a new build asks once to read the sessions
+an older one saved.
+
+## What it serves
+
+The picker and device sign-in (client `hatch-desktop`), sign-out, the
+session check when the app comes to the front, the instance's theme
+(`hatch.theme.get`) and `url.open`. Signed in, it runs its built-in copy of
+the platform UI. Not yet: the instance's package, Apps and their engines,
+the Desk's widgets, the menu's sections and shortcuts, `hatch://` links,
+notifications, downloads, updates and announcements, and a packaged app.

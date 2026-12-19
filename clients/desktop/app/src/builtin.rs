@@ -1,0 +1,101 @@
+//! The copy of the platform UI the binary carries (`build.rs`), and the
+//! bundle each engine runs it from.
+
+use hatch_desktop_core::contract::PICKER_CALLS;
+use hatch_desktop_core::host::Role;
+use nsh_core::access::Capabilities;
+use nsh_engine::Bundle;
+use serde_json::Value;
+
+/// The NSH id the platform UI keeps its data under.
+pub const APP_ID: &str = "dev.hatch.app.platform-ui";
+
+const BYTECODE: &[u8] = include_bytes!(concat!(env!("HATCH_PLATFORM_UI_DIR"), "/bundle.nshc"));
+const CAPABILITIES: &str =
+    include_str!(concat!(env!("HATCH_PLATFORM_UI_DIR"), "/capabilities.json"));
+
+/// What the built-in copy declares.
+fn declared() -> Value {
+    serde_json::from_str(CAPABILITIES).expect("build.rs embeds the capabilities nsh build wrote")
+}
+
+/// The host calls and posts the built-in copy may make: the names an
+/// engine's channel answers.
+pub fn host_calls() -> Vec<String> {
+    declared()
+        .get("host")
+        .and_then(Value::as_array)
+        .map(|calls| {
+            calls
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What an engine of `role` is granted: what the copy declares, less the
+/// picker's calls for a signed-in engine. The host refuses those by role
+/// as well; the grant keeps them out of the engine too.
+pub fn grant(role: &Role) -> Value {
+    let mut grant = declared();
+    if matches!(role, Role::SignedIn { .. })
+        && let Some(calls) = grant.get_mut("host").and_then(Value::as_array_mut)
+    {
+        calls.retain(|call| {
+            !call
+                .as_str()
+                .is_some_and(|name| PICKER_CALLS.contains(&name))
+        });
+    }
+    grant
+}
+
+/// The bundle an engine of `role` runs.
+pub fn bundle(role: &Role) -> Bundle {
+    // SAFETY: the bytecode is the binary's own: `build.rs` embeds what the
+    // pinned NSH release compiled from the repository's sources, and refuses
+    // a copy another release compiled.
+    let mut bundle = unsafe { Bundle::bytecode(BYTECODE.to_vec()) }.with_app_id(Some(APP_ID));
+    let declared = Capabilities::from_json(&declared()).expect("the built-in grant parses");
+    let granted = Capabilities::from_json(&grant(role)).expect("the built-in grant parses");
+    bundle.policy.declared = Some(declared);
+    bundle.policy.granted = Some(granted);
+    bundle
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hatch_desktop_core::contract::{HELLO, INSTANCES_CHOOSE, SESSION_GET};
+
+    #[test]
+    fn a_signed_in_engine_is_not_granted_the_pickers_calls() {
+        let calls = |role: &Role| -> Vec<String> {
+            grant(role)["host"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c.as_str().unwrap().to_owned())
+                .collect()
+        };
+        let picker = calls(&Role::Picker);
+        let signed_in = calls(&Role::SignedIn {
+            origin: "https://hatch.example".into(),
+        });
+        for call in PICKER_CALLS {
+            assert!(picker.iter().any(|c| c == call), "{call}");
+            assert!(!signed_in.iter().any(|c| c == call), "{call}");
+        }
+        for call in [HELLO, SESSION_GET, INSTANCES_CHOOSE] {
+            assert!(signed_in.iter().any(|c| c == call), "{call}");
+        }
+        assert_eq!(host_calls(), picker);
+        // Both parse as NSH reads them.
+        let _ = bundle(&Role::Picker);
+        let _ = bundle(&Role::SignedIn {
+            origin: "https://hatch.example".into(),
+        });
+    }
+}

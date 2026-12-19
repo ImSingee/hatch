@@ -8,6 +8,7 @@
   "packageManager": "pnpm@12.22.0",
   "scripts": {
     "tailscale:build": "cd packages/tailscale && go build -trimpath -o ../../bin/hatch-tailscale .",
+    "desktop:platform-ui": "tsx clients/desktop/scripts/build-platform-ui.ts",
     "platform-ui:generate": "tsx packages/hatch-platform-ui/scripts/shared.ts",
     "platform-ui:prepare": "tsx packages/hatch-platform-ui/scripts/prepare.ts",
     "platform-ui:sign-in": "tsx packages/hatch-platform-ui/scripts/dev-sign-in.ts",

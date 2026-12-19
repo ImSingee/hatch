@@ -1,0 +1,130 @@
+name: Desktop Host
+
+# Builds and tests the NSH desktop host (clients/desktop) on macOS and
+# Windows: formatting, clippy, the crates' tests, and a smoke run in which
+# the built-in platform UI starts and the host answers its first calls. The
+# host embeds the platform UI, so a change to it runs this too. Nothing is
+# packaged or uploaded yet.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths:
+      - 'clients/desktop/**'
+      - 'packages/hatch-platform-ui/**'
+      - 'sdk-internal/ui/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/desktop-host.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The release the desktop crates pin (clients/desktop/app/Cargo.toml) and
+  # the SHA-256 of its CLI archives (the release's .sha256 files).
+  NSH_VERSION: '0.10.1'
+  NSH_MACOS_ARM64_SHA256: cc5d47a2b914517ccf87d1077562daf8c4f1849ae2bd5a885290642f1aa50678
+  NSH_WINDOWS_X86_64_SHA256: 85f8fd4be215834b92863a0fe882bab6fd4a35873017730331e6d3f253d0b896
+  CARGO_TERM_COLOR: always
+
+jobs:
+  host:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+          - name: Windows
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install NSH (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          base="https://github.com/longbridge/nsh/releases/download/v${NSH_VERSION}"
+          curl -fsSL -o "$RUNNER_TEMP/nsh.tar.gz" "$base/nsh-macos-arm64.tar.gz"
+          echo "${NSH_MACOS_ARM64_SHA256}  $RUNNER_TEMP/nsh.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/nsh-cli"
+          tar -xzf "$RUNNER_TEMP/nsh.tar.gz" -C "$RUNNER_TEMP/nsh-cli"
+          bin="$(find "$RUNNER_TEMP/nsh-cli" -type f -name nsh -perm -u+x | head -n 1)"
+          test -n "$bin"
+          "$bin" --version
+          echo "HATCH_DESKTOP_NSH_BIN=$bin" >> "$GITHUB_ENV"
+
+      - name: Install NSH (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $base = "https://github.com/longbridge/nsh/releases/download/v$env:NSH_VERSION"
+          $zip = Join-Path $env:RUNNER_TEMP 'nsh.zip'
+          Invoke-WebRequest -Uri "$base/nsh-windows-x86_64.zip" -OutFile $zip
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ($hash -ne $env:NSH_WINDOWS_X86_64_SHA256) { throw "nsh-windows-x86_64.zip: SHA-256 $hash" }
+          $dir = Join-Path $env:RUNNER_TEMP 'nsh-cli'
+          Expand-Archive -Path $zip -DestinationPath $dir
+          $bin = (Get-ChildItem -Path $dir -Recurse -Filter 'nsh.exe' | Select-Object -First 1).FullName
+          if (-not $bin) { throw 'nsh.exe is not in the archive' }
+          & $bin --version
+          "HATCH_DESKTOP_NSH_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build the built-in platform UI
+        run: pnpm desktop:platform-ui
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      # Pull requests restore master's cache but do not save their own.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: clients/desktop -> target
+          save-if: ${{ github.event_name == 'push' }}
+
+      - name: Format
+        working-directory: clients/desktop
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        working-directory: clients/desktop
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Test
+        working-directory: clients/desktop
+        run: cargo test --locked --workspace
+
+      - name: Build
+        working-directory: clients/desktop
+        run: cargo build --locked -p hatch-desktop
+
+      # The window opens on the runner's desktop session; the host exits 0
+      # once the platform UI asked for hello and the instances, 1 after 60 s.
+      - name: Smoke run
+        working-directory: clients/desktop
+        shell: bash
+        env:
+          HATCH_DESKTOP_SMOKE: '1'
+          HATCH_DESKTOP_LOG: info
+        run: ./target/debug/hatch-desktop

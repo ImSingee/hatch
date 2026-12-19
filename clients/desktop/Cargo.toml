@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core"]
+members = ["crates/core", "app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -30,6 +30,9 @@ tempfile = "3"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+# The macOS linker notes that a debug build's unwind tables are larger than
+# its compact table encodes; nothing to act on.
+linker_messages = "allow"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

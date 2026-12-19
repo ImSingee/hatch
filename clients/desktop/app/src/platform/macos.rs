@@ -1,0 +1,314 @@
+//! AppKit: one window whose content is the running engine's view, the
+//! standard menu bar, the Keychain and the session check on activation.
+
+use crate::builtin;
+use crate::shell::DesktopHost;
+use block2::RcBlock;
+use hatch_desktop_core::host::EngineStart;
+use hatch_desktop_core::store::Credentials;
+use nsh_engine::HostChannel;
+use nsh_platform_macos::objc2::rc::Retained;
+use nsh_platform_macos::objc2::runtime::{AnyObject, Sel};
+use nsh_platform_macos::objc2::{MainThreadMarker, MainThreadOnly, sel};
+use nsh_platform_macos::objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDidBecomeActiveNotification,
+    NSBackingStoreType, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSWindow,
+    NSWindowStyleMask, NSWindowWillCloseNotification, NSWorkspace,
+};
+use nsh_platform_macos::objc2_foundation::{
+    NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize, NSString, NSURL,
+};
+use nsh_platform_macos::{AppOptions, AppView};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::ptr::NonNull;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+pub const NAME: &str = "macos";
+
+/// errSecItemNotFound.
+const NOT_FOUND: i32 = -25300;
+
+struct MainWindow {
+    window: Retained<NSWindow>,
+    engine: Option<Rc<AppView>>,
+}
+
+thread_local! {
+    static WINDOW: RefCell<Option<MainWindow>> = const { RefCell::new(None) };
+}
+
+static EXIT_CODE: AtomicU8 = AtomicU8::new(0);
+
+pub fn on_main(f: Box<dyn FnOnce() + Send>) {
+    dispatch2::DispatchQueue::main().exec_async(f);
+}
+
+pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
+    let mtm = MainThreadMarker::new().expect("engines start on the main thread");
+    WINDOW.with_borrow_mut(|shown| {
+        let Some(shown) = shown else { return };
+        if let Some(old) = shown.engine.take() {
+            old.stop();
+        }
+        let view = AppView::new(
+            mtm,
+            AppOptions {
+                app_id: builtin::APP_ID.into(),
+                title: "Hatch".into(),
+                data_dir: Some(storage),
+                host: channel,
+                ..AppOptions::default()
+            },
+        );
+        view.load(builtin::bundle(&start.role).into());
+        shown.window.setContentView(Some(&view.view()));
+        shown.engine = Some(view);
+    });
+}
+
+pub fn open_url(url: &str) -> bool {
+    let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+        return false;
+    };
+    NSWorkspace::sharedWorkspace().openURL(&url)
+}
+
+pub fn quit(code: u8) {
+    EXIT_CODE.store(code, Ordering::SeqCst);
+    on_main(Box::new(|| {
+        let mtm = MainThreadMarker::new().expect("on the main thread");
+        let app = NSApplication::sharedApplication(mtm);
+        app.stop(None);
+        // `stop` takes effect after the next event: post one.
+        if let Some(event) = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+            NSEventType::ApplicationDefined,
+            NSPoint::new(0.0, 0.0),
+            NSEventModifierFlags::empty(),
+            0.0,
+            0,
+            None,
+            0,
+            0,
+            0,
+        ) {
+            app.postEvent_atStart(&event, true);
+        }
+    }));
+}
+
+pub fn fatal(message: &str) {
+    eprintln!("Hatch cannot start: {message}");
+}
+
+/// The Keychain: one generic password per instance origin under `service`.
+struct Keychain {
+    service: String,
+}
+
+impl Credentials for Keychain {
+    fn get(&self, origin: &str) -> Result<Option<String>, String> {
+        match security_framework::passwords::get_generic_password(&self.service, origin) {
+            Ok(bytes) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|_| "the saved session is unreadable".to_owned()),
+            Err(error) if error.code() == NOT_FOUND => Ok(None),
+            Err(error) => Err(format!("Keychain: {error}")),
+        }
+    }
+
+    fn set(&self, origin: &str, token: &str) -> Result<(), String> {
+        security_framework::passwords::set_generic_password(&self.service, origin, token.as_bytes())
+            .map_err(|error| format!("Keychain: {error}"))
+    }
+
+    fn delete(&self, origin: &str) -> Result<(), String> {
+        match security_framework::passwords::delete_generic_password(&self.service, origin) {
+            Ok(()) => Ok(()),
+            Err(error) if error.code() == NOT_FOUND => Ok(()),
+            Err(error) => Err(format!("Keychain: {error}")),
+        }
+    }
+}
+
+pub fn credentials(service: &str) -> Arc<dyn Credentials> {
+    Arc::new(Keychain {
+        service: service.to_owned(),
+    })
+}
+
+fn item(
+    mtm: MainThreadMarker,
+    title: &str,
+    action: Option<Sel>,
+    key: &str,
+) -> Retained<NSMenuItem> {
+    // SAFETY: the actions are AppKit's standard responder actions, which
+    // take the sender.
+    unsafe {
+        NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(mtm),
+            &NSString::from_str(title),
+            action,
+            &NSString::from_str(key),
+        )
+    }
+}
+
+fn submenu(
+    mtm: MainThreadMarker,
+    bar: &NSMenu,
+    title: &str,
+    items: Vec<Retained<NSMenuItem>>,
+) -> Retained<NSMenu> {
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
+    for item in items {
+        menu.addItem(&item);
+    }
+    let holder = item(mtm, title, None, "");
+    holder.setSubmenu(Some(&menu));
+    bar.addItem(&holder);
+    menu
+}
+
+/// The menu bar: the app, editing (so text fields take the standard
+/// shortcuts) and the window.
+fn menu_bar(mtm: MainThreadMarker) -> (Retained<NSMenu>, Retained<NSMenu>) {
+    let bar = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
+    let hide_others = item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h");
+    hide_others
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Option | NSEventModifierFlags::Command);
+    submenu(
+        mtm,
+        &bar,
+        "Hatch",
+        vec![
+            item(
+                mtm,
+                "About Hatch",
+                Some(sel!(orderFrontStandardAboutPanel:)),
+                "",
+            ),
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, "Hide Hatch", Some(sel!(hide:)), "h"),
+            hide_others,
+            item(mtm, "Show All", Some(sel!(unhideAllApplications:)), ""),
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, "Quit Hatch", Some(sel!(terminate:)), "q"),
+        ],
+    );
+    let redo = item(mtm, "Redo", Some(sel!(redo:)), "z");
+    redo.setKeyEquivalentModifierMask(NSEventModifierFlags::Shift | NSEventModifierFlags::Command);
+    submenu(
+        mtm,
+        &bar,
+        "Edit",
+        vec![
+            item(mtm, "Undo", Some(sel!(undo:)), "z"),
+            redo,
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, "Cut", Some(sel!(cut:)), "x"),
+            item(mtm, "Copy", Some(sel!(copy:)), "c"),
+            item(mtm, "Paste", Some(sel!(paste:)), "v"),
+            item(mtm, "Select All", Some(sel!(selectAll:)), "a"),
+        ],
+    );
+    let window = submenu(
+        mtm,
+        &bar,
+        "Window",
+        vec![
+            item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m"),
+            item(mtm, "Zoom", Some(sel!(performZoom:)), ""),
+            item(mtm, "Close", Some(sel!(performClose:)), "w"),
+        ],
+    );
+    (bar, window)
+}
+
+fn main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
+    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1200.0, 800.0));
+    // SAFETY: a plain titled window; it is kept (not released on close)
+    // because the app holds it until it quits.
+    let window = unsafe {
+        NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(mtm),
+            frame,
+            NSWindowStyleMask::Titled
+                | NSWindowStyleMask::Closable
+                | NSWindowStyleMask::Miniaturizable
+                | NSWindowStyleMask::Resizable,
+            NSBackingStoreType::Buffered,
+            false,
+        )
+    };
+    unsafe { window.setReleasedWhenClosed(false) };
+    window.setTitle(&NSString::from_str("Hatch"));
+    window.setContentMinSize(NSSize::new(720.0, 520.0));
+    window.center();
+    // Where the person left it, from the last run.
+    window.setFrameAutosaveName(&NSString::from_str("Hatch"));
+    window
+}
+
+pub fn run(host: Arc<DesktopHost>) -> ExitCode {
+    let mtm = MainThreadMarker::new().expect("the app starts on the main thread");
+    nsh_platform_macos::set_ui_sets(vec![nsh_base::registry()]);
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    let (bar, windows) = menu_bar(mtm);
+    app.setMainMenu(Some(&bar));
+    app.setWindowsMenu(Some(&windows));
+
+    let window = main_window(mtm);
+    WINDOW.set(Some(MainWindow {
+        window: window.clone(),
+        engine: None,
+    }));
+
+    let center = NSNotificationCenter::defaultCenter();
+    // Back in the foreground: check the session ("The session").
+    let active = {
+        let host = host.clone();
+        RcBlock::new(move |_: NonNull<NSNotification>| host.foreground())
+    };
+    // The window closes: the app quits.
+    let closed = RcBlock::new(|_: NonNull<NSNotification>| quit(0));
+    // SAFETY: the blocks take the notification and keep only what they own.
+    let observers = unsafe {
+        [
+            center.addObserverForName_object_queue_usingBlock(
+                Some(NSApplicationDidBecomeActiveNotification),
+                None,
+                None,
+                &active,
+            ),
+            center.addObserverForName_object_queue_usingBlock(
+                Some(NSWindowWillCloseNotification),
+                Some(&window),
+                None,
+                &closed,
+            ),
+        ]
+    };
+
+    host.launch();
+    window.makeKeyAndOrderFront(None);
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
+    app.run();
+
+    for observer in observers {
+        // SAFETY: each was added to this center above.
+        unsafe { center.removeObserver(AsRef::<AnyObject>::as_ref(&*observer)) };
+    }
+    WINDOW.with_borrow_mut(|shown| {
+        if let Some(engine) = shown.as_mut().and_then(|s| s.engine.take()) {
+            engine.stop();
+        }
+    });
+    ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))
+}

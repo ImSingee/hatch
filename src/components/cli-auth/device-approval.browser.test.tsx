@@ -322,7 +322,7 @@ test('approving the desktop app sends the browser back to it', async () => {
   replies.approve = Response.json({ success: true });
   const screen = await renderPage();
   await expect
-    .element(screen.getByRole('heading', { name: 'Approve Hatch for Mac?' }))
+    .element(screen.getByRole('heading', { name: 'Approve Hatch Desktop?' }))
     .toBeVisible();
   await screen.getByRole('checkbox').click();
   await screen.getByRole('button', { name: 'Approve' }).click();
@@ -331,6 +331,6 @@ test('approving the desktop app sends the browser back to it', async () => {
     .toBeVisible();
   // The link only brings the app forward; it carries no code or session.
   await expect
-    .element(screen.getByRole('link', { name: 'Open Hatch for Mac' }))
+    .element(screen.getByRole('link', { name: 'Open Hatch Desktop' }))
     .toHaveAttribute('href', 'hatch://');
 });

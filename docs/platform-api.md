@@ -208,8 +208,9 @@ WebView themselves. See [migration and rollout impact](browser-handoffs.md#remov
 
 Login/device/logout retain Better Auth's existing HTTP contract. Native callers
 use `/api/auth/device/code` and `/api/auth/device/token` with
-`client_id: "hatch-mobile"` or, for the macOS app, `"hatch-desktop"`;
-`/cli/authorize` labels the request **Hatch Mobile** or **Hatch for Mac**
+`client_id: "hatch-mobile"` or, for the desktop app (macOS and Windows),
+`"hatch-desktop"`; `/cli/authorize` labels the request **Hatch Mobile** or
+**Hatch Desktop**
 (`src/auth/device-clients.ts` lists the accepted clients). After approving a
 `hatch-desktop` request the page opens `hatch://` to bring the app back to the
 front; the link carries nothing, and the app still receives its session by
