@@ -597,10 +597,15 @@ export function createChat(
   });
 
   /** The tray as it shows: a message the live reply already took in
-   * leaves it before the chat is read again. */
+   * leaves it before the chat is read again. A tray read once that run
+   * ended is the instance's own word: a message the run took in but did
+   * not save is back in it. */
   const pending = computed<PendingMessages>(() => {
-    const tray = detail()?.pending ?? { paused: false, messages: [] };
-    const blocks = live()?.state.blocks ?? [];
+    const current = detail();
+    const tray = current?.pending ?? { paused: false, messages: [] };
+    const shown = live();
+    if (!shown || current?.activeRun?.id !== shown.runId) return tray;
+    const blocks = shown.state.blocks;
     const taken = new Set(
       blocks.flatMap((block) => (block.kind === 'steer' ? [block.id] : [])),
     );

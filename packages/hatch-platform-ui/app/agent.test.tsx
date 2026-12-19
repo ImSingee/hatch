@@ -1526,6 +1526,78 @@ test('queues a message while the Agent works, and edits, steers and sends it now
   expect(app.shows('text:Then water the bean rows.')).toBe(true);
 });
 
+test('shows a steered message the instance returned after its run failed', async () => {
+  const user = {
+    role: 'user',
+    content: [{ type: 'text', text: 'Swap seeds.' }],
+  };
+  const tray: { paused?: boolean; messages: ReturnType<typeof waiting>[] } = {
+    messages: [waiting('p1', 'Water the rows.', 'steer', 'claimed')],
+  };
+  const chat: Chat & { pending: typeof tray } = {
+    id: 'c1',
+    title: 'Seed swap',
+    updatedAt: at(5),
+    activity: 'working',
+    messages: [user],
+    activeRun: { id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 },
+    runs: [{ id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 }],
+    pending: tray,
+  };
+  const server = chatServer(
+    chat,
+    {
+      // The reply takes the message in, then the Runner goes away before
+      // it saved anything: the instance returns the message to the tray.
+      r1: (after) => {
+        if (after >= 3) return sse([]);
+        chat.activeRun = undefined;
+        chat.activity = 'failed';
+        chat.runs = [
+          {
+            id: 'r1',
+            status: 'failed',
+            startedAt: at(5),
+            userTurn: 0,
+            error: 'The Runner went away.',
+          },
+        ];
+        tray.paused = true;
+        tray.messages = [waiting('p1', 'Water the rows.', 'steer')];
+        return sse([
+          { seq: 1, event: { type: 'assistant_start' } },
+          {
+            seq: 2,
+            event: {
+              type: 'user_message',
+              pendingId: 'p1',
+              text: 'Water the rows.',
+              images: [],
+            },
+          },
+          {
+            seq: 3,
+            event: { type: 'error', message: 'The Runner went away.' },
+          },
+        ]);
+      },
+    },
+    {},
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:The run failed: The Runner went away.');
+  await app.waitFor('text:Resume');
+  expect(app.shows('label:Message actions')).toBe(true);
+  expect(app.shows('text:Steer')).toBe(true);
+});
+
 test('resumes a paused tray and follows the run that delivers it, cancelling one message first', async () => {
   const tray = {
     paused: true,
