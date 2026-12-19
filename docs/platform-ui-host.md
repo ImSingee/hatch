@@ -1305,8 +1305,12 @@ trust material. It checks the running package for revocations in a copy
 of the store without the builds accepted since, so a newer build staged for
 the next start does not count as a rollback of the one that runs, and it
 remembers the digest of a package that failed a check or did not start, so
-it does not download it again while the instance serves it. The desktop
-host has no shared core for this yet.
+it does not download it again while the instance serves it. A revocation
+of the running package stops its engine before any download: the engine
+that replaces it runs the built-in copy and fetches the package the
+instance re-signed, which runs from the next start. A failed download is
+retried on the schedule of a failed trust fetch. The desktop host has no
+shared core for this yet.
 
 ### Caching it
 

@@ -195,7 +195,7 @@ final class PlatformUiPackagesTests: XCTestCase {
         await assertStarts(FakePackage(build: 3).version)
     }
 
-    func testARevocationStopsTheRunningPackageAndItsReplacementRunsNext() async throws {
+    func testARevocationStopsTheRunningPackageBeforeItsReplacementDownloads() async throws {
         source.serve(FakePackage(build: 1, key: "k1"))
         _ = try await packages.refresh(Self.origin, source: source, running: nil)
         guard case .instance(_, let running) = await packages.choose(Self.origin) else {
@@ -204,12 +204,19 @@ final class PlatformUiPackagesTests: XCTestCase {
         // The key is revoked and the instance re-signs the same build.
         source.revoke("k1")
         source.serve(FakePackage(build: 1, key: "k2"))
+        source.calls = []
         let refreshed = try await packages.refresh(Self.origin, source: source, running: running)
         XCTAssertEqual(refreshed, .revoked)
-        guard case .instance(let next, _) = await packages.choose(Self.origin) else {
+        XCTAssertFalse(source.calls.contains("download"))
+        // The engine that replaces it runs the built-in copy and fetches the
+        // re-signed package for the next start.
+        await assertStarts(nil)
+        let next = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(next, .staged)
+        guard case .instance(let opened, _) = await packages.choose(Self.origin) else {
             return XCTFail("the re-signed package did not start")
         }
-        XCTAssertEqual(next.handle as? String, "k2")
+        XCTAssertEqual(opened.handle as? String, "k2")
     }
 
     func testARevocationStopsTheRunningPackageWhenTheInstanceServesNoneAnyMore() async throws {
@@ -226,18 +233,18 @@ final class PlatformUiPackagesTests: XCTestCase {
         await assertStarts(nil)
     }
 
-    func testARevokedPackageWithNoReplacementFallsBackToTheBuiltInCopy() async throws {
-        source.serve(FakePackage(build: 1, key: "k1"))
-        _ = try await packages.refresh(Self.origin, source: source, running: nil)
-        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
-            return XCTFail("the package did not start")
-        }
-        source.revoke("k1")
+    func testADownloadThatFailsIsReportedSoItIsTriedAgain() async throws {
+        source.serve(FakePackage(build: 1))
         source.downloadFails = true
-        let refreshed = try await packages.refresh(Self.origin, source: source, running: running)
-        XCTAssertEqual(refreshed, .revoked)
-        source.offline = true
+        do {
+            _ = try await packages.refresh(Self.origin, source: source, running: nil)
+            XCTFail("a failed download was reported as a check that reached the instance")
+        } catch {}
         await assertStarts(nil)
+        source.downloadFails = false
+        let again = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(again, .staged)
+        await assertStarts(FakePackage(build: 1).version)
     }
 
     func testRemovingAnInstanceForgetsItsPackageAndTrust() async throws {

@@ -60,7 +60,8 @@ built-in copy otherwise; the picker and sign-in always run the built-in
 copy. A start never waits on the network: it runs the cached package if it
 still opens against the last trust material applied, and checks the
 instance in the background. A newer package runs from the next start; a
-revocation restarts the engine at once.
+revocation restarts the engine at once on the built-in copy, before any
+download, and a package the instance re-signed runs from the start after.
 
 | On the device                                     | What it holds                                                                                                       |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |

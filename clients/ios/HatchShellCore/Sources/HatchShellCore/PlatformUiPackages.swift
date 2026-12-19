@@ -183,10 +183,16 @@ public final class PlatformUiPackages {
     /// and the cached one against it, and downloads and checks a package the
     /// instance serves that differs from the cached one.
     ///
+    /// A revocation of the running package is reported at once, before any
+    /// download: the caller stops that engine, and the engine that replaces
+    /// it fetches the package the instance re-signed, if any, for its next
+    /// start.
+    ///
     /// Throws when the instance did not answer within the budget, or with an
-    /// error that asking again may cure: the caller asks again later. A
-    /// download that fails changes nothing; a package that fails a check is
-    /// not downloaded again while the instance serves it.
+    /// error that asking again may cure, a failed download included: the
+    /// caller asks again later. A failed download changes nothing; a package
+    /// that fails a check is not downloaded again while the instance serves
+    /// it.
     public func refresh(
         _ origin: String, source: PlatformUiSource, running: PlatformUiPackageInfo?
     ) async throws -> PlatformUiRefresh {
@@ -211,21 +217,28 @@ public final class PlatformUiPackages {
         if let running, (try? await check(origin, running, acceptedBuilds: false)) == false {
             revoked = true
         }
+        var cachedRefused = false
         if let cached = cached(origin) {
             let passes = cached.sha256 == running?.sha256 ? !revoked : (try? await check(origin, cached)) != false
-            if !passes { refuse(origin, sha256: cached.sha256) }
+            if !passes {
+                refuse(origin, sha256: cached.sha256)
+                cachedRefused = true
+            }
         }
-        guard var described else { return revoked ? .revoked : .dropped }
-        if revoked {
+        // A revoked package must not keep the session while a replacement
+        // downloads.
+        if revoked { return .revoked }
+        guard var described else { return .dropped }
+        if cachedRefused {
             // The instance may serve the package re-signed since.
             if let again = try? await within(budget, { try await source.describe() }) { described = again }
         }
         if described.sha256 != cached(origin)?.sha256, !refused(origin).contains(described.sha256),
-            await stage(origin, source: source)
+            try await stage(origin, source: source)
         {
-            return revoked ? .revoked : .staged
+            return .staged
         }
-        return revoked ? .revoked : .current
+        return .current
     }
 
     /// Whether the store still takes the package of `info`; nil when its
@@ -245,8 +258,10 @@ public final class PlatformUiPackages {
 
     /// Downloads the instance's package into a staging file, checks it in a
     /// copy of the store and then the rest, and only then accepts it in the
-    /// store and makes it the cached package.
-    private func stage(_ origin: String, source: PlatformUiSource) async -> Bool {
+    /// store and makes it the cached package. False when the package was
+    /// refused or the instance serves none; throws when asking again may
+    /// succeed (the download or a write failed).
+    private func stage(_ origin: String, source: PlatformUiSource) async throws -> Bool {
         let dir = directory(origin)
         let staging = dir.appendingPathComponent("staging-\(UUID().uuidString).nshpkg")
         defer { try? FileManager.default.removeItem(at: staging) }
@@ -276,8 +291,6 @@ public final class PlatformUiPackages {
             return true
         } catch let error as PlatformError where Self.isDefinite(error) {
             drop(origin)
-            return false
-        } catch {
             return false
         }
     }
