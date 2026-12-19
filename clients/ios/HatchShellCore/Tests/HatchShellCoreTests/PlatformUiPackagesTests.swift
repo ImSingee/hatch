@@ -317,6 +317,17 @@ extension PlatformUiPackagesTests {
         XCTAssertEqual(refreshed, .revoked)
     }
 
+    func testAPackageWhoseFileWasPurgedIsDownloadedAgain() async throws {
+        source.serve(FakePackage(build: 1))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        // The system purged the file and kept its description.
+        try FileManager.default.removeItem(
+            at: cacheDirectory(Self.origin).appendingPathComponent("\(FakePackage(build: 1).info.sha256).nshpkg"))
+        let refreshed = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(refreshed, .staged)
+        await assertStarts(FakePackage(build: 1).version)
+    }
+
     func testAPackageTheStoreCouldNotReadIsKeptNotRefused() async throws {
         source.serve(FakePackage(build: 1))
         _ = try await packages.refresh(Self.origin, source: source, running: nil)
@@ -367,9 +378,18 @@ extension PlatformUiPackagesTests {
         let source = source!
         let refresh = Task { try await packages.refresh(Self.origin, source: source, running: nil) }
         await gate.waiting()
-        let removal = Task { await packages.remove(Self.origin) }
-        await Task.yield()
+        let removed = expectation(description: "removed")
+        let early = expectation(description: "removed before the refresh ended")
+        early.isInverted = true
+        let removal = Task {
+            await packages.remove(Self.origin)
+            early.fulfill()
+            removed.fulfill()
+        }
+        // The refresh is still downloading: the removal waits for it.
+        await fulfillment(of: [early], timeout: 0.3)
         gate.open()
+        await fulfillment(of: [removed], timeout: 5)
         await removal.value
         do {
             _ = try await refresh.value
