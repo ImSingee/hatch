@@ -1,43 +1,54 @@
 #!/usr/bin/env bash
 # Builds hatch-desktop and lays it out as a macOS app, signed ad hoc.
 #
-#   clients/desktop/scripts/bundle-macos.sh [--release] [--id <bundle id>] [--name <name>] [--out <dir>]
+#   clients/desktop/scripts/bundle-macos.sh [--release] [--profile <name>] [--out <dir>]
 #
-# Defaults: a debug build, `app.hatch.desktop`, "Hatch", clients/desktop/target/bundle.
-# Give development and acceptance copies their own id and name (for example
-# `--id app.hatch.desktop.dev --name "Hatch Desktop Dev"`), so the system never
-# takes them for the installed app. The app registers no URL scheme yet.
-# Run `pnpm desktop:platform-ui` first.
+# Without --profile: the released identity, `app.hatch.desktop` named "Hatch".
+# Development and acceptance copies take a profile: the bundle id becomes
+# `app.hatch.desktop.next.<name>`, the name "Hatch Next (<name>)", and the app
+# always runs that profile (HATCH_DESKTOP_PROFILE), so it shares no
+# LaunchServices entry, privacy grant, notification setting, data or
+# credentials with an installed Hatch or the Tauri app's "Hatch Dev"
+# (`app.hatch.desktop.dev`). The app registers no URL scheme yet.
+# Run `pnpm desktop:platform-ui` first. Output: clients/desktop/target/bundle.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
-profile=debug
-id=app.hatch.desktop
-name=Hatch
+build=debug
+app_profile=
 out="$here/target/bundle"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --release) profile=release ;;
-    --id) id="$2"; shift ;;
-    --name) name="$2"; shift ;;
-    --out) out="$2"; shift ;;
+    --release) build=release ;;
+    --profile) app_profile="${2-}"; shift ;;
+    --out) out="${2-}"; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
 done
-case "$id" in
-  *[!A-Za-z0-9.-]* | "") echo "--id takes letters, digits, '.' and '-'" >&2; exit 2 ;;
-esac
+id=app.hatch.desktop
+name=Hatch
+environment=
+if [ -n "$app_profile" ]; then
+  # The rule `HATCH_DESKTOP_PROFILE` follows (app/src/paths.rs).
+  if ! [[ "$app_profile" =~ ^[a-z0-9-]{1,32}$ ]]; then
+    echo "--profile takes 1 to 32 of a-z, 0-9 and -" >&2
+    exit 2
+  fi
+  id="app.hatch.desktop.next.$app_profile"
+  name="Hatch Next ($app_profile)"
+  environment="  <key>LSEnvironment</key><dict><key>HATCH_DESKTOP_PROFILE</key><string>$app_profile</string></dict>"
+fi
 
 cargo_args=(build --locked -p hatch-desktop --manifest-path "$here/Cargo.toml")
-[ "$profile" = release ] && cargo_args+=(--release)
+[ "$build" = release ] && cargo_args+=(--release)
 cargo "${cargo_args[@]}"
 
 version="$(sed -nE 's/^version = "([^"]+)"$/\1/p' "$here/Cargo.toml" | head -n 1)"
 app="$out/$name.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$here/target/$profile/hatch-desktop" "$app/Contents/MacOS/hatch-desktop"
+cp "$here/target/$build/hatch-desktop" "$app/Contents/MacOS/hatch-desktop"
 cp "$here/../../desktop/src-tauri/icons/icon.icns" "$app/Contents/Resources/Hatch.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -58,6 +69,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
+$environment
 </dict>
 </plist>
 PLIST

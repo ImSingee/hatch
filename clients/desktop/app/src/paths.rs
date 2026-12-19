@@ -2,14 +2,21 @@
 //!
 //! A profile (`HATCH_DESKTOP_PROFILE`) is a second, separate copy of
 //! everything: the instance list, the platform UI's storage and the
-//! credentials' service name. Acceptance runs use one, so they never touch
-//! the saved instances and sessions of the copy people use.
+//! credentials' service name. Development and acceptance runs use one, so
+//! they never touch the saved instances and sessions of the copy people
+//! use. A profile is named under [`PROFILE_ID`], never under [`BUNDLE_ID`]
+//! itself: the Tauri app's development build already uses
+//! `app.hatch.desktop.dev`.
 
 use hatch_desktop_core::host::Role;
 use std::path::{Path, PathBuf};
 
 /// The id the host's data and credentials are named after.
 pub const BUNDLE_ID: &str = "app.hatch.desktop";
+
+/// What a profile's id starts with: `app.hatch.desktop.next.<profile>`,
+/// which `scripts/bundle-macos.sh --profile` also gives the app bundle.
+pub const PROFILE_ID: &str = "app.hatch.desktop.next";
 
 #[derive(Debug, Clone)]
 pub struct Paths {
@@ -39,6 +46,14 @@ pub fn origin_key(origin: &str) -> String {
     key
 }
 
+/// The id a profile's data and credentials are named after.
+fn id(profile: Option<&str>) -> String {
+    match profile {
+        Some(profile) => format!("{PROFILE_ID}.{profile}"),
+        None => BUNDLE_ID.to_owned(),
+    }
+}
+
 impl Paths {
     /// The data directory of the system's convention, for `profile`.
     pub fn for_profile(profile: Option<String>) -> Result<Self, String> {
@@ -49,14 +64,8 @@ impl Paths {
                 "HATCH_DESKTOP_PROFILE {name:?} is not 1 to 32 of a-z, 0-9 and -"
             ));
         }
-        let name = match &profile {
-            Some(profile) => format!("{BUNDLE_ID}.{profile}"),
-            None => BUNDLE_ID.to_owned(),
-        };
-        Ok(Self {
-            root: data_home()?.join(name),
-            profile,
-        })
+        let root = data_home()?.join(id(profile.as_deref()));
+        Ok(Self { root, profile })
     }
 
     /// Everything under `root`, for a run that keeps nothing (smoke) and
@@ -74,10 +83,7 @@ impl Paths {
 
     /// The service name the credentials are kept under.
     pub fn credentials_service(&self) -> String {
-        match &self.profile {
-            Some(profile) => format!("{BUNDLE_ID}.credentials.{profile}"),
-            None => format!("{BUNDLE_ID}.credentials"),
-        }
+        format!("{}.credentials", id(self.profile.as_deref()))
     }
 
     /// The instance list (no secrets).
@@ -164,10 +170,20 @@ mod tests {
         let main = Paths::for_profile(None).unwrap();
         let profile = Paths::for_profile(Some("acceptance-1".into())).unwrap();
         assert_ne!(main.root(), profile.root());
+        assert!(main.root().ends_with("app.hatch.desktop"));
+        assert!(
+            profile
+                .root()
+                .ends_with("app.hatch.desktop.next.acceptance-1")
+        );
         assert_eq!(main.credentials_service(), "app.hatch.desktop.credentials");
         assert_eq!(
             profile.credentials_service(),
-            "app.hatch.desktop.credentials.acceptance-1"
+            "app.hatch.desktop.next.acceptance-1.credentials"
         );
+        // The Tauri app's development build keeps its data in
+        // `app.hatch.desktop.dev`; the `dev` profile must not.
+        let dev = Paths::for_profile(Some("dev".into())).unwrap();
+        assert!(!dev.root().ends_with("app.hatch.desktop.dev"));
     }
 }

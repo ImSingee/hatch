@@ -32,11 +32,13 @@ build to read another directory).
 
 On macOS, `clients/desktop/scripts/bundle-macos.sh` lays the binary out as
 an app signed ad hoc, in `clients/desktop/target/bundle`. Give development
-copies their own identifier and name so the system never takes them for an
-installed Hatch:
+copies a profile: the app then has its own bundle id
+(`app.hatch.desktop.next.<profile>`) and always runs that profile, so the
+system never takes it for an installed Hatch or the Tauri app's "Hatch Dev"
+(`app.hatch.desktop.dev`):
 
 ```bash
-clients/desktop/scripts/bundle-macos.sh --id app.hatch.desktop.dev --name "Hatch Desktop Dev"
+clients/desktop/scripts/bundle-macos.sh --profile dev
 ```
 
 Checks, as CI runs them (`.github/workflows/desktop-host.yml`, on macOS and
@@ -61,12 +63,12 @@ What it keeps:
 
 - The instance list, with no secrets: `~/Library/Application Support/app.hatch.desktop/instances.json`
   on macOS, `%LOCALAPPDATA%\app.hatch.desktop\instances.json` on Windows.
-  A profile uses `app.hatch.desktop.<profile>`.
+  A profile uses `app.hatch.desktop.next.<profile>`.
 - The platform UI's storage beside it, under `ui/`: one directory per
   instance origin and one for the picker.
 - Session tokens in the Keychain (macOS) or the Credential Manager
-  (Windows), under the service `app.hatch.desktop.credentials` (with
-  `.<profile>`), one item per instance origin. A Windows credential holds at
+  (Windows), under the service `app.hatch.desktop.credentials` (a profile:
+  `app.hatch.desktop.next.<profile>.credentials`), one item per instance origin. A Windows credential holds at
   most 2,560 bytes, so a longer token takes up to four
   (`crates/core/src/chunks.rs`).
 
