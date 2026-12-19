@@ -260,10 +260,10 @@ type Route = { name: 'apps' } | { name: 'app'; appId: string };
 export function Apps(props: {
   ctx: Ctx;
   /** An App another screen asked to open, newest first; `at` tells one
-   * request from the next. */
+   * request from the next, and orders it with `details`. */
   request?: () => (AppTarget & { at: number }) | null;
   /** An App's details to show, from a link (its id or slug, as `GetApp`
-   * takes either): kept until Apps takes it. */
+   * takes either): kept until Apps takes it; `at` as `request`'s. */
   details?: () => { appId: string | null; at: number } | null;
   onDetails?: () => void;
 }) {
@@ -284,14 +284,27 @@ export function Apps(props: {
     // The list shows the App, beside or instead of the list.
     nav.popToRoot();
   };
+  /** When the newest App request was made (its `at`, ordered with the
+   * links'). */
+  let requestedAt = 0;
   effect(() => {
     const request = props.request?.();
-    if (request) untracked(() => ask(request));
+    if (!request) return;
+    untracked(() => {
+      requestedAt = request.at;
+      ask(request);
+    });
   });
   effect(() => {
     const request = props.details?.();
     if (!request) return;
     untracked(() => {
+      // Both taken at once (Apps made after them): an App asked for after
+      // this link wins over it.
+      if (requestedAt > request.at) {
+        props.onDetails?.();
+        return;
+      }
       // A newer link: an App asked for while the list was still read does
       // not open once it is.
       wanted.set(null);

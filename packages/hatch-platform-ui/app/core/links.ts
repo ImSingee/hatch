@@ -193,7 +193,9 @@ const ID = /^[A-Za-z0-9_-]{1,256}$/;
  */
 export function linkTarget(path: string, origin: string): LinkTarget | null {
   if (!path.startsWith('/')) return null;
-  const link = parseHatchLink(`hatch://${path}`);
+  // In the link's shortest form, so that every path `link.open` carries
+  // (`LINK_PATH_MAX`) fits: the grammar drops leading slashes anyway.
+  const link = parseHatchLink(`hatch:${path.slice(1)}`);
   if (!link || link.instance !== null) return null;
   const { segments, hash = '' } = link;
   const [first, second, third] = segments;

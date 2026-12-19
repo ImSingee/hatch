@@ -76,25 +76,25 @@ describe.skipIf(!nsh)('platform UI with NSH', () => {
 
   it('passes its NSH tests', () => {
     expect(run(['test', 'app/agent.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*56 passed/,
+      /^ok\n[\s\S]*\b58 passed/,
     );
     expect(run(['test', 'app/apps.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*12 passed/,
+      /^ok\n[\s\S]*\b12 passed/,
     );
     expect(run(['test', 'app/desk.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*27 passed/,
+      /^ok\n[\s\S]*\b28 passed/,
     );
     expect(run(['test', 'app/me.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*25 passed/,
+      /^ok\n[\s\S]*\b25 passed/,
     );
     expect(run(['test', 'app/instances.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*9 passed/,
+      /^ok\n[\s\S]*\b9 passed/,
     );
     expect(run(['test', 'app/dev.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*1 passed/,
+      /^ok\n[\s\S]*\b1 passed/,
     );
     expect(run(['test', 'app/notifications.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*50 passed/,
+      /^ok\n[\s\S]*\b50 passed/,
     );
   }, 480_000);
 });

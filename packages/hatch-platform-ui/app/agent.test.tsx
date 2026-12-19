@@ -2432,6 +2432,28 @@ test('leaves the list showing for a link to a chat on no page', async () => {
   expect(app.shows('text:Nothing selected')).toBe(true);
 });
 
+test("shows the Agent's list, with no chat open, for a link to the Agent", async () => {
+  const { network } = instance(manyChats(3));
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network,
+    host: linkHost(),
+  });
+  await app.waitFor('text:Agent');
+  await app.press('text:Agent');
+  await app.waitFor('text:Chat 3');
+  await app.press('text:Chat 3');
+  await app.waitUntil(() => sessionReads(app, 'c3') > 0);
+  await app.waitUntil(() => !app.shows('text:Nothing selected'));
+  // Back on the Desk; the link takes the Agent to its own page.
+  await app.press('label:Desk');
+  await app.host.send('hatch.host.link.open', { path: '/agent' });
+  await app.waitFor('text:Nothing selected');
+  expect(app.shows('text:Chat 3')).toBe(true);
+});
+
 test('opens a chat a link names that was made after the list was read', async () => {
   const chats = manyChats(3);
   const { network } = instance(chats);
@@ -2452,6 +2474,52 @@ test('opens a chat a link names that was made after the list was read', async ()
   expect(app.shows('text:Chat 9')).toBe(true);
 });
 
+test("opens a newer link's chat though an older link's search ends first", async () => {
+  const chats = manyChats(3);
+  const { network } = instance(chats);
+  // List reads take a second of the test's clock once `slow` is set, each
+  // answered as the instance stood when it was asked.
+  const post = network[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse;
+  let slow = false;
+  network[`POST ${ORIGIN}/*`] = (request: StubRequest) => {
+    const answer = post(request);
+    return slow && request.url.endsWith('/ListSessions')
+      ? { ...answer, delay: 1_000 }
+      : answer;
+  };
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network,
+    host: linkHost(),
+    clock: {},
+  });
+  await app.waitFor('text:Agent');
+  await app.press('text:Agent');
+  await app.waitFor('text:Chat 3');
+  slow = true;
+  const reads = listReads(app);
+  // The first link misses its chat and reads the list again.
+  await app.host.send('hatch.host.link.open', { path: '/agent/gone' });
+  await app.waitUntil(() => listReads(app) === reads + 1);
+  // Made after that read went out. The second link names it while the
+  // read is still out, and its own read waits behind it.
+  chats.unshift({ id: 'c9', title: 'Chat 9', updatedAt: at(9) });
+  await app.host.send('hatch.host.link.open', { path: '/agent/c9' });
+  expect(listReads(app)).toBe(reads + 1);
+  // The first link's read ends, without Chat 9; the second keeps looking
+  // until its own read brings it.
+  await app.clock?.runFor(1_000);
+  await app.waitUntil(() => listReads(app) === reads + 2);
+  expect(sessionReads(app, 'c9')).toBe(0);
+  await app.clock?.runFor(1_000);
+  await app.waitUntil(() => sessionReads(app, 'c9') > 0);
+  expect(app.shows('text:Nothing selected')).toBe(false);
+});
+
 test('keeps the chat the user picks while a link still looks for its own', async () => {
   const { network } = instance(manyChats(3));
   // The instance answers at once; the stand-in makes its list reads slow.
@@ -2462,7 +2530,7 @@ test('keeps the chat the user picks while a link still looks for its own', async
   network[`POST ${ORIGIN}/*`] = (request: StubRequest) => {
     const answer = post(request);
     return slow && request.url.endsWith('/ListSessions')
-      ? { ...answer, delay: 2_000 }
+      ? { ...answer, delay: 1_000 }
       : answer;
   };
   const app = await open('./main.tsx', {
@@ -2471,6 +2539,7 @@ test('keeps the chat the user picks while a link still looks for its own', async
     height: 760,
     network,
     host: linkHost(),
+    clock: {},
   });
   await app.waitFor('text:Agent');
   await app.press('text:Agent');
@@ -2478,11 +2547,15 @@ test('keeps the chat the user picks while a link still looks for its own', async
   slow = true;
   const reads = listReads(app);
   await app.host.send('hatch.host.link.open', { path: '/agent/gone' });
-  await app.waitUntil(() => listReads(app) > reads);
+  await app.waitUntil(() => listReads(app) === reads + 1);
+  // The list read again for the link is still out (the test's clock has
+  // not moved) when the user picks a chat.
   await app.press('text:Chat 2');
   await app.waitUntil(() => sessionReads(app, 'c2') > 0);
-  // The list read again for the link ends: the user's pick stays open.
-  await app.wait(2_500);
+  // The read ends: the user's pick stays open.
+  await app.clock?.runFor(1_000);
+  await app.clock?.runFor(100);
+  expect(listReads(app)).toBe(reads + 1);
   expect(app.shows('text:Nothing selected')).toBe(false);
   expect(sessionReads(app, 'gone')).toBe(0);
 });
@@ -2499,9 +2572,9 @@ test('keeps a chat the user starts while a link still looks for its own', async 
       return { body: { id: 'c99' } };
     }
     const answer = post(request);
-    // The link's next page is slow to come.
+    // The link's next page takes a second of the test's clock.
     return (request.body ?? '').includes('"cursor"')
-      ? { ...answer, delay: 2_500 }
+      ? { ...answer, delay: 1_000 }
       : answer;
   };
   const app = await open('./main.tsx', {
@@ -2510,6 +2583,7 @@ test('keeps a chat the user starts while a link still looks for its own', async 
     height: 760,
     network,
     host: linkHost(),
+    clock: {},
   });
   await app.waitFor('text:Agent');
   await app.press('text:Agent');
@@ -2520,10 +2594,16 @@ test('keeps a chat the user starts while a link still looks for its own', async 
       .requests()
       .some((request) => (request.body ?? '').includes('"cursor":"30"')),
   );
+  // That page is still out (the test's clock has not moved) when the user
+  // starts a chat.
   await app.press('label:New chat');
   await app.waitFor('text:Ask the Agent');
-  // The page comes and the search would end: the new chat stays open.
-  await app.wait(3_500);
+  // The page comes; the search, ended, reads no further: the new chat
+  // stays open.
+  const reads = listReads(app);
+  await app.clock?.runFor(1_000);
+  await app.clock?.runFor(100);
+  expect(listReads(app)).toBe(reads);
   expect(app.shows('text:Ask the Agent')).toBe(true);
   expect(app.shows('text:Nothing selected')).toBe(false);
 });

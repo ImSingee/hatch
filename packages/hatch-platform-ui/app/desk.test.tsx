@@ -869,6 +869,17 @@ test('opens a pinned App, an App a widget asked for, and pins another', async ()
   });
 });
 
+test("takes the Desk back to its home for a link to it, from an App's details", async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host([...ALL, 'links']) });
+  await app.rightClick('label:Garden beds');
+  await app.press('label:App details');
+  await app.waitFor('text:garden-desk · a1');
+  await app.host.send('hatch.host.link.open', { path: '/' });
+  await app.waitUntil(() => !app.shows('text:garden-desk · a1'));
+  expect(app.shows('text:Counter')).toBe(true);
+});
+
 test('shows the dashboard a link names', async () => {
   const { network } = instance();
   const app = await openDesk({ network, host: host([...ALL, 'links']) });

@@ -5,6 +5,11 @@ import {
   readLinkOpen,
 } from '../app/host/contract';
 import { linkTarget, notificationLink, openableLink } from '../app/core/links';
+import {
+  hatchLinkPath,
+  MAX_DEEP_LINK_LENGTH,
+  parseHatchLink,
+} from '../app/core/shared/deep-link.gen';
 
 const ORIGIN = 'https://hatch.example.test';
 
@@ -249,6 +254,24 @@ describe('a page a hatch: link opens (link.open, 1.6)', () => {
         path,
         target: null,
       });
+  });
+
+  it('carries the path of the longest link in every form', () => {
+    const body = `docs${'/abcdefgh'.repeat(600)}`;
+    const paths = ['hatch:', 'hatch://', 'hatch:///'].map((prefix) => {
+      const link = `${prefix}${body}`
+        .slice(0, MAX_DEEP_LINK_LENGTH)
+        .replace(/\/$/, 'x');
+      const parsed = parseHatchLink(link);
+      return parsed ? hatchLinkPath(parsed) : null;
+    });
+    // Written without slashes, the link's path is the longest.
+    expect(paths.map((path) => path?.length)).toEqual([
+      LINK_PATH_MAX,
+      LINK_PATH_MAX - 2,
+      LINK_PATH_MAX - 3,
+    ]);
+    for (const path of paths) expect(readLinkOpen({ path })).toEqual({ path });
   });
 
   it('reads every path the event may carry', () => {

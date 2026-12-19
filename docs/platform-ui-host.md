@@ -635,7 +635,9 @@ Mobile app share: `hatch://<path>[?instance=<origin>][#<fragment>]`, at
 most 4,096 characters. The URL's host is the path's first segment
 (`hatch://agent/c1` is the page `/agent/c1`, as is `hatch:///agent/c1`);
 only the `instance` query parameter names an instance, and the path the
-host sends is the link's without it (`hatchLinkPath`). It finds the
+host sends is the link's without it (`hatchLinkPath`), so at most 4,091
+characters (`LINK_PATH_MAX`: a link written `hatch:agent/c1` gains only the
+leading `/`). It finds the
 instance the link names among those it holds, by origin. A link that names none opens the one the app shows. Before it
 leaves the instance it shows for another, the host asks the user, then
 stops this engine and starts one signed in to that instance, which gets

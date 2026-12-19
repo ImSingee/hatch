@@ -102,11 +102,14 @@ function Signed(props: {
   cleanup(notifications.dispose);
   // The Desk first, as on the Web and in the Mobile app.
   const section = signal('desk');
+  /** Orders every App request and link: a screen that takes two at once
+   * (Apps, made after both) knows which came last. */
+  const asks = { last: 0 };
   /** The App another screen asked to open, for the Apps screen. */
   const request = signal<(AppTarget & { at: number }) | null>(null);
   const openApp = (target: AppTarget) => {
     // A new `at` each time, so the same App asked for again opens again.
-    request.set({ ...target, at: (untracked(request)?.at ?? 0) + 1 });
+    request.set({ ...target, at: ++asks.last });
     section.set('apps');
   };
   // An App or a widget asked to open an App (`hatch.nav.open`).
@@ -136,12 +139,11 @@ function Signed(props: {
     at: number;
   } | null>(null);
   const appDetails = signal<{ appId: string | null; at: number } | null>(null);
-  let linkCount = 0;
   if (host.links)
     cleanup(
       host.links.onOpen((event) => {
         const target = linkTarget(event.path, session.origin);
-        const at = ++linkCount;
+        const at = ++asks.last;
         switch (target?.kind) {
           case undefined:
             console.warn('platform-ui: a link names no page this UI opens');

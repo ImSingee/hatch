@@ -193,6 +193,8 @@ export function Agent(props: {
   };
 
   let askedFrom: string | null = null;
+  /** Which link's search runs: a read again ends only its own search. */
+  let search = 0;
   /** Whether this search read the first page again: not yet, reading, or
    * read. */
   const reread = signal<'no' | 'reading' | 'read'>('no');
@@ -201,6 +203,7 @@ export function Agent(props: {
     if (!request) return;
     untracked(() => {
       askedFrom = null;
+      search += 1;
       reread.set('no');
       seeking.set(request.chatId);
       // The Agent's own page: the list, with no chat open over it.
@@ -223,7 +226,10 @@ export function Agent(props: {
         more();
       } else if (again === 'no') {
         reread.set('reading');
-        void refresh().finally(() => reread.set('read'));
+        const mine = search;
+        void refresh().finally(() => {
+          if (mine === search) reread.set('read');
+        });
       } else {
         // Not on any page: the list, not the chat open before.
         seeking.set(null);
