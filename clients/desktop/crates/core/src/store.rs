@@ -192,6 +192,8 @@ fn read(text: &str) -> Read {
             continue;
         };
         if saved.instances.iter().any(|known| known.origin == origin) {
+            // Its storage is another than the one kept, and still in use.
+            whole = false;
             continue;
         }
         let id = if is_id(&entry.id) && !saved.instances.iter().any(|known| known.id == entry.id) {
@@ -509,6 +511,17 @@ impl InstanceStore {
             return Err("the instance is not saved".into());
         }
         let before = self.token(origin);
+        // Where no session is named, the origin is listed as unused first:
+        // a token the credential store takes and the list then does not
+        // (refused, or the host stopped between the two) is deleted at the
+        // next start.
+        if self.find(origin).is_some_and(|entry| !entry.signed_in)
+            && !self.saved.unused.iter().any(|unused| unused == origin)
+        {
+            let mut pending = self.saved.clone();
+            pending.unused(origin);
+            self.commit(pending)?;
+        }
         // The credential first: until the list names it, the token is used
         // by nothing.
         self.credentials.set(origin, token)?;
@@ -518,6 +531,7 @@ impl InstanceStore {
             entry.signed_in = true;
             entry.token_hash = Some(fingerprint(token));
         });
+        saved.unused.retain(|unused| unused != origin);
         if current {
             make_current(&mut saved, origin);
         }
@@ -930,6 +944,60 @@ mod tests {
     }
 
     #[test]
+    fn a_new_session_the_list_never_names_is_deleted_at_the_next_start() {
+        /// Notes whether the list named the origin unused as the token went
+        /// in: what a host stopped right then leaves.
+        struct Watching {
+            inner: MemoryCredentials,
+            list: PathBuf,
+            listed_unused: std::sync::atomic::AtomicBool,
+        }
+        impl Credentials for Watching {
+            fn get(&self, origin: &str) -> Result<Option<String>, String> {
+                self.inner.get(origin)
+            }
+            fn set(&self, origin: &str, token: &str) -> Result<(), String> {
+                let text = std::fs::read_to_string(&self.list).unwrap_or_default();
+                let unused = read(&text).saved.unused;
+                self.listed_unused.store(
+                    unused.iter().any(|u| u == origin),
+                    std::sync::atomic::Ordering::SeqCst,
+                );
+                self.inner.set(origin, token)
+            }
+            fn delete(&self, origin: &str) -> Result<(), String> {
+                self.inner.delete(origin)
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = Arc::new(Watching {
+            inner: MemoryCredentials::default(),
+            list: dir.path().join("instances.json"),
+            listed_unused: Default::default(),
+        });
+        let mut saved = store(dir.path(), credentials.clone());
+        saved.add("https://a.example.com").unwrap();
+        saved
+            .sign_in("https://a.example.com", "t1", user("u1"))
+            .unwrap();
+        assert!(
+            credentials
+                .listed_unused
+                .load(std::sync::atomic::Ordering::SeqCst)
+        );
+        // Once the list names it, it is no longer listed unused.
+        let text = std::fs::read_to_string(dir.path().join("instances.json")).unwrap();
+        assert!(!text.contains("unused"), "{text}");
+        assert_eq!(
+            store(dir.path(), credentials)
+                .session("https://a.example.com")
+                .unwrap()
+                .token,
+            "t1"
+        );
+    }
+
+    #[test]
     fn only_a_list_read_whole_names_all_storage() {
         let dir = tempfile::tempdir().unwrap();
         let credentials: Arc<dyn Credentials> = Arc::new(MemoryCredentials::default());
@@ -958,6 +1026,13 @@ mod tests {
             at("old.json").storage("https://a.example.com"),
             Some(storage)
         );
+        // Two entries for one origin: the one dropped had storage too.
+        std::fs::write(
+            dir.path().join("twice.json"),
+            r#"{"version":1,"instances":[{"origin":"https://a.example.com"},{"origin":"https://a.example.com/"}]}"#,
+        )
+        .unwrap();
+        assert!(!at("twice.json").whole());
         // ... but a list with an entry left out is not written over.
         let damaged =
             r#"{"version":1,"instances":[{"origin":"https://a.example.com"},{"origin":42}]}"#;
