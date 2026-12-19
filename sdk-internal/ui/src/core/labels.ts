@@ -1,0 +1,76 @@
+/**
+ * The few words the library shows on its own (a page's Back, a sheet's
+ * Cancel, a dialog's Close), in English unless the App gives its own
+ * (`setLabels`). Components read them while they render, so a label that
+ * reads the App's translations follows a language switch.
+ */
+import { signal } from 'nsh';
+
+export type LibraryLabels = {
+  /** A pushed page's back button, where it shows no page title. */
+  back: string;
+  /** Leaves a sheet or a confirmation without acting. */
+  cancel: string;
+  /** Closes a desktop dialog or sheet. */
+  close: string;
+  /** A sheet's grabber, for screen readers. */
+  resize: string;
+  /** The search field of a long `Select` list. */
+  search: string;
+  /** Empties a `Select` that may be left empty. */
+  clear: string;
+  /** Acknowledges an `AlertDialog.alert`. */
+  ok: string;
+  /** Leaves a form and drops what was typed. */
+  discard: string;
+  /** A placeholder while content loads, for screen readers. */
+  loading: string;
+  /** The `AppShell`'s list of sections, for screen readers. */
+  sections: string;
+  /** Shows and hides the `AppShell`'s sidebar. */
+  showSidebar: string;
+  hideSidebar: string;
+  /** A `DatePicker`'s calendar pages. */
+  previousMonth: string;
+  nextMonth: string;
+  /** The detail pane of a `ListDetailPage` before anything is picked. */
+  nothingSelected: string;
+  /** What that pane says under it. */
+  nothingSelectedDescription: string;
+};
+
+export const DEFAULT_LABELS: LibraryLabels = {
+  back: 'Back',
+  cancel: 'Cancel',
+  close: 'Close',
+  resize: 'Resize',
+  search: 'Search',
+  clear: 'Clear',
+  ok: 'OK',
+  discard: 'Discard',
+  loading: 'Loading',
+  sections: 'Sections',
+  showSidebar: 'Show sidebar',
+  hideSidebar: 'Hide sidebar',
+  previousMonth: 'Previous month',
+  nextMonth: 'Next month',
+  nothingSelected: 'Nothing selected',
+  nothingSelectedDescription: 'Choose an item to see it here.',
+};
+
+const given = signal<() => Partial<LibraryLabels>>(() => ({}));
+
+/**
+ * Gives the library's own words in the App's language: `labels` is read
+ * each time one shows, so pass a function that reads the App's
+ * translations (`() => ({ cancel: t('common.cancel') })`). Labels it leaves
+ * out stay in English.
+ */
+export function setLabels(labels: () => Partial<LibraryLabels>): void {
+  given.set(labels);
+}
+
+/** The label the library shows for `key`, as the App gave it. */
+export function label(key: keyof LibraryLabels): string {
+  return given()()[key] ?? DEFAULT_LABELS[key];
+}

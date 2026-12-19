@@ -23,6 +23,7 @@ import {
   SidebarToggleContext,
 } from '../navigation/nav-context';
 import type { PageNav } from '../navigation/nav-context';
+import { label } from '../core/labels';
 
 export type PageWidth = 'narrow' | 'default' | 'wide' | 'full';
 
@@ -101,7 +102,9 @@ export function SidebarToggleButton(): JSX.Element {
         <View class="-ml-1">
           <IconButton
             icon={IconLayoutSidebar}
-            label={sidebar.shown() ? 'Hide sidebar' : 'Show sidebar'}
+            label={
+              sidebar.shown() ? label('hideSidebar') : label('showSidebar')
+            }
             onPress={sidebar.toggle}
           />
         </View>
@@ -213,7 +216,7 @@ function DeskTitleRow(props: PageProps & { nav: PageNav | null }): JSX.Element {
             <View class={style.backInset}>
               <IconButton
                 icon={style.back}
-                label="Back"
+                label={label('back')}
                 onPress={props.nav.back}
               />
             </View>
@@ -341,20 +344,20 @@ export function iosBackWidth(bar: number, title: number): number {
 
 /** iOS's back button: a chevron and the title of the page it leads to. */
 function IosBack(props: { nav: PageNav; maxWidth: number }): JSX.Element {
-  const label = () => props.nav.backLabel?.() ?? 'Back';
+  const text = () => props.nav.backLabel?.() ?? label('back');
   return (
     <BaseButton
       onPress={props.nav.back}
       // The same name as on every look; the title it shows is the hint.
-      accessibilityLabel="Back"
-      accessibilityHint={label()}
+      accessibilityLabel={label('back')}
+      accessibilityHint={text()}
       // A long label truncates where it would run under the title.
       style={{ maxWidth: props.maxWidth }}
       class={`h-11 flex-row items-center gap-0.5 rounded-(--radius-md) pr-2 active:opacity-50 ${FOCUS_RING}`}
     >
       <Glyph icon={IconChevronLeft} size="2xl" color="primary-strong" />
       <Text class="shrink truncate text-ios-body font-regular text-primary-strong">
-        {label()}
+        {text()}
       </Text>
     </BaseButton>
   );
@@ -454,7 +457,7 @@ function AndroidPage(props: PlatformPageProps): JSX.Element {
           {pushed() && props.nav ? (
             <IconButton
               icon={IconArrowLeft}
-              label="Back"
+              label={label('back')}
               onPress={props.nav.back}
             />
           ) : null}

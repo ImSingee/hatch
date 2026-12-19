@@ -10,6 +10,7 @@ import type { GlyphColor } from '../icons/Icon';
 import { IconArrowDown, IconArrowUp, IconMinus } from '../icons/icons.gen';
 import { Button } from '../input/Button';
 import { BODY, HeadingText, TITLE } from './Text';
+import { label } from '../core/labels';
 
 export type BadgeProps = {
   /** One or two words in sentence case: "Active", "3 due". */
@@ -107,6 +108,9 @@ export type AvatarProps = {
   size?: AvatarSize;
   /** `circle` for people (default), `tile` for things such as a project. */
   shape?: 'circle' | 'tile';
+  /** Hidden from screen readers: for an avatar beside the name it shows,
+   * inside a control that already says it. */
+  decorative?: boolean;
 };
 
 const AVATAR_SIZE: Record<AvatarSize, string> = {
@@ -165,7 +169,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
     <BaseAvatar
       src={props.src ?? null}
       name={props.name}
-      accessibilityLabel={props.name}
+      accessibilityLabel={props.decorative ? '' : props.name}
       class={`shrink-0 ${AVATAR_SIZE[size()]}`}
       imageClass={`size-full ${radius()}`}
       fallbackClass={`size-full items-center justify-center ${radius()} ${TILE_FILL[tileIndex(props.colorKey ?? props.name)]}`}
@@ -395,7 +399,7 @@ export function Skeleton(props: SkeletonProps): JSX.Element {
   if (shape() === 'circle') {
     return (
       <View
-        accessibilityLabel="Loading"
+        accessibilityLabel={label('loading')}
         class={`size-10 rounded-full ${PULSE}`}
       />
     );
@@ -403,7 +407,7 @@ export function Skeleton(props: SkeletonProps): JSX.Element {
   if (shape() === 'block') {
     return (
       <View
-        accessibilityLabel="Loading"
+        accessibilityLabel={label('loading')}
         class={`h-32 self-stretch rounded-(--radius-lg) ${PULSE}`}
       />
     );
@@ -411,7 +415,7 @@ export function Skeleton(props: SkeletonProps): JSX.Element {
   const lines = () =>
     Array.from({ length: props.lines ?? 3 }, (_, index) => index);
   return (
-    <View accessibilityLabel="Loading" class="self-stretch gap-2.5">
+    <View accessibilityLabel={label('loading')} class="self-stretch gap-2.5">
       <Each of={lines()} key="index">
         {(index) => (
           <View

@@ -91,15 +91,15 @@ describe.skipIf(!nsh)('with NSH', () => {
     );
   }, 240_000);
 
-  it('opens list items, follows their changes and keeps them across resizes', () => {
+  it('opens list items, follows their changes, keeps them across resizes and names clear buttons', () => {
     expect(run(['test', 'app/patterns.test.tsx'], fixture('patterns'))).toMatch(
-      /^ok\n[\s\S]*5 passed/,
+      /^ok\n[\s\S]*6 passed/,
     );
   }, 240_000);
 
-  it('places tiles on their grid, keeps card content and shows the page among pages', () => {
+  it('places tiles on their grid, keeps card content, shows the page among pages and fits icon tiles', () => {
     expect(run(['test', 'app/tiles.test.tsx'], fixture('tiles'))).toMatch(
-      /^ok\n[\s\S]*5 passed/,
+      /^ok\n[\s\S]*9 passed/,
     );
   }, 240_000);
 

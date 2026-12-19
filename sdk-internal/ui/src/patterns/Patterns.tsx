@@ -26,6 +26,7 @@ import { Card } from '../layout/Card';
 import { Page, SidebarToggleButton } from '../layout/Page';
 import { Grid, Row } from '../layout/Stack';
 import { PageNavContext } from '../navigation/nav-context';
+import { label } from '../core/labels';
 
 /** Every prop of a list page's row, which it passes one by one: a new
  * `ListItem` prop must be passed there too. */
@@ -77,6 +78,9 @@ export type ListDetailPageProps<T> = {
   search?: {
     value: string;
     onChange: (value: string) => void;
+    /** The field's name for screen readers, and its placeholder unless
+     * `placeholder` is given; default "Search <title>". */
+    label?: string;
     placeholder?: string;
   };
   /** What shows when there are no items. */
@@ -147,6 +151,8 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     active: () => scope.active() && wide(),
   };
   claimTitle(column, () => props.title);
+  const searchLabel = () =>
+    props.search?.label ?? `Search ${props.title.toLowerCase()}`;
 
   // `If`, not ternaries: the App passes a new `search` object and a new
   // `items` array as they change, and a ternary would rebuild the search
@@ -155,15 +161,13 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     <>
       <If when={props.search !== undefined}>
         <TextField
-          label={`Search ${props.title.toLowerCase()}`}
+          label={searchLabel()}
           labelHidden
           kind="search"
           icon={IconSearch}
           value={props.search?.value ?? ''}
           onChange={(value) => props.search?.onChange(value)}
-          placeholder={
-            props.search?.placeholder ?? `Search ${props.title.toLowerCase()}`
-          }
+          placeholder={props.search?.placeholder ?? searchLabel()}
         />
       </If>
       <If when={props.notice !== undefined}>
@@ -321,7 +325,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
                               ? IconArrowLeft
                               : IconChevronLeft
                           }
-                          label="Back"
+                          label={label('back')}
                           onPress={nav.back}
                         />
                       </View>
@@ -355,8 +359,8 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
                 else={
                   <View class="flex-1 items-center justify-center">
                     <EmptyState
-                      title="Nothing selected"
-                      description="Choose an item to see it here."
+                      title={label('nothingSelected')}
+                      description={label('nothingSelectedDescription')}
                       compact
                     />
                   </View>
@@ -406,7 +410,11 @@ export function FormPage(props: FormPageProps): JSX.Element {
         </Card>
         <Row justify="end" gap="sm">
           {props.onCancel ? (
-            <Button label="Cancel" kind="subtle" onPress={props.onCancel} />
+            <Button
+              label={label('cancel')}
+              kind="subtle"
+              onPress={props.onCancel}
+            />
           ) : null}
           <Button label={props.submitLabel} type="submit" />
         </Row>

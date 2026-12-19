@@ -17,6 +17,7 @@ import { IconAlertCircle, IconHistory } from '../icons/icons.gen';
 import { Button } from './Button';
 import { FormContext } from './form-context';
 import type { FieldValue, FormApi, FormValues } from './form-context';
+import { label } from '../core/labels';
 
 type FormField = {
   required: () => boolean;
@@ -362,7 +363,7 @@ export function Form(props: FormProps): JSX.Element {
               Restored your unsent changes.
             </Text>
             <Button
-              label="Discard"
+              label={label('discard')}
               kind="subtle"
               size="sm"
               onPress={discardDraft}

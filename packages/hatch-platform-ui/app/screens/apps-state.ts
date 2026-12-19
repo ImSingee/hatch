@@ -146,8 +146,10 @@ export function createApps(ctx: Ctx) {
     if (next.appId) {
       ended.set({ ...untracked(ended), [next.appId]: reason });
       const shown = showing.get(next.appId);
+      // Ended by signing out, the App has nothing to show again: an answer
+      // is stale, and a refusal no failure of the user's.
       if (shown?.sessionId === sessionId && shown.since === null)
-        shown.since = 'replaced';
+        shown.since = reason === 'signed_out' ? 'cancelled' : 'replaced';
     }
     forgetIfIdle();
   };
@@ -319,8 +321,9 @@ export function createApps(ctx: Ctx) {
           settle(app.id);
           return live || adopted ? answer : null;
         } catch (error) {
-          // Signed out, or the screen went: nothing failed for the user.
-          if (disposed || isCancelled(error)) return null;
+          // Signed out, the screen went, or the user closed the App: nothing
+          // failed for the user.
+          if (disposed || isCancelled(error) || cancelled()) return null;
           throw error;
         } finally {
           showing.delete(app.id);

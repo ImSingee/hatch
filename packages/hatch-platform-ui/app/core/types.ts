@@ -3,6 +3,7 @@
  * Connect JSON leaves out fields at their default (an empty list, `0`,
  * `false`, an unset message), so every reader fills them back in.
  */
+import type { MessageMode } from './account';
 import { UiError } from './errors';
 
 export type JsonValue =
@@ -76,10 +77,6 @@ export type RunTiming = {
   completedAt: string | null;
   error: string | null;
 };
-
-/** How a message sent while a run works is delivered: `queue` as its
- * own message after the reply, `steer` into the running reply. */
-export type MessageMode = 'queue' | 'steer';
 
 /** A message sent while a run worked that is not delivered yet. */
 export type PendingMessage = {

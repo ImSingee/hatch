@@ -14,8 +14,8 @@ import type {
   PendingResult,
   RunCreated,
 } from '../core/instance';
+import type { MessageMode } from '../core/account';
 import type {
-  MessageMode,
   ModelSelection,
   PendingMessage,
   PendingMessages,
