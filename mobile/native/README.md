@@ -7,7 +7,7 @@ React Native or Expo in here: the Expo app reaches it through the thin module
 
 | Path                          | What                                                                                                                                                                    |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nsh-sdk.json`                | The NSH embedding SDK: release URL and SHA-256 per platform (NSH 0.8.1).                                                                                                |
+| `nsh-sdk.json`                | The NSH embedding SDK: release URL and SHA-256 per platform (NSH 0.10.1).                                                                                               |
 | `scripts/fetch-nsh-sdk.mjs`   | Downloads and checks the SDK into `ios/vendor` and `android/vendor` (gitignored). The config plugin `mobile/plugins/with-hatch-native-runtime.cjs` runs it at prebuild. |
 | `ios/HatchAppCore`            | Swift package, Foundation only: the host bridge, the platform client, the run rules.                                                                                    |
 | `ios/HatchAppRuntime`         | Swift package: the engine manager (UIKit, NSH).                                                                                                                         |

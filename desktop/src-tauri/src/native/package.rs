@@ -94,7 +94,10 @@ pub fn load(
     assets_root: &Path,
     grants: &NativeGrants,
 ) -> Result<LoadedPackage, String> {
-    let mut loaded = nsh_engine::verify_package(store, bytes, assets_root)?;
+    // What this app's engines serve (`set_ui_sets`): a package that needs an
+    // nshm or a runtime part they lack is refused before it runs.
+    let host = nsh_platform_macos::host_profile();
+    let mut loaded = nsh_engine::verify_package(store, bytes, assets_root, &host)?;
     let expected = nsh_app_id(app_id);
     if loaded.app.id != expected {
         return Err(format!(
@@ -158,20 +161,17 @@ pub(crate) mod tests {
             capabilities: serde_json::Value,
         ) -> Vec<u8> {
             nsh_package::build(
-                &Contents {
-                    app: App {
+                &Contents::new(
+                    App {
                         id: nsh_app_id(app_id),
                         name: "Field Notes".into(),
                         version: "1.0.0".into(),
                         build,
                     },
-                    capabilities: Some(capabilities),
-                    source: "globalThis.started = true;".into(),
-                    bytecode: None,
-                    source_map: None,
-                    assets: vec![("icons/leaf.txt".into(), b"leaf".to_vec())],
-                    min_runtime: None,
-                },
+                    "globalThis.started = true;",
+                )
+                .capabilities(capabilities)
+                .asset("icons/leaf.txt", b"leaf".to_vec()),
                 &self.release,
                 &self.certificate,
             )
@@ -243,9 +243,10 @@ pub(crate) mod tests {
     }
 
     /// A package NSH 0.7.0 built and signed (`fixtures/README.md`) keeps
-    /// running after the app moves to a newer runtime: its signature, its
-    /// minimum runtime and its bytecode are accepted as they are, so
-    /// deployments made before an NSH upgrade need no new build.
+    /// running after the app moves to a newer runtime: its signature and its
+    /// minimum runtime are accepted as they are, so deployments made before
+    /// an NSH upgrade need no new build. Its bytecode is for an older engine
+    /// (NSH 0.10 moved to quickjs-jit 0.15), so the runtime runs its source.
     #[test]
     fn loads_a_package_an_earlier_nsh_release_built() {
         let dirs = dirs();
@@ -269,8 +270,8 @@ pub(crate) mod tests {
         assert_eq!(loaded.app.id, "dev.hatch.app.legacy");
         assert_eq!(loaded.app.build, 1);
         assert!(matches!(
-            loaded.bundle.code,
-            nsh_engine::BundleCode::Bytecode(_)
+            &loaded.bundle.code,
+            nsh_engine::BundleCode::Source(source) if source.contains("nsh:rt")
         ));
     }
 
@@ -355,20 +356,15 @@ pub(crate) mod tests {
             u64::MAX / 2,
         );
         let forged = nsh_package::build(
-            &Contents {
-                app: App {
+            &Contents::new(
+                App {
                     id: nsh_app_id(APP),
                     name: "x".into(),
                     version: "1.0.0".into(),
                     build: 10,
                 },
-                capabilities: None,
-                source: String::new(),
-                bytecode: None,
-                source_map: None,
-                assets: vec![],
-                min_runtime: None,
-            },
+                "",
+            ),
             &rogue,
             &forged_certificate,
         )
