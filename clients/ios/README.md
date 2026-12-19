@@ -8,6 +8,9 @@ keeps working until this client covers everything it does.
 Release builds use the Expo app's bundle id `app.hatch.mobile` (the shared
 APNs credentials are issued for it), so they install over the Expo app;
 sessions are not carried over, and the user signs in once after updating.
+On its first launch a Release build signs the Expo app's sessions out on
+their instances and deletes that app's Keychain items, retrying at later
+launches while an instance does not answer.
 Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with Keychain
 items of their own, so a development or acceptance build never replaces the
 Expo app on a Simulator or device.
@@ -45,7 +48,9 @@ a session.
 
 Debug builds take plain `http://` for an instance on this Mac's loopback
 (`http://127.0.0.1:3000`), which the Simulator reaches; Release builds take
-`https://` only.
+`https://` only, and only Debug's `App/Info.plist` (preprocessed per
+configuration) carries App Transport Security's local networking
+exception.
 
 ## The instance's package
 
@@ -57,11 +62,12 @@ still opens against the last trust material applied, and checks the
 instance in the background. A newer package runs from the next start; a
 revocation restarts the engine at once.
 
-| On the device                                    | What it holds                                                                                                       |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `Library/Caches/PlatformUI/<key>/`               | The verified packages by SHA-256, `current.json` (the description of the one a start runs) and `refused.json`.      |
-| `Application Support/Instances/<key>/trust/`     | The instance's NSH trust store (`nsh-trust.json`), the roots it was last given (`roots.json`) and the list applied. |
-| `Application Support/PlatformUI/instance-<key>/` | The platform UI's storage for the instance, shared by both copies.                                                  |
+| On the device                                     | What it holds                                                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `Library/Caches/PlatformUI/<key>/`                | The verified packages by SHA-256, `current.json` (the description of the one a start runs) and `refused.json`.      |
+| `Application Support/Instances/<key>/trust/`      | The instance's NSH trust store (`nsh-trust.json`), the roots it was last given (`roots.json`) and the list applied. |
+| `Application Support/PlatformUI/instance-<key>/`  | The platform UI's storage for the instance, shared by both copies.                                                  |
+| `Library/Caches/PlatformUIEngine/instance-<key>/` | NSH's caches for the instance's engine.                                                                             |
 
 NSH's Swift API records a package's build when it opens it, so a
 downloaded package is first opened in a throwaway copy of the trust store
@@ -71,7 +77,7 @@ build waiting for the next start does not stop it. A package that fails a
 check, or does not call `hello` (an error first, a major the host does not
 serve, or nothing within 20 seconds), runs no more and is not downloaded
 again until the instance serves another or the app is updated
-(`refused.json`). Removing an instance deletes all three. Me → This app → Interface version tells the copies apart: the
+(`refused.json`). Removing an instance deletes all four. Me → This app → Interface version tells the copies apart: the
 built-in copy shows `1.0.0`, the instance's package its signed version
 (`0.1.0+hostapi.1.5.<commit>`).
 
@@ -84,5 +90,8 @@ cd clients/ios/HatchShellCore && swift test
 after `scripts/build.sh prepare`: one test checks the narrowed grants
 against the built-in UI's grant, which `prepare` builds.
 
-CI runs these and the Simulator build on macOS (`ios-client` in
-`.github/workflows/ci.yml`).
+CI runs these and the Debug and Release Simulator builds on macOS
+(`.github/workflows/ios-client.yml`), for changes to the client, the phone
+runtime it links and the platform UI it ships. `scripts/build.sh build`
+builds again without preparing; `HATCH_IOS_CONFIGURATION=Release` builds
+Release.

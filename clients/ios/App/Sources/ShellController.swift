@@ -157,13 +157,12 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             next.stop()
             engine = nil
             if case .signedIn(let origin) = role {
-                // The instance's package that cannot start is dropped; then
-                // the built-in copy, then the picker.
-                if case .instance(_, let info) = choice {
-                    packages?.refuse(origin, sha256: info.sha256)
-                    return run(role, .builtIn)
-                }
-                return start(.picker)
+                // Nothing here is the package's fault (the host's storage or
+                // grant): the built-in copy, then the picker.
+                if case .instance = choice { return run(role, .builtIn) }
+                instances.couldNotStart(origin)
+                start(.picker)
+                return couldNotOpen(origin, because: error)
             }
             failure.text = "Hatch could not start. Reinstall the app."
             failure.isHidden = false
@@ -217,12 +216,15 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     // MARK: - InstanceHostDelegate
 
     func instanceHost(start role: HostContract.Role) {
-        // After the call that asked has answered.
+        // After the call that asked has its answer, and on a later turn, so
+        // the engine that asked receives it before it stops.
         pending = role
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let role = self.pending else { return }
-            self.pending = nil
-            self.start(role)
+        CallScope.afterReply {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let role = self.pending else { return }
+                self.pending = nil
+                self.start(role)
+            }
         }
     }
 
@@ -235,7 +237,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func instanceHost(removed origin: String) {
-        try? FileManager.default.removeItem(at: BuiltInPlatformUI.storage(of: origin))
+        for directory in BuiltInPlatformUI.directories(of: origin) { try? FileManager.default.removeItem(at: directory) }
         packages?.remove(origin)
         let trust = trusts.removeValue(forKey: origin)
         let directory = instanceDirectory(origin)
@@ -256,6 +258,19 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             return true
         }
         return await UIApplication.shared.open(url)
+    }
+
+    /// Tells the user, over the picker, why the instance did not open.
+    private func couldNotOpen(_ origin: String, because error: Error) {
+        let name = URL(string: origin)?.host ?? origin
+        let alert = UIAlertController(
+            title: "Couldn't open \(name)",
+            message: "Hatch could not start this instance's interface (\(String(describing: error))). "
+                + "You are still signed in: choose it to try again, or update the app.",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        // After the picker's own start, on a later turn.
+        DispatchQueue.main.async { [weak self] in self?.topmost.present(alert, animated: true) }
     }
 
     func showLicenses() -> Bool {

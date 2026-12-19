@@ -1,3 +1,5 @@
+import HatchAppCore
+import HatchShellCore
 import UIKit
 
 @main
@@ -35,6 +37,26 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         self.window = window
         self.shell = shell
+        retireExpoSessions()
+    }
+
+    /// Release builds replace the Expo app under its identifier: its
+    /// sessions are revoked and its Keychain items deleted, retried at each
+    /// launch until nothing is left. Its items open only while the device is
+    /// unlocked, so a launch without protected data tries nothing.
+    private func retireExpoSessions() {
+        #if !DEBUG
+            let done = "expoSessionsRetired"
+            guard !UserDefaults.standard.bool(forKey: done), UIApplication.shared.isProtectedDataAvailable else {
+                return
+            }
+            Task { @MainActor in
+                let client = InstanceClient(transport: URLSessionTransport())
+                if await ExpoSessions.retire(keychain: SecurityKeychain(), client: client) {
+                    UserDefaults.standard.set(true, forKey: done)
+                }
+            }
+        #endif
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {

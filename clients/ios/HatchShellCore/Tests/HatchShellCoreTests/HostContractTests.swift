@@ -52,12 +52,6 @@ final class HostContractTests: XCTestCase {
         // A capability the host does not implement is neither listed nor answered.
         XCTAssertFalse(HostContract.allows(.urlOpen, role: .picker, implemented: []))
         XCTAssertTrue(HostContract.allows(.hello, role: .picker, implemented: []))
-        // The grant of a signed-in engine leaves the picker's calls out.
-        let grant = HostContract.Call.allCases.map(\.rawValue)
-        XCTAssertEqual(HostContract.grantedCalls(grant, role: .picker), grant)
-        let narrowed = HostContract.grantedCalls(grant, role: .signedIn(origin: "https://a.test"))
-        XCTAssertFalse(narrowed.contains("hatch.host.instances.list"))
-        XCTAssertTrue(narrowed.contains("hatch.host.instances.choose"))
     }
 
     func testHelloAnswersTheMajorItServesAndTheRolesCapabilities() {

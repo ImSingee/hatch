@@ -75,6 +75,9 @@ public final class InstanceHost {
 
     private var attempt: Attempt?
     private var attempts = 0
+    /// Work the host started and does not wait for: sign-ins it follows and
+    /// sessions it gives back.
+    private var background: [Task<Void, Never>] = []
 
     public init(
         storage: InstanceStorage, client: InstanceClient, clock: HostClock = SystemClock(),
@@ -122,6 +125,15 @@ public final class InstanceHost {
         let entry = saved.instances.remove(at: at)
         saved.instances.insert(entry, at: 0)
         saved.current = origin
+    }
+
+    /// The instance's signed-in engine could not start: it is no longer the
+    /// one the host runs, at launch or in the picker's list, and keeps its
+    /// session for the user to try again.
+    public func couldNotStart(_ origin: String) {
+        guard saved.current == origin else { return }
+        saved.current = nil
+        persist()
     }
 
     /// The engine to start at launch: the instance used last if it has a
@@ -228,7 +240,7 @@ public final class InstanceHost {
         if saved.current == origin { saved.current = nil }
         // A session saved while the sign-out waited on the instance.
         if let late = storage.token(for: origin) {
-            Task { [client] in await client.revoke(origin, token: late) }
+            run { [client] in await client.revoke(origin, token: late) }
         }
         storage.setToken(nil, for: origin)
         persist()
@@ -265,7 +277,7 @@ public final class InstanceHost {
                 : error("refused", "The instance did not start a sign-in. It may be too old for this app.")
         }
         let expiresAt = clock.now().addingTimeInterval(TimeInterval(code.expiresIn))
-        Task { [weak self] in
+        run { [weak self] in
             await self?.follow(id: id, origin: origin, code: code, expiresAt: expiresAt)
         }
         return [
@@ -357,7 +369,7 @@ public final class InstanceHost {
         }
         // A session the instance still had for this device is replaced.
         if let previous, previous != token {
-            Task { [client] in await client.revoke(origin, token: previous) }
+            run { [client] in await client.revoke(origin, token: previous) }
         }
         saved.instances[at].user = user
         saved.instances[at].expired = false
@@ -368,4 +380,20 @@ public final class InstanceHost {
     }
 
     private func void(_: Bool) {}
+
+    private func run(_ work: @escaping @MainActor () async -> Void) {
+        background.removeAll { $0.isCancelled }
+        // Not part of the engine call that started it.
+        background.append(Task { await CallScope.$current.withValue(nil) { await work() } })
+    }
+
+    /// Waits until the work the host started has finished, including work
+    /// that work started.
+    func settled() async {
+        while !background.isEmpty {
+            let running = background
+            background.removeAll()
+            for task in running { await task.value }
+        }
+    }
 }

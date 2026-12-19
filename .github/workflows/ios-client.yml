@@ -1,0 +1,100 @@
+name: iOS Client
+
+# Tests the iOS client's host logic (clients/ios/HatchShellCore) and builds
+# the app (clients/ios) for the Simulator in Debug and Release, each time a
+# change lands on master and on a pull request that changes the client, the
+# phone runtime it links (mobile/native), the platform UI it ships
+# (packages/hatch-platform-ui and the SDK code it builds from) or the
+# dependencies that build it.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths:
+      - 'clients/ios/**'
+      - 'mobile/native/**'
+      - 'packages/hatch-platform-ui/**'
+      - 'packages/hatch-platform-api/**'
+      - 'packages/hatch-design-tokens/**'
+      - 'sdk-internal/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/ios-client.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-client:
+    name: iOS client
+    # The NSH SDK's Swift interface needs the Swift 6.4 compiler of Xcode
+    # 27, which GitHub ships on its own image rather than on macos-latest.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      HATCH_NSH_SDK_CACHE: ${{ github.workspace }}/.nsh-sdk-cache
+      XCODEGEN_VERSION: 2.49.0
+      XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+          cache: 'pnpm'
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+          xcrun swift --version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The release the project file is written for, checked against its
+      # published digest.
+      - name: Install xcodegen
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+
+      # The NSH SDK archives, fetched again only when the pins change.
+      - name: Cache the NSH SDK
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.HATCH_NSH_SDK_CACHE }}
+          key: nsh-sdk-${{ runner.os }}-${{ hashFiles('mobile/native/nsh-sdk.json') }}
+
+      # The built-in platform UI built with the SDK's NSH, and the project.
+      - name: Prepare the built-in platform UI
+        run: clients/ios/scripts/build.sh prepare
+
+      # The host logic: saved instances, the native sign-in, which calls each
+      # engine may make (against the grant just built), the instance's
+      # package, and the origins the UI writes.
+      - name: Swift tests
+        working-directory: clients/ios/HatchShellCore
+        run: swift test
+
+      - name: Build for the Simulator (Debug)
+        run: clients/ios/scripts/build.sh build
+
+      - name: Build for the Simulator (Release)
+        run: clients/ios/scripts/build.sh build
+        env:
+          HATCH_IOS_CONFIGURATION: Release

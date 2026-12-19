@@ -114,7 +114,8 @@ public struct InstanceClient: Sendable {
             headers: ["content-type": "application/json"], body: body, timeout: Self.requestTimeout)
         guard let response = try? await transport.send(request) else { return .unavailable }
         let value = object(response.body)
-        if let token = value?["access_token"] as? String {
+        // A token counts only in an answer that grants it.
+        if (200..<300).contains(response.status), let token = value?["access_token"] as? String {
             return SessionToken.isValid(token) ? .approved(token: token) : .failed
         }
         switch value?["error"] as? String {

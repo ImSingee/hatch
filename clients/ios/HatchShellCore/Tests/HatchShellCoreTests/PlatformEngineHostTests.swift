@@ -100,7 +100,7 @@ final class PlatformEngineHostTests: XCTestCase {
         picker.stop()
         // The approval that lands afterwards switches nothing.
         instance.polls = [json(200, ["access_token": "token-late"])]
-        for _ in 0..<50 { await Task.yield() }
+        await instances.settled()
         XCTAssertTrue(delegate.started.isEmpty)
         XCTAssertEqual(storage.tokens[origin], "token-1")
     }
@@ -131,6 +131,13 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(
             signedInHello["capabilities"] as? [String],
             ["url.open", "session.signOut", "theme", "language", "licenses", "instances.choose"])
+        // An App host call this host does not serve answers with the flat
+        // envelope of `docs/app-native-runtime.md`, not a rejection.
+        let opened = try await object(signedIn, .navOpen, ["url": "/apps/notes"])
+        XCTAssertEqual(opened["ok"] as? Bool, false)
+        XCTAssertEqual(opened["code"] as? String, "unimplemented")
+        XCTAssertNotNil(opened["message"] as? String)
+        XCTAssertNil(opened["error"])
     }
 
     func testThePickerGetsNoSessionAndOnlyItHearsSignInsEnd() async throws {
@@ -166,6 +173,23 @@ final class PlatformEngineHostTests: XCTestCase {
         let listed = (instances.list()["instances"] as? [[String: Any]])?.first
         XCTAssertEqual(listed?["origin"] as? String, origin)
         XCTAssertTrue(listed?["user"] is NSNull)
+    }
+
+    func testAnEngineHasItsAnswerBeforeItIsReplaced() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        await engine.reply(
+            .sessionSignOut, nil, resolve: { [delegate] in delegate!.log.append("answered \(String(describing: $0))") },
+            reject: { XCTFail($0) })
+        XCTAssertEqual(delegate.log.count, 2, "\(delegate.log)")
+        XCTAssertTrue(delegate.log.first?.hasPrefix("answered") == true, "\(delegate.log)")
+        XCTAssertEqual(delegate.log.last, "start picker")
+        // A sign-in the picker began outlives the call: its approval still
+        // starts the instance.
+        let picker = self.engine(.picker)
+        await picker.reply(.signInBegin, ["origin": origin], resolve: { _ in }, reject: { XCTFail($0) })
+        instance.polls = [json(200, ["access_token": "token-2"])]
+        await instances.settled()
+        XCTAssertEqual(delegate.started.last, .signedIn(origin: origin))
     }
 
     func testARefusedTokenEndsTheSessionOnlyWhenItIsTheSavedOne() async throws {
@@ -261,7 +285,23 @@ final class PlatformEngineHostTests: XCTestCase {
         let picker = try read(PlatformGrant.narrowed(builtIn, role: .picker))
         XCTAssertEqual((picker["network"] as? [String: Any])?["hosts"] as? [String], [])
         XCTAssertNil(picker["webview"])
-        XCTAssertTrue((picker["host"] as? [String])?.contains("hatch.host.instances.list") == true)
+        // Each grant names exactly the calls the role is handled for: the
+        // picker gets no signed-in call, neither role a call not served.
+        let original = try read(String(decoding: builtIn, as: UTF8.self))
+        let builtInCalls = try XCTUnwrap(original["host"] as? [String])
+        for role in [HostContract.Role.picker, .signedIn(origin: "https://hatch.example.com")] {
+            let granted = try XCTUnwrap(try read(PlatformGrant.narrowed(builtIn, role: role))["host"] as? [String])
+            let handled = PlatformEngineHost.handled(for: role).map(\.rawValue)
+            XCTAssertEqual(Set(granted), Set(handled), "\(role)")
+            XCTAssertEqual(granted, builtInCalls.filter(handled.contains), "\(role)")
+        }
+        let pickerCalls = try XCTUnwrap(picker["host"] as? [String])
+        XCTAssertTrue(pickerCalls.contains("hatch.host.instances.list"))
+        for absent in ["hatch.host.session.signOut", "hatch.host.instances.choose", "hatch.host.theme.changed",
+            "hatch.host.apps.open", "hatch.host.widgets.units", "hatch.host.camera.capture", "hatch.host.push.get"]
+        {
+            XCTAssertFalse(pickerCalls.contains(absent), absent)
+        }
         func network(_ origin: String) throws -> [String: Any] {
             let grant = try read(PlatformGrant.narrowed(builtIn, role: .signedIn(origin: origin)))
             return try XCTUnwrap(grant["network"] as? [String: Any])
@@ -289,8 +329,8 @@ final class PlatformEngineHostTests: XCTestCase {
         let calls = try XCTUnwrap(signedIn["host"] as? [String])
         XCTAssertFalse(calls.contains { HostContract.Call(rawValue: $0)?.pickerOnly == true })
         XCTAssertTrue(calls.contains("hatch.host.instances.choose"))
+        XCTAssertFalse(calls.contains("hatch.host.apps.open"))
         // Everything else is the built-in grant as it is.
-        let original = try read(String(decoding: builtIn, as: UTF8.self))
         for key in original.keys where !["network", "webview", "host"].contains(key) {
             XCTAssertEqual(
                 try JSONSerialization.data(withJSONObject: [signedIn[key]!], options: .sortedKeys),

@@ -58,3 +58,43 @@ final class KeychainStorage: InstanceStorage {
         if status != errSecSuccess { Self.log.error("cannot keep a session: OSStatus \(status, privacy: .public)") }
     }
 }
+
+/// The Keychain items another app under this identifier left: the Expo
+/// app's (`ExpoSessions`).
+struct SecurityKeychain: LegacyKeychain {
+    func items(service: String) -> [(account: String, value: Data)] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+            kSecReturnAttributes as String: true,
+            kSecReturnData as String: true,
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+            let found = result as? [[String: Any]]
+        else { return [] }
+        return found.compactMap { item in
+            // `expo-secure-store` writes the account as data.
+            let account =
+                (item[kSecAttrAccount as String] as? Data).map { String(decoding: $0, as: UTF8.self) }
+                ?? item[kSecAttrAccount as String] as? String
+            guard let account, let value = item[kSecValueData as String] as? Data else { return nil }
+            return (account, value)
+        }
+    }
+
+    func delete(service: String, account: String) {
+        for written in [Data(account.utf8) as Any, account as Any] {
+            SecItemDelete(
+                [
+                    kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                    kSecAttrAccount as String: written,
+                ] as CFDictionary)
+        }
+    }
+
+    func deleteAll(service: String) {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
+    }
+}

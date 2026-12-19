@@ -5,6 +5,7 @@ import Foundation
 /// the package's own declaration, narrowed for the engine's role
 /// (`docs/platform-ui-host.md`, "The grant it runs under"). Narrowing only
 /// removes: it never adds a capability the built-in grant lacks.
+@MainActor
 public enum PlatformGrant {
     public struct Unreadable: Error, Equatable {
         public let path: String
@@ -12,6 +13,10 @@ public enum PlatformGrant {
 
     /// `builtIn` narrowed for `role`, as JSON for `NshAppView.grantCapabilities`.
     ///
+    /// - Each engine's grant names only the host calls its role may make
+    ///   (`PlatformEngineHost.handled(for:)`), so NSH refuses any other
+    ///   before it reaches the host: a second wall behind the host's own
+    ///   refusal.
     /// - The picker reaches no instance itself (the host runs its sign-in) and
     ///   shows no web content: no network host and no web views.
     /// - A signed-in engine reaches only its own instance (its scheme, host
@@ -22,7 +27,8 @@ public enum PlatformGrant {
             throw Unreadable(path: "capabilities")
         }
         guard let calls = caps["host"] as? [String] else { throw Unreadable(path: "host") }
-        caps["host"] = HostContract.grantedCalls(calls, role: role)
+        let handled = Set(PlatformEngineHost.handled(for: role).map(\.rawValue))
+        caps["host"] = calls.filter(handled.contains)
         var network = caps["network"] as? [String: Any] ?? [:]
         // No host as a whole: NSH matches `hosts` without scheme or port.
         network["hosts"] = [String]()

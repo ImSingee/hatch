@@ -17,24 +17,36 @@ enum BuiltInPlatformUI {
             .flatMap { try? Data(contentsOf: $0) }
     }
 
-    /// The platform UI's storage: one directory per instance origin, and one
-    /// of its own for the picker, so no engine sees another instance's.
-    static func storage(for role: HostContract.Role) -> URL {
-        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("PlatformUI", isDirectory: true)
-        switch role {
-        case .picker: return root.appendingPathComponent("picker", isDirectory: true)
-        case .signedIn(let origin): return storage(of: origin, in: root)
-        }
+    /// The platform UI's storage (Application Support) and NSH's caches for
+    /// it (Caches): one directory per instance origin, and one of each for
+    /// the picker, so no engine sees another instance's.
+    static func storage(for role: HostContract.Role) -> URL { directory(for: role, in: storageRoot) }
+    static func cache(for role: HostContract.Role) -> URL { directory(for: role, in: cacheRoot) }
+
+    /// Both of an instance's directories, which go with it.
+    static func directories(of origin: String) -> [URL] {
+        [storageRoot, cacheRoot].map { directory(for: .signedIn(origin: origin), in: $0) }
     }
 
-    static func storage(of origin: String, in root: URL? = nil) -> URL {
-        let root =
-            root
-            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    private static var storageRoot: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PlatformUI", isDirectory: true)
-        let key = URL(string: origin).map(InstanceKey.of) ?? "invalid"
-        return root.appendingPathComponent("instance-\(key)", isDirectory: true)
+    }
+
+    /// Not `Caches/PlatformUI`, which holds the instances' packages.
+    private static var cacheRoot: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("PlatformUIEngine", isDirectory: true)
+    }
+
+    private static func directory(for role: HostContract.Role, in root: URL) -> URL {
+        switch role {
+        case .picker:
+            return root.appendingPathComponent("picker", isDirectory: true)
+        case .signedIn(let origin):
+            let key = URL(string: origin).map(InstanceKey.of) ?? "invalid"
+            return root.appendingPathComponent("instance-\(key)", isDirectory: true)
+        }
     }
 }
 
@@ -77,11 +89,12 @@ final class PlatformEngine: EngineEvents {
         let storage = BuiltInPlatformUI.storage(for: host.role)
         try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
         view.storageDirectory = storage
+        view.cacheOptions = NshCacheOptions(location: .directory(BuiltInPlatformUI.cache(for: host.role)))
         try view.grantCapabilities(PlatformGrant.narrowed(grant, role: host.role))
         for call in host.handled {
-            view.handle(call.rawValue) { [weak host] data in
-                guard let host else { throw PlatformEngineHost.Refusal(message: "The engine stopped.") }
-                return try await host.answer(call, data)
+            view.handle(call.rawValue) { [weak host] data, reply in
+                guard let host else { return reply.reject("The engine stopped.") }
+                Task { await host.reply(call, data, resolve: reply.resolve, reject: reply.reject) }
             }
         }
         host.start()

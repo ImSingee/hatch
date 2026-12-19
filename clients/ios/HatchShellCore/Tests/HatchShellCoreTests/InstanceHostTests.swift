@@ -177,9 +177,25 @@ final class InstanceHostTests: XCTestCase {
         // Signing in again replaces the session and revokes the old one.
         instance.polls = [json(200, ["access_token": "token-2"])]
         _ = try await signIn(host)
-        try await Task.sleep(nanoseconds: 50_000_000)
+        await host.settled()
         XCTAssertEqual(storage.tokens[Self.origin], "token-2")
         XCTAssertEqual(instance.revoked, ["token-1"])
+    }
+
+    func testAnInstanceThatCouldNotStartIsNoLongerTheCurrentOne() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        XCTAssertEqual(host.launchRole, .signedIn(origin: Self.origin))
+        host.couldNotStart(Self.origin)
+        XCTAssertTrue(host.list()["current"] is NSNull)
+        XCTAssertEqual(host.launchRole, .picker)
+        // Still signed in, and so after a relaunch.
+        XCTAssertNotNil(host.session(for: Self.origin))
+        let relaunched = self.host()
+        XCTAssertEqual(relaunched.launchRole, .picker)
+        XCTAssertNotNil(relaunched.session(for: Self.origin))
     }
 
     func testRefusesASignInPageThatIsNotTheInstancesOwn() async throws {
@@ -211,6 +227,8 @@ final class InstanceHostTests: XCTestCase {
             (json(400, ["error": "expired_token"]), "expired"),
             (json(400, ["error": "invalid_grant"]), "failed"),
             (json(200, ["access_token": "has space"]), "failed"),
+            // A token outside an answer that grants it.
+            (json(400, ["access_token": "token-unearned"]), "failed"),
         ]
         for (poll, outcome) in cases {
             let host = host()
@@ -250,7 +268,7 @@ final class InstanceHostTests: XCTestCase {
         let id = try XCTUnwrap(attempt["attemptId"] as? String)
         instance.polls = [json(200, ["access_token": "token-late"])]
         host.cancelSignIn(id)
-        for _ in 0..<20 { await Task.yield() }
+        await host.settled()
         XCTAssertNil(storage.tokens[Self.origin])
         XCTAssertEqual(delegate.ended.count, 2)
         XCTAssertTrue(delegate.started.isEmpty)
