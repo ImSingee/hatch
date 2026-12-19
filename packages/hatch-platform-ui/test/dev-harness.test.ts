@@ -20,7 +20,6 @@ const AVERY = { id: 'u1', name: 'Avery Example', email: 'avery@example.test' };
 
 const state = vi.hoisted(() => ({
   storage: new Map<string, string>(),
-  seed: null as unknown,
 }));
 
 vi.mock('nsh', () => ({
@@ -37,12 +36,6 @@ vi.mock('nsh', () => ({
     setItem: async (key: string, value: string) => {
       state.storage.set(key, value);
     },
-  },
-}));
-
-vi.mock('../app/dev/instance.gen', () => ({
-  get DEV_INSTANCE() {
-    return state.seed;
   },
 }));
 
@@ -95,7 +88,6 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 beforeEach(() => {
   state.storage.clear();
-  state.seed = null;
   for (const mock of Object.values(instance)) mock.mockReset();
   instance.revokeSession.mockResolvedValue(true);
 });
@@ -165,8 +157,8 @@ describe('the dev harness', () => {
   });
 
   it('does not bring the seed back once the user removed every instance', async () => {
-    state.seed = { origin: A, token: 'seed-token', user: AVERY };
-    const first = createHarness();
+    const seed = { origin: A, token: 'seed-token', user: AVERY };
+    const first = createHarness(seed);
     await first.loaded;
     expect(first.session(A)?.token).toBe('seed-token');
     expect(await first.instances.remove(A)).toBe(true);
@@ -177,7 +169,7 @@ describe('the dev harness', () => {
     );
     await settle();
     // The next start reads what the harness saved: nothing.
-    const next = createHarness();
+    const next = createHarness(seed);
     await next.loaded;
     expect(await next.instances.list()).toEqual({
       instances: [],

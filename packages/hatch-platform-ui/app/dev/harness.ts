@@ -25,7 +25,6 @@ import type {
   SignInEndedEvent,
   SignInOutcome,
 } from '../host/contract';
-import { DEV_INSTANCE } from './instance.gen';
 import {
   platformUiMajor,
   pollDeviceToken,
@@ -104,9 +103,10 @@ function read(value: unknown): Saved {
   };
 }
 
-/** The harness: it loads what it saved, or what `pnpm platform-ui:sign-in`
- * wrote when it saved nothing yet, then starts the first engine. */
-export function createHarness(): Harness {
+/** The harness: it loads what it saved, or `seed` (what
+ * `pnpm platform-ui:sign-in` wrote, `dev/instance.gen.ts`) when it saved
+ * nothing yet, then starts the first engine. */
+export function createHarness(seed: unknown = null): Harness {
   let saved: Saved = { instances: [], current: null };
   const persist = () => {
     Storage.setItem(STORAGE_KEY, JSON.stringify(saved)).catch(
@@ -147,18 +147,18 @@ export function createHarness(): Harness {
         `platform-ui dev: saved instances unreadable: ${String(error)}`,
       );
     }
-    const seed = DEV_INSTANCE ? readSession(DEV_INSTANCE) : null;
-    if (!savedBefore && seed)
+    const session = seed ? readSession(seed) : null;
+    if (!savedBefore && session)
       saved = {
         instances: [
           {
-            origin: seed.origin,
-            token: seed.token,
-            user: seed.user,
+            origin: session.origin,
+            token: session.token,
+            user: session.user,
             expired: false,
           },
         ],
-        current: seed.origin,
+        current: session.origin,
       };
     const first = saved.current ? find(saved.current) : null;
     if (first?.token && !first.expired)
