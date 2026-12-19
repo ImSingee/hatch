@@ -390,7 +390,13 @@ export function PendingTray(props: { chat: ChatState }) {
   const editing = signal<PendingMessage | null>(null);
   const text = signal('');
   /** Why the last save failed, said in the dialog the user is in. */
-  const failed = signal<string | null>(null);
+  const failed = signal<unknown>(null);
+  /** Says a failure where the user will see it: in the dialog while it is
+   * open on the message, else above the composer. */
+  const fail = (message: PendingMessage, error: unknown) => {
+    if (untracked(editing) === message) failed.set(error);
+    else chat.report(() => t('chat.pending.failed'), error);
+  };
   const startEdit = (message: PendingMessage) => {
     text.set(message.text);
     failed.set(null);
@@ -408,9 +414,7 @@ export function PendingTray(props: { chat: ChatState }) {
         // with the text, to save again.
         if (saved && untracked(editing) === message) editing.set(null);
       },
-      (error) => {
-        if (untracked(editing) === message) failed.set(errorText(error));
-      },
+      (error) => fail(message, error),
     );
   };
   // A message the run took in while it was being edited can change no more.
@@ -426,9 +430,15 @@ export function PendingTray(props: { chat: ChatState }) {
     );
   };
   // Its edit ends with it, so the dialog does not open again by itself when
-  // the instance hands the message back.
+  // the instance hands the message back. A failure the dialog said goes on
+  // being said above the composer (most often the run taking the message
+  // is why the save failed).
   effect(() => {
-    if (editing() && !stillEditable()) editing.set(null);
+    if (!editing() || stillEditable()) return;
+    const error = untracked(failed);
+    failed.set(null);
+    editing.set(null);
+    if (error !== null) chat.report(() => t('chat.pending.failed'), error);
   });
   return (
     <If when={chat.pending().messages.length > 0}>
@@ -489,7 +499,7 @@ export function PendingTray(props: { chat: ChatState }) {
           />
           <If when={failed() !== null}>
             <Text size="sm" tone="danger" selectable>
-              {failed()}
+              {errorText(failed())}
             </Text>
           </If>
         </Dialog>

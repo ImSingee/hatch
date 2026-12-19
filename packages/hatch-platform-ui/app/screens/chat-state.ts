@@ -200,6 +200,10 @@ export function createChat(
   const clockOffset = signal(0);
   let alive = true;
   let following: string | null = null;
+  /** The run whose requests take typed values: the one followed, until
+   * its stream ends. A request still shown after that (until the chat is
+   * read again) waits no more. */
+  let envRun: string | null = null;
   let controller: AbortController | null = null;
   /** The draft last sent and its id: every send of an unchanged draft
    * carries the same id, so the instance takes it once; a changed draft is
@@ -444,6 +448,7 @@ export function createChat(
     // One run works at a time: a run followed now means any other ended,
     // and what was typed for it goes.
     forgetEnvDrafts((draft) => draft.runId !== runId);
+    envRun = runId;
     controller?.abort();
     const own = new AbortController();
     controller = own;
@@ -534,6 +539,7 @@ export function createChat(
     if (!alive || own.signal.aborted) return;
     // The run ended, or this user can no longer see it: its requests wait
     // no more.
+    if (envRun === runId) envRun = null;
     forgetEnvDrafts((draft) => draft.runId === runId);
     onChange();
     await settle(runId);
@@ -1023,10 +1029,9 @@ export function createChat(
     }
   }
 
-  /** One change to the tray at a time; the chat is read after it, and
-   * after a failure (the message may have been delivered meanwhile). */
-  /** Makes one change to the tray at a time: `false` when another was on
-   * its way, so this one was not sent. */
+  /** One change to the tray at a time: `false` when another was on its
+   * way, so this one was not sent. The chat is read after it, and after a
+   * failure (the message may have been delivered meanwhile). */
   async function changeTray(
     change: () => Promise<PendingResult>,
   ): Promise<boolean> {
@@ -1065,6 +1070,7 @@ export function createChat(
   ) {
     const drafts = untracked(envDrafts);
     const { runId, requestId } = request;
+    if (runId !== envRun) return;
     envDrafts.set({
       ...drafts,
       [requestId]: change(

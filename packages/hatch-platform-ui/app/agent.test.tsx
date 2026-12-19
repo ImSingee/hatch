@@ -2604,3 +2604,41 @@ test('reads a chat less often while its automatic retry is overdue', async () =>
   expect(reads() - before).toBeLessThanOrEqual(9);
   expect(reads() - before).toBeGreaterThanOrEqual(5);
 });
+
+test('says a save failed when the run took the message meanwhile', async () => {
+  const tray = { paused: false, messages: [waiting('p1', 'Water them.')] };
+  const chat = { ...quietChat(), pending: tray };
+  const server = chatServer(
+    chat,
+    {},
+    {
+      'PATCH /api/agent/sessions/c1/pending/p1': () => {
+        // The run took the message in before the edit arrived.
+        tray.messages = [waiting('p1', 'Water them.', 'queue', 'claimed')];
+        return { delay: 3000, status: 409, body: { code: 'conflict' } };
+      },
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.press('label:Message actions');
+  await app.press('text:Edit message');
+  await app.clear('label:Message text');
+  await app.type('label:Message text', 'Water the bean rows.');
+  await app.press('text:Save');
+  await app.clock?.runFor(4000);
+  await app.clock?.runFor(4000);
+  // The dialog went with the message; why the edit was not saved stays.
+  expect(app.shows('label:Message text')).toBe(false);
+  await app.waitFor('text:Could not change the message');
+  expect(
+    app.shows('text:The chat changed meanwhile. Check it and try again.'),
+  ).toBe(true);
+});

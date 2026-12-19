@@ -3,7 +3,7 @@
  * the NSH tests cannot show, since their stubs answer a request whole, is
  * a stream the instance holds open, as it does while a run waits.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Instance } from '../app/core/instance';
 import { createChat } from '../app/screens/chat-state';
 import type { Ctx } from '../app/screens/context';
@@ -38,59 +38,40 @@ vi.mock('../app/screens/context', async () => ({
 
 const ORIGIN = 'https://hatch.example.test';
 
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+  });
+});
+
 afterEach(() => {
   for (const dispose of disposers.splice(0)) dispose();
+  vi.useRealTimers();
 });
+
+/** Lets every answer and timer due in the next `ms` run. */
+const pass = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
 const sse = (packets: unknown[]) =>
   new TextEncoder().encode(
     packets.map((packet) => `data: ${JSON.stringify(packet)}\n\n`).join(''),
   );
 
-/** A response whose events arrive (`later` ones when `release` says) and
- * whose body then stays open until the request is aborted, as a run that
- * waits sends only heartbeats. */
-function held(
-  signal: AbortSignal,
-  packets: unknown[],
-  later?: { packets: unknown[]; release: Promise<void> },
-): Response {
-  return new Response(
-    new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(sse(packets));
-        void later?.release.then(() => controller.enqueue(sse(later.packets)));
-        signal.addEventListener('abort', () =>
-          controller.error(new DOMException('Aborted', 'AbortError')),
-        );
-      },
-    }),
-    { headers: { 'content-type': 'text/event-stream' } },
-  );
-}
+/** One connection to the run's events, held open until the test ends it
+ * (`end`) or the chat aborts it, as a run that waits sends only
+ * heartbeats. */
+type Connection = {
+  after: number;
+  push: (...packets: unknown[]) => void;
+  end: () => void;
+};
 
-const ASKED = [
-  { seq: 1, event: { type: 'assistant_start' } },
-  {
-    seq: 2,
-    event: {
-      type: 'ask',
-      askId: 'a1',
-      questions: [
-        {
-          id: 'q1',
-          prompt: 'Which bed?',
-          allowMultiple: false,
-          options: [{ id: 'o1', label: 'North' }],
-        },
-      ],
-    },
-  },
-];
-
-function chatWith(
-  stream: (after: number, signal: AbortSignal) => Response,
-): ReturnType<typeof createChat> {
+/** A chat whose run `r1` the test streams, each connection in `connects`
+ * as it opens; after `refuse`, the run is one this user can no longer
+ * see. */
+function chatWith() {
+  const connects: Connection[] = [];
+  let refused = false;
   const instance = new Instance({
     origin: ORIGIN,
     token: () => 't0k3n',
@@ -98,7 +79,27 @@ function chatWith(
       const url = String(input);
       const signal = init?.signal as AbortSignal;
       const events = /\/runs\/r1\/events\?after=(\d+)$/.exec(url);
-      if (events) return stream(Number(events[1]), signal);
+      if (events) {
+        if (refused)
+          return Response.json({ code: 'not_found' }, { status: 404 });
+        let controller!: ReadableStreamDefaultController<Uint8Array>;
+        const body = new ReadableStream<Uint8Array>({
+          start(started) {
+            controller = started;
+            signal.addEventListener('abort', () =>
+              started.error(new DOMException('Aborted', 'AbortError')),
+            );
+          },
+        });
+        connects.push({
+          after: Number(events[1]),
+          push: (...packets) => controller.enqueue(sse(packets)),
+          end: () => controller.close(),
+        });
+        return new Response(body, {
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
       if (url.endsWith('/GetSession'))
         return Response.json({
           session: {
@@ -131,61 +132,160 @@ function chatWith(
     token: () => 't0k3n',
     user: { id: 'u1', name: 'Avery Example', email: 'avery@example.test' },
   } as unknown as Ctx;
-  return createChat(ctx, 'c1', () => undefined);
+  const chat = createChat(ctx, 'c1', () => undefined);
+  return {
+    chat,
+    connects,
+    refuse: () => {
+      refused = true;
+    },
+  };
 }
 
-const reconnecting = (chat: ReturnType<typeof createChat>) =>
+type Chat = ReturnType<typeof chatWith>['chat'];
+
+const reconnecting = (chat: Chat) =>
   chat.items().some((row) => row.key === 'notice/reconnecting');
+
+const ASKED = [
+  { seq: 1, event: { type: 'assistant_start' } },
+  {
+    seq: 2,
+    event: {
+      type: 'ask',
+      askId: 'a1',
+      questions: [
+        {
+          id: 'q1',
+          prompt: 'Which bed?',
+          allowMultiple: false,
+          options: [{ id: 'o1', label: 'North' }],
+        },
+      ],
+    },
+  },
+];
+
+// Invented values: never a real secret.
+const ENV_ASKED = [
+  { seq: 1, event: { type: 'assistant_start' } },
+  {
+    seq: 2,
+    event: {
+      type: 'env_request',
+      requestId: 'e1',
+      reason: 'Deploying needs the seed vendor key.',
+      variables: [{ key: 'SEED_API_KEY', description: '', secret: true }],
+    },
+  },
+];
+
+/** Types a value for the run's request, as its form does. */
+function type(chat: Chat) {
+  chat.setEnvDraft({ runId: 'r1', requestId: 'e1' }, (draft) => ({
+    ...draft,
+    values: { ...draft.values, SEED_API_KEY: 'sk-test-invented' },
+  }));
+}
+
+const typed = (chat: Chat) => chat.envDrafts().e1?.values.SEED_API_KEY ?? null;
 
 describe('a chat following a run that waits', () => {
   it('stops saying it reconnects once the stream is back, with only heartbeats', async () => {
-    const connects: number[] = [];
-    const chat = chatWith((after, signal) => {
-      connects.push(after);
-      // The first connection breaks off after the question; the next one
-      // stays open with nothing new.
-      return after === 0
-        ? new Response(sse(ASKED), {
-            headers: { 'content-type': 'text/event-stream' },
-          })
-        : held(signal, []);
-    });
-    await vi.waitFor(() => expect(connects).toEqual([0, 2]), {
-      timeout: 3000,
-    });
-    await vi.waitFor(() => expect(reconnecting(chat)).toBe(false));
+    const { chat, connects } = chatWith();
+    await pass();
+    // The first connection breaks off after the question; the next one
+    // stays open with nothing new.
+    connects[0].push(...ASKED);
+    connects[0].end();
+    await pass();
+    expect(reconnecting(chat)).toBe(true);
+    await pass(1000);
+    expect(connects.map((connect) => connect.after)).toEqual([0, 2]);
+    expect(reconnecting(chat)).toBe(false);
     expect(chat.items().some((row) => row.kind === 'ask')).toBe(true);
   });
 
   it('says it reconnects while a replay from the start catches up', async () => {
-    const connects: number[] = [];
-    let release: () => void = () => undefined;
-    const rest = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const chat = chatWith((after, signal) => {
-      connects.push(after);
-      if (connects.length === 1)
-        return new Response(sse(ASKED), {
-          headers: { 'content-type': 'text/event-stream' },
-        });
-      // A gap: the run is replayed from its start, which sends its first
-      // event, then the question when the test says.
-      if (after === 2)
-        return held(signal, [{ seq: 4, event: { type: 'assistant_start' } }]);
-      return held(signal, ASKED.slice(0, 1), {
-        packets: ASKED.slice(1),
-        release: rest,
-      });
-    });
-    await vi.waitFor(() => expect(connects).toEqual([0, 2, 0]), {
-      timeout: 3000,
-    });
+    const { chat, connects } = chatWith();
+    await pass();
+    connects[0].push(...ASKED);
+    // A gap: the run is replayed from its start.
+    connects[0].push({ seq: 4, event: { type: 'assistant_start' } });
+    await pass(1000);
+    expect(connects.map((connect) => connect.after)).toEqual([0, 0]);
+    connects[1].push(ASKED[0]);
+    await pass();
     // Open, but not yet back to the question it showed.
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(reconnecting(chat)).toBe(true);
-    release();
-    await vi.waitFor(() => expect(reconnecting(chat)).toBe(false));
+    connects[1].push(ASKED[1]);
+    await pass();
+    expect(reconnecting(chat)).toBe(false);
     expect(chat.items().some((row) => row.kind === 'ask')).toBe(true);
+  });
+});
+
+describe('environment values typed for a run', () => {
+  it('are forgotten once the run takes them', async () => {
+    const { chat, connects } = chatWith();
+    await pass();
+    connects[0].push(...ENV_ASKED);
+    await pass();
+    type(chat);
+    expect(typed(chat)).toBe('sk-test-invented');
+    // Given from another device.
+    connects[0].push({
+      seq: 3,
+      event: {
+        type: 'env_stored',
+        requestId: 'e1',
+        variables: [{ key: 'SEED_API_KEY', secret: true }],
+      },
+    });
+    await pass();
+    expect(chat.envDrafts()).toEqual({});
+  });
+
+  it('are forgotten once the run ends', async () => {
+    const { chat, connects } = chatWith();
+    await pass();
+    connects[0].push(...ENV_ASKED);
+    await pass();
+    type(chat);
+    connects[0].push({ seq: 3, event: { type: 'cancelled' } });
+    await pass();
+    expect(chat.envDrafts()).toEqual({});
+  });
+
+  it('stay while the stream replays the run from its start', async () => {
+    const { chat, connects } = chatWith();
+    await pass();
+    connects[0].push(...ENV_ASKED);
+    await pass();
+    type(chat);
+    // The instance cannot read the run once; it still waits, so the chat
+    // follows it again from its start.
+    connects[0].push({ seq: 3, event: { type: 'error', message: 'Busy.' } });
+    await pass(1000);
+    expect(connects.map((connect) => connect.after)).toEqual([0, 0]);
+    connects[1].push(ENV_ASKED[0]);
+    await pass();
+    expect(typed(chat)).toBe('sk-test-invented');
+    connects[1].push(ENV_ASKED[1]);
+    await pass();
+    expect(typed(chat)).toBe('sk-test-invented');
+  });
+
+  it('are not kept for a run this user can no longer see', async () => {
+    const { chat, connects, refuse } = chatWith();
+    await pass();
+    connects[0].push(...ENV_ASKED);
+    connects[0].end();
+    refuse();
+    await pass(1000);
+    // The request is still shown until the chat is read again; what is
+    // typed there now is kept nowhere.
+    type(chat);
+    expect(chat.envDrafts()).toEqual({});
   });
 });
