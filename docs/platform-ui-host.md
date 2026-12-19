@@ -18,7 +18,7 @@ validators are in `app/host/contract.ts`; keep the two in step.
 | `app/dev.tsx`            | The dev harness: the same screens with a mock host (`app/dev/mock-host.tsx`) signed in to a local instance.                    |
 | `app/host/`              | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                             |
 | `app/core/`              | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.               |
-| `app/screens/`           | `Root` (host and sign-in state, the sections), `Agent` (list and detail), `Chat`, `Apps` (list and the open App).              |
+| `app/screens/`           | `Root` (host and sign-in state, the sections), `Desk`, `Agent`, `Chat`, `Apps`, `AppDetails`, `Notifications`, `Me`.           |
 | `locales/`               | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                   |
 | `scripts/prepare.ts`     | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored). |
 | `scripts/dev-sign-in.ts` | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                        |
@@ -106,7 +106,7 @@ host come from `app/dev.tsx` against a local instance.
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements.
 
-- **Major 1**, minor 3. **Minor 1** finalized the App session calls
+- **Major 1**, minor 4. **Minor 1** finalized the App session calls
   (`apps.*`). It added fields to `apps.open`'s request, its error answer
   and `presentation`, all readable by a host written for 1.0. It also
   redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
@@ -127,6 +127,12 @@ majors it serves and the optional calls it implements.
   `push.changed` and `push.opened` events (all below, marked 1.3). A 1.2
   host lists no `push` and gets none of them: the Notifications settings
   then say push is not available on this device.
+- **Minor 4** added the Me section's host calls: `session.signOut`, the
+  `theme.changed` and `language.changed` posts and `licenses.show`, each
+  under a capability of its own (all below, marked 1.4). A 1.3 host lists
+  none of them: Me then says to sign out from the app's menu, shows the
+  theme without offering another, keeps the language to the UI itself and
+  shows no licenses.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so an older host keeps working.
 - Within 1.1, both copies now ignore a session for another origin than the
@@ -158,7 +164,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 3 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 4 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -368,7 +374,8 @@ The dev harness (`app/dev/mock-host.tsx`) opens an App's page on the
 instance in the browser and answers an `external` session per App, with a
 new id for every session it starts. Its `apps.attach` takes only widget
 sessions, which it draws as stand-ins that start, take units and refresh
-(`widgets`). It never sends `apps.closed` or `apps.navigate`: the NSH tests
+(`widgets`). It sends `apps.closed` only when it signs out (`signed_out`,
+for every App and widget session), and never `apps.navigate`: the NSH tests
 (`app/apps.test.tsx`, `app/desk.test.tsx`) play those.
 
 ##### Desk widgets (1.2, capability `widgets`)
@@ -530,6 +537,64 @@ sends `push.opened` for it if it starts within the next minute, as for a
 push that launched the app. `pnpm platform-ui:push-opened --clear` forgets
 it.
 
+#### Signing out, the theme, the language and licenses (1.4)
+
+These serve the Me section (see "Navigation"). Each has a capability of
+its own; without it the UI makes no such call.
+
+`hatch.host.session.signOut` (capability `session.signOut`). Request
+`null`. Answer `{ signedOut: boolean }`; a host may answer `null`, read as
+signed out. The host owns the session, so the UI never calls the
+instance's sign-out itself. Me offers Sign out with this capability, once
+the user confirms. A host that signs out:
+
+1. drops this device's push registration (`UnregisterDevice`), as the
+   Mobile app does;
+2. revokes the session on the instance (`POST /api/auth/sign-out` with
+   the token);
+3. ends every App and widget session it runs for this engine, sending
+   `apps.closed` with `signed_out` for each;
+4. forgets the token and sends `session.changed` with `null`;
+
+then answers. The UI shows the signed-out screen on `session.changed`, not
+on the answer. A step the instance cannot take (offline) does not stop
+the host: it still forgets the token. `{ signedOut: false }` means the
+host did not sign out (the user cancelled a prompt of its own, say); the
+UI says it could not sign out and stays as it was, as it does when the
+call fails. The UI waits up to 30 seconds. An open or a Show again still
+out when its App ends with `signed_out` reports no failure: a late
+session in its answer is closed, not kept.
+
+`hatch.host.theme.changed` (post, capability `theme`). Payload `null`.
+The user picked another theme or accent in Me (`ThemeService.SetTheme`).
+The host reads `/api/theme/native` again with the token and sends
+`hatch.theme` to this engine and to every App session it runs, as when
+the theme changes elsewhere. Without the capability, Me shows the theme's
+name and says to change it on the web: the UI cannot draw a theme the
+host does not apply.
+
+`hatch.host.language.changed` (post, capability `language`). Payload
+`{ language: string | null }`: the user's language as the instance stores
+it (`en`, `zh-CN`), or `null` while they picked none, when each client
+follows its device. The UI posts it once it reads the language after
+signing in, and each time the user picks another in Me. The UI has shown
+itself in that language already (`setLocale`); the host may show its own
+screens (menus, sign-in) in it. Signing out returns the UI to the
+device's language. The instance cannot clear a language once picked, so
+the UI posts `null` only for a user who never picked one.
+
+`hatch.host.licenses.show` (capability `licenses`). Request `null`.
+Answer `{ opened: boolean }`. The host shows the open source notices of
+what it bundles: the engine, the platform UI and their dependencies. Me
+offers the row only with the capability.
+
+The mock host (`app/dev/mock-host.tsx`) plays all four. Its sign-out
+revokes the dev token on the instance, ends its App and widget sessions
+with `signed_out`, turns push off and sends `session.changed` with `null`;
+`pnpm platform-ui:sign-in` signs the harness in again. It draws the user's
+theme from `/api/theme/native` at start and after `theme.changed`, and
+logs the language and the licenses it would show.
+
 ### Events
 
 | Event                                  | Payload                                                                                                                                                                                                        |
@@ -574,6 +639,18 @@ known only at run time; the host may narrow it to the signed-in origin.
 - App icons from the authenticated icon route `ListApps` names
   (`/api/app/<id>/icon?v=<key>&size=64`), shown as `data:` URLs because an
   image URL cannot carry the token.
+- For the Me section: `AuthService.GetStatus` (the user's name and email
+  as the instance has them now), `ServerService.GetServerInfo` (the commit
+  the instance runs; it has no version number), `PreferenceService.
+  GetAgentPreferences` and `UpdateAgentPreferences` (`messageMode`),
+  `GetInterfacePreferences` (read once signed in, and applied to the
+  whole UI) and `UpdateInterfacePreferences` (`language`),
+  `ThemeService.GetTheme`, `ListThemes` and `SetTheme` (`theme`, `accent`
+  or `clearAccent`), and the user's picture from
+  `/api/users/<id>/avatar?size=128` (404 while there is none). These are
+  the RPCs `hatch preferences` and `hatch theme` use.
+- For an App's details: `AppService.GetApp`, `PinService.ListPins` (to
+  mark it pinned) and its icon at 128 pixels.
 - Notifications, as the Mobile app reads them: `NotificationService.
   ListNotifications` (`order: activity`, paged by cursor; a reload reads
   every page loaded again), `GetNotification`, `ListNotificationRevisions`,
@@ -599,8 +676,8 @@ baseline, so a fresh install shows nothing as unread.
 
 ## Navigation
 
-The sections, Desk (the first, shown at start), Agent, Apps and
-Notifications, are an `AppShell`: a sidebar on wide panes,
+The sections, Desk (the first, shown at start), Agent, Apps,
+Notifications and Me, are an `AppShell`: a sidebar on wide panes,
 iOS's floating tab bar and Android's navigation bar on phones, tabs at the
 top in a narrow desktop window. Each section is one `ListDetailPage`: the
 list and the open chat or App side by side on wide windows, and a pushed
@@ -609,7 +686,29 @@ actions are a context menu on desktop and web, and swipe actions on iOS
 and Android. The Apps list follows the Mobile app's: archived Apps left
 out, by name, searchable, an App without a live deployment marked
 (building, deploy failed, not deployed) and opening to say so; a running
-App's row shows a status dot and can be closed.
+App's row shows a status dot and can be closed. An App still opening can
+be given up (Cancel on its page and in its row's menu): the host may take
+up to two minutes to open one, and an open waits for the App's earlier
+requests. An App that answers after that is closed.
+
+An App's details, as the Mobile app's App page shows them, are pushed from
+a pinned App's menu on the Desk and from an App's row menu: its icon, name
+and description, a Pinned mark, Open, its status, when it was updated and
+created, Manage on the web (the App's management page on the instance:
+data, schedules, webhooks, API and deployments) and its slug and id.
+Open from the details opens the App in the Apps section.
+
+Me follows the Mobile app's settings and the Web's account menu: the
+user's picture, name and email; the instance's address and the commit it
+runs, with the account settings on the web; the language (English or
+简体中文, every client's), how a message sent while the Agent works is
+delivered (steer or queue), the theme and accent (only on a host with
+`theme`), and this device's notification settings; this app's name,
+version and the platform UI's version, with the host's open source
+notices; and Sign out (`session.signOut`). The account itself (name,
+picture, password, passkeys, API keys, sessions, users) is managed on the
+web: the public API has no calls for it, and Me says so. The Web's dock
+labels and background App minutes belong to the Web Desk and are left out.
 
 The Desk follows the Web Desk and the Mobile home: a greeting and the
 date, the widgets of one dashboard at a time on the grid of the width on
@@ -618,9 +717,11 @@ into the rows left empty as the Web's grid does (a stored layout keeps the
 rows of widgets it no longer shows), page
 dots and a switcher between dashboards, a refresh of every widget and the
 dashboard's automatic refresh interval (the presets the Web offers), and
-the pinned Apps, which open in the Apps section (at their route, unless
-the App runs already: it is shown where it is) and can be unpinned or
-added (the Apps offered to pin show once both the Apps and the pins are
+the pinned Apps as icon tiles (`IconTileGrid`, as a phone's home screen
+lays out Apps), which open in the Apps section (at their route, unless
+the App runs already: it is shown where it is), and whose menu (a right
+click, or a held finger on touch screens) opens them, shows their
+details or unpins them; Apps can be added (the Apps offered to pin show once both the Apps and the pins are
 read, as only then is it known which are pinned). Making dashboards, adding and removing widgets and
 moving them stay on the Web Desk (or `hatch dashboard`): the Desk here
 shows what they made.
@@ -1064,17 +1165,15 @@ the UI that holds the user's token gives it nothing new.
 
 ## Known gaps
 
-`@hatch/ui` has English strings of its own that the platform UI cannot
-translate yet:
+`@hatch/ui` shows a few words of its own (Back, Cancel, Close, OK,
+Loading, the sidebar toggle and the like); the platform UI gives them in
+the user's language with `setLabels`. The screen reader names of a card's
+step states (`@hatch/ui/card`, shared with the Web) stay in English.
 
-- `Back` in `Page` and `ListDetailPage`;
-- `Nothing selected` in the empty `ListDetailPage` detail;
-- `Close` on the desktop `Dialog`;
-- `Cancel` in `AlertDialog` and the iOS `Dialog` sheet header;
-- `Search` in `Select`.
-
-These need a library-wide way to pass labels or a locale; they are listed
-here rather than patched one at a time.
+The UI shows the device's language until `GetInterfacePreferences`
+answers after sign-in: it keeps no copy of the user's language. A user
+cannot go back to following the device once they picked a language, as
+on the Web: the instance has no call to clear it.
 
 Not in this slice:
 
@@ -1083,11 +1182,12 @@ Not in this slice:
 - answering an environment-value request (shown as a notice);
 - retry;
 - choosing a model other than the default;
-- settings;
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
-- contracts 1.2 and 1.3 in a real host: only the dev harness's mock host plays them
+- contracts 1.2 to 1.4 in a real host: only the dev harness's mock host plays them
   (the Expo and Tauri apps will not host the platform UI; the new desktop,
   iOS and Android shells will);
 - web widgets in Android's web view (checked in iOS's and macOS's);
-- an App's details and management (deployments, grants, data), and
-  reloading a running App.
+- managing an App (deployments, grants, data: its details link to the
+  web), and reloading a running App;
+- the account itself (name, picture, password, passkeys, API keys,
+  sessions, users): Me links to the web.

@@ -1713,7 +1713,7 @@ test('opens an App a notification links to, at its route, past a search', async 
   });
   // A search left in Apps that the linked App does not match.
   await app.press('text:Apps');
-  await app.type('label:Search apps', 'compost');
+  await app.type('label:Search Apps', 'compost');
   await app.waitUntil(() => !app.shows('text:Seed swap'));
   await app.press('text:Notifications');
   await app.press('text:Open link');
@@ -1726,7 +1726,7 @@ test('opens an App a notification links to, at its route, past a search', async 
   expect(call?.data).toMatchObject({ slug: 'seed-swap', route: 'plots/3' });
   // Shown, with the search cleared.
   await app.waitFor('text:Seed swap');
-  expect(app.value('label:Search apps')).toBe('');
+  expect(app.value('label:Search Apps')).toBe('');
 });
 
 test('shows the notification of a push the user opened, first thing or later', async () => {

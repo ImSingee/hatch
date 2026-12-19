@@ -27,6 +27,7 @@ import {
 } from './Field';
 import type { FieldProps } from './Field';
 import { FormContext, bindField } from './form-context';
+import { label } from '../core/labels';
 
 export type DatePickerProps = FieldProps & {
   /** The date as ISO 8601: `2026-04-12`, or `2026-04-12T09:30` with
@@ -124,8 +125,8 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
         clearButtonClass="absolute right-9 top-0 bottom-0 w-8 items-center justify-center"
         disabled={disabled()}
         accessibilityLabel={props.label}
-        previousAccessibilityLabel="Previous month"
-        nextAccessibilityLabel="Next month"
+        previousAccessibilityLabel={label('previousMonth')}
+        nextAccessibilityLabel={label('nextMonth')}
         class="self-stretch"
         offset={4}
         popupClass={`${POPUP} w-80 p-3`}

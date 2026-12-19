@@ -11,7 +11,7 @@
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 3;
+export const HOST_CONTRACT_MINOR = 4;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -42,6 +42,17 @@ export const HOST_CALLS = {
   pushSet: 'hatch.host.push.set',
   /** 1.3: shows the system's notification settings for the app. */
   pushOpenSettings: 'hatch.host.push.openSettings',
+  /** 1.4: signs out: the host ends every App session, forgets the
+   * session and sends `session.changed` with `null`. */
+  sessionSignOut: 'hatch.host.session.signOut',
+  /** A post (1.4): the user picked another theme or accent on the
+   * instance; the host reads it again and restyles every engine. */
+  themeChanged: 'hatch.host.theme.changed',
+  /** A post (1.4): the language the user's preference names, for the
+   * host's own text; `null` while they have picked none. */
+  languageChanged: 'hatch.host.language.changed',
+  /** 1.4: shows the notices of the software the app is built with. */
+  licensesShow: 'hatch.host.licenses.show',
 } as const;
 
 /** The events of version 1 (`host.on`). */
@@ -104,7 +115,17 @@ export type HostCapability =
   /** 1.3: the device takes push notifications. The host answers
    * `push.get`, `push.set` and `push.openSettings` and sends
    * `push.changed` and `push.opened`. */
-  | 'push';
+  | 'push'
+  /** 1.4: the host signs out when the user asks here
+   * (`session.signOut`). */
+  | 'session.signOut'
+  /** 1.4: the host applies the user's theme to every engine and reads it
+   * again on `theme.changed`. */
+  | 'theme'
+  /** 1.4: the host takes the user's language (`language.changed`). */
+  | 'language'
+  /** 1.4: the host shows its open source notices (`licenses.show`). */
+  | 'licenses';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -114,6 +135,10 @@ const CAPABILITIES: readonly HostCapability[] = [
   'widgets',
   'camera.capture',
   'push',
+  'session.signOut',
+  'theme',
+  'language',
+  'licenses',
 ];
 
 /** What the UI sends with `hello`. */
@@ -340,6 +365,17 @@ export type PushErrorCode =
 export type PushSetResponse =
   | PushState
   | { error: { code: PushErrorCode; message: string } };
+
+/** `session.signOut`'s answer (1.4): the host signed out here, whether
+ * or not the instance could be told. */
+export type SessionSignOutResponse = { signedOut: boolean };
+
+/** `language.changed`'s payload (1.4): the user's language preference on
+ * the instance (`en`, `zh-CN`), `null` while they have picked none. */
+export type LanguageChangedPost = { language: string | null };
+
+/** `licenses.show`'s answer (1.4). */
+export type LicensesShowResponse = { opened: boolean };
 
 /** A host answer the UI cannot use. */
 export class HostContractError extends Error {
@@ -611,4 +647,15 @@ export function readPushSet(value: unknown): PushSetResponse {
     };
   }
   return readPushState(value);
+}
+
+/** Reads `session.signOut`'s answer (1.4). A `null` answer, or one
+ * without `signedOut`, is a sign-out: the host ends the session whether or
+ * not the instance answered. */
+export function readSessionSignOut(value: unknown): SessionSignOutResponse {
+  if (value === null || value === undefined) return { signedOut: true };
+  if (!record(value)) throw invalid('session.signOut answer');
+  const signedOut = value.signedOut ?? true;
+  if (typeof signedOut !== 'boolean') throw invalid('session.signOut answer');
+  return { signedOut };
 }

@@ -17,6 +17,7 @@ import {
 } from './nav-context';
 import { Panels, selection } from './Tabs';
 import type { TabItem } from './Tabs';
+import { label } from '../core/labels';
 
 /** One top-level section of the App. */
 export type AppSection = TabItem & {
@@ -190,7 +191,7 @@ function Sidebar(props: AppShellProps & { selected: Selected }): JSX.Element {
       </View>
       <Scroll class="flex-1" contentClass={SHELL.list}>
         <BaseTabs
-          accessibilityLabel="Sections"
+          accessibilityLabel={label('sections')}
           class={SHELL.rows}
           indicatorClass="hidden"
         >
@@ -246,7 +247,7 @@ function TopTabs(props: AppShellProps & { selected: Selected }): JSX.Element {
         class={look === 'macos' ? 'shrink grow-0' : 'flex-1'}
       >
         <BaseTabs
-          accessibilityLabel="Sections"
+          accessibilityLabel={label('sections')}
           class={SHELL.topTabs}
           indicatorClass={SHELL.topIndicator}
         >
@@ -288,7 +289,7 @@ function BottomBar(props: AppShellProps & { selected: Selected }): JSX.Element {
   return (
     <View class="border-t border-hairline bg-card pb-[env(safe-area-inset-bottom)]">
       <BaseTabs
-        accessibilityLabel="Sections"
+        accessibilityLabel={label('sections')}
         class="flex-row px-1"
         indicatorClass="hidden"
       >
@@ -332,7 +333,7 @@ function IosTabBar(props: AppShellProps & { selected: Selected }): JSX.Element {
     <View class="absolute inset-x-5 bottom-0 mb-2 pb-[env(safe-area-inset-bottom)]">
       <View class="h-16 flex-row items-center rounded-full border border-hairline bg-surface-dock px-1.5 shadow-dock backdrop-blur-xl">
         <BaseTabs
-          accessibilityLabel="Sections"
+          accessibilityLabel={label('sections')}
           class="flex-1 flex-row"
           indicatorClass="hidden"
         >
@@ -378,7 +379,7 @@ function AndroidNavigationBar(
   return (
     <View class="bg-muted pb-[env(safe-area-inset-bottom)]">
       <BaseTabs
-        accessibilityLabel="Sections"
+        accessibilityLabel={label('sections')}
         class="h-20 flex-row"
         indicatorClass="hidden"
       >

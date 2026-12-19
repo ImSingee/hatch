@@ -1,6 +1,7 @@
 import {
   Button,
   ListDetailPage,
+  Select,
   Stack,
   Text,
   TextField,
@@ -9,6 +10,9 @@ import {
 } from '@hatch/ui';
 
 type Bed = { id: number; watered: boolean };
+
+const CROPS = [{ value: 'beans', label: 'Beans' }];
+const COVERS = [{ value: 'straw', label: 'Straw' }];
 
 function App() {
   const search = signal('');
@@ -39,6 +43,8 @@ function App() {
             label={`Water bed ${bed().id}`}
             onPress={() => water(bed().id)}
           />
+          <Select label="Crop" options={CROPS} value="beans" clearable />
+          <Select label="Cover" options={COVERS} value="straw" clearable />
         </Stack>
       )}
       search={{ value: search(), onChange: (value) => search.set(value) }}

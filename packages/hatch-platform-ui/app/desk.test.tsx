@@ -199,6 +199,8 @@ function instance(settings: Partial<Instance> = {}) {
         };
       case 'PinApp':
         return { pin: { id: 'n2' } };
+      case 'UnpinApp':
+        return {};
       case 'ListApps':
         return { resources: APPS };
       case 'GetApp': {
@@ -388,6 +390,40 @@ test('stops native widgets a moment after the Desk leaves the screen', async () 
   // Back on the Desk, it runs again.
   await app.press('label:Desk');
   await app.waitUntil(() => widgetOpens(app).length === 2);
+});
+
+test("stops native widgets while an App's details cover the Desk, and runs them again on the way back", async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host(), clock: {} });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.rightClick('label:Garden beds');
+  await app.press('label:App details');
+  await app.waitFor('text:garden-desk · a1');
+  await app.clock?.runFor(1600);
+  expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
+    { sessionId: 'w1' },
+  ]);
+  await app.back();
+  await app.waitUntil(() => widgetOpens(app).length === 2);
+  await app.clock?.runFor(3000);
+  expect(widgetOpens(app)).toHaveLength(2);
+  expect(calls(app, 'apps.close')).toHaveLength(1);
+});
+
+test('unpins a pinned App from its tile on a phone', async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    network,
+    host: host(),
+  });
+  await app.waitFor('label:Garden beds');
+  await app.longPress('label:Garden beds');
+  await app.press('label:Unpin');
+  await app.waitUntil(() => rpcs(app, 'UnpinApp').length === 1);
+  expect(JSON.parse(rpcs(app, 'UnpinApp')[0].body ?? '{}')).toEqual({
+    pinId: 'n1',
+  });
 });
 
 test('stops native widgets a moment after the app goes to the background', async () => {
@@ -650,7 +686,7 @@ test('opens an App the Desk asks for when the Apps list is filtered', async () =
   const { network } = instance();
   const app = await openDesk({ network, host: host() });
   await app.press('label:Apps');
-  await app.type('label:Search apps', 'seed');
+  await app.type('label:Search Apps', 'seed');
   await app.waitUntil(() => !app.shows('text:Garden desk'));
   await app.press('label:Desk');
   await app.press('text:Garden beds');
@@ -659,7 +695,7 @@ test('opens an App the Desk asks for when the Apps list is filtered', async () =
       (call.data as { sessionId: string }).sessionId.startsWith('s'),
     ),
   );
-  expect(app.value('label:Search apps')).toBe('');
+  expect(app.value('label:Search Apps')).toBe('');
 });
 
 test('ends widget sessions at sign-out, and starts them after sign-in', async () => {

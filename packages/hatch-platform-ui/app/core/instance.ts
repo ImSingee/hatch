@@ -13,6 +13,22 @@ import {
   errorCodeOf,
   throwIfAborted,
 } from './errors';
+import {
+  readAccountUser,
+  readLanguage,
+  readMessageMode,
+  readServerBuild,
+  readThemePage,
+  readThemeSettings,
+} from './account';
+import type {
+  AccountUser,
+  Language,
+  MessageMode,
+  ServerBuild,
+  ThemeChoice,
+  ThemeSettings,
+} from './account';
 import { readAppDetail, readAppList } from './apps';
 import {
   readDashboardDetail,
@@ -449,32 +465,158 @@ export class Instance {
   ): Promise<string | null> {
     if (!/^\/api\/app\/[^/?#]+\/icon\?v=[A-Za-z0-9_-]+$/.test(iconPath))
       return null;
-    return this.request(
-      `${iconPath}&size=${size}`,
-      { method: 'GET', signal },
-      async (response) => {
-        if (!response.ok) {
-          await this.json(response);
-          return null;
-        }
-        const type = (response.headers.get('content-type') ?? '')
-          .split(';')[0]
-          .trim()
-          .toLowerCase();
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        if (
-          !['image/png', 'image/jpeg', 'image/webp'].includes(type) ||
-          bytes.byteLength === 0 ||
-          bytes.byteLength > MAX_ICON_BYTES
-        )
-          return null;
-        let binary = '';
-        for (let index = 0; index < bytes.length; index += 0x8000)
-          binary += String.fromCharCode(
-            ...bytes.subarray(index, index + 0x8000),
-          );
-        return `data:${type};base64,${btoa(binary)}`;
-      },
+    return this.image(`${iconPath}&size=${size}`, signal);
+  }
+
+  /** The user's picture at 128 pixels, as `appIcon` reads one; `null`
+   * while they have none (the instance answers 404). */
+  async userAvatar(
+    userId: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    return this.image(
+      `/api/users/${encodeURIComponent(userId)}/avatar?size=128`,
+      signal,
+      { missing: null },
+    );
+  }
+
+  /** A stored image as a `data:` URL; `null` when it is not a PNG, JPEG or
+   * WebP image, or (with `missing`) when the instance has none. */
+  private async image(
+    path: string,
+    signal?: AbortSignal,
+    options: { missing?: null } = {},
+  ): Promise<string | null> {
+    return this.request(path, { method: 'GET', signal }, async (response) => {
+      if (response.status === 404 && 'missing' in options) {
+        void response.body?.cancel().catch(() => undefined);
+        return null;
+      }
+      if (!response.ok) {
+        await this.json(response);
+        return null;
+      }
+      const type = (response.headers.get('content-type') ?? '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (
+        !['image/png', 'image/jpeg', 'image/webp'].includes(type) ||
+        bytes.byteLength === 0 ||
+        bytes.byteLength > MAX_ICON_BYTES
+      )
+        return null;
+      let binary = '';
+      for (let index = 0; index < bytes.length; index += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+      return `data:${type};base64,${btoa(binary)}`;
+    });
+  }
+
+  /** Who the token belongs to, as the instance names them now. */
+  async account(signal?: AbortSignal): Promise<AccountUser> {
+    return readAccountUser(
+      await this.rpc('AuthService', 'GetStatus', {}, signal),
+    );
+  }
+
+  /** The commit the instance runs. */
+  async serverBuild(signal?: AbortSignal): Promise<ServerBuild> {
+    return readServerBuild(
+      await this.rpc('ServerService', 'GetServerInfo', {}, signal),
+    );
+  }
+
+  /** How a message sent while the Agent works is delivered. */
+  async messageMode(signal?: AbortSignal): Promise<MessageMode> {
+    return readMessageMode(
+      await this.rpc('PreferenceService', 'GetAgentPreferences', {}, signal),
+    );
+  }
+
+  async setMessageMode(
+    messageMode: MessageMode,
+    signal?: AbortSignal,
+  ): Promise<MessageMode> {
+    return readMessageMode(
+      await this.rpc(
+        'PreferenceService',
+        'UpdateAgentPreferences',
+        { messageMode },
+        signal,
+      ),
+    );
+  }
+
+  /** The language the user picked; `null` while they picked none. */
+  async language(signal?: AbortSignal): Promise<Language | null> {
+    return readLanguage(
+      await this.rpc(
+        'PreferenceService',
+        'GetInterfacePreferences',
+        {},
+        signal,
+      ),
+    );
+  }
+
+  async setLanguage(
+    language: Language,
+    signal?: AbortSignal,
+  ): Promise<Language | null> {
+    return readLanguage(
+      await this.rpc(
+        'PreferenceService',
+        'UpdateInterfacePreferences',
+        { language },
+        signal,
+      ),
+    );
+  }
+
+  /** The user's theme and accent. */
+  async themeSettings(signal?: AbortSignal): Promise<ThemeSettings> {
+    return readThemeSettings(
+      await this.rpc('ThemeService', 'GetTheme', {}, signal),
+    );
+  }
+
+  /** Every theme of the library, presets first. */
+  async themes(signal?: AbortSignal): Promise<ThemeChoice[]> {
+    const all: ThemeChoice[] = [];
+    let cursor: string | null = null;
+    // The library is small; a cursor that never ends stops here.
+    for (let page = 0; page < 20; page++) {
+      const answer = readThemePage(
+        await this.rpc(
+          'ThemeService',
+          'ListThemes',
+          cursor ? { limit: 200, cursor } : { limit: 200 },
+          signal,
+        ),
+      );
+      all.push(...answer.themes);
+      cursor = answer.nextCursor;
+      if (!cursor) break;
+    }
+    return all;
+  }
+
+  /** Makes `theme` the user's, or picks an accent (`''` for none). */
+  async setTheme(
+    change: { theme: string } | { accent: string },
+    signal?: AbortSignal,
+  ): Promise<ThemeSettings> {
+    const input =
+      'theme' in change
+        ? { theme: change.theme }
+        : change.accent
+          ? { accent: change.accent }
+          : { clearAccent: true };
+    return readThemeSettings(
+      await this.rpc('ThemeService', 'SetTheme', input, signal),
     );
   }
 

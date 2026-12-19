@@ -6,10 +6,12 @@
  */
 import { View, openUrl, platform } from 'nsh';
 import { Stack, Text, signal } from '@hatch/ui';
+import { applyHostTheme } from '@hatch/ui/surfaces';
 import { linkNotOpened } from '../core/errors';
 import type { HostApi, HostWidgets } from '../host/api';
 import { HOST_CONTRACT_MAJOR, readSession } from '../host/contract';
 import type {
+  AppsClosedEvent,
   HostSession,
   PushOpenedEvent,
   PushState,
@@ -42,6 +44,10 @@ function launchedFromPush(): PushOpenedEvent | null {
     return null;
   return { notificationId: value.notificationId };
 }
+
+/** How long the harness waits for the instance to revoke the token: less
+ * than the UI waits for `session.signOut` (`SIGN_OUT_TIMEOUT_MS`). */
+const SIGN_OUT_DEADLINE_MS = 20_000;
 
 /** How long the stand-in widget takes to start, and to refresh. */
 const WIDGET_START_MS = 400;
@@ -94,6 +100,41 @@ export function mockHost(): HostApi {
   const launched = launchedFromPush();
   if (launched) opened.push(launched);
   const openedListeners = new Set<(event: PushOpenedEvent) => void>();
+  const closedListeners = new Set<(event: AppsClosedEvent) => void>();
+
+  /** Reads of the theme so far: only the newest one is drawn. */
+  let themeReads = 0;
+  /** Draws the user's theme as a native host does: the instance's
+   * `/api/theme/native`, read with the session's token. */
+  async function followTheme(): Promise<void> {
+    const now = session;
+    if (!now) return;
+    const read = ++themeReads;
+    try {
+      const response = await fetch(`${now.origin}/api/theme/native`, {
+        headers: { authorization: `Bearer ${now.token}` },
+      });
+      if (!response.ok) return;
+      const theme = await response.json();
+      // A save after this read began asked for a newer one.
+      if (read === themeReads) applyHostTheme(theme);
+    } catch (error) {
+      console.warn(`platform-ui dev: no theme: ${String(error)}`);
+    }
+  }
+  void followTheme();
+
+  /** Ends every App and widget session, as a host does on sign-out. */
+  function closeEverySession(): void {
+    const ended = [...appSessions.values(), ...widgetSessions.values()];
+    appSessions.clear();
+    widgetSessions.clear();
+    for (const sessionId of ended) {
+      update(sessionId, { running: false });
+      for (const listener of closedListeners)
+        listener({ sessionId, reason: 'signed_out' });
+    }
+  }
 
   const widgets: HostWidgets = {
     units(sessionId, units) {
@@ -152,6 +193,10 @@ export function mockHost(): HostApi {
         'apps.close',
         'widgets',
         'push',
+        'session.signOut',
+        'theme',
+        'language',
+        'licenses',
       ],
     },
     push: {
@@ -250,8 +295,11 @@ export function mockHost(): HostApi {
             console.info(`platform-ui dev: widget ${sessionId} stopped`);
           }
       },
-      onClosed() {
-        return () => undefined;
+      onClosed(listener) {
+        closedListeners.add(listener);
+        return () => {
+          closedListeners.delete(listener);
+        };
       },
       onNavigate() {
         return () => undefined;
@@ -274,6 +322,52 @@ export function mockHost(): HostApi {
       );
       session = null;
       for (const listener of listeners) listener(null);
+    },
+    async signOut() {
+      const now = session;
+      if (!now) return true;
+      // Revokes the token, as a host does before it forgets it; the
+      // harness takes no new one until `pnpm platform-ui:sign-in`.
+      // Within the UI's wait for the answer; past it the harness forgets
+      // the session anyway, as a host does offline.
+      const deadline = new AbortController();
+      const timer = setTimeout(() => deadline.abort(), SIGN_OUT_DEADLINE_MS);
+      try {
+        await fetch(`${now.origin}/api/auth/sign-out`, {
+          method: 'POST',
+          signal: deadline.signal,
+          headers: {
+            authorization: `Bearer ${now.token}`,
+            'content-type': 'application/json',
+            origin: now.origin,
+          },
+          body: '{}',
+        });
+      } catch (error) {
+        console.warn(`platform-ui dev: sign-out failed: ${String(error)}`);
+      } finally {
+        clearTimeout(timer);
+      }
+      closeEverySession();
+      push = { enabled: false, permission: push.permission };
+      session = null;
+      for (const listener of listeners) listener(null);
+      console.info(
+        'platform-ui dev: signed out; run the dev sign-in again to come back.',
+      );
+      return true;
+    },
+    themeChanged() {
+      void followTheme();
+    },
+    languageChanged(language) {
+      console.info(`platform-ui dev: language ${language ?? 'of the device'}`);
+    },
+    async showLicenses() {
+      // A host shows the notices of what it bundles; the harness bundles
+      // nothing of its own, so it only says where they would show.
+      console.info('platform-ui dev: the host shows its open source notices');
+      return true;
     },
     async openUrl(url) {
       if (!(await openUrl(url)).opened) throw linkNotOpened();

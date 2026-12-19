@@ -25,6 +25,7 @@ import {
 } from './Field';
 import type { FieldProps } from './Field';
 import { FormContext, bindField } from './form-context';
+import { label } from '../core/labels';
 
 /** One choice of a `Select` or `Combobox`. */
 export type SelectOption = {
@@ -100,10 +101,11 @@ export function Select(props: SelectProps): JSX.Element {
         onChange={(event) => field.set(event.value)}
         placeholder={props.placeholder}
         searchable={props.searchable}
-        searchPlaceholder="Search"
-        searchAccessibilityLabel={`Search ${props.label}`}
+        searchPlaceholder={label('search')}
+        searchAccessibilityLabel={`${label('search')} ${props.label}`}
         cleanable={props.clearable}
-        clearButtonAccessibilityLabel={`Clear ${props.label}`}
+        // The field's name too: a form has a clear button per field.
+        clearButtonAccessibilityLabel={`${label('clear')} ${props.label}`}
         clearButtonClass="absolute right-9 top-0 bottom-0 w-8 items-center justify-center pointer-coarse:right-10"
         clearButton={<Glyph icon={IconX} size="sm" color="muted-foreground" />}
         disabled={disabled()}
@@ -169,9 +171,10 @@ export function Combobox(props: ComboboxProps): JSX.Element {
         multiple={props.multiple}
         value={[...field.get()]}
         onChange={(event) => field.set(event.value)}
-        placeholder={props.placeholder ?? 'Search'}
+        placeholder={props.placeholder ?? label('search')}
         cleanable
-        clearButtonAccessibilityLabel={`Clear ${props.label}`}
+        // The field's name too: a form has a clear button per field.
+        clearButtonAccessibilityLabel={`${label('clear')} ${props.label}`}
         clearButton={<Glyph icon={IconX} size="sm" color="muted-foreground" />}
         clearButtonClass="w-8 self-stretch items-center justify-center"
         disabled={disabled()}
