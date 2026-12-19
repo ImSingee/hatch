@@ -225,9 +225,11 @@ public final class AppSessions {
         let runner: AppSessionRunner
         do {
             runner = try await launcher.launch(request) { [weak self] reason in self?.end(id, reason: reason) }
-        } catch let failure as AppOpenFailure {
+        } catch let failure as AppOpenFailure where !stopped {
             return Self.answer(failure)
         } catch {
+            // Cancelled by `endAll`, or failed meanwhile: either way ended.
+            if stopped { return Self.answer(AppOpenFailure(AppOpenFailure.signedOut, "Signed out.")) }
             return Self.answer(AppOpenFailure(AppOpenFailure.packageUnavailable, String(describing: error)))
         }
         // The engine stopped while it started: answered to no one.
@@ -307,12 +309,14 @@ public final class AppSessions {
     }
 
     /// Ends every session (`signed_out` when the engine stops or the user
-    /// signs out); no session starts afterwards, and one still starting is
-    /// stopped when it is ready.
+    /// signs out); no session starts afterwards. A start under way is
+    /// cancelled, and one that finishes anyway is stopped.
     public func endAll(reason: String) {
         stopped = true
         timer?.cancel()
         timer = nil
+        for started in opening.values { started.cancel() }
+        opening = [:]
         for id in Array(sessions.keys) { end(id, reason: reason) }
         for (_, waiters) in waiting {
             for waiter in waiters { waiter.answer.resume(returning: false) }

@@ -176,9 +176,10 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertEqual(closed.map(\.1), ["signed_out"])
         let answered = await waiting.value
         XCTAssertFalse(answered)
-        gate.open()
+        // The start under way is cancelled: it goes no further.
         let answer = await late.value
-        XCTAssertNil(id(answer))
+        XCTAssertEqual(code(answer), "signed_out")
+        XCTAssertEqual(launcher.runners.count, 1)
         XCTAssertTrue(launcher.runners.allSatisfy(\.stopped))
         let after = await sessions.open(AppOpenRequest(appId: "a3"))
         XCTAssertNil(id(after))

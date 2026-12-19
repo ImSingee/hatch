@@ -10,7 +10,7 @@ import WebKit
 /// nothing keeps, so the browser session ends with the view.
 @MainActor
 final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDelegate {
-    private static let log = Logger(subsystem: "app.hatch.mobile", category: "apps")
+    nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "apps")
     /// How long signing in and loading the App's page may take.
     static let startLimit: TimeInterval = 60
 
@@ -25,6 +25,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private var running = false
     private var stopped = false
     private var observation: NSKeyValueObservation?
+    /// The page's `alert`, `confirm` or `prompt` on show, and how it ends
+    /// unanswered.
+    private var dialog: (alert: UIAlertController, cancel: () -> Void)?
 
     init(
         origin: String, handoff: WebHandoff, target: String, page: URL, end: @escaping (String) -> Void,
@@ -95,9 +98,18 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         }
     }
 
+    deinit {
+        Self.log.debug("web App view released")
+    }
+
     func stop() {
         stopped = true
         failStart("Stopped.")
+        if let dialog {
+            self.dialog = nil
+            dialog.alert.dismiss(animated: false)
+            dialog.cancel()
+        }
         observation = nil
         webView.stopLoading()
         webView.navigationDelegate = nil
@@ -196,6 +208,54 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return }
         if error.domain == "WebKitErrorDomain" && error.code == 102 { return }
         if !running { failStart(error.localizedDescription) }
+    }
+
+    // MARK: - The page's dialogs
+
+    /// Shows the App's own dialog over the app, one at a time; a frame of
+    /// another site, or a dialog while one is on show, gets the answer of
+    /// one dismissed.
+    private func present(
+        _ message: String, frame: WKFrameInfo, field: String?? = nil, confirm: Bool,
+        done: @escaping (_ ok: Bool, _ text: String?) -> Void
+    ) {
+        guard !stopped, dialog == nil, frame.isMainFrame, policy.ownPath(frame.request.url?.absoluteString ?? "") != nil,
+            var top = webView.window?.rootViewController
+        else { return done(false, nil) }
+        while let presented = top.presentedViewController { top = presented }
+        let alert = UIAlertController(title: nil, message: String(message.prefix(2000)), preferredStyle: .alert)
+        if case .some(let text) = field { alert.addTextField { $0.text = text } }
+        let finish: (Bool) -> Void = { [weak self, weak alert] ok in
+            self?.dialog = nil
+            done(ok, alert?.textFields?.first?.text)
+        }
+        if confirm { alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in finish(false) }) }
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in finish(true) })
+        dialog = (alert, { done(false, nil) })
+        top.present(alert, animated: true)
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor () -> Void
+    ) {
+        present(message, frame: frame, confirm: false) { _, _ in completionHandler() }
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void
+    ) {
+        present(message, frame: frame, confirm: true) { ok, _ in completionHandler(ok) }
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+        initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (String?) -> Void
+    ) {
+        present(prompt, frame: frame, field: .some(defaultText ?? ""), confirm: true) { ok, text in
+            completionHandler(ok ? (text ?? "") : nil)
+        }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

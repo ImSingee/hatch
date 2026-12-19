@@ -162,6 +162,22 @@ final class PlatformEngineHostTests: XCTestCase {
         } catch {}
     }
 
+    func testAStoppedEngineEndsItsAppsAndOpensNoMore() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        let launcher = AppSessionsTests.Launcher()
+        var closed: [String] = []
+        let apps = AppSessions(launcher: launcher, limit: 3) { _, reason in closed.append(reason) }
+        engine.apps = apps
+        _ = try await object(engine, .appsOpen, ["appId": "a1"])
+        engine.stop()
+        XCTAssertEqual(closed, ["signed_out"])
+        XCTAssertTrue(launcher.runners[0].stopped)
+        let late = await apps.open(AppOpenRequest(appId: "a2"))
+        XCTAssertNil(late["sessionId"])
+        // The picker opens no App.
+        XCTAssertFalse(self.engine(.picker).handled.contains(.appsOpen))
+    }
+
     func testSignOutRevokesThenSignsTheEngineOutAndStartsThePicker() async throws {
         let engine = engine(.signedIn(origin: origin))
         let launcher = AppSessionsTests.Launcher()

@@ -21,7 +21,7 @@ final class TokenBox: @unchecked Sendable {
 /// with the App's grant, its storage and the host bridge (`HostBridge`).
 @MainActor
 final class NativeAppRunner: ShownRunner {
-    private static let log = Logger(subsystem: "app.hatch.mobile", category: "apps")
+    nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "apps")
 
     let engine = NshAppView()
     var view: UIView { engine }
@@ -95,8 +95,14 @@ final class NativeAppRunner: ShownRunner {
         engine.run(package)
     }
 
+    deinit {
+        // The engine stops when its view is released.
+        Self.log.debug("App engine released")
+    }
+
     func stop() {
         token.value = nil
+        engine.onError = nil
         engine.removeFromSuperview()
     }
 
