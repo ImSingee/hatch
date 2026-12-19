@@ -217,6 +217,23 @@ describe('host contract', () => {
     ).toBe('https://127.0.0.1');
   });
 
+  it('writes every origin in origin-vectors.json as the hosts must', () => {
+    // The Swift host (clients/ios) reads the same vectors, so a host and
+    // the UI never disagree on which instance an address names.
+    const { vectors } = JSON.parse(
+      fs.readFileSync(
+        new URL('../origin-vectors.json', import.meta.url),
+        'utf8',
+      ),
+    ) as { vectors: { input: string; origin: string | null }[] };
+    expect(vectors.length).toBeGreaterThan(50);
+    for (const { input, origin } of vectors)
+      expect({ input, origin: instanceOrigin(input) }).toEqual({
+        input,
+        origin,
+      });
+  });
+
   it('reads App session answers, from a 1.0 host and with codes and reasons to come', () => {
     expect(readAppsOpen({ sessionId: 's1' })).toEqual({
       sessionId: 's1',

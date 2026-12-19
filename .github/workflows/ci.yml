@@ -162,6 +162,50 @@ jobs:
           go test ./...
           CGO_ENABLED=0 go build -trimpath .
 
+  ios-client:
+    name: iOS client
+    # The NSH SDK's Swift interface needs the Swift 6.4 compiler of Xcode
+    # 27, which GitHub ships on its own image rather than on macos-latest.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+          cache: 'pnpm'
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+          xcrun swift --version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      # The built-in platform UI built with the SDK's NSH, and the project.
+      - name: Prepare the built-in platform UI
+        run: clients/ios/scripts/build.sh prepare
+
+      # The host logic: saved instances, the native sign-in, which calls each
+      # engine may make (against the grant just built), and the origins the
+      # UI writes.
+      - name: Swift tests
+        working-directory: clients/ios/HatchShellCore
+        run: swift test
+
+      - name: Build for the Simulator
+        run: clients/ios/scripts/build.sh
+
   mobile-native:
     name: Mobile native runtime core
     runs-on: ubuntu-latest

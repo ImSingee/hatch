@@ -1,0 +1,317 @@
+import Foundation
+import HatchAppCore
+import XCTest
+
+@testable import HatchShellCore
+
+/// The picker's calls against a played instance: which addresses are
+/// instances, every way a sign-in ends, and what a session leaves behind.
+@MainActor
+final class InstanceHostTests: XCTestCase {
+    nonisolated static let origin = "https://hatch.example.test"
+
+    /// A Hatch instance: anonymous GetStatus refused, a device login that
+    /// `polls` answers in turn, and no platform UI package of its own unless
+    /// `uiMajor` names its host contract.
+    final class Instance: @unchecked Sendable {
+        var polls: [HTTPResponse] = []
+        var uiMajor: Int?
+        var verificationUrl = "\(InstanceHostTests.origin)/cli/authorize?user_code=ABCD-EFGH"
+        var revoked: [String] = []
+        var statusFor: [String: HTTPResponse] = [:]
+
+        func answer(_ request: HTTPRequest) -> HTTPResponse? {
+            let auth = request.headers["authorization"]
+            switch request.url.path {
+            case "/api/rpc/hatch.platform.v1.AuthService/GetStatus":
+                guard let auth else { return json(401, ["code": "unauthenticated", "message": "Sign in"]) }
+                let token = String(auth.dropFirst("Bearer ".count))
+                return statusFor[token]
+                    ?? json(200, ["session": ["user": ["id": "u1", "name": "Avery", "email": "avery@example.test"]]])
+            case "/api/auth/device/code":
+                return json(
+                    200,
+                    [
+                        "device_code": "dev-code", "user_code": "ABCD-EFGH", "verification_uri_complete": verificationUrl,
+                        "expires_in": 600, "interval": 5,
+                    ])
+            case "/api/auth/device/token":
+                return polls.isEmpty ? json(400, ["error": "authorization_pending"]) : polls.removeFirst()
+            case "/api/rpc/hatch.platform.v1.ServerService/GetPlatformUiPackage":
+                guard let uiMajor else { return json(404, ["code": "unimplemented", "message": "no"]) }
+                let description: [String: Any] = [
+                    "package": [
+                        "nshAppId": "dev.hatch.app.platform-ui", "version": "0.1.0+hostapi.\(uiMajor).0.abc",
+                        "build": 3, "hostApi": ["major": uiMajor, "minor": 0], "sha256": "00", "size": 1,
+                    ]
+                ]
+                return HTTPResponse(
+                    status: 200,
+                    body: envelope(try! JSONSerialization.data(withJSONObject: description))
+                        + Data([2, 0, 0, 0, 2]) + Data("{}".utf8))
+            case "/api/auth/sign-out":
+                revoked.append(String((auth ?? "").dropFirst("Bearer ".count)))
+                return json(200, ["success": true])
+            default:
+                return json(404, [:])
+            }
+        }
+    }
+
+    var instance: Instance!
+    var transport: FakeTransport!
+    var storage: MemoryStorage!
+    var clock: VirtualClock!
+    var delegate: RecordingDelegate!
+
+    func host(allowLoopbackHTTP: Bool = false) -> InstanceHost {
+        let host = InstanceHost(
+            storage: storage, client: InstanceClient(transport: transport), clock: clock,
+            allowLoopbackHTTP: allowLoopbackHTTP)
+        host.delegate = delegate
+        return host
+    }
+
+    override func setUp() async throws {
+        instance = Instance()
+        let played = instance!
+        transport = FakeTransport { played.answer($0) }
+        storage = MemoryStorage()
+        clock = VirtualClock()
+        delegate = RecordingDelegate()
+    }
+
+    private func error(_ answer: [String: Any]) -> String? {
+        (answer["error"] as? [String: Any])?["code"] as? String
+    }
+
+    /// Runs a sign-in to its end: the outcome the picker hears.
+    private func signIn(_ host: InstanceHost) async throws -> (attempt: [String: Any], outcome: String) {
+        let ended = expectation(description: "signIn.ended")
+        delegate.onEnded = { ended.fulfill() }
+        let attempt = await host.beginSignIn(Self.origin)
+        XCTAssertNil(error(attempt), "\(attempt)")
+        await fulfillment(of: [ended], timeout: 5)
+        delegate.onEnded = nil
+        return (attempt, delegate.ended.last!.1)
+    }
+
+    func testAddsOnlyAnAddressWhoseAnonymousStatusIsRefused() async throws {
+        let host = host()
+        // Not an instance address, or plain HTTP where the token would cross
+        // a network.
+        for typed in ["https://hatch.example.test/app", "http://hatch.example.test", "ftp://x.test"] {
+            let answer = await host.add(typed)
+            XCTAssertEqual(error(answer), "invalid_origin", typed)
+        }
+        // Loopback HTTP only in development builds.
+        let loopback = await host.add("http://localhost:3000")
+        XCTAssertEqual(error(loopback), "invalid_origin")
+        let added = await host.add("https://Hatch.Example.test:443/")
+        XCTAssertEqual((added["instance"] as? [String: Any])?["origin"] as? String, Self.origin)
+        XCTAssertEqual(transport.paths(), ["/api/rpc/hatch.platform.v1.AuthService/GetStatus"])
+        XCTAssertNil(transport.requests[0].headers["authorization"])
+        // Saved already: answered unchecked.
+        _ = await host.add(Self.origin)
+        XCTAssertEqual(transport.requests.count, 1)
+
+        let probes: [(HTTPResponse?, String)] = [
+            (json(200, ["session": NSNull()]), "not_hatch"),
+            // A redirect is an answer the host cannot use: never followed.
+            (HTTPResponse(status: 302, headers: ["location": "https://elsewhere.test/"]), "not_hatch"),
+            (json(401, ["code": "permission_denied"]), "not_hatch"),
+            (nil, "unreachable"),
+        ]
+        for (probe, code) in probes {
+            transport.answer = { _ in probe }
+            let added = await host.add("https://other.example.test")
+            XCTAssertEqual(error(added), code)
+        }
+        XCTAssertEqual((host.list()["instances"] as? [Any])?.count, 1)
+        let lan = await self.host(allowLoopbackHTTP: true).add("http://192.168.1.2:3000")
+        XCTAssertEqual(error(lan), "invalid_origin")
+    }
+
+    func testABuildWithoutPlainHTTPDropsTheHTTPInstanceAnotherSaved() async throws {
+        let development = host(allowLoopbackHTTP: true)
+        transport.answer = { _ in json(401, ["code": "unauthenticated"]) }
+        _ = await development.add("http://localhost:3000")
+        storage.tokens["http://localhost:3000"] = "token-dev"
+        XCTAssertEqual((development.list()["instances"] as? [Any])?.count, 1)
+        let release = host()
+        XCTAssertEqual((release.list()["instances"] as? [Any])?.count, 0)
+        XCTAssertEqual(release.launchRole, .picker)
+    }
+
+    func testSignsInOnApprovalAndStartsTheInstance() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [
+            json(400, ["error": "authorization_pending"]),
+            json(400, ["error": "slow_down"]),
+            json(503, [:]),
+            json(200, ["access_token": "token-1"]),
+        ]
+        let (attempt, outcome) = try await signIn(host)
+        XCTAssertEqual(outcome, "signed_in")
+        XCTAssertEqual(attempt["verificationUrl"] as? String, instance.verificationUrl)
+        XCTAssertEqual(attempt["userCode"] as? String, "ABCD-EFGH")
+        let expiresAt = try XCTUnwrap(attempt["expiresAt"] as? Int64)
+        XCTAssertEqual(expiresAt, Int64(1_800_000_000_000 + 600_000))
+        // 5 seconds, then 5 more after slow_down; a 5xx is asked again.
+        XCTAssertEqual(clock.waits, [5, 5, 10, 10])
+        let code = transport.requests.first { $0.url.path == "/api/auth/device/code" }!
+        XCTAssertEqual(body(code)["client_id"] as? String, "hatch-mobile")
+        XCTAssertEqual(storage.tokens[Self.origin], "token-1")
+        XCTAssertEqual(delegate.started, [.signedIn(origin: Self.origin)])
+        XCTAssertEqual(host.launchRole, .signedIn(origin: Self.origin))
+        let session = host.sessionAnswer(for: Self.origin) as! [String: Any]
+        XCTAssertEqual(session["token"] as? String, "token-1")
+        XCTAssertEqual((session["user"] as? [String: Any])?["email"] as? String, "avery@example.test")
+        // The list shows who is signed in, never a token.
+        let listed = (host.list()["instances"] as! [[String: Any]])[0]
+        XCTAssertEqual((listed["user"] as? [String: Any])?["name"] as? String, "Avery")
+        XCTAssertNil(listed["token"])
+        XCTAssertEqual(host.list()["current"] as? String, Self.origin)
+
+        // Signing in again replaces the session and revokes the old one.
+        instance.polls = [json(200, ["access_token": "token-2"])]
+        _ = try await signIn(host)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(storage.tokens[Self.origin], "token-2")
+        XCTAssertEqual(instance.revoked, ["token-1"])
+    }
+
+    func testRefusesASignInPageThatIsNotTheInstancesOwn() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        for page in [
+            "https://evil.example.test/cli/authorize?user_code=ABCD-EFGH",
+            "\(Self.origin)/cli/authorize?user_code=OTHER",
+            "\(Self.origin)/cli/authorize?user_code=ABCD-EFGH&next=x",
+            "\(Self.origin)/login?user_code=ABCD-EFGH",
+            "\(Self.origin)/cli/authorize?user_code=ABCD-EFGH#x",
+            "https://user@hatch.example.test/cli/authorize?user_code=ABCD-EFGH",
+        ] {
+            instance.verificationUrl = page
+            let answer = await host.beginSignIn(Self.origin)
+            XCTAssertEqual(error(answer), "refused", page)
+        }
+        XCTAssertFalse(transport.paths().contains("/api/auth/device/token"))
+        let unsaved = await host.beginSignIn("https://unsaved.example.test")
+        XCTAssertEqual(error(unsaved), "not_found")
+        transport.answer = { _ in nil }
+        let offline = await host.beginSignIn(Self.origin)
+        XCTAssertEqual(error(offline), "unreachable")
+    }
+
+    func testEndsASignInTheWayTheInstanceSays() async throws {
+        let cases: [(HTTPResponse, String)] = [
+            (json(400, ["error": "access_denied"]), "denied"),
+            (json(400, ["error": "expired_token"]), "expired"),
+            (json(400, ["error": "invalid_grant"]), "failed"),
+            (json(200, ["access_token": "has space"]), "failed"),
+        ]
+        for (poll, outcome) in cases {
+            let host = host()
+            _ = await host.add(Self.origin)
+            instance.polls = [poll]
+            let (_, ended) = try await signIn(host)
+            XCTAssertEqual(ended, outcome)
+            XCTAssertNil(storage.tokens[Self.origin])
+        }
+        // Never approved: it ends at its expiry.
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = []
+        let (_, ended) = try await signIn(host)
+        XCTAssertEqual(ended, "expired")
+        XCTAssertTrue(delegate.started.isEmpty)
+    }
+
+    func testRevokesASessionApprovedForAnotherHostContractOrAfterACancel() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.uiMajor = 2
+        instance.polls = [json(200, ["access_token": "token-new"])]
+        var (_, outcome) = try await signIn(host)
+        XCTAssertEqual(outcome, "too_new")
+        instance.uiMajor = 0
+        instance.polls = [json(200, ["access_token": "token-old"])]
+        (_, outcome) = try await signIn(host)
+        XCTAssertEqual(outcome, "too_old")
+        XCTAssertEqual(instance.revoked, ["token-new", "token-old"])
+        XCTAssertNil(storage.tokens[Self.origin])
+
+        // Cancelled while the instance approves: the token is revoked, never
+        // saved, and nothing more is said about the attempt.
+        instance.uiMajor = 1
+        let attempt = await host.beginSignIn(Self.origin)
+        let id = try XCTUnwrap(attempt["attemptId"] as? String)
+        instance.polls = [json(200, ["access_token": "token-late"])]
+        host.cancelSignIn(id)
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertNil(storage.tokens[Self.origin])
+        XCTAssertEqual(delegate.ended.count, 2)
+        XCTAssertTrue(delegate.started.isEmpty)
+
+        // A Keychain that cannot keep the token: the session is given back
+        // and no signed-in engine starts without it.
+        storage.tokens[Self.origin] = "token-kept"
+        storage.refusesTokens = true
+        instance.polls = [json(200, ["access_token": "token-unkept"])]
+        (_, outcome) = try await signIn(host)
+        XCTAssertEqual(outcome, "failed")
+        // Both the new session and the one the failed write dropped.
+        XCTAssertEqual(instance.revoked.suffix(2), ["token-unkept", "token-kept"])
+        XCTAssertTrue(delegate.started.isEmpty)
+        XCTAssertEqual(host.launchRole, .picker)
+    }
+
+    func testASessionTheInstanceRefusedSendsThePickerAndRemovalSignsOut() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        // A refusal of another token says nothing about this session.
+        XCTAssertFalse(host.expire(origin: Self.origin, token: "token-0"))
+        XCTAssertTrue(host.expire(origin: Self.origin, token: "token-1"))
+        XCTAssertEqual(host.launchRole, .picker)
+        XCTAssertEqual(storage.tokens[Self.origin], nil)
+        let listed = (host.list()["instances"] as! [[String: Any]])[0]
+        XCTAssertEqual(listed["expired"] as? Bool, true)
+        XCTAssertTrue(listed["user"] is NSNull)
+        XCTAssertEqual(error(host.select(Self.origin)), "signed_out")
+
+        instance.polls = [json(200, ["access_token": "token-2"])]
+        _ = try await signIn(host)
+        let removed = await host.remove(Self.origin)
+        XCTAssertEqual(removed["removed"] as? Bool, true)
+        XCTAssertEqual(delegate.signedOut, [Self.origin])
+        XCTAssertEqual(instance.revoked.last, "token-2")
+        XCTAssertEqual(delegate.removed, [Self.origin])
+        XCTAssertNil(storage.tokens[Self.origin])
+        XCTAssertEqual(host.list()["current"] as? NSNull, NSNull())
+        let again2 = await host.remove(Self.origin)
+        XCTAssertEqual(again2["removed"] as? Bool, false)
+
+        // What it saved comes back on the next launch, and nothing it dropped.
+        let again = self.host()
+        XCTAssertEqual((again.list()["instances"] as? [Any])?.count, 0)
+    }
+
+    func testKeepsTheInstancesAcrossLaunches() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        let again = self.host()
+        XCTAssertEqual(again.launchRole, .signedIn(origin: Self.origin))
+        // A list written by hand with a bad or repeated origin keeps the rest.
+        storage.records = Data(
+            #"{"instances":[{"origin":"https://Bad.test","expired":false},{"origin":"https://hatch.example.test","expired":false},{"origin":"https://hatch.example.test","expired":true}],"current":"https://hatch.example.test"}"#
+                .utf8)
+        let read = self.host()
+        XCTAssertEqual((read.list()["instances"] as? [Any])?.count, 1)
+    }
+}
