@@ -3,9 +3,14 @@
 The native iOS client: a UIKit host that runs the platform UI
 (`packages/hatch-platform-ui`) on NSH and answers its `hatch.host.*` calls
 (`docs/platform-ui-host.md`). It replaces the Expo app in `mobile/`, which
-keeps working until this client covers everything it does; the two share
-the bundle id `app.hatch.mobile` (the shared APNs credentials are issued for
-it), so this app installs over the Expo one.
+keeps working until this client covers everything it does.
+
+Release builds use the Expo app's bundle id `app.hatch.mobile` (the shared
+APNs credentials are issued for it), so they install over the Expo app;
+sessions are not carried over, and the user signs in once after updating.
+Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with Keychain
+items of their own, so a development or acceptance build never replaces the
+Expo app on a Simulator or device.
 
 | Path               | What it is                                                                                                                                                 |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |

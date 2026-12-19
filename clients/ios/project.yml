@@ -41,17 +41,25 @@ targets:
       - package: HatchAppRuntime
     settings:
       base:
-        # The Expo app's identifier: APNs credentials are issued for it, and
-        # this app replaces that one on the device.
-        PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile
         PRODUCT_NAME: Hatch
         TARGETED_DEVICE_FAMILY: '1,2'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
+      configs:
+        # Release keeps the Expo app's identifier: APNs credentials are
+        # issued for it, and this app replaces that one on the device.
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile
+          HATCH_DISPLAY_NAME: Hatch
+        # Development builds have an identity of their own, so they never
+        # install over the Expo app or share its Keychain items.
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.next.dev
+          HATCH_DISPLAY_NAME: Hatch Dev
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Hatch
+        CFBundleDisplayName: $(HATCH_DISPLAY_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false

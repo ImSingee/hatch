@@ -7,7 +7,10 @@ import Security
 /// token in the Keychain, on this device only.
 final class KeychainStorage: InstanceStorage {
     private static let log = Logger(subsystem: "app.hatch.mobile", category: "keychain")
-    private static let service = "app.hatch.mobile.instance-session"
+    /// `app.hatch.mobile.instance-session` in Release; a development build
+    /// (`app.hatch.mobile.next.dev`) keeps its sessions apart.
+    private static let service =
+        "\(Bundle.main.bundleIdentifier ?? "app.hatch.mobile").instance-session"
     private let records: URL
 
     init(directory: URL) {
