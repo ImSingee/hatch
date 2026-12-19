@@ -34,14 +34,11 @@ import {
   signal,
 } from '@hatch/ui';
 import { instanceLabel, typedAddress } from '../core/instances';
-import { newestAnswers } from '../core/promises';
 import type { HostApi, HostInstances } from '../host/api';
-import type {
-  InstancesListResponse,
-  SavedInstance,
-  SignInAttempt,
-} from '../host/contract';
+import type { SavedInstance, SignInAttempt } from '../host/contract';
 import { errorText, isCancelled } from './context';
+import { createInstanceList } from './instances-state';
+import type { InstanceList } from './instances-state';
 import { createSignIn } from './sign-in-state';
 import type { Note } from './sign-in-state';
 
@@ -121,44 +118,30 @@ function Problem(props: Shown) {
 
 export function Instances(props: { host: HostApi; instances: HostInstances }) {
   const { instances } = props;
-  const saved = signal<InstancesListResponse | null>(null);
-  const failed = signal<unknown>(null);
+  const list = createInstanceList(instances);
+  cleanup(list.dispose);
   const nav = createNavStack<Route>([{ name: 'list' }]);
-  let alive = true;
-  cleanup(() => {
-    alive = false;
-  });
 
-  /** The host's list; an answer older than one shown is dropped, so
-   * overlapping reads never bring back a removed instance. */
-  const readList = newestAnswers(() => instances.list());
-  /** Reads the list again; the first read also picks the first page. */
+  /** Reads the list again; the first list read also picks the first page. */
   const reads = { first: true };
   const load = async () => {
-    failed.set(null);
-    try {
-      const list = await readList();
-      if (!alive || !list) return;
-      saved.set(list);
-      if (reads.first) {
-        reads.first = false;
-        const current = list.instances.find(
-          (instance) => instance.origin === list.current,
-        );
-        // Nothing saved yet: the address comes first. A session that ended
-        // there: sign in again, over the list.
-        if (list.instances.length === 0) nav.setRoutes([{ name: 'add' }]);
-        else if (current?.expired)
-          nav.push({ name: 'signIn', origin: current.origin });
-      }
-    } catch (error) {
-      if (alive && !isCancelled(error)) failed.set(error);
-    }
+    const read = await list.load();
+    if (!read || !reads.first) return;
+    reads.first = false;
+    const current = read.instances.find(
+      (instance) => instance.origin === read.current,
+    );
+    // Nothing saved yet: the address comes first. A session that ended
+    // there: sign in again, over the list.
+    if (read.instances.length === 0) nav.setRoutes([{ name: 'add' }]);
+    else if (current?.expired)
+      nav.push({ name: 'signIn', origin: current.origin });
   };
   void load();
 
   const find = (origin: string) =>
-    saved()?.instances.find((instance) => instance.origin === origin) ?? null;
+    list.saved()?.instances.find((instance) => instance.origin === origin) ??
+    null;
 
   /** Saved: the sign-in page takes the address page's place, over the
    * list. One saved before with a session needs no sign-in. */
@@ -193,9 +176,7 @@ export function Instances(props: { host: HostApi; instances: HostInstances }) {
           default:
             return (
               <InstanceList
-                instances={instances}
-                saved={saved}
-                failed={failed}
+                list={list}
                 reload={load}
                 open={(route) => nav.push(route)}
               />
@@ -207,45 +188,29 @@ export function Instances(props: { host: HostApi; instances: HostInstances }) {
 }
 
 function InstanceList(props: {
-  instances: HostInstances;
-  saved: () => InstancesListResponse | null;
-  failed: () => unknown;
+  list: InstanceList;
   reload: () => Promise<void>;
   open: (route: Route) => void;
 }) {
-  const { instances } = props;
-  /** The instance the host is switching to: the others wait. */
-  const switching = signal<string | null>(null);
-  /** The instance the host is removing: it cannot be chosen meanwhile. */
-  const removing = signal<string | null>(null);
+  const { list } = props;
 
   const select = async (instance: SavedInstance) => {
-    if (switching() || removing() === instance.origin) return;
-    if (!instance.user || instance.expired) {
-      props.open({ name: 'signIn', origin: instance.origin });
-      return;
-    }
-    switching.set(instance.origin);
-    try {
-      const answer = await instances.select(instance.origin);
-      if ('error' in answer) {
-        switching.set(null);
-        if (answer.error.code === 'signed_out')
-          props.open({ name: 'signIn', origin: instance.origin });
-        else {
-          Toast.error(t('instances.switchFailed'), answer.error.message);
-          void props.reload();
-        }
-      } else {
-        // Switched: the host stops this engine, or keeps it beneath the
-        // instance it shows, where the list must work again.
-        switching.set(null);
-        if (!answer.selected) Toast.error(t('instances.switchFailed'));
-      }
-    } catch (error) {
-      switching.set(null);
-      if (!isCancelled(error))
-        Toast.error(t('instances.switchFailed'), errorText(error));
+    const outcome = await list.select(instance);
+    switch (outcome.kind) {
+      case 'signIn':
+        props.open({ name: 'signIn', origin: instance.origin });
+        return;
+      case 'notSwitched':
+        if (outcome.message)
+          Toast.error(t('instances.switchFailed'), outcome.message);
+        else Toast.error(t('instances.switchFailed'));
+        return;
+      case 'failed':
+        if (!isCancelled(outcome.error))
+          Toast.error(t('instances.switchFailed'), errorText(outcome.error));
+        return;
+      default:
+        return;
     }
   };
 
@@ -260,17 +225,9 @@ function InstanceList(props: {
       destructive: true,
     });
     if (!sure) return;
-    // The host signs out there first: the row waits for it.
-    removing.set(instance.origin);
-    try {
-      await instances.remove(instance.origin);
-    } catch (error) {
-      if (!isCancelled(error))
-        Toast.error(t('instances.removeFailed'), errorText(error));
-    } finally {
-      removing.set(null);
-    }
-    void props.reload();
+    const outcome = await list.remove(instance.origin);
+    if (outcome.kind === 'failed' && !isCancelled(outcome.error))
+      Toast.error(t('instances.removeFailed'), errorText(outcome.error));
   };
 
   const subtitle = (instance: SavedInstance) =>
@@ -284,7 +241,7 @@ function InstanceList(props: {
     <Page title={t('instances.title')} width="narrow">
       <Stack gap="lg" align="stretch">
         <Text tone="muted">{t('instances.description')}</Text>
-        <If when={props.failed()}>
+        <If when={list.failed()}>
           {(error) => (
             <Stack gap="sm" align="stretch">
               <Problem
@@ -299,8 +256,8 @@ function InstanceList(props: {
           )}
         </If>
         <List
-          items={props.saved()?.instances ?? []}
-          loading={props.saved() === null && !props.failed()}
+          items={list.saved()?.instances ?? []}
+          loading={list.saved() === null && !list.failed()}
           getKey={(instance) => instance.origin}
           renderItem={(instance) => (
             <ListItem
@@ -308,22 +265,20 @@ function InstanceList(props: {
               title={instanceLabel(instance().origin)}
               description={subtitle(instance())}
               badge={
-                instance().origin === props.saved()?.current
+                instance().origin === list.saved()?.current
                   ? { label: t('instances.current'), tone: 'accent' }
                   : undefined
               }
-              disabled={
-                (switching() !== null && switching() !== instance().origin) ||
-                removing() === instance().origin
-              }
+              disabled={list.waits(instance().origin)}
               onPress={() => void select(instance())}
               swipeActions={[
                 {
                   label: t('instances.remove'),
                   icon: IconTrash,
                   destructive: true,
-                  // Not the instance the host is switching to.
-                  disabled: switching() === instance().origin,
+                  // Not the instance the host is switching to, nor one
+                  // removed already.
+                  disabled: !list.removable(instance().origin),
                   onPress: () => void remove(instance()),
                 },
               ]}
@@ -345,7 +300,7 @@ function InstanceList(props: {
                   label: t('instances.remove'),
                   icon: IconTrash,
                   destructive: true,
-                  disabled: switching() === instance().origin,
+                  disabled: !list.removable(instance().origin),
                   onSelect: () => void remove(instance()),
                 },
               ]}
@@ -405,7 +360,8 @@ function AddInstance(props: {
       if ('error' in answer) {
         switch (answer.error.code) {
           case 'invalid_origin':
-            invalid.set('invalid');
+            // A host may take plain HTTP on no address at all.
+            invalid.set(origin.startsWith('http:') ? 'insecure' : 'invalid');
             break;
           case 'unreachable':
             problem.set(withHint(noteText('unreachable', label)));

@@ -1,7 +1,8 @@
 /**
  * The dev harness as the reference host for the picker: it opens no
- * approval page but the instance's own, and a session the instance issues
- * as the user cancels is revoked, never saved.
+ * approval page but the instance's own. The orderings of its sign-in that
+ * need the instance's answers held (a cancel meanwhile) are
+ * `test/dev-harness.test.ts`'s.
  */
 import { expect, open, test } from 'nsh/test';
 import type { App, OpenOptions, StubRequest, StubResponse } from 'nsh/test';
@@ -80,36 +81,4 @@ test("opens no approval page but the instance's own", async () => {
   expect(requests.map((request) => request.url)).toEqual([
     '/api/auth/device/code',
   ]);
-});
-
-test('revokes a session the instance issued as the user cancelled', async () => {
-  const opened: { app: App | null } = { app: null };
-  const { network, requests } = instance({
-    page: `${A}/cli/authorize?user_code=ABCD-EFGH`,
-    // The user cancels while the first poll is under way; the instance
-    // then answers it with a session.
-    token: () => {
-      const app = opened.app as App;
-      void app.press('text:Cancel sign-in');
-      return new Promise<StubResponse>((resolve) => {
-        const answer = () =>
-          app.shows('text:Sign-in cancelled')
-            ? resolve({ body: { access_token: 'late-token' } })
-            : setTimeout(answer, 10);
-        answer();
-      });
-    },
-  });
-  const app = await openHarness(network);
-  opened.app = app;
-  await app.press('text:a.example.test');
-  await app.press('text:Sign in with the browser');
-  await app.waitUntil(() =>
-    requests.some((request) => request.url === '/api/auth/sign-out'),
-  );
-  expect(
-    requests.find((request) => request.url === '/api/auth/sign-out')?.auth,
-  ).toBe('Bearer late-token');
-  expect(app.storage()[STORAGE_KEY]).not.toContain('late-token');
-  expect(app.shows('text:Sign-in cancelled')).toBe(true);
 });

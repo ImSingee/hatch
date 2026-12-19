@@ -224,7 +224,7 @@ export async function sessionUser(
 }
 
 /** One Connect envelope: a flag byte, a big-endian length, the message. */
-function envelope(message: string): Uint8Array {
+function envelope(message: string): Uint8Array<ArrayBuffer> {
   const bytes = new TextEncoder().encode(message);
   const framed = new Uint8Array(5 + bytes.length);
   new DataView(framed.buffer).setUint32(1, bytes.length);

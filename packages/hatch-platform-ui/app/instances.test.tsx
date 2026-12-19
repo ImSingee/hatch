@@ -3,8 +3,11 @@
  * plays contract 1.5's picker engine (`instances`): adding an instance
  * the host checks first, signing in through the host's device login with
  * the approval page opened in the browser, every way a sign-in ends,
- * switching to an instance, removing one, a session that ended, and the
- * way to the picker from a signed-out engine.
+ * switching to an instance, removing one, the rows waiting meanwhile, a
+ * session that ended, and the way to the picker from a signed-out engine.
+ * The orderings a step cannot reach while the host holds an answer (an
+ * older list read answering last, Remove while switching, overlapping
+ * removals) are `test/instances-state.test.ts`'s.
  */
 import { expect, open, test } from 'nsh/test';
 import type { App, OpenOptions } from 'nsh/test';
@@ -73,6 +76,19 @@ const posts = (app: App, name: string) =>
 const ended = (app: App, attemptId: string, outcome: string) =>
   app.host.send('hatch.host.signIn.ended', { attemptId, outcome });
 
+/** Looks at the screen while the host keeps an answer back. No step can
+ * run until it answers, since a step waits until the app is quiet: the
+ * handler looks with the test's own timers, then answers. The orderings
+ * that need a step meanwhile are `test/instances-state.test.ts`'s. */
+async function whileHeld(look: () => boolean): Promise<boolean> {
+  const end = Date.now() + 10_000;
+  while (!look()) {
+    if (Date.now() > end) return false;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  return true;
+}
+
 async function openPicker(host: OpenOptions['host']): Promise<App> {
   return open('./main.tsx', {
     platform: 'macos',
@@ -110,7 +126,7 @@ test('adds the first instance once the host checked it, then signs in through th
   await app.type('label:Instance address', 'http://192.168.1.20:3000');
   await app.press('text:Continue');
   await app.waitFor(
-    'text:Plain http:// works only for an instance on this device (localhost). Use the https:// address of your instance.',
+    'text:Use the https:// address of your instance. Plain http:// works only for an instance on this device (localhost), and only in some Hatch apps.',
   );
   expect(calls(app, 'instances.add')).toEqual([]);
 
@@ -225,9 +241,11 @@ test('hints at http:// for this device typed without a scheme', async () => {
     picker(
       { instances: [], current: null },
       {
-        'hatch.host.instances.add': {
-          error: { code: 'unreachable', message: '' },
-        },
+        // A host that takes plain HTTP on no address refuses it as invalid.
+        'hatch.host.instances.add': (data: unknown) =>
+          (data as { origin: string }).origin.startsWith('http:')
+            ? { error: { code: 'invalid_origin', message: '' } }
+            : { error: { code: 'unreachable', message: '' } },
       },
     ),
   );
@@ -238,7 +256,13 @@ test('hints at http:// for this device typed without a scheme', async () => {
     origin: 'https://localhost:3000',
   });
   await app.waitFor(
-    'text:If it serves plain HTTP on this device, type http://localhost:3000.',
+    'text:If it serves plain HTTP on this device, try http://localhost:3000. Some Hatch apps do not accept it.',
+  );
+  await app.clear('label:Instance address');
+  await app.type('label:Instance address', 'http://localhost:3000');
+  await app.press('text:Continue');
+  await app.waitFor(
+    'text:Use the https:// address of your instance. Plain http:// works only for an instance on this device (localhost), and only in some Hatch apps.',
   );
 });
 
@@ -293,123 +317,51 @@ test('offers to read the list again when the host could not', async () => {
   expect(app.shows('text:Try again')).toBe(false);
 });
 
-test('shows the newest list when an older read answers last', async () => {
+test('keeps the rows waiting while the host switches or removes', async () => {
   const C = 'https://c.example.test';
   const saved = {
     instances: [
       { origin: A, user: AVERY },
-      { origin: B, user: null },
+      { origin: B, user: AVERY },
       { origin: C, user: null },
     ] as Saved[],
     current: A,
   };
-  let reads = 0;
-  let releaseSecond: () => void = () => undefined;
+  const looks: boolean[] = [];
+  const opened: { app: App | null } = { app: null };
+  const enabled = (selector: string) => (opened.app as App).enabled(selector);
   const app = await openPicker(
     picker(saved, {
-      'hatch.host.instances.list': () => {
-        const snapshot = { instances: [...saved.instances], current: A };
-        // The read after the first removal answers only after the next.
-        if (++reads !== 2) return snapshot;
-        return new Promise((resolve) => {
-          releaseSecond = () => resolve(snapshot);
-        });
+      // While each answer is out, the other row cannot be chosen.
+      'hatch.host.instances.select': async () => {
+        looks.push(await whileHeld(() => !enabled('text:b.example.test')));
+        return { selected: true };
+      },
+      'hatch.host.instances.remove': async (data: unknown) => {
+        const { origin } = data as { origin: string };
+        looks.push(await whileHeld(() => !enabled('text:c.example.test')));
+        saved.instances = saved.instances.filter(
+          (instance) => instance.origin !== origin,
+        );
+        return { removed: true };
       },
     }),
   );
-  await app.waitFor('text:c.example.test');
-  /** Confirms the removal; the step resolves once the app is quiet,
-   * which waits for the host's answers. */
-  const removeRow = async (label: string) => {
-    await app.rightClick(`text:${label}`);
-    await app.press('label:Remove');
-    await app.waitFor(`text:Remove ${label}?`);
-    await app.waitUntil(() => !app.shows('label:Sign in'));
-    return { confirmed: app.press('text:Remove') };
-  };
-  // Removing b reads the list again; that read waits.
-  const first = await removeRow('b.example.test');
-  await app.waitUntil(() => reads === 2);
-  await (
-    await removeRow('c.example.test')
-  ).confirmed;
-  await app.waitUntil(() => !app.shows('text:c.example.test'));
-  // The older read, from before the second removal, comes back last.
-  releaseSecond();
-  await first.confirmed;
-  // `send` resolves once the app is quiet: the late answer was handled.
-  await ended(app, 'none', 'failed');
-  expect(app.shows('text:c.example.test')).toBe(false);
-  expect(app.shows('text:b.example.test')).toBe(false);
-});
-
-test('keeps the instance it switches to, and its list, usable', async () => {
-  let answer: (value: unknown) => void = () => undefined;
-  let selects = 0;
-  const app = await openPicker(
-    picker(
-      { instances: [{ origin: A, user: AVERY }], current: A },
-      {
-        // The first switch waits for the test; later ones answer at once.
-        'hatch.host.instances.select': () =>
-          ++selects > 1
-            ? { selected: true }
-            : new Promise((resolve) => {
-                answer = resolve;
-              }),
-      },
-    ),
-  );
-  // The step resolves once the host answered: look while it waits.
-  const pressed = app.press('text:a.example.test');
-  await app.waitUntil(() => calls(app, 'instances.select').length === 1);
-  // Switching to it: it cannot be removed meanwhile.
-  const menu = app.rightClick('text:a.example.test');
-  await app.waitUntil(() => app.shows('label:Remove'));
-  expect(app.enabled('label:Remove')).toBe(false);
-  answer({ selected: true });
-  await pressed;
-  await menu;
-  await app.back();
-  // A host that keeps the picker shown over the instance: the list works
-  // again, and the same instance can be chosen again.
+  opened.app = app;
   await app.press('text:a.example.test');
-  await app.waitUntil(() => calls(app, 'instances.select').length === 2);
-});
+  expect(looks).toEqual([true]);
+  // A host that keeps the picker shown over the instance: the list works
+  // again.
+  await app.waitUntil(() => app.enabled('text:b.example.test'));
 
-test('an instance being removed cannot be chosen', async () => {
-  let answer: (value: unknown) => void = () => undefined;
-  const app = await openPicker(
-    picker(
-      {
-        instances: [
-          { origin: A, user: AVERY },
-          { origin: B, user: AVERY },
-        ],
-        current: A,
-      },
-      {
-        'hatch.host.instances.remove': () =>
-          new Promise((resolve) => {
-            answer = resolve;
-          }),
-      },
-    ),
-  );
-  await app.rightClick('text:b.example.test');
+  await app.rightClick('text:c.example.test');
   await app.press('label:Remove');
-  await app.waitFor('text:Remove b.example.test?');
+  await app.waitFor('text:Remove c.example.test?');
   // The row's menu has closed: only the dialog's button is left.
   await app.waitUntil(() => app.count('text:Remove') === 1);
-  // The step resolves once the host answered: look while it signs out.
-  const removed = app.press('text:Remove');
-  await app.waitUntil(() => calls(app, 'instances.remove').length === 1);
-  await expect(app.press('text:b.example.test')).rejects.toMatchObject({
-    code: 'ERR_NSH_TEST_DISABLED',
-  });
-  answer({ removed: true });
-  await removed;
-  expect(calls(app, 'instances.select')).toEqual([]);
+  await app.press('text:Remove');
+  expect(looks).toEqual([true, true]);
+  await app.waitUntil(() => !app.shows('text:c.example.test'));
 });
 
 test('asks to sign in again where the session ended', async () => {

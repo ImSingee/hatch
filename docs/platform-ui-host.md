@@ -91,10 +91,17 @@ Tests:
   instance picker: adding an instance the host checks first, signing in
   (the approval page opened in the browser, every way a sign-in ends, a
   cancelled one and a page left, a sign-in page that is not the
-  instance's), switching, removing, a session that ended, and the way to
-  the picker from a signed-out engine. `app/me.test.tsx` covers Switch
-  instance in Me, and `app/dev.test.tsx` the mock host's own sign-in
-  checks (the approval page, a session approved during a cancel).
+  instance's), switching, removing, the rows waiting while the host
+  answers, a session that ended, and the way to the picker from a
+  signed-out engine. `app/me.test.tsx` covers Switch instance in Me, and
+  `app/dev.test.tsx` the mock host's refusal of an approval page that is
+  not the instance's. A step waits until the app is quiet, so none runs
+  while a host or an instance holds an answer: `test/instances-state.test.ts`
+  holds the picker's answers (an older list read answering last, Remove
+  while switching, overlapping removals) and `test/dev-harness.test.ts`
+  the instance's (a session approved during a cancel, a cancel during the
+  contract check or while the sign-in starts, the seed after the last
+  removal), as `test/apps-state.test.ts` does for Apps.
 - `nsh test app/notifications.test.tsx` plays a host and a stubbed
   instance with its event stream, whose read state counts from a read
   position as `GetNotificationReadState` does: the stream and its unread
@@ -232,9 +239,10 @@ address in dotted decimal, an IPv6 address compressed), so `https://127.1`
 and `https://127.0.0.1` are one instance, and compares every other origin
 (a response's, a link's) written the same way. Every request carries the
 token, so the origin must be HTTPS; plain `http://` is taken only for
-`localhost`, `127.0.0.1` and `[::1]`, which never leave the device, as in
-the Mobile and desktop apps (which refuse `http://` on a LAN address too).
-Any other `http://` origin is an invalid answer.
+`localhost`, `127.0.0.1` and `[::1]`, which never leave the device. The
+desktop app takes it there, the Mobile app only in development builds, and
+both refuse `http://` on a LAN address. Any other `http://` origin is an
+invalid answer.
 
 #### `hatch.host.session.expired` (post)
 
@@ -709,8 +717,11 @@ does not hide the others.
 `{ origin: string }`: what the user typed, as the UI wrote it with
 `instanceOrigin` (an address without a scheme is `https://`). The UI
 itself refuses `http://` on another device and says that plain HTTP works
-only on this one; for a loopback address typed without a scheme that the
-host cannot reach or check, it suggests typing `http://`. The host
+only on this one, and only in some apps; for a loopback address typed
+without a scheme that the host cannot reach or check, it suggests trying
+`http://`. A host that takes plain HTTP on no address (the Mobile app
+outside development builds) answers `invalid_origin`, and the UI asks for
+the `https://` address again. The host
 writes it the same way again (WHATWG URL rules: `https://host[:port]`,
 `http://` only on loopback, nothing after the authority) and refuses
 anything else with `invalid_origin`. It then checks that the address is a

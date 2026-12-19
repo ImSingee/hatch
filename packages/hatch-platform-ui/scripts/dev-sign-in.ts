@@ -7,6 +7,10 @@
  *
  *   HATCH_DEV_PASSWORD=... pnpm platform-ui:sign-in --origin http://localhost:3000 --email you@example.com
  *   pnpm platform-ui:sign-in --sign-out
+ *
+ * `--sign-out` only clears the file: the session stays valid at the
+ * instance, and a harness that saved instances of its own keeps them (it
+ * signs out in Me → Sign out, or removes the instance in the picker).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,7 +35,11 @@ const { values } = parseArgs({
 
 if (values['sign-out']) {
   fs.writeFileSync(target, SIGNED_OUT_INSTANCE, { mode: 0o600 });
-  console.log('signed out');
+  console.log(
+    `cleared ${path.relative(process.cwd(), target)}: the session is not ` +
+      'revoked at the instance, and the dev harness keeps the instances it ' +
+      'saved (sign out there in Me → Sign out, or remove the instance).',
+  );
   process.exit(0);
 }
 

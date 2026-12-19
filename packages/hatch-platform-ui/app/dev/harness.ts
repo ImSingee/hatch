@@ -10,8 +10,7 @@
  * Keychain, in the harness's NSH storage: a dev tool on the developer's
  * own machine, like `instance.gen.ts`. Only `dev.tsx` imports it.
  */
-import { Storage } from 'nsh';
-import { signal } from '@hatch/ui';
+import { Storage, signal } from 'nsh';
 import type { HostInstances } from '../host/api';
 import {
   HOST_CONTRACT_MAJOR,
