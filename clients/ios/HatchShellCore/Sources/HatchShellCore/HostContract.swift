@@ -102,6 +102,8 @@ public enum HostContract {
         case licenses
         case instances
         case instancesChoose = "instances.choose"
+        /// 1.6: the host sends `hatch.host.link.open` for a `hatch:` link.
+        case links
     }
 
     /// What started an engine. Only the host's own record of it decides
@@ -126,7 +128,7 @@ public enum HostContract {
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
                 (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.theme, .picker),
-                (.cameraCapture, .picker):
+                (.cameraCapture, .picker), (.links, .picker):
                 return false
             default: return true
             }
