@@ -83,7 +83,9 @@ Tests:
 - `test/chat-state.test.ts` follows a run over an event stream the
   instance holds open, which NSH's stubs cannot (they answer a request
   whole): a run waiting on a question sends only heartbeats, and the chat
-  stops saying it reconnects once that stream is open.
+  stops saying it reconnects once that stream is open; environment values
+  typed for a run are forgotten when the run takes them or ends, kept
+  through a replay, and not kept for a run the user can no longer see.
 - `nsh test app/apps.test.tsx` plays a host that runs Apps: opening an
   App into the host's view and closing it, the host ending a session, the
   host's open errors, a host without Apps, the tab bar on phones, and the
@@ -971,8 +973,8 @@ known only at run time; the host may narrow it to the signed-in origin.
   `POST /api/agent/runs/:id/env`, each with the Agent's or the user's
   `secret` choice. They are typed into secure fields, held in memory only
   while the request waits (until the run takes them, from here or another
-  device, or ends; a stream that replays the run from its start keeps
-  them), and never written to NSH storage or logged. A private
+  device, ends, or can no longer be followed; a stream that replays the
+  run from its start keeps them), and never written to NSH storage or logged. A private
   value stays out of the model and the transcript; one the user chose to
   share goes to the AI and stays in the chat's history, as the card says.
   The instance has no route to decline a request: declining stops the run
