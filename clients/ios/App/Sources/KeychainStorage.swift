@@ -62,7 +62,12 @@ final class KeychainStorage: InstanceStorage {
 /// The Keychain items another app under this identifier left: the Expo
 /// app's (`ExpoSessions`).
 struct SecurityKeychain: LegacyKeychain {
-    func items(service: String) -> [(account: String, value: Data)] {
+    struct Unreadable: Error, CustomStringConvertible {
+        let status: OSStatus
+        var description: String { "the Keychain answered \(status)" }
+    }
+
+    func items(service: String) throws -> [(account: String, value: Data)] {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -71,9 +76,9 @@ struct SecurityKeychain: LegacyKeychain {
             kSecReturnData as String: true,
         ]
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-            let found = result as? [[String: Any]]
-        else { return [] }
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let found = result as? [[String: Any]] else { throw Unreadable(status: status) }
         return found.compactMap { item in
             // `expo-secure-store` writes the account as data.
             let account =

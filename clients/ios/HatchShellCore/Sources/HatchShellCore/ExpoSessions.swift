@@ -4,8 +4,10 @@ import Foundation
 /// The Keychain as the Expo app's items need it: every item of a service,
 /// and removing them.
 public protocol LegacyKeychain {
-    /// The items of `service`: each one's account and value.
-    func items(service: String) -> [(account: String, value: Data)]
+    /// The items of `service`: each one's account and value. Throws when
+    /// the Keychain cannot be read (it is locked, say), so nothing is taken
+    /// for gone that was only out of reach.
+    func items(service: String) throws -> [(account: String, value: Data)]
     func delete(service: String, account: String)
     func deleteAll(service: String)
 }
@@ -16,14 +18,18 @@ public protocol LegacyKeychain {
 /// that app's items, so no live session stays behind on a server with
 /// nothing on the device to end it.
 ///
-/// The Expo app kept, with `expo-secure-store` (service `<name>:no-auth`,
-/// or `<name>` from older versions; the account is the key):
+/// The Expo app kept, with `expo-secure-store` in the app's own access group
+/// (service `<name>:no-auth`, or `<name>` from older versions; the account
+/// is the key):
 /// - each instance's token in `app.hatch.mobile.credentials`, under
 ///   `hatch.mobile.token.v1.<sha256 of the origin>`;
 /// - the origins it used last in `app` (`hatch.mobile.instances.v1`, a JSON
-///   list) and the active one (`hatch.mobile.active.v1`);
+///   list) and the active one (`hatch.mobile.active.v1`, the origin as is);
 /// - its navigation in `app.hatch.mobile.preferences` and its push records
 ///   in `app.hatch.mobile.push`.
+/// Its push keys (`app.hatch.mobile.push-keys`) are in the group it shared
+/// with its notification extension, which this app does not join; they
+/// hold no session.
 public enum ExpoSessions {
     static let credentials = "app.hatch.mobile.credentials"
     static let tokenPrefix = "hatch.mobile.token.v1."
@@ -35,15 +41,21 @@ public enum ExpoSessions {
     static func variants(_ service: String) -> [String] { ["\(service):no-auth", service, "\(service):auth"] }
 
     /// Revokes and deletes what the Expo app left. A token whose instance
-    /// did not answer stays for the next launch; a token whose instance is
-    /// unknown cannot be revoked and is deleted. Returns true once nothing is
-    /// left to retry.
-    public static func retire(keychain: LegacyKeychain, client: InstanceClient) async -> Bool {
+    /// did not answer stays for a later launch, unless this is the `last`
+    /// attempt; a token whose instance is unknown cannot be revoked and is
+    /// deleted. Returns true once nothing is left to retry.
+    public static func retire(keychain: LegacyKeychain, client: InstanceClient, last: Bool = false) async throws
+        -> Bool
+    {
         var origins: [String] = []
         for service in variants(lists) {
-            for item in keychain.items(service: service) where item.account == recentKey || item.account == activeKey {
-                let value = try? JSONSerialization.jsonObject(with: item.value, options: [.fragmentsAllowed])
-                origins += (value as? [String]) ?? (value as? String).map { [$0] } ?? []
+            for item in try keychain.items(service: service) {
+                if item.account == recentKey {
+                    let value = try? JSONSerialization.jsonObject(with: item.value)
+                    origins += (value as? [Any])?.compactMap { $0 as? String } ?? []
+                } else if item.account == activeKey, let origin = String(data: item.value, encoding: .utf8) {
+                    origins.append(origin)
+                }
             }
         }
         var byKey: [String: String] = [:]
@@ -54,11 +66,11 @@ public enum ExpoSessions {
         }
         var left = false
         for service in variants(credentials) {
-            for item in keychain.items(service: service) where item.account.hasPrefix(tokenPrefix) {
+            for item in try keychain.items(service: service) where item.account.hasPrefix(tokenPrefix) {
                 if let origin = byKey[item.account], let token = String(data: item.value, encoding: .utf8),
                     SessionToken.isValid(token), URL(string: origin) != nil
                 {
-                    guard await client.revoke(origin, token: token) else {
+                    guard await client.revoke(origin, token: token) || last else {
                         left = true
                         continue
                     }

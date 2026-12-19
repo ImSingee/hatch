@@ -1,5 +1,6 @@
 import HatchAppCore
 import HatchShellCore
+import OSLog
 import UIKit
 
 @main
@@ -24,6 +25,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 }
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    private static let log = Logger(subsystem: "app.hatch.mobile", category: "expo")
     var window: UIWindow?
     private var shell: ShellController?
     /// The first foreground follows the launch, which checks nothing yet.
@@ -41,19 +43,26 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     /// Release builds replace the Expo app under its identifier: its
-    /// sessions are revoked and its Keychain items deleted, retried at each
-    /// launch until nothing is left. Its items open only while the device is
-    /// unlocked, so a launch without protected data tries nothing.
+    /// sessions are signed out on their instances and its Keychain items
+    /// deleted. An instance that does not answer is tried again at later
+    /// launches, five in all; then what is left is deleted unrevoked. Its
+    /// items open only while the device is unlocked, so a launch without
+    /// protected data tries nothing.
     private func retireExpoSessions() {
         #if !DEBUG
-            let done = "expoSessionsRetired"
-            guard !UserDefaults.standard.bool(forKey: done), UIApplication.shared.isProtectedDataAvailable else {
-                return
-            }
+            let done = "expoSessionsRetired", attempts = "expoSessionsAttempts"
+            let defaults = UserDefaults.standard
+            guard !defaults.bool(forKey: done), UIApplication.shared.isProtectedDataAvailable else { return }
+            let attempt = defaults.integer(forKey: attempts) + 1
+            defaults.set(attempt, forKey: attempts)
             Task { @MainActor in
                 let client = InstanceClient(transport: URLSessionTransport())
-                if await ExpoSessions.retire(keychain: SecurityKeychain(), client: client) {
-                    UserDefaults.standard.set(true, forKey: done)
+                do {
+                    if try await ExpoSessions.retire(keychain: SecurityKeychain(), client: client, last: attempt >= 5) {
+                        defaults.set(true, forKey: done)
+                    }
+                } catch {
+                    Self.log.error("cannot read the Expo app's sessions: \(String(describing: error), privacy: .public)")
                 }
             }
         #endif

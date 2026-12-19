@@ -10,8 +10,10 @@ import XCTest
 final class ExpoSessionsTests: XCTestCase {
     final class Keychain: LegacyKeychain {
         var services: [String: [String: Data]] = [:]
-        func items(service: String) -> [(account: String, value: Data)] {
-            (services[service] ?? [:]).map { ($0.key, $0.value) }
+        var locked = false
+        func items(service: String) throws -> [(account: String, value: Data)] {
+            if locked { throw CocoaError(.fileReadNoPermission) }
+            return (services[service] ?? [:]).map { ($0.key, $0.value) }
         }
         func delete(service: String, account: String) { services[service]?[account] = nil }
         func deleteAll(service: String) { services[service] = nil }
@@ -24,7 +26,8 @@ final class ExpoSessionsTests: XCTestCase {
         let a = "https://a.example.test", b = "https://b.example.test"
         let keychain = Keychain()
         keychain.services["app:no-auth"] = [
-            "hatch.mobile.instances.v1": try JSONSerialization.data(withJSONObject: [a, b]),
+            "hatch.mobile.instances.v1": try JSONSerialization.data(withJSONObject: [b]),
+            // The active origin as is, not JSON.
             "hatch.mobile.active.v1": Data(a.utf8),
             // Not the Expo app's: kept.
             "something.else": Data("x".utf8),
@@ -57,8 +60,17 @@ final class ExpoSessionsTests: XCTestCase {
         var revoked: [String] { instances.lock.withLock { instances.revoked } }
         let client = InstanceClient(transport: transport)
 
+        // A Keychain out of reach is not an empty one.
+        keychain.locked = true
+        do {
+            _ = try await ExpoSessions.retire(keychain: keychain, client: client)
+            XCTFail("a locked Keychain was taken for an empty one")
+        } catch {}
+        keychain.locked = false
+        XCTAssertEqual(revoked, [])
+
         // b does not answer: its session stays for the next launch.
-        let first = await ExpoSessions.retire(keychain: keychain, client: client)
+        let first = try await ExpoSessions.retire(keychain: keychain, client: client)
         XCTAssertFalse(first)
         XCTAssertEqual(revoked, ["Bearer token-a"])
         XCTAssertEqual(
@@ -66,9 +78,25 @@ final class ExpoSessionsTests: XCTestCase {
         XCTAssertNotNil(keychain.services["app:no-auth"]?["hatch.mobile.instances.v1"])
 
         instances.lock.withLock { _ = instances.reachable.insert(b) }
-        let second = await ExpoSessions.retire(keychain: keychain, client: client)
+        let second = try await ExpoSessions.retire(keychain: keychain, client: client)
         XCTAssertTrue(second)
         XCTAssertEqual(revoked, ["Bearer token-a", "Bearer token-b"])
         XCTAssertEqual(keychain.left, ["app:no-auth": ["something.else"]])
+    }
+
+    func testTheLastAttemptDeletesASessionWhoseInstanceNeverAnswered() async throws {
+        let gone = "https://gone.example.test"
+        let keychain = Keychain()
+        keychain.services["app:no-auth"] = ["hatch.mobile.active.v1": Data(gone.utf8)]
+        keychain.services["app.hatch.mobile.credentials:no-auth"] = [
+            "hatch.mobile.token.v1.\(ExpoSessions.sha256(gone))": Data("token-gone".utf8)
+        ]
+        let client = InstanceClient(transport: FakeTransport { _ in nil })
+        let before = try await ExpoSessions.retire(keychain: keychain, client: client)
+        XCTAssertFalse(before)
+        XCTAssertFalse(keychain.left.isEmpty)
+        let last = try await ExpoSessions.retire(keychain: keychain, client: client, last: true)
+        XCTAssertTrue(last)
+        XCTAssertEqual(keychain.left, [:])
     }
 }
