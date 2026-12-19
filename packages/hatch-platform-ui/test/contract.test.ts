@@ -16,11 +16,17 @@ import {
   readAppsNavigate,
   readAppsOpen,
   readHello,
+  readInstancesAdd,
+  readInstancesList,
+  readInstancesRemove,
+  readInstancesSelect,
   readPushOpened,
   readPushSet,
   readPushState,
   readSession,
   readSessionSignOut,
+  readSignInBegin,
+  readSignInEnded,
   readWidgetRefreshable,
   readWidgetRefreshed,
   readWidgetStarted,
@@ -338,6 +344,111 @@ describe('host contract', () => {
       expect(readSessionSignOut(done)).toEqual({ signedOut: true });
     for (const bad of ['yes', { signedOut: 'no' }])
       expect(() => readSessionSignOut(bad)).toThrow(HostContractError);
+  });
+
+  it('reads the instance picker (1.5), one row per instance', () => {
+    const all = ['instances', 'instances.choose'];
+    expect(readHello(hello({ min: 1, max: 1 }, all)).capabilities).toEqual(all);
+    const avery = { id: 'u1', name: 'Avery', email: null };
+    expect(
+      readInstancesList({
+        instances: [
+          { origin: 'https://Hatch.Example.test:443/', user: avery },
+          // The same instance written another way is one row.
+          { origin: 'https://hatch.example.test', user: null },
+          { origin: 'http://localhost:3000', user: null, expired: true },
+        ],
+        current: 'https://HATCH.example.test',
+      }),
+    ).toEqual({
+      instances: [
+        { origin: 'https://hatch.example.test', user: avery, expired: false },
+        { origin: 'http://localhost:3000', user: null, expired: true },
+      ],
+      current: 'https://hatch.example.test',
+    });
+    // A current instance that is not listed is none.
+    expect(
+      readInstancesList({ instances: [], current: 'https://other.test' })
+        .current,
+    ).toBeNull();
+    for (const bad of [
+      null,
+      {},
+      { instances: [{ origin: 'http://hatch.example.test' }] },
+      { instances: [{ origin: 'https://hatch.example.test/app' }] },
+      { instances: [{ origin: 'https://hatch.example.test', user: {} }] },
+    ])
+      expect(() => readInstancesList(bad)).toThrow(HostContractError);
+
+    expect(
+      readInstancesAdd({
+        instance: { origin: 'https://hatch.example.test', user: null },
+      }),
+    ).toEqual({
+      instance: {
+        origin: 'https://hatch.example.test',
+        user: null,
+        expired: false,
+      },
+    });
+    expect(
+      readInstancesAdd({ error: { code: 'not_hatch', message: 'No.' } }),
+    ).toEqual({ error: { code: 'not_hatch', message: 'No.' } });
+    expect(readInstancesRemove({ removed: false })).toEqual({ removed: false });
+    expect(() => readInstancesRemove(null)).toThrow(HostContractError);
+    // A host may stop the engine before it answers a switch.
+    for (const done of [null, {}, { selected: true }])
+      expect(readInstancesSelect(done)).toEqual({ selected: true });
+    expect(
+      readInstancesSelect({ error: { code: 'signed_out', message: '' } }),
+    ).toEqual({ error: { code: 'signed_out', message: '' } });
+  });
+
+  it("opens no page for a sign-in but the instance's own approval page", () => {
+    const origin = 'https://hatch.example.test';
+    const attempt = {
+      attemptId: 'a1',
+      userCode: 'ABCD-EFGH',
+      verificationUrl: `${origin}/cli/authorize?user_code=ABCD-EFGH`,
+      expiresAt: 1_800_000_000_000,
+    };
+    expect(readSignInBegin(origin, attempt)).toEqual(attempt);
+    expect(
+      readSignInBegin(origin, { error: { code: 'refused', message: 'No.' } }),
+    ).toEqual({ error: { code: 'refused', message: 'No.' } });
+    for (const verificationUrl of [
+      'https://evil.example.test/cli/authorize?user_code=ABCD-EFGH',
+      `${origin}:8443/cli/authorize?user_code=ABCD-EFGH`,
+      `http://hatch.example.test/cli/authorize?user_code=ABCD-EFGH`,
+      `${origin}/login?user_code=ABCD-EFGH`,
+      `${origin}/cli/authorize?user_code=WXYZ-0000`,
+      `${origin}/cli/authorize?user_code=ABCD-EFGH&next=/x`,
+      `${origin}/cli/authorize?user_code=ABCD-EFGH&user_code=ABCD-EFGH`,
+      `${origin}/cli/authorize?user_code=ABCD-EFGH#x`,
+      `https://me:pw@hatch.example.test/cli/authorize?user_code=ABCD-EFGH`,
+      `${origin}/cli/authorize?user_code=ABCD-EFGH\n`,
+    ])
+      expect(() =>
+        readSignInBegin(origin, { ...attempt, verificationUrl }),
+      ).toThrow(HostContractError);
+    for (const bad of [
+      { ...attempt, attemptId: '' },
+      { ...attempt, userCode: 'AB CD' },
+      { ...attempt, expiresAt: 'soon' },
+    ])
+      expect(() => readSignInBegin(origin, bad)).toThrow(HostContractError);
+
+    expect(readSignInEnded({ attemptId: 'a1', outcome: 'denied' })).toEqual({
+      attemptId: 'a1',
+      outcome: 'denied',
+    });
+    // An outcome to come reads as a failure, never as signed in.
+    expect(readSignInEnded({ attemptId: 'a1', outcome: 'mfa' })).toEqual({
+      attemptId: 'a1',
+      outcome: 'failed',
+    });
+    expect(readSignInEnded({ outcome: 'signed_in' })).toBeNull();
   });
 
   it('grants every host call the UI and @hatch/ui make', () => {
