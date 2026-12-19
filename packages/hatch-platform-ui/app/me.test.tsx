@@ -29,6 +29,7 @@ const APPS = [
     slug: 'seed-swap',
     name: 'Seed swap',
     status: 'deployed',
+    iconPath: '/api/app/a2/icon?v=1',
     createdAt: '2026-11-03T09:00:00.000Z',
     updatedAt: '2026-12-07T08:00:00.000Z',
     view: { currentVersion: 4 },
@@ -78,6 +79,8 @@ type Instance = {
   saveDelay: number;
   /** Reading an App fails. */
   appFails: boolean;
+  /** Reading an App's icon fails, as offline. */
+  iconFails: boolean;
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -91,6 +94,7 @@ function instance(settings: Partial<Instance> = {}) {
     themeFails: false,
     saveDelay: 0,
     appFails: false,
+    iconFails: false,
     ...settings,
   };
   const themeState = () => ({
@@ -203,6 +207,10 @@ function instance(settings: Partial<Instance> = {}) {
         ? { ...(answer as StubResponse), delay }
         : { body: answer as StubResponse['body'], delay };
     },
+    [`GET ${ORIGIN}/api/app/*`]: (): StubResponse =>
+      state.iconFails
+        ? { error: 'offline' }
+        : { headers: { 'content-type': 'image/png' }, body: 'png' },
     [`GET ${ORIGIN}/*`]: (): StubResponse => ({
       status: 404,
       body: 'Not found',
@@ -602,6 +610,37 @@ test("refreshes an App's details, and keeps them when a refresh fails", async ()
   await app.press('label:Try again');
   await app.waitUntil(() => !app.shows("text:Couldn't refresh this App"));
   expect(rpcs(app, 'GetApp')).toHaveLength(3);
+});
+
+test("reads an App's icon again on Refresh when it could not", async () => {
+  const { network, state } = instance({ iconFails: true });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: host(),
+  });
+  const icons = () =>
+    // The details' size; the list reads its own.
+    app
+      .requests()
+      .filter((request) => request.url.endsWith('/a2/icon?v=1&size=128'));
+  await app.press('label:Apps');
+  await app.rightClick('text:Seed swap');
+  await app.press('label:App details');
+  await app.waitFor('text:seed-swap · a2');
+  await app.waitUntil(() => icons().length > 0);
+  const before = icons().length;
+  state.iconFails = false;
+  await app.press('label:Refresh');
+  await app.waitUntil(() => icons().length > before);
+  // Read once, it is not read again.
+  await app.waitUntil(() => rpcs(app, 'GetApp').length === 2);
+  const read = icons().length;
+  await app.press('label:Refresh');
+  await app.waitUntil(() => rpcs(app, 'GetApp').length === 3);
+  expect(icons()).toHaveLength(read);
 });
 
 test('gives up on an App that is still opening', async () => {

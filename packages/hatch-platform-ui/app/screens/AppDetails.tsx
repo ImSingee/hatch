@@ -67,7 +67,8 @@ export function AppDetails(props: {
   const pinned = signal(false);
   const icon = signal<string | null>(null);
   const refreshing = signal(false);
-  /** The icon read, so a refresh reads it again only when it changed. */
+  /** The icon shown, so a refresh reads it again only when it changed
+   * (or when it could not be read). */
   let iconPath: string | null = null;
 
   /** Reads the App and the pins; a failed read keeps what showed, with a
@@ -81,12 +82,19 @@ export function AppDetails(props: {
       .then(
         (found) => {
           app.set(found);
-          if (found.iconPath && found.iconPath !== iconPath) {
-            iconPath = found.iconPath;
-            ctx.instance
-              .appIcon(found.iconPath, 128, controller.signal)
-              .then(icon.set, () => undefined);
-          }
+          const path = found.iconPath;
+          if (!path) {
+            iconPath = null;
+            icon.set(null);
+          } else if (path !== iconPath)
+            ctx.instance.appIcon(path, 128, controller.signal).then(
+              (image) => {
+                iconPath = path;
+                icon.set(image);
+              },
+              // The next refresh tries again.
+              () => undefined,
+            );
         },
         (error) => {
           if (!isCancelled(error)) failed.set(error);
