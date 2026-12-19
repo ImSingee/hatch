@@ -19,6 +19,7 @@ import { platformBuildHost } from '../build-host';
 import { BuildPackageError, finalizeBuild } from '../finalize';
 import { parseSourceManifest, type SourceManifest } from '../manifest';
 import { nativePackageCapabilities, nshAppId } from './nsh-config';
+import { NSH_VERSION } from './nsh-toolchain';
 import { NATIVE_PACKAGE_INPUT_DIR, runNshpkg } from './nshpkg';
 import {
   packageToolsAvailable,
@@ -170,7 +171,7 @@ describe.skipIf(!packageToolsAvailable())('a native package input', () => {
       '--app-version',
       '1.0.0',
       '--min-runtime',
-      '0.7.0',
+      NSH_VERSION,
       '--capabilities',
       expected,
     ]);

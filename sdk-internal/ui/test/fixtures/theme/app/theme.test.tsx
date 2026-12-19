@@ -10,6 +10,12 @@ const theme = (primary: string, fonts: Record<string, string> = {}) => ({
 
 const NUNITO = { 'font-sans': 'Nunito, PingFang SC, system-ui, sans-serif' };
 
+/** The first family of a `fontFamily` list. */
+const first = (family: string | null | undefined) =>
+  String(family ?? '')
+    .split(',')[0]
+    .trim();
+
 /** `#rrggbb` of a view's background, as NSH reports `#rrggbbaa`. */
 function fill(app: Awaited<ReturnType<typeof open>>, selector: string) {
   return (app.viewStyle(selector)?.backgroundColor ?? '')
@@ -56,11 +62,11 @@ test("keeps the platform's font under the shell theme on iOS", async () => {
     },
   });
   await app.waitUntil(() => fill(app, 'label:Save') === TEAL);
-  // No family: the system font.
-  expect(app.spanStyle('text:Save').fontFamily ?? '').toBe('');
+  // The platform's stack, which asks for the system font (SF Pro) first.
+  expect(first(app.spanStyle('text:Save').fontFamily)).toBe('system-ui');
   await app.host.send('hatch.theme', { theme: theme(CLAY, NUNITO) });
   expect(fill(app, 'label:Save')).toBe(CLAY);
-  expect(app.spanStyle('text:Save').fontFamily ?? '').toBe('');
+  expect(first(app.spanStyle('text:Save').fontFamily)).toBe('system-ui');
 });
 
 test('draws the shell theme font on the web', async () => {

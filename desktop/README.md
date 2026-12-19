@@ -102,7 +102,8 @@ The app uses NSH's crates at exactly one release (`=0.10.1`): the platform's
 or a newer one, which also runs the packages older releases built. A package
 built for a newer runtime than the app's is refused, and the page asks the
 person to update the app. So is a package that needs an nshm or a runtime
-part the app's engines do not serve (they serve all of `nsh/base`). The crates need Rust 1.97 or later.
+part the app's engines do not serve (they serve all of `nsh/base`). The
+crates need Rust 1.97 or later.
 
 ## What the window may load
 

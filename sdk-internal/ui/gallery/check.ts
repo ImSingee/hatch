@@ -58,7 +58,7 @@ const only = process.env.ONLY?.split(':');
 const onlyPlatforms = process.env.PLATFORMS?.split(',');
 
 const problems: string[] = [];
-/** Behaviour of NSH itself (0.7.0) that the library cannot change; reported,
+/** Behaviour of NSH itself that the library cannot change; reported,
  * not failed. */
 const known: string[] = [];
 
@@ -217,8 +217,10 @@ async function popups(
     .last()
     .click();
   try {
+    // NSH's web player keeps a hidden copy of the text to measure it.
     await page
       .getByText('Deleted.', { exact: true })
+      .filter({ visible: true })
       .waitFor({ timeout: 3000 });
   } catch {
     problems.push(
@@ -442,15 +444,17 @@ async function keyboard(page: Page, prefix: string): Promise<string[]> {
   // NSH (0.6.1 and 0.7.0): a Tab pressed in the first moments after a dialog
   // mounts leaves Escape unable to close it; a person takes longer than that.
   await page.waitForTimeout(400);
-  // NSH's web backdrop (0.6.1 and 0.7.0) is a focusable button without a
-  // name; the second Tab reaches the dialog's own controls.
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  const inside = await focused(page);
-  if (inside?.name !== 'Close') {
-    problems.push(
-      `${prefix}: Tab in the dialog reached ${inside?.role} "${inside?.name}"`,
-    );
+  // The dialog takes the focus on its Close button, and Tab goes round its
+  // own controls (Name, Cancel, Rename) back to it, never behind it.
+  for (const name of ['Name', 'Cancel', 'Rename', 'Close']) {
+    await page.keyboard.press('Tab');
+    const inside = await focused(page);
+    if (inside?.name !== name) {
+      problems.push(
+        `${prefix}: Tab in the dialog reached ${inside?.role} "${inside?.name}", not "${name}"`,
+      );
+      break;
+    }
   }
   await page.keyboard.press('Escape');
   await page.waitForTimeout(700);

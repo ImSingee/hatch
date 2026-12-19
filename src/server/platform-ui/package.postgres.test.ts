@@ -343,7 +343,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         [true, rotation.keyId, before.package.build],
       ]);
       expect(await fs.readdir(served.platformUiPackagesDir())).toEqual([
-        `${rotated.package.build}-${(await readInputDigest(builds.A)).slice(0, 16)}-${rotation.keyId}.nshpkg`,
+        `${rotated.package.build}-${(await readInputDigest(builds.A)).slice(0, 16)}-nsh${NSH_VERSION}-${rotation.keyId}.nshpkg`,
       ]);
 
       // A key that leaked: rotate and revoke it in one step. Its packages
