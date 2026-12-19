@@ -5,6 +5,7 @@
  * and the model. It fills its pane (`ListDetailPage`'s
  * `detailScroll={false}`).
  */
+import { View } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AskCard,
@@ -310,8 +311,13 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
           </If>
         }
       />
-      <PendingTray chat={chat} />
-      <ChatProblem chat={chat} />
+      {/* Inset as the thread is, and no wider than the composer. */}
+      <View class="self-stretch px-4">
+        <View class="w-full max-w-3xl gap-2 self-center">
+          <PendingTray chat={chat} />
+          <ChatProblem chat={chat} />
+        </View>
+      </View>
       <Composer
         label={t('chat.message')}
         placeholder={

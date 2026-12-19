@@ -1553,6 +1553,8 @@ test('says a send failed above the composer, clear of Send and the message', asy
   const said = app.layout(`text:${problem}`);
   const below = [app.layout('label:Send'), app.layout('label:Message')];
   for (const box of below) expect(said!.y + said!.height <= box!.y).toBe(true);
+  // Inset as the thread's messages are, not against the pane's edge.
+  expect(said!.x).toBe(app.layout('text:Swapped.')!.x);
   // Dismissed, it goes.
   await app.press('label:Dismiss the message');
   expect(app.shows(`text:${problem}`)).toBe(false);
