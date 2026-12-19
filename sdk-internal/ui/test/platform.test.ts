@@ -83,20 +83,22 @@ describe('the font an App draws with', () => {
 });
 
 describe('the platform theme', () => {
-  it("adds the platform's sheet radius and keeps every other token", () => {
+  it("adds the platform's radii and keeps every other token", () => {
     const theme = buildAppTheme();
     const window = theme.cssVars.theme['radius-window'];
-    for (const [look, radius] of [
-      ['ios', '24px'],
-      ['android', '28px'],
+    for (const [look, radius, checkbox] of [
+      // iOS draws round checkboxes.
+      ['ios', '24px', undefined],
+      ['android', '28px', '4px'],
       // Desktops have no bottom sheet: theirs stays the window radius.
-      ['macos', window],
-      ['windows', window],
+      ['macos', window, '4px'],
+      ['windows', window, '4px'],
     ] as const) {
       const platform = platformTheme(theme, look);
       const {
         'font-sans': _,
         'radius-sheet': sheet,
+        'radius-checkbox': box,
         ...rest
       } = platform.cssVars.theme;
       const {
@@ -105,6 +107,7 @@ describe('the platform theme', () => {
         ...before
       } = theme.cssVars.theme;
       expect(sheet).toBe(radius);
+      expect(box).toBe(checkbox);
       expect(rest).toEqual(before);
       expect(platform.cssVars.light).toEqual(theme.cssVars.light);
     }
