@@ -21,7 +21,7 @@ mod platform;
 mod shell;
 
 use hatch_desktop_core::host::{Host, HostInfo};
-use hatch_desktop_core::instance::{Instances, http_client};
+use hatch_desktop_core::instance::Instances;
 use hatch_desktop_core::store::{Credentials, InstanceStore, MemoryCredentials};
 use paths::Paths;
 use shell::{DesktopShell, Smoke};
@@ -88,10 +88,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         .map_err(|e| format!("the I/O runtime did not start: {e}"))?;
     let version = env!("CARGO_PKG_VERSION");
     let store = InstanceStore::load(Some(paths.instances_file()), credentials);
-    let instances = Instances::new(http_client(&format!(
-        "{PRODUCT}/{version} ({})",
-        platform::NAME
-    )));
+    let instances = Instances::new(&format!("{PRODUCT}/{version} ({})", platform::NAME));
     let info = HostInfo {
         name: PRODUCT.into(),
         version: version.into(),

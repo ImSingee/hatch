@@ -3,7 +3,6 @@
 //! revoked sessions, and the switches between engines.
 
 use super::*;
-use crate::instance::http_client;
 use crate::store::{Credentials, MemoryCredentials};
 use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
@@ -80,7 +79,7 @@ fn fixture_with(store: impl FnOnce(&mut InstanceStore)) -> Fixture {
     let shell = FakeShell::default();
     let host = Host::new(
         shell.clone(),
-        Instances::new(http_client("HatchDesktopTest/0")),
+        Instances::new("HatchDesktopTest/0"),
         runtime.handle().clone(),
         saved,
         HostInfo {

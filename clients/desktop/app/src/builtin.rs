@@ -37,11 +37,13 @@ pub fn host_calls() -> Vec<String> {
 
 /// What an engine of `role` is granted: what the copy declares, narrowed.
 /// The picker reaches no host itself (the host probes and signs in for
-/// it). A signed-in engine reaches only its own instance, and loses the
-/// picker's calls, which the host refuses by role as well.
+/// it). A signed-in engine reaches only its own instance (its scheme, host
+/// and port: `network.hosts` would grant every port and scheme of the host
+/// name), and loses the picker's calls, which the host refuses by role as
+/// well.
 pub fn grant(role: &Role) -> Value {
     let mut grant = declared();
-    let hosts = match role {
+    let rules = match role {
         Role::Picker => vec![],
         Role::SignedIn { origin } => {
             if let Some(calls) = grant.get_mut("host").and_then(Value::as_array_mut) {
@@ -51,24 +53,48 @@ pub fn grant(role: &Role) -> Value {
                         .is_some_and(|name| PICKER_CALLS.contains(&name))
                 });
             }
-            origin_host(origin).into_iter().collect()
+            origin_rule(origin).into_iter().collect()
         }
     };
     if let Some(network) = grant.get_mut("network").and_then(Value::as_object_mut) {
-        network.insert("hosts".into(), Value::from(hosts));
+        network.insert("hosts".into(), Value::Array(vec![]));
+        network.insert("http".into(), Value::from(rules));
     }
     grant
 }
 
-/// The host of an instance origin as NSH matches network requests: without
-/// the scheme or port, an IPv6 literal in brackets.
-fn origin_host(origin: &str) -> Option<String> {
-    let authority = origin.split_once("://")?.1;
-    let host = match authority.strip_prefix('[') {
-        Some(v6) => format!("[{}]", v6.split_once(']')?.0),
-        None => authority.split(':').next()?.to_owned(),
+/// A `network.http` rule for an instance origin: its host as NSH matches
+/// requests (no port, an IPv6 literal in brackets), its scheme with the
+/// matching WebSocket one, and its port, the scheme's default when the
+/// origin has none.
+fn origin_rule(origin: &str) -> Option<Value> {
+    let (scheme, authority) = origin.split_once("://")?;
+    let (host, port) = match authority.strip_prefix('[') {
+        Some(v6) => {
+            let (inner, tail) = v6.split_once(']')?;
+            (format!("[{inner}]"), tail.strip_prefix(':'))
+        }
+        None => match authority.split_once(':') {
+            Some((host, port)) => (host.to_owned(), Some(port)),
+            None => (authority.to_owned(), None),
+        },
     };
-    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+    let (schemes, default_port) = match scheme {
+        "https" => (["https", "wss"], 443),
+        "http" => (["http", "ws"], 80),
+        _ => return None,
+    };
+    let port = match port {
+        Some(port) => port.parse::<u16>().ok()?,
+        None => default_port,
+    };
+    (!host.is_empty()).then(|| {
+        serde_json::json!({
+            "host": host.to_ascii_lowercase(),
+            "schemes": schemes,
+            "port": port,
+        })
+    })
 }
 
 /// The bundle an engine of `role` runs.
@@ -120,30 +146,63 @@ mod tests {
 
     #[test]
     fn each_engine_reaches_only_its_own_instance() {
-        let hosts = |role: &Role| grant(role)["network"]["hosts"].clone();
-        assert_eq!(hosts(&Role::Picker), serde_json::json!([]));
-        for (origin, host) in [
-            ("https://hatch.example", "hatch.example"),
-            ("http://127.0.0.1:3000", "127.0.0.1"),
-            ("http://[::1]:3000", "[::1]"),
+        let access = |role: &Role| nsh_core::access::Access {
+            declared: Capabilities::from_json(&declared()).unwrap(),
+            granted: Some(Capabilities::from_json(&grant(role)).unwrap()),
+        };
+        let picker = access(&Role::Picker);
+        assert!(!picker.allows_http("GET", "https://hatch.example/"));
+        assert_eq!(
+            grant(&Role::Picker)["network"]["http"],
+            serde_json::json!([])
+        );
+        // Each origin, then what shares its host name but not its origin.
+        for (origin, reached, refused) in [
+            (
+                "https://hatch.example",
+                &[
+                    "https://hatch.example:443/api/rpc",
+                    "wss://hatch.example/live",
+                ][..],
+                &[
+                    "http://hatch.example/api/rpc",
+                    "https://hatch.example:8443/api/rpc",
+                    "https://elsewhere.example/",
+                ][..],
+            ),
+            (
+                "https://hatch.example:8443",
+                &["https://hatch.example:8443/api/rpc"][..],
+                &[
+                    "https://hatch.example/api/rpc",
+                    "http://hatch.example:8443/",
+                ][..],
+            ),
+            (
+                "http://127.0.0.1:3000",
+                &["http://127.0.0.1:3000/api/rpc", "ws://127.0.0.1:3000/live"][..],
+                &[
+                    "http://127.0.0.1:3001/",
+                    "https://127.0.0.1:3000/",
+                    "http://127.0.0.1/",
+                ][..],
+            ),
+            (
+                "http://[::1]:3000",
+                &["http://[::1]:3000/api/rpc"][..],
+                &["http://[::1]:3001/", "http://[::2]:3000/"][..],
+            ),
         ] {
-            let role = Role::SignedIn {
-                origin: origin.into(),
-            };
-            assert_eq!(hosts(&role), serde_json::json!([host]), "{origin}");
             // As NSH checks a request: the copy's declaration and this grant.
-            let access = nsh_core::access::Access {
-                declared: Capabilities::from_json(&declared()).unwrap(),
-                granted: Some(Capabilities::from_json(&grant(&role)).unwrap()),
-            };
-            assert!(
-                access.allows_http("POST", &format!("{origin}/api/rpc")),
-                "{origin}"
-            );
-            assert!(
-                !access.allows_http("GET", "https://elsewhere.example/"),
-                "{origin}"
-            );
+            let signed = access(&Role::SignedIn {
+                origin: origin.into(),
+            });
+            for url in reached {
+                assert!(signed.allows_http("POST", url), "{origin}: {url}");
+            }
+            for url in refused {
+                assert!(!signed.allows_http("POST", url), "{origin}: {url}");
+            }
         }
     }
 }

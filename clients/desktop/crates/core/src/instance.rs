@@ -4,11 +4,15 @@
 //!
 //! Every request goes through [`http_client`], which follows no redirect: a
 //! 3xx is an answer the host cannot use (`docs/platform-ui-host.md`, "The
-//! instance picker").
+//! instance picker"). A loopback instance is reached directly, never
+//! through a proxy the system names: its plain `http://` requests carry the
+//! session in the clear, and must not leave the device.
 
 use serde_json::{Value, json};
 use std::time::Duration;
 use url::Url;
+
+use crate::origin::is_loopback;
 
 /// The device-login client the approval page names. Its approval page
 /// brings this app back to the front (`src/auth/device-clients.ts`).
@@ -23,16 +27,29 @@ const MAX_SMALL_BODY: usize = 1024 * 1024;
 /// A device login waits at most this long, whatever the instance says.
 pub const MAX_SIGN_IN: Duration = Duration::from_secs(30 * 60);
 
-/// The one HTTP client of the host: no redirects, bounded requests.
+/// The HTTP client of the host: no redirects, bounded requests, and the
+/// system's proxy settings.
 pub fn http_client(user_agent: &str) -> reqwest::Client {
+    client_builder(user_agent)
+        .build()
+        .expect("the HTTP client builds")
+}
+
+/// [`http_client`] without any proxy: for loopback instances.
+pub fn direct_client(user_agent: &str) -> reqwest::Client {
+    client_builder(user_agent)
+        .no_proxy()
+        .build()
+        .expect("the HTTP client builds")
+}
+
+fn client_builder(user_agent: &str) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .user_agent(user_agent)
         .timeout(REQUEST_TIMEOUT)
         .connect_timeout(REQUEST_TIMEOUT)
         // Every call names a fixed endpoint; a redirect elsewhere is refused.
         .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .expect("the HTTP client builds")
 }
 
 /// A token as the host keeps one: printable ASCII, at most 8 KiB.
@@ -174,21 +191,33 @@ async fn small_json(response: reqwest::Response) -> Value {
 /// The host's requests to instances.
 #[derive(Clone)]
 pub struct Instances {
-    http: reqwest::Client,
+    remote: reqwest::Client,
+    direct: reqwest::Client,
 }
 
 impl Instances {
-    pub fn new(http: reqwest::Client) -> Self {
-        Self { http }
+    /// Requests under `user_agent`: [`http_client`] and [`direct_client`].
+    pub fn new(user_agent: &str) -> Self {
+        Self::with_clients(http_client(user_agent), direct_client(user_agent))
     }
 
-    pub fn http(&self) -> &reqwest::Client {
-        &self.http
+    /// `remote` for every instance but a loopback one, which `direct`
+    /// reaches.
+    pub fn with_clients(remote: reqwest::Client, direct: reqwest::Client) -> Self {
+        Self { remote, direct }
+    }
+
+    fn client(&self, origin: &str) -> &reqwest::Client {
+        if is_loopback(origin) {
+            &self.direct
+        } else {
+            &self.remote
+        }
     }
 
     fn connect(&self, origin: &str, method: &str, token: Option<&str>) -> reqwest::RequestBuilder {
         let request = self
-            .http
+            .client(origin)
             .post(rpc_url(origin, method))
             .header("content-type", "application/json")
             .header("connect-protocol-version", "1");
@@ -222,7 +251,7 @@ impl Instances {
     /// Starts a device login under [`DEVICE_CLIENT_ID`].
     pub async fn device_code(&self, origin: &str) -> Result<DeviceCode, BeginError> {
         let response = self
-            .http
+            .client(origin)
             .post(format!("{origin}/api/auth/device/code"))
             .json(&json!({ "client_id": DEVICE_CLIENT_ID }))
             .send()
@@ -270,7 +299,7 @@ impl Instances {
     /// Asks once whether the device login was approved.
     pub async fn device_poll(&self, origin: &str, device_code: &str) -> Poll {
         let Ok(response) = self
-            .http
+            .client(origin)
             .post(format!("{origin}/api/auth/device/token"))
             .json(&json!({
                 "client_id": DEVICE_CLIENT_ID,
@@ -306,7 +335,7 @@ impl Instances {
     /// copy there.
     pub async fn platform_ui_major(&self, origin: &str, token: &str) -> Option<i64> {
         let response = self
-            .http
+            .client(origin)
             .post(rpc_url(origin, "ServerService/GetPlatformUiPackage"))
             .header("content-type", "application/connect+json")
             .header("connect-protocol-version", "1")
@@ -327,7 +356,7 @@ impl Instances {
     /// `deadline`; whether the instance took it (a 401 counts: it was over).
     pub async fn revoke(&self, origin: &str, token: &str, deadline: Duration) -> bool {
         let request = self
-            .http
+            .client(origin)
             .post(format!("{origin}/api/auth/sign-out"))
             .bearer_auth(token)
             .header("content-type", "application/json")
@@ -347,7 +376,7 @@ impl Instances {
     /// host sends as `hatch.theme`.
     pub async fn native_theme(&self, origin: &str, token: &str) -> Result<Value, StatusError> {
         let response = self
-            .http
+            .client(origin)
             .get(format!("{origin}/api/theme/native"))
             .bearer_auth(token)
             .send()
@@ -492,10 +521,44 @@ mod tests {
                 }),
             ),
         );
-        let instances = Instances::new(http_client("HatchDesktopTest/0"));
+        let instances = Instances::new("HatchDesktopTest/0");
         let code = runtime.block_on(instances.device_code(&origin)).unwrap();
         assert_eq!(code.expires_in, MAX_SIGN_IN);
         assert_eq!(code.interval, Duration::from_secs(120));
+    }
+
+    /// A proxy the system names never sees a loopback instance's session:
+    /// the request goes straight to the instance. Another instance's goes
+    /// through the proxy, which shows the proxy is in force.
+    #[test]
+    fn a_loopback_session_never_goes_through_a_proxy() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let proxy = StubInstance::start();
+        let instance = StubInstance::start();
+        let through_proxy = client_builder("HatchDesktopTest/0")
+            .proxy(reqwest::Proxy::all(proxy.origin()).unwrap())
+            .build()
+            .unwrap();
+        let instances = Instances::with_clients(through_proxy, direct_client("HatchDesktopTest/0"));
+        let _ = runtime.block_on(instances.session_user(&instance.origin(), "sample-token"));
+        assert_eq!(
+            instance
+                .header_of(
+                    "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus",
+                    "authorization"
+                )
+                .as_deref(),
+            Some("Bearer sample-token")
+        );
+        assert!(proxy.requests().is_empty(), "{:?}", proxy.requests());
+        let _ = runtime.block_on(instances.session_user("https://hatch.invalid", "sample-token"));
+        assert!(
+            !proxy.requests().is_empty(),
+            "the proxy is in force elsewhere"
+        );
     }
 
     /// An answer that never ends is read only to the limit: the host stops
@@ -516,7 +579,7 @@ mod tests {
             "POST /api/rpc/hatch.platform.v1.ServerService/GetPlatformUiPackage",
             Reply::bytes(200, "application/connect+json", Vec::new()).endless(),
         );
-        let instances = Instances::new(http_client("HatchDesktopTest/0"));
+        let instances = Instances::new("HatchDesktopTest/0");
         let started = Instant::now();
         let probe = runtime.block_on(instances.probe(&stub.origin()));
         assert_eq!(probe, Probe::NotHatch);
