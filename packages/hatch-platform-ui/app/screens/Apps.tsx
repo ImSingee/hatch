@@ -271,17 +271,6 @@ export function Apps(props: {
   /** A link to the section asked for the list itself, with no App shown
    * beside or instead of it; its sessions keep running. */
   const home = signal(0);
-  effect(() => {
-    const request = props.details?.();
-    if (!request) return;
-    untracked(() => {
-      nav.popToRoot();
-      if (request.appId !== null)
-        nav.push({ name: 'app', appId: request.appId });
-      else home.set(request.at);
-      props.onDetails?.();
-    });
-  });
   /** The App to open on the list: one another screen asked for, or one
    * opened from its details. */
   const wanted = signal<(AppTarget & { at: number }) | null>(null);
@@ -294,6 +283,20 @@ export function Apps(props: {
   effect(() => {
     const request = props.request?.();
     if (request) untracked(() => ask(request));
+  });
+  effect(() => {
+    const request = props.details?.();
+    if (!request) return;
+    untracked(() => {
+      // A newer link: an App asked for while the list was still read does
+      // not open once it is.
+      wanted.set(null);
+      nav.popToRoot();
+      if (request.appId !== null)
+        nav.push({ name: 'app', appId: request.appId });
+      else home.set(request.at);
+      props.onDetails?.();
+    });
   });
   return (
     <NavStack stack={nav}>

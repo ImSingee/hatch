@@ -61,18 +61,20 @@ const APPS = [
 
 const RUNTIMES: Record<string, string> = { a1: 'native', a2: 'web' };
 
-/** The stand-in instance; `getAppDelay` says how long `GetApp` takes, and
- * `listed` what `ListApps` lists (`null`: it fails). */
+/** The stand-in instance; `getAppDelay` says how long `GetApp` takes,
+ * `listed` what `ListApps` lists (`null`: it fails) and `listDelay` how
+ * long that takes. */
 function network(
   getAppDelay: () => number = () => 0,
   listed: () => readonly unknown[] | null = () => APPS,
+  listDelay: () => number = () => 0,
 ): OpenOptions['network'] {
   return {
     [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
       if (request.url.endsWith('/hatch.platform.v1.AppService/ListApps')) {
         const resources = listed();
         return resources
-          ? { body: { resources } }
+          ? { delay: listDelay(), body: { resources } }
           : { status: 503, body: { code: 'unavailable' } };
       }
       if (request.url.endsWith('/hatch.platform.v1.AppService/GetApp')) {
@@ -493,4 +495,28 @@ test('shows the details a link names by slug, and opens other pages outside', as
   await app.waitFor('text:This app cannot run Apps');
   await app.host.send('hatch.host.link.open', { path: '/apps' });
   await app.waitUntil(() => !app.shows('text:This app cannot run Apps'));
+});
+
+test('opens no App a link asked for once a newer link shows the list', async () => {
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: network(undefined, undefined, () => 3_000),
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'links'], {
+      'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  await app.waitFor('label:Apps');
+  // While the list is still read: an App, then the section itself.
+  await app.host.send('hatch.host.link.open', { path: '/app/seed-swap' });
+  await app.host.send('hatch.host.link.open', { path: '/apps' });
+  await app.waitFor('text:Seed swap');
+  await app.wait(500);
+  expect(calls(app, 'apps.open')).toEqual([]);
+  // The App opens once it is asked for again.
+  await app.host.send('hatch.host.link.open', { path: '/app/seed-swap' });
+  await app.waitUntil(() => calls(app, 'apps.open').length === 1);
 });
