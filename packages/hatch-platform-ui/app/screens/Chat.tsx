@@ -22,7 +22,6 @@ import {
   If,
   Menu,
   Text,
-  Toast,
 } from '@hatch/ui';
 import type { Attachment } from '@hatch/ui';
 import type { ChatItem, NoticeKind, Step } from '../core/transcript';
@@ -32,7 +31,13 @@ import type { ChatState, Upload } from './chat-state';
 import type { Ctx } from './context';
 import { errorText } from './context';
 import { openableLink } from '../core/links';
-import { EnvCard, ModelMenu, PendingTray, RetryRow } from './chat-parts';
+import {
+  ChatProblem,
+  EnvCard,
+  ModelMenu,
+  PendingTray,
+  RetryRow,
+} from './chat-parts';
 
 function noticeText(notice: NoticeKind, detail: string | null): string {
   switch (notice) {
@@ -172,17 +177,15 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
   const openUrl = (link: string) => {
     const url = openableLink(link, props.ctx.instance.origin);
     if (!url) {
-      Toast.error(t('error.linkBlocked'));
+      chat.report(null, () => t('error.linkBlocked'));
       return;
     }
-    props.ctx.host.openUrl(url).catch((error) => {
-      Toast.error(errorText(error));
-    });
+    props.ctx.host.openUrl(url).catch((error) => chat.report(null, error));
   };
   const pick = (source: PickSource) => {
     props.ctx.host.pick(source).then(
       (files) => chat.attach(files),
-      (error) => Toast.error(errorText(error)),
+      (error) => chat.report(null, error),
     );
   };
 
@@ -224,9 +227,9 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
           }
           submitting={chat.answering()}
           onSubmit={(given) => {
-            chat.answer(ask().askId, given).catch((error) => {
-              Toast.error(errorText(error));
-            });
+            chat
+              .answer(ask().askId, given)
+              .catch((error) => chat.report(null, error));
           }}
           labels={{
             submit: t('chat.askSubmit'),
@@ -308,6 +311,7 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
         }
       />
       <PendingTray chat={chat} />
+      <ChatProblem chat={chat} />
       <Composer
         label={t('chat.message')}
         placeholder={
@@ -318,7 +322,7 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
         running={chat.running()}
         sendWhileRunning
         onStop={() => {
-          chat.stop().catch((error) => Toast.error(errorText(error)));
+          chat.stop().catch((error) => chat.report(null, error));
         }}
         attachments={chat.uploads().map(attachmentOf)}
         onRemoveAttachment={chat.removeUpload}
@@ -339,7 +343,7 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
         }
         onSend={(text) =>
           chat.send(text).catch((error) => {
-            Toast.error(errorText(error));
+            chat.report(null, error);
             return false;
           })
         }

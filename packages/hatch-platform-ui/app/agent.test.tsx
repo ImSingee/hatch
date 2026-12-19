@@ -1526,6 +1526,38 @@ test('queues a message while the Agent works, and edits, steers and sends it now
   expect(app.shows('text:Then water the bean rows.')).toBe(true);
 });
 
+test('says a send failed above the composer, clear of Send and the message', async () => {
+  const server = chatServer(
+    quietChat(),
+    {},
+    {
+      // Another device started a run meanwhile.
+      'POST /api/agent/runs': () => ({
+        status: 409,
+        body: { code: 'conflict' },
+      }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.type('label:Message', 'Plant these.');
+  await app.press('label:Send');
+  const problem = 'The chat changed meanwhile. Check it and try again.';
+  await app.waitFor(`text:${problem}`);
+  const said = app.layout(`text:${problem}`);
+  const below = [app.layout('label:Send'), app.layout('label:Message')];
+  for (const box of below) expect(said!.y + said!.height <= box!.y).toBe(true);
+  // Dismissed, it goes.
+  await app.press('label:Dismiss the message');
+  expect(app.shows(`text:${problem}`)).toBe(false);
+});
+
 test('shows a steered message the instance returned after its run failed', async () => {
   const user = {
     role: 'user',

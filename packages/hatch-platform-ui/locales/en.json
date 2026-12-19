@@ -164,7 +164,6 @@
       "summaryPrivate": "%{variables} will be saved privately. No value is shared with the AI.",
       "summaryShared": "%{variables} will be saved. %{values} will be shared with the AI and kept in the chat history.",
       "save": "Save values",
-      "saved": "Environment values saved",
       "notSaved": "Environment values were not saved",
       "gone": "The Agent no longer waits for these values.",
       "decline": "Decline",
@@ -208,7 +207,8 @@
       "web_fetch": "Fetch web page",
       "ask": "Ask the user",
       "request_env": "Request environment values"
-    }
+    },
+    "problemDismiss": "Dismiss the message"
   },
   "error": {
     "network": "The instance did not answer. Check the connection and try again.",

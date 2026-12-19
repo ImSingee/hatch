@@ -18,6 +18,7 @@ import {
   IconPlayerStop,
   IconRefresh,
   IconSend,
+  IconButton,
   IconX,
   If,
   Menu,
@@ -27,7 +28,6 @@ import {
   Text,
   TextArea,
   TextField,
-  Toast,
 } from '@hatch/ui';
 import type { MenuEntry } from '@hatch/ui';
 import { UiError } from '../core/errors';
@@ -35,7 +35,6 @@ import type { ChatItem } from '../core/transcript';
 import type { ModelChoice, PendingMessage, RetryState } from '../core/types';
 import type { ChatState } from './chat-state';
 import type { Ctx } from './context';
-import { errorText } from './context';
 import { sameModel } from './models-state';
 
 type EnvItem = Extract<ChatItem, { kind: 'env' }>;
@@ -77,20 +76,16 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
     };
   };
 
+  // Once saved, the card leaves as the Agent goes on.
   const save = () => {
-    chat.submitEnv(item()).then(
-      (saved) => {
-        if (saved) Toast.success(t('chat.env.saved'));
-      },
-      (error: unknown) => {
-        Toast.error(
-          t('chat.env.notSaved'),
-          error instanceof UiError && error.code === 'conflict'
-            ? t('chat.env.gone')
-            : errorText(error),
-        );
-      },
-    );
+    chat.submitEnv(item()).catch((error: unknown) => {
+      chat.report(
+        () => t('chat.env.notSaved'),
+        error instanceof UiError && error.code === 'conflict'
+          ? () => t('chat.env.gone')
+          : error,
+      );
+    });
   };
   const decline = async () => {
     const confirmed = await AlertDialog.confirm({
@@ -101,7 +96,7 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
       destructive: true,
     });
     if (!confirmed) return;
-    chat.stop().catch((error) => Toast.error(errorText(error)));
+    chat.stop().catch((error) => chat.report(null, error));
   };
 
   return (
@@ -217,12 +212,12 @@ export function RetryRow(props: { chat: ChatState; retry: () => RetryState }) {
     (at() !== null || props.retry().waitingForRunner);
   const retry = () => {
     chat.retry().catch((error) => {
-      Toast.error(t('chat.retry.failed'), errorText(error));
+      chat.report(() => t('chat.retry.failed'), error);
     });
   };
   const stopRetrying = () => {
     chat.stopAutoRetry().catch((error) => {
-      Toast.error(t('chat.retry.stopFailed'), errorText(error));
+      chat.report(() => t('chat.retry.stopFailed'), error);
     });
   };
   return (
@@ -269,7 +264,7 @@ function PendingRow(props: {
   const files = () => message().images + message().files.length;
   const change = (run: () => Promise<void>) => {
     run().catch((error) => {
-      Toast.error(t('chat.pending.failed'), errorText(error));
+      chat.report(() => t('chat.pending.failed'), error);
     });
   };
   // The menu is built from these values alone, so reading the chat again
@@ -375,7 +370,7 @@ export function PendingTray(props: { chat: ChatState }) {
       return;
     chat.editPending(message, next).then(
       () => editing.set(null),
-      (error) => Toast.error(t('chat.pending.failed'), errorText(error)),
+      (error) => chat.report(() => t('chat.pending.failed'), error),
     );
   };
   // A message the run took in while it was being edited can change no more.
@@ -406,7 +401,7 @@ export function PendingTray(props: { chat: ChatState }) {
               disabled={chat.trayBusy()}
               onPress={() => {
                 chat.resumePending().catch((error) => {
-                  Toast.error(t('chat.pending.failed'), errorText(error));
+                  chat.report(() => t('chat.pending.failed'), error);
                 });
               }}
             />
@@ -484,6 +479,38 @@ export function ModelMenu(props: { ctx: Ctx; chat: ChatState }) {
   return (
     <If when={(ctx.models.catalog()?.models.length ?? 0) > 0}>
       <Menu trigger="button" label={current().label} items={items()} />
+    </If>
+  );
+}
+
+/** The chat's latest failure, above the composer, until it is dismissed
+ * or the next message goes. */
+export function ChatProblem(props: { chat: ChatState }) {
+  const { chat } = props;
+  return (
+    <If when={chat.problem()}>
+      {(problem) => (
+        <Row gap="sm" align="start">
+          <Stack gap="none" grow>
+            <Text size="sm" tone="danger" weight="strong" selectable>
+              {problem()().title}
+            </Text>
+            <If when={problem()().detail}>
+              {(detail) => (
+                <Text size="sm" tone="danger" selectable>
+                  {detail()}
+                </Text>
+              )}
+            </If>
+          </Stack>
+          <IconButton
+            icon={IconX}
+            label={t('chat.problemDismiss')}
+            size="sm"
+            onPress={() => chat.problem.set(null)}
+          />
+        </Row>
+      )}
     </If>
   );
 }

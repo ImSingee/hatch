@@ -36,7 +36,7 @@ import type { AskAnswer, SessionDetail } from '../core/types';
 import type { LocalFile } from '../host/api';
 import { base64Of } from '../host/picker';
 import type { Ctx } from './context';
-import { isCancelled, randomId } from './context';
+import { errorText, isCancelled, randomId } from './context';
 import { sameModel } from './models-state';
 
 /** What the user typed for one environment request, in memory only: never
@@ -142,6 +142,9 @@ const sleep = (ms: number) =>
  * time and activity): a change made elsewhere, while no run of this chat
  * is followed, reads the chat again.
  */
+/** A failure the chat shows above its composer. */
+export type ChatProblem = { title: string; detail: string | null };
+
 export function createChat(
   ctx: Ctx,
   sessionId: string,
@@ -172,6 +175,22 @@ export function createChat(
   const envDrafts = signal<Record<string, EnvDraft>>({});
   /** The environment request whose values are being sent. */
   const envSending = signal<string | null>(null);
+  /**
+   * The chat's latest failure, shown above the composer (as Mobile shows
+   * it) rather than as a toast, which would sit on the composer and its
+   * Send button. Kept as a function so it is translated as it shows.
+   */
+  const problem = signal<(() => ChatProblem) | null>(null);
+  /** Shows a failure: `title` names what failed (else the error is the
+   * whole message) and `why` says why, as an error or a sentence. */
+  function report(title: (() => string) | null, why: unknown) {
+    const reason = () => (typeof why === 'function' ? why() : errorText(why));
+    problem.set(() =>
+      title
+        ? { title: title(), detail: reason() }
+        : { title: reason(), detail: null },
+    );
+  }
   const retrying = signal(false);
   const stoppingRetry = signal(false);
   /** The instance's clock minus this device's, from the chat's last read:
@@ -910,6 +929,7 @@ export function createChat(
         }
       }
       draft = null;
+      problem.set(null);
       // Only what went with the message: a file picked while it was being
       // sent stays for the next one.
       const sent = new Set(included.map((upload) => upload.id));
@@ -1081,6 +1101,8 @@ export function createChat(
   void open();
 
   return {
+    problem,
+    report,
     detail,
     loadError,
     items,
