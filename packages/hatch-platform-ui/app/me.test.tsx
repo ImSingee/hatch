@@ -471,6 +471,32 @@ test('leaves for the instance picker where the host has one (1.5)', async () => 
   await app.waitUntil(() => calls(app, 'instances.choose').length === 2);
 });
 
+test('asks for the picker once while the host has not answered', async () => {
+  const { network } = instance();
+  const opened: { app: App | null } = { app: null };
+  let waited = false;
+  const app = await openMe({
+    network,
+    host: host([...ALL, 'instances.choose'], {
+      // No step runs while the answer is out (each waits until the app is
+      // quiet): the handler looks with the test's own timers, then answers.
+      'hatch.host.instances.choose': async () => {
+        const end = Date.now() + 10_000;
+        while (!waited && Date.now() < end) {
+          waited = !(opened.app as App).enabled('text:Switch instance');
+          if (!waited) await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        return { opened: false };
+      },
+    }),
+  });
+  opened.app = app;
+  await app.press('text:Switch instance');
+  expect(waited).toBe(true);
+  await app.waitUntil(() => app.enabled('text:Switch instance'));
+  expect(calls(app, 'instances.choose')).toHaveLength(1);
+});
+
 test('signs no one out when another user signed in while it asked', async () => {
   const { network } = instance();
   const app = await openMe({ network, host: host() });

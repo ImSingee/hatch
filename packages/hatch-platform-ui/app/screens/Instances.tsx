@@ -33,14 +33,12 @@ import {
   createNavStack,
   signal,
 } from '@hatch/ui';
-import { instanceLabel, typedOrigin } from '../core/instances';
+import { instanceLabel, typedAddress } from '../core/instances';
 import type { HostApi, HostInstances } from '../host/api';
-import type {
-  InstancesListResponse,
-  SavedInstance,
-  SignInAttempt,
-} from '../host/contract';
+import type { SavedInstance, SignInAttempt } from '../host/contract';
 import { errorText, isCancelled } from './context';
+import { createInstanceList } from './instances-state';
+import type { InstanceList } from './instances-state';
 import { createSignIn } from './sign-in-state';
 import type { Note } from './sign-in-state';
 
@@ -94,8 +92,11 @@ function noteText(note: Note, label: string): { title: string; body: string } {
   }
 }
 
+/** A problem to show: what went wrong, and what to try, if anything. */
+type Shown = { title: string; body: string; hint?: string };
+
 /** A problem, in a card the page keeps until the user tries again. */
-function Problem(props: { title: string; body: string }) {
+function Problem(props: Shown) {
   return (
     <Card padding="sm">
       <Stack gap="xs">
@@ -105,6 +106,11 @@ function Problem(props: { title: string; body: string }) {
         <Text size="sm" tone="muted">
           {props.body}
         </Text>
+        {props.hint ? (
+          <Text size="sm" tone="muted">
+            {props.hint}
+          </Text>
+        ) : null}
       </Stack>
     </Card>
   );
@@ -112,41 +118,30 @@ function Problem(props: { title: string; body: string }) {
 
 export function Instances(props: { host: HostApi; instances: HostInstances }) {
   const { instances } = props;
-  const saved = signal<InstancesListResponse | null>(null);
-  const failed = signal<unknown>(null);
+  const list = createInstanceList(instances);
+  cleanup(list.dispose);
   const nav = createNavStack<Route>([{ name: 'list' }]);
-  let alive = true;
-  cleanup(() => {
-    alive = false;
-  });
 
-  /** Reads the list again; the first read also picks the first page. */
+  /** Reads the list again; the first list read also picks the first page. */
   const reads = { first: true };
   const load = async () => {
-    failed.set(null);
-    try {
-      const list = await instances.list();
-      if (!alive) return;
-      saved.set(list);
-      if (reads.first) {
-        reads.first = false;
-        const current = list.instances.find(
-          (instance) => instance.origin === list.current,
-        );
-        // Nothing saved yet: the address comes first. A session that ended
-        // there: sign in again, over the list.
-        if (list.instances.length === 0) nav.setRoutes([{ name: 'add' }]);
-        else if (current?.expired)
-          nav.push({ name: 'signIn', origin: current.origin });
-      }
-    } catch (error) {
-      if (alive && !isCancelled(error)) failed.set(error);
-    }
+    const read = await list.load();
+    if (!read || !reads.first) return;
+    reads.first = false;
+    const current = read.instances.find(
+      (instance) => instance.origin === read.current,
+    );
+    // Nothing saved yet: the address comes first. A session that ended
+    // there: sign in again, over the list.
+    if (read.instances.length === 0) nav.setRoutes([{ name: 'add' }]);
+    else if (current?.expired)
+      nav.push({ name: 'signIn', origin: current.origin });
   };
   void load();
 
   const find = (origin: string) =>
-    saved()?.instances.find((instance) => instance.origin === origin) ?? null;
+    list.saved()?.instances.find((instance) => instance.origin === origin) ??
+    null;
 
   /** Saved: the sign-in page takes the address page's place, over the
    * list. One saved before with a session needs no sign-in. */
@@ -181,9 +176,7 @@ export function Instances(props: { host: HostApi; instances: HostInstances }) {
           default:
             return (
               <InstanceList
-                instances={instances}
-                saved={saved}
-                failed={failed}
+                list={list}
                 reload={load}
                 open={(route) => nav.push(route)}
               />
@@ -195,42 +188,29 @@ export function Instances(props: { host: HostApi; instances: HostInstances }) {
 }
 
 function InstanceList(props: {
-  instances: HostInstances;
-  saved: () => InstancesListResponse | null;
-  failed: () => unknown;
+  list: InstanceList;
   reload: () => Promise<void>;
   open: (route: Route) => void;
 }) {
-  const { instances } = props;
-  /** The instance the host is switching to: the others wait. */
-  const switching = signal<string | null>(null);
+  const { list } = props;
 
   const select = async (instance: SavedInstance) => {
-    if (switching()) return;
-    if (!instance.user || instance.expired) {
-      props.open({ name: 'signIn', origin: instance.origin });
-      return;
-    }
-    switching.set(instance.origin);
-    try {
-      const answer = await instances.select(instance.origin);
-      if ('error' in answer) {
-        switching.set(null);
-        if (answer.error.code === 'signed_out')
-          props.open({ name: 'signIn', origin: instance.origin });
-        else {
-          Toast.error(t('instances.switchFailed'), answer.error.message);
-          void props.reload();
-        }
-      } else if (!answer.selected) {
-        switching.set(null);
-        Toast.error(t('instances.switchFailed'));
-      }
-      // Switched: the host stops this engine.
-    } catch (error) {
-      switching.set(null);
-      if (!isCancelled(error))
-        Toast.error(t('instances.switchFailed'), errorText(error));
+    const outcome = await list.select(instance);
+    switch (outcome.kind) {
+      case 'signIn':
+        props.open({ name: 'signIn', origin: instance.origin });
+        return;
+      case 'notSwitched':
+        if (outcome.message)
+          Toast.error(t('instances.switchFailed'), outcome.message);
+        else Toast.error(t('instances.switchFailed'));
+        return;
+      case 'failed':
+        if (!isCancelled(outcome.error))
+          Toast.error(t('instances.switchFailed'), errorText(outcome.error));
+        return;
+      default:
+        return;
     }
   };
 
@@ -245,13 +225,9 @@ function InstanceList(props: {
       destructive: true,
     });
     if (!sure) return;
-    try {
-      await instances.remove(instance.origin);
-    } catch (error) {
-      if (!isCancelled(error))
-        Toast.error(t('instances.removeFailed'), errorText(error));
-    }
-    void props.reload();
+    const outcome = await list.remove(instance.origin);
+    if (outcome.kind === 'failed' && !isCancelled(outcome.error))
+      Toast.error(t('instances.removeFailed'), errorText(outcome.error));
   };
 
   const subtitle = (instance: SavedInstance) =>
@@ -265,17 +241,23 @@ function InstanceList(props: {
     <Page title={t('instances.title')} width="narrow">
       <Stack gap="lg" align="stretch">
         <Text tone="muted">{t('instances.description')}</Text>
-        <If when={props.failed()}>
+        <If when={list.failed()}>
           {(error) => (
-            <Problem
-              title={t('instances.listFailed')}
-              body={errorText(error())}
-            />
+            <Stack gap="sm" align="stretch">
+              <Problem
+                title={t('instances.listFailed')}
+                body={errorText(error())}
+              />
+              <Button
+                label={t('app.retry')}
+                onPress={() => void props.reload()}
+              />
+            </Stack>
           )}
         </If>
         <List
-          items={props.saved()?.instances ?? []}
-          loading={props.saved() === null && !props.failed()}
+          items={list.saved()?.instances ?? []}
+          loading={list.saved() === null && !list.failed()}
           getKey={(instance) => instance.origin}
           renderItem={(instance) => (
             <ListItem
@@ -283,19 +265,20 @@ function InstanceList(props: {
               title={instanceLabel(instance().origin)}
               description={subtitle(instance())}
               badge={
-                instance().origin === props.saved()?.current
+                instance().origin === list.saved()?.current
                   ? { label: t('instances.current'), tone: 'accent' }
                   : undefined
               }
-              disabled={
-                switching() !== null && switching() !== instance().origin
-              }
+              disabled={list.waits(instance().origin)}
               onPress={() => void select(instance())}
               swipeActions={[
                 {
                   label: t('instances.remove'),
                   icon: IconTrash,
                   destructive: true,
+                  // Not the instance the host is switching to, nor one
+                  // removed already.
+                  disabled: !list.removable(instance().origin),
                   onPress: () => void remove(instance()),
                 },
               ]}
@@ -317,6 +300,7 @@ function InstanceList(props: {
                   label: t('instances.remove'),
                   icon: IconTrash,
                   destructive: true,
+                  disabled: !list.removable(instance().origin),
                   onSelect: () => void remove(instance()),
                 },
               ]}
@@ -338,9 +322,10 @@ function AddInstance(props: {
   onAdded: (instance: SavedInstance) => void;
 }) {
   const address = signal('');
-  const invalid = signal(false);
+  /** Why the typed address is refused, if it is. */
+  const invalid = signal<'invalid' | 'insecure' | null>(null);
   const checking = signal(false);
-  const problem = signal<{ title: string; body: string } | null>(null);
+  const problem = signal<Shown | null>(null);
   let alive = true;
   cleanup(() => {
     alive = false;
@@ -349,10 +334,24 @@ function AddInstance(props: {
   const submit = async () => {
     if (checking()) return;
     problem.set(null);
-    const origin = typedOrigin(address());
-    invalid.set(origin === null);
-    if (!origin) return;
+    const typed = typedAddress(address());
+    if (typed.kind !== 'origin') {
+      invalid.set(typed.kind);
+      return;
+    }
+    invalid.set(null);
+    const { origin } = typed;
     const label = instanceLabel(origin);
+    // `localhost:3000` reads as HTTPS; a dev instance there serves HTTP.
+    const withHint = (shown: Shown): Shown =>
+      typed.schemeAssumed && typed.loopback
+        ? {
+            ...shown,
+            hint: t('instances.tryHttp', {
+              address: origin.replace(/^https:/, 'http:'),
+            }),
+          }
+        : shown;
     checking.set(true);
     try {
       // The host checks that it answers as a Hatch instance, then saves it.
@@ -361,16 +360,19 @@ function AddInstance(props: {
       if ('error' in answer) {
         switch (answer.error.code) {
           case 'invalid_origin':
-            invalid.set(true);
+            // A host may take plain HTTP on no address at all.
+            invalid.set(origin.startsWith('http:') ? 'insecure' : 'invalid');
             break;
           case 'unreachable':
-            problem.set(noteText('unreachable', label));
+            problem.set(withHint(noteText('unreachable', label)));
             break;
           case 'not_hatch':
-            problem.set({
-              title: t('instances.notHatchTitle'),
-              body: t('instances.notHatchBody', { instance: label }),
-            });
+            problem.set(
+              withHint({
+                title: t('instances.notHatchTitle'),
+                body: t('instances.notHatchBody', { instance: label }),
+              }),
+            );
             break;
           default:
             problem.set({
@@ -403,14 +405,26 @@ function AddInstance(props: {
           value={address()}
           onChange={(value) => {
             address.set(value);
-            invalid.set(false);
+            invalid.set(null);
           }}
           onSubmit={() => void submit()}
-          error={invalid() ? t('instances.invalidAddress') : undefined}
+          error={
+            invalid() === 'insecure'
+              ? t('instances.insecureAddress')
+              : invalid() === 'invalid'
+                ? t('instances.invalidAddress')
+                : undefined
+          }
           disabled={checking()}
         />
         <If when={problem()}>
-          {(shown) => <Problem title={shown().title} body={shown().body} />}
+          {(shown) => (
+            <Problem
+              title={shown().title}
+              body={shown().body}
+              hint={shown().hint}
+            />
+          )}
         </If>
         <Button
           label={t('instances.continue')}

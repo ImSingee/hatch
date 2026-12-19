@@ -561,6 +561,8 @@
     "addDescription": "输入你的 Hatch 实例地址，即在浏览器中打开它时的地址。",
     "address": "实例地址",
     "invalidAddress": "请输入类似 https://hatch.example.com 的地址，不要带路径。",
+    "insecureAddress": "请使用实例的 https:// 地址。只有本机上的实例（localhost）才能使用 http://，而且只有部分 Hatch 应用支持。",
+    "tryHttp": "如果它在本机上使用普通 HTTP，可以试试 %{address}。部分 Hatch 应用不支持。",
     "continue": "继续",
     "addFailed": "无法添加实例",
     "notHatchTitle": "不是 Hatch 实例",

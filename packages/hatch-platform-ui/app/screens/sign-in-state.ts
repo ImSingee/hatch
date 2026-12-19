@@ -5,11 +5,8 @@
  */
 import { signal } from '@hatch/ui';
 import type { HostInstances } from '../host/api';
+import { expiryDelay } from '../core/instances';
 import type { SignInAttempt } from '../host/contract';
-
-/** How long after a sign-in's `expiresAt` the UI stops waiting for the
- * host to say it ended. */
-const EXPIRY_GRACE_MS = 15_000;
 
 /** Why the last sign-in or check did not get the user in. */
 export type Note =
@@ -96,14 +93,15 @@ export function createSignIn(
         }
         phase.set({ kind: 'waiting', attempt: answer });
         // The host ends it at `expiresAt`; should it not say so, the page
-        // stops waiting a little after.
+        // stops waiting a little after. A device login lasts at most 30
+        // minutes, whatever the host says.
         timer = setTimeout(
           () => {
             if (waiting()?.attemptId !== answer.attemptId) return;
             instances.cancelSignIn(answer.attemptId);
             end('expired');
           },
-          Math.max(0, answer.expiresAt - Date.now()) + EXPIRY_GRACE_MS,
+          expiryDelay(answer.expiresAt, Date.now()),
         );
         return answer;
       } catch (error) {

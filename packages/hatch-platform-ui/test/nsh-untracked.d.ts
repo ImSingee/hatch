@@ -6,7 +6,8 @@
  */
 declare module 'nsh' {
   export function untracked<T>(read: () => T): T;
-  /** The app's key-value storage (`models-state.ts`). */
+  /** The app's key-value storage (`models-state.ts`; `dev-harness.test.ts`
+   * loads `app/dev/harness.ts`). */
   export const Storage: {
     getItem(key: string): Promise<string | null>;
     setItem(key: string, value: string): Promise<void>;
