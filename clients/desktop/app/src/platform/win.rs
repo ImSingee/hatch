@@ -241,7 +241,7 @@ impl CredentialManager {
 
     fn write(&self, origin: &str, record: usize, blob: &[u8]) -> Result<(), String> {
         let target = self.target(origin, record);
-        let mut name: Vec<u16> = target.as_wide().iter().copied().chain([0]).collect();
+        let mut name: Vec<u16> = target.iter().copied().chain([0]).collect();
         let mut user: Vec<u16> = origin.encode_utf16().chain([0]).collect();
         let credential = CREDENTIALW {
             Type: CRED_TYPE_GENERIC,

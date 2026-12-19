@@ -30,6 +30,15 @@ cd clients/desktop && cargo run -p hatch-desktop
 `clients/desktop/target/platform-ui` (or `HATCH_PLATFORM_UI_DIR` for the
 build to read another directory).
 
+On macOS, `clients/desktop/scripts/bundle-macos.sh` lays the binary out as
+an app signed ad hoc, in `clients/desktop/target/bundle`. Give development
+copies their own identifier and name so the system never takes them for an
+installed Hatch:
+
+```bash
+clients/desktop/scripts/bundle-macos.sh --id app.hatch.desktop.dev --name "Hatch Desktop Dev"
+```
+
 Checks, as CI runs them (`.github/workflows/desktop-host.yml`, on macOS and
 Windows):
 
