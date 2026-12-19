@@ -96,7 +96,10 @@ function noteText(note: Note, label: string): { title: string; body: string } {
 }
 
 /** A problem, in a card the page keeps until the user tries again. */
-function Problem(props: { title: string; body: string }) {
+/** A problem to show: what went wrong, and what to try, if anything. */
+type Shown = { title: string; body: string; hint?: string };
+
+function Problem(props: Shown) {
   return (
     <Card padding="sm">
       <Stack gap="xs">
@@ -106,6 +109,11 @@ function Problem(props: { title: string; body: string }) {
         <Text size="sm" tone="muted">
           {props.body}
         </Text>
+        {props.hint ? (
+          <Text size="sm" tone="muted">
+            {props.hint}
+          </Text>
+        ) : null}
       </Stack>
     </Card>
   );
@@ -355,7 +363,7 @@ function AddInstance(props: {
   /** Why the typed address is refused, if it is. */
   const invalid = signal<'invalid' | 'insecure' | null>(null);
   const checking = signal(false);
-  const problem = signal<{ title: string; body: string } | null>(null);
+  const problem = signal<Shown | null>(null);
   let alive = true;
   cleanup(() => {
     alive = false;
@@ -373,13 +381,13 @@ function AddInstance(props: {
     const { origin } = typed;
     const label = instanceLabel(origin);
     // `localhost:3000` reads as HTTPS; a dev instance there serves HTTP.
-    const withHint = (shown: { title: string; body: string }) =>
+    const withHint = (shown: Shown): Shown =>
       typed.schemeAssumed && typed.loopback
         ? {
             ...shown,
-            body: `${shown.body} ${t('instances.tryHttp', {
+            hint: t('instances.tryHttp', {
               address: origin.replace(/^https:/, 'http:'),
-            })}`,
+            }),
           }
         : shown;
     checking.set(true);
@@ -447,7 +455,13 @@ function AddInstance(props: {
           disabled={checking()}
         />
         <If when={problem()}>
-          {(shown) => <Problem title={shown().title} body={shown().body} />}
+          {(shown) => (
+            <Problem
+              title={shown().title}
+              body={shown().body}
+              hint={shown().hint}
+            />
+          )}
         </If>
         <Button
           label={t('instances.continue')}

@@ -237,15 +237,9 @@ test('hints at http:// for this device typed without a scheme', async () => {
   expect(calls(app, 'instances.add')[0].data).toEqual({
     origin: 'https://localhost:3000',
   });
-  expect(
-    app
-      .texts()
-      .some((text) =>
-        text.endsWith(
-          'If it serves plain HTTP on this device, type http://localhost:3000.',
-        ),
-      ),
-  ).toBe(true);
+  await app.waitFor(
+    'text:If it serves plain HTTP on this device, type http://localhost:3000.',
+  );
 });
 
 test('switches to an instance signed in, signs in to another, and removes one', async () => {

@@ -214,9 +214,10 @@ export function createHarness(): Harness {
       await wait(Math.min(interval, Math.max(0, expiresAt - Date.now())));
       if (abort.aborted) return;
       if (Date.now() >= expiresAt) break;
-      const poll = await pollDeviceToken(origin, code.deviceCode, abort);
+      // A poll under way runs to its answer: a session the instance issued
+      // as the user cancelled is revoked, never left behind.
+      const poll = await pollDeviceToken(origin, code.deviceCode);
       if (abort.aborted) {
-        // Approved as the user cancelled: the session is never saved.
         if (poll.kind === 'approved') void revokeSession(origin, poll.token);
         return;
       }

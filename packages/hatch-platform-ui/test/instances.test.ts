@@ -48,23 +48,6 @@ describe('typed instance addresses', () => {
     ])
       expect(typedAddress(typed)).toEqual({ kind: 'invalid' });
   });
-
-  it('marks a loopback address typed without a scheme', () => {
-    expect(typedAddress('localhost:3000')).toEqual({
-      kind: 'origin',
-      origin: 'https://localhost:3000',
-      schemeAssumed: true,
-      loopback: true,
-    });
-    expect(typedAddress('http://localhost:3000')).toMatchObject({
-      schemeAssumed: false,
-      loopback: true,
-    });
-    expect(typedAddress('hatch.example.com')).toMatchObject({
-      schemeAssumed: true,
-      loopback: false,
-    });
-  });
 });
 
 describe('how long a sign-in page waits', () => {

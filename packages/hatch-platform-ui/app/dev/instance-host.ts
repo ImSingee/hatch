@@ -150,17 +150,17 @@ export type Poll =
   | { kind: 'expired' }
   | { kind: 'failed' };
 
-/** Asks once whether the user approved the device login. */
+/** Asks once whether the user approved the device login. Never cut short
+ * by a cancel: the instance may already have issued the session, which
+ * the caller then revokes. */
 export async function pollDeviceToken(
   origin: string,
   deviceCode: string,
-  signal: AbortSignal,
 ): Promise<Poll> {
   let response: Response;
   try {
     response = await request(`${origin}/api/auth/device/token`, {
       method: 'POST',
-      signal,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         client_id: DEV_DEVICE_CLIENT,
