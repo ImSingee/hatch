@@ -17,6 +17,7 @@
 //! with `{"error":{"code","message"}}`, a usage error exits 2, anything else
 //! exits 1. Secret keys are read from files and never printed.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write as _;
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
@@ -24,8 +25,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use nsh_package::{
-    App, Certificate, Contents, PublicKey, Revocations, SecretKey, TrustStore, build, certify,
-    revoke, verify_signature,
+    App, Certificate, Contents, NshmRequirement, PublicKey, Revocations, SecretKey, TrustStore,
+    build, certify, revoke, verify_signature,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -429,6 +430,14 @@ struct Input {
     capabilities: Value,
     /// Present with a `bytecode` file.
     bytecode_version: Option<String>,
+    /// The Rust nshm the build calls into, by crate name: hosts that link
+    /// none or an incompatible version do not run the package. Absent when
+    /// none, as in inputs extracted before NSH 0.10.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    requires: BTreeMap<String, NshmRequirement>,
+    /// The optional runtime parts the build does not load without (`plot`).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    parts: BTreeSet<String>,
     files: Vec<InputFile>,
 }
 
@@ -501,6 +510,12 @@ fn extract(flags: &Flags) -> Result<Value> {
                 "the package has fields this platform does not know: {}",
                 package.ignored.join(", ")
             ),
+        ));
+    }
+    if package.extension.is_some() {
+        return Err(refused(
+            "invalid_package",
+            "the package is an extension, not an app",
         ));
     }
     if package.app.id != id {
@@ -610,6 +625,10 @@ fn extract(flags: &Flags) -> Result<Value> {
         min_runtime: min_runtime.to_owned(),
         capabilities: expected_capabilities,
         bytecode_version: bytecode.map(|_| BYTECODE_VERSION.to_owned()),
+        // What the build needs of its host, so the package keeps it: a host
+        // without it refuses the package instead of failing while running it.
+        requires: package.requirements.requires.clone(),
+        parts: package.requirements.parts.clone(),
         files,
     };
     write_new(
@@ -771,6 +790,8 @@ fn read_input(dir: &Path) -> Result<(Input, Contents, String)> {
     contents.bytecode = bytecode;
     contents.source_map = source_map;
     contents.assets = assets;
+    contents.requires = input.requires.clone();
+    contents.parts = input.parts.clone();
     Ok((input, contents, sha256(&raw)))
 }
 
@@ -1043,9 +1064,114 @@ mod tests {
             min_runtime: min_runtime.into(),
             capabilities: json!({}),
             bytecode_version: Some(bytecode_version.into()),
+            requires: BTreeMap::new(),
+            parts: BTreeSet::new(),
             files,
         };
         fs::write(dir.join(INPUT_FILE), serde_json::to_vec(&input).unwrap()).unwrap();
+    }
+
+    /// What a build needs of its host (Rust nshm, runtime parts) survives
+    /// extract and pack, so a host without it refuses the package rather
+    /// than failing while running it. An extension is not an App's build.
+    #[test]
+    fn keeps_a_builds_host_requirements_and_refuses_an_extension() {
+        let base = temp_dir("requirements");
+        fs::create_dir_all(&base).unwrap();
+        let keys = base.join("keys");
+        let state = ok(keygen(&flags(&[
+            "--out",
+            keys.to_str().unwrap(),
+            "--apps",
+            "dev.hatch.app.*",
+            "--days",
+            "3650",
+        ])));
+        let key_id = state["activeReleaseKeyId"].as_str().unwrap().to_owned();
+        let secret = keys.join(format!("release/{key_id}.secret"));
+        let cert = keys.join(format!("release/{key_id}.cert"));
+        let root = keys.join("root.pub");
+        let key = SecretKey::from_base64(fs::read_to_string(&secret).unwrap().trim()).unwrap();
+        let certificate = Certificate::from_json(&fs::read_to_string(&cert).unwrap()).unwrap();
+        let capabilities = base.join("capabilities.json");
+        fs::write(&capabilities, "{}").unwrap();
+        let contents = Contents::new(
+            App {
+                id: "dev.hatch.app.sample".into(),
+                name: "Sample".into(),
+                version: "1.0.0".into(),
+                build: 1,
+            },
+            "export default 1;\n",
+        )
+        .capabilities(json!({}))
+        .min_runtime(NSH_PACKAGE_VERSION)
+        .require("hatch_probe", NshmRequirement::new("0.3.0").optional(true))
+        .part("plot");
+        let extract_from = |name: &str, contents: &Contents| {
+            let file = base.join(format!("{name}.nshpkg"));
+            fs::write(&file, build(contents, &key, &certificate).unwrap()).unwrap();
+            let out = base.join(name);
+            let result = extract(&flags(&[
+                "--package",
+                file.to_str().unwrap(),
+                "--root",
+                root.to_str().unwrap(),
+                "--out",
+                out.to_str().unwrap(),
+                "--id",
+                "dev.hatch.app.sample",
+                "--name",
+                "Sample",
+                "--app-version",
+                "1.0.0",
+                "--min-runtime",
+                NSH_PACKAGE_VERSION,
+                "--capabilities",
+                capabilities.to_str().unwrap(),
+            ]));
+            (result, out)
+        };
+
+        let (result, input) = extract_from("app", &contents);
+        ok(result);
+        let packed = base.join("packed.nshpkg");
+        ok(pack(&flags(&[
+            "--input",
+            input.to_str().unwrap(),
+            "--id",
+            "dev.hatch.app.sample",
+            "--app-version",
+            "1.0.0",
+            "--build",
+            "2",
+            "--key",
+            secret.to_str().unwrap(),
+            "--cert",
+            cert.to_str().unwrap(),
+            "--root",
+            root.to_str().unwrap(),
+            "--out",
+            packed.to_str().unwrap(),
+        ])));
+        let mut store = TrustStore::new();
+        store.add_root(PublicKey::from_base64(fs::read_to_string(&root).unwrap().trim()).unwrap());
+        let package = store
+            .verify(&fs::read(&packed).unwrap(), BYTECODE_VERSION)
+            .unwrap();
+        assert_eq!(package.requirements.requires, contents.requires);
+        assert_eq!(package.requirements.parts, contents.parts);
+
+        let extension = contents.clone().extension(nsh_package::Extension::new(
+            "dev.hatch.app.host",
+            nsh_package::ApiVersion::new(1, 0),
+        ));
+        match extract_from("extension", &extension).0 {
+            Err(Failure::Refused(code, _)) => assert_eq!(code, "invalid_package"),
+            Err(_) => panic!("an extension was refused for another reason"),
+            Ok(input) => panic!("an extension was extracted: {input}"),
+        }
+        let _ = fs::remove_dir_all(&base);
     }
 
     /// The inputs of deployments made before an NSH upgrade still pack, so

@@ -309,9 +309,13 @@ this runtime) and that it declares exactly the capabilities the platform
 derives from the manifest it evaluated from the committed source
 (`nativePackageCapabilities`). A package that declares anything else fails
 the deployment with `app_build_invalid`: a Builder cannot give an App a
-capability its commit does not. The files are kept unsigned in the
-deployment's immutable artifact (`native-package/`, never served) with the
-platform's capabilities, which every package signed from them carries.
+capability its commit does not. An extension package is refused the same
+way. The files are kept unsigned in the deployment's immutable artifact
+(`native-package/`, never served) with the platform's capabilities, which
+every package signed from them carries, and with what the build needs of
+its host (the Rust nshm and runtime parts NSH recorded, `requires` and
+`parts`), so a host without them refuses every package signed from it
+instead of failing while running it.
 
 **Bytecode.** The package input keeps the build's bytecode, whether a
 Builder built it or the `hatch` CLI of a `--local` deploy did and uploaded
@@ -336,7 +340,7 @@ package is repacked rather than signed again, because signing again keeps a
 package's build number. Packing needs no build environment. The package is
 made right after the activation commits and again on request whenever it is
 missing (a crash, a new release key), under
-`<HATCH_DATA_DIR>/native-packages/<app>/<build>-<deployment>-<key>.nshpkg`,
+`<HATCH_DATA_DIR>/native-packages/<app>/<build>-<deployment>-nsh<version>-<key>.nshpkg`,
 where the first one written for a name wins.
 
 `GetAppPackage` (`hatch app package`) streams the live package: a
