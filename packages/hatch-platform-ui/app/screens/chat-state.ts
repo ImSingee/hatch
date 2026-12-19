@@ -990,15 +990,17 @@ export function createChat(
 
   /** One change to the tray at a time; the chat is read after it, and
    * after a failure (the message may have been delivered meanwhile). */
+  /** Makes one change to the tray at a time: `false` when another was on
+   * its way, so this one was not sent. */
   async function changeTray(
     change: () => Promise<PendingResult>,
-  ): Promise<void> {
-    if (untracked(trayBusy)) return;
+  ): Promise<boolean> {
+    if (untracked(trayBusy)) return false;
     trayBusy.set(true);
     try {
       const result = await change();
-      if (!alive) return;
-      applyPending(result);
+      if (alive) applyPending(result);
+      return true;
     } finally {
       trayBusy.set(false);
       if (alive) void reload();

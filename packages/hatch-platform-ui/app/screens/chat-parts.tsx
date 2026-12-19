@@ -3,7 +3,7 @@
  * environment values, the replay of a failed turn, the tray of messages
  * sent while the Agent works and the model picker.
  */
-import { Scroll, cleanup, computed, signal, untracked } from 'nsh';
+import { Scroll, cleanup, computed, effect, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -34,6 +34,7 @@ import { UiError } from '../core/errors';
 import type { ChatItem } from '../core/transcript';
 import type { ModelChoice, PendingMessage, RetryState } from '../core/types';
 import type { ChatState } from './chat-state';
+import { errorText } from './context';
 import type { Ctx } from './context';
 import { sameModel } from './models-state';
 
@@ -275,7 +276,7 @@ function PendingRow(props: {
   const { chat } = props;
   const message = props.message;
   const files = () => message().images + message().files.length;
-  const change = (run: () => Promise<void>) => {
+  const change = (run: () => Promise<unknown>) => {
     run().catch((error) => {
       chat.report(() => t('chat.pending.failed'), error);
     });
@@ -372,8 +373,11 @@ export function PendingTray(props: { chat: ChatState }) {
   const { chat } = props;
   const editing = signal<PendingMessage | null>(null);
   const text = signal('');
+  /** Why the last save failed, said in the dialog the user is in. */
+  const failed = signal<string | null>(null);
   const startEdit = (message: PendingMessage) => {
     text.set(message.text);
+    failed.set(null);
     editing.set(message);
   };
   const save = () => {
@@ -381,9 +385,16 @@ export function PendingTray(props: { chat: ChatState }) {
     const next = untracked(text).trim();
     if (!message || (!next && message.images + message.files.length === 0))
       return;
+    failed.set(null);
     chat.editPending(message, next).then(
-      () => editing.set(null),
-      (error) => chat.report(() => t('chat.pending.failed'), error),
+      (saved) => {
+        // Another change to the tray was on its way: the dialog stays open
+        // with the text, to save again.
+        if (saved && untracked(editing) === message) editing.set(null);
+      },
+      (error) => {
+        if (untracked(editing) === message) failed.set(errorText(error));
+      },
     );
   };
   // A message the run took in while it was being edited can change no more.
@@ -398,6 +409,11 @@ export function PendingTray(props: { chat: ChatState }) {
         )
     );
   };
+  // Its edit ends with it, so the dialog does not open again by itself when
+  // the instance hands the message back.
+  effect(() => {
+    if (editing() && !stillEditable()) editing.set(null);
+  });
   return (
     <If when={chat.pending().messages.length > 0}>
       <Stack gap="sm">
@@ -455,6 +471,11 @@ export function PendingTray(props: { chat: ChatState }) {
             onChange={(value) => text.set(value)}
             maxLength={MAX_MESSAGE}
           />
+          <If when={failed() !== null}>
+            <Text size="sm" tone="danger" selectable>
+              {failed()}
+            </Text>
+          </If>
         </Dialog>
       </Stack>
     </If>

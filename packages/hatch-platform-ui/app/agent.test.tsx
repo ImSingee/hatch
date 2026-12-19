@@ -2446,3 +2446,72 @@ test("shows the default in the model menu once the chat's own is refused", async
   await app.waitFor('label:Bean');
   expect(app.shows('label:Sprout')).toBe(false);
 });
+
+test('does not open the edit dialog again when its message comes back to the tray', async () => {
+  const tray = { paused: false, messages: [waiting('p1', 'Water them.')] };
+  const chat = { ...quietChat(), pending: tray };
+  const server = chatServer(chat, {}, {});
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.press('label:Message actions');
+  await app.press('text:Edit message');
+  await app.waitFor('label:Message text');
+  // A run takes the message in, so it can be edited no more ...
+  tray.messages = [waiting('p1', 'Water them.', 'queue', 'claimed')];
+  await app.clock?.runFor(2000);
+  await app.waitUntil(() => !app.shows('label:Message text'));
+  // ... then hands it back: the dialog the user did not open stays shut.
+  tray.messages = [waiting('p1', 'Water them.')];
+  await app.clock?.runFor(2000);
+  expect(app.shows('label:Message text')).toBe(false);
+});
+
+test('keeps the edit dialog open, with why, when saving fails', async () => {
+  const tray = { paused: false, messages: [waiting('p1', 'Water them.')] };
+  const chat = { ...quietChat(), pending: tray };
+  const server = chatServer(
+    chat,
+    {},
+    {
+      'PATCH /api/agent/sessions/c1/pending/p1': () => ({
+        delay: 3000,
+        status: 409,
+        body: { code: 'conflict' },
+      }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('text:Seed swap');
+  await app.press('label:Message actions');
+  await app.press('text:Edit message');
+  await app.clear('label:Message text');
+  await app.type('label:Message text', 'Water the bean rows.');
+  await app.press('text:Save');
+  await app.clock?.runFor(4000);
+  const why = 'text:The chat changed meanwhile. Check it and try again.';
+  await app.waitFor(why);
+  expect(app.shows('label:Message text')).toBe(true);
+  expect(app.value('label:Message text')).toBe('Water the bean rows.');
+  // Said in the dialog, between its field and Save, not behind it.
+  expect(app.shows('text:Could not change the message')).toBe(false);
+  const said = app.layout(why)!;
+  expect(said.y).toBeGreaterThan(app.layout('label:Message text')!.y);
+  expect(said.y).toBeLessThan(app.layout('text:Save')!.y);
+  expect(
+    requestsTo(app, 'PATCH', '/api/agent/sessions/c1/pending/p1'),
+  ).toHaveLength(1);
+});
