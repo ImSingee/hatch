@@ -488,4 +488,9 @@ test('shows the details a link names by slug, and opens other pages outside', as
   await app.host.send('hatch.host.link.open', { path: '/apps' });
   await app.waitUntil(() => !app.shows('text:Manage on the web'));
   expect(app.shows('text:Seed swap')).toBe(true);
+  // And with no App shown beside it.
+  await app.press('text:Seed swap');
+  await app.waitFor('text:This app cannot run Apps');
+  await app.host.send('hatch.host.link.open', { path: '/apps' });
+  await app.waitUntil(() => !app.shows('text:This app cannot run Apps'));
 });

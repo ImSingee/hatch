@@ -181,8 +181,8 @@ export function Agent(props: {
   };
 
   /** The chat a link asked for, while the list is read on to find it. A
-   * chat on no page (gone, or never this user's) leaves the list showing;
-   * so does a page that fails, once. */
+   * chat on no page (gone, or never this user's) shows the list, with the
+   * chat open before closed; so does a page that fails, once. */
   const seeking = signal<string | null>(null);
   let askedFrom: string | null = null;
   effect(() => {
@@ -207,7 +207,11 @@ export function Agent(props: {
       } else if (nextCursor !== null && nextCursor !== askedFrom) {
         askedFrom = nextCursor;
         more();
-      } else seeking.set(null);
+      } else {
+        // Not on any page: the list, not the chat open before.
+        seeking.set(null);
+        select(null);
+      }
     });
   });
 

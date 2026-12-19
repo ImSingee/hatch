@@ -2409,6 +2409,12 @@ test('leaves the list showing for a link to a chat on no page', async () => {
     host: linkHost(),
   });
   await app.waitFor('text:Agent');
+  // A chat open before the link closes: the list shows.
+  await app.press('text:Agent');
+  await app.waitFor('text:Chat 120');
+  await app.press('text:Chat 120');
+  await app.waitUntil(() => sessionReads(app, 'c120') > 0);
+  await app.waitUntil(() => !app.shows('text:Nothing selected'));
   await app.host.send('hatch.host.link.open', { path: '/agent/gone' });
   await app.waitUntil(() =>
     app
@@ -2421,4 +2427,5 @@ test('leaves the list showing for a link to a chat on no page', async () => {
   expect(listReads(app)).toBe(reads);
   expect(sessionReads(app, 'gone')).toBe(0);
   expect(app.shows('text:Chat 120')).toBe(true);
+  expect(app.shows('text:Nothing selected')).toBe(true);
 });

@@ -268,6 +268,9 @@ export function Apps(props: {
   onDetails?: () => void;
 }) {
   const nav = createNavStack<Route>([{ name: 'apps' }]);
+  /** A link to the section asked for the list itself, with no App shown
+   * beside or instead of it; its sessions keep running. */
+  const home = signal(0);
   effect(() => {
     const request = props.details?.();
     if (!request) return;
@@ -275,6 +278,7 @@ export function Apps(props: {
       nav.popToRoot();
       if (request.appId !== null)
         nav.push({ name: 'app', appId: request.appId });
+      else home.set(request.at);
       props.onDetails?.();
     });
   });
@@ -304,6 +308,7 @@ export function Apps(props: {
           <AppList
             ctx={props.ctx}
             request={wanted}
+            home={home}
             details={(appId) => nav.push({ name: 'app', appId })}
           />
         )
@@ -315,6 +320,9 @@ export function Apps(props: {
 function AppList(props: {
   ctx: Ctx;
   request: () => (AppTarget & { at: number }) | null;
+  /** Changes when a link asks for the list: the selected App is shown no
+   * more (its session keeps running). */
+  home: () => number;
   details: (appId: string) => void;
 }) {
   const { ctx } = props;
@@ -324,6 +332,9 @@ function AppList(props: {
     state;
   const query = signal('');
   const selected = signal<string | null>(null);
+  effect(() => {
+    if (props.home() > 0) untracked(() => selected.set(null));
+  });
 
   const actions: AppActions = {
     state,
