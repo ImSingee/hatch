@@ -34,7 +34,7 @@ import {
 import type { ChatItem } from '../core/transcript';
 import type { AskAnswer, SessionDetail } from '../core/types';
 import type { LocalFile } from '../host/api';
-import { base64Of } from '../host/picker';
+import { base64Of } from '../core/bytes';
 import type { Ctx } from './context';
 import { errorText, isCancelled, randomId } from './context';
 import { sameModel } from './models-state';

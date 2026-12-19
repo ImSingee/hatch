@@ -80,6 +80,10 @@ Tests:
   declined, kept nowhere), retrying a failed turn, picking a model, and
   contract and sign-out refusals. `test/nsh.test.ts` runs it, and `nsh check` on both entries, from
   Vitest in a fresh copy.
+- `test/chat-state.test.ts` follows a run over an event stream the
+  instance holds open, which NSH's stubs cannot (they answer a request
+  whole): a run waiting on a question sends only heartbeats, and the chat
+  stops saying it reconnects once that stream is open.
 - `nsh test app/apps.test.tsx` plays a host that runs Apps: opening an
   App into the host's view and closing it, the host ending a session, the
   host's open errors, a host without Apps, the tab bar on phones, and the
@@ -948,19 +952,27 @@ known only at run time; the host may narrow it to the signed-in origin.
   use: start a run, cancel it, answer a question, upload attachments, and
   follow the event stream (`GET /api/agent/runs/:id/events?after=<seq>`),
   which resumes after the last sequence number when the connection breaks.
-  A message sent while a run works goes to the chat's tray
-  (`POST /api/agent/sessions/:id/pending`), which `GetSession` returns;
-  the tray's messages are edited (text only, as on Mobile) or switched
+  The chat says it reconnects until the stream is open again, or, when it
+  replays the run from its start, until the replay is back where it was.
+  A message sent while a run works, or while a retry starts one, goes to
+  the chat's tray (`POST /api/agent/sessions/:id/pending`), which
+  `GetSession` returns; the tray's messages are edited (text only, as on
+  Mobile; a message of files only edited down to no text sends no text
+  part, as a new one does) or switched
   between queue and steer with `PATCH`, cancelled with `DELETE`, sent now
   with `POST .../pending/:messageId/send-now`, and a paused tray goes on
   with `POST .../pending/resume`. Retrying a failed turn is
   `POST /api/agent/runs` with `retry: true`, and stopping the automatic
   retry `GetSession` reports is `DELETE /api/agent/sessions/:id/auto-retry`.
+  Once that retry is due the chat is read to follow the run it starts,
+  less often while the instance has not started it (after 1.5 s, then up
+  to every 10 s, as for a waiting tray).
 - Environment values a run asks for go only to
   `POST /api/agent/runs/:id/env`, each with the Agent's or the user's
   `secret` choice. They are typed into secure fields, held in memory only
   while the request waits (until the run takes them, from here or another
-  device, or ends), and never written to NSH storage or logged. A private
+  device, or ends; a stream that replays the run from its start keeps
+  them), and never written to NSH storage or logged. A private
   value stays out of the model and the transcript; one the user chose to
   share goes to the AI and stays in the chat's history, as the card says.
   The instance has no route to decline a request: declining stops the run
