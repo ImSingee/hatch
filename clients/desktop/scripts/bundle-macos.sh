@@ -6,7 +6,7 @@
 # Without --profile: the released identity, `app.hatch.desktop` named "Hatch".
 # Development and acceptance copies take a profile: the bundle id becomes
 # `app.hatch.desktop.next.<name>`, the name "Hatch Next (<name>)", and the app
-# always runs that profile (HATCH_DESKTOP_PROFILE), so it shares no
+# runs that profile however it is started (the id names it), so it shares no
 # LaunchServices entry, privacy grant, notification setting, data or
 # credentials with an installed Hatch or the Tauri app's "Hatch Dev"
 # (`app.hatch.desktop.dev`). The app registers no URL scheme yet.
@@ -28,16 +28,14 @@ while [ $# -gt 0 ]; do
 done
 id=app.hatch.desktop
 name=Hatch
-environment=
 if [ -n "$app_profile" ]; then
-  # The rule `HATCH_DESKTOP_PROFILE` follows (app/src/paths.rs).
+  # The rule a profile follows (`valid_profile`, app/src/paths.rs).
   if ! [[ "$app_profile" =~ ^[a-z0-9-]{1,32}$ ]]; then
     echo "--profile takes 1 to 32 of a-z, 0-9 and -" >&2
     exit 2
   fi
   id="app.hatch.desktop.next.$app_profile"
   name="Hatch Next ($app_profile)"
-  environment="  <key>LSEnvironment</key><dict><key>HATCH_DESKTOP_PROFILE</key><string>$app_profile</string></dict>"
 fi
 
 cargo_args=(build --locked -p hatch-desktop --manifest-path "$here/Cargo.toml")
@@ -69,7 +67,6 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-$environment
 </dict>
 </plist>
 PLIST

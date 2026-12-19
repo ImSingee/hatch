@@ -152,6 +152,11 @@ fn engine_hwnd() -> Option<HWND> {
     with_window(|shown| shown.engine.as_ref().map(|e| e.hwnd())).flatten()
 }
 
+/// Windows apps have no bundle id: the profile comes from the variable.
+pub fn bundle_id() -> Option<String> {
+    None
+}
+
 pub fn open_url(url: &str) -> bool {
     // SAFETY: plain call with strings that live through it. The host passes
     // only http, https, mailto and tel URLs (`contract::OPENABLE_SCHEMES`).

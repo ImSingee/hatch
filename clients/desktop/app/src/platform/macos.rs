@@ -16,7 +16,7 @@ use nsh_platform_macos::objc2_app_kit::{
     NSWindowStyleMask, NSWindowWillCloseNotification, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
-    NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize, NSString, NSURL,
+    NSBundle, NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize, NSString, NSURL,
 };
 use nsh_platform_macos::{AppOptions, AppView};
 use std::cell::RefCell;
@@ -68,6 +68,14 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
         shown.window.setContentView(Some(&view.view()));
         shown.engine = Some(view);
     });
+}
+
+/// The id of the app bundle the binary runs from; `None` for a bare binary
+/// (`cargo run`).
+pub fn bundle_id() -> Option<String> {
+    NSBundle::mainBundle()
+        .bundleIdentifier()
+        .map(|id| id.to_string())
 }
 
 pub fn open_url(url: &str) -> bool {

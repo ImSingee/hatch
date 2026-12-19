@@ -5,7 +5,8 @@
 //!
 //! Environment:
 //! - `HATCH_DESKTOP_PROFILE`: keep everything in a separate copy (see
-//!   `paths`), for acceptance runs.
+//!   `paths`), for development and acceptance runs. An app bundle made with
+//!   `scripts/bundle-macos.sh --profile` runs the profile its id names.
 //! - `HATCH_DESKTOP_SMOKE=1`: keep nothing (a scratch directory and
 //!   credentials in memory), exit 0 once the platform UI started and its
 //!   first calls were answered, exit 1 after 60 seconds.
@@ -51,9 +52,10 @@ fn main() -> ExitCode {
 }
 
 fn run(smoke: bool) -> Result<ExitCode, String> {
-    let profile = std::env::var("HATCH_DESKTOP_PROFILE")
-        .ok()
-        .filter(|p| !p.is_empty());
+    let profile = paths::profile_for(
+        platform::bundle_id().as_deref(),
+        std::env::var("HATCH_DESKTOP_PROFILE").ok(),
+    )?;
     let (paths, credentials, smoke): (Paths, Arc<dyn Credentials>, _) = if smoke {
         let root = std::env::temp_dir().join(format!("hatch-desktop-smoke-{}", std::process::id()));
         std::thread::spawn(|| {

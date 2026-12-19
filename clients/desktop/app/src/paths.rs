@@ -46,6 +46,32 @@ pub fn origin_key(origin: &str) -> String {
     key
 }
 
+/// The profile this copy runs: the one its app bundle's id names
+/// (`app.hatch.desktop.next.<profile>`, `scripts/bundle-macos.sh
+/// --profile`), else `HATCH_DESKTOP_PROFILE` (`cargo run`, or the released
+/// bundle). The bundle wins so a development app keeps its own data and
+/// credentials however it is started; a variable that names another
+/// profile is refused rather than ignored.
+pub fn profile_for(
+    bundle_id: Option<&str>,
+    variable: Option<String>,
+) -> Result<Option<String>, String> {
+    let variable = variable.filter(|name| !name.is_empty());
+    let bundled = bundle_id
+        .and_then(|id| id.strip_prefix(PROFILE_ID))
+        .and_then(|rest| rest.strip_prefix('.'));
+    match (bundled, variable) {
+        (Some(bundled), _) if !valid_profile(bundled) => Err(format!(
+            "the app's bundle id names the profile {bundled:?}, which is not 1 to 32 of a-z, 0-9 and -"
+        )),
+        (Some(bundled), Some(variable)) if variable != bundled => Err(format!(
+            "HATCH_DESKTOP_PROFILE {variable:?} differs from the profile {bundled:?} the app's bundle id names"
+        )),
+        (Some(bundled), _) => Ok(Some(bundled.to_owned())),
+        (None, variable) => Ok(variable),
+    }
+}
+
 /// The id a profile's data and credentials are named after.
 fn id(profile: Option<&str>) -> String {
     match profile {
@@ -185,5 +211,25 @@ mod tests {
         // `app.hatch.desktop.dev`; the `dev` profile must not.
         let dev = Paths::for_profile(Some("dev".into())).unwrap();
         assert!(!dev.root().ends_with("app.hatch.desktop.dev"));
+    }
+
+    #[test]
+    fn a_development_app_runs_the_profile_its_bundle_names() {
+        let id = Some("app.hatch.desktop.next.acc");
+        assert_eq!(profile_for(id, None), Ok(Some("acc".into())));
+        assert_eq!(profile_for(id, Some("acc".into())), Ok(Some("acc".into())));
+        assert_eq!(profile_for(id, Some(String::new())), Ok(Some("acc".into())));
+        assert!(profile_for(id, Some("other".into())).is_err());
+        assert!(profile_for(Some("app.hatch.desktop.next.Bad"), None).is_err());
+        // The released app and an unbundled binary follow the variable.
+        for id in [Some("app.hatch.desktop"), None] {
+            assert_eq!(profile_for(id, None), Ok(None));
+            assert_eq!(profile_for(id, Some("x".into())), Ok(Some("x".into())));
+        }
+        // Not a profile id: the prefix must end at a dot.
+        assert_eq!(
+            profile_for(Some("app.hatch.desktop.nextdoor"), None),
+            Ok(None)
+        );
     }
 }

@@ -7,6 +7,7 @@
 //! - `on_main(f)`: runs `f` on the UI thread, from any thread.
 //! - `show_engine(start, channel, storage)`: on the UI thread, stops the
 //!   engine the window shows and shows a new one.
+//! - `bundle_id()`: the id of the app bundle the binary runs from, if any.
 //! - `open_url(url)`: hands a URL to the system.
 //! - `credentials(service)`: the system's credential store.
 //! - `quit(code)`: ends the run loop; `run` returns `code`.
