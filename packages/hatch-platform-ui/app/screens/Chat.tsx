@@ -1,8 +1,11 @@
 /**
- * A chat: the thread of messages, the Agent's live reply and its question,
- * and the composer with attachments. It fills its pane (`ListDetailPage`'s
+ * A chat: the thread of messages, the Agent's live reply, its question
+ * and its request for environment values, the replay of a failed turn,
+ * the messages waiting while it works, and the composer with attachments
+ * and the model. It fills its pane (`ListDetailPage`'s
  * `detailScroll={false}`).
  */
+import { View } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AskCard,
@@ -20,7 +23,6 @@ import {
   If,
   Menu,
   Text,
-  Toast,
 } from '@hatch/ui';
 import type { Attachment } from '@hatch/ui';
 import type { ChatItem, NoticeKind, Step } from '../core/transcript';
@@ -30,6 +32,13 @@ import type { ChatState, Upload } from './chat-state';
 import type { Ctx } from './context';
 import { errorText } from './context';
 import { openableLink } from '../core/links';
+import {
+  ChatProblem,
+  EnvCard,
+  ModelMenu,
+  PendingTray,
+  RetryRow,
+} from './chat-parts';
 
 function noticeText(notice: NoticeKind, detail: string | null): string {
   switch (notice) {
@@ -45,8 +54,6 @@ function noticeText(notice: NoticeKind, detail: string | null): string {
       return detail ? t('chat.failedWith', { detail }) : t('chat.failed');
     case 'cut_short':
       return t('chat.cutShort');
-    case 'needs_environment':
-      return t('chat.needsEnvironment', { detail: detail ?? '' });
     case 'reconnecting':
       return t('chat.reconnecting');
   }
@@ -171,17 +178,15 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
   const openUrl = (link: string) => {
     const url = openableLink(link, props.ctx.instance.origin);
     if (!url) {
-      Toast.error(t('error.linkBlocked'));
+      chat.report(null, () => t('error.linkBlocked'));
       return;
     }
-    props.ctx.host.openUrl(url).catch((error) => {
-      Toast.error(errorText(error));
-    });
+    props.ctx.host.openUrl(url).catch((error) => chat.report(null, error));
   };
   const pick = (source: PickSource) => {
     props.ctx.host.pick(source).then(
       (files) => chat.attach(files),
-      (error) => Toast.error(errorText(error)),
+      (error) => chat.report(null, error),
     );
   };
 
@@ -223,9 +228,9 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
           }
           submitting={chat.answering()}
           onSubmit={(given) => {
-            chat.answer(ask().askId, given).catch((error) => {
-              Toast.error(errorText(error));
-            });
+            chat
+              .answer(ask().askId, given)
+              .catch((error) => chat.report(null, error));
           }}
           labels={{
             submit: t('chat.askSubmit'),
@@ -246,6 +251,20 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
         />
       );
     }
+    if (kind === 'env')
+      return (
+        <EnvCard
+          chat={chat}
+          item={() => item() as Extract<ChatItem, { kind: 'env' }>}
+        />
+      );
+    if (kind === 'retry')
+      return (
+        <RetryRow
+          chat={chat}
+          retry={() => (item() as Extract<ChatItem, { kind: 'retry' }>).retry}
+        />
+      );
     if (kind === 'notice') {
       const notice = () => item() as Extract<ChatItem, { kind: 'notice' }>;
       return (
@@ -292,32 +311,45 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
           </If>
         }
       />
+      {/* Inset as the thread is, and no wider than the composer. */}
+      <View class="self-stretch px-4">
+        <View class="w-full max-w-3xl gap-2 self-center">
+          <PendingTray chat={chat} />
+          <ChatProblem chat={chat} />
+        </View>
+      </View>
       <Composer
         label={t('chat.message')}
-        placeholder={t('chat.placeholder')}
+        placeholder={
+          chat.running() ? t('chat.placeholderRunning') : t('chat.placeholder')
+        }
         value={chat.text()}
         onChange={(value) => chat.text.set(value)}
         running={chat.running()}
+        sendWhileRunning
         onStop={() => {
-          chat.stop().catch((error) => Toast.error(errorText(error)));
+          chat.stop().catch((error) => chat.report(null, error));
         }}
         attachments={chat.uploads().map(attachmentOf)}
         onRemoveAttachment={chat.removeUpload}
         disabled={chat.detail() === null}
         tools={
-          <Menu
-            label={t('chat.attach')}
-            icon={IconPaperclip}
-            items={props.ctx.host.sources().map((source) => ({
-              label: SOURCE_LABEL[source](),
-              icon: SOURCE_ICON[source],
-              onSelect: () => pick(source),
-            }))}
-          />
+          <>
+            <Menu
+              label={t('chat.attach')}
+              icon={IconPaperclip}
+              items={props.ctx.host.sources().map((source) => ({
+                label: SOURCE_LABEL[source](),
+                icon: SOURCE_ICON[source],
+                onSelect: () => pick(source),
+              }))}
+            />
+            <ModelMenu ctx={props.ctx} chat={chat} />
+          </>
         }
         onSend={(text) =>
           chat.send(text).catch((error) => {
-            Toast.error(errorText(error));
+            chat.report(null, error);
             return false;
           })
         }

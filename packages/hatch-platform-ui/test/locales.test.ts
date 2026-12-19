@@ -8,10 +8,12 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const LOCALES = path.join(ROOT, 'locales');
-/** Values that stay the same in every language: product names. */
+/** Values that stay the same in every language: product names, and
+ * formats made only of placeholders and symbols. */
 const SAME_EVERYWHERE = new Set([
   'agent.title',
   'app.name',
+  'chat.modelChoice',
   'chat.size',
   'notifications.destination.agent',
   'notifications.destination.app',

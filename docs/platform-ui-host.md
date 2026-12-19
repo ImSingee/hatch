@@ -75,8 +75,10 @@ Tests:
 
 - `nsh test app/agent.test.tsx` plays a host (`OpenOptions.host.handlers`)
   and a stubbed instance on every look: paging and unread, rename and delete,
-  answering a question and following the reply, contract and sign-out
-  refusals. `test/nsh.test.ts` runs it, and `nsh check` on both entries, from
+  answering a question and following the reply, the message tray (queue,
+  edit, steer, send now, cancel, resume), environment values (given or
+  declined, kept nowhere), retrying a failed turn, picking a model, and
+  contract and sign-out refusals. `test/nsh.test.ts` runs it, and `nsh check` on both entries, from
   Vitest in a fresh copy.
 - `nsh test app/apps.test.tsx` plays a host that runs Apps: opening an
   App into the host's view and closing it, the host ending a session, the
@@ -942,10 +944,37 @@ known only at run time; the host may narrow it to the signed-in origin.
   when the stream connects, then `notification.*` events by id. They keep
   the stream, the unread count and an open notification current, and the
   UI connects again after a failure, waiting longer each time.
-- The run routes under `/api/agent/*`, which the Mobile app also uses:
-  start a run, cancel it, answer a question, upload attachments, and follow
-  the event stream (`GET /api/agent/runs/:id/events?after=<seq>`), which
-  resumes after the last sequence number when the connection breaks.
+- The run routes under `/api/agent/*`, which the Web and Mobile apps also
+  use: start a run, cancel it, answer a question, upload attachments, and
+  follow the event stream (`GET /api/agent/runs/:id/events?after=<seq>`),
+  which resumes after the last sequence number when the connection breaks.
+  A message sent while a run works goes to the chat's tray
+  (`POST /api/agent/sessions/:id/pending`), which `GetSession` returns;
+  the tray's messages are edited (text only, as on Mobile) or switched
+  between queue and steer with `PATCH`, cancelled with `DELETE`, sent now
+  with `POST .../pending/:messageId/send-now`, and a paused tray goes on
+  with `POST .../pending/resume`. Retrying a failed turn is
+  `POST /api/agent/runs` with `retry: true`, and stopping the automatic
+  retry `GetSession` reports is `DELETE /api/agent/sessions/:id/auto-retry`.
+- Environment values a run asks for go only to
+  `POST /api/agent/runs/:id/env`, each with the Agent's or the user's
+  `secret` choice. They are typed into secure fields, held in memory only
+  while the request waits (until the run takes them, from here or another
+  device, or ends), and never written to NSH storage or logged. A private
+  value stays out of the model and the transcript; one the user chose to
+  share goes to the AI and stays in the chat's history, as the card says.
+  The instance has no route to decline a request: declining stops the run
+  that asked, after a confirmation that says so, and only while this
+  screen still shows the request. The cancel names no request, so when
+  another device answers it a moment before this one hears so, the run is
+  stopped all the same.
+- The model of a new chat is the one last picked on this device (NSH
+  storage, keyed by origin and user, as the Web keeps it per browser) when
+  the catalog still offers it, else the instance's default. A reply uses
+  the chat's own model unless the user picks another for it. The pick
+  covers only the model, as on Mobile: the chat keeps its thinking level
+  while it stays on its model, and another model starts at that model's
+  default level (the instance's rule).
 
 Unread state is per device. The UI stores in NSH storage when each chat
 was last opened on this device, keyed by origin and user. A chat is unread
@@ -1473,10 +1502,8 @@ on the Web: the instance has no call to clear it.
 
 Not in this slice:
 
-- the pending tray (edit, steer, send now);
-- answering an environment-value request (shown as a notice);
-- retry;
-- choosing a model other than the default;
+- choosing a thinking level (the chat's own on its model, else the
+  model's default);
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
 - contracts 1.2 to 1.5 in a real host: only the dev harness's mock host plays them
   (the Expo and Tauri apps will not host the platform UI; the new desktop,

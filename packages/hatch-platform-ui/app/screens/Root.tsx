@@ -25,7 +25,6 @@ import type { LibraryLabels } from '@hatch/ui';
 import { cleanup, platform, untracked } from 'nsh';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
-import { sharedWhileRunning } from '../core/promises';
 import type { HostApi } from '../host/api';
 import { HostContractError } from '../host/contract';
 import type { HostSession } from '../host/contract';
@@ -38,6 +37,7 @@ import { Me } from './Me';
 import type { Ctx } from './context';
 import { Notifications } from './Notifications';
 import { createNotifications } from './notifications-state';
+import { createModels, pickedModelKey } from './models-state';
 
 type State =
   | { kind: 'connecting' }
@@ -81,7 +81,10 @@ function Signed(props: {
     instance,
     user: session.user,
     token: props.token,
-    model: sharedWhileRunning(() => instance.defaultModel()),
+    models: createModels(
+      instance,
+      pickedModelKey(session.origin, session.user.id),
+    ),
   };
   // Answers record where they were given.
   const notifications = createNotifications(

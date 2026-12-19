@@ -1307,3 +1307,1044 @@ test('shows no screens to a host on another contract, or signed out', async () =
   );
   expect(signedOut.requests()).toEqual([]);
 });
+
+/**
+ * A stand-in instance for one chat that also answers the tray, the
+ * environment and the retry routes. `routes` answers the rest of them by
+ * method and path (after the origin); every request is kept.
+ */
+function chatServer(
+  chat: Chat & { pending?: unknown; retry?: unknown; serverTime?: string },
+  streams: Parameters<typeof instance>[1],
+  routes: Record<
+    string,
+    (body: Record<string, unknown>) => StubResponse | Promise<StubResponse>
+  >,
+  catalog: unknown = {
+    providers: [{ id: 'p1', models: [{ modelId: 'm1' }] }],
+    defaultModel: { providerId: 'p1', modelId: 'm1' },
+  },
+) {
+  const server = instance([chat], streams, (body) =>
+    routes['POST /api/agent/runs']
+      ? (routes['POST /api/agent/runs'](body) as StubResponse)
+      : { status: 501, body: { code: 'unimplemented' } },
+  );
+  const post = server.network?.[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse | Promise<StubResponse>;
+  const route = (request: StubRequest) => {
+    const path = request.url.slice(ORIGIN.length);
+    if (path.endsWith('/GetModelCatalog')) return { body: catalog };
+    const answer = routes[`${request.method} ${path}`];
+    if (answer && path !== '/api/agent/runs')
+      return answer(JSON.parse(request.body || '{}'));
+    return request.method === 'POST'
+      ? post(request)
+      : { status: 404, body: { code: 'not_found' } };
+  };
+  return {
+    ...server,
+    network: {
+      ...server.network,
+      [`POST ${ORIGIN}/*`]: route,
+      [`PATCH ${ORIGIN}/*`]: route,
+      [`DELETE ${ORIGIN}/*`]: route,
+    },
+  };
+}
+
+const requestsTo = (app: App, method: string, path: string) =>
+  app
+    .requests()
+    .filter(
+      (request) =>
+        request.method === method && request.url === `${ORIGIN}${path}`,
+    )
+    .map((request) => JSON.parse(request.body || '{}'));
+
+/** A message waiting in the tray, as the instance lists it. */
+function waiting(id: string, text: string, mode = 'queue', status?: string) {
+  return {
+    id,
+    mode,
+    ...(status ? { status } : {}),
+    content: [{ type: 'text', text }],
+    text,
+    providerId: 'p1',
+    modelId: 'm1',
+    createdAt: at(6),
+    updatedAt: at(6),
+  };
+}
+
+test('queues a message while the Agent works, and edits, steers and sends it now from the tray', async () => {
+  const user = {
+    role: 'user',
+    content: [{ type: 'text', text: 'Swap seeds.' }],
+  };
+  const tray: { paused?: boolean; messages: ReturnType<typeof waiting>[] } = {
+    messages: [],
+  };
+  const chat: Chat & { pending: typeof tray } = {
+    id: 'c1',
+    title: 'Seed swap',
+    updatedAt: at(5),
+    activity: 'working',
+    providerId: 'p1',
+    modelId: 'm1',
+    messages: [user],
+    activeRun: { id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 },
+    runs: [{ id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 }],
+    pending: tray,
+  };
+  const answer = () => ({ body: { pending: tray, startedRunId: null } });
+  let stopped = false;
+  const server = chatServer(
+    chat,
+    {
+      // The first reply works on until the queued message stops it. A
+      // stream held open would keep the app from settling between steps,
+      // so each reconnect answers at once with nothing new.
+      r1: (after) =>
+        after < 2
+          ? sse([
+              { seq: 1, event: { type: 'assistant_start' } },
+              { seq: 2, event: { type: 'text', delta: 'Sorting seeds.' } },
+            ])
+          : sse(stopped ? [{ seq: 3, event: { type: 'cancelled' } }] : []),
+      r2: () => {
+        // The run saves the sent message and its reply as it ends.
+        chat.messages = [
+          user,
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Then water the bean rows.' }],
+          },
+          {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Watering the rows.' }],
+          },
+        ];
+        chat.activeRun = undefined;
+        chat.activity = 'idle';
+        chat.runs = [
+          { id: 'r1', status: 'cancelled', startedAt: at(5), userTurn: 0 },
+          { id: 'r2', status: 'completed', startedAt: at(7), userTurn: 1 },
+        ];
+        return sse([
+          { seq: 1, event: { type: 'assistant_start' } },
+          { seq: 2, event: { type: 'text', delta: 'Watering the rows.' } },
+          { seq: 3, event: { type: 'done' } },
+        ]);
+      },
+    },
+    {
+      'POST /api/agent/sessions/c1/pending': (body) => {
+        const text = (body.content as { text: string }[])[0].text;
+        tray.messages.push(waiting('p1', text));
+        return answer();
+      },
+      'PATCH /api/agent/sessions/c1/pending/p1': (body) => {
+        const message = tray.messages[0];
+        if (body.mode) message.mode = String(body.mode);
+        if (body.content) {
+          message.text = (body.content as { text: string }[])[0].text;
+          message.content = body.content as typeof message.content;
+        }
+        return answer();
+      },
+      'POST /api/agent/sessions/c1/pending/p1/send-now': () => {
+        // The reply stops and the message starts its own run.
+        stopped = true;
+        tray.messages = [];
+        chat.pending = tray;
+        chat.activeRun = {
+          id: 'r2',
+          status: 'running',
+          startedAt: at(7),
+          userTurn: 1,
+        };
+        return { body: { pending: tray, startedRunId: 'r2' } };
+      },
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  // The reply is still being written, so its text ends in the cursor.
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.startsWith('Sorting seeds.')),
+  );
+  await app.type('label:Message', 'Then water them.');
+  await app.press('label:Send');
+  await app.waitFor('text:Then water them.');
+  expect(app.shows('text:Queued')).toBe(true);
+  await app.waitUntil(() => app.value('label:Message') === '');
+  const [queued] = requestsTo(app, 'POST', '/api/agent/sessions/c1/pending');
+  // The chat's own model, under an id the instance takes once; the user's
+  // mode applies.
+  expect(queued).toMatchObject({
+    providerId: 'p1',
+    modelId: 'm1',
+    content: [{ type: 'text', text: 'Then water them.' }],
+  });
+  expect(typeof queued.clientMessageId).toBe('string');
+  expect(queued.mode).toBeUndefined();
+  expect(runStarts(app)).toEqual([]);
+
+  await app.press('label:Message actions');
+  await app.press('text:Edit message');
+  await app.clear('label:Message text');
+  await app.type('label:Message text', 'Then water the bean rows.');
+  await app.press('text:Save');
+  await app.waitFor('text:Then water the bean rows.');
+  expect(requestsTo(app, 'PATCH', '/api/agent/sessions/c1/pending/p1')).toEqual(
+    [{ content: [{ type: 'text', text: 'Then water the bean rows.' }] }],
+  );
+
+  await app.waitUntil(() => !app.shows('text:Edit message'));
+  await app.press('label:Message actions');
+  await app.press('text:Steer the current reply');
+  await app.waitFor('text:Steer');
+  expect(
+    requestsTo(app, 'PATCH', '/api/agent/sessions/c1/pending/p1')[1],
+  ).toEqual({ mode: 'steer' });
+
+  await app.waitUntil(() => !app.shows('text:Steer the current reply'));
+  await app.press('label:Message actions');
+  await app.press('text:Stop the reply and send now');
+  await app.waitFor('text:Watering the rows.');
+  // The message left the tray and is the chat's next turn.
+  expect(app.shows('text:Queued')).toBe(false);
+  expect(app.shows('text:Steer')).toBe(false);
+  expect(app.shows('text:Then water the bean rows.')).toBe(true);
+});
+
+test('says a send failed above the composer, clear of Send and the message', async () => {
+  const server = chatServer(
+    quietChat(),
+    {},
+    {
+      // Another device started a run meanwhile.
+      'POST /api/agent/runs': () => ({
+        status: 409,
+        body: { code: 'conflict' },
+      }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.type('label:Message', 'Plant these.');
+  await app.press('label:Send');
+  const problem = 'The chat changed meanwhile. Check it and try again.';
+  await app.waitFor(`text:${problem}`);
+  const said = app.layout(`text:${problem}`);
+  const below = [app.layout('label:Send'), app.layout('label:Message')];
+  for (const box of below) expect(said!.y + said!.height <= box!.y).toBe(true);
+  // Inset as the thread's messages are, not against the pane's edge.
+  expect(said!.x).toBe(app.layout('text:Swapped.')!.x);
+  // Dismissed, it goes.
+  await app.press('label:Dismiss the message');
+  expect(app.shows(`text:${problem}`)).toBe(false);
+});
+
+test('shows a steered message the instance returned after its run failed', async () => {
+  const user = {
+    role: 'user',
+    content: [{ type: 'text', text: 'Swap seeds.' }],
+  };
+  const tray: { paused?: boolean; messages: ReturnType<typeof waiting>[] } = {
+    messages: [waiting('p1', 'Water the rows.', 'steer', 'claimed')],
+  };
+  const chat: Chat & { pending: typeof tray } = {
+    id: 'c1',
+    title: 'Seed swap',
+    updatedAt: at(5),
+    activity: 'working',
+    messages: [user],
+    activeRun: { id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 },
+    runs: [{ id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 }],
+    pending: tray,
+  };
+  const server = chatServer(
+    chat,
+    {
+      // The reply takes the message in, then the Runner goes away before
+      // it saved anything: the instance returns the message to the tray.
+      r1: (after) => {
+        if (after >= 3) return sse([]);
+        chat.activeRun = undefined;
+        chat.activity = 'failed';
+        chat.runs = [
+          {
+            id: 'r1',
+            status: 'failed',
+            startedAt: at(5),
+            userTurn: 0,
+            error: 'The Runner went away.',
+          },
+        ];
+        tray.paused = true;
+        tray.messages = [waiting('p1', 'Water the rows.', 'steer')];
+        return sse([
+          { seq: 1, event: { type: 'assistant_start' } },
+          {
+            seq: 2,
+            event: {
+              type: 'user_message',
+              pendingId: 'p1',
+              text: 'Water the rows.',
+              images: [],
+            },
+          },
+          {
+            seq: 3,
+            event: { type: 'error', message: 'The Runner went away.' },
+          },
+        ]);
+      },
+    },
+    {},
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:The run failed: The Runner went away.');
+  await app.waitFor('text:Resume');
+  expect(app.shows('label:Message actions')).toBe(true);
+  expect(app.shows('text:Steer')).toBe(true);
+  // Back in the tray only: the ended run's reply no longer shows it.
+  expect(app.texts().filter((text) => text === 'Water the rows.')).toEqual([
+    'Water the rows.',
+  ]);
+});
+
+test('resumes a paused tray and follows the run that delivers it, cancelling one message first', async () => {
+  const tray = {
+    paused: true,
+    messages: [
+      waiting('p1', 'Water the rows.'),
+      waiting('p2', 'Label the jars.'),
+    ],
+  };
+  const chat: Chat & { pending: unknown } = {
+    ...quietChat(),
+    pending: tray,
+  };
+  const server = chatServer(
+    chat,
+    {
+      // The delivering run takes the message in and works on.
+      r2: (after) =>
+        after < 3
+          ? sse([
+              { seq: 1, event: { type: 'assistant_start' } },
+              {
+                seq: 2,
+                event: {
+                  type: 'user_message',
+                  pendingId: 'p1',
+                  text: 'Water the rows.',
+                  images: [],
+                },
+              },
+              { seq: 3, event: { type: 'text', delta: 'Rows watered.' } },
+            ])
+          : // Still working: each reconnect answers at once.
+            sse([]),
+    },
+    {
+      'DELETE /api/agent/sessions/c1/pending/p2': () => {
+        tray.messages = tray.messages.filter((message) => message.id !== 'p2');
+        return { body: { pending: tray, startedRunId: null } };
+      },
+      'POST /api/agent/sessions/c1/pending/resume': () => {
+        // The instance starts the delivering run; it still lists the
+        // message it hands over until the run took it in.
+        tray.paused = false;
+        tray.messages = [waiting('p1', 'Water the rows.', 'queue', 'claimed')];
+        chat.activeRun = {
+          id: 'r2',
+          status: 'running',
+          startedAt: at(7),
+          userTurn: 1,
+        };
+        return { body: { pending: tray, startedRunId: 'r2' } };
+      },
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Label the jars.');
+  expect(
+    app.shows(
+      'text:Paused after the last reply stopped. These messages wait until you resume.',
+    ),
+  ).toBe(true);
+  // The second row's menu.
+  await app.press('label:Message actions >> nth=1');
+  await app.press('text:Cancel message');
+  await app.waitUntil(() => !app.shows('text:Label the jars.'));
+  await app.waitUntil(() => !app.shows('text:Cancel message'));
+  await app.press('text:Resume');
+  // The reply is still being written, so its text ends in the cursor.
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.startsWith('Rows watered.')),
+  );
+  // The message the reply took in shows in the reply, no longer waiting.
+  expect(app.texts().filter((text) => text === 'Water the rows.')).toHaveLength(
+    1,
+  );
+  expect(app.shows('text:Sending…')).toBe(false);
+});
+
+const ENV_REQUEST = {
+  requestId: 'e1',
+  reason: 'Deploying needs the seed vendor key.',
+  variables: [
+    { key: 'SEED_API_KEY', description: 'From the vendor', secret: true },
+    { key: 'SEED_REGION', description: '' },
+  ],
+};
+
+/** A run that asks for environment values and waits for them. */
+function envChat(): Chat {
+  return {
+    id: 'c1',
+    title: 'Seed swap',
+    updatedAt: at(5),
+    activity: 'needs_input',
+    providerId: 'p1',
+    modelId: 'm1',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'Deploy it.' }] },
+    ],
+    activeRun: {
+      id: 'r1',
+      status: 'blocked',
+      startedAt: at(5),
+      userTurn: 0,
+      pendingEnvRequest: ENV_REQUEST,
+    },
+    runs: [{ id: 'r1', status: 'blocked', startedAt: at(5), userTurn: 0 }],
+  };
+}
+
+const ENV_ASKED = [
+  { seq: 1, event: { type: 'assistant_start' } },
+  {
+    seq: 2,
+    event: { type: 'tool_start', id: 't1', name: 'request_env', args: {} },
+  },
+  // The event stream writes every field, Connect JSON leaves out `false`.
+  {
+    seq: 3,
+    event: {
+      type: 'env_request',
+      ...ENV_REQUEST,
+      variables: ENV_REQUEST.variables.map((variable) => ({
+        secret: false,
+        ...variable,
+      })),
+    },
+  },
+];
+
+test('gives the Agent the environment values it asks for, and keeps them nowhere', async () => {
+  // Invented values: never a real secret.
+  const KEY = 'sk-test-0000-invented';
+  const REGION = 'eu-test-1';
+  let stored = false;
+  const chat = envChat();
+  const server = chatServer(
+    chat,
+    {
+      // The run waits for the values; each reconnect answers at once with
+      // what happened since (a stream held open would keep the app from
+      // settling between steps).
+      r1: (after) =>
+        after < 3
+          ? sse(ENV_ASKED.filter((packet) => packet.seq > after))
+          : sse(
+              stored
+                ? [
+                    {
+                      seq: 4,
+                      event: {
+                        type: 'env_stored',
+                        requestId: 'e1',
+                        variables: [
+                          { key: 'SEED_API_KEY', secret: true },
+                          { key: 'SEED_REGION', secret: true },
+                        ],
+                      },
+                    },
+                    {
+                      seq: 5,
+                      event: { type: 'text', delta: 'Deploying now.' },
+                    },
+                  ].filter((packet) => packet.seq > after)
+                : [],
+            ),
+    },
+    {
+      'POST /api/agent/runs/r1/env': () => {
+        stored = true;
+        return { body: { ok: true } };
+      },
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Deploying needs the seed vendor key.');
+  await app.type('label:SEED_API_KEY', KEY);
+  await app.type('label:SEED_REGION', REGION);
+  // The Agent asked for the region in plain text: it would be shared.
+  await app.waitFor(
+    'text:2 variables will be saved. 1 value will be shared with the AI and kept in the chat history.',
+  );
+  await app.press('label:Keep SEED_REGION private');
+  await app.press('text:Save values');
+  // The reply is still being written, so its text ends in the cursor.
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.startsWith('Deploying now.')),
+  );
+  await app.waitUntil(() => !app.shows('label:SEED_API_KEY'));
+  expect(requestsTo(app, 'POST', '/api/agent/runs/r1/env')).toEqual([
+    {
+      requestId: 'e1',
+      entries: [
+        { key: 'SEED_API_KEY', value: KEY, secret: true },
+        { key: 'SEED_REGION', value: REGION, secret: true },
+      ],
+    },
+  ]);
+  // The values went to that route alone, and nothing kept them.
+  const carried = app
+    .requests()
+    .filter(
+      (request) =>
+        (request.body ?? '').includes(KEY) || request.url.includes(KEY),
+    );
+  expect(carried.map((request) => request.url)).toEqual([
+    `${ORIGIN}/api/agent/runs/r1/env`,
+  ]);
+  expect(JSON.stringify(app.storage())).not.toContain(KEY);
+  expect(JSON.stringify(app.storage())).not.toContain(REGION);
+  expect(app.texts().some((text) => text.includes(KEY))).toBe(false);
+});
+
+test('declines an environment request by stopping the reply', async () => {
+  let cancelled = false;
+  const chat = envChat();
+  const server = chatServer(
+    chat,
+    {
+      r1: (after) =>
+        after < 3
+          ? sse(ENV_ASKED.filter((packet) => packet.seq > after))
+          : sse(cancelled ? [{ seq: 4, event: { type: 'cancelled' } }] : []),
+    },
+    {
+      'POST /api/agent/runs/r1/cancel': () => {
+        cancelled = true;
+        return { body: { ok: true } };
+      },
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Deploying needs the seed vendor key.');
+  await app.type('label:SEED_API_KEY', 'typed-then-declined');
+  await app.press('text:Decline');
+  await app.waitFor('text:Decline and stop the reply?');
+  await app.press('text:Decline and stop');
+  await app.waitUntil(
+    () => requestsTo(app, 'POST', '/api/agent/runs/r1/cancel').length === 1,
+  );
+  expect(requestsTo(app, 'POST', '/api/agent/runs/r1/env')).toEqual([]);
+  expect(
+    app
+      .requests()
+      .some((request) => (request.body ?? '').includes('typed-then-declined')),
+  ).toBe(false);
+});
+
+test('retries a failed turn with the model the next message uses, after stopping the automatic retry', async () => {
+  const user = {
+    role: 'user',
+    content: [{ type: 'text', text: 'Swap seeds.' }],
+  };
+  const now = Date.now();
+  const chat: Chat & { retry?: unknown; serverTime?: string } = {
+    id: 'c1',
+    title: 'Seed swap',
+    updatedAt: at(5),
+    activity: 'failed',
+    providerId: 'p1',
+    modelId: 'm1',
+    messages: [user],
+    runs: [
+      {
+        id: 'r1',
+        status: 'failed',
+        startedAt: at(5),
+        userTurn: 0,
+        error: 'The provider is overloaded.',
+      },
+    ],
+    // Connect JSON leaves out the first turn's 0.
+    retry: {
+      runId: 'r1',
+      attempt: 1,
+      maxAttempts: 3,
+      nextRetryAt: new Date(now + 90_000).toISOString(),
+    },
+    serverTime: new Date(now).toISOString(),
+  };
+  const server = chatServer(
+    chat,
+    {
+      r2: () =>
+        sse([
+          { seq: 1, event: { type: 'assistant_start' } },
+          { seq: 2, event: { type: 'text', delta: 'Seeds swapped.' } },
+          { seq: 3, event: { type: 'done' } },
+        ]),
+    },
+    {
+      'DELETE /api/agent/sessions/c1/auto-retry': () => {
+        chat.retry = { runId: 'r1', attempt: 1, maxAttempts: 3 };
+        return { body: { ok: true } };
+      },
+      'POST /api/agent/runs': () => {
+        chat.retry = undefined;
+        chat.activeRun = {
+          id: 'r2',
+          status: 'running',
+          startedAt: at(6),
+          userTurn: 0,
+        };
+        chat.runs = [
+          ...(chat.runs ?? []),
+          { id: 'r2', status: 'running', startedAt: at(6), userTurn: 0 },
+        ];
+        return { body: { runId: 'r2', startedAt: at(6), userTurn: 0 } };
+      },
+    },
+    {
+      providers: [
+        {
+          id: 'p1',
+          name: 'Open Lab',
+          models: [
+            { modelId: 'm1', name: 'Sprout' },
+            { modelId: 'm2', name: 'Bloom' },
+          ],
+        },
+      ],
+      defaultModel: { providerId: 'p1', modelId: 'm1' },
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:The run failed: The provider is overloaded.');
+  await app.waitUntil(() =>
+    app
+      .texts()
+      .some((text) =>
+        /^Retrying automatically in 1:(2|3)\d · attempt 1 of 3$/.test(text),
+      ),
+  );
+  await app.press('text:Stop retrying');
+  await app.waitFor('text:Automatic retry stopped.');
+  expect(app.shows('text:Retry now')).toBe(false);
+  // The retry replays the turn with the model picked for the next message.
+  await app.press('label:Sprout');
+  await app.press('text:Open Lab · Bloom');
+  await app.waitFor('label:Bloom');
+  await app.press('text:Retry');
+  await app.waitFor('text:Seeds swapped.');
+  expect(runStarts(app)).toEqual([
+    {
+      sessionId: 'c1',
+      retry: true,
+      expectedSessionUpdatedAt: at(5),
+      providerId: 'p1',
+      modelId: 'm2',
+    },
+  ]);
+  await app.waitUntil(
+    () => !app.shows('text:The run failed: The provider is overloaded.'),
+  );
+});
+
+test('replies with a model picked for the chat, and starts new chats with it on this device', async () => {
+  const MODEL_KEY = `hatch.platform-ui.model:${ORIGIN}:${USER.id}`;
+  const chat = { ...quietChat(), providerId: 'p1', modelId: 'm1' };
+  const created: Record<string, unknown>[] = [];
+  const server = chatServer(
+    chat,
+    { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+    {
+      'POST /api/agent/runs': () => ({
+        body: { runId: 'r2', startedAt: at(6), userTurn: 1 },
+      }),
+    },
+    {
+      providers: [
+        {
+          id: 'p1',
+          name: 'Open Lab',
+          models: [{ modelId: 'm1', name: 'Sprout' }],
+        },
+        {
+          id: 'p2',
+          name: 'Field',
+          models: [{ modelId: 'f1', name: 'Furrow' }],
+        },
+      ],
+      defaultModel: { providerId: 'p1', modelId: 'm1' },
+    },
+  );
+  const route = server.network[`POST ${ORIGIN}/*`];
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    host: host(),
+    network: {
+      ...server.network,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest) => {
+        if (!request.url.endsWith('/CreateSession')) return route(request);
+        created.push(JSON.parse(request.body ?? '{}'));
+        return { body: { id: 'c9' } };
+      },
+    },
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  // The chat's own model shows until another is picked.
+  await app.press('label:Sprout');
+  await app.press('text:Field · Furrow');
+  await app.waitFor('label:Furrow');
+  await app.type('label:Message', 'Plant these.');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  expect(runStarts(app)[0]).toMatchObject({ providerId: 'p2', modelId: 'f1' });
+  expect(JSON.parse(app.storage()[MODEL_KEY])).toEqual({
+    providerId: 'p2',
+    modelId: 'f1',
+  });
+  await app.press('label:New chat');
+  await app.waitUntil(() => created.length === 1);
+  expect(created[0]).toEqual({ providerId: 'p2', modelId: 'f1' });
+});
+
+test('fits an environment request on a phone', async () => {
+  const chat = envChat();
+  const server = chatServer(
+    chat,
+    {
+      r1: (after) =>
+        sse(after < 3 ? ENV_ASKED.filter((packet) => packet.seq > after) : []),
+    },
+    {},
+  );
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Agent');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Deploying needs the seed vendor key.');
+  // The summary says what is saved and shared; the buttons stay inside
+  // the card.
+  for (const selector of [
+    'text:Save values',
+    'text:Decline',
+    'label:SEED_API_KEY',
+    'label:Keep SEED_API_KEY private',
+  ]) {
+    const box = app.layout(selector);
+    expect({ selector, clipped: box?.clipped ?? true }).toEqual({
+      selector,
+      clipped: false,
+    });
+  }
+});
+
+test('keeps the composer in reach under a long tray', async () => {
+  const tray = {
+    messages: Array.from({ length: 20 }, (_, index) =>
+      waiting(`p${index}`, `Water row ${index + 1} of the bean field.`),
+    ),
+  };
+  const chat: Chat & { pending: unknown } = { ...quietChat(), pending: tray };
+  const server = chatServer(chat, {}, {});
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Agent');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Water row 1 of the bean field.');
+  const send = app.layout('label:Send');
+  expect(send?.clipped).toBe(false);
+  expect(send!.y + send!.height <= 844).toBe(true);
+  // The thread keeps room above the tray.
+  expect(app.layout('text:Swapped.')?.clipped).toBe(false);
+});
+
+test('stops nothing when another device answered the request being declined', async () => {
+  let answered = false;
+  const chat = envChat();
+  const server = chatServer(
+    chat,
+    {
+      // Each reconnect answers at once; once another device gave the
+      // values, the run takes them and goes on.
+      r1: (after) =>
+        after < 3
+          ? sse(ENV_ASKED.filter((packet) => packet.seq > after))
+          : sse(
+              answered
+                ? [
+                    {
+                      seq: 4,
+                      event: {
+                        type: 'env_stored',
+                        requestId: 'e1',
+                        variables: [{ key: 'SEED_API_KEY', secret: true }],
+                      },
+                    },
+                    { seq: 5, event: { type: 'text', delta: 'Deploying.' } },
+                  ].filter((packet) => packet.seq > after)
+                : [],
+            ),
+    },
+    {},
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Deploying needs the seed vendor key.');
+  await app.press('text:Decline');
+  await app.waitFor('text:Decline and stop the reply?');
+  answered = true;
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.startsWith('Deploying.')),
+  );
+  await app.press('text:Decline and stop');
+  await app.wait(300);
+  expect(requestsTo(app, 'POST', '/api/agent/runs/r1/cancel')).toEqual([]);
+});
+
+test('sends a variable named like a built-in as left, not as nothing', async () => {
+  const chat = envChat();
+  chat.activeRun = {
+    ...chat.activeRun!,
+    pendingEnvRequest: {
+      requestId: 'e1',
+      reason: 'Deploying needs a hook.',
+      variables: [{ key: 'toString', description: '', secret: true }],
+    },
+  } as Chat['activeRun'];
+  const server = chatServer(
+    chat,
+    { r1: () => sse([]) },
+    {
+      'POST /api/agent/runs/r1/env': () => ({ body: { ok: true } }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Deploying needs a hook.');
+  await app.press('text:Save values');
+  await app.waitUntil(
+    () => requestsTo(app, 'POST', '/api/agent/runs/r1/env').length === 1,
+  );
+  expect(requestsTo(app, 'POST', '/api/agent/runs/r1/env')).toEqual([
+    {
+      requestId: 'e1',
+      entries: [{ key: 'toString', value: '', secret: true }],
+    },
+  ]);
+});
+
+const THREE_MODELS = {
+  providers: [
+    {
+      id: 'p1',
+      name: 'Open Lab',
+      models: [
+        { modelId: 'm1', name: 'Sprout' },
+        { modelId: 'm2', name: 'Bean' },
+      ],
+    },
+    { id: 'p2', name: 'Field', models: [{ modelId: 'f1', name: 'Furrow' }] },
+  ],
+  defaultModel: { providerId: 'p1', modelId: 'm2' },
+};
+
+test('sends a kept draft again with the model picked since, under the same id', async () => {
+  const chat = { ...quietChat(), providerId: 'p1', modelId: 'm1' };
+  let starts = 0;
+  const server = chatServer(
+    chat,
+    { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+    {
+      'POST /api/agent/runs': () =>
+        ++starts === 1
+          ? { status: 409, body: { code: 'conflict' } }
+          : { body: { runId: 'r2', startedAt: at(6), userTurn: 1 } },
+    },
+    THREE_MODELS,
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.type('label:Message', 'Plant these.');
+  await app.press('label:Send');
+  await app.waitFor('text:The chat changed meanwhile. Check it and try again.');
+  await app.press('label:Sprout');
+  await app.press('text:Field · Furrow');
+  await app.waitFor('label:Furrow');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 2);
+  const [first, again] = runStarts(app);
+  expect(first).toMatchObject({ providerId: 'p1', modelId: 'm1' });
+  expect(again).toEqual({ ...first, providerId: 'p2', modelId: 'f1' });
+});
+
+test("takes the default after the model picked, also the chat's own, is refused", async () => {
+  const chat = { ...quietChat(), providerId: 'p1', modelId: 'm1' };
+  const server = chatServer(
+    chat,
+    { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+    {
+      'POST /api/agent/runs': (body) =>
+        body.modelId === 'm1'
+          ? {
+              status: 409,
+              headers: { 'hatch-error-code': 'agent.modelUnavailable' },
+              body: 'The selected Agent model is unavailable.',
+            }
+          : { body: { runId: 'r2', startedAt: at(6), userTurn: 1 } },
+    },
+    THREE_MODELS,
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.press('label:Sprout');
+  await app.press('text:Open Lab · Sprout');
+  await app.type('label:Message', 'Plant these.');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await app.waitFor('label:Send');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 2);
+  expect(runStarts(app).map((start) => start.modelId)).toEqual(['m1', 'm2']);
+});
+
+test('says a value named like a built-in is shared when it is', async () => {
+  const chat = envChat();
+  chat.activeRun = {
+    ...chat.activeRun!,
+    pendingEnvRequest: {
+      requestId: 'e1',
+      reason: 'Deploying needs a hook.',
+      variables: [{ key: 'toString', description: '', secret: false }],
+    },
+  } as Chat['activeRun'];
+  const server = chatServer(chat, { r1: () => sse([]) }, {});
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Deploying needs a hook.');
+  await app.type('label:toString', 'invented-hook');
+  expect(
+    app.shows(
+      'text:1 variable will be saved. 1 value will be shared with the AI and kept in the chat history.',
+    ),
+  ).toBe(true);
+  expect(
+    app.shows(
+      'text:This plain value is sent to the AI and kept in the chat history.',
+    ),
+  ).toBe(true);
+});

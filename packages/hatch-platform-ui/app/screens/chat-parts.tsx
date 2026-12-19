@@ -1,0 +1,534 @@
+/**
+ * The parts of a chat beside its messages: the Agent's request for
+ * environment values, the replay of a failed turn, the tray of messages
+ * sent while the Agent works and the model picker.
+ */
+import { Scroll, cleanup, computed, signal, untracked } from 'nsh';
+import { t } from 'nsh/i18n';
+import {
+  AlertDialog,
+  Badge,
+  Button,
+  Card,
+  Dialog,
+  Each,
+  IconKey,
+  IconPencil,
+  IconPlayerPlay,
+  IconPlayerStop,
+  IconRefresh,
+  IconSend,
+  IconButton,
+  IconX,
+  If,
+  Menu,
+  Row,
+  Stack,
+  Switch,
+  Text,
+  TextArea,
+  TextField,
+} from '@hatch/ui';
+import type { MenuEntry } from '@hatch/ui';
+import { UiError } from '../core/errors';
+import type { ChatItem } from '../core/transcript';
+import type { ModelChoice, PendingMessage, RetryState } from '../core/types';
+import type { ChatState } from './chat-state';
+import type { Ctx } from './context';
+import { sameModel } from './models-state';
+
+type EnvItem = Extract<ChatItem, { kind: 'env' }>;
+
+/** The longest message the instance takes. */
+const MAX_MESSAGE = 50_000;
+
+/**
+ * The Agent asks for environment values. Each is typed into a hidden field
+ * and kept in the chat's memory only, never in storage; it goes to the
+ * run's environment route alone and is forgotten once the run took it.
+ * Each stays private (kept from the model) unless the user turns that off,
+ * as on the Web. Declining stops the reply: the Agent cannot go on without
+ * them.
+ */
+export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
+  const { chat } = props;
+  const item = props.item;
+  const typed = () => chat.envDrafts()[item().requestId];
+  // Only what was chosen or typed here counts: a variable named like a
+  // built-in (`toString`) must not read one.
+  const isPrivate = (key: string, secret: boolean) => {
+    const chosen = typed()?.private;
+    return chosen && Object.hasOwn(chosen, key) ? chosen[key] : secret;
+  };
+  const valueOf = (key: string) => {
+    const values = typed()?.values;
+    return values && Object.hasOwn(values, key) ? values[key] : '';
+  };
+  const shared = () =>
+    item().variables.filter(
+      (variable) => !isPrivate(variable.key, variable.secret),
+    ).length;
+  const sending = () => chat.envSending() === item().requestId;
+  const counts = () => {
+    const variables = item().variables.length;
+    const values = shared();
+    return {
+      variables:
+        variables === 1
+          ? t('chat.env.variableCount.one')
+          : t('chat.env.variableCount.other', { count: String(variables) }),
+      values:
+        values === 1
+          ? t('chat.env.valueCount.one')
+          : t('chat.env.valueCount.other', { count: String(values) }),
+    };
+  };
+
+  // Once saved, the card leaves as the Agent goes on.
+  const save = () => {
+    chat.submitEnv(item()).catch((error: unknown) => {
+      chat.report(
+        () => t('chat.env.notSaved'),
+        error instanceof UiError && error.code === 'conflict'
+          ? () => t('chat.env.gone')
+          : error,
+      );
+    });
+  };
+  const decline = async () => {
+    // The request declined is the one shown now, whatever happens while
+    // the question is open.
+    const { runId, requestId } = item();
+    const confirmed = await AlertDialog.confirm({
+      title: t('chat.env.declineTitle'),
+      description: t('chat.env.declineDescription'),
+      confirmLabel: t('chat.env.declineConfirm'),
+      cancelLabel: t('agent.cancel'),
+      destructive: true,
+    });
+    if (!confirmed) return;
+    chat
+      .declineEnv(runId, requestId)
+      .catch((error) => chat.report(null, error));
+  };
+
+  return (
+    <Card title={t('chat.env.title')} description={item().reason || undefined}>
+      <Stack gap="md">
+        <Text size="sm" tone="muted">
+          {t('chat.env.note')}
+        </Text>
+        <Each of={item().variables} key={(variable) => variable.key}>
+          {(variable) => (
+            <Stack gap="sm">
+              <TextField
+                kind="secret"
+                icon={IconKey}
+                label={variable().key}
+                description={variable().description || undefined}
+                value={valueOf(variable().key)}
+                onChange={(value) =>
+                  chat.setEnvDraft(item().requestId, (draft) => ({
+                    ...draft,
+                    values: { ...draft.values, [variable().key]: value },
+                  }))
+                }
+                disabled={sending()}
+              />
+              <Switch
+                label={t('chat.env.keepPrivate', { key: variable().key })}
+                description={
+                  isPrivate(variable().key, variable().secret)
+                    ? t('chat.env.privateDescription')
+                    : t('chat.env.sharedDescription')
+                }
+                checked={isPrivate(variable().key, variable().secret)}
+                onChange={(checked) =>
+                  chat.setEnvDraft(item().requestId, (draft) => ({
+                    ...draft,
+                    private: { ...draft.private, [variable().key]: checked },
+                  }))
+                }
+                disabled={sending()}
+              />
+            </Stack>
+          )}
+        </Each>
+        <Text size="sm" tone={shared() > 0 ? 'warning' : 'muted'}>
+          {shared() > 0
+            ? t('chat.env.summaryShared', counts())
+            : t('chat.env.summaryPrivate', counts())}
+        </Text>
+        <Row justify="end" wrap>
+          <Button
+            label={t('chat.env.decline')}
+            kind="subtle"
+            disabled={sending()}
+            onPress={() => void decline()}
+          />
+          <Button
+            label={t('chat.env.save')}
+            kind="primary"
+            loading={sending()}
+            onPress={save}
+          />
+        </Row>
+      </Stack>
+    </Card>
+  );
+}
+
+function remaining(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/** Where an automatic retry stands, on this device's clock. */
+function autoRetryText(retry: RetryState, at: number | null, now: number) {
+  const progress = { attempt: retry.attempt, max: retry.maxAttempts };
+  if (at !== null)
+    return at > now
+      ? t('chat.retry.in', { ...progress, remaining: remaining(at - now) })
+      : t('chat.retry.due', progress);
+  if (retry.waitingForRunner) return t('chat.retry.waitingForRunner', progress);
+  if (retry.attempt > retry.maxAttempts)
+    return retry.maxAttempts === 1
+      ? t('chat.retry.exhausted.one')
+      : t('chat.retry.exhausted.other', { count: String(retry.maxAttempts) });
+  return t('chat.retry.stopped');
+}
+
+/** The time now, again every second until the caller's scope ends. */
+function ticking(): () => number {
+  const now = signal(Date.now());
+  const timer = setInterval(() => now.set(Date.now()), 1000);
+  cleanup(() => clearInterval(timer));
+  return now;
+}
+
+/**
+ * The failed turn the instance offers to replay, under its failure: Retry
+ * (with the model the next message would use), and the automatic retry's
+ * countdown with a way to stop it, as on the Web.
+ */
+export function RetryRow(props: { chat: ChatState; retry: () => RetryState }) {
+  const { chat } = props;
+  const now = ticking();
+  const at = () => {
+    const next = props.retry().nextRetryAt;
+    return next !== null && props.retry().attempt > 0
+      ? Date.parse(next) - chat.clockOffset()
+      : null;
+  };
+  const scheduled = () =>
+    props.retry().attempt > 0 &&
+    (at() !== null || props.retry().waitingForRunner);
+  const retry = () => {
+    chat.retry().catch((error) => {
+      chat.report(() => t('chat.retry.failed'), error);
+    });
+  };
+  const stopRetrying = () => {
+    chat.stopAutoRetry().catch((error) => {
+      chat.report(() => t('chat.retry.stopFailed'), error);
+    });
+  };
+  return (
+    <Stack gap="sm" align="start">
+      <If when={props.retry().attempt > 0}>
+        <Text size="sm" tone="muted">
+          {autoRetryText(props.retry(), at(), now())}
+        </Text>
+      </If>
+      <Row wrap>
+        <Button
+          label={scheduled() ? t('chat.retry.now') : t('chat.retry.retry')}
+          icon={IconRefresh}
+          size="sm"
+          loading={chat.retrying()}
+          disabled={chat.stoppingRetry()}
+          onPress={retry}
+        />
+        <If when={scheduled()}>
+          <Button
+            label={t('chat.retry.stop')}
+            icon={IconPlayerStop}
+            kind="subtle"
+            size="sm"
+            loading={chat.stoppingRetry()}
+            disabled={chat.retrying()}
+            onPress={stopRetrying}
+          />
+        </If>
+      </Row>
+    </Stack>
+  );
+}
+
+/** One message of the tray: its mode, its text and what can be done to it
+ * until the run takes it in. */
+function PendingRow(props: {
+  chat: ChatState;
+  message: () => PendingMessage;
+  onEdit: (message: PendingMessage) => void;
+}) {
+  const { chat } = props;
+  const message = props.message;
+  const files = () => message().images + message().files.length;
+  const change = (run: () => Promise<void>) => {
+    run().catch((error) => {
+      chat.report(() => t('chat.pending.failed'), error);
+    });
+  };
+  // The menu is built from these values alone, so reading the chat again
+  // while it is open (the same message, a new object) leaves its items in
+  // place instead of drawing them anew under the pointer.
+  const editable = computed(() => message().plainText);
+  const mode = computed(() => message().mode);
+  const actions = computed((): MenuEntry[] => {
+    const busy = chat.trayBusy();
+    const steering = mode() === 'steer';
+    const now = () => untracked(message);
+    const entries: MenuEntry[] = [];
+    if (editable())
+      entries.push({
+        label: t('chat.pending.edit'),
+        icon: IconPencil,
+        disabled: busy,
+        onSelect: () => props.onEdit(now()),
+      });
+    entries.push(
+      {
+        label: t('chat.pending.sendNow'),
+        icon: IconSend,
+        disabled: busy,
+        onSelect: () => change(() => chat.sendPendingNow(now())),
+      },
+      {
+        label: steering ? t('chat.pending.toQueue') : t('chat.pending.toSteer'),
+        disabled: busy,
+        onSelect: () =>
+          change(() =>
+            chat.setPendingMode(now(), steering ? 'queue' : 'steer'),
+          ),
+      },
+      'separator',
+      {
+        label: t('chat.pending.cancel'),
+        icon: IconX,
+        destructive: true,
+        disabled: busy,
+        onSelect: () => change(() => chat.cancelPending(now())),
+      },
+    );
+    return entries;
+  });
+  return (
+    <Row gap="sm">
+      <Badge
+        label={
+          message().mode === 'steer'
+            ? t('chat.pending.steer')
+            : t('chat.pending.queue')
+        }
+        tone={message().mode === 'steer' ? 'accent' : 'neutral'}
+      />
+      <Stack gap="none" grow>
+        <Text size="sm" lines={2}>
+          {message().text ||
+            (files() > 0 ? t('chat.pending.attachmentsOnly') : '')}
+        </Text>
+        <If when={files() > 0}>
+          <Text size="sm" tone="muted">
+            {files() === 1
+              ? t('chat.pending.attachments.one')
+              : t('chat.pending.attachments.other', {
+                  count: String(files()),
+                })}
+          </Text>
+        </If>
+      </Stack>
+      <If
+        when={message().status === 'pending'}
+        else={
+          <Text size="sm" tone="muted">
+            {t('chat.pending.sending')}
+          </Text>
+        }
+      >
+        <Menu label={t('chat.pending.actions')} items={actions()} />
+      </If>
+    </Row>
+  );
+}
+
+/**
+ * Messages sent while the Agent works, in send order, above the composer:
+ * each can be edited (text only, as on Mobile), sent now (stopping the
+ * reply), switched between queue and steer, or cancelled until the run
+ * takes it in. A paused tray waits for Resume.
+ */
+export function PendingTray(props: { chat: ChatState }) {
+  const { chat } = props;
+  const editing = signal<PendingMessage | null>(null);
+  const text = signal('');
+  const startEdit = (message: PendingMessage) => {
+    text.set(message.text);
+    editing.set(message);
+  };
+  const save = () => {
+    const message = untracked(editing);
+    const next = untracked(text).trim();
+    if (!message || (!next && message.images + message.files.length === 0))
+      return;
+    chat.editPending(message, next).then(
+      () => editing.set(null),
+      (error) => chat.report(() => t('chat.pending.failed'), error),
+    );
+  };
+  // A message the run took in while it was being edited can change no more.
+  const stillEditable = () => {
+    const message = editing();
+    return (
+      message !== null &&
+      chat
+        .pending()
+        .messages.some(
+          (entry) => entry.id === message.id && entry.status === 'pending',
+        )
+    );
+  };
+  return (
+    <If when={chat.pending().messages.length > 0}>
+      <Stack gap="sm">
+        <If when={chat.pending().paused}>
+          <Stack gap="xs" align="start">
+            <Text size="sm" tone="muted">
+              {t('chat.pending.paused')}
+            </Text>
+            <Button
+              label={t('chat.pending.resume')}
+              icon={IconPlayerPlay}
+              size="sm"
+              kind="tint"
+              disabled={chat.trayBusy()}
+              onPress={() => {
+                chat.resumePending().catch((error) => {
+                  chat.report(() => t('chat.pending.failed'), error);
+                });
+              }}
+            />
+          </Stack>
+        </If>
+        {/* A long tray scrolls, so the composer below stays in reach. */}
+        <Scroll class="max-h-48 grow-0 self-stretch">
+          <Stack gap="sm">
+            <Each of={chat.pending().messages} key={(message) => message.id}>
+              {(message) => (
+                <PendingRow chat={chat} message={message} onEdit={startEdit} />
+              )}
+            </Each>
+          </Stack>
+        </Scroll>
+        <Dialog
+          open={stillEditable()}
+          onOpenChange={(open) => {
+            if (!open) editing.set(null);
+          }}
+          title={t('chat.pending.editTitle')}
+          actions={
+            <Button
+              label={t('agent.save')}
+              kind="primary"
+              loading={chat.trayBusy()}
+              disabled={
+                !text().trim() &&
+                (editing()?.images ?? 0) + (editing()?.files.length ?? 0) === 0
+              }
+              onPress={save}
+            />
+          }
+        >
+          <TextArea
+            label={t('chat.pending.editField')}
+            value={text()}
+            onChange={(value) => text.set(value)}
+            maxLength={MAX_MESSAGE}
+          />
+        </Dialog>
+      </Stack>
+    </If>
+  );
+}
+
+/**
+ * The model the next message uses, in the composer: the chat's own until
+ * the user picks another, which new chats on this device start with too.
+ */
+export function ModelMenu(props: { ctx: Ctx; chat: ChatState }) {
+  const { ctx, chat } = props;
+  void ctx.models.load().catch(() => undefined);
+  const current = () => {
+    const chosen = chat.model();
+    const catalog = ctx.models.catalog();
+    const shown = chosen ?? catalog?.defaultModel ?? null;
+    const known = catalog?.models.find((model) => sameModel(model, shown));
+    return { shown, label: known?.name ?? shown?.modelId ?? t('chat.model') };
+  };
+  const items = (): MenuEntry[] => {
+    const models: readonly ModelChoice[] = ctx.models.catalog()?.models ?? [];
+    const shown = current().shown;
+    const entries: MenuEntry[] = [];
+    models.forEach((model, index) => {
+      if (index > 0 && models[index - 1].providerId !== model.providerId)
+        entries.push('separator');
+      entries.push({
+        label: t('chat.modelChoice', {
+          provider: model.providerName,
+          model: model.name,
+        }),
+        checked: sameModel(model, shown),
+        onSelect: () =>
+          chat.pick({ providerId: model.providerId, modelId: model.modelId }),
+      });
+    });
+    return entries;
+  };
+  return (
+    <If when={(ctx.models.catalog()?.models.length ?? 0) > 0}>
+      <Menu trigger="button" label={current().label} items={items()} />
+    </If>
+  );
+}
+
+/** The chat's latest failure, above the composer, until it is dismissed
+ * or the next message goes. */
+export function ChatProblem(props: { chat: ChatState }) {
+  const { chat } = props;
+  return (
+    <If when={chat.problem()}>
+      {(problem) => (
+        <Row gap="sm" align="start">
+          <Stack gap="none" grow>
+            <Text size="sm" tone="danger" weight="strong" selectable>
+              {problem()().title}
+            </Text>
+            <If when={problem()().detail}>
+              {(detail) => (
+                <Text size="sm" tone="danger" selectable>
+                  {detail()}
+                </Text>
+              )}
+            </If>
+          </Stack>
+          <IconButton
+            icon={IconX}
+            label={t('chat.problemDismiss')}
+            size="sm"
+            onPress={() => chat.problem.set(null)}
+          />
+        </Row>
+      )}
+    </If>
+  );
+}
