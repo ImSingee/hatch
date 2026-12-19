@@ -1630,6 +1630,10 @@ test('shows a steered message the instance returned after its run failed', async
   await app.waitFor('text:Resume');
   expect(app.shows('label:Message actions')).toBe(true);
   expect(app.shows('text:Steer')).toBe(true);
+  // Back in the tray only: the ended run's reply no longer shows it.
+  expect(app.texts().filter((text) => text === 'Water the rows.')).toEqual([
+    'Water the rows.',
+  ]);
 });
 
 test('resumes a paused tray and follows the run that delivers it, cancelling one message first', async () => {

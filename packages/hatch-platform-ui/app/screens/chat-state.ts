@@ -585,7 +585,23 @@ export function createChat(
     const answered = new Set(Object.keys(answers()));
     const active = current.activeRun;
     if (active?.answeredAskId) answered.add(active.answeredAskId);
-    if (shown) rows.push(...liveItems(shown.runId, shown.state, answered));
+    if (shown) {
+      // A run that ended without taking a steered message hands it back
+      // to the tray: it shows there, not in the run's reply as well.
+      const back =
+        active?.id === shown.runId
+          ? new Set<string>()
+          : new Set(current.pending.messages.map((message) => message.id));
+      const state = back.size
+        ? {
+            ...shown.state,
+            blocks: shown.state.blocks.filter(
+              (block) => block.kind !== 'steer' || !back.has(block.id),
+            ),
+          }
+        : shown.state;
+      rows.push(...liveItems(shown.runId, state, answered));
+    }
     // Before the replay reaches them, the open question and environment
     // request come from the chat.
     if ((!shown || shown.state.lastSeq === 0) && active?.pendingAsk)
