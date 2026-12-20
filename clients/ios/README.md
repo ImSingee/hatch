@@ -15,12 +15,13 @@ Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with Keychain
 items of their own, so a development or acceptance build never replaces the
 Expo app on a Simulator or device.
 
-| Path               | What it is                                                                                                                                                                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `HatchShellCore/`  | The host logic without UIKit or NSH: saved instances, the native sign-in, which calls each engine may make, the grant it runs under, each instance's package and trust store, App sessions and the `web` App's page rules. `swift test` runs it. |
-| `App/`             | The app target: scenes, the engine that runs the platform UI, the App engines and web views, the Keychain, open source notices.                                                                                                                  |
-| `project.yml`      | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                                                                                                                 |
-| `scripts/build.sh` | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                                                                                                        |
+| Path                   | What it is                                                                                                                                                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `HatchShellCore/`      | The host logic without UIKit or NSH: saved instances, the native sign-in, which calls each engine may make, the grant it runs under, each instance's package and trust store, App sessions and the `web` App's page rules. `swift test` runs it. |
+| `App/`                 | The app target: scenes, the engine that runs the platform UI, the App engines and web views, the Keychain, open source notices.                                                                                                                  |
+| `NotificationService/` | The Notification Service Extension that decrypts pushes, shared with the Mobile app (its config plugin copies this file).                                                                                                                        |
+| `project.yml`          | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                                                                                                                 |
+| `scripts/build.sh`     | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                                                                                                        |
 
 The App runtime it embeds (`HatchAppCore`, `HatchAppRuntime`) still lives
 in `mobile/native/ios` and is referenced from there.
@@ -88,7 +89,7 @@ the SHA-256 of the instance's origin; directories the first build named by
 a shorter hash are moved on launch. Removing an instance first waits for
 its refresh under way, then deletes all four. Me → This app → Interface version tells the copies apart: the
 built-in copy shows `1.0.0`, the instance's package its signed version
-(`0.1.0+hostapi.1.5.<commit>`).
+(`0.1.0+hostapi.<minor>.<commit>`).
 
 ## Apps
 
@@ -109,6 +110,29 @@ the background minutes off screen, on sign-out and when the engine stops.
   the instance's pages, as in the Mobile app), other sites open in the
   browser, and the sign-in page ends the session. Its dialogs show only
   while it is on screen.
+
+## Widgets, push and links
+
+- **Desk widgets.** Each `native` widget the Desk shows runs in an NSH
+  engine of its own, up to 12 at once, apart from the App sessions and
+  never ended by the background minutes. Each placement keeps its own
+  storage (`Instances/<key>/accounts/<account>/widget-storage/<app>/<placement>`):
+  NSH writes a storage directory back whole, so two engines must not
+  share one. A widget of a `web` App is not shown here.
+- **Push.** Push uses APNs and the Mobile app's encrypted payloads: the
+  app keeps this device's push record (its key id and key) in its own
+  Keychain items and the keys the extension decrypts with in the shared
+  group (`app.hatch.mobile.shared`, `app.hatch.mobile.next.dev.shared` in a
+  Debug build). Turning push off, signing out, a session the instance
+  ended and removing an instance drop the key before the registration,
+  so a push that still arrives shows nothing. Reply actions and forms are
+  signed with the key and sent from the app.
+- **Links.** `hatch:` links (`hatch-next-dev:` in a Debug build), a web
+  App's `hatch:` links and a verified push's link open on the instance
+  they name, by `parseHatchLink`'s grammar: the shared vectors in
+  `packages/hatch-platform-api/deep-link-vectors.json` test both. A link
+  for another instance than the one shown asks first; one for an
+  instance this app holds no session for opens nothing.
 
 ## Tests
 

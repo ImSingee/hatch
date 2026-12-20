@@ -475,8 +475,24 @@ open past that ends the one shown least recently (`evicted`). A session
 off screen, or with the app in the background, for the user's background
 minutes ends with `closed`, as does a `web` App whose page lands on the
 sign-in page; a `web` App whose page process dies ends with `crashed`.
-Widgets (1.2) are not served yet: a widget surface answers
-`unsupported_runtime`.
+It runs each `native` widget as an engine of its own (a widget of a `web`
+App answers `unsupported_runtime`), up to 12 at once (`too_many` past
+them), never evicted and never ended by the background minutes: the UI
+closes them. A widget reports `widgets.started` when it first reads the
+theme (`@hatch/ui` does before it draws anything, on every surface), as
+NSH tells the host nothing when a module ran. Unlike the web player,
+where a widget shares its App's `Storage`, each placement keeps a
+`Storage` of its own: NSH holds a storage directory in memory and writes
+it back whole, so two engines on one directory would overwrite each
+other. It answers a `native` App's `hatch.nav.open` with
+`apps.navigate`. It lists `push` (APNs, with the Notification Service
+Extension the Mobile app ships, `clients/ios/NotificationService`) and
+`links` (the `hatch:` scheme, `hatch-next-dev:` in a development build,
+a web App's `hatch:` links, and a verified push's link or address on the
+instance) to a signed-in engine. A link or push for an instance other
+than the one shown switches to it, after asking for a link; one for an
+instance it holds no session for says so and opens nothing. It keeps one such open,
+for up to 5 minutes, until a signed-in engine said `hello`.
 
 ##### Desk widgets (1.2, capability `widgets`)
 
@@ -1641,10 +1657,11 @@ Not in this slice:
 - choosing a thinking level (the chat's own on its model, else the
   model's default);
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
-- contracts 1.2 to 1.6 in a real host: the dev harness's mock host plays
-  them, and the desktop host (`clients/desktop`) the picker and sign-in so
-  far (the Expo and Tauri apps will not host the platform UI; the new
-  desktop, iOS and Android shells will);
+- contracts 1.2 to 1.6 in the desktop and Android hosts: the dev
+  harness's mock host plays them, the iOS host (`clients/ios`) serves them
+  all but camera capture, and the desktop host (`clients/desktop`) the
+  picker and sign-in so far (the Expo and Tauri apps will not host the
+  platform UI);
 - web widgets in Android's web view (checked in iOS's and macOS's);
 - managing an App (deployments, grants, data: its details link to the
   web), and reloading a running App;
