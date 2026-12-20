@@ -18,7 +18,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     var view: UIView { webView }
     private var policy: WebSurface
     private let handoff: WebHandoff
-    private let page: URL
+    private let page: String
     private let end: (String) -> Void
     private let openOutside: (URL) -> Void
     private var started: CheckedContinuation<Void, Error>?
@@ -30,7 +30,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private var dialog: (alert: UIAlertController, cancel: () -> Void)?
 
     init(
-        origin: String, handoff: WebHandoff, target: String, page: URL, end: @escaping (String) -> Void,
+        origin: String, handoff: WebHandoff, target: String, page: String, end: @escaping (String) -> Void,
         openOutside: @escaping (URL) -> Void
     ) {
         let configuration = WKWebViewConfiguration()
@@ -184,7 +184,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             guard url == handoff.completionUrl else { return }
             policy.signedIn = true
             // Replaced, so the sign-in pages never enter the history.
-            let target = String(data: try! JSONSerialization.data(withJSONObject: [page.absoluteString]), encoding: .utf8)!
+            let target = String(data: try! JSONSerialization.data(withJSONObject: [page]), encoding: .utf8)!
             webView.evaluateJavaScript("location.replace(\(target)[0]); true;")
             return
         }
@@ -275,7 +275,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             if webView.canGoBack {
                 webView.goBack()
             } else {
-                let target = String(data: try! JSONSerialization.data(withJSONObject: [page.absoluteString]), encoding: .utf8)!
+                let target = String(data: try! JSONSerialization.data(withJSONObject: [page]), encoding: .utf8)!
                 webView.evaluateJavaScript("location.replace(\(target)[0]); true;")
             }
         }

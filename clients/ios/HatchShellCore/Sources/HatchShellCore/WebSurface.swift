@@ -80,20 +80,18 @@ public struct WebSurface: Sendable {
         self.completionUrl = completionUrl
     }
 
-    /// The page of the web App `slug` at `route` (its hash route), with the
-    /// platform the App's web player passes on. Nil for a slug that is not
-    /// a plain one.
-    public static func appPage(origin: String, slug: String, route: String) -> (target: String, url: URL)? {
+    /// The address of the web App `slug`'s page at `route` (its fragment
+    /// without the `#` that starts it; the route may itself start with
+    /// `#`), with the platform the App's web player passes on. It is written
+    /// as the web Desk writes it (`#${route}`) and parsed by the page's own
+    /// browser (`location.replace`): Foundation's URL would rewrite a `#`
+    /// inside the fragment. Nil for a slug that is not a plain one.
+    public static func appPage(origin: String, slug: String, route: String) -> (target: String, address: String)? {
         guard (1...191).contains(slug.utf8.count),
             slug.unicodeScalars.allSatisfy({ $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_") })
         else { return nil }
         let target = "/app/\(slug)/embed/"
-        var text = "\(origin)\(target)?platform=ios"
-        let hash = route.hasPrefix("#") ? String(route.dropFirst()) : route
-        if !hash.isEmpty {
-            text += "#" + (hash.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? "")
-        }
-        return URL(string: text).map { (target, $0) }
+        return (target, "\(origin)\(target)?platform=ios" + (route.isEmpty ? "" : "#\(route)"))
     }
 
     // MARK: - Decisions

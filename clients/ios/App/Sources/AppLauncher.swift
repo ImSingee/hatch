@@ -129,7 +129,7 @@ final class AppLauncher: AppSessionLauncher {
         else { throw AppOpenFailure(AppOpenFailure.packageUnavailable, "The sign-in handoff is invalid or expired.") }
         try Task.checkCancellation()
         let runner = WebAppRunner(
-            origin: origin, handoff: handoff, target: page.target, page: page.url, end: end,
+            origin: origin, handoff: handoff, target: page.target, page: page.address, end: end,
             openOutside: { url in UIApplication.shared.open(url) })
         do {
             try await runner.start()

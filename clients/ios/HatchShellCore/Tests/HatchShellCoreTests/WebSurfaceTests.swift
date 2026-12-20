@@ -50,10 +50,15 @@ final class WebSurfaceTests: XCTestCase {
     func testOpensTheAppsPageAtItsRoute() {
         let page = WebSurface.appPage(origin: Self.origin, slug: "notes", route: "/detail/7")
         XCTAssertEqual(page?.target, "/app/notes/embed/")
-        XCTAssertEqual(page?.url.absoluteString, "\(Self.origin)/app/notes/embed/?platform=ios#/detail/7")
+        XCTAssertEqual(page?.address, "\(Self.origin)/app/notes/embed/?platform=ios#/detail/7")
         XCTAssertEqual(
-            WebSurface.appPage(origin: Self.origin, slug: "notes", route: "")?.url.absoluteString,
+            WebSurface.appPage(origin: Self.origin, slug: "notes", route: "")?.address,
             "\(Self.origin)/app/notes/embed/?platform=ios")
+        // The route goes after the `#` as it is, as on the web Desk: one
+        // that starts with `#` keeps it, so `#notes` and `notes` differ.
+        XCTAssertEqual(
+            WebSurface.appPage(origin: Self.origin, slug: "notes", route: "#notes")?.address,
+            "\(Self.origin)/app/notes/embed/?platform=ios##notes")
         for slug in ["", "../x", "a/b", "a b", String(repeating: "a", count: 192)] {
             XCTAssertNil(WebSurface.appPage(origin: Self.origin, slug: slug, route: ""))
         }

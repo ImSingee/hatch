@@ -317,6 +317,22 @@ extension PlatformUiPackagesTests {
         XCTAssertEqual(refreshed, .revoked)
     }
 
+    func testARunningPackageTheStoreCouldNotCheckStopsButIsNotRefused() async throws {
+        source.serve(FakePackage(build: 1))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        trusts = [:]
+        storesFail = true
+        let refreshed = try await packages.refresh(Self.origin, source: source, running: running)
+        XCTAssertEqual(refreshed, .revoked)
+        // Once the store reads again, the same package starts.
+        trusts = [:]
+        storesFail = false
+        await assertStarts(FakePackage(build: 1).version)
+    }
+
     func testAPackageWhoseFileWasPurgedIsDownloadedAgain() async throws {
         source.serve(FakePackage(build: 1))
         _ = try await packages.refresh(Self.origin, source: source, running: nil)
@@ -432,6 +448,8 @@ final class InstanceDirectoriesTests: XCTestCase {
         for directory in legacy { XCTAssertFalse(files.fileExists(atPath: directory.path)) }
         XCTAssertTrue(files.fileExists(atPath: kept.path))
         XCTAssertTrue(files.fileExists(atPath: oldOther.path))
+        // Removing the instance takes the old directory that stayed too.
+        XCTAssertTrue(directories.all(other).map(\.path).contains(oldOther.path))
     }
 }
 

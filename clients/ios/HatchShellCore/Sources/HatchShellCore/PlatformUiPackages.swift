@@ -266,15 +266,15 @@ public final class PlatformUiPackages {
         // Revocations, checked without the builds accepted since: a newer
         // build accepted after this one started does not stop it. A package
         // that cannot be checked (its file was purged, the store failed)
-        // counts as revoked: the engine starts again on what passes.
-        var revoked = false
-        if let running, (try? await check(origin, running, acceptedBuilds: false)) != true {
-            revoked = true
-        }
+        // counts as revoked: the engine starts again on what passes. Only a
+        // verdict refuses it for good.
+        var verdict: Bool?
+        if let running { verdict = try? await check(origin, running, acceptedBuilds: false) }
+        let revoked = running != nil && verdict != true
         try ensure(origin, generation)
         var cachedRefused = false
         if let cached = cached(origin) {
-            let passes = cached.sha256 == running?.sha256 ? !revoked : (try? await check(origin, cached)) != false
+            let passes = cached.sha256 == running?.sha256 ? verdict != false : (try? await check(origin, cached)) != false
             try ensure(origin, generation)
             if !passes {
                 refuse(origin, sha256: cached.sha256)

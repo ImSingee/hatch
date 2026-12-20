@@ -355,17 +355,19 @@ public final class AppSessions {
     /// runs (a surface hidden inside the UI says nothing).
     public func refreshVisibility() {
         guard !stopped else { return }
+        let at = now()
+        // Overdue first: a suspended app runs no timer, and showing a
+        // session again would forget how long it waited.
+        for key in ledger.stopWaiting(now: at).stopped {
+            if let id = byKey[key] { end(id, reason: Reason.closed) }
+        }
         let shown = appActive ? Set(sessions.values.filter { $0.runner.isOnScreen }.map(\.id)) : []
         for session in sessions.values where shown.contains(session.id) != visible.contains(session.id) {
             session.runner.visibilityChanged(shown.contains(session.id))
         }
         visible = shown
-        let at = now()
         ledger.setVisible(Set(shown.compactMap { sessions[$0]?.key }), now: at)
-        let (expired, nextDue) = ledger.stopWaiting(now: at)
-        for key in expired {
-            if let id = byKey[key] { end(id, reason: Reason.closed) }
-        }
+        let nextDue = ledger.stopWaiting(now: at).nextDue
         timer?.cancel()
         timer = nil
         guard !sessions.isEmpty else { return }

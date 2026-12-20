@@ -220,6 +220,26 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertTrue(launcher.runners[0].stopped)
     }
 
+    func testASessionBackOnScreenAfterTheBackgroundMinutesStillEnds() async {
+        // iOS suspends the app: no timer runs, and the next thing the
+        // sessions hear is that the app is active again.
+        sessions.setBackgroundMinutes(1)
+        let a = id(await sessions.open(AppOpenRequest(appId: "a1")))!
+        let slot = Slot()
+        sessions.register(slot, viewId: "v1")
+        _ = await sessions.attach(sessionId: a, viewId: "v1")
+        sessions.setAppActive(false)
+        clock = clock.advanced(by: .seconds(50))
+        sessions.setAppActive(true)
+        XCTAssertTrue(closed.isEmpty)
+        XCTAssertEqual(launcher.runners[0].visibility.last, true)
+        sessions.setAppActive(false)
+        clock = clock.advanced(by: .seconds(120))
+        sessions.setAppActive(true)
+        XCTAssertEqual(closed.map(\.1), ["closed"])
+        XCTAssertTrue(launcher.runners[0].stopped)
+    }
+
     func testEverySessionGetsTheHostsTheme() async {
         sessions.setTheme("dark")
         _ = await sessions.open(AppOpenRequest(appId: "a1"))

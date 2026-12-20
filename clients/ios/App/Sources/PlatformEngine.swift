@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import HatchAppCore
 import HatchShellCore
+import MachO
 import NativeShell
 import OSLog
 import UIKit
@@ -18,19 +19,35 @@ enum BuiltInPlatformUI {
             .flatMap { try? Data(contentsOf: $0) }
     }
 
-    /// SHA-256 of the bytecode and the grant: it changes with every build
-    /// of the built-in copy, and with it the NSH release and the host's
-    /// checks, so an instance's package refused by one build is tried again
-    /// by the next.
+    /// SHA-256 of the bytecode, the grant and the host's own code (the
+    /// linker's UUID of the image this file is built into): it changes
+    /// with every build of the built-in copy or of the host, and with them
+    /// the NSH release and the host's checks, so an instance's package
+    /// refused by one build is tried again by the next.
     static let digest: String = {
         var hash = SHA256()
-        for part in [bundle.flatMap { try? Data(contentsOf: $0) }, grant] {
+        for part in [bundle.flatMap { try? Data(contentsOf: $0) }, grant, hostImageUUID] {
             let data = part ?? Data()
             withUnsafeBytes(of: UInt64(data.count).bigEndian) { hash.update(bufferPointer: $0) }
             hash.update(data: data)
         }
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }()
+
+    /// `LC_UUID` of the Mach-O image holding the host's code (the app, or
+    /// its debug dylib in a Debug build).
+    private static var hostImageUUID: Data? {
+        let header = #dsohandle.assumingMemoryBound(to: mach_header_64.self)
+        var command = UnsafeRawPointer(header).advanced(by: MemoryLayout<mach_header_64>.size)
+        for _ in 0..<header.pointee.ncmds {
+            let load = command.load(as: load_command.self)
+            if load.cmd == UInt32(LC_UUID) {
+                return withUnsafeBytes(of: command.load(as: uuid_command.self).uuid) { Data($0) }
+            }
+            command = command.advanced(by: Int(load.cmdsize))
+        }
+        return nil
+    }
 }
 
 /// One engine running the platform UI, for one role for its whole life: the
