@@ -573,6 +573,17 @@ impl<S: Shell> Host<S> {
             }
             (URL_OPEN, _) => reply(self.open_url(&data)),
             (THEME_GET, Role::SignedIn { origin }) => self.theme_get(origin.clone(), reply),
+            // No instance, no theme: the library keeps its built-in one.
+            (THEME_GET, Role::Picker) => reply(Ok(json!({ "ok": true, "theme": null }))),
+            // The platform UI draws its own title and keeps its own route.
+            (NAV_SET_TITLE | NAV_SET_ROUTE, _) => reply(Ok(json!({ "ok": true }))),
+            // The flat envelope every App host call answers with
+            // (`docs/app-native-runtime.md`).
+            (NAV_OPEN, _) => reply(Ok(json!({
+                "ok": false,
+                "code": "unimplemented",
+                "message": "The platform UI opens Apps itself.",
+            }))),
             (THEME_CHANGED, Role::SignedIn { origin }) => {
                 reply(Ok(Value::Null));
                 self.theme_changed(engine, origin.clone());

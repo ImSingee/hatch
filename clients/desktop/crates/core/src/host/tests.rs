@@ -209,9 +209,20 @@ fn only_the_picker_gets_the_picker_calls() {
     }
     let picker = fixture();
     let engine = picker.engine();
-    for name in [SESSION_SIGN_OUT, INSTANCES_CHOOSE, THEME_GET] {
+    for name in [SESSION_SIGN_OUT, INSTANCES_CHOOSE, SESSION_EXPIRED] {
         assert!(picker.call(engine, name, Value::Null).is_err(), "{name}");
     }
+    // `@hatch/ui`'s own calls are every engine's: the picker has no theme.
+    assert_eq!(
+        picker.call(engine, THEME_GET, Value::Null).unwrap(),
+        json!({ "ok": true, "theme": null })
+    );
+    assert_eq!(
+        picker
+            .call(engine, NAV_SET_TITLE, json!({ "title": "Hatch" }))
+            .unwrap(),
+        json!({ "ok": true })
+    );
 }
 
 #[test]
