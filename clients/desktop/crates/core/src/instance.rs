@@ -1,0 +1,736 @@
+//! What the host asks an instance itself, with its own credentials: the
+//! anonymous probe, Better Auth's device login, the session's user, the
+//! platform UI package's host contract, the theme, and sign-out.
+//!
+//! Every request goes through [`http_client`], which follows no redirect: a
+//! 3xx is an answer the host cannot use (`docs/platform-ui-host.md`, "The
+//! instance picker"). A loopback instance is reached directly, never
+//! through a proxy the system names: its plain `http://` requests carry the
+//! session in the clear, and must not leave the device.
+
+use serde_json::{Value, json};
+use std::time::Duration;
+use url::Url;
+
+use crate::origin::is_loopback;
+
+/// The device-login client the approval page names. Its approval page
+/// brings this app back to the front (`src/auth/device-clients.ts`).
+pub const DEVICE_CLIENT_ID: &str = "hatch-desktop";
+
+const DEVICE_VERIFICATION_PATH: &str = "/cli/authorize";
+const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
+/// About 15 seconds per request (the probe's limit in the contract).
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+/// The longest answer read from a call that expects a small JSON body.
+const MAX_SMALL_BODY: usize = 1024 * 1024;
+/// A device login waits at most this long, whatever the instance says.
+pub const MAX_SIGN_IN: Duration = Duration::from_secs(30 * 60);
+
+/// The HTTP client of the host: no redirects, bounded requests, and the
+/// system's proxy settings.
+pub fn http_client(user_agent: &str) -> reqwest::Client {
+    client_builder(user_agent)
+        .build()
+        .expect("the HTTP client builds")
+}
+
+/// [`http_client`] without any proxy: for loopback instances.
+pub fn direct_client(user_agent: &str) -> reqwest::Client {
+    client_builder(user_agent)
+        .no_proxy()
+        .build()
+        .expect("the HTTP client builds")
+}
+
+fn client_builder(user_agent: &str) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .user_agent(user_agent)
+        .timeout(REQUEST_TIMEOUT)
+        .connect_timeout(REQUEST_TIMEOUT)
+        // Every call names a fixed endpoint; a redirect elsewhere is refused.
+        .redirect(reqwest::redirect::Policy::none())
+}
+
+/// A token as the host keeps one: printable ASCII, at most 8 KiB.
+pub fn valid_token(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 8192 && value.bytes().all(|b| (0x21..=0x7e).contains(&b))
+}
+
+/// The signed-in user, as `session.get` names them.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct User {
+    pub id: String,
+    pub name: String,
+    pub email: Option<String>,
+}
+
+impl User {
+    pub fn to_json(&self) -> Value {
+        json!({ "id": self.id, "name": self.name, "email": self.email })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Probe {
+    /// Anonymous `GetStatus` answered 401 `unauthenticated`: a Hatch instance.
+    Hatch,
+    /// No answer, a timeout, or a certificate the system refuses.
+    Unreachable,
+    /// It answered, but not as a Hatch instance (a redirect included).
+    NotHatch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceCode {
+    pub device_code: String,
+    pub user_code: String,
+    /// The instance's `verification_uri_complete`, checked with
+    /// [`sign_in_page`].
+    pub verification_url: String,
+    pub expires_in: Duration,
+    pub interval: Duration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BeginError {
+    Unreachable,
+    Refused,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Poll {
+    Pending,
+    SlowDown,
+    /// No usable answer (no answer, a 5xx, a body it cannot read): ask again
+    /// at the next interval. Only the grant's own answers end a sign-in.
+    Unavailable,
+    Approved(String),
+    Denied,
+    Expired,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusError {
+    /// HTTP 401: the session ended.
+    Unauthorized,
+    /// No answer, or one the host cannot read: the session is kept.
+    Unavailable,
+    /// The instance answered, but the credential names no sign-in session.
+    NotASession,
+}
+
+/// The approval page `value` names, when it is exactly this instance's
+/// `/cli/authorize?user_code=<user_code>` (`signInPage` in the contract).
+pub fn sign_in_page(origin: &str, value: &str, user_code: &str) -> Option<String> {
+    if value.is_empty()
+        || value.len() > 2048
+        || value
+            .chars()
+            .any(|c| c <= ' ' || c == '\u{7f}' || c == '\\')
+    {
+        return None;
+    }
+    let url = Url::parse(value).ok()?;
+    if url.origin().ascii_serialization() != origin
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || url.path() != DEVICE_VERIFICATION_PATH
+    {
+        return None;
+    }
+    let pairs: Vec<_> = url.query_pairs().collect();
+    if pairs.len() != 1 || pairs[0].0 != "user_code" || pairs[0].1 != user_code {
+        return None;
+    }
+    Some(url.to_string())
+}
+
+fn user_code_ok(value: &str) -> bool {
+    (1..=64).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+fn rpc_url(origin: &str, method: &str) -> String {
+    format!("{origin}/api/rpc/hatch.platform.v1.{method}")
+}
+
+/// An answer's body, read piece by piece; `None` once it passes
+/// [`MAX_SMALL_BODY`] (stopping there, whatever length it gave or did not
+/// give) or fails.
+async fn small_body(mut response: reqwest::Response) -> Option<Vec<u8>> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_SMALL_BODY as u64)
+    {
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if body.len() + chunk.len() > MAX_SMALL_BODY {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Some(body)
+}
+
+/// Reads at most [`MAX_SMALL_BODY`] bytes of an answer as JSON; `Null` when
+/// it is not JSON or too long.
+async fn small_json(response: reqwest::Response) -> Value {
+    small_body(response)
+        .await
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or(Value::Null)
+}
+
+/// The host's requests to instances.
+#[derive(Clone)]
+pub struct Instances {
+    remote: reqwest::Client,
+    direct: reqwest::Client,
+}
+
+impl Instances {
+    /// Requests under `user_agent`: [`http_client`] and [`direct_client`].
+    pub fn new(user_agent: &str) -> Self {
+        Self::with_clients(http_client(user_agent), direct_client(user_agent))
+    }
+
+    /// `remote` for every instance but a loopback one, which `direct`
+    /// reaches.
+    pub fn with_clients(remote: reqwest::Client, direct: reqwest::Client) -> Self {
+        Self { remote, direct }
+    }
+
+    fn client(&self, origin: &str) -> &reqwest::Client {
+        if is_loopback(origin) {
+            &self.direct
+        } else {
+            &self.remote
+        }
+    }
+
+    fn connect(&self, origin: &str, method: &str, token: Option<&str>) -> reqwest::RequestBuilder {
+        let request = self
+            .client(origin)
+            .post(rpc_url(origin, method))
+            .header("content-type", "application/json")
+            .header("connect-protocol-version", "1");
+        match token {
+            Some(token) => request.bearer_auth(token),
+            None => request,
+        }
+    }
+
+    /// Whether `origin` is a Hatch instance: an anonymous
+    /// `AuthService.GetStatus` must be refused with HTTP 401 and Connect's
+    /// `unauthenticated`.
+    pub async fn probe(&self, origin: &str) -> Probe {
+        let Ok(response) = self
+            .connect(origin, "AuthService/GetStatus", None)
+            .body("{}")
+            .send()
+            .await
+        else {
+            return Probe::Unreachable;
+        };
+        let status = response.status().as_u16();
+        let body = small_json(response).await;
+        if status == 401 && body.get("code").and_then(Value::as_str) == Some("unauthenticated") {
+            Probe::Hatch
+        } else {
+            Probe::NotHatch
+        }
+    }
+
+    /// Starts a device login under [`DEVICE_CLIENT_ID`].
+    pub async fn device_code(&self, origin: &str) -> Result<DeviceCode, BeginError> {
+        let response = self
+            .client(origin)
+            .post(format!("{origin}/api/auth/device/code"))
+            .json(&json!({ "client_id": DEVICE_CLIENT_ID }))
+            .send()
+            .await
+            .map_err(|_| BeginError::Unreachable)?;
+        let ok = response.status().is_success();
+        let body = small_json(response).await;
+        if !ok {
+            return Err(BeginError::Refused);
+        }
+        let text = |key: &str| body.get(key).and_then(Value::as_str);
+        let device_code = text("device_code").filter(|v| !v.is_empty() && v.len() <= 8192);
+        let user_code = text("user_code").filter(|v| user_code_ok(v));
+        let verification = text("verification_uri_complete");
+        let expires_in = body
+            .get("expires_in")
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite() && *v > 0.0);
+        // Never shorter than the instance asks for: an interval longer than
+        // the sign-in lasts ends it without a poll. Both are bounded before
+        // they become durations, which panic past their range.
+        let longest = MAX_SIGN_IN.as_secs_f64();
+        let interval = body
+            .get("interval")
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(5.0)
+            .clamp(1.0, longest);
+        let (Some(device_code), Some(user_code), Some(verification), Some(expires_in)) =
+            (device_code, user_code, verification, expires_in)
+        else {
+            return Err(BeginError::Refused);
+        };
+        let verification_url =
+            sign_in_page(origin, verification, user_code).ok_or(BeginError::Refused)?;
+        Ok(DeviceCode {
+            device_code: device_code.to_owned(),
+            user_code: user_code.to_owned(),
+            verification_url,
+            expires_in: Duration::from_secs_f64(expires_in.min(longest)),
+            interval: Duration::from_secs_f64(interval),
+        })
+    }
+
+    /// Asks once whether the device login was approved.
+    pub async fn device_poll(&self, origin: &str, device_code: &str) -> Poll {
+        let Ok(response) = self
+            .client(origin)
+            .post(format!("{origin}/api/auth/device/token"))
+            .json(&json!({
+                "client_id": DEVICE_CLIENT_ID,
+                "device_code": device_code,
+                "grant_type": DEVICE_GRANT_TYPE,
+            }))
+            .send()
+            .await
+        else {
+            return Poll::Unavailable;
+        };
+        let status = response.status().as_u16();
+        let body = small_json(response).await;
+        read_poll(status, &body)
+    }
+
+    /// The user of `token`'s sign-in session (`AuthService.GetStatus`).
+    pub async fn session_user(&self, origin: &str, token: &str) -> Result<User, StatusError> {
+        let response = self
+            .connect(origin, "AuthService/GetStatus", Some(token))
+            .body("{}")
+            .send()
+            .await
+            .map_err(|_| StatusError::Unavailable)?;
+        let status = response.status().as_u16();
+        let body = small_json(response).await;
+        read_status(status, &body)
+    }
+
+    /// The host contract major of the instance's platform UI package
+    /// (`ServerService.GetPlatformUiPackage`, description only), or `None`
+    /// when it serves none or did not say: the host then runs its built-in
+    /// copy there.
+    pub async fn platform_ui_major(&self, origin: &str, token: &str) -> Option<i64> {
+        let response = self
+            .client(origin)
+            .post(rpc_url(origin, "ServerService/GetPlatformUiPackage"))
+            .header("content-type", "application/connect+json")
+            .header("connect-protocol-version", "1")
+            .bearer_auth(token)
+            .body(connect_envelope(&json!({ "descriptionOnly": true })))
+            .send()
+            .await
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let bytes = small_body(response).await?;
+        let first = read_connect_stream(&bytes).ok()?.into_iter().next()?;
+        first.pointer("/package/hostApi/major")?.as_i64()
+    }
+
+    /// Ends `token`'s session on the instance (`/api/auth/sign-out`) within
+    /// `deadline`; whether the instance took it (a 401 counts: it was over).
+    pub async fn revoke(&self, origin: &str, token: &str, deadline: Duration) -> bool {
+        let request = self
+            .client(origin)
+            .post(format!("{origin}/api/auth/sign-out"))
+            .bearer_auth(token)
+            .header("content-type", "application/json")
+            .header("origin", origin)
+            .timeout(deadline)
+            .body("{}");
+        match request.send().await {
+            Ok(response) => {
+                let status = response.status().as_u16();
+                (200..300).contains(&status) || status == 401
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// The user's theme for native clients (`/api/theme/native`): what the
+    /// host sends as `hatch.theme`.
+    pub async fn native_theme(&self, origin: &str, token: &str) -> Result<Value, StatusError> {
+        let response = self
+            .client(origin)
+            .get(format!("{origin}/api/theme/native"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .map_err(|_| StatusError::Unavailable)?;
+        let status = response.status().as_u16();
+        if status == 401 {
+            return Err(StatusError::Unauthorized);
+        }
+        if !(200..300).contains(&status) {
+            return Err(StatusError::Unavailable);
+        }
+        match small_json(response).await {
+            value @ Value::Object(_) => Ok(value),
+            _ => Err(StatusError::Unavailable),
+        }
+    }
+}
+
+/// One Connect envelope (flags 0) holding `message` as JSON.
+pub fn connect_envelope(message: &Value) -> Vec<u8> {
+    let bytes = serde_json::to_vec(message).expect("JSON serializes");
+    let mut framed = Vec::with_capacity(5 + bytes.len());
+    framed.push(0);
+    framed.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+    framed.extend_from_slice(&bytes);
+    framed
+}
+
+/// The messages of a Connect JSON server stream. The end-of-stream frame
+/// (flag 2) ends it; one with an error is that error.
+pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, Value> {
+    let mut messages = Vec::new();
+    let mut at = 0;
+    while at + 5 <= bytes.len() {
+        let flags = bytes[at];
+        let length =
+            u32::from_be_bytes([bytes[at + 1], bytes[at + 2], bytes[at + 3], bytes[at + 4]])
+                as usize;
+        let start = at + 5;
+        let Some(end) = start.checked_add(length).filter(|end| *end <= bytes.len()) else {
+            return Err(json!({ "code": "invalid_argument", "message": "truncated stream" }));
+        };
+        let value: Value = serde_json::from_slice(&bytes[start..end])
+            .map_err(|_| json!({ "code": "invalid_argument", "message": "unreadable message" }))?;
+        at = end;
+        if flags & 0x02 != 0 {
+            if let Some(error) = value.get("error").filter(|e| !e.is_null()) {
+                return Err(error.clone());
+            }
+            return Ok(messages);
+        }
+        messages.push(value);
+    }
+    Ok(messages)
+}
+
+fn read_poll(status: u16, body: &Value) -> Poll {
+    // The status first: a server error or a throttle is asked again,
+    // whatever its body says.
+    if status >= 500 {
+        return Poll::Unavailable;
+    }
+    if status == 429 {
+        return Poll::SlowDown;
+    }
+    if (200..300).contains(&status)
+        && let Some(token) = body.get("access_token").and_then(Value::as_str)
+    {
+        return if valid_token(token) {
+            Poll::Approved(token.to_owned())
+        } else {
+            Poll::Failed
+        };
+    }
+    match body.get("error").and_then(Value::as_str) {
+        Some("authorization_pending") => Poll::Pending,
+        Some("slow_down") => Poll::SlowDown,
+        Some("access_denied") => Poll::Denied,
+        Some("expired_token") => Poll::Expired,
+        _ if !body.is_object() => Poll::Unavailable,
+        _ => Poll::Failed,
+    }
+}
+
+fn read_status(status: u16, body: &Value) -> Result<User, StatusError> {
+    if status == 401 {
+        return Err(StatusError::Unauthorized);
+    }
+    if !(200..300).contains(&status) || !body.is_object() {
+        return Err(StatusError::Unavailable);
+    }
+    let user = body
+        .pointer("/session/user")
+        .ok_or(StatusError::NotASession)?;
+    let id = user
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty() && id.len() <= 256)
+        .ok_or(StatusError::NotASession)?;
+    let name = user
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .chars()
+        .take(256)
+        .collect();
+    let email = user
+        .get("email")
+        .and_then(Value::as_str)
+        .filter(|email| email.len() <= 320)
+        .map(str::to_owned);
+    Ok(User {
+        id: id.to_owned(),
+        name,
+        email,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_server::{Reply, StubInstance};
+    use std::time::Instant;
+
+    /// The instance's interval is never shortened, and no expiry, however
+    /// large, panics on its way to a duration.
+    #[test]
+    fn a_sign_in_keeps_the_instances_timing_within_bounds() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let stub = StubInstance::start();
+        let origin = stub.origin();
+        stub.route(
+            "POST /api/auth/device/code",
+            Reply::json(
+                200,
+                json!({
+                    "device_code": "dev-code",
+                    "user_code": "ABCD-1234",
+                    "verification_uri_complete": format!("{origin}/cli/authorize?user_code=ABCD-1234"),
+                    "expires_in": 1e100,
+                    "interval": 120,
+                }),
+            ),
+        );
+        let instances = Instances::new("HatchDesktopTest/0");
+        let code = runtime.block_on(instances.device_code(&origin)).unwrap();
+        assert_eq!(code.expires_in, MAX_SIGN_IN);
+        assert_eq!(code.interval, Duration::from_secs(120));
+    }
+
+    /// A proxy the system names never sees a loopback instance's session:
+    /// the request goes straight to the instance. Another instance's goes
+    /// through the proxy, which shows the proxy is in force.
+    #[test]
+    fn a_loopback_session_never_goes_through_a_proxy() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let proxy = StubInstance::start();
+        let instance = StubInstance::start();
+        let through_proxy = client_builder("HatchDesktopTest/0")
+            .proxy(reqwest::Proxy::all(proxy.origin()).unwrap())
+            .build()
+            .unwrap();
+        let instances = Instances::with_clients(through_proxy, direct_client("HatchDesktopTest/0"));
+        let _ = runtime.block_on(instances.session_user(&instance.origin(), "sample-token"));
+        assert_eq!(
+            instance
+                .header_of(
+                    "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus",
+                    "authorization"
+                )
+                .as_deref(),
+            Some("Bearer sample-token")
+        );
+        assert!(proxy.requests().is_empty(), "{:?}", proxy.requests());
+        let _ = runtime.block_on(instances.session_user("https://hatch.invalid", "sample-token"));
+        assert!(
+            !proxy.requests().is_empty(),
+            "the proxy is in force elsewhere"
+        );
+    }
+
+    /// An answer that never ends is read only to the limit: the host stops
+    /// there instead of holding all of it until the request times out.
+    #[test]
+    fn an_answer_with_no_end_is_read_only_to_the_limit() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let stub = StubInstance::start();
+        let refused = br#"{"code":"unauthenticated"}"#.to_vec();
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus",
+            Reply::bytes(401, "application/json", refused).endless(),
+        );
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.ServerService/GetPlatformUiPackage",
+            Reply::bytes(200, "application/connect+json", Vec::new()).endless(),
+        );
+        let instances = Instances::new("HatchDesktopTest/0");
+        let started = Instant::now();
+        let probe = runtime.block_on(instances.probe(&stub.origin()));
+        assert_eq!(probe, Probe::NotHatch);
+        let major = runtime.block_on(instances.platform_ui_major(&stub.origin(), "t1"));
+        assert_eq!(major, None);
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "read to the end: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn the_approval_page_must_be_the_instances_own() {
+        let origin = "https://hatch.example.com";
+        assert_eq!(
+            sign_in_page(
+                origin,
+                "https://hatch.example.com/cli/authorize?user_code=AB-12",
+                "AB-12"
+            )
+            .as_deref(),
+            Some("https://hatch.example.com/cli/authorize?user_code=AB-12")
+        );
+        for page in [
+            "https://evil.example.com/cli/authorize?user_code=AB-12",
+            "https://hatch.example.com:444/cli/authorize?user_code=AB-12",
+            "http://hatch.example.com/cli/authorize?user_code=AB-12",
+            "https://hatch.example.com/cli/authorize?user_code=OTHER",
+            "https://hatch.example.com/cli/authorize?user_code=AB-12&next=x",
+            "https://hatch.example.com/cli/authorize?user_code=AB-12#x",
+            "https://u@hatch.example.com/cli/authorize?user_code=AB-12",
+            "https://hatch.example.com/login?user_code=AB-12",
+            "https://hatch.example.com/cli/authorize?user_code=AB-12 ",
+            "https://hatch.example.com\\cli/authorize?user_code=AB-12",
+        ] {
+            assert_eq!(sign_in_page(origin, page, "AB-12"), None, "{page}");
+        }
+    }
+
+    #[test]
+    fn only_the_grants_own_answers_end_a_sign_in() {
+        assert_eq!(
+            read_poll(400, &json!({ "error": "authorization_pending" })),
+            Poll::Pending
+        );
+        assert_eq!(
+            read_poll(400, &json!({ "error": "slow_down" })),
+            Poll::SlowDown
+        );
+        assert_eq!(read_poll(429, &json!({})), Poll::SlowDown);
+        assert_eq!(
+            read_poll(400, &json!({ "error": "access_denied" })),
+            Poll::Denied
+        );
+        assert_eq!(
+            read_poll(400, &json!({ "error": "expired_token" })),
+            Poll::Expired
+        );
+        assert_eq!(read_poll(502, &json!({})), Poll::Unavailable);
+        assert_eq!(read_poll(200, &Value::Null), Poll::Unavailable);
+        // A server error or a throttle is asked again whatever its body.
+        assert_eq!(
+            read_poll(503, &json!({ "error": "expired_token" })),
+            Poll::Unavailable
+        );
+        assert_eq!(
+            read_poll(500, &json!({ "access_token": "tok_123" })),
+            Poll::Unavailable
+        );
+        assert_eq!(
+            read_poll(429, &json!({ "error": "access_denied" })),
+            Poll::SlowDown
+        );
+        assert_eq!(
+            read_poll(400, &json!({ "error": "invalid_grant" })),
+            Poll::Failed
+        );
+        assert_eq!(
+            read_poll(200, &json!({ "access_token": "tok_123" })),
+            Poll::Approved("tok_123".into())
+        );
+        assert_eq!(
+            read_poll(200, &json!({ "access_token": "has space" })),
+            Poll::Failed
+        );
+        assert_eq!(
+            read_poll(200, &json!({ "access_token": "x".repeat(8193) })),
+            Poll::Failed
+        );
+    }
+
+    #[test]
+    fn a_session_must_name_its_user() {
+        let user = read_status(
+            200,
+            &json!({ "session": { "user": { "id": "u1", "name": "Ada", "email": "ada@example.com" } } }),
+        )
+        .unwrap();
+        assert_eq!(user.id, "u1");
+        assert_eq!(user.email.as_deref(), Some("ada@example.com"));
+        assert_eq!(read_status(401, &json!({})), Err(StatusError::Unauthorized));
+        assert_eq!(read_status(503, &json!({})), Err(StatusError::Unavailable));
+        assert_eq!(
+            read_status(200, &json!({ "apiKey": {} })),
+            Err(StatusError::NotASession)
+        );
+        assert_eq!(
+            read_status(200, &json!({ "session": { "user": { "id": "" } } })),
+            Err(StatusError::NotASession)
+        );
+    }
+
+    #[test]
+    fn reads_a_connect_stream() {
+        let mut bytes = connect_envelope(&json!({ "package": { "hostApi": { "major": 1 } } }));
+        let end = serde_json::to_vec(&json!({})).unwrap();
+        bytes.push(2);
+        bytes.extend_from_slice(&(end.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(&end);
+        let messages = read_connect_stream(&bytes).unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(
+            messages[0].pointer("/package/hostApi/major"),
+            Some(&json!(1))
+        );
+
+        let error = serde_json::to_vec(&json!({ "error": { "code": "unimplemented" } })).unwrap();
+        let mut failed = vec![2];
+        failed.extend_from_slice(&(error.len() as u32).to_be_bytes());
+        failed.extend_from_slice(&error);
+        assert_eq!(
+            read_connect_stream(&failed).unwrap_err()["code"],
+            "unimplemented"
+        );
+
+        let mut truncated = connect_envelope(&json!({}));
+        truncated.truncate(6);
+        assert!(read_connect_stream(&truncated).is_err());
+    }
+
+    #[test]
+    fn tokens_are_printable_and_bounded() {
+        assert!(valid_token("abc.DEF-123_~"));
+        assert!(!valid_token(""));
+        assert!(!valid_token("a b"));
+        assert!(!valid_token("é"));
+        assert!(!valid_token(&"a".repeat(8193)));
+    }
+}

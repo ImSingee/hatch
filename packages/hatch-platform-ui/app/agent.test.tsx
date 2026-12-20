@@ -2548,8 +2548,9 @@ test('keeps the chat the user picks while a link still looks for its own', async
   const reads = listReads(app);
   await app.host.send('hatch.host.link.open', { path: '/agent/gone' });
   await app.waitUntil(() => listReads(app) === reads + 1);
-  // The list read again for the link is still out (the test's clock has
-  // not moved) when the user picks a chat.
+  // The list read again for the link is still out when the user picks a
+  // chat: the clock stands still until the test moves it past the read.
+  app.clock?.pause();
   await app.press('text:Chat 2');
   await app.waitUntil(() => sessionReads(app, 'c2') > 0);
   // The read ends: the user's pick stays open.
@@ -2594,8 +2595,9 @@ test('keeps a chat the user starts while a link still looks for its own', async 
       .requests()
       .some((request) => (request.body ?? '').includes('"cursor":"30"')),
   );
-  // That page is still out (the test's clock has not moved) when the user
-  // starts a chat.
+  // That page is still out when the user starts a chat: the clock stands
+  // still until the test moves it past the page.
+  app.clock?.pause();
   await app.press('label:New chat');
   await app.waitFor('text:Ask the Agent');
   // The page comes; the search, ended, reads no further: the new chat

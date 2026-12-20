@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use url::Url;
 
-/// Device-login client the approval page names ("Approve Hatch for Mac?").
+/// Device-login client the approval page names ("Approve Hatch Desktop?").
 pub const DEVICE_CLIENT_ID: &str = "hatch-desktop";
 const HANDOFF_CONSUME_PATH: &str = "/api/auth/handoffs/consume";
 const HANDOFF_COMPLETION_PATH: &str = "/api/auth/handoffs/complete";

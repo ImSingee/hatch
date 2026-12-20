@@ -1,0 +1,64 @@
+[package]
+name = "hatch-desktop"
+description = "The Hatch desktop host for macOS and Windows on NSH."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "hatch-desktop"
+path = "src/main.rs"
+
+[dependencies]
+hatch-desktop-core.workspace = true
+serde_json.workspace = true
+log.workspace = true
+tokio.workspace = true
+env_logger = { version = "0.11", default-features = false, features = [
+  "auto-color",
+  "humantime",
+] }
+# NSH, at exactly one release: every nsh crate is named so that `^0.10.1`
+# requirements inside NSH cannot resolve to a newer patch release. The
+# built-in platform UI is compiled by the same release's CLI (build.rs).
+nsh-engine = { version = "=0.10.1", default-features = false, features = [
+  "js-core",
+] }
+nsh-core = "=0.10.1"
+nsh-base = { version = "=0.10.1", default-features = false }
+nsh-js = "=0.10.1"
+nsh-i18n = "=0.10.1"
+nsh-macros = "=0.10.1"
+nsh-package = "=0.10.1"
+nsh-updater = "=0.10.1"
+nsh-gpu = "=0.10.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = "=0.10.1"
+nsh-platform-apple = "=0.10.1"
+dispatch2 = "0.3"
+security-framework = "3"
+block2 = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+nsh-platform-windows = "=0.10.1"
+# The release NSH uses, with the Win32 parts the host calls itself.
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Security_Credentials",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Ole",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

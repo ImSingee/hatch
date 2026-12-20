@@ -1,0 +1,14 @@
+//! The platform-neutral core of the Hatch desktop host: what it keeps, what
+//! it asks instances, and how it answers the platform UI's host contract
+//! (`docs/platform-ui-host.md`). The platform layers (AppKit, Win32) live in
+//! the `hatch-desktop` crate and start the engines this core decides on.
+
+pub mod chunks;
+pub mod contract;
+pub mod host;
+pub mod instance;
+pub mod origin;
+pub mod store;
+
+#[cfg(test)]
+mod test_server;

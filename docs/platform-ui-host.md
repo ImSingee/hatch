@@ -9,6 +9,12 @@ Me. Signed out, a host that has one runs it as the instance picker: the
 user adds an instance, signs in to it and switches between instances
 (see "The instance picker").
 
+The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
+0.10.1; its README). It serves the picker, device sign-in and sign-out, the
+session check and `hatch.theme.get` so far; the instance's package, Apps,
+the Desk's widgets and the rest of 1.1 to 1.5 come in later changes, and it
+lists what it serves in `hello`'s capabilities.
+
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
 
@@ -671,8 +677,8 @@ it and stays where it was. A link to a section (`/`, `/apps`, `/agent`,
 it closed. A dashboard or an App's details opens on its section's own
 page; a notification opens over the page Notifications showed, as an
 opened push does, so back returns there. The
-path the event carries is at most 4,088 characters: what fits after
-`hatch://`. A link the host sends before the UI
+path the event carries is at most 4,091 characters (`LINK_PATH_MAX`,
+above). A link the host sends before the UI
 listens waits, as `push.opened` does; the UI listens as soon as it is
 signed in.
 
@@ -1381,8 +1387,9 @@ it does not download it again while the instance serves it. A revocation
 of the running package stops its engine before any download: the engine
 that replaces it runs the built-in copy and fetches the package the
 instance re-signed, which runs from the next start. A failed download is
-retried on the schedule of a failed trust fetch. The desktop host has no
-shared core for this yet.
+retried on the schedule of a failed trust fetch. The desktop host
+(`clients/desktop`) does not fetch the package yet: it runs its built-in
+copy.
 
 ### Caching it
 
@@ -1622,9 +1629,10 @@ Not in this slice:
 - choosing a thinking level (the chat's own on its model, else the
   model's default);
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
-- contracts 1.2 to 1.6 in a real host: only the dev harness's mock host plays them
-  (the Expo and Tauri apps will not host the platform UI; the new desktop,
-  iOS and Android shells will);
+- contracts 1.2 to 1.6 in a real host: the dev harness's mock host plays
+  them, and the desktop host (`clients/desktop`) the picker and sign-in so
+  far (the Expo and Tauri apps will not host the platform UI; the new
+  desktop, iOS and Android shells will);
 - web widgets in Android's web view (checked in iOS's and macOS's);
 - managing an App (deployments, grants, data: its details link to the
   web), and reloading a running App;

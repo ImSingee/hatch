@@ -1,0 +1,1167 @@
+//! The instances the user saved and a session for each.
+//!
+//! The list (origins, users, whether a session ended) is a JSON file in the
+//! host's data directory; the session tokens are in the system's credential
+//! store ([`Credentials`]: the Keychain on macOS, the Credential Manager on
+//! Windows), never on disk beside the list. A token is cached in memory once
+//! read, so the store is asked once per run.
+//!
+//! The list names each session by a fingerprint of its token (SHA-256), and
+//! a token is used only beside the entry that names it: a list written
+//! before a later sign-in, or by another copy of the host, never pairs one
+//! user with another's token. A change is written to the list before it
+//! takes effect, so a write that fails changes nothing; ending a session
+//! takes effect at once, and holds if either the list or the credential
+//! store took it.
+//!
+//! Each entry has an id of its own, new each time the instance is saved,
+//! that names its storage on this device: an instance removed and added
+//! again starts with none of the old entry's data or sessions. A token the
+//! list stops naming is listed as unused in that same write, until the
+//! credential store deletes it (tried again at each start).
+
+use crate::instance::{User, valid_token};
+use crate::origin::instance_origin;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+/// Where a token is kept: one secret per instance origin.
+pub trait Credentials: Send + Sync {
+    fn get(&self, origin: &str) -> Result<Option<String>, String>;
+    fn set(&self, origin: &str, token: &str) -> Result<(), String>;
+    fn delete(&self, origin: &str) -> Result<(), String>;
+}
+
+/// Credentials held in memory: tests, and a profile that must not touch the
+/// system's store.
+#[derive(Default)]
+pub struct MemoryCredentials(Mutex<HashMap<String, String>>);
+
+impl Credentials for MemoryCredentials {
+    fn get(&self, origin: &str) -> Result<Option<String>, String> {
+        Ok(self.0.lock().unwrap().get(origin).cloned())
+    }
+    fn set(&self, origin: &str, token: &str) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(origin.to_owned(), token.to_owned());
+        Ok(())
+    }
+    fn delete(&self, origin: &str) -> Result<(), String> {
+        self.0.lock().unwrap().remove(origin);
+        Ok(())
+    }
+}
+
+/// One saved instance as the picker lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub origin: String,
+    /// The user signed in there, while a session is kept.
+    pub user: Option<User>,
+    /// The instance refused its last session.
+    pub expired: bool,
+}
+
+/// A live session the host keeps for an instance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub origin: String,
+    pub token: String,
+    pub user: User,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Entry {
+    /// Names this entry's storage ([`InstanceStore::storage`]).
+    #[serde(default)]
+    id: String,
+    origin: String,
+    #[serde(default)]
+    user: Option<User>,
+    #[serde(default)]
+    expired: bool,
+    /// Whether a token is in the credential store for it.
+    #[serde(default)]
+    signed_in: bool,
+    /// The fingerprint of that token ([`fingerprint`]).
+    #[serde(default)]
+    token_hash: Option<String>,
+}
+
+/// What the list keeps to know a token by: its SHA-256, in hex.
+fn fingerprint(token: &str) -> String {
+    Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// A random entry id: 32 hex digits.
+fn new_id() -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("the system has randomness");
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn is_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// A session [`InstanceStore::forget`] ended, to put back with
+/// [`InstanceStore::restore`] when ending it did not hold.
+pub struct Forgotten {
+    origin: String,
+    /// The entry it was ended for, and which ending it was.
+    entry: Option<String>,
+    ending: u64,
+    session: Option<Session>,
+    /// Whether the list or the credential store took it.
+    pub held: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Saved {
+    #[serde(default)]
+    instances: Vec<Entry>,
+    #[serde(default)]
+    current: Option<String>,
+    /// Origins whose credential the list no longer names, still to be
+    /// deleted from the credential store.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unused: Vec<String>,
+    /// Written from a list read with entries left out: the storage of
+    /// those may still be in use, so no later start reads it as whole.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    incomplete: bool,
+}
+
+impl Saved {
+    fn unused(&mut self, origin: &str) {
+        if !self.unused.iter().any(|unused| unused == origin) {
+            self.unused.push(origin.to_owned());
+        }
+    }
+}
+
+const FILE_VERSION: u32 = 1;
+
+#[derive(Serialize, Deserialize)]
+struct File {
+    version: u32,
+    #[serde(flatten)]
+    saved: Saved,
+}
+
+/// A list as read from its file.
+struct Read {
+    saved: Saved,
+    /// Every entry was read: the list names all the storage in use.
+    whole: bool,
+    /// An entry was given an id it did not have.
+    renamed: bool,
+}
+
+/// Reads a saved list leniently: an entry it cannot read is left out, so one
+/// bad entry does not hide the others; an unknown version reads as empty.
+fn read(text: &str) -> Read {
+    let unreadable = Read {
+        saved: Saved::default(),
+        whole: false,
+        renamed: false,
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+        return unreadable;
+    };
+    if value.get("version").and_then(serde_json::Value::as_u64) != Some(FILE_VERSION as u64) {
+        return unreadable;
+    }
+    let Some(items) = value.get("instances").and_then(serde_json::Value::as_array) else {
+        return unreadable;
+    };
+    let mut saved = Saved::default();
+    let mut whole = value.get("incomplete") != Some(&serde_json::Value::Bool(true));
+    let mut renamed = false;
+    for item in items {
+        let Ok(entry) = serde_json::from_value::<Entry>(item.clone()) else {
+            whole = false;
+            continue;
+        };
+        let Some(origin) = instance_origin(&entry.origin) else {
+            whole = false;
+            continue;
+        };
+        if saved.instances.iter().any(|known| known.origin == origin) {
+            // Its storage is another than the one kept, and still in use.
+            whole = false;
+            continue;
+        }
+        let id = if is_id(&entry.id) && !saved.instances.iter().any(|known| known.id == entry.id) {
+            entry.id.clone()
+        } else {
+            renamed = true;
+            new_id()
+        };
+        saved.instances.push(Entry {
+            id,
+            origin,
+            ..entry
+        });
+    }
+    saved.unused = value
+        .get("unused")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .filter_map(instance_origin)
+        .collect();
+    saved.current = value
+        .get("current")
+        .and_then(serde_json::Value::as_str)
+        .and_then(instance_origin)
+        .filter(|current| saved.instances.iter().any(|entry| &entry.origin == current));
+    Read {
+        saved,
+        whole,
+        renamed,
+    }
+}
+
+/// The saved instances and their sessions.
+pub struct InstanceStore {
+    path: Option<PathBuf>,
+    saved: Saved,
+    credentials: Arc<dyn Credentials>,
+    /// Tokens read from or written to the credential store this run.
+    tokens: HashMap<String, String>,
+    /// The list in memory differs from the file: a write failed.
+    dirty: bool,
+    /// Whether the list was read whole ([`Self::whole`]).
+    whole: bool,
+    /// The last ending [`Self::forget`] made, and the one each entry had.
+    endings: u64,
+    ended: HashMap<String, u64>,
+}
+
+impl InstanceStore {
+    /// Loads the list at `path` (`None`: keep it in memory only), and
+    /// deletes the credentials it lists as unused.
+    pub fn load(path: Option<PathBuf>, credentials: Arc<dyn Credentials>) -> Self {
+        let none = || Read {
+            saved: Saved::default(),
+            whole: true,
+            renamed: false,
+        };
+        let read = match path.as_deref().map(std::fs::read_to_string) {
+            None => none(),
+            Some(Ok(text)) => read(&text),
+            Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => none(),
+            Some(Err(error)) => {
+                log::warn!("hatch: the saved instances could not be read: {error}");
+                Read {
+                    whole: false,
+                    ..none()
+                }
+            }
+        };
+        let mut store = Self {
+            path,
+            saved: read.saved,
+            credentials,
+            tokens: HashMap::new(),
+            dirty: false,
+            whole: read.whole,
+            endings: 0,
+            ended: HashMap::new(),
+        };
+        if !read.whole {
+            // Nothing is written at this start (each write would drop the
+            // entries left out); the next change to the list says so.
+            store.saved.incomplete = true;
+            return store;
+        }
+        if read.renamed {
+            // Kept, so each start names an entry's storage the same.
+            let _ = store.commit_anyway(store.saved.clone());
+        }
+        for origin in store.saved.unused.clone() {
+            store.delete_unused(&origin);
+        }
+        store
+    }
+
+    /// Whether the list was read whole, or there was none: only then does
+    /// it name all the storage in use ([`Self::storage`]). A list that
+    /// could not be read, or had an entry left out, names some of it.
+    pub fn whole(&self) -> bool {
+        self.whole
+    }
+
+    /// The name of a saved instance's storage on this device: its entry's
+    /// id, new each time the instance is saved.
+    pub fn storage(&self, origin: &str) -> Option<String> {
+        self.find(origin).map(|entry| entry.id.clone())
+    }
+
+    /// Every saved instance's [`Self::storage`].
+    pub fn storages(&self) -> Vec<String> {
+        self.saved.instances.iter().map(|e| e.id.clone()).collect()
+    }
+
+    fn write(&self, saved: &Saved) -> Result<(), String> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        let file = File {
+            version: FILE_VERSION,
+            saved: saved.clone(),
+        };
+        let text = serde_json::to_vec_pretty(&file).expect("the list serializes");
+        write_private(path, &text)
+            .map_err(|error| format!("the saved instances were not written: {error}"))
+    }
+
+    /// Writes `saved`, then makes it the list; a failed write changes
+    /// nothing.
+    fn commit(&mut self, saved: Saved) -> Result<(), String> {
+        self.write(&saved)?;
+        self.saved = saved;
+        self.dirty = false;
+        Ok(())
+    }
+
+    /// Makes `saved` the list, then writes it; a failed write is tried
+    /// again with the next change, or [`Self::flush`].
+    fn commit_anyway(&mut self, saved: Saved) -> Result<(), String> {
+        self.saved = saved;
+        let written = self.write(&self.saved);
+        self.dirty = written.is_err();
+        if let Err(error) = &written {
+            log::warn!("hatch: {error}");
+        }
+        written
+    }
+
+    /// Writes the list again if a write failed.
+    pub fn flush(&mut self) {
+        if self.dirty {
+            let _ = self.commit_anyway(self.saved.clone());
+        }
+    }
+
+    /// The list with `origin`'s entry changed by `change`.
+    fn changed(&self, origin: &str, change: impl FnOnce(&mut Entry)) -> Saved {
+        let mut saved = self.saved.clone();
+        if let Some(entry) = saved.instances.iter_mut().find(|e| e.origin == origin) {
+            change(entry);
+        }
+        saved
+    }
+
+    fn find(&self, origin: &str) -> Option<&Entry> {
+        self.saved
+            .instances
+            .iter()
+            .find(|entry| entry.origin == origin)
+    }
+
+    /// The token kept for `origin`, read from the credential store once: the
+    /// one its entry names, never another.
+    fn token(&mut self, origin: &str) -> Option<String> {
+        if let Some(token) = self.tokens.get(origin) {
+            return Some(token.clone());
+        }
+        let entry = self.find(origin)?;
+        if !entry.signed_in {
+            return None;
+        }
+        let named = entry.token_hash.clone()?;
+        match self.credentials.get(origin) {
+            Ok(Some(token)) if valid_token(&token) && fingerprint(&token) == named => {
+                self.tokens.insert(origin.to_owned(), token.clone());
+                Some(token)
+            }
+            Ok(Some(_)) => {
+                log::warn!("hatch: the session kept for {origin} is not the one its entry names");
+                None
+            }
+            Ok(_) => None,
+            Err(error) => {
+                log::warn!("hatch: the session for {origin} could not be read: {error}");
+                None
+            }
+        }
+    }
+
+    pub fn contains(&self, origin: &str) -> bool {
+        self.find(origin).is_some()
+    }
+
+    /// The instance the host ran last.
+    pub fn current(&self) -> Option<&str> {
+        self.saved.current.as_deref()
+    }
+
+    /// Most recently used first.
+    pub fn list(&self) -> Vec<Listed> {
+        self.saved
+            .instances
+            .iter()
+            .map(|entry| Listed {
+                origin: entry.origin.clone(),
+                user: if entry.signed_in {
+                    entry.user.clone()
+                } else {
+                    None
+                },
+                expired: entry.expired,
+            })
+            .collect()
+    }
+
+    pub fn listed(&self, origin: &str) -> Option<Listed> {
+        self.list().into_iter().find(|entry| entry.origin == origin)
+    }
+
+    /// Saves a new instance, at the top of the list.
+    pub fn add(&mut self, origin: &str) -> Result<Listed, String> {
+        if self.find(origin).is_none() {
+            let mut saved = self.saved.clone();
+            saved.instances.insert(
+                0,
+                Entry {
+                    id: new_id(),
+                    origin: origin.to_owned(),
+                    user: None,
+                    expired: false,
+                    signed_in: false,
+                    token_hash: None,
+                },
+            );
+            self.commit(saved)?;
+        }
+        Ok(self.listed(origin).expect("just saved"))
+    }
+
+    /// Forgets an instance and its session; whether it was saved. Gone
+    /// from the list first, its token listed as unused, then deleted.
+    pub fn remove(&mut self, origin: &str) -> Result<bool, String> {
+        if self.find(origin).is_none() {
+            return Ok(false);
+        }
+        let mut saved = self.saved.clone();
+        saved.instances.retain(|entry| entry.origin != origin);
+        if saved.current.as_deref() == Some(origin) {
+            saved.current = None;
+        }
+        saved.unused(origin);
+        self.commit(saved)?;
+        self.tokens.remove(origin);
+        self.delete_unused(origin);
+        Ok(true)
+    }
+
+    /// The session kept for `origin`, while it has not ended.
+    pub fn session(&mut self, origin: &str) -> Option<Session> {
+        let entry = self.find(origin)?;
+        if entry.expired || !entry.signed_in {
+            return None;
+        }
+        let user = entry.user.clone()?;
+        let token = self.token(origin)?;
+        Some(Session {
+            origin: origin.to_owned(),
+            token,
+            user,
+        })
+    }
+
+    /// The token kept for `origin`, ended or not: what a removal revokes.
+    pub fn any_token(&mut self, origin: &str) -> Option<String> {
+        self.token(origin)
+    }
+
+    /// Keeps a new session for a saved instance. Returns the token it held
+    /// before (to revoke), or an error when the credential store or the
+    /// list refused it: then the session before it stays as it was.
+    pub fn set_session(
+        &mut self,
+        origin: &str,
+        token: &str,
+        user: User,
+    ) -> Result<Option<String>, String> {
+        self.keep_session(origin, token, user, false)
+    }
+
+    /// [`Self::set_session`], making the instance the current one in the
+    /// same write: a sign-in.
+    pub fn sign_in(
+        &mut self,
+        origin: &str,
+        token: &str,
+        user: User,
+    ) -> Result<Option<String>, String> {
+        self.keep_session(origin, token, user, true)
+    }
+
+    fn keep_session(
+        &mut self,
+        origin: &str,
+        token: &str,
+        user: User,
+        current: bool,
+    ) -> Result<Option<String>, String> {
+        if self.find(origin).is_none() {
+            return Err("the instance is not saved".into());
+        }
+        let before = self.token(origin);
+        // Where no session is named, the origin is listed as unused first:
+        // a token the credential store takes and the list then does not
+        // (refused, or the host stopped between the two) is deleted at the
+        // next start.
+        if self.find(origin).is_some_and(|entry| !entry.signed_in)
+            && !self.saved.unused.iter().any(|unused| unused == origin)
+        {
+            let mut pending = self.saved.clone();
+            pending.unused(origin);
+            self.commit(pending)?;
+        }
+        // The credential first: until the list names it, the token is used
+        // by nothing.
+        self.credentials.set(origin, token)?;
+        let mut saved = self.changed(origin, |entry| {
+            entry.user = Some(user);
+            entry.expired = false;
+            entry.signed_in = true;
+            entry.token_hash = Some(fingerprint(token));
+        });
+        saved.unused.retain(|unused| unused != origin);
+        if current {
+            make_current(&mut saved, origin);
+        }
+        if let Err(failure) = self.commit(saved) {
+            // The list still names the token before: put it back.
+            let undone = match &before {
+                Some(before) => self.credentials.set(origin, before),
+                None => self.credentials.delete(origin),
+            };
+            if let Err(error) = undone {
+                log::warn!("hatch: the session for {origin} could not be put back: {error}");
+            }
+            return Err(failure);
+        }
+        self.tokens.insert(origin.to_owned(), token.to_owned());
+        if let Some(id) = self.storage(origin) {
+            self.ended.remove(&id);
+        }
+        Ok(before.filter(|before| before != token))
+    }
+
+    /// Ends `origin`'s session at once, marked by `mark`; whether the list
+    /// or the credential store took it.
+    fn retire(&mut self, origin: &str, mark: impl FnOnce(&mut Entry)) -> bool {
+        self.tokens.remove(origin);
+        let mut saved = self.changed(origin, |entry| {
+            entry.signed_in = false;
+            entry.token_hash = None;
+            mark(entry);
+        });
+        saved.unused(origin);
+        let listed = self.commit_anyway(saved).is_ok();
+        let deleted = self.delete_unused(origin);
+        listed || deleted
+    }
+
+    /// The instance refused `token`: forget it and mark the session ended.
+    /// Whether it was the session kept (an older token changes nothing).
+    /// A token the instance refuses is of no use kept, so ending it here
+    /// is not reported further.
+    pub fn expire(&mut self, origin: &str, token: &str) -> bool {
+        if self.token(origin).as_deref() != Some(token) {
+            return false;
+        }
+        self.retire(origin, |entry| entry.expired = true);
+        true
+    }
+
+    /// Forgets the session after a sign-out; the instance stays saved.
+    pub fn forget(&mut self, origin: &str) -> Forgotten {
+        let session = self.session(origin);
+        let held = self.retire(origin, |entry| {
+            entry.user = None;
+            entry.expired = false;
+        });
+        self.endings += 1;
+        let entry = self.find(origin).map(|entry| entry.id.clone());
+        if let Some(entry) = &entry {
+            self.ended.insert(entry.clone(), self.endings);
+        }
+        Forgotten {
+            origin: origin.to_owned(),
+            entry,
+            ending: self.endings,
+            session,
+            held,
+        }
+    }
+
+    /// Puts back a session [`Self::forget`] ended that did not hold: the
+    /// list and the credential store still have it. Only into the entry it
+    /// was ended for, and only while that ending is the last change to its
+    /// session: nothing changes once it was signed in to again, or
+    /// removed (an entry saved since is another).
+    pub fn restore(&mut self, forgotten: Forgotten) {
+        let (Some(session), Some(id)) = (forgotten.session, forgotten.entry) else {
+            return;
+        };
+        let origin = forgotten.origin;
+        if self.ended.get(&id) != Some(&forgotten.ending)
+            || self
+                .find(&origin)
+                .is_none_or(|entry| entry.id != id || entry.signed_in)
+        {
+            return;
+        }
+        self.ended.remove(&id);
+        let saved = self.changed(&origin, |entry| {
+            entry.user = Some(session.user);
+            entry.signed_in = true;
+            entry.token_hash = Some(fingerprint(&session.token));
+        });
+        let _ = self.commit_anyway(saved);
+        self.tokens.insert(origin, session.token);
+    }
+
+    /// Makes `origin` the current instance, at the top of the list; an
+    /// error, and nothing changed, when the list cannot be written.
+    pub fn use_instance(&mut self, origin: &str) -> Result<(), String> {
+        let mut saved = self.saved.clone();
+        if make_current(&mut saved, origin) {
+            self.commit(saved)?;
+        }
+        Ok(())
+    }
+
+    /// Deletes the credential the list lists as unused for `origin`, and
+    /// stops listing it; whether it is deleted. One the list names again
+    /// is not deleted.
+    fn delete_unused(&mut self, origin: &str) -> bool {
+        let named = self.find(origin).is_some_and(|entry| entry.signed_in);
+        let deleted = !named
+            && match self.credentials.delete(origin) {
+                Ok(()) => true,
+                Err(error) => {
+                    log::warn!("hatch: the session for {origin} could not be deleted: {error}");
+                    false
+                }
+            };
+        if (named || deleted) && self.saved.unused.iter().any(|u| u == origin) {
+            let mut saved = self.saved.clone();
+            saved.unused.retain(|unused| unused != origin);
+            let _ = self.commit_anyway(saved);
+        }
+        deleted
+    }
+}
+
+/// Moves `origin` to the top of `saved` and makes it current; whether it
+/// is saved there.
+fn make_current(saved: &mut Saved, origin: &str) -> bool {
+    let Some(index) = saved
+        .instances
+        .iter()
+        .position(|entry| entry.origin == origin)
+    else {
+        return false;
+    };
+    let entry = saved.instances.remove(index);
+    saved.instances.insert(0, entry);
+    saved.current = Some(origin.to_owned());
+    true
+}
+
+/// Writes `bytes` to `path` through a temporary file in the same directory,
+/// readable by the user alone.
+pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(dir)?;
+    std::io::Write::write_all(&mut temporary, bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temporary
+            .as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    temporary.as_file().sync_all()?;
+    temporary.persist(path).map_err(|error| error.error)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(id: &str) -> User {
+        User {
+            id: id.into(),
+            name: "Ada".into(),
+            email: None,
+        }
+    }
+
+    fn store(dir: &Path, credentials: Arc<dyn Credentials>) -> InstanceStore {
+        InstanceStore::load(Some(dir.join("instances.json")), credentials)
+    }
+
+    #[test]
+    fn keeps_tokens_out_of_the_saved_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut saved = store(dir.path(), credentials.clone());
+        saved.add("https://a.example.com").unwrap();
+        saved
+            .set_session("https://a.example.com", "secret-token", user("u1"))
+            .unwrap();
+        saved.use_instance("https://a.example.com").unwrap();
+        let text = std::fs::read_to_string(dir.path().join("instances.json")).unwrap();
+        assert!(!text.contains("secret-token"));
+        assert_eq!(
+            credentials.get("https://a.example.com").unwrap().as_deref(),
+            Some("secret-token")
+        );
+
+        let mut again = store(dir.path(), credentials);
+        assert_eq!(again.current(), Some("https://a.example.com"));
+        let session = again.session("https://a.example.com").unwrap();
+        assert_eq!(session.token, "secret-token");
+        assert_eq!(session.user.id, "u1");
+    }
+
+    /// A list that names another session than the credential store holds
+    /// (an older list, or another copy's) pairs no user with that token.
+    #[test]
+    fn a_token_is_used_only_beside_the_entry_that_names_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut saved = store(dir.path(), credentials.clone());
+        saved.add("https://a.example.com").unwrap();
+        saved
+            .set_session("https://a.example.com", "t1", user("u1"))
+            .unwrap();
+        // Another copy signs in as someone else, and its list is not kept.
+        credentials.set("https://a.example.com", "t2").unwrap();
+        let mut again = store(dir.path(), credentials.clone());
+        assert_eq!(again.session("https://a.example.com"), None);
+        // The token the list names is used again.
+        credentials.set("https://a.example.com", "t1").unwrap();
+        let mut again = store(dir.path(), credentials);
+        assert_eq!(
+            again.session("https://a.example.com").unwrap().user.id,
+            "u1"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_change_the_list_cannot_take_changes_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut saved = store(dir.path(), credentials.clone());
+        saved.add("https://a.example.com").unwrap();
+        saved
+            .set_session("https://a.example.com", "t1", user("u1"))
+            .unwrap();
+        saved.add("https://c.example.com").unwrap();
+        let lock = |mode| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+        lock(0o500);
+        let added = saved.add("https://b.example.com");
+        let removed = saved.remove("https://a.example.com");
+        let signed = saved.sign_in("https://a.example.com", "t2", user("u2"));
+        let chosen = saved.use_instance("https://a.example.com");
+        lock(0o700);
+        assert!(added.is_err() && removed.is_err() && signed.is_err() && chosen.is_err());
+        let origins = |saved: &InstanceStore| {
+            saved
+                .list()
+                .iter()
+                .map(|listed| listed.origin.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            origins(&saved),
+            ["https://c.example.com", "https://a.example.com"]
+        );
+        // This run and the next keep the session before.
+        let session = saved.session("https://a.example.com").unwrap();
+        assert_eq!(
+            (session.token.as_str(), session.user.id.as_str()),
+            ("t1", "u1")
+        );
+        let mut again = store(dir.path(), credentials);
+        assert_eq!(
+            origins(&again),
+            ["https://c.example.com", "https://a.example.com"]
+        );
+        let session = again.session("https://a.example.com").unwrap();
+        assert_eq!(
+            (session.token.as_str(), session.user.id.as_str()),
+            ("t1", "u1")
+        );
+    }
+
+    /// Ending a session holds when either the list or the credential store
+    /// takes it.
+    #[cfg(unix)]
+    #[test]
+    fn an_ended_session_stays_ended_if_the_list_took_it() {
+        use std::os::unix::fs::PermissionsExt;
+        struct Locked(MemoryCredentials);
+        impl Credentials for Locked {
+            fn get(&self, origin: &str) -> Result<Option<String>, String> {
+                self.0.get(origin)
+            }
+            fn set(&self, origin: &str, token: &str) -> Result<(), String> {
+                self.0.set(origin, token)
+            }
+            fn delete(&self, _: &str) -> Result<(), String> {
+                Err("locked".into())
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = Arc::new(Locked(MemoryCredentials::default()));
+        let mut saved = store(dir.path(), credentials.clone());
+        saved.add("https://a.example.com").unwrap();
+        saved.add("https://b.example.com").unwrap();
+        for origin in ["https://a.example.com", "https://b.example.com"] {
+            saved.set_session(origin, "t1", user("u1")).unwrap();
+        }
+        // The list takes it: held, though the credential stays.
+        assert!(saved.forget("https://a.example.com").held);
+        assert_eq!(
+            store(dir.path(), credentials.clone()).session("https://a.example.com"),
+            None
+        );
+        // Neither takes it: not held, and putting it back restores it.
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
+        let forgotten = saved.forget("https://b.example.com");
+        assert!(!forgotten.held);
+        assert_eq!(saved.session("https://b.example.com"), None);
+        saved.restore(forgotten);
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(saved.session("https://b.example.com").unwrap().token, "t1");
+    }
+
+    /// Credentials whose delete fails while `locked` is set.
+    #[derive(Default)]
+    struct Lockable {
+        inner: MemoryCredentials,
+        locked: std::sync::atomic::AtomicBool,
+    }
+
+    impl Credentials for Lockable {
+        fn get(&self, origin: &str) -> Result<Option<String>, String> {
+            self.inner.get(origin)
+        }
+        fn set(&self, origin: &str, token: &str) -> Result<(), String> {
+            self.inner.set(origin, token)
+        }
+        fn delete(&self, origin: &str) -> Result<(), String> {
+            if self.locked.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("locked".into());
+            }
+            self.inner.delete(origin)
+        }
+    }
+
+    impl Lockable {
+        fn lock(&self, locked: bool) {
+            self.locked
+                .store(locked, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_session_is_put_back_only_into_the_entry_it_was_ended_for() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = Arc::new(Lockable::default());
+        credentials.lock(true);
+        let mut saved = store(dir.path(), credentials.clone());
+        let (a, b) = ("https://a.example.com", "https://b.example.com");
+        let unheld = |saved: &mut InstanceStore, origin: &str| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
+            let forgotten = saved.forget(origin);
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+            assert!(!forgotten.held);
+            forgotten
+        };
+        // Removed and saved again while its sign-out was under way: the
+        // new entry is another, and gets nothing of the old one's.
+        saved.add(a).unwrap();
+        saved.set_session(a, "t1", user("u1")).unwrap();
+        let forgotten = unheld(&mut saved, a);
+        assert!(saved.remove(a).unwrap());
+        saved.add(a).unwrap();
+        saved.restore(forgotten);
+        assert_eq!(saved.session(a), None);
+        assert_eq!(saved.listed(a).unwrap().user, None);
+        // Signed in to and out of again since: that later ending stands.
+        saved.add(b).unwrap();
+        saved.set_session(b, "t1", user("u1")).unwrap();
+        let forgotten = unheld(&mut saved, b);
+        saved.set_session(b, "t2", user("u2")).unwrap();
+        assert!(saved.forget(b).held);
+        saved.restore(forgotten);
+        assert_eq!(saved.session(b), None);
+        assert_eq!(store(dir.path(), credentials).session(b), None);
+    }
+
+    #[test]
+    fn a_credential_that_was_not_deleted_is_deleted_at_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = Arc::new(Lockable::default());
+        let mut saved = store(dir.path(), credentials.clone());
+        let (a, b) = ("https://a.example.com", "https://b.example.com");
+        for origin in [a, b] {
+            saved.add(origin).unwrap();
+            saved.set_session(origin, "t1", user("u1")).unwrap();
+        }
+        credentials.lock(true);
+        assert!(saved.remove(a).unwrap());
+        assert!(saved.forget(b).held);
+        assert_eq!(credentials.get(a).unwrap().as_deref(), Some("t1"));
+        // b is signed in to again before the next start: its credential is
+        // named again, and kept.
+        saved.set_session(b, "t2", user("u2")).unwrap();
+        credentials.lock(false);
+        let mut next = store(dir.path(), credentials.clone());
+        assert_eq!(credentials.get(a).unwrap(), None);
+        assert_eq!(next.session(b).unwrap().token, "t2");
+        let text = std::fs::read_to_string(dir.path().join("instances.json")).unwrap();
+        assert!(!text.contains("unused"), "{text}");
+    }
+
+    #[test]
+    fn a_new_session_the_list_never_names_is_deleted_at_the_next_start() {
+        /// Keeps the list as it is on disk when the token goes in: what a
+        /// host stopped right then would start from.
+        struct Stopping {
+            inner: MemoryCredentials,
+            list: PathBuf,
+            stopped: PathBuf,
+        }
+        impl Credentials for Stopping {
+            fn get(&self, origin: &str) -> Result<Option<String>, String> {
+                self.inner.get(origin)
+            }
+            fn set(&self, origin: &str, token: &str) -> Result<(), String> {
+                std::fs::copy(&self.list, &self.stopped).unwrap();
+                self.inner.set(origin, token)
+            }
+            fn delete(&self, origin: &str) -> Result<(), String> {
+                self.inner.delete(origin)
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = Arc::new(Stopping {
+            inner: MemoryCredentials::default(),
+            list: dir.path().join("instances.json"),
+            stopped: dir.path().join("stopped.json"),
+        });
+        let mut saved = store(dir.path(), credentials.clone());
+        saved.add("https://a.example.com").unwrap();
+        saved
+            .sign_in("https://a.example.com", "t1", user("u1"))
+            .unwrap();
+        // Signed in, the list names the token and no longer lists it unused.
+        let text = std::fs::read_to_string(dir.path().join("instances.json")).unwrap();
+        assert!(!text.contains("unused"), "{text}");
+        assert_eq!(
+            store(dir.path(), credentials.clone())
+                .session("https://a.example.com")
+                .unwrap()
+                .token,
+            "t1"
+        );
+        // Stopped as the token went in, the next start deletes it.
+        let mut restarted =
+            InstanceStore::load(Some(dir.path().join("stopped.json")), credentials.clone());
+        assert!(restarted.session("https://a.example.com").is_none());
+        assert_eq!(credentials.get("https://a.example.com").unwrap(), None);
+    }
+
+    #[test]
+    fn only_a_list_read_whole_names_all_storage() {
+        let dir = tempfile::tempdir().unwrap();
+        let credentials: Arc<dyn Credentials> = Arc::new(MemoryCredentials::default());
+        let at = |name: &str| InstanceStore::load(Some(dir.path().join(name)), credentials.clone());
+        // None yet: nothing is in use.
+        assert!(at("none.json").whole());
+        // One that cannot be read, or is not understood: some storage may
+        // be in use that it does not name.
+        std::fs::create_dir(dir.path().join("dir.json")).unwrap();
+        assert!(!at("dir.json").whole());
+        std::fs::write(dir.path().join("newer.json"), r#"{"version":2}"#).unwrap();
+        assert!(!at("newer.json").whole());
+        std::fs::write(dir.path().join("torn.json"), r#"{"version":1}"#).unwrap();
+        assert!(!at("torn.json").whole());
+        // Entries saved before ids get one, kept for the next start.
+        std::fs::write(
+            dir.path().join("old.json"),
+            r#"{"version":1,"instances":[{"origin":"https://a.example.com"}]}"#,
+        )
+        .unwrap();
+        let old = at("old.json");
+        assert!(old.whole());
+        let storage = old.storage("https://a.example.com").unwrap();
+        assert!(is_id(&storage));
+        assert_eq!(
+            at("old.json").storage("https://a.example.com"),
+            Some(storage)
+        );
+        // Two entries for one origin: the one dropped had storage too.
+        std::fs::write(
+            dir.path().join("twice.json"),
+            r#"{"version":1,"instances":[{"origin":"https://a.example.com"},{"origin":"https://a.example.com/"}]}"#,
+        )
+        .unwrap();
+        assert!(!at("twice.json").whole());
+        // ... but a list with an entry left out is not written over.
+        let damaged =
+            r#"{"version":1,"instances":[{"origin":"https://a.example.com"},{"origin":42}]}"#;
+        std::fs::write(dir.path().join("damaged.json"), damaged).unwrap();
+        assert!(!at("damaged.json").whole());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("damaged.json")).unwrap(),
+            damaged
+        );
+        // Nor is it at a start that would delete an unused credential ...
+        let unused =
+            r#"{"version":1,"instances":[{"origin":42}],"unused":["https://b.example.com"]}"#;
+        std::fs::write(dir.path().join("unused.json"), unused).unwrap();
+        credentials.set("https://b.example.com", "t").unwrap();
+        assert!(!at("unused.json").whole());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("unused.json")).unwrap(),
+            unused
+        );
+        assert_eq!(
+            credentials.get("https://b.example.com").unwrap().as_deref(),
+            Some("t")
+        );
+        // ... and once a change writes it, it is still not read whole.
+        let mut changed = at("unused.json");
+        changed.add("https://c.example.com").unwrap();
+        assert!(!at("unused.json").whole());
+    }
+
+    #[test]
+    fn lists_most_recent_first_and_once_per_origin() {
+        let mut saved = InstanceStore::load(None, Arc::new(MemoryCredentials::default()));
+        saved.add("https://a.example.com").unwrap();
+        saved.add("https://b.example.com").unwrap();
+        saved.add("https://a.example.com").unwrap();
+        let origins: Vec<_> = saved.list().into_iter().map(|e| e.origin).collect();
+        assert_eq!(origins, ["https://b.example.com", "https://a.example.com"]);
+        saved.use_instance("https://a.example.com").unwrap();
+        let origins: Vec<_> = saved.list().into_iter().map(|e| e.origin).collect();
+        assert_eq!(origins, ["https://a.example.com", "https://b.example.com"]);
+    }
+
+    #[test]
+    fn an_expired_session_is_marked_and_its_token_dropped() {
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut saved = InstanceStore::load(None, credentials.clone());
+        saved.add("https://a.example.com").unwrap();
+        saved
+            .set_session("https://a.example.com", "t1", user("u1"))
+            .unwrap();
+        // An older token refused changes nothing.
+        assert!(!saved.expire("https://a.example.com", "t0"));
+        assert!(saved.session("https://a.example.com").is_some());
+        assert!(saved.expire("https://a.example.com", "t1"));
+        assert_eq!(saved.session("https://a.example.com"), None);
+        let listed = saved.listed("https://a.example.com").unwrap();
+        assert!(listed.expired);
+        assert_eq!(listed.user, None);
+        assert_eq!(credentials.get("https://a.example.com").unwrap(), None);
+    }
+
+    #[test]
+    fn a_new_session_replaces_and_returns_the_old_token() {
+        let mut saved = InstanceStore::load(None, Arc::new(MemoryCredentials::default()));
+        saved.add("https://a.example.com").unwrap();
+        assert_eq!(
+            saved
+                .set_session("https://a.example.com", "t1", user("u1"))
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            saved
+                .set_session("https://a.example.com", "t2", user("u1"))
+                .unwrap()
+                .as_deref(),
+            Some("t1")
+        );
+        assert!(
+            saved
+                .set_session("https://unknown.example.com", "t", user("u"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn removing_forgets_the_session_and_the_current_instance() {
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut saved = InstanceStore::load(None, credentials.clone());
+        saved.add("https://a.example.com").unwrap();
+        saved
+            .set_session("https://a.example.com", "t1", user("u1"))
+            .unwrap();
+        saved.use_instance("https://a.example.com").unwrap();
+        assert!(saved.remove("https://a.example.com").unwrap());
+        assert!(!saved.remove("https://a.example.com").unwrap());
+        assert_eq!(saved.current(), None);
+        assert_eq!(credentials.get("https://a.example.com").unwrap(), None);
+        // Saved again, it holds nothing of the removed entry's session.
+        saved.add("https://a.example.com").unwrap();
+        assert_eq!(saved.any_token("https://a.example.com"), None);
+        assert!(!saved.expire("https://a.example.com", "t1"));
+        assert!(!saved.listed("https://a.example.com").unwrap().expired);
+    }
+
+    #[test]
+    fn a_damaged_list_keeps_what_it_can_read() {
+        let saved = read(
+            r#"{"version":1,"current":"https://b.example.com","instances":[
+                {"origin":"https://a.example.com"},
+                {"origin":"not an origin"},
+                {"origin":42},
+                {"origin":"https://A.example.com/"},
+                {"origin":"https://b.example.com","expired":true}
+            ]}"#,
+        );
+        // Not whole: the storage of an entry left out is still in use.
+        assert!(!saved.whole);
+        let saved = saved.saved;
+        let origins: Vec<_> = saved.instances.iter().map(|e| e.origin.as_str()).collect();
+        assert_eq!(origins, ["https://a.example.com", "https://b.example.com"]);
+        assert_eq!(saved.current.as_deref(), Some("https://b.example.com"));
+        let unreadable = read("{");
+        assert!(unreadable.saved.instances.is_empty() && !unreadable.whole);
+        let newer = read(r#"{"version":2,"instances":[{"origin":"https://a.example.com"}]}"#);
+        assert!(newer.saved.instances.is_empty() && !newer.whole);
+    }
+}

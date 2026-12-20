@@ -1,0 +1,52 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+license = "LicenseRef-Hatch"
+
+[workspace.dependencies]
+hatch-desktop-core = { path = "crates/core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+log = { version = "0.4", features = ["std"] }
+# The system's certificate roots and proxy settings, as the OS and the
+# platform UI use them (private CAs, proxies set only in the OS).
+reqwest = { version = "0.12", default-features = false, features = [
+  "json",
+  "rustls-tls-native-roots",
+  "system-proxy",
+] }
+tokio = { version = "1", features = [
+  "rt-multi-thread",
+  "time",
+  "sync",
+  "macros",
+] }
+getrandom = "0.3"
+tempfile = "3"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+# The macOS linker notes that a debug build's unwind tables are larger than
+# its compact table encodes; nothing to act on.
+linker_messages = "allow"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+# Proc macros load as dylibs while compiling; on this toolchain a stripped
+# proc-macro dylib fails to load ("mis-aligned LINKEDIT string pool").
+[profile.release.build-override]
+strip = false

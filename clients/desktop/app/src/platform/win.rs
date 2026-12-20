@@ -1,0 +1,523 @@
+//! Win32: a top-level window of the host's own whose child is the running
+//! engine's view, the Credential Manager, and the session check when the
+//! app is activated. Work for the UI thread is queued and the window is
+//! posted a message to run it.
+
+use crate::builtin;
+use crate::shell::DesktopHost;
+use hatch_desktop_core::chunks;
+use hatch_desktop_core::host::EngineStart;
+use hatch_desktop_core::store::Credentials;
+use nsh_engine::HostChannel;
+use nsh_platform_windows::{AppOptions, AppView};
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::ffi::c_void;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use windows::Win32::Foundation::{
+    ERROR_NOT_FOUND, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+};
+use windows::Win32::Security::Credentials::{
+    CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW,
+    CredWriteW,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
+    DispatchMessageW, GetClientRect, GetMessageW, IDC_ARROW, LoadCursorW, MB_ICONERROR, MB_OK,
+    MINMAXINFO, MSG, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW,
+    SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
+    ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_DESTROY,
+    WM_DPICHANGED, WM_GETMINMAXINFO, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN,
+    WS_OVERLAPPEDWINDOW,
+};
+use windows::core::{HSTRING, PCWSTR, PWSTR, w};
+
+pub const NAME: &str = "windows";
+
+/// Runs the queued work on the UI thread.
+const WM_RUN: u32 = WM_APP + 1;
+/// The window's smallest content size, in 96-DPI pixels.
+const MIN_SIZE: (i32, i32) = (720, 520);
+/// The most a generic credential's blob holds.
+const CREDENTIAL_CAPACITY: usize = 2560;
+
+type Work = Box<dyn FnOnce() + Send>;
+
+static MAIN: AtomicIsize = AtomicIsize::new(0);
+static QUEUE: Mutex<VecDeque<Work>> = Mutex::new(VecDeque::new());
+static EXIT_CODE: AtomicU8 = AtomicU8::new(0);
+
+struct MainWindow {
+    hwnd: HWND,
+    host: Arc<DesktopHost>,
+    engine: Option<Rc<AppView>>,
+}
+
+thread_local! {
+    static WINDOW: RefCell<Option<MainWindow>> = const { RefCell::new(None) };
+}
+
+fn main_hwnd() -> Option<HWND> {
+    match MAIN.load(Ordering::SeqCst) {
+        0 => None,
+        raw => Some(HWND(raw as *mut c_void)),
+    }
+}
+
+pub fn on_main(f: Work) {
+    QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(f);
+    if let Some(hwnd) = main_hwnd() {
+        // SAFETY: posting to a window of this process.
+        let _ = unsafe { PostMessageW(Some(hwnd), WM_RUN, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+fn run_queued() {
+    loop {
+        let next = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+        match next {
+            Some(work) => work(),
+            None => break,
+        }
+    }
+}
+
+/// Runs `f` with the window, unless it is gone or already in use: a
+/// message a Win32 call sends while the host works on the window is not
+/// one it needs to act on.
+fn with_window<R>(f: impl FnOnce(&mut MainWindow) -> R) -> Option<R> {
+    WINDOW.with(|window| window.try_borrow_mut().ok()?.as_mut().map(f))
+}
+
+/// Fits `view` to the client area of `parent`.
+fn fit(parent: HWND, view: HWND) {
+    let mut r = RECT::default();
+    // SAFETY: plain calls on windows of this thread.
+    unsafe {
+        let _ = GetClientRect(parent, &mut r);
+        let _ = MoveWindow(view, 0, 0, r.right - r.left, r.bottom - r.top, true);
+    }
+}
+
+pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
+    // No borrow is held across the Win32 calls below, which send messages
+    // to the window.
+    let Some((parent, old)) = with_window(|shown| (shown.hwnd, shown.engine.take())) else {
+        return;
+    };
+    if let Some(old) = old {
+        old.stop();
+        // SAFETY: the old view's window is a child of ours.
+        let _ = unsafe { DestroyWindow(old.hwnd()) };
+    }
+    let view = match AppView::new(
+        Some(parent),
+        AppOptions {
+            app_id: builtin::APP_ID.into(),
+            title: "Hatch".into(),
+            data_dir: Some(storage),
+            host: channel,
+            ..AppOptions::default()
+        },
+    ) {
+        Ok(view) => view,
+        Err(error) => {
+            // The engine before is gone and the host answers only the new
+            // one: no window to keep open. Say so, then quit.
+            log::error!("hatch: the platform UI's view was not made: {error}");
+            alert(&format!(
+                "Hatch cannot show the platform UI and will quit: {error}"
+            ));
+            quit(1);
+            return;
+        }
+    };
+    fit(parent, view.hwnd());
+    view.load(builtin::bundle(&start.role).into());
+    // SAFETY: plain calls on windows of this thread.
+    unsafe {
+        let _ = ShowWindow(view.hwnd(), SW_SHOW);
+        let _ = SetFocus(Some(view.hwnd()));
+    }
+    with_window(|shown| shown.engine = Some(view));
+}
+
+/// The running engine's view.
+fn engine_hwnd() -> Option<HWND> {
+    with_window(|shown| shown.engine.as_ref().map(|e| e.hwnd())).flatten()
+}
+
+/// Windows apps have no bundle id: the profile comes from the variable.
+pub fn bundle_id() -> Option<String> {
+    None
+}
+
+pub fn open_url(url: &str) -> bool {
+    // SAFETY: plain call with strings that live through it. The host passes
+    // only http, https, mailto and tel URLs (`contract::OPENABLE_SCHEMES`).
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(url),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // Above 32: it started.
+    result.0 as isize > 32
+}
+
+pub fn quit(code: u8) {
+    EXIT_CODE.store(code, Ordering::SeqCst);
+    on_main(Box::new(|| {
+        if let Some(hwnd) = main_hwnd() {
+            // SAFETY: our own top-level window, on its thread.
+            let _ = unsafe { DestroyWindow(hwnd) };
+        }
+    }));
+}
+
+pub fn fatal(message: &str) {
+    eprintln!("Hatch cannot start: {message}");
+    alert(&format!("Hatch cannot start: {message}"));
+}
+
+/// An error dialog, modal.
+fn alert(text: &str) {
+    // SAFETY: a modal message box with strings that live through it.
+    unsafe {
+        let _ = MessageBoxW(
+            None,
+            &HSTRING::from(text),
+            w!("Hatch"),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+/// The Credential Manager: an instance's token in generic credentials named
+/// `<service>:<origin>`, `<service>:<origin>#1` and so on, because one holds
+/// at most 2,560 bytes (`chunks`).
+struct CredentialManager {
+    service: String,
+}
+
+impl CredentialManager {
+    fn target(&self, origin: &str, record: usize) -> HSTRING {
+        match record {
+            0 => HSTRING::from(format!("{}:{origin}", self.service)),
+            n => HSTRING::from(format!("{}:{origin}#{n}", self.service)),
+        }
+    }
+
+    fn read(&self, origin: &str, record: usize) -> Result<Option<Vec<u8>>, String> {
+        let mut credential: *mut CREDENTIALW = std::ptr::null_mut();
+        // SAFETY: CredReadW fills `credential`, freed with CredFree below.
+        match unsafe {
+            CredReadW(
+                &self.target(origin, record),
+                CRED_TYPE_GENERIC,
+                None,
+                &mut credential,
+            )
+        } {
+            Ok(()) => {
+                // SAFETY: a credential CredReadW returned: its blob is
+                // `CredentialBlobSize` bytes.
+                let bytes = unsafe {
+                    let c = &*credential;
+                    let blob = if c.CredentialBlob.is_null() {
+                        Vec::new()
+                    } else {
+                        std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize)
+                            .to_vec()
+                    };
+                    CredFree(credential as *const c_void);
+                    blob
+                };
+                Ok(Some(bytes))
+            }
+            Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => Ok(None),
+            Err(error) => Err(format!("Credential Manager: {error}")),
+        }
+    }
+
+    fn write(&self, origin: &str, record: usize, blob: &[u8]) -> Result<(), String> {
+        let target = self.target(origin, record);
+        let mut name: Vec<u16> = target.iter().copied().chain([0]).collect();
+        let mut user: Vec<u16> = origin.encode_utf16().chain([0]).collect();
+        let credential = CREDENTIALW {
+            Type: CRED_TYPE_GENERIC,
+            TargetName: PWSTR(name.as_mut_ptr()),
+            UserName: PWSTR(user.as_mut_ptr()),
+            CredentialBlobSize: blob.len() as u32,
+            CredentialBlob: blob.as_ptr() as *mut u8,
+            Persist: CRED_PERSIST_LOCAL_MACHINE,
+            ..Default::default()
+        };
+        // SAFETY: the strings and the blob outlive the call, which copies them.
+        unsafe { CredWriteW(&credential, 0) }
+            .map_err(|error| format!("Credential Manager: {error}"))
+    }
+
+    fn remove(&self, origin: &str, record: usize) -> Result<(), String> {
+        // SAFETY: plain call with a string that lives through it.
+        match unsafe { CredDeleteW(&self.target(origin, record), CRED_TYPE_GENERIC, None) } {
+            Ok(()) => Ok(()),
+            Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => Ok(()),
+            Err(error) => Err(format!("Credential Manager: {error}")),
+        }
+    }
+}
+
+/// One origin's records in the Credential Manager.
+struct OriginRecords<'a> {
+    store: &'a CredentialManager,
+    origin: &'a str,
+}
+
+impl chunks::Records for OriginRecords<'_> {
+    fn read(&self, index: usize) -> Result<Option<Vec<u8>>, String> {
+        self.store.read(self.origin, index)
+    }
+    fn write(&self, index: usize, blob: &[u8]) -> Result<(), String> {
+        self.store.write(self.origin, index, blob)
+    }
+    fn remove(&self, index: usize) -> Result<(), String> {
+        self.store.remove(self.origin, index)
+    }
+}
+
+impl CredentialManager {
+    fn records<'a>(&'a self, origin: &'a str) -> OriginRecords<'a> {
+        OriginRecords {
+            store: self,
+            origin,
+        }
+    }
+}
+
+/// The secret in records that `chunks` writes and reads: a new one commits
+/// with its head, and a failed write leaves the one before.
+impl Credentials for CredentialManager {
+    fn get(&self, origin: &str) -> Result<Option<String>, String> {
+        let Some(secret) = chunks::load(&self.records(origin))? else {
+            return Ok(None);
+        };
+        String::from_utf8(secret)
+            .map(Some)
+            .map_err(|_| "the saved session is unreadable".to_owned())
+    }
+
+    fn set(&self, origin: &str, token: &str) -> Result<(), String> {
+        chunks::store(&self.records(origin), token.as_bytes(), CREDENTIAL_CAPACITY)
+    }
+
+    fn delete(&self, origin: &str) -> Result<(), String> {
+        chunks::erase(&self.records(origin))
+    }
+}
+
+pub fn credentials(service: &str) -> Arc<dyn Credentials> {
+    Arc::new(CredentialManager {
+        service: service.to_owned(),
+    })
+}
+
+fn scale(value: i32, dpi: u32) -> i32 {
+    value * dpi as i32 / 96
+}
+
+unsafe extern "system" fn main_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_RUN => {
+            run_queued();
+            LRESULT(0)
+        }
+        WM_SIZE => {
+            if let Some(view) = engine_hwnd() {
+                fit(hwnd, view);
+            }
+            LRESULT(0)
+        }
+        WM_SETFOCUS => {
+            // Keyboard focus belongs in the platform UI.
+            if let Some(view) = engine_hwnd() {
+                // SAFETY: a child window of this thread.
+                let _ = unsafe { SetFocus(Some(view)) };
+            }
+            LRESULT(0)
+        }
+        WM_ACTIVATEAPP if wparam.0 != 0 => {
+            // Back in the foreground: check the session ("The session").
+            let host = with_window(|shown| shown.host.clone());
+            if let Some(host) = host {
+                host.foreground();
+            }
+            // SAFETY: the default handling of the message.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_DPICHANGED => {
+            // SAFETY: `lparam` is the suggested window rectangle.
+            let r = unsafe { &*(lparam.0 as *const RECT) };
+            // SAFETY: plain call on our own window.
+            let _ = unsafe {
+                SetWindowPos(
+                    hwnd,
+                    None,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            };
+            // The child reads its scale on its next WM_SIZE, which a move
+            // to a display of the same pixel size does not send: resize it
+            // by a pixel and back.
+            if let Some(view) = engine_hwnd() {
+                let mut c = RECT::default();
+                // SAFETY: plain calls on windows of this thread.
+                unsafe {
+                    let _ = GetClientRect(hwnd, &mut c);
+                    let _ = MoveWindow(view, 0, 0, c.right + 1, c.bottom, false);
+                }
+                fit(hwnd, view);
+            }
+            LRESULT(0)
+        }
+        WM_GETMINMAXINFO => {
+            // SAFETY: `lparam` is the window's MINMAXINFO.
+            let info = unsafe { &mut *(lparam.0 as *mut MINMAXINFO) };
+            // SAFETY: plain call on our own window.
+            let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+            info.ptMinTrackSize = POINT {
+                x: scale(MIN_SIZE.0, dpi),
+                y: scale(MIN_SIZE.1, dpi),
+            };
+            LRESULT(0)
+        }
+        WM_CLOSE => {
+            // SAFETY: our own window, on its thread.
+            let _ = unsafe { DestroyWindow(hwnd) };
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            if let Some(engine) = with_window(|shown| shown.engine.take()).flatten() {
+                engine.stop();
+            }
+            MAIN.store(0, Ordering::SeqCst);
+            // SAFETY: plain call on this thread.
+            unsafe { PostQuitMessage(EXIT_CODE.load(Ordering::SeqCst) as i32) };
+            LRESULT(0)
+        }
+        // SAFETY: the default handling of the message.
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+fn make_window() -> Result<HWND, String> {
+    // SAFETY: registering a class and creating a window of this process.
+    unsafe {
+        let instance = GetModuleHandleW(None).map_err(|e| format!("the module handle: {e}"))?;
+        let class = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: CS_HREDRAW | CS_VREDRAW,
+            lpfnWndProc: Some(main_proc),
+            hInstance: HINSTANCE(instance.0),
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            lpszClassName: w!("HatchDesktopMain"),
+            ..Default::default()
+        };
+        if RegisterClassExW(&class) == 0 {
+            return Err("the window class was not registered".into());
+        }
+        let hwnd = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("HatchDesktopMain"),
+            w!("Hatch"),
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            None,
+            None,
+            Some(HINSTANCE(instance.0)),
+            None,
+        )
+        .map_err(|e| format!("the window was not made: {e}"))?;
+        // A first size for the content: 1200 by 800 at the window's scale.
+        let dpi = GetDpiForWindow(hwnd).max(96);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            scale(1200, dpi),
+            scale(800, dpi),
+            SWP_NOZORDER | SWP_NOACTIVATE | windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE,
+        );
+        Ok(hwnd)
+    }
+}
+
+pub fn run(host: Arc<DesktopHost>) -> ExitCode {
+    // What `run_app` does for its process and an embedding host does itself.
+    // SAFETY: process setup on the UI thread, before any window.
+    unsafe {
+        if let Err(error) =
+            SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+        {
+            log::warn!("hatch: per-monitor DPI awareness: {error}");
+        }
+        if let Err(error) = OleInitialize(None) {
+            log::warn!("hatch: OLE: {error}");
+        }
+    }
+    nsh_platform_windows::set_ui_sets(vec![nsh_base::registry()]);
+    let hwnd = match make_window() {
+        Ok(hwnd) => hwnd,
+        Err(error) => {
+            fatal(&error);
+            return ExitCode::FAILURE;
+        }
+    };
+    WINDOW.set(Some(MainWindow {
+        hwnd,
+        host: host.clone(),
+        engine: None,
+    }));
+    MAIN.store(hwnd.0 as isize, Ordering::SeqCst);
+    host.launch();
+    // SAFETY: plain calls and the message loop on the UI thread.
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetForegroundWindow(hwnd);
+        run_queued();
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))
+}

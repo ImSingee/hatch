@@ -208,12 +208,16 @@ WebView themselves. See [migration and rollout impact](browser-handoffs.md#remov
 
 Login/device/logout retain Better Auth's existing HTTP contract. Native callers
 use `/api/auth/device/code` and `/api/auth/device/token` with
-`client_id: "hatch-mobile"` or, for the macOS app, `"hatch-desktop"`;
-`/cli/authorize` labels the request **Hatch Mobile** or **Hatch for Mac**
+`client_id: "hatch-mobile"` or, for the desktop app (macOS and Windows),
+`"hatch-desktop"`; `/cli/authorize` labels the request **Hatch Mobile** or
+**Hatch Desktop**
 (`src/auth/device-clients.ts` lists the accepted clients). After approving a
 `hatch-desktop` request the page opens `hatch://` to bring the app back to the
 front; the link carries nothing, and the app still receives its session by
-polling.
+polling. Only the Tauri desktop app (`desktop/`) handles `hatch://` today: the
+NSH desktop host (`clients/desktop`) shares the **Hatch Desktop** label but
+registers no URL scheme yet, so after approving its request the user returns
+to it themselves, where polling has already finished the sign-in.
 Open only the same-instance verification URL in the system browser, honor polling
 intervals and pending/slow-down/denied/expired results, and keep the returned
 session token in secure storage scoped to the exact instance origin.
