@@ -1381,9 +1381,11 @@ it reads the declaration from the package header, which the verified
 signature covers.
 Step 2 is the NSH trust store, which App packages already use. The iOS
 client wires these into its start-up, cache and fallback
-(`clients/ios/HatchShellCore`, `PlatformUiPackages` and `InstanceTrust`).
-NSH's Swift `NshTrust.openPackage` records the build as it opens a package,
-so the iOS host opens a downloaded package first in a throwaway copy of the
+(`clients/ios/HatchShellCore`, `PlatformUiPackages` and `InstanceTrust`),
+and the Android client does the same in Kotlin
+(`clients/android/shell-core`, with the same names).
+NSH's `NshTrust.openPackage` records the build as it opens a package (in
+Swift and on Android), so each host opens a downloaded package first in a throwaway copy of the
 instance's trust store and opens it in the real one only once every check
 passed. NSH opens a store trusting no root, so the host keeps the roots of
 the last material it applied beside the store, to open its cached package

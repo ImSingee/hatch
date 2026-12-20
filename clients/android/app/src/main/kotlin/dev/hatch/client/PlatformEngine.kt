@@ -48,10 +48,10 @@ object BuiltInPlatformUi {
      * cache directory: the system may clear that while a package runs, which
      * a refresh would take for a revocation.
      */
-    fun packages(context: Context, origin: String) = File(context.noBackupFilesDir, "platform-ui-packages/${InstanceKeys.of(origin)}")
+    fun packages(context: Context, origin: String) = File(context.filesDir, "platform-ui-packages/${InstanceKeys.of(origin)}")
 
-    /** The instance's own files: its trust store (`InstanceTrust`, in `trust/`), shared with its Apps. */
-    fun instanceFiles(context: Context, origin: String) = File(context.noBackupFilesDir, "instances/${InstanceKeys.of(origin)}")
+    /** The instance's own files beside the saved list: its trust store (`InstanceTrust`, in `trust/`), shared with its Apps. */
+    fun instanceFiles(context: Context, origin: String) = File(context.filesDir, "instances/${InstanceKeys.of(origin)}")
 
     /** Every directory kept for an instance, which go with it. */
     fun directories(context: Context, origin: String) =
