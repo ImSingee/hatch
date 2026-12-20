@@ -1,0 +1,60 @@
+#!/bin/sh
+# Runs the engine tests (app/src/androidTest) on the connected device or
+# emulator (adb): what the app's NSH engine lets a package do under the grant
+# the shell gives each role, and that it runs packages needing any optional
+# runtime part the SDK records.
+#
+#   clients/android/scripts/test-device.sh
+#
+# Builds the fixtures (app/src/androidTest/fixtures) as signed packages with
+# the SDK's own nsh (Android's engine refuses bytecode another NSH release
+# compiled) and a throwaway root key made here, into the test's assets. The
+# grant probe declares what the built-in platform UI declares, so it needs
+# `scripts/build.sh prepare` first (this script runs it when the platform UI
+# is missing). Needs what scripts/build.sh needs, and adb.
+set -eu
+android="$(cd "$(dirname "$0")/.." && pwd)"
+native="$(cd "$android/../../mobile/native" && pwd)"
+nsh="$native/cli/nsh/bin/nsh"
+builtin="$android/build/assets/platform-ui/capabilities.json"
+[ -f "$builtin" ] && [ -x "$nsh" ] || "$android/scripts/build.sh" prepare
+
+work="$android/build/engine-test-fixtures"
+assets="$android/build/engine-test-assets"
+rm -rf "$work" "$assets"
+mkdir -p "$work/keys" "$assets"
+export NSH_CACHE="$work/cache"
+
+# A root of the tests' own, certifying a release key for the fixtures only.
+"$nsh" keygen "$work/keys/root" > /dev/null
+"$nsh" keygen "$work/keys/release" > /dev/null
+"$nsh" certify --root "$work/keys/root.secret" --key "$work/keys/release.pub" \
+  --apps 'dev.hatch.test.*' --days 1 --out "$work/keys/release.cert" > /dev/null
+cp "$work/keys/root.pub" "$assets/root.pub"
+
+publish() { # <fixture directory> <package name>
+  (cd "$1" && "$nsh" publish --key "$work/keys/release.secret" --cert "$work/keys/release.cert" \
+    --source-map none --out "$assets/$2.nshpkg" .)
+}
+
+# The grant probe, declaring the built-in platform UI's capabilities.
+mkdir -p "$work/grant-probe"
+cp "$android/app/src/androidTest/fixtures/grant-probe/App.tsx" "$work/grant-probe/"
+node -e '
+  const fs = require("fs");
+  const [builtin, out] = process.argv.slice(1);
+  fs.writeFileSync(out, JSON.stringify({
+    name: "Grant probe",
+    id: "dev.hatch.test.grant-probe",
+    version: "1.0.0",
+    build: 1,
+    capabilities: JSON.parse(fs.readFileSync(builtin, "utf8")),
+  }, null, 2));
+' "$builtin" "$work/grant-probe/nsh.json"
+publish "$work/grant-probe" grant-probe
+
+cp -R "$android/app/src/androidTest/fixtures/parts-probe" "$work/parts-probe"
+publish "$work/parts-probe" parts-probe
+
+cd "$android"
+./gradlew --no-daemon :app:connectedDebugAndroidTest

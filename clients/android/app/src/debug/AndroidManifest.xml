@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- The engine tests' screen (app/src/androidTest): debug builds only. -->
+        <activity
+            android:name=".EngineTestActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Hatch" />
+    </application>
+</manifest>

@@ -1,0 +1,377 @@
+package dev.hatch.shell
+
+import dev.hatch.app.core.HttpResponse
+import dev.hatch.app.core.Json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.test.runTest
+
+/**
+ * One engine's calls: what each role gets, and what the host does for a
+ * signed-in engine (sign-out, a refused token, the foreground check, the
+ * theme) and for the picker.
+ */
+class PlatformEngineHostTest {
+    class Events : EngineEvents {
+        val sent = mutableListOf<Pair<String, Any?>>()
+        val hellos = mutableListOf<Int?>()
+
+        override fun send(event: String, data: Any?) {
+            sent.add(event to data)
+        }
+
+        override fun helloReceived(contractMajor: Int?) {
+            hellos.add(contractMajor)
+        }
+
+        fun names() = sent.map { it.first }
+    }
+
+    class Services : ShellServices {
+        val opened = mutableListOf<Pair<String, Boolean>>()
+        val languages = mutableListOf<String?>()
+
+        override suspend fun open(url: String, inApp: Boolean): Boolean {
+            opened.add(url to inApp)
+            return true
+        }
+
+        override fun showLicenses() = true
+
+        override fun languageChanged(language: String?) {
+            languages.add(language)
+        }
+    }
+
+    private val origin = PlayedInstance.ORIGIN
+    private val instance = PlayedInstance()
+    private val http = FakeHttp { instance.answer(it) }
+    private val delegate = RecordingDelegate()
+    private val events = Events()
+    private val services = Services()
+
+    // A saved session for the instance.
+    private val storage =
+        MemoryStorage().apply {
+            records =
+                Json.stringify(
+                        mapOf(
+                            "version" to 1,
+                            "instances" to
+                                listOf(
+                                    mapOf(
+                                        "origin" to origin,
+                                        "user" to mapOf("id" to "u1", "name" to "Avery", "email" to null),
+                                        "expired" to false,
+                                    )
+                                ),
+                            "current" to origin,
+                        )
+                    )
+                    .toByteArray()
+            tokens[origin] = "token-1"
+        }
+
+    private lateinit var instances: InstanceHost
+
+    private fun CoroutineScope.setUp() {
+        instances = InstanceHost(storage, InstanceClient(http), this, VirtualClock(), allowLoopbackHttp = false)
+        instances.delegate = delegate
+    }
+
+    private fun CoroutineScope.engine(role: Role) =
+        PlatformEngineHost(role, instances, InstanceClient(http), events, services, "1.0", this)
+
+    /** An answer that must be an object. */
+    private suspend fun PlatformEngineHost.obj(call: HostCall, data: Any? = null): Map<String, Any?> =
+        assertNotNull(answer(call, data) as? Map<*, *>, "${call.wire}").obj()
+
+    @Test
+    fun aSignInDiesWithThePickerThatBeganIt() = runTest {
+        setUp()
+        val picker = engine(Role.Picker)
+        picker.start()
+        val attempt = instances.beginSignIn(origin)
+        assertNotNull(attempt["attemptId"], "$attempt")
+        picker.stop()
+        // The approval that lands afterwards switches nothing.
+        instance.polls.add(json(200, mapOf("access_token" to "token-late")))
+        instances.settled()
+        assertTrue(delegate.started.isEmpty())
+        assertEquals("token-1", storage.tokens[origin])
+    }
+
+    @Test
+    fun aSignInOutlivesAPickerTornDownWithItsScreen() = runTest {
+        setUp()
+        // The activity went away while the user approves in the browser:
+        // the approval still starts the instance once a screen is back.
+        val picker = engine(Role.Picker)
+        instances.beginSignIn(origin)
+        picker.stop(keepSignIn = true)
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        instances.settled()
+        assertEquals(listOf<Role>(Role.SignedIn(origin)), delegate.started)
+        assertEquals("token-2", storage.tokens[origin])
+    }
+
+    @Test
+    fun eachRoleGetsOnlyItsOwnCalls() = runTest {
+        setUp()
+        val picker = engine(Role.Picker)
+        val signedIn = engine(Role.SignedIn(origin))
+        for (call in HostCall.entries) {
+            // Every call the grant names is served to some role, or listed as not served by this host yet.
+            assertNotEquals(
+                call in picker.handled || call in signedIn.handled,
+                call in PlatformEngineHost.NOT_SERVED,
+                call.wire,
+            )
+            if (call.pickerOnly) assertFalse(call in signedIn.handled, call.wire)
+        }
+        assertTrue(HostCall.InstancesList in picker.handled)
+        assertFalse(HostCall.SessionSignOut in picker.handled)
+        assertFalse(HostCall.InstancesChoose in picker.handled)
+        assertTrue(HostCall.InstancesChoose in signedIn.handled)
+        // A call the engine may not make is refused before anything runs.
+        assertFailsWith<PlatformEngineHost.Refusal> { signedIn.answer(HostCall.InstancesList, null) }
+        assertEquals(listOf("url.open", "language", "licenses", "instances"), picker.obj(HostCall.Hello)["capabilities"])
+        assertEquals(
+            listOf("url.open", "session.signOut", "theme", "language", "licenses", "instances.choose"),
+            signedIn.obj(HostCall.Hello)["capabilities"],
+        )
+        assertEquals("android", picker.obj(HostCall.Hello)["host"].obj()["platform"])
+        // An App host call this host does not serve answers with the flat
+        // envelope of `docs/app-native-runtime.md`, not a rejection.
+        val opened = signedIn.obj(HostCall.NavOpen, mapOf("url" to "/apps/notes"))
+        assertEquals(false, opened["ok"])
+        assertEquals("unimplemented", opened["code"])
+        assertNotNull(opened["message"] as? String)
+        assertNull(opened["error"])
+    }
+
+    @Test
+    fun thePickerGetsNoSessionAndOnlyItHearsSignInsEnd() = runTest {
+        setUp()
+        val picker = engine(Role.Picker)
+        assertNull(picker.answer(HostCall.SessionGet, null))
+        picker.signInEnded("a1", "denied")
+        engine(Role.SignedIn(origin)).signInEnded("a1", "denied")
+        assertEquals(listOf("hatch.host.signIn.ended"), events.names())
+        // A stopped engine hears nothing more and answers nothing.
+        picker.stop()
+        picker.signInEnded("a2", "failed")
+        assertEquals(1, events.sent.size)
+        assertFailsWith<PlatformEngineHost.Refusal> { picker.answer(HostCall.InstancesList, null) }
+    }
+
+    @Test
+    fun signOutRevokesThenSignsTheEngineOutAndStartsThePicker() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        assertEquals("token-1", engine.obj(HostCall.SessionGet)["token"])
+        assertEquals(true, engine.obj(HostCall.SessionSignOut)["signedOut"])
+        assertEquals(listOf(origin), delegate.signedOut)
+        assertEquals(listOf("token-1"), instance.revoked)
+        // Revoked as the instance's own page would: with its origin.
+        val signOut = http.requests.first { path(it) == "/api/auth/sign-out" }
+        assertEquals(origin, signOut.headers["origin"])
+        assertNull(storage.tokens[origin])
+        assertEquals("hatch.host.session.changed", events.names().last())
+        assertNull(events.sent.last().second)
+        assertEquals(listOf<Role>(Role.Picker), delegate.started)
+        // Still saved, signed out.
+        val listed = (instances.list()["instances"] as List<*>).first().obj()
+        assertEquals(origin, listed["origin"])
+        assertNull(listed["user"])
+    }
+
+    @Test
+    fun anEngineHasItsAnswerBeforeItIsReplaced() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        engine.reply(
+            HostCall.SessionSignOut,
+            null,
+            resolve = { delegate.log.add("answered $it") },
+            reject = { throw AssertionError(it) },
+        )
+        assertEquals(2, delegate.log.size, "${delegate.log}")
+        assertTrue(delegate.log.first().startsWith("answered"), "${delegate.log}")
+        assertEquals("start Picker", delegate.log.last())
+        // A sign-in the picker began outlives the call: its approval still starts the instance.
+        val picker = engine(Role.Picker)
+        picker.reply(HostCall.SignInBegin, mapOf("origin" to origin), resolve = {}, reject = { throw AssertionError(it) })
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        instances.settled()
+        assertEquals(Role.SignedIn(origin), delegate.started.last())
+    }
+
+    @Test
+    fun aRefusedTokenEndsTheSessionOnlyWhenItIsTheSavedOne() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        // Another token, or another instance, changes nothing.
+        engine.answer(HostCall.SessionExpired, mapOf("origin" to origin, "token" to "older"))
+        engine.answer(HostCall.SessionExpired, mapOf("origin" to "https://other.example.test", "token" to "token-1"))
+        assertEquals(emptyList(), delegate.started)
+        // The origin as the UI writes it, spelled differently.
+        engine.answer(HostCall.SessionExpired, mapOf("origin" to "HTTPS://Hatch.Example.test:443", "token" to "token-1"))
+        assertEquals(listOf<Role>(Role.Picker), delegate.started)
+        assertNull(instances.sessionAnswer(origin))
+        assertEquals(true, (instances.list()["instances"] as List<*>).first().obj()["expired"])
+    }
+
+    @Test
+    fun theForegroundCheckEndsARefusedSessionAndKeepsOneWithoutAnswer() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        instance.statusFor["token-1"] =
+            json(200, mapOf("session" to mapOf("user" to mapOf("id" to "u1", "name" to "Avery Q", "email" to null))))
+        engine.checkSession()
+        assertEquals(listOf("hatch.host.session.changed"), events.names())
+        assertEquals("Avery Q", events.sent.last().second.obj()["user"].obj()["name"])
+        // The same user again: nothing to send.
+        engine.checkSession()
+        assertEquals(1, events.sent.size)
+        // No answer keeps the session.
+        http.answer = { null }
+        engine.checkSession()
+        assertEquals(emptyList(), delegate.started)
+        http.answer = { instance.answer(it) }
+        instance.statusFor["token-1"] = json(401, mapOf("code" to "unauthenticated"))
+        engine.checkSession()
+        assertEquals(listOf<Role>(Role.Picker), delegate.started)
+        assertNull(instances.sessionAnswer(origin))
+    }
+
+    @Test
+    fun theThemeIsTheInstancesAndTheNewestReadWins() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        engine.start()
+        val first = engine.obj(HostCall.ThemeGet)
+        assertEquals(true, first["ok"])
+        assertEquals("#111111", first["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
+        instance.theme = json(200, mapOf("appearance" to "light", "key" to "k2", "theme" to PlayedInstance.theme("#222222")))
+        engine.answer(HostCall.ThemeChanged, null)
+        val second = engine.obj(HostCall.ThemeGet)
+        assertEquals("#222222", second["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
+        assertEquals(listOf("hatch.theme", "hatch.theme"), events.names())
+        // Two reads under way: the older one's answer never shows over the newer.
+        instance.theme = json(200, mapOf("theme" to PlayedInstance.theme("#333333")))
+        engine.answer(HostCall.ThemeChanged, null)
+        instance.theme = json(200, mapOf("theme" to PlayedInstance.theme("#444444")))
+        engine.answer(HostCall.ThemeChanged, null)
+        val newest = engine.obj(HostCall.ThemeGet)
+        assertEquals("#444444", newest["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
+        assertEquals(3, events.sent.size)
+        // An answer that is no theme keeps the one shown.
+        instance.theme = json(200, mapOf("theme" to "dark"))
+        engine.answer(HostCall.ThemeChanged, null)
+        engine.answer(HostCall.ThemeGet, null)
+        assertEquals(3, events.sent.size)
+        // The picker has no instance to read a theme from.
+        val picker = engine(Role.Picker)
+        picker.start()
+        assertFailsWith<PlatformEngineHost.Refusal> { picker.answer(HostCall.ThemeChanged, null) }
+        assertTrue("theme" in picker.obj(HostCall.ThemeGet))
+        assertNull(picker.obj(HostCall.ThemeGet)["theme"])
+    }
+
+    @Test
+    fun opensOnlyLinksTheUiMayOpen() = runTest {
+        setUp()
+        val engine = engine(Role.Picker)
+        for ((url, opened) in
+            listOf(
+                "https://hatch.example.test/cli/authorize?user_code=AB" to true,
+                "mailto:a@example.test" to true,
+                "tel:+15550100" to true,
+                "javascript:alert(1)" to false,
+                "file:///etc/hosts" to false,
+                "intent://scan/#Intent;scheme=zxing;end" to false,
+                "hatch://open" to false,
+                "not a url" to false,
+            )) {
+            assertEquals(opened, engine.obj(HostCall.UrlOpen, mapOf("url" to url, "mode" to "browser"))["opened"], url)
+        }
+        engine.answer(HostCall.UrlOpen, mapOf("url" to "mailto:a@example.test", "mode" to "inApp"))
+        engine.answer(HostCall.UrlOpen, mapOf("url" to "https://example.test/", "mode" to "inApp"))
+        // In the app only for web pages.
+        assertEquals(listOf(false, true), services.opened.takeLast(2).map { it.second })
+    }
+
+    @Test
+    fun theGrantIsTheBuiltInOneNarrowedForTheRole() {
+        // The grant the app ships, as `nsh build` wrote it (`clients/android/scripts/build.sh prepare`).
+        val builtIn = Repo.platformUi("capabilities.json").readBytes()
+        fun read(text: String) = (Json.parse(text) as Map<*, *>).obj()
+        val original = read(String(builtIn))
+        val picker = read(PlatformGrant.narrowed(builtIn, Role.Picker))
+        assertEquals(emptyList<Any?>(), picker["network"].obj()["hosts"])
+        assertEquals(emptyList<Any?>(), picker["network"].obj()["http"])
+        assertNull(picker["webview"])
+        // Each grant names exactly the calls the role is handled for: the
+        // picker gets no signed-in call, neither role a call not served.
+        val builtInCalls = original["host"] as List<*>
+        for (role in listOf(Role.Picker, Role.SignedIn("https://hatch.example.com"))) {
+            val granted = read(PlatformGrant.narrowed(builtIn, role))["host"] as List<*>
+            val handled = PlatformEngineHost.handled(role).map { it.wire }
+            assertEquals(handled.toSet(), granted.toSet(), "$role")
+            assertEquals(builtInCalls.filter { it in handled }, granted, "$role")
+        }
+        val pickerCalls = picker["host"] as List<*>
+        assertTrue("hatch.host.instances.list" in pickerCalls)
+        for (absent in
+            listOf(
+                "hatch.host.session.signOut",
+                "hatch.host.instances.choose",
+                "hatch.host.theme.changed",
+                "hatch.host.apps.open",
+                "hatch.host.widgets.units",
+                "hatch.host.camera.capture",
+                "hatch.host.push.get",
+            )) {
+            assertFalse(absent in pickerCalls, absent)
+        }
+        // Only the instance itself: its scheme, host and port, never the
+        // whole host. The host as NSH reads requests: an `xn--` name as
+        // written, an IPv6 address in brackets, no trailing dot.
+        for ((origin, host, scheme, port) in
+            listOf(
+                listOf("http://127.0.0.1:3000", "127.0.0.1", "http", 3000),
+                listOf("https://xn--bcher-kva.example", "xn--bcher-kva.example", "https", 443),
+                listOf("https://hatch.example.com.", "hatch.example.com", "https", 443),
+                listOf("https://[2001:db8::1]:8443", "[2001:db8::1]", "https", 8443),
+            )) {
+            val network = read(PlatformGrant.narrowed(builtIn, Role.SignedIn(origin as String)))["network"].obj()
+            assertEquals(emptyList<Any?>(), network["hosts"], origin)
+            val rules = network["http"] as List<*>
+            assertEquals(1, rules.size, origin)
+            val rule = rules[0].obj()
+            assertEquals(host, rule["host"], origin)
+            assertEquals(listOf(scheme), rule["schemes"], origin)
+            assertEquals(port, (rule["port"] as Number).toInt(), origin)
+        }
+        val signedIn = read(PlatformGrant.narrowed(builtIn, Role.SignedIn("http://127.0.0.1:3000")))
+        assertNotNull(signedIn["webview"])
+        val calls = signedIn["host"] as List<*>
+        assertFalse(calls.any { call -> HostCall.entries.first { it.wire == call }.pickerOnly })
+        assertTrue("hatch.host.instances.choose" in calls)
+        assertFalse("hatch.host.apps.open" in calls)
+        // Everything else is the built-in grant as it is.
+        for (key in original.keys - setOf("network", "webview", "host")) {
+            assertEquals(Json.stringify(original[key]), Json.stringify(signedIn[key]), key)
+        }
+        assertEquals(original.keys, signedIn.keys)
+        assertFailsWith<PlatformGrant.Unreadable> { PlatformGrant.narrowed("[]".toByteArray(), Role.Picker) }
+    }
+}
