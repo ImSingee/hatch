@@ -1415,6 +1415,10 @@ within 20 seconds counts as not started.
 - Keep the cached package while a fetch fails for a transient reason (see
   below). Drop it when the instance answers definitely that it has none, or
   when it no longer passes the checks.
+- A cached file whose bytes no longer match its digest was damaged on
+  disk, which says nothing about the instance's package: delete it and
+  download the package again, without refusing its digest. The desktop
+  host does this; the iOS host opens the file in the trust store as it is.
 
 ### Starting it
 

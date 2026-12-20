@@ -118,7 +118,8 @@ copy. A revocation of the package that runs restarts the engine on the
 built-in copy at once. NSH 0.10.1 reports an engine that failed to start
 only in its development build, so a package that does not call `hello`
 within 20 seconds counts as not started: its digest is refused and the
-built-in copy starts.
+built-in copy starts. A cached file damaged on disk is not a refusal: it
+is deleted and downloaded again.
 
 Every engine runs under the built-in copy's grant, narrowed for its role:
 each names only the host calls its role is answered, the picker reaches

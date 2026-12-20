@@ -15,6 +15,7 @@ use crate::instance::PackageError;
 use crate::trust::{InstanceTrust, RuntimeTrust, Unverified, write_whole};
 use crate::ui_package::{HostTerms, PackageInfo, refusal};
 use serde_json::{Value, json};
+use sha2::Digest as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -285,11 +286,39 @@ impl PlatformUiPackages {
         }
     }
 
+    /// The bytes of the package of `info` as they were accepted. A file
+    /// that is no longer them (damaged on disk) is no verdict on the
+    /// instance's package: it is deleted, the package is no longer the
+    /// cached one, and the next refresh downloads it again.
+    fn read(&self, key: &str, info: &PackageInfo) -> Option<Vec<u8>> {
+        let file = self.file(key, &info.sha256);
+        let bytes = std::fs::read(&file).ok()?;
+        let digest: String = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if bytes.len() as u64 == info.size && digest == info.sha256 {
+            return Some(bytes);
+        }
+        log::warn!(
+            "hatch: the cached platform UI {} is damaged; it is downloaded again",
+            info.version
+        );
+        if self
+            .cached(key)
+            .is_some_and(|cached| cached.sha256 == info.sha256)
+        {
+            self.drop_cached(key);
+        }
+        let _ = std::fs::remove_file(file);
+        None
+    }
+
     /// Whether the store and checks 3 to 5 still take the package of
-    /// `info`; `None` when its file is gone or the store could not be
-    /// asked.
+    /// `info`; `None` when its file is gone or damaged, or the store could
+    /// not be asked.
     fn check(&self, key: &str, info: &PackageInfo, accepted_builds: bool) -> Option<bool> {
-        let bytes = std::fs::read(self.file(key, &info.sha256)).ok()?;
+        let bytes = self.read(key, info)?;
         match self.open(key, info, &bytes, accepted_builds) {
             Ok(_) => Some(true),
             Err(Unverified::Refused(why)) => {
@@ -314,7 +343,7 @@ impl PlatformUiPackages {
         let _guard = self.lock();
         self.prune(key);
         let info = self.cached(key)?;
-        let bytes = std::fs::read(self.file(key, &info.sha256)).ok()?;
+        let bytes = self.read(key, &info)?;
         match self.open(key, &info, &bytes, true) {
             Ok(loaded) => Some(Arc::new(ChosenPackage { info, loaded })),
             Err(Unverified::Refused(why)) => {

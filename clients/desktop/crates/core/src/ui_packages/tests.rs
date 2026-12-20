@@ -5,7 +5,6 @@ use super::*;
 use crate::trust::tests::{Keys, host_profile};
 use crate::ui_grant::tests::{grant_named, vectors};
 use crate::ui_package::NSH_APP_ID;
-use sha2::Digest as _;
 
 pub fn version(build: u64) -> String {
     format!("0.1.{build}+hostapi.1.1.30741956de20")
@@ -216,6 +215,35 @@ fn a_package_that_fails_a_check_is_neither_cached_nor_downloaded_again() {
     };
     block_on(next.refresh(KEY, &source, None)).unwrap();
     assert_eq!(source.downloads(), 3);
+}
+
+/// A cached file damaged on disk says nothing about the instance's
+/// package: the built-in copy starts, and the package is downloaded again
+/// instead of being refused.
+#[test]
+fn a_damaged_cache_is_downloaded_again_not_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let packages = packages(root.path());
+    let source = FakeSource::new();
+    let served = source.serve(1, json!({}));
+    block_on(packages.refresh(KEY, &source, None)).unwrap();
+    let file = root
+        .path()
+        .join("platform-ui")
+        .join(KEY)
+        .join(format!("{}.nshpkg", served.sha256));
+    let mut bytes = std::fs::read(&file).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 0xff;
+    std::fs::write(&file, bytes).unwrap();
+
+    assert!(packages.choose(KEY).is_none());
+    assert_eq!(
+        block_on(packages.refresh(KEY, &source, None)),
+        Ok(Refreshed::Staged)
+    );
+    assert_eq!(source.downloads(), 2);
+    assert_eq!(packages.choose(KEY).map(|c| c.info.clone()), Some(served));
 }
 
 #[test]
