@@ -101,12 +101,18 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /** When the running engine checks its instance's package and trust material. */
     private var schedule: RefreshSchedule? = null
 
-    /** Whether the device was online at the last change: a check runs when it comes back. */
-    private var online = true
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+
+    /**
+     * Whether the device was online at the last change: a check runs when it
+     * comes back. Read at launch, so a launch offline checks once a network
+     * arrives (the callback reports one that is there at once).
+     */
+    private var online = connectivity?.activeNetwork != null
 
     init {
         instances.delegate = this
-        app.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+        connectivity?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     main.post { networkChanged(true) }
@@ -230,7 +236,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         val role = engine.role as? Role.SignedIn ?: return
         val running = engine.running ?: return
         if (this.engine !== engine) return
-        packages?.refuse(role.origin, running.sha256)
+        packages?.let { packages -> scope.launch { packages.refuse(role.origin, running.sha256) } }
         // The built-in copy, not another package staged meanwhile: that one runs from the next start.
         start(role, builtIn = true)
     }

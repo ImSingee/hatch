@@ -1362,10 +1362,11 @@ this order:
    runtime is incompatible: the host runs its cached package if that still
    passes, else its built-in copy ("Fallback"). Once the platform builds
    with a newer NSH release, a host on an older one keeps doing so until
-   it is updated. Opening a package records nothing: the host records its
-   build as accepted (`TrustStore::accept`) only once every check below has
-   passed and the package replaces the cached one, so a build that a later
-   check refuses never makes the store refuse the cached package. The id is
+   it is updated. The host records a build as accepted only once every
+   check below has passed and the package replaces the cached one, so a
+   build that a later check refuses never makes the store refuse the cached
+   package. Because opening a package in a store records its build there
+   (see below), the host makes this check in a throwaway copy of the store. The id is
    the same on every instance, so trust state never crosses instances: one
    instance's builds say nothing about another's.
 3. **Identity.** The verified package's id is exactly
@@ -1427,8 +1428,9 @@ copy.
 ### Caching it
 
 - Keep the last package that passed every check, with its description,
-  per instance (the instance's origin). Keep it in the host's own cache
-  directory, never shared with another instance.
+  per instance (the instance's origin). Keep it in the host's own storage,
+  never shared with another instance: the iOS client keeps it in its caches
+  directory, the Android client in its app files (`filesDir`).
 - Download into a staging file and verify it there. Move it into the cache,
   and record its build as accepted in the trust store, only after every
   check passed; never start or cache an unverified file.
@@ -1494,7 +1496,7 @@ instance's API. Only the host contract decides whether it can run.
 
 | What happened                                                                                                   | Run                                                       | The cached package      |
 | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------- |
-| `PLATFORM_UI_UNAVAILABLE`, or `unimplemented` (an instance older than the method)                               | the built-in copy                                         | drop it for this origin |
+| `PLATFORM_UI_UNAVAILABLE`, `not_found`, or `unimplemented` (an instance older than the method)                  | the built-in copy                                         | drop it for this origin |
 | The instance unreachable, a timeout, a broken stream, `PLATFORM_UI_CHANGED` or another retryable error          | the cached package if it passes the checks, else built-in | keep it                 |
 | A check failed (bytes, signature, identity, host contract, capabilities), or the UI refused the host at `hello` | the cached package if it still passes, else built-in      | drop it if it fails too |
 | The engine failed to start the instance's package                                                               | the built-in copy                                         | drop it                 |

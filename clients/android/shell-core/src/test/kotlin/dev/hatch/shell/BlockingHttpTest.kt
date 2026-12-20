@@ -8,6 +8,7 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -38,6 +39,11 @@ class BlockingHttpTest {
     }
 
     private val executor = Executors.newCachedThreadPool()
+
+    @AfterTest
+    fun stopThreads() {
+        executor.shutdownNow()
+    }
 
     @Test
     fun aCancelledCallerCutsOffItsRequest() = runBlocking {
@@ -86,6 +92,11 @@ class BlockingHttpTest {
 /** The instance's platform UI package and trust material, fetched as [BlockingHttp] fetches. */
 class InstancePackageSourceTest {
     private val executor = Executors.newCachedThreadPool()
+
+    @AfterTest
+    fun stopThreads() {
+        executor.shutdownNow()
+    }
 
     /** A download the instance trickles out ends at its deadline, and its request is cut off: a check never hangs. */
     @Test
