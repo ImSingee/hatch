@@ -1218,7 +1218,11 @@ host's background limit applies); Close, there or in its row's menu, ends
 it. When the window narrows past two columns (a foldable closed, a
 smaller iPad window), the App keeps running out of sight and shows beside
 again once there is room. An App the host ended stays beside, saying why,
-with Open to start it again.
+with Open to start it again; one that also left the list leaves beside. A
+Close the host could not do leaves the App running beside, unless another
+App went there meanwhile. An App the host shows outside the UI
+(`presentation: 'external'`) is not offered beside, and one that opens
+that way leaves it.
 
 An App's details, as the Mobile app's App page shows them, are pushed from
 a pinned App's menu on the Desk and from an App's row menu: its icon, name

@@ -742,3 +742,61 @@ test('opens an App beside on either side of a fold, and keeps it until the user 
   await app.waitFor('label:Open in browser');
   expect(app.shows('label:Open beside')).toBe(false);
 });
+
+test('keeps an App beside only while it shows there', async () => {
+  let sessions = 0;
+  let failClose = true;
+  let listed: readonly unknown[] | null = APPS;
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 1180,
+    height: 820,
+    network: network(undefined, () => listed),
+    host: host(['apps.open', 'apps.attach', 'apps.close'], {
+      'hatch.host.apps.open': (data: { appId: string }) => ({
+        sessionId: `s${++sessions}`,
+        // The host shows Seed swap in a window of its own.
+        presentation: data.appId === 'a1' ? 'external' : 'embedded',
+      }),
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': () => {
+        if (failClose) throw new Error('The host timed out.');
+        return null;
+      },
+    }),
+  });
+  await app.waitFor('label:Apps');
+  await app.press('label:Apps');
+  await app.waitFor('text:Harvest log');
+  await app.longPress('text:Harvest log');
+  await app.press('label:Open beside');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  // The host could not close it: it runs as before, beside again.
+  await app.press('label:Close Harvest log');
+  await app.waitFor('text:Could not close the App');
+  await app.waitUntil(() => app.shows('label:Hide Harvest log'));
+  expect(app.shows('label:Harvest log, Running')).toBe(true);
+  // An App the host shows outside the UI does not go beside.
+  await app.longPress('text:Seed swap');
+  await app.press('label:Open beside');
+  await app.waitUntil(() => calls(app, 'apps.open').length === 2);
+  await app.waitUntil(() => !app.shows('label:Hide Seed swap'));
+  await app.longPress('text:Seed swap');
+  await app.waitFor('label:Open in browser');
+  expect(app.shows('label:Open beside')).toBe(false);
+  await app.press('label:Open in browser');
+  // An App beside that left the list, once the host ended it: no longer
+  // beside.
+  await app.longPress('text:Harvest log');
+  await app.press('label:Open beside');
+  await app.waitUntil(() => app.shows('label:Hide Harvest log'));
+  await app.host.send('hatch.host.apps.closed', {
+    sessionId: 's1',
+    reason: 'crashed',
+  });
+  await app.waitFor('text:Harvest log stopped unexpectedly');
+  listed = APPS.filter((listedApp) => listedApp.id !== 'a2');
+  await app.press('label:Refresh');
+  await app.waitUntil(() => !app.shows('label:Hide Harvest log'));
+  failClose = false;
+});

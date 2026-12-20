@@ -80,7 +80,9 @@ function openErrorText(code: string): string {
 export type AppActions = {
   state: AppsState;
   open: (app: AppSummary) => void;
-  close: (app: AppSummary) => void;
+  /** Resolves whether the App closed: when the host could not close it,
+   * it runs as before, and the user was told. */
+  close: (app: AppSummary) => Promise<boolean>;
   showAgain: (app: AppSummary) => void;
   inBrowser: (app: AppSummary) => void;
 };
@@ -240,7 +242,7 @@ export function Detail(props: {
                   kind="subtle"
                   size="sm"
                   icon={IconX}
-                  onPress={() => close(current)}
+                  onPress={() => void close(current)}
                 />
               </View>
             )}
@@ -268,12 +270,15 @@ export function appActions(ctx: Ctx, state: AppsState): AppActions {
   return {
     state,
     open: (app) => state.open(app),
-    close: (app) => {
-      state.close(app).catch((error) => {
-        if (!isCancelled(error))
-          Toast.error(t('apps.closeFailed'), errorText(error));
-      });
-    },
+    close: (app) =>
+      state.close(app).then(
+        () => true,
+        (error) => {
+          if (!isCancelled(error))
+            Toast.error(t('apps.closeFailed'), errorText(error));
+          return false;
+        },
+      ),
     showAgain: (app) => {
       state
         .showAgain(app)
@@ -483,7 +488,7 @@ function AppList(props: {
               label: t('apps.close'),
               icon: IconX,
               destructive: true,
-              onPress: () => actions.close(app),
+              onPress: () => void actions.close(app),
             },
           ]
         : [],
@@ -494,7 +499,11 @@ function AppList(props: {
           disabled: !app.live,
           onSelect: () => select(app.id),
         },
-        ...(beside.room() && state.hostApps?.attach
+        // Not for an App the host shows outside the UI: there is no view
+        // of it to show beside.
+        ...(beside.room() &&
+        state.hostApps?.attach &&
+        !(running && session.presentation === 'external')
           ? [
               {
                 label: t('apps.openBeside'),
@@ -522,7 +531,7 @@ function AppList(props: {
                 label: running ? t('apps.close') : t('apps.cancelOpening'),
                 icon: IconX,
                 destructive: running,
-                onSelect: () => actions.close(app),
+                onSelect: () => void actions.close(app),
               },
             ]
           : []),

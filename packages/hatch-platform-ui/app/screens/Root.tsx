@@ -22,8 +22,16 @@ import {
   signal,
 } from '@hatch/ui';
 import type { LibraryLabels } from '@hatch/ui';
-import { cleanup, computed, platform, untracked, windowSize } from 'nsh';
+import {
+  cleanup,
+  computed,
+  effect,
+  platform,
+  untracked,
+  windowSize,
+} from 'nsh';
 import type { PaneFold } from '@hatch/ui/surfaces';
+import { sessionOf } from '../core/app-sessions';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
@@ -216,10 +224,17 @@ function Signed(props: {
       actions: {
         ...actions,
         // Closed by the user, from its row or beside: no longer beside.
-        // (One the host ended stays, saying why, as in Apps.)
+        // (One the host ended stays, saying why, as in Apps.) One the host
+        // could not close runs as before, and comes back beside unless
+        // another App went there meanwhile.
         close: (app) => {
-          if (untracked(besideId) === app.id) besideId.set(null);
-          actions.close(app);
+          const wasBeside = untracked(besideId) === app.id;
+          if (wasBeside) besideId.set(null);
+          return actions.close(app).then((closed) => {
+            if (!closed && wasBeside && untracked(besideId) === null)
+              besideId.set(app.id);
+            return closed;
+          });
         },
       },
     };
@@ -248,6 +263,18 @@ function Signed(props: {
   const split = computed(() =>
     besideApp() ? besideSplit(props.width(), props.fold()) : null,
   );
+  // An App the host shows outside the UI (`presentation: 'external'`) has
+  // no view to show beside; one that left the list has nothing to show.
+  effect(() => {
+    const id = besideId();
+    const made = apps.made();
+    if (id === null || !made) return;
+    const { state } = made;
+    const now = sessionOf(state.sessions(), id);
+    const external = now?.kind === 'running' && now.presentation === 'external';
+    const gone = !state.loading() && besideApp() === null;
+    if (external || gone) untracked(() => besideId.set(null));
+  });
   const unread = () => notifications.unread();
   // A tab bar on phones, a sidebar on wide panes, as each platform has it;
   // an App beside them where the window has room.
@@ -405,8 +432,8 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   const connect = () => {
     attempt.stop();
     state.set({ kind: 'connecting' });
-    // The host reports them again after the next `hello`.
-    folds.set([]);
+    // The folds stay: the host reports them only after the engine's first
+    // `hello`, and then only their changes.
     let current = true;
     let unlisten = () => undefined as void;
     attempt.stop = () => {

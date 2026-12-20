@@ -135,7 +135,7 @@ export function BesideApp(props: {
             const current = untracked(app);
             const now = sessionOf(untracked(sessions), current.id);
             if (now?.kind === 'running' || now?.kind === 'opening')
-              actions.close(current);
+              void actions.close(current);
             else props.hide();
           };
           return (
