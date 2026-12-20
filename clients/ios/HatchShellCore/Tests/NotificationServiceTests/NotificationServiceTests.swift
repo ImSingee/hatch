@@ -43,6 +43,18 @@ final class NotificationServiceTests: XCTestCase {
         // Another key for the instance, or another kid, verifies nothing.
         XCTAssertNil(tap.verifiedURL(record: PushRecord(kid: kid, key: Data(repeating: 7, count: 32))))
         XCTAssertNil(tap.verifiedURL(record: PushRecord(kid: "kid-other-000", key: record.key)))
+        // It came from the instance: the app may switch to it unasked.
+        XCTAssertTrue(tap.isVerified(record: record))
+        XCTAssertFalse(tap.isVerified(record: PushRecord(kid: kid, key: Data(repeating: 7, count: 32))))
+        XCTAssertFalse(tap.isVerified(record: nil))
+        // So with no URL to open.
+        var plain = message
+        plain["u"] = nil
+        plain["ao"] = nil
+        let bare = try XCTUnwrap(NotificationService.open(try push(plain), key: { _ in self.key }))
+        let bareTap = try XCTUnwrap(PushTap.read(bare.1.userInfo["body"] as? [String: Any], allowLoopbackHTTP: false))
+        XCTAssertNil(bareTap.autoOpen)
+        XCTAssertTrue(bareTap.isVerified(record: record))
 
         let reply = try XCTUnwrap(
             PushReply.make(
@@ -64,6 +76,11 @@ final class NotificationServiceTests: XCTestCase {
         ]
         let tap = try XCTUnwrap(PushTap.read(body, allowLoopbackHTTP: false))
         XCTAssertNil(tap.verifiedURL(record: PushRecord(kid: kid, key: key.withUnsafeBytes { Data($0) })))
+        var forged = body
+        forged["hatchOpenMac"] = Data(repeating: 3, count: 32).base64EncodedString()
+        XCTAssertFalse(
+            try XCTUnwrap(PushTap.read(forged, allowLoopbackHTTP: false)).isVerified(
+                record: PushRecord(kid: kid, key: key.withUnsafeBytes { Data($0) })))
         XCTAssertNil(
             PushReply.make(
                 action: "hatch.reply.option.yes", text: nil, body: body, category: "hatch.reply.n1", now: Date(),

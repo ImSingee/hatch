@@ -61,7 +61,9 @@ public struct WebSurface: Sendable {
     }
 
     private static let handoffPrefix = "/api/auth/handoffs/"
-    private static let documentSchemes: Set<String> = ["about", "blob", "data", "file", "javascript"]
+    /// Schemes a document resolves itself (`DOCUMENT_URL_SCHEMES` in
+    /// `packages/hatch-platform-api/deep-link.ts`).
+    static let documentSchemes: Set<String> = ["about", "blob", "data", "file", "javascript"]
 
     public let origin: String
     /// The path the view shows; a trailing slash covers everything below.

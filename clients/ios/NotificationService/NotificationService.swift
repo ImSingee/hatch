@@ -259,6 +259,16 @@ final class NotificationService: UNNotificationServiceExtension {
     return Data(HMAC<SHA256>.authenticationCode(for: Data(message.utf8), using: tapKey)).base64EncodedString()
   }
 
+  /// Keep in sync with `PushSignatures.isValidOpen` in
+  /// clients/ios/HatchShellCore, which trusts a tapped push's instance only
+  /// with it.
+  static func openSignature(origin: String, id: String, key: SymmetricKey) -> String {
+    let openKey = HKDF<SHA256>.deriveKey(
+      inputKeyMaterial: key, info: Data("hatch-open-v1".utf8), outputByteCount: 32)
+    let message = "hatch-open-v1|\(origin.utf8.count)|\(origin)|\(id.utf8.count)|\(id)"
+    return Data(HMAC<SHA256>.authenticationCode(for: Data(message.utf8), using: openKey)).base64EncodedString()
+  }
+
   /// Keep in sync with `PushSignatures` in clients/ios/HatchShellCore and
   /// `HatchReplyTap` in mobile/modules/hatch-push-keys, which verify it
   /// before sending an answer to `origin`.
@@ -298,6 +308,10 @@ final class NotificationService: UNNotificationServiceExtension {
     // expo-notifications exposes a remote push's `body` dictionary as
     // `data`; the iOS client reads it as `PushTap`.
     var data: [String: Any] = ["hatchNotificationId": message.id, "hatchOrigin": message.o]
+    // A push that skips this extension can name any instance: the iOS
+    // client switches to it without asking only with this signature.
+    data["hatchKid"] = kid
+    data["hatchOpenMac"] = openSignature(origin: message.o, id: message.id, key: key)
     if let revision = message.r { data["hatchRevision"] = revision }
     if message.e == "u" { data["hatchEvent"] = "updated" }
     if message.e == "u", message.a == true { data["hatchAlert"] = true }
@@ -308,7 +322,6 @@ final class NotificationService: UNNotificationServiceExtension {
       // app opens the URL on tap only with this phone's signature over them.
       if message.ao == true {
         data["hatchAutoOpenUrl"] = true
-        data["hatchKid"] = kid
         data["hatchTapMac"] = tapSignature(origin: message.o, id: message.id, url: url, key: key)
       }
     }

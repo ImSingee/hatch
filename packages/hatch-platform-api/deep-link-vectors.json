@@ -414,6 +414,46 @@
     {
       "input": "hatch://agent/c1//",
       "link": null
+    },
+    {
+      "input": "hatch://agent/c1?instance=https%3A%2F%2F%2568atch.example",
+      "link": {
+        "instance": "https://hatch.example",
+        "path": "/agent/c1"
+      }
+    },
+    {
+      "input": "hatch://agent/c1?instance=%2568atch.example",
+      "link": {
+        "instance": "https://hatch.example",
+        "path": "/agent/c1"
+      }
+    },
+    {
+      "input": "hatch://agent/c1?instance=https%3A%2F%2FHATCH%252Eexample%3A8443",
+      "link": {
+        "instance": "https://hatch.example:8443",
+        "path": "/agent/c1"
+      }
+    },
+    {
+      "input": "hatch://agent/c1?instance=https%3A%2F%2Fhatch%252Fexample",
+      "link": null
+    },
+    {
+      "input": "hatch://agent/c1?instance=https%3A%2F%2Fhatch%253Aexample",
+      "link": null
+    },
+    {
+      "input": "hatch://agent/c1?instance=https%3A%2F%2Fhat%2500ch.example",
+      "link": null
+    },
+    {
+      "input": "hatch://agent/c1?instance=https%3A%2F%2F%2531%2532%2537.0.0.1",
+      "link": {
+        "instance": "https://127.0.0.1",
+        "path": "/agent/c1"
+      }
     }
   ]
 }

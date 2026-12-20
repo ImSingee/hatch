@@ -16,7 +16,7 @@ final class PushTokens {
 
     private(set) var current: String?
     private var waiters: [UUID: CheckedContinuation<String?, Never>] = [:]
-    /// A token other than the last one arrived.
+    /// A token other than the last one (or the first) arrived.
     var changed: ((String) -> Void)?
 
     /// The token, once the system gives one; throws when it gives none in
@@ -41,7 +41,8 @@ final class PushTokens {
         let previous = current
         current = token
         finish(token)
-        if let previous, previous != token { changed?(token) }
+        // The first token too: a registration may have given up waiting.
+        if previous != token { changed?(token) }
     }
 
     func failed(_ error: Error) {
@@ -153,8 +154,10 @@ final class PushDevice: PushPlatform {
     }
 
     /// Deletes the shared keys no record of this app names: the Expo app's,
-    /// whose sessions were signed out with it.
-    func removeForeignSharedKeys() {
+    /// whose sessions were signed out with it. False unless every key was
+    /// read and every foreign one deleted: an unreadable list of this app's
+    /// records is not an empty one, and deletes nothing.
+    func removeForeignSharedKeys() -> Bool {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.keyService,
@@ -163,16 +166,27 @@ final class PushDevice: PushPlatform {
         ]
         if let group = Self.sharedGroup { query[kSecAttrAccessGroup as String] = group }
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-            let items = result as? [[String: Any]]
-        else { return }
-        let ours = Set(records().map(\.kid))
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return true }
+        guard status == errSecSuccess, let items = result as? [[String: Any]], let records = records() else {
+            return false
+        }
+        let ours = Set(records.map(\.kid))
+        var removed = true
         for item in items {
             let account =
                 item[kSecAttrAccount as String] as? String
                 ?? (item[kSecAttrAccount as String] as? Data).map { String(decoding: $0, as: UTF8.self) }
-            if let account, !ours.contains(account) { removeSharedKey(kid: account) }
+            guard let account else {
+                removed = false
+                continue
+            }
+            if !ours.contains(account) {
+                let deleted = SecItemDelete(Self.keyQuery(account) as CFDictionary)
+                if deleted != errSecSuccess, deleted != errSecItemNotFound { removed = false }
+            }
         }
+        return removed
     }
 
     // MARK: - This app's records
@@ -196,7 +210,8 @@ final class PushDevice: PushPlatform {
         return PushRecord(reading: data)
     }
 
-    private func records() -> [PushRecord] {
+    /// This app's records; nil when the Keychain could not list them.
+    private func records() -> [PushRecord]? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.recordService,
@@ -204,9 +219,9 @@ final class PushDevice: PushPlatform {
             kSecReturnData as String: true,
         ]
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let items = result as? [Data] else {
-            return []
-        }
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let items = result as? [Data] else { return nil }
         return items.compactMap(PushRecord.init(reading:))
     }
 
@@ -321,9 +336,13 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
             let tap = PushTap.read(body, allowLoopbackHTTP: Self.allowLoopbackHTTP)
         else { return }
         let notification = HostOpen.push(notificationId: tap.notificationId)
+        let record = device.record(for: tap.origin)
+        // Switching to its instance without asking needs the extension's
+        // signature: a push that skipped it could name any instance.
+        let verified = tap.isVerified(record: record)
         // The sender asked for its link instead of the notification. If it
         // is not verified, or nothing opens it, the notification opens.
-        if action == UNNotificationDefaultActionIdentifier, let url = tap.verifiedURL(record: device.record(for: tap.origin)) {
+        if action == UNNotificationDefaultActionIdentifier, let url = tap.verifiedURL(record: record) {
             switch TapAction.of(url, origin: tap.origin, allowLoopbackHTTP: Self.allowLoopbackHTTP) {
             case .page(let link):
                 let instance = link.instance ?? tap.origin
@@ -332,7 +351,7 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
                 return withOpener { opener in
                     Task { @MainActor in
                         if await !opener.openOutside(target) {
-                            opener.open(notification, instance: tap.origin, trusted: true)
+                            opener.open(notification, instance: tap.origin, trusted: verified)
                         }
                     }
                 }
@@ -340,7 +359,7 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
                 break
             }
         }
-        withOpener { $0.open(notification, instance: tap.origin, trusted: true) }
+        withOpener { $0.open(notification, instance: tap.origin, trusted: verified) }
     }
 
     /// Sends an answer while the system may suspend the app: a background

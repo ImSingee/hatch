@@ -125,8 +125,11 @@ the background minutes off screen, on sign-out and when the engine stops.
   group (`app.hatch.mobile.shared`, `app.hatch.mobile.next.dev.shared` in a
   Debug build). Turning push off, signing out, a session the instance
   ended and removing an instance drop the key before the registration,
-  so a push that still arrives shows nothing. Reply actions and forms are
-  signed with the key and sent from the app.
+  so a push that still arrives shows nothing. A turn-off the instance did
+  not confirm leaves push on, with no key, and is asked again at the
+  next launch. Reply actions and forms are signed with the key and sent
+  from the app, and a tapped push switches to its instance without
+  asking only when the extension signed it with the key.
 - **Links.** `hatch:` links (`hatch-next-dev:` in a Debug build), a web
   App's `hatch:` links and a verified push's link open on the instance
   they name, by `parseHatchLink`'s grammar: the shared vectors in

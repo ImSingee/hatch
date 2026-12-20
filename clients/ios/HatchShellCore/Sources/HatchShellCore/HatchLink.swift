@@ -96,14 +96,31 @@ public enum HatchLinks {
     /// no credentials, path, query or fragment (`canonicalLinkInstance`).
     static func canonicalInstance(_ value: String, allowLoopbackHTTP: Bool) -> String? {
         let hasScheme = value.range(of: "^[A-Za-z][A-Za-z0-9+.-]*://", options: .regularExpression) != nil
-        let text = hasScheme ? value : "https://\(value)"
-        guard !hasForbidden(text), !text.contains(where: { "?#@".contains($0) }),
-            text.range(of: "^[Hh][Tt][Tt][Pp][Ss]?://[^/]+/?$", options: .regularExpression) != nil,
-            let origin = InstanceOrigin.normalize(text)
+        let written = hasScheme ? value : "https://\(value)"
+        guard !hasForbidden(written), !written.contains(where: { "?#@".contains($0) }),
+            written.range(of: "^[Hh][Tt][Tt][Pp][Ss]?://[^/]+/?$", options: .regularExpression) != nil,
+            let text = decodingHost(written), let origin = InstanceOrigin.normalize(text)
         else { return nil }
         if origin.hasPrefix("https://") { return origin }
         // `http://` only on loopback, where `normalize` takes it.
         return allowLoopbackHTTP ? origin : nil
+    }
+
+    /// `scheme://host[:port][/]` with the host's percent escapes decoded,
+    /// as the URL standard decodes a host before reading it
+    /// (`https://%68atch.example` is `https://hatch.example`). Nil when one
+    /// does not decode to ASCII: an IDN, which nothing here names.
+    static func decodingHost(_ text: String) -> String? {
+        guard text.contains("%"), let start = text.range(of: "://") else { return text }
+        let authority = text[start.upperBound...]
+        // An IPv6 address takes no escapes; `normalize` refuses them.
+        guard !authority.hasPrefix("[") else { return text }
+        let hostEnd = authority.firstIndex { $0 == ":" || $0 == "/" } ?? authority.endIndex
+        let host = String(authority[..<hostEnd])
+        guard let decoded = host.removingPercentEncoding, decoded.unicodeScalars.allSatisfy(\.isASCII) else {
+            return nil
+        }
+        return String(text[..<start.upperBound]) + decoded + authority[hostEnd...]
     }
 
     /// Splits a raw path into decoded segments (`linkPathSegments`): split

@@ -68,23 +68,35 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// sessions are signed out on their instances and its Keychain items
     /// deleted. An instance that does not answer is tried again at later
     /// launches, five in all; then what is left is deleted unrevoked. Its
-    /// items open only while the device is unlocked, so a launch without
-    /// protected data tries nothing.
+    /// push keys, in the group this app's extension reads, are deleted
+    /// next, and that is tried again at every launch until it worked, so
+    /// none decrypts a push without a session here. Its items open only
+    /// while the device is unlocked, so a launch without protected data
+    /// tries nothing.
     private func retireExpoSessions() {
         #if !DEBUG
-            let done = "expoSessionsRetired", attempts = "expoSessionsAttempts"
+            let done = "expoSessionsRetired", attempts = "expoSessionsAttempts", keysDone = "expoPushKeysRetired"
             let defaults = UserDefaults.standard
-            guard !defaults.bool(forKey: done), UIApplication.shared.isProtectedDataAvailable else { return }
+            guard UIApplication.shared.isProtectedDataAvailable else { return }
+            func removeKeys() {
+                if PushDevice().removeForeignSharedKeys() {
+                    defaults.set(true, forKey: keysDone)
+                } else {
+                    Self.log.error("cannot delete the Expo app's push keys yet")
+                }
+            }
+            guard !defaults.bool(forKey: done) else {
+                if !defaults.bool(forKey: keysDone) { removeKeys() }
+                return
+            }
             let attempt = defaults.integer(forKey: attempts) + 1
             defaults.set(attempt, forKey: attempts)
             Task { @MainActor in
                 let client = InstanceClient(transport: URLSessionTransport())
                 do {
                     if try await ExpoSessions.retire(keychain: SecurityKeychain(), client: client, last: attempt >= 5) {
-                        // Its push keys, in the group its extension shared
-                        // with it, decrypt nothing any more.
-                        PushDevice().removeForeignSharedKeys()
                         defaults.set(true, forKey: done)
+                        removeKeys()
                     }
                 } catch {
                     Self.log.error("cannot read the Expo app's sessions: \(String(describing: error), privacy: .public)")

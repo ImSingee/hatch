@@ -22,6 +22,12 @@ public final class AppPackages {
     private var underway = 0
     private var idle: [CheckedContinuation<Void, Never>] = []
     private var removed = false
+    /// Apps a load is under way for, and the loads waiting for each: one
+    /// load per App at a time, since a load prunes the App's directory
+    /// (an App and its widgets, or two placements of a widget, open it
+    /// together).
+    private var loading: Set<String> = []
+    private var waitingToLoad: [String: [CheckedContinuation<Void, Never>]] = [:]
 
     public init(directory: URL, trust: InstanceTrust) {
         self.directory = directory
@@ -68,6 +74,8 @@ public final class AppPackages {
                 for waiter in waiters { waiter.resume() }
             }
         }
+        await takeTurn(appId)
+        defer { endTurn(appId) }
         do {
             return try await load(appId, app, source: source)
         } catch let error as PackageRefused {
@@ -81,6 +89,22 @@ public final class AppPackages {
         } catch {
             throw AppOpenFailure(AppOpenFailure.packageUnavailable, String(describing: error))
         }
+    }
+
+    private func takeTurn(_ appId: String) async {
+        if loading.insert(appId).inserted { return }
+        // Handed over by `endTurn`, never released in between.
+        await withCheckedContinuation { waitingToLoad[appId, default: []].append($0) }
+    }
+
+    private func endTurn(_ appId: String) {
+        guard var waiting = waitingToLoad[appId], !waiting.isEmpty else {
+            loading.remove(appId)
+            return
+        }
+        let next = waiting.removeFirst()
+        waitingToLoad[appId] = waiting.isEmpty ? nil : waiting
+        next.resume()
     }
 
     private func ensure() throws {

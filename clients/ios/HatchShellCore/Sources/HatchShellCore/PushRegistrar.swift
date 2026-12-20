@@ -8,11 +8,18 @@ public struct PushRecord: Codable, Equatable, Sendable {
     public let kid: String
     /// 32 bytes of AES-256-GCM key.
     public let key: Data
+    /// The user turned push off and the instance has not yet confirmed it
+    /// turned the device off: the key is gone, and the next refresh asks
+    /// the instance again instead of registering.
+    public var disabling: Bool?
 
-    public init(kid: String, key: Data) {
+    public init(kid: String, key: Data, disabling: Bool? = nil) {
         self.kid = kid
         self.key = key
+        self.disabling = disabling
     }
+
+    var isDisabling: Bool { disabling == true }
 
     /// A record as read back: nil unless it has a valid id and key.
     public init?(reading data: Data) {
@@ -113,11 +120,17 @@ public enum PushSetResult: Equatable, Sendable {
 /// device and instance, shared only with that instance over its session and
 /// with the extension through the Keychain, so a push that does not decrypt
 /// with it shows as unverified. Push is on for an instance while this
-/// device keeps its record. Operations on one instance run one at a time.
+/// device keeps its record, from the moment the instance registered it
+/// until the instance turned it off. Operations on one instance run one at
+/// a time.
 @MainActor
 public final class PushRegistrar {
     private let platform: PushPlatform
     private var pending: [String: Task<Void, Never>] = [:]
+    /// Instances a first registration is under way for: their record is
+    /// written before it, so a crash leaves push on as the user asked, but
+    /// it is not on until the instance agreed.
+    private var enabling: Set<String> = []
 
     public init(platform: PushPlatform) {
         self.platform = platform
@@ -137,9 +150,11 @@ public final class PushRegistrar {
         return value
     }
 
-    /// `push.get`.
+    /// `push.get`. A turn-off the instance has not confirmed is still on:
+    /// turning it off again asks the instance again.
     public func state(_ origin: String) async -> (enabled: Bool, permission: PushPermission) {
-        (platform.record(for: origin) != nil, await platform.permission())
+        let enabled = platform.record(for: origin) != nil && !enabling.contains(origin)
+        return (enabled, await platform.permission())
     }
 
     /// `push.set` `{ enabled: true }`: asks the system's permission, then
@@ -151,27 +166,55 @@ public final class PushRegistrar {
                 return .failed(code: "permission_denied", message: "Notifications are turned off for this app.")
             }
             let existing = platform.record(for: origin)
-            let record =
+            var record =
                 existing
                 ?? PushRecord(kid: Self.base64url(platform.randomBytes(16)), key: platform.randomBytes(32))
+            record.disabling = nil
+            // Off until the instance agrees, unless it was on already.
+            let fresh = existing == nil || existing?.isDisabling == true
+            if fresh { enabling.insert(origin) }
+            defer { enabling.remove(origin) }
             do {
                 try platform.setRecord(record, for: origin)
                 try await register(record, account: account, token: nil)
             } catch let failure as PushFailure {
-                if existing == nil { forget(origin, record) }
+                undo(origin, record, existing: existing)
                 return .failed(code: failure.code, message: failure.message)
             } catch {
-                if existing == nil { forget(origin, record) }
+                undo(origin, record, existing: existing)
                 return .failed(code: "registration_failed", message: String(describing: error))
             }
             return .state(enabled: true, permission: await platform.permission())
         }
     }
 
-    /// `push.set` `{ enabled: false }`, a sign-out and an ended session:
-    /// the local key goes first, so no later push decrypts even when the
-    /// instance cannot be told; then the instance turns the device off
-    /// (`account` nil: the session is gone, and the device with it).
+    /// `push.set` `{ enabled: false }`: the local key goes first, so no
+    /// later push decrypts; then the instance turns the device off. Until
+    /// it has, the record stays, marked, and push reads as on: the answer is
+    /// `registration_failed`, and a refresh or another turn-off asks again.
+    public func turnOff(_ origin: String, account: PushAccount) async -> PushSetResult {
+        await exclusive(origin) { [self] in
+            if var record = platform.record(for: origin) {
+                platform.removeSharedKey(kid: record.kid)
+                record.disabling = true
+                try? platform.setRecord(record, for: origin)
+            }
+            do {
+                try await account.unregister()
+            } catch {
+                return .failed(
+                    code: "registration_failed",
+                    message: "The instance could not be told to stop sending this device pushes. Try again.")
+            }
+            platform.removeRecord(for: origin)
+            return .state(enabled: false, permission: await platform.permission())
+        }
+    }
+
+    /// A sign-out, an ended session and a removed instance: the local key
+    /// goes first, so no later push decrypts, then the record; the instance
+    /// is told if it can be (`account` nil: the session is gone, and the
+    /// device with it on the instance).
     public func disable(_ origin: String, account: PushAccount?) async {
         await exclusive(origin) { [self] in
             if let record = platform.record(for: origin) { forget(origin, record) }
@@ -180,11 +223,28 @@ public final class PushRegistrar {
     }
 
     /// Sends the token again for an instance whose push is on (a new
-    /// launch, or the system gave a new token). Never prompts.
+    /// launch, or the system gave a new token), or asks the instance again
+    /// to turn the device off after a turn-off it did not confirm. Never
+    /// prompts.
     public func refresh(_ origin: String, account: PushAccount, token: String? = nil) async {
         await exclusive(origin) { [self] in
-            guard let record = platform.record(for: origin), await platform.permission() == .granted else { return }
+            guard let record = platform.record(for: origin) else { return }
+            if record.isDisabling {
+                if (try? await account.unregister()) != nil { platform.removeRecord(for: origin) }
+                return
+            }
+            guard await platform.permission() == .granted else { return }
             try? await register(record, account: account, token: token)
+        }
+    }
+
+    /// After a failed `enable`: push off as it was, or a turn-off still
+    /// waiting for the instance as it was.
+    private func undo(_ origin: String, _ record: PushRecord, existing: PushRecord?) {
+        guard let existing else { return forget(origin, record) }
+        if existing.isDisabling {
+            platform.removeSharedKey(kid: existing.kid)
+            try? platform.setRecord(existing, for: origin)
         }
     }
 

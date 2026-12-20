@@ -19,7 +19,8 @@ final class PushSignaturesTests: XCTestCase {
 
 final class PushTapTests: XCTestCase {
     /// A verified tap URL opens a page of an instance in the app, any other
-    /// web page or mail through the system, and nothing else.
+    /// web page or scheme through the system (another app's own links
+    /// included), and nothing a document resolves itself.
     func testOpensAVerifiedUrlByWhatItNames() {
         let origin = "https://hatch.example"
         XCTAssertEqual(
@@ -34,7 +35,13 @@ final class PushTapTests: XCTestCase {
         XCTAssertEqual(
             TapAction.of("mailto:a@example.test", origin: origin, allowLoopbackHTTP: false),
             .outside(URL(string: "mailto:a@example.test")!))
-        for url in ["javascript:alert(1)", "data:text/html,x", "hatch://api/rpc", "file:///etc/hosts", "sms:1"] {
+        XCTAssertEqual(
+            TapAction.of("slack://channel?team=T1&id=C1", origin: origin, allowLoopbackHTTP: false),
+            .outside(URL(string: "slack://channel?team=T1&id=C1")!))
+        for url in [
+            "javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,x", "hatch://api/rpc", "file:///etc/hosts",
+            "about:blank", "blob:https://hatch.example/1", "no scheme",
+        ] {
             XCTAssertEqual(TapAction.of(url, origin: origin, allowLoopbackHTTP: false), TapAction.none, url)
         }
     }

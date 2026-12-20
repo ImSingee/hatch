@@ -5,15 +5,18 @@ import Foundation
 /// Service Extension writes it after decrypting the push
 /// (`clients/ios/NotificationService`; `pushTap` in
 /// `mobile/src/core/push.ts`). A push that never passed the extension can
-/// carry the same fields, so only an instance and a notification id are
-/// taken on their word: the URL a tap opens, and a reply sent from the
-/// notification, need this device's signature over them.
+/// carry the same fields, so the instance and notification id are taken on
+/// their word only to open the notification there after asking; switching
+/// without asking, the URL a tap opens and a reply sent from the
+/// notification need this device's signature over them.
 public struct PushTap: Equatable, Sendable {
     public let origin: String
     public let notificationId: String
     /// The sender asked for this URL to open on tap, with the extension's
     /// signature over it.
     public let autoOpen: AutoOpen?
+    /// The extension's signature over the origin (as signed) and id.
+    let opened: (signedOrigin: String, kid: String, mac: String)?
 
     public struct AutoOpen: Equatable, Sendable {
         public let url: String
@@ -37,7 +40,25 @@ public struct PushTap: Equatable, Sendable {
         {
             autoOpen = AutoOpen(url: url, signedOrigin: rawOrigin, kid: kid, mac: mac)
         }
-        return PushTap(origin: origin, notificationId: id, autoOpen: autoOpen)
+        var opened: (String, String, String)?
+        if let kid = body["hatchKid"] as? String, let mac = body["hatchOpenMac"] as? String {
+            opened = (rawOrigin, kid, mac)
+        }
+        return PushTap(origin: origin, notificationId: id, autoOpen: autoOpen, opened: opened)
+    }
+
+    public static func == (a: PushTap, b: PushTap) -> Bool {
+        a.origin == b.origin && a.notificationId == b.notificationId && a.autoOpen == b.autoOpen
+            && a.opened?.signedOrigin == b.opened?.signedOrigin && a.opened?.kid == b.opened?.kid
+            && a.opened?.mac == b.opened?.mac
+    }
+
+    /// Whether the extension decrypted this push with the key this device
+    /// keeps for the instance (`record`): it came from that instance.
+    public func isVerified(record: PushRecord?) -> Bool {
+        guard let opened, let record, record.kid == opened.kid else { return false }
+        return PushSignatures.isValidOpen(
+            mac: opened.mac, origin: opened.signedOrigin, id: notificationId, key: SymmetricKey(data: record.key))
     }
 
     /// The URL to open, once the key this device keeps for the instance
@@ -69,9 +90,10 @@ public enum TapAction: Equatable, Sendable {
         }
         if let page = HatchLinks.instanceAddress(url, origin: origin) { return .page(page) }
         // Schemes a document resolves itself (javascript:, data:, …) open
-        // nothing; the rest leave for the system as `url.open` lets them.
+        // nothing; the rest (`mailto:`, another app's `someapp://`) leave
+        // for the system.
         guard url.utf8.count <= 8192, let parsed = URL(string: url),
-            let scheme = parsed.scheme?.lowercased(), ["https", "http", "mailto", "tel"].contains(scheme)
+            let scheme = parsed.scheme?.lowercased(), !scheme.isEmpty, !WebSurface.documentSchemes.contains(scheme)
         else { return .none }
         return .outside(parsed)
     }
@@ -84,6 +106,11 @@ public enum PushSignatures {
     /// `tapSignature` of the extension.
     public static func isValidTap(mac: String, origin: String, id: String, url: String, key: SymmetricKey) -> Bool {
         isValid(mac, info: "hatch-tap-v1", fields: [origin, id, url], key: key)
+    }
+
+    /// `openSignature` of the extension: the push decrypted with the key.
+    public static func isValidOpen(mac: String, origin: String, id: String, key: SymmetricKey) -> Bool {
+        isValid(mac, info: "hatch-open-v1", fields: [origin, id], key: key)
     }
 
     /// `replySignature` of the extension: the reply fields of a decrypted

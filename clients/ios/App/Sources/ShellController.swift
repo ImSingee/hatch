@@ -40,6 +40,11 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// What `push.get` or `push.set` answered last per instance: a change
     /// made in the system settings meanwhile goes as `push.changed`.
     private var pushStates: [String: [String: Any]] = [:]
+    /// Counts each instance's push changes, so a read that began before a
+    /// change never replaces what the change left.
+    private var pushRevisions: [String: Int] = [:]
+    /// Sessions being signed out: push is not turned on under them again.
+    private var closingSessions: Set<String> = []
     /// The role started last: the engine shown, or the one starting while
     /// its package is chosen.
     private var started: HostContract.Role?
@@ -326,7 +331,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             guard confirm else { return switchTo(origin, with: open) }
             let alert = UIAlertController(
                 title: "Open on \(Self.name(origin))?",
-                message: "This link is for another instance you're signed in to.", preferredStyle: .alert)
+                message: open.isPush
+                    ? "This notification is from another instance you're signed in to."
+                    : "This link is for another instance you're signed in to.", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
             alert.addAction(
                 UIAlertAction(title: "Open", style: .default) { [weak self] _ in self?.switchTo(origin, with: open) })
@@ -349,7 +356,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// Hands the waiting open to the running engine if it is the one it
     /// waits for and it listens.
     private func deliverOpen() {
-        guard let engine, engine.listening, case .signedIn(let origin) = engine.role,
+        // An engine about to be replaced never takes it: the next one does.
+        guard pending == nil, let engine, engine.listening, case .signedIn(let origin) = engine.role,
             let open = opens.take(for: origin)
         else { return }
         let event = open.event
@@ -395,31 +403,35 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// settings while away.
     private func pushMayHaveChanged(_ engine: PlatformEngine) async {
         guard case .signedIn(let origin) = engine.role, let previous = pushStates[origin] else { return }
+        let revision = pushRevisions[origin, default: 0]
         let state = await push.state(origin)
         let answer: [String: Any] = ["enabled": state.enabled, "permission": state.permission.rawValue]
-        guard self.engine === engine, !NSDictionary(dictionary: previous).isEqual(to: answer) else { return }
+        guard self.engine === engine, pushRevisions[origin, default: 0] == revision,
+            !NSDictionary(dictionary: previous).isEqual(to: answer)
+        else { return }
         pushStates[origin] = answer
         engine.send(HostContract.Event.pushChanged.rawValue, answer)
     }
 
     func pushState(_ origin: String) async -> [String: Any] {
+        let revision = pushRevisions[origin, default: 0]
         let state = await push.state(origin)
         let answer: [String: Any] = ["enabled": state.enabled, "permission": state.permission.rawValue]
-        pushStates[origin] = answer
+        if pushRevisions[origin, default: 0] == revision { pushStates[origin] = answer }
         return answer
     }
 
     func pushSet(_ origin: String, enabled: Bool) async -> [String: Any] {
         guard let session = instances.session(for: origin), let account = pushAccount(origin, token: session.token)
         else { return PushSetResult.failed(code: "unavailable", message: "Not signed in.").answer }
-        let result: PushSetResult
-        if enabled {
-            result = await push.enable(origin, account: account)
-        } else {
-            await push.disable(origin, account: account)
-            result = .state(enabled: false, permission: await pushDevice.permission())
+        if enabled, closingSessions.contains(session.token) {
+            return PushSetResult.failed(code: "registration_failed", message: "This session is signing out.").answer
         }
-        if case .state = result { pushStates[origin] = result.answer }
+        pushRevisions[origin, default: 0] += 1
+        let result =
+            enabled ? await push.enable(origin, account: account) : await push.turnOff(origin, account: account)
+        pushRevisions[origin, default: 0] += 1
+        if case .state = result { pushStates[origin] = result.answer } else { pushStates[origin] = nil }
         return result.answer
     }
 
@@ -448,6 +460,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func instanceHost(willSignOut origin: String, token: String?) async {
+        if let token { closingSessions.insert(token) }
+        pushRevisions[origin, default: 0] += 1
         // While the session still works: the instance turns the device off.
         await push.disable(origin, account: token.flatMap { pushAccount(origin, token: $0) })
         pushStates[origin] = nil

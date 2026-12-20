@@ -44,11 +44,17 @@ final class PushRegistrarTests: XCTestCase {
         var registered: [[String: Any]] = []
         var unregistered = 0
         var refuses = false
+        var unregisterFails = false
+        var gate: Gate?
         func register(_ fields: [String: Any]) async throws {
+            try await gate?.wait()
             if refuses { throw URLError(.badServerResponse) }
             registered.append(fields)
         }
-        func unregister() async throws { unregistered += 1 }
+        func unregister() async throws {
+            if unregisterFails { throw URLError(.timedOut) }
+            unregistered += 1
+        }
     }
 
     let origin = "https://hatch.example"
@@ -117,6 +123,60 @@ final class PushRegistrarTests: XCTestCase {
         _ = await registrar.enable(origin, account: account)
         await registrar.disable(origin, account: account)
         XCTAssertEqual(account.unregistered, 1)
+        XCTAssertTrue(platform.shared.isEmpty)
+    }
+
+    func testPushIsNotOnUntilTheInstanceRegisteredIt() async {
+        let gate = Gate()
+        account.gate = gate
+        let enabling = Task { await registrar.enable(origin, account: account) }
+        await gate.waiting()
+        // Asked meanwhile (settings opened again): still off.
+        let during = await registrar.state(origin)
+        XCTAssertFalse(during.enabled)
+        gate.open()
+        _ = await enabling.value
+        let after = await registrar.state(origin)
+        XCTAssertTrue(after.enabled)
+    }
+
+    func testATurnOffTheInstanceDidNotConfirmStaysAskedFor() async throws {
+        _ = await registrar.enable(origin, account: account)
+        let kid = try XCTUnwrap(platform.records[origin]).kid
+        account.unregisterFails = true
+        guard case .failed(let code, _) = await registrar.turnOff(origin, account: account) else {
+            return XCTFail("an unconfirmed turn-off answered off")
+        }
+        XCTAssertEqual(code, "registration_failed")
+        // Nothing decrypts any more, but push reads as on: turning it off
+        // again asks the instance again.
+        XCTAssertNil(platform.shared[kid])
+        XCTAssertEqual(platform.records[origin]?.disabling, true)
+        let state = await registrar.state(origin)
+        XCTAssertTrue(state.enabled)
+        // A launch's refresh asks again instead of registering.
+        await registrar.refresh(origin, account: account, token: "ffeeddccbbaa0099")
+        XCTAssertEqual(account.registered.count, 1)
+        XCTAssertNil(platform.shared[kid])
+        account.unregisterFails = false
+        await registrar.refresh(origin, account: account)
+        XCTAssertNil(platform.records[origin])
+        XCTAssertEqual(account.unregistered, 1)
+
+        // Turned on again before the instance confirmed: on, with the key.
+        _ = await registrar.enable(origin, account: account)
+        account.unregisterFails = true
+        _ = await registrar.turnOff(origin, account: account)
+        let again = await registrar.enable(origin, account: account)
+        XCTAssertEqual(again, .state(enabled: true, permission: .granted))
+        let record = try XCTUnwrap(platform.records[origin])
+        XCTAssertNil(record.disabling)
+        XCTAssertEqual(platform.shared[record.kid], record.key)
+        // A confirmed turn-off is off.
+        account.unregisterFails = false
+        let off = await registrar.turnOff(origin, account: account)
+        XCTAssertEqual(off, .state(enabled: false, permission: .granted))
+        XCTAssertNil(platform.records[origin])
         XCTAssertTrue(platform.shared.isEmpty)
     }
 

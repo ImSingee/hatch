@@ -7,6 +7,11 @@ public enum HostOpen: Equatable, Sendable {
     case link(path: String)
     case push(notificationId: String)
 
+    public var isPush: Bool {
+        if case .push = self { return true }
+        return false
+    }
+
     /// The event that carries it, and the capability the engine must have
     /// been given for it.
     public var event: (name: String, data: [String: Any], capability: HostContract.Capability) {
