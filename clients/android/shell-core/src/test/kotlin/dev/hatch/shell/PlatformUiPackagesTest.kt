@@ -10,6 +10,7 @@ import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.PlatformUiPackageInfo
 import dev.hatch.app.core.RuntimeTrust
 import dev.hatch.app.core.StrictJson
+import dev.hatch.shell.PlatformUiPackages.Companion.toMap
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -78,9 +79,10 @@ class PlatformUiPackagesTest {
         hostBuild: String = "1",
         /** The test's own dispatcher, or another one: work that switches to it comes back through a dispatch. */
         io: CoroutineDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
+        directory: (String) -> File = ::cacheDirectory,
     ): PlatformUiPackages {
         return PlatformUiPackages(
-            directory = ::cacheDirectory,
+            directory = directory,
             trust = { origin ->
                 trusts.getOrPut(origin) {
                     InstanceTrust(
@@ -469,6 +471,31 @@ class PlatformUiPackagesTest {
         assertNull(packages.starts())
         assertEquals(PlatformUiRefresh.Staged, packages.refresh(ORIGIN, source, running = null))
         assertEquals(FakePackage(build = 1).started, packages.starts())
+    }
+
+    /** A refresh that makes a package current while a start prunes the cache keeps it: prune reads the cached package per file. */
+    @Test
+    fun aPackageMadeCurrentWhileTheCacheIsPrunedIsKept() = runTest {
+        source.serve(FakePackage(build = 1))
+        packages().refresh(ORIGIN, source, running = null)
+        val newer = FakePackage(build = 2)
+        val kept = File(cacheDirectory(ORIGIN), "${newer.info.sha256}.nshpkg")
+        // The refresh writes the package and names it, and leaves staging,
+        // after the prune began and before it lists the files.
+        val racing =
+            packages(
+                directory = { origin ->
+                    object : File(cacheDirectory(origin).path) {
+                        override fun listFiles(): Array<File>? {
+                            kept.writeBytes(newer.bytes)
+                            File(this, "current.json").writeText(Json.stringify(newer.info.toMap()))
+                            return super.listFiles()
+                        }
+                    }
+                }
+            )
+        racing.prune(ORIGIN)
+        assertTrue(kept.exists())
     }
 
     @Test

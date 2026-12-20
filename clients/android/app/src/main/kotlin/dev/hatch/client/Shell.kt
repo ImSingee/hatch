@@ -236,9 +236,13 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         val role = engine.role as? Role.SignedIn ?: return
         val running = engine.running ?: return
         if (this.engine !== engine) return
-        packages?.let { packages -> scope.launch { packages.refuse(role.origin, running.sha256) } }
-        // The built-in copy, not another package staged meanwhile: that one runs from the next start.
-        start(role, builtIn = true)
+        scope.launch {
+            // Refused before the restart, off the main thread.
+            packages?.refuse(role.origin, running.sha256)
+            if (this@Shell.engine !== engine) return@launch
+            // The built-in copy, not another package staged meanwhile: that one runs from the next start.
+            start(role, builtIn = true)
+        }
     }
 
     /**

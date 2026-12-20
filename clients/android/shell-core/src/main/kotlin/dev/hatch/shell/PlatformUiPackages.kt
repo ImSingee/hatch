@@ -525,7 +525,7 @@ class PlatformUiPackages(
             }
         }
 
-        private fun PlatformUiPackageInfo.toMap(): Map<String, Any> =
+        internal fun PlatformUiPackageInfo.toMap(): Map<String, Any> =
             mapOf(
                 "nshAppId" to nshAppId,
                 "version" to version,
