@@ -948,11 +948,19 @@ impl<S: Shell> Host<S> {
         let Some(origin) = origin_of(data) else {
             return error("not_found", "Not saved.");
         };
+        // An instance this run has not opened yet: its session is read
+        // first, without the lock, since the read may wait on the user.
+        let read = self.state().store.session_read(&origin);
+        if let Some(read) = read {
+            let done = read.run();
+            self.state().store.keep_session_read(done);
+        }
         let mut state = self.state();
         if !state.store.contains(&origin) {
             return error("not_found", "Not saved.");
         }
-        if state.store.session(&origin).is_none() {
+        // Only what the read found: asking again would wait under the lock.
+        if !state.store.has_read_session(&origin) {
             return error("signed_out", "Sign in first.");
         }
         if let Err(failure) = state.store.use_instance(&origin) {

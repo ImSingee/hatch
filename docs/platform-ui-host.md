@@ -11,8 +11,9 @@ user adds an instance, signs in to it and switches between instances
 
 The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
 0.10.1; its README). It serves the picker, device sign-in and sign-out, the
-session check, `hatch.theme.get`, `url.open`, `theme.changed`,
-`language.changed` and `instances.choose`, and runs the instance's
+session check, `url.open`, `theme.changed`, `language.changed` and
+`instances.choose`, answers `@hatch/ui`'s own `hatch.theme.get` and
+`hatch.nav.*` on every engine (as iOS does), and runs the instance's
 package so far; Apps, the Desk's widgets and the rest of 1.1 to 1.6 come
 in later changes, and it lists what it serves in `hello`'s capabilities.
 

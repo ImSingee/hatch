@@ -576,31 +576,108 @@ fn an_approval_is_checked_against_its_time_after_every_answer() {
 /// The first engine waits on the credential store (the Keychain may ask
 /// the user) without the host's lock, so the window's foreground check
 /// does not wait with it; then the saved session starts.
+/// Credentials whose reads wait until released.
+struct Waiting {
+    inner: MemoryCredentials,
+    entered: Mutex<mpsc::Sender<()>>,
+    release: Mutex<mpsc::Receiver<()>>,
+}
+
+impl Credentials for Waiting {
+    fn get(&self, name: &str) -> Result<Option<String>, String> {
+        let _ = self.entered.lock().unwrap().send(());
+        let _ = self
+            .release
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(20));
+        self.inner.get(name)
+    }
+    fn set(&self, name: &str, token: &str) -> Result<(), String> {
+        self.inner.set(name, token)
+    }
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.inner.delete(name)
+    }
+}
+
+/// Opening an instance this run has not read the session of asks the
+/// credential store without the host's lock, as launching does.
+#[test]
+fn selecting_asks_the_credential_store_without_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("instances.json");
+    let (entered, reads) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let credentials = Arc::new(Waiting {
+        inner: MemoryCredentials::default(),
+        entered: Mutex::new(entered),
+        release: Mutex::new(released),
+    });
+    let (a, b) = ("https://a.example.com", "https://b.example.com");
+    let mut before = InstanceStore::open(Some(list.clone()), credentials.clone());
+    signed_in(b, "t2")(&mut before);
+    signed_in(a, "t1")(&mut before);
+    drop(before);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let shell = FakeShell::default();
+    let host = Host::new(
+        shell.clone(),
+        Instances::new("HatchDesktopTest/0"),
+        runtime.handle().clone(),
+        InstanceStore::open(Some(list), credentials.clone()),
+        HostInfo {
+            name: "Hatch".into(),
+            version: "0.0.0".into(),
+            platform: "test".into(),
+        },
+        None,
+    );
+    host.start(Role::Picker);
+    let picker = shell.last_start().id;
+    let selecting = {
+        let host = host.clone();
+        std::thread::spawn(move || {
+            let (tx, rx) = mpsc::channel();
+            host.call(
+                picker,
+                INSTANCES_SELECT,
+                json!({ "origin": b }),
+                Box::new(move |answer| {
+                    let _ = tx.send(answer);
+                }),
+            );
+            rx.recv_timeout(Duration::from_secs(20)).unwrap()
+        })
+    };
+    reads
+        .recv_timeout(Duration::from_secs(20))
+        .expect("b's session is read");
+    let (done, checked) = mpsc::channel();
+    {
+        let host = host.clone();
+        std::thread::spawn(move || {
+            host.foreground();
+            let _ = done.send(());
+        });
+    }
+    checked
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the foreground check does not wait on the credential store");
+    release.send(()).unwrap();
+    assert_eq!(
+        selecting.join().unwrap().unwrap(),
+        json!({ "selected": true })
+    );
+    assert_eq!(shell.last_start().role, Role::SignedIn { origin: b.into() });
+}
+
 #[test]
 fn launching_asks_the_credential_store_without_the_lock() {
-    /// Credentials whose reads wait until released.
-    struct Waiting {
-        inner: MemoryCredentials,
-        entered: Mutex<mpsc::Sender<()>>,
-        release: Mutex<mpsc::Receiver<()>>,
-    }
-    impl Credentials for Waiting {
-        fn get(&self, name: &str) -> Result<Option<String>, String> {
-            let _ = self.entered.lock().unwrap().send(());
-            let _ = self
-                .release
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(20));
-            self.inner.get(name)
-        }
-        fn set(&self, name: &str, token: &str) -> Result<(), String> {
-            self.inner.set(name, token)
-        }
-        fn delete(&self, name: &str) -> Result<(), String> {
-            self.inner.delete(name)
-        }
-    }
     let origin = "https://a.example.com";
     let dir = tempfile::tempdir().unwrap();
     let list = dir.path().join("instances.json");

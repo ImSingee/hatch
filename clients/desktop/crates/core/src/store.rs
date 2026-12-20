@@ -287,14 +287,40 @@ pub struct InstanceStore {
 pub struct Startup {
     credentials: Arc<dyn Credentials>,
     unused: Vec<String>,
-    /// The current instance's session to read: its origin and credential.
-    read: Option<(String, String)>,
+    /// The current instance's session to read.
+    read: Option<SessionRead>,
 }
 
 /// What [`Startup::run`] found, for [`InstanceStore::finish_startup`].
 pub struct Started {
     deleted: Vec<String>,
-    read: Option<(String, String, Result<Option<String>, String>)>,
+    read: Option<SessionReadDone>,
+}
+
+/// A session to read from the credential store without the store held
+/// ([`InstanceStore::session_read`]): the read may wait on the user.
+pub struct SessionRead {
+    credentials: Arc<dyn Credentials>,
+    origin: String,
+    name: String,
+}
+
+/// What a [`SessionRead`] found, for [`InstanceStore::keep_session_read`].
+pub struct SessionReadDone {
+    origin: String,
+    name: String,
+    got: Result<Option<String>, String>,
+}
+
+impl SessionRead {
+    pub fn run(self) -> SessionReadDone {
+        let got = self.credentials.get(&self.name);
+        SessionReadDone {
+            origin: self.origin,
+            name: self.name,
+            got,
+        }
+    }
 }
 
 impl Startup {
@@ -310,10 +336,7 @@ impl Startup {
                 }
             })
             .collect();
-        let read = self.read.map(|(origin, name)| {
-            let got = self.credentials.get(&name);
-            (origin, name, got)
-        });
+        let read = self.read.map(SessionRead::run);
         Started { deleted, read }
     }
 }
@@ -391,9 +414,7 @@ impl InstanceStore {
             .saved
             .current
             .as_deref()
-            .and_then(|origin| self.find(origin))
-            .filter(|entry| entry.signed_in && !self.tokens.contains_key(&entry.origin))
-            .map(|entry| (entry.origin.clone(), entry.credential()));
+            .and_then(|origin| self.session_read(origin));
         Startup {
             credentials: self.credentials.clone(),
             unused,
@@ -413,13 +434,34 @@ impl InstanceStore {
             saved.unused.retain(|unused| !done(self, unused));
             let _ = self.commit_anyway(saved);
         }
-        if let Some((origin, name, got)) = started.read
-            && self
-                .find(&origin)
-                .is_some_and(|entry| entry.signed_in && entry.credential() == name)
-            && !self.tokens.contains_key(&origin)
+        if let Some(read) = started.read {
+            self.keep_session_read(read);
+        }
+    }
+
+    /// The read `origin`'s session needs from the credential store, if
+    /// this run has not read it yet: run it without the store held, then
+    /// [`Self::keep_session_read`].
+    pub fn session_read(&self, origin: &str) -> Option<SessionRead> {
+        let entry = self
+            .find(origin)
+            .filter(|entry| entry.signed_in && !self.tokens.contains_key(&entry.origin))?;
+        Some(SessionRead {
+            credentials: self.credentials.clone(),
+            origin: entry.origin.clone(),
+            name: entry.credential(),
+        })
+    }
+
+    /// Keeps what a [`SessionRead`] found if the entry still names that
+    /// credential and nothing was kept meanwhile.
+    pub fn keep_session_read(&mut self, done: SessionReadDone) {
+        if self
+            .find(&done.origin)
+            .is_some_and(|entry| entry.signed_in && entry.credential() == done.name)
+            && !self.tokens.contains_key(&done.origin)
         {
-            self.keep_read(&origin, got);
+            self.keep_read(&done.origin, done.got);
         }
     }
 
