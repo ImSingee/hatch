@@ -9,6 +9,14 @@
 !/packages/hatch-platform-api
 !/packages/hatch-design-tokens
 !/patches
+# The Notification Service Extension's source, which the iOS client shares.
+!/clients
+/clients/*
+!/clients/ios
+/clients/ios/*
+!/clients/ios/NotificationService
+/clients/ios/NotificationService/*
+!/clients/ios/NotificationService/NotificationService.swift
 !/public
 /public/*
 !/public/logo512.png

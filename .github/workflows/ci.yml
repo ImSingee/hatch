@@ -183,6 +183,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Gradle's own downloads and build cache between runs, kept by the
+      # action's open-source cache rather than its commercial default.
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
       # The glance renderer is an Android library (compileSdk 37); its unit
       # tests run on the JVM with Glance's test harness.
       - name: Android SDK platform 37
@@ -190,6 +195,18 @@ jobs:
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null
           "$sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
+      # Gradle sometimes fails to resolve its plugins from the plugin portal
+      # on a fresh runner: resolve them on their own, again after a failure,
+      # before anything is tested.
+      - name: Resolve the Gradle build
+        working-directory: mobile/native/android
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew --no-daemon :hatch-app-core:dependencies :hatch-app-glance:dependencies > /dev/null && exit 0
+            echo "Resolving the Gradle build failed (attempt $attempt)." >&2
+            sleep $((attempt * 15))
+          done
+          exit 1
       - name: Kotlin core and glance
         working-directory: mobile/native/android
         run: ./gradlew --no-daemon :hatch-app-core:test :hatch-app-glance:testDebugUnitTest

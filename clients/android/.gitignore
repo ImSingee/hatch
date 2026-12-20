@@ -1,0 +1,5 @@
+# Gradle and the prepared inputs (scripts/build.sh prepare).
+.gradle/
+**/build/
+/build/
+local.properties

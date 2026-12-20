@@ -1,0 +1,289 @@
+import Foundation
+import HatchShellCore
+import OSLog
+import UIKit
+import WebKit
+
+/// A web App session: one web view of its own, signed in with a handoff of
+/// its own (`AuthService.CreateHandoff`) and kept on the App's page
+/// (`WebSurface`). Its cookies live in a store no other view shares and
+/// nothing keeps, so the browser session ends with the view.
+@MainActor
+final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDelegate {
+    nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "apps")
+    /// How long signing in and loading the App's page may take.
+    static let startLimit: TimeInterval = 60
+
+    private let webView: WKWebView
+    var view: UIView { webView }
+    private var policy: WebSurface
+    private let handoff: WebHandoff
+    private let page: String
+    private let end: (String) -> Void
+    private let openOutside: (URL) -> Void
+    private let openLink: (URL) -> Void
+    private var started: CheckedContinuation<Void, Error>?
+    private var running = false
+    private var stopped = false
+    private var observation: NSKeyValueObservation?
+    /// The page's `alert`, `confirm` or `prompt` on show, and how it ends
+    /// unanswered.
+    private var dialog: (alert: UIAlertController, cancel: () -> Void)?
+
+    init(
+        origin: String, handoff: WebHandoff, target: String, page: String, end: @escaping (String) -> Void,
+        openOutside: @escaping (URL) -> Void, openLink: @escaping (URL) -> Void
+    ) {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.allowsInlineMediaPlayback = true
+        webView = WKWebView(frame: .zero, configuration: configuration)
+        policy = WebSurface(origin: origin, target: target, ticket: handoff.ticket, completionUrl: handoff.completionUrl)
+        self.handoff = handoff
+        self.page = page
+        self.end = end
+        self.openOutside = openOutside
+        self.openLink = openLink
+        super.init()
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = false
+        observation = webView.observe(\.url, options: [.new]) { [weak self] view, _ in
+            let url = view.url?.absoluteString
+            MainActor.assumeIsolated { if let url { self?.landed(url) } }
+        }
+    }
+
+    /// Signs the view in and loads the App's page; throws `AppOpenFailure`
+    /// when it does not get there in time.
+    func start() async throws {
+        var request = URLRequest(url: handoff.consumeUrl)
+        request.httpMethod = "POST"
+        request.httpBody = handoff.body
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue(policy.origin, forHTTPHeaderField: "Origin")
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                started = continuation
+                webView.load(request)
+                Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(Self.startLimit * 1_000_000_000))
+                    self?.failStart("The App's page did not load in time.")
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.failStart("Cancelled.") }
+        }
+    }
+
+    private func failStart(_ message: String) {
+        guard let started else { return }
+        self.started = nil
+        Self.log.notice("web App did not open: \(message, privacy: .public)")
+        started.resume(throwing: AppOpenFailure(AppOpenFailure.packageUnavailable, message))
+    }
+
+    private func finishStart() {
+        guard let started else { return }
+        self.started = nil
+        running = true
+        started.resume()
+    }
+
+    /// The session's browser session ended or its page broke for good.
+    private func ended(_ reason: String) {
+        if running {
+            end(reason)
+        } else {
+            failStart("The App's page could not sign in.")
+        }
+    }
+
+    deinit {
+        Self.log.debug("web App view released")
+    }
+
+    func stop() {
+        stopped = true
+        failStart("Stopped.")
+        if let dialog {
+            self.dialog = nil
+            dialog.alert.dismiss(animated: false)
+            dialog.cancel()
+        }
+        observation = nil
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        webView.removeFromSuperview()
+    }
+
+    // The App's web player takes the instance's theme itself.
+    func theme(_ theme: Any) {}
+    func visibilityChanged(_ visible: Bool) {}
+    var isOnScreen: Bool { webView.isOnScreen }
+
+    // MARK: - Navigation
+
+    private func follow(_ decision: WebSurface.Decision) -> Bool {
+        switch decision {
+        case .load: return true
+        case .block: return false
+        case .expired:
+            ended(AppSessions.Reason.closed)
+            return false
+        case .external(let text):
+            if let url = URL(string: text) { openOutside(url) }
+            return false
+        case .link(let text):
+            if let url = URL(string: text) { openLink(url) }
+            return false
+        }
+    }
+
+    func webView(
+        _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+        decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
+    ) {
+        // A new window goes to `createWebViewWith`, which decides it.
+        guard !stopped, let frame = action.targetFrame else { return decisionHandler(stopped ? .cancel : .allow) }
+        let url = action.request.url?.absoluteString ?? ""
+        let type: WebSurface.NavigationType =
+            switch action.navigationType {
+            case .linkActivated: .click
+            case .formSubmitted: .formSubmit
+            case .backForward: .backForward
+            case .reload: .reload
+            case .formResubmitted: .formResubmit
+            default: .other
+            }
+        decisionHandler(follow(policy.decideLoad(url, isTopFrame: frame.isMainFrame, type: type)) ? .allow : .cancel)
+    }
+
+    func webView(
+        _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+        for action: WKNavigationAction, windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if !stopped, let url = action.request.url?.absoluteString { _ = follow(policy.decideNewWindow(url)) }
+        return nil
+    }
+
+    func webView(
+        _ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+        decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
+    ) {
+        if response.isForMainFrame, !running, let http = response.response as? HTTPURLResponse,
+            http.statusCode >= 400
+        {
+            failStart(policy.signedIn ? "The instance answered \(http.statusCode)." : "The view could not sign in.")
+            return decisionHandler(.cancel)
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard !stopped, let url = webView.url?.absoluteString else { return }
+        if !policy.signedIn {
+            // Only the exact completion page proves the cookie was stored.
+            guard url == handoff.completionUrl else { return }
+            policy.signedIn = true
+            // Replaced, so the sign-in pages never enter the history.
+            let target = String(data: try! JSONSerialization.data(withJSONObject: [page]), encoding: .utf8)!
+            webView.evaluateJavaScript("location.replace(\(target)[0]); true;")
+            return
+        }
+        if let path = policy.ownPath(url), policy.inTarget(path) {
+            policy.ready = true
+            finishStart()
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        failed(error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        failed(error)
+    }
+
+    private func failed(_ error: Error) {
+        let error = error as NSError
+        // A load this view cancelled itself (a refused navigation) is no failure.
+        if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return }
+        if error.domain == "WebKitErrorDomain" && error.code == 102 { return }
+        if !running { failStart(error.localizedDescription) }
+    }
+
+    // MARK: - The page's dialogs
+
+    /// Shows the App's own dialog over the app, one at a time, while the
+    /// App is on screen; a frame of another site, a dialog while one is on
+    /// show or one from an App the user does not see (its surface hidden in
+    /// the platform UI) gets the answer of one dismissed.
+    private func present(
+        _ message: String, frame: WKFrameInfo, field: String?? = nil, confirm: Bool,
+        done: @escaping (_ ok: Bool, _ text: String?) -> Void
+    ) {
+        guard !stopped, dialog == nil, isOnScreen, frame.isMainFrame, policy.ownPath(frame.request.url?.absoluteString ?? "") != nil,
+            var top = webView.window?.rootViewController
+        else { return done(false, nil) }
+        while let presented = top.presentedViewController { top = presented }
+        let alert = UIAlertController(title: nil, message: String(message.prefix(2000)), preferredStyle: .alert)
+        if case .some(let text) = field { alert.addTextField { $0.text = text } }
+        let finish: (Bool) -> Void = { [weak self, weak alert] ok in
+            self?.dialog = nil
+            done(ok, alert?.textFields?.first?.text)
+        }
+        if confirm { alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in finish(false) }) }
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in finish(true) })
+        dialog = (alert, { done(false, nil) })
+        top.present(alert, animated: true)
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor () -> Void
+    ) {
+        present(message, frame: frame, confirm: false) { _, _ in completionHandler() }
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void
+    ) {
+        present(message, frame: frame, confirm: true) { ok, _ in completionHandler(ok) }
+    }
+
+    func webView(
+        _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+        initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (String?) -> Void
+    ) {
+        present(prompt, frame: frame, field: .some(defaultText ?? ""), confirm: true) { ok, text in
+            completionHandler(ok ? (text ?? "") : nil)
+        }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // The page is blank for good: opening the App again signs in afresh.
+        ended(AppSessions.Reason.crashed)
+    }
+
+    /// The page's own routing changes the address without a load request:
+    /// it stays on the App's page, and the sign-in page means its session
+    /// ended.
+    private func landed(_ url: String) {
+        guard !stopped, policy.signedIn else { return }
+        switch policy.decideLanded(url) {
+        case .load, .external, .link: break
+        case .expired: ended(AppSessions.Reason.closed)
+        case .block:
+            if webView.canGoBack {
+                webView.goBack()
+            } else {
+                let target = String(data: try! JSONSerialization.data(withJSONObject: [page]), encoding: .utf8)!
+                webView.evaluateJavaScript("location.replace(\(target)[0]); true;")
+            }
+        }
+    }
+}

@@ -19,12 +19,17 @@ final class InstanceHostTests: XCTestCase {
         var verificationUrl = "\(InstanceHostTests.origin)/cli/authorize?user_code=ABCD-EFGH"
         var revoked: [String] = []
         var statusFor: [String: HTTPResponse] = [:]
+        /// Called when an address is checked (an anonymous GetStatus).
+        var checked: (@Sendable () -> Void)?
 
         func answer(_ request: HTTPRequest) -> HTTPResponse? {
             let auth = request.headers["authorization"]
             switch request.url.path {
             case "/api/rpc/hatch.platform.v1.AuthService/GetStatus":
-                guard let auth else { return json(401, ["code": "unauthenticated", "message": "Sign in"]) }
+                guard let auth else {
+                    checked?()
+                    return json(401, ["code": "unauthenticated", "message": "Sign in"])
+                }
                 let token = String(auth.dropFirst("Bearer ".count))
                 return statusFor[token]
                     ?? json(200, ["session": ["user": ["id": "u1", "name": "Avery", "email": "avery@example.test"]]])
@@ -174,12 +179,17 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertNil(listed["token"])
         XCTAssertEqual(host.list()["current"] as? String, Self.origin)
 
-        // Signing in again replaces the session and revokes the old one.
+        // Signing in again replaces the session and revokes the old one; its
+        // push key goes before the new session's engine starts.
+        XCTAssertFalse(delegate.log.contains("replaced \(Self.origin)"))
+        delegate.log = []
         instance.polls = [json(200, ["access_token": "token-2"])]
         _ = try await signIn(host)
         await host.settled()
         XCTAssertEqual(storage.tokens[Self.origin], "token-2")
         XCTAssertEqual(instance.revoked, ["token-1"])
+        XCTAssertEqual(delegate.log.first, "replaced \(Self.origin)")
+        XCTAssertTrue(delegate.log.contains("start \(HostContract.Role.signedIn(origin: Self.origin))"))
     }
 
     func testAnInstanceThatCouldNotStartIsNoLongerTheCurrentOne() async throws {
@@ -293,7 +303,10 @@ final class InstanceHostTests: XCTestCase {
         _ = try await signIn(host)
         // A refusal of another token says nothing about this session.
         XCTAssertFalse(host.expire(origin: Self.origin, token: "token-0"))
+        XCTAssertTrue(delegate.expired.isEmpty)
         XCTAssertTrue(host.expire(origin: Self.origin, token: "token-1"))
+        // Its push key goes with it.
+        XCTAssertEqual(delegate.expired, [Self.origin])
         XCTAssertEqual(host.launchRole, .picker)
         XCTAssertEqual(storage.tokens[Self.origin], nil)
         let listed = (host.list()["instances"] as! [[String: Any]])[0]
@@ -316,6 +329,74 @@ final class InstanceHostTests: XCTestCase {
         // What it saved comes back on the next launch, and nothing it dropped.
         let again = self.host()
         XCTAssertEqual((again.list()["instances"] as? [Any])?.count, 0)
+    }
+
+    func testASignOutLeavesNoSessionThatLandedWhileItWaited() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        // A sign-in to the same instance under way, and a sign-out held at
+        // its push step.
+        let attempt = await host.beginSignIn(Self.origin)
+        XCTAssertNil(error(attempt))
+        let gate = Gate()
+        delegate.signingOut = gate
+        let signingOut = Task { await host.signOut(origin: Self.origin) }
+        await gate.waiting()
+        // The sign-in's approval arrives now, and a session lands meanwhile.
+        instance.polls = [json(200, ["access_token": "token-2"])]
+        storage.tokens[Self.origin] = "token-late"
+        gate.open()
+        await signingOut.value
+        await host.settled()
+        XCTAssertNil(storage.tokens[Self.origin])
+        XCTAssertEqual(Set(instance.revoked), ["token-1", "token-late"])
+        XCTAssertFalse(delegate.ended.contains { $0.1 == "signed_in" && $0.0 == attempt["attemptId"] as? String })
+        let listed = (host.list()["instances"] as! [[String: Any]])[0]
+        XCTAssertTrue(listed["user"] is NSNull)
+        XCTAssertNil(host.session(for: Self.origin))
+    }
+
+    func testASignOutWhoseSessionCannotBeReadStillForgetsIt() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        storage.unreadable = true
+        await host.signOut(origin: Self.origin)
+        // Nothing to revoke with, but the push key goes and the items too.
+        XCTAssertEqual(delegate.signOutTokens, [nil])
+        XCTAssertEqual(instance.revoked, [])
+        XCTAssertNil(storage.tokens[Self.origin])
+        let listed = (host.list()["instances"] as! [[String: Any]])[0]
+        XCTAssertTrue(listed["user"] is NSNull)
+        // Readable again later, it stays signed out.
+        storage.unreadable = false
+        XCTAssertNil(host.session(for: Self.origin))
+        XCTAssertEqual(self.host().launchRole, .picker)
+    }
+
+    func testAddingAnInstanceAgainWaitsUntilItsRemovalFinished() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        let deleting = Gate()
+        delegate.removal = deleting
+        let removal = Task { await host.remove(Self.origin) }
+        await deleting.waiting()
+        // While what was kept for it is deleted, the address is not even
+        // checked.
+        let checked = expectation(description: "checked")
+        checked.isInverted = true
+        instance.checked = { checked.fulfill() }
+        let adding = Task { await host.add(Self.origin) }
+        await fulfillment(of: [checked], timeout: 0.3)
+        instance.checked = nil
+        deleting.open()
+        let removed = await removal.value
+        XCTAssertEqual(removed["removed"] as? Bool, true)
+        let added = await adding.value
+        XCTAssertNotNil(added["instance"])
     }
 
     func testKeepsTheInstancesAcrossLaunches() async throws {

@@ -34,10 +34,21 @@ public protocol InstanceHostDelegate: AnyObject {
     func instanceHost(signInEnded attemptId: String, outcome: String)
     /// Before a session is revoked by a sign-out or a removal: drop the
     /// device's push registration there (step 1 of `session.signOut`).
-    func instanceHost(willSignOut origin: String, token: String) async
-    /// The instance was forgotten: drop its cached platform UI package and
-    /// the platform UI's storage for that origin.
-    func instanceHost(removed origin: String)
+    /// `token` is nil when the stored session could not be read: the push
+    /// key goes all the same.
+    func instanceHost(willSignOut origin: String, token: String?) async
+    /// The instance refused the session: its push key goes, as the device
+    /// registration went with the session.
+    func instanceHost(expired origin: String)
+    /// A sign-in saved a session in place of the instance's earlier one,
+    /// which is revoked and takes the device registration with it: its
+    /// push key goes, before the new session's engine starts.
+    func instanceHost(replaced origin: String)
+    /// The instance was forgotten: delete everything kept for it (its
+    /// packages, trust store and storage) once the work still under way for
+    /// it stopped. A removal answers, and the instance can be added again,
+    /// only after this returns.
+    func instanceHost(removed origin: String) async
 }
 
 /// The saved instances and their sessions, and the instance picker's calls
@@ -75,6 +86,9 @@ public final class InstanceHost {
 
     private var attempt: Attempt?
     private var attempts = 0
+    /// Removals deleting what was kept for an instance: adding it again
+    /// waits for them.
+    private var removals: [String: Task<Void, Never>] = [:]
     /// Work the host started and does not wait for: sign-ins it follows and
     /// sessions it gives back.
     private var background: [Task<Void, Never>] = []
@@ -173,6 +187,7 @@ public final class InstanceHost {
         storage.setToken(nil, for: origin)
         saved.instances[at].expired = true
         persist()
+        delegate?.instanceHost(expired: origin)
         return true
     }
 
@@ -180,11 +195,19 @@ public final class InstanceHost {
     /// then the session on the instance (offline, it forgets the session
     /// anyway). The instance stays saved, signed out.
     public func signOut(origin: String) async {
-        guard let token = storage.token(for: origin) else { return }
+        // A sign-in to it under way would land after the sign-out.
+        if let attempt, attempt.origin == origin { cancelSignIn(attempt.id) }
+        // A session that cannot be read (the Keychain failed) is not revoked,
+        // but this device forgets it all the same.
+        let token = storage.token(for: origin)
         await delegate?.instanceHost(willSignOut: origin, token: token)
-        await client.revoke(origin, token: token, timeout: Self.revokeDeadline)
-        // Gone already if another sign-out or a sign-in replaced it meanwhile.
-        if storage.token(for: origin) == token { storage.setToken(nil, for: origin) }
+        if let token { await client.revoke(origin, token: token, timeout: Self.revokeDeadline) }
+        // A session saved while this waited (a sign-in approved meanwhile)
+        // goes too: the user asked to be signed out.
+        if let late = storage.token(for: origin), late != token {
+            run { [client] in await client.revoke(origin, token: late) }
+        }
+        storage.setToken(nil, for: origin)
         if let at = index(origin) {
             saved.instances[at].user = nil
             saved.instances[at].expired = false
@@ -207,6 +230,9 @@ public final class InstanceHost {
         ["error": ["code": code, "message": message]]
     }
 
+    /// The saved instances' origins.
+    public var origins: [String] { saved.instances.map(\.origin) }
+
     public func list() -> [String: Any] {
         ["instances": saved.instances.map(shown), "current": saved.current as Any? ?? NSNull()]
     }
@@ -215,6 +241,7 @@ public final class InstanceHost {
     public func add(_ typed: String) async -> [String: Any] {
         guard let origin = InstanceOrigin.normalize(typed), takes(origin)
         else { return error("invalid_origin", "Enter the instance's https:// address.") }
+        await removals[origin]?.value
         if let at = index(origin) { return ["instance": shown(saved.instances[at])] }
         switch await client.probe(origin) {
         case .ok: break
@@ -244,7 +271,14 @@ public final class InstanceHost {
         }
         storage.setToken(nil, for: origin)
         persist()
-        delegate?.instanceHost(removed: origin)
+        let previous = removals[origin]
+        let removal = Task { [weak self] in
+            await previous?.value
+            await self?.delegate?.instanceHost(removed: origin)
+        }
+        removals[origin] = removal
+        await removal.value
+        if removals[origin] == removal { removals[origin] = nil }
         return ["removed": true]
     }
 
@@ -363,12 +397,14 @@ public final class InstanceHost {
             await client.revoke(origin, token: token)
             // Nor is the session it replaced, once the write dropped it.
             if let previous, kept != previous {
+                delegate?.instanceHost(replaced: origin)
                 await client.revoke(origin, token: previous)
             }
             return ended(id, "failed")
         }
         // A session the instance still had for this device is replaced.
         if let previous, previous != token {
+            delegate?.instanceHost(replaced: origin)
             run { [client] in await client.revoke(origin, token: previous) }
         }
         saved.instances[at].user = user

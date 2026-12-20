@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hatch</string>
+    <string name="notices_title">Open Source Notices</string>
+    <string name="could_not_start">Hatch could not start. Reinstall the app.</string>
+    <string name="could_not_open_title">Couldn\'t open %1$s</string>
+    <string name="could_not_open_message">%1$s\n\nYou are still signed in. Choose it to try again, or update the app.</string>
+</resources>

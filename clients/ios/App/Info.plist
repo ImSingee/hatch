@@ -18,10 +18,27 @@
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(HATCH_URL_SCHEME)</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>HatchUrlScheme</key>
+	<string>$(HATCH_URL_SCHEME)</string>
+	<key>HatchSharedKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(HATCH_SHARED_KEYCHAIN_GROUP)</string>
+	<key>HatchApnsEnvironment</key>
+	<string>$(HATCH_APS_ENVIRONMENT)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>

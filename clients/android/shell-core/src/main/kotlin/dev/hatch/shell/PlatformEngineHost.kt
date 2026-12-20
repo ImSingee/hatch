@@ -1,0 +1,282 @@
+package dev.hatch.shell
+
+import java.net.URI
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Where the host sends an engine its events (`NshView.send`). */
+interface EngineEvents {
+    fun send(event: String, data: Any?)
+
+    /** The UI called `hello` with its contract major (null if unreadable): it runs, and refuses this host unless the host serves that major. */
+    fun helloReceived(contractMajor: Int?)
+}
+
+/** What the app does for the platform UI outside the engine. */
+interface ShellServices {
+    /** Opens a link the UI may open: in the browser, or in the app. */
+    suspend fun open(url: String, inApp: Boolean): Boolean
+
+    /** Shows the open source notices of what the app bundles. */
+    fun showLicenses(): Boolean
+
+    /** The user's language as the instance stores it, null to follow the device. */
+    fun languageChanged(language: String?)
+}
+
+/**
+ * Answers the `hatch.host.*` calls of one engine of the platform UI, for the
+ * role the host started it in and for that engine's whole life
+ * (`docs/platform-ui-host.md`). The app registers a handler only for the
+ * calls [handled] lists: any other call is one the host does not handle.
+ *
+ * Runs on [scope]'s single thread, as [InstanceHost] does.
+ */
+class PlatformEngineHost(
+    val role: Role,
+    private val instances: InstanceHost,
+    private val client: InstanceClient,
+    private val events: EngineEvents,
+    private val services: ShellServices,
+    private val hostVersion: String,
+    private val scope: CoroutineScope,
+) {
+    /** A refused call: NSH rejects it with this message. */
+    class Refusal(message: String) : Exception(message)
+
+    /** False once the engine stopped: its late calls change nothing. */
+    var running = true
+        private set
+
+    /** The theme sent last, and the newest read under way. */
+    private var theme: Map<String, Any?>? = null
+    private var themeRead: Job? = null
+    private var themeReads = 0
+
+    /** The calls the engine may make: the app registers handlers for these only, and its grant names no other ([PlatformGrant]). */
+    val handled: List<HostCall> = handled(role)
+
+    private val origin: String? = (role as? Role.SignedIn)?.origin
+
+    /**
+     * Ends the engine's part: nothing it asked for afterwards runs. A
+     * picker's sign-in ends with it unless [keepSignIn]: the engine went with
+     * its screen (an activity the system destroyed while the user approves in
+     * the browser), and the approval starts the instance on the next screen.
+     */
+    fun stop(keepSignIn: Boolean = false) {
+        running = false
+        themeRead?.cancel()
+        if (role == Role.Picker && !keepSignIn) instances.cancelSignIn()
+    }
+
+    /** Starts reading the instance's theme, before the engine asks for it. */
+    fun start() {
+        refreshTheme()
+    }
+
+    // Calls
+
+    /**
+     * Answers [call] and hands the answer to [resolve], or its refusal to
+     * [reject], before anything the call started that must wait for it
+     * ([CallScope.afterReply]): an engine that asked to be replaced, by
+     * signing out or choosing another instance, gets its answer first.
+     */
+    suspend fun reply(call: HostCall, data: Any?, resolve: (Any?) -> Unit, reject: (String) -> Unit) {
+        val callScope = CallScope()
+        try {
+            withContext(CallScope.element(callScope)) {
+                try {
+                    resolve(answer(call, data))
+                } catch (refusal: Refusal) {
+                    reject(refusal.message ?: "Refused.")
+                }
+            }
+        } finally {
+            callScope.finish()
+        }
+    }
+
+    suspend fun answer(call: HostCall, data: Any?): Any? {
+        if (!running || call !in handled) throw Refusal("${call.wire} is not handled here.")
+        val input = data as? Map<*, *> ?: emptyMap<String, Any?>()
+        return when (call) {
+            HostCall.Hello -> {
+                val major = ((input["contract"] as? Map<*, *>)?.get("major") as? Number)?.toInt()
+                events.helloReceived(major)
+                HostContract.hello(role, IMPLEMENTED, "Hatch", hostVersion)
+            }
+            HostCall.SessionGet -> origin?.let { instances.sessionAnswer(it) }
+            HostCall.SessionExpired -> {
+                sessionExpired(input)
+                null
+            }
+            HostCall.SessionSignOut -> signOut()
+            HostCall.UrlOpen -> mapOf("opened" to open(input))
+            HostCall.ThemeChanged -> {
+                refreshTheme()
+                null
+            }
+            HostCall.LanguageChanged -> {
+                services.languageChanged(input["language"] as? String)
+                null
+            }
+            HostCall.LicensesShow -> mapOf("opened" to services.showLicenses())
+            HostCall.InstancesChoose -> {
+                instances.delegate?.startEngine(Role.Picker)
+                mapOf("opened" to true)
+            }
+            HostCall.InstancesList -> instances.list()
+            HostCall.InstancesAdd -> instances.add(text(input, "origin"))
+            HostCall.InstancesRemove -> instances.remove(text(input, "origin"))
+            HostCall.InstancesSelect -> instances.select(text(input, "origin"))
+            HostCall.SignInBegin -> instances.beginSignIn(text(input, "origin"))
+            HostCall.SignInCancel -> {
+                instances.cancelSignIn(text(input, "attemptId"))
+                null
+            }
+            HostCall.ThemeGet -> {
+                themeRead?.join()
+                mapOf("ok" to true, "theme" to theme)
+            }
+            // The platform UI draws its own title and keeps its own route.
+            HostCall.NavSetTitle, HostCall.NavSetRoute -> mapOf("ok" to true)
+            // The flat envelope every App host call answers with (`docs/app-native-runtime.md`).
+            HostCall.NavOpen -> mapOf("ok" to false, "code" to "unimplemented", "message" to "The platform UI opens Apps itself.")
+            HostCall.AppsOpen,
+            HostCall.AppsAttach,
+            HostCall.AppsClose,
+            HostCall.WidgetsUnits,
+            HostCall.WidgetsRefresh,
+            HostCall.CameraCapture,
+            HostCall.PushGet,
+            HostCall.PushSet,
+            HostCall.PushOpenSettings -> throw Refusal("${call.wire} is not handled here.")
+        }
+    }
+
+    private fun text(input: Map<*, *>, key: String): String {
+        val value = input[key] as? String
+        if (value == null || value.toByteArray().size > 2048) throw Refusal("$key must be a string.")
+        return value
+    }
+
+    /** The UI's report of a refused token: matched by the token, the origin compared once written the same way. */
+    private fun sessionExpired(input: Map<*, *>) {
+        val origin = origin ?: return
+        val token = input["token"] as? String ?: return
+        if ((input["origin"] as? String)?.let(InstanceOrigin::normalize) != origin) return
+        if (instances.expire(origin, token)) instances.delegate?.startEngine(Role.Picker)
+    }
+
+    /**
+     * `session.signOut`: the push registration, the session on the instance,
+     * the App sessions (none run yet), then `session.changed` with null; the
+     * picker starts once the UI has the answer.
+     */
+    private suspend fun signOut(): Map<String, Any?> {
+        val origin = origin ?: return mapOf("signedOut" to false)
+        instances.signOut(origin)
+        if (!running) return mapOf("signedOut" to true)
+        events.send(HostEvent.SessionChanged.wire, null)
+        instances.delegate?.startEngine(Role.Picker)
+        return mapOf("signedOut" to true)
+    }
+
+    private suspend fun open(input: Map<*, *>): Boolean {
+        val text = input["url"] as? String ?: return false
+        if (text.toByteArray().size > 8192) return false
+        val scheme = runCatching { URI(text).scheme?.lowercase() }.getOrNull() ?: return false
+        if (scheme !in OPENABLE) return false
+        val inApp = input["mode"] == "inApp" && (scheme == "https" || scheme == "http")
+        return services.open(text, inApp)
+    }
+
+    // Theme
+
+    /** Reads the user's theme again and sends it if it is still the newest. */
+    fun refreshTheme() {
+        val origin = origin ?: return
+        if (!running) return
+        val token = instances.session(origin)?.first ?: return
+        themeReads += 1
+        val read = themeReads
+        val previous = themeRead
+        themeRead =
+            scope.launch(CallScope.none) {
+                val fetched = client.theme(origin, token)
+                previous?.join()
+                if (!running || read != themeReads || fetched == null) return@launch
+                theme = fetched
+                events.send(HostEvent.Theme.wire, mapOf("theme" to fetched))
+            }
+    }
+
+    // From the host
+
+    /** A sign-in the picker started ended. */
+    fun signInEnded(attemptId: String, outcome: String) {
+        if (!running || role != Role.Picker) return
+        events.send(HostEvent.SignInEnded.wire, mapOf("attemptId" to attemptId, "outcome" to outcome))
+    }
+
+    /**
+     * The app came back to the foreground: asks the instance whether the
+     * session still stands. A refusal ends it (the picker starts); no answer
+     * keeps it; a renamed user is sent along.
+     */
+    suspend fun checkSession() {
+        val origin = origin ?: return
+        if (!running) return
+        val token = instances.session(origin)?.first ?: return
+        val check = client.checkSession(origin, token)
+        if (!running || instances.session(origin)?.first != token) return
+        when (check) {
+            InstanceClient.SessionCheck.Refused ->
+                if (instances.expire(origin, token)) instances.delegate?.startEngine(Role.Picker)
+            is InstanceClient.SessionCheck.User -> {
+                if (instances.session(origin)?.second == check.user) return
+                instances.update(check.user, origin)
+                events.send(HostEvent.SessionChanged.wire, instances.sessionAnswer(origin))
+            }
+            InstanceClient.SessionCheck.Unknown -> Unit
+        }
+    }
+
+    companion object {
+        /** The optional capabilities this host implements. */
+        val IMPLEMENTED: Set<Capability> =
+            setOf(
+                Capability.UrlOpen,
+                Capability.SessionSignOut,
+                Capability.Theme,
+                Capability.Language,
+                Capability.Licenses,
+                Capability.Instances,
+                Capability.InstancesChoose,
+            )
+
+        /** Calls this host does not serve yet: no engine gets them, whatever its role, and `hello` lists no capability for them. */
+        val NOT_SERVED: Set<HostCall> =
+            setOf(
+                HostCall.AppsOpen,
+                HostCall.AppsAttach,
+                HostCall.AppsClose,
+                HostCall.WidgetsUnits,
+                HostCall.WidgetsRefresh,
+                HostCall.CameraCapture,
+                HostCall.PushGet,
+                HostCall.PushSet,
+                HostCall.PushOpenSettings,
+            )
+
+        private val OPENABLE = setOf("https", "http", "mailto", "tel")
+
+        /** The calls an engine of [role] may make. */
+        fun handled(role: Role): List<HostCall> =
+            HostCall.entries.filter { it !in NOT_SERVED && HostContract.allows(it, role, IMPLEMENTED) }
+    }
+}

@@ -21,13 +21,14 @@ public struct OpenedPackage: @unchecked Sendable {
 public protocol PackageStore: TrustStore {
     /// Verifies the package at `file` (signature, release key, revocations,
     /// runtime, its build against the highest accepted) and records its
-    /// build as accepted. Throws when the store refuses it.
+    /// build as accepted. Throws `PackageRefused` when the store refuses it,
+    /// and any other error when it could not decide.
     func openPackage(at file: URL) async throws -> OpenedPackage
 }
 
 /// The one trust store of an instance (`docs/platform-ui-host.md`, "Verifying
-/// it"), kept in `<directory>/trust`. The platform UI's packages and, later,
-/// the instance's App packages open in it, so it is shared by everything the
+/// it"), kept in `<directory>/trust`. The platform UI's packages and the
+/// instance's App packages open in it, so it is shared by everything the
 /// host starts for the instance, and one caller uses it at a time.
 ///
 /// NSH opens a store trusting no root and saves only its revocation list and
@@ -42,12 +43,15 @@ public protocol PackageStore: TrustStore {
 public final class InstanceTrust {
     /// Nothing was applied yet: the store trusts no root.
     public struct NoRoots: Error {}
+    /// The instance was removed: its store is gone and opens nothing.
+    public struct Removed: Error {}
 
     private let directory: URL
     private let makeStore: (URL) throws -> PackageStore
     private var store: PackageStore?
     private var busy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var removed = false
 
     /// `makeStore` opens a store kept in the directory it is given.
     public init(directory: URL, makeStore: @escaping (URL) throws -> PackageStore) {
@@ -67,6 +71,9 @@ public final class InstanceTrust {
     /// revocation list when it is newer than the one applied.
     public func apply(_ material: RuntimeTrust) async throws {
         try await turn {
+            // NSH keeps every root a store was given until it closes: a root
+            // the instance dropped goes with a store opened afresh.
+            if !Set(savedRoots).isSubset(of: material.roots) { store = nil }
             let refresh = TrustRefresh(
                 marker: stateDirectory.appendingPathComponent("revocations-sequence"),
                 state: stateDirectory.appendingPathComponent("nsh-trust.json"))
@@ -85,19 +92,24 @@ public final class InstanceTrust {
 
     /// Opens `file` in the store, which records its build as accepted.
     /// Throws `PackageRefused` when the store refuses it, `NoRoots` before
-    /// any material was applied.
+    /// any material was applied, and any other error when the file could not
+    /// be read or the store could not decide: only a refusal is a verdict on
+    /// the package.
     public func open(_ file: URL) async throws -> OpenedPackage {
         try await turn {
+            try Self.readable(file)
             let store = try current()
             let roots = savedRoots
             guard !roots.isEmpty else { throw NoRoots() }
             for root in roots { try store.addRoot(root) }
-            do {
-                return try await store.openPackage(at: file)
-            } catch {
-                throw PackageRefused("\(error)")
-            }
+            return try await store.openPackage(at: file)
         }
+    }
+
+    /// A file NSH can read, so what it throws next is about the package.
+    private static func readable(_ file: URL) throws {
+        let handle = try FileHandle(forReadingFrom: file)
+        try handle.close()
     }
 
     /// Opens `file` in a copy of the store and throws the copy away: the
@@ -107,6 +119,7 @@ public final class InstanceTrust {
     /// build was accepted after it started.
     public func probe(_ file: URL, acceptedBuilds: Bool = true) async throws -> OpenedPackage {
         try await turn {
+            try Self.readable(file)
             let roots = savedRoots
             guard !roots.isEmpty else { throw NoRoots() }
             let copy = FileManager.default.temporaryDirectory
@@ -124,20 +137,19 @@ public final class InstanceTrust {
             }
             let probe = try makeStore(copy)
             for root in roots { try probe.addRoot(root) }
-            do {
-                return try await probe.openPackage(at: file)
-            } catch {
-                throw PackageRefused("\(error)")
-            }
+            return try await probe.openPackage(at: file)
         }
     }
 
-    /// Forgets the store and everything kept with it.
+    /// Forgets the store and everything kept with it, once no caller uses
+    /// it. Every later call throws `Removed`, so nothing writes the store
+    /// back; an instance added again gets a new `InstanceTrust`.
     public func remove() async {
-        await turn {
-            store = nil
-            try? FileManager.default.removeItem(at: stateDirectory)
-        }
+        await acquire()
+        defer { release() }
+        removed = true
+        store = nil
+        try? FileManager.default.removeItem(at: stateDirectory)
     }
 
     private func current() throws -> PackageStore {
@@ -148,16 +160,23 @@ public final class InstanceTrust {
     }
 
     /// Runs `body` once no other caller uses the store.
-    private func turn<T>(_ body: () async throws -> T) async rethrows -> T {
+    private func turn<T>(_ body: () async throws -> T) async throws -> T {
+        await acquire()
+        defer { release() }
+        guard !removed else { throw Removed() }
+        return try await body()
+    }
+
+    private func acquire() async {
         if busy {
             await withCheckedContinuation { waiting.append($0) }
         } else {
             busy = true
         }
-        defer {
-            if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
-        }
-        return try await body()
+    }
+
+    private func release() {
+        if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
     }
 }
 

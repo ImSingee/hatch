@@ -21,6 +21,15 @@ settings:
     # device.
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ${HATCH_IOS_TEAM}
+  configs:
+    # TestFlight builds get production APNs tokens, development-signed and
+    # Simulator builds sandbox ones; the app tells the instance which.
+    Release:
+      HATCH_APS_ENVIRONMENT: production
+      HATCH_SHARED_KEYCHAIN_GROUP: app.hatch.mobile.shared
+    Debug:
+      HATCH_APS_ENVIRONMENT: development
+      HATCH_SHARED_KEYCHAIN_GROUP: app.hatch.mobile.next.dev.shared
 targets:
   Hatch:
     type: application
@@ -39,6 +48,7 @@ targets:
     dependencies:
       - package: HatchShellCore
       - package: HatchAppRuntime
+      - target: NotificationService
     settings:
       base:
         PRODUCT_NAME: Hatch
@@ -48,21 +58,49 @@ targets:
         # Preprocessed, so a key can belong to one configuration.
         INFOPLIST_FILE: App/Info.plist
         INFOPLIST_PREPROCESS: YES
+        CODE_SIGN_ENTITLEMENTS: App/Hatch.entitlements
       configs:
-        # Release keeps the Expo app's identifier: APNs credentials are
-        # issued for it, and this app replaces that one on the device.
+        # Release keeps the Expo app's identifier, URL scheme, extension and
+        # shared Keychain group: APNs credentials are issued for this topic,
+        # and this app replaces that one on the device.
         Release:
           PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile
           HATCH_DISPLAY_NAME: Hatch
-        # Development builds have an identity of their own, so they never
-        # install over the Expo app or share its Keychain items.
+          HATCH_URL_SCHEME: hatch
+        # Development builds have an identity of their own (identifier,
+        # scheme, Keychain group), so they never install over the Expo app,
+        # take its links or share its Keychain items.
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.next.dev
           HATCH_DISPLAY_NAME: Hatch Dev
+          HATCH_URL_SCHEME: hatch-next-dev
           # Plain http to this device's own loopback instance (App
           # Transport Security's local networking exception); the host
           # refuses http in Release, and Release has no exception.
           INFOPLIST_PREPROCESSOR_DEFINITIONS: HATCH_LOCAL_NETWORKING=1
+  # Decrypts Hatch's end-to-end encrypted pushes with the key the app
+  # shares through the Keychain group. Its source is the Expo app's
+  # extension too (mobile/plugins/with-notification-service-extension.cjs).
+  NotificationService:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NotificationService
+        excludes:
+          - Info.plist
+          - '*.entitlements'
+    settings:
+      base:
+        PRODUCT_NAME: HatchNotificationService
+        TARGETED_DEVICE_FAMILY: '1,2'
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: NotificationService/Info.plist
+        CODE_SIGN_ENTITLEMENTS: NotificationService/NotificationService.entitlements
+      configs:
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.NotificationService
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.next.dev.NotificationService
 schemes:
   Hatch:
     build:

@@ -5,16 +5,16 @@ not by any view, each running the App's signed package from the instance. No
 React Native or Expo in here: the Expo app reaches it through the thin module
 `mobile/modules/hatch-app-view`, and another host could use it as is.
 
-| Path                          | What                                                                                                                                                                    |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nsh-sdk.json`                | The NSH embedding SDK: release URL and SHA-256 per platform (NSH 0.10.1).                                                                                               |
-| `scripts/fetch-nsh-sdk.mjs`   | Downloads and checks the SDK into `ios/vendor` and `android/vendor` (gitignored). The config plugin `mobile/plugins/with-hatch-native-runtime.cjs` runs it at prebuild. |
-| `ios/HatchAppCore`            | Swift package, Foundation only: the host bridge, the platform client, the run rules.                                                                                    |
-| `ios/HatchAppRuntime`         | Swift package: the engine manager (UIKit, NSH).                                                                                                                         |
-| `ios/HatchAppRuntime.podspec` | Both packages as one pod for the Expo app; the only pod that links NSH.                                                                                                 |
-| `android/core`                | Kotlin (JVM): the same core.                                                                                                                                            |
-| `android/runtime`             | Android library: the engine manager (NSH's `nsh.aar`, which Gradle takes only from `android/vendor/maven`).                                                             |
-| `fixtures/grant-probe`        | The engine tests' fixture App.                                                                                                                                          |
+| Path                          | What                                                                                                                                                                                                                                                     |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nsh-sdk.json`                | The NSH embedding SDK: release URL and SHA-256 per platform (NSH 0.10.1).                                                                                                                                                                                |
+| `scripts/fetch-nsh-sdk.mjs`   | Downloads and checks the SDK into `ios/vendor` and `android/vendor`, and the `nsh` CLI of that release (macOS arm64 or Linux x86_64) into `cli/` (all gitignored). The config plugin `mobile/plugins/with-hatch-native-runtime.cjs` runs it at prebuild. |
+| `ios/HatchAppCore`            | Swift package, Foundation only: the host bridge, the platform client, the run rules.                                                                                                                                                                     |
+| `ios/HatchAppRuntime`         | Swift package: the engine manager (UIKit, NSH).                                                                                                                                                                                                          |
+| `ios/HatchAppRuntime.podspec` | Both packages as one pod for the Expo app; the only pod that links NSH.                                                                                                                                                                                  |
+| `android/core`                | Kotlin (JVM): the same core.                                                                                                                                                                                                                             |
+| `android/runtime`             | Android library: the engine manager (NSH's `nsh.aar`, which Gradle takes only from `android/vendor/maven`).                                                                                                                                              |
+| `fixtures/grant-probe`        | The engine tests' fixture App.                                                                                                                                                                                                                           |
 
 ## What every engine gets
 

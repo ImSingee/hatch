@@ -18,6 +18,15 @@ public protocol ShellServices: AnyObject {
     func showLicenses() -> Bool
     /// The user's language as the instance stores it, nil to follow the device.
     func languageChanged(_ language: String?)
+    /// The account signed out of `origin` and its App sessions ended: what
+    /// its Apps saved on this device goes.
+    func appsSignedOut(_ origin: String)
+    /// `push.get` for `origin`: `{ enabled, permission }`.
+    func pushState(_ origin: String) async -> [String: Any]
+    /// `push.set` for `origin`: the new state, or `{ error }`.
+    func pushSet(_ origin: String, enabled: Bool) async -> [String: Any]
+    /// Opens this app's notification settings.
+    func pushOpenSettings() async -> Bool
 }
 
 /// Answers the `hatch.host.*` calls of one engine of the platform UI, for
@@ -35,15 +44,13 @@ public final class PlatformEngineHost {
 
     /// The optional capabilities this host implements.
     public static let implemented: Set<HostContract.Capability> = [
-        .urlOpen, .sessionSignOut, .theme, .language, .licenses, .instances, .instancesChoose,
+        .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .sessionSignOut, .theme, .language, .licenses,
+        .instances, .instancesChoose, .links,
     ]
 
     /// Calls this host does not serve yet: no engine gets them, whatever
     /// its role, and `hello` lists no capability for them.
-    public static let notServed: Set<HostContract.Call> = [
-        .appsOpen, .appsAttach, .appsClose, .widgetsUnits, .widgetsRefresh, .cameraCapture, .pushGet, .pushSet,
-        .pushOpenSettings,
-    ]
+    public static let notServed: Set<HostContract.Call> = [.cameraCapture]
 
     public let role: HostContract.Role
     private let instances: InstanceHost
@@ -57,6 +64,9 @@ public final class PlatformEngineHost {
     private var theme: [String: Any]?
     private var themeRead: Task<Void, Never>?
     private var themeReads = 0
+    /// The App sessions of a signed-in engine, which it opens with
+    /// `apps.open`; every one ends when the engine stops.
+    public weak var apps: AppSessions?
 
     public init(
         role: HostContract.Role, instances: InstanceHost, client: InstanceClient, events: EngineEvents,
@@ -90,6 +100,7 @@ public final class PlatformEngineHost {
     public func stop() {
         running = false
         themeRead?.cancel()
+        apps?.endAll(reason: AppSessions.Reason.signedOut)
         if role == .picker { instances.cancelSignIn() }
     }
 
@@ -171,14 +182,49 @@ public final class PlatformEngineHost {
             // (`docs/app-native-runtime.md`).
             return ["ok": false, "code": "unimplemented", "message": "The platform UI opens Apps itself."]
                 as [String: Any]
-        case .appsOpen, .appsAttach, .appsClose, .widgetsUnits, .widgetsRefresh, .cameraCapture, .pushGet, .pushSet,
-            .pushOpenSettings:
+        case .appsOpen:
+            guard let request = AppOpenRequest.read(input) else { throw Refusal(message: "apps.open needs an App id.") }
+            guard let apps else {
+                return AppSessions.answer(AppOpenFailure.signedOut("No App runs here."))
+            }
+            return await apps.open(request)
+        case .appsAttach:
+            let sessionId = try text(input, "sessionId")
+            let viewId = try text(input, "viewId")
+            return ["attached": await apps?.attach(sessionId: sessionId, viewId: viewId) ?? false]
+        case .appsClose:
+            apps?.close(sessionId: try text(input, "sessionId"))
+            return nil
+        case .widgetsUnits:
+            let sessionId = try text(input, "sessionId", max: 200)
+            guard let units = WidgetUnits.read(input["units"]) else {
+                throw Refusal(message: "units must be whole grid units.")
+            }
+            apps?.widgetUnits(sessionId: sessionId, units: units)
+            return nil
+        case .widgetsRefresh:
+            apps?.widgetRefresh(
+                sessionId: try text(input, "sessionId", max: 200), requestId: try text(input, "requestId", max: 200))
+            return nil
+        case .pushGet:
+            guard let origin, let services else { throw Refusal(message: "No session.") }
+            return await services.pushState(origin)
+        case .pushSet:
+            guard let origin, let services else { throw Refusal(message: "No session.") }
+            guard let flag = input["enabled"] as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
+                throw Refusal(message: "enabled must be a boolean.")
+            }
+            let enabled = flag.boolValue
+            return await services.pushSet(origin, enabled: enabled)
+        case .pushOpenSettings:
+            return ["opened": await services?.pushOpenSettings() ?? false]
+        case .cameraCapture:
             throw Refusal(message: "\(call.rawValue) is not handled here.")
         }
     }
 
-    private func text(_ input: [String: Any], _ key: String) throws -> String {
-        guard let value = input[key] as? String, value.utf8.count <= 2048 else {
+    private func text(_ input: [String: Any], _ key: String, max: Int = 2048) throws -> String {
+        guard let value = input[key] as? String, value.utf8.count <= max else {
             throw Refusal(message: "\(key) must be a string.")
         }
         return value
@@ -195,11 +241,15 @@ public final class PlatformEngineHost {
     }
 
     /// `session.signOut`: the push registration, the session on the
-    /// instance, the App sessions (none run yet), then `session.changed`
-    /// with `null`; the picker starts once the UI has the answer.
+    /// instance, the App sessions (each with `apps.closed` `signed_out`),
+    /// then `session.changed` with `null`; the picker starts once the UI
+    /// has the answer.
     private func signOut() async -> Any {
         guard let origin else { return ["signedOut": false] }
         await instances.signOut(origin: origin)
+        // Ended already if the engine stopped meanwhile.
+        apps?.endAll(reason: AppSessions.Reason.signedOut)
+        services?.appsSignedOut(origin)
         guard running else { return ["signedOut": true] }
         events?.send(HostContract.Event.sessionChanged.rawValue, NSNull())
         instances.delegate?.instanceHost(start: .picker)
@@ -228,6 +278,7 @@ public final class PlatformEngineHost {
             guard let self, self.running, read == self.themeReads, let fetched else { return }
             self.theme = fetched
             self.events?.send(HostContract.Event.theme.rawValue, ["theme": fetched])
+            self.apps?.setTheme(fetched)
         }
     }
 

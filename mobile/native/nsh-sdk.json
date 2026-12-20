@@ -11,5 +11,9 @@
   "cli-macos-arm64": {
     "url": "https://github.com/longbridge/nsh/releases/download/v0.10.1/nsh-macos-arm64.tar.gz",
     "sha256": "cc5d47a2b914517ccf87d1077562daf8c4f1849ae2bd5a885290642f1aa50678"
+  },
+  "cli-linux-x86_64": {
+    "url": "https://github.com/longbridge/nsh/releases/download/v0.10.1/nsh-linux-x86_64.tar.gz",
+    "sha256": "2db39dbf996459f477d34d7ab95e730ec4af1902965fd0b6cb9ea34bc1a18ed6"
   }
 }
