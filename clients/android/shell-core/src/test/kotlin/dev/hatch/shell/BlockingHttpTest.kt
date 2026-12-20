@@ -82,3 +82,37 @@ class BlockingHttpTest {
         }
     }
 }
+
+/** The instance's platform UI package and trust material, fetched as [BlockingHttp] fetches. */
+class InstancePackageSourceTest {
+    private val executor = Executors.newCachedThreadPool()
+
+    /** A download the instance trickles out ends at its deadline, and its request is cut off: a check never hangs. */
+    @Test
+    fun aDownloadEndsAtItsDeadlineAndReadsNoMoreThanTheHostTakes() = runBlocking {
+        val sent = mutableListOf<HttpRequest>()
+        val cancelled = CountDownLatch(1)
+        val trickling =
+            object : HttpTransport {
+                override fun send(request: HttpRequest): HttpResponse {
+                    synchronized(sent) { sent += request }
+                    val gone = CountDownLatch(1)
+                    request.cancellation!!.onCancel {
+                        cancelled.countDown()
+                        gone.countDown()
+                    }
+                    gone.await()
+                    throw CancellationException("cancelled")
+                }
+
+                override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) = send(request)
+            }
+        val source = InstancePackageSource("https://hatch.example.test", "token", trickling, executor, downloadMillis = 200)
+        val failure = withTimeout(5_000) { runCatching { source.download(maxSize = 1_000) }.exceptionOrNull() }
+        assertTrue(failure is SocketTimeoutException, "$failure")
+        assertTrue(cancelled.await(5, TimeUnit.SECONDS), "the download in flight was cut off")
+        val request = synchronized(sent) { sent.single() }
+        assertEquals("Bearer token", request.headers["Authorization"] ?: request.headers["authorization"])
+        assertTrue((request.maxBodyBytes ?: Long.MAX_VALUE) < 2_000 + 64 * 1024)
+    }
+}
