@@ -56,6 +56,7 @@ public protocol PushPlatform: AnyObject {
     func removeSharedKey(kid: String)
     /// This app's own record per instance.
     func record(for origin: String) -> PushRecord?
+    /// Replaces the record; a write that fails leaves the one before it.
     func setRecord(_ record: PushRecord, for origin: String) throws
     func removeRecord(for origin: String)
 }
@@ -203,17 +204,23 @@ public final class PushRegistrar {
         }
     }
 
-    /// `push.set` `{ enabled: false }`: the local key goes first, so no
-    /// later push decrypts; then the instance turns the device off. Until
-    /// it has, the record stays, marked, and push reads as on: the answer is
-    /// `registration_failed`, and a refresh or another turn-off asks again.
+    /// `push.set` `{ enabled: false }`: the record is marked first, then the
+    /// local key goes, so no later push decrypts; then the instance turns the
+    /// device off. Until it has, the marked record stays and push reads as
+    /// on: the answer is `registration_failed`, and a refresh or another
+    /// turn-off asks again. A mark this device cannot write changes nothing.
     public func turnOff(_ origin: String, account: PushAccount) async -> PushSetResult {
         await exclusive(origin) { [self] in
             guard !Task.isCancelled else { return Self.ending }
             if var record = platform.record(for: origin) {
-                platform.removeSharedKey(kid: record.kid)
                 record.disabling = true
-                try? platform.setRecord(record, for: origin)
+                do {
+                    try platform.setRecord(record, for: origin)
+                } catch {
+                    return .failed(
+                        code: "registration_failed", message: "This device could not save the change. Try again.")
+                }
+                platform.removeSharedKey(kid: record.kid)
             }
             do {
                 try await account.unregister()

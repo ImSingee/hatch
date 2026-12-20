@@ -231,10 +231,16 @@ final class PushDevice: PushPlatform {
         return items.compactMap(PushRecord.init(reading:))
     }
 
+    /// Replaces the record in place: a write that fails leaves the one
+    /// before it.
     func setRecord(_ record: PushRecord, for origin: String) throws {
-        SecItemDelete(Self.recordQuery(origin) as CFDictionary)
+        let data = try JSONEncoder().encode(record)
+        let updated = SecItemUpdate(
+            Self.recordQuery(origin) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if updated == errSecSuccess { return }
+        guard updated == errSecItemNotFound else { throw KeychainFailure(status: updated) }
         var item = Self.recordQuery(origin)
-        item[kSecValueData as String] = try JSONEncoder().encode(record)
+        item[kSecValueData as String] = data
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else { throw KeychainFailure(status: status) }

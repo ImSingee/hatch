@@ -16,6 +16,7 @@ final class PushRegistrarTests: XCTestCase {
         var shared: [String: Data] = [:]
         var records: [String: PushRecord] = [:]
         var prompts = 0
+        var refusesWrites = false
         var counter: UInt8 = 0
         func deviceName() -> String { "Avery's iPhone" }
         func permission() async -> PushPermission { allowed }
@@ -36,7 +37,10 @@ final class PushRegistrarTests: XCTestCase {
         func hasSharedKey(kid: String) -> Bool { shared[kid] != nil }
         func removeSharedKey(kid: String) { shared[kid] = nil }
         func record(for origin: String) -> PushRecord? { records[origin] }
-        func setRecord(_ record: PushRecord, for origin: String) throws { records[origin] = record }
+        func setRecord(_ record: PushRecord, for origin: String) throws {
+            if refusesWrites { throw URLError(.cannotWriteToFile) }
+            records[origin] = record
+        }
         func removeRecord(for origin: String) { records[origin] = nil }
     }
 
@@ -172,6 +176,19 @@ final class PushRegistrarTests: XCTestCase {
         let record = try XCTUnwrap(platform.records[origin])
         XCTAssertNil(record.disabling)
         XCTAssertEqual(platform.shared[record.kid], record.key)
+        // A turn-off this device cannot write down changes nothing: push
+        // stays on, with its key, and the instance is not asked.
+        let kept = try XCTUnwrap(platform.records[origin])
+        platform.refusesWrites = true
+        let unwritten = await registrar.turnOff(origin, account: account)
+        guard case .failed(let unwrittenCode, _) = unwritten else { return XCTFail("an unwritten turn-off answered off") }
+        XCTAssertEqual(unwrittenCode, "registration_failed")
+        XCTAssertEqual(platform.records[origin], kept)
+        XCTAssertEqual(platform.shared[kept.kid], kept.key)
+        XCTAssertEqual(account.unregistered, 1)
+        let stillOn = await registrar.state(origin)
+        XCTAssertTrue(stillOn.enabled)
+        platform.refusesWrites = false
         // A confirmed turn-off is off.
         account.unregisterFails = false
         let off = await registrar.turnOff(origin, account: account)
