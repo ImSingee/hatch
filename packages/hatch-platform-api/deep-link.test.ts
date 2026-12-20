@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { formatHatchLink, hatchLinkWebUrl, parseHatchLink } from './deep-link';
+import {
+  formatHatchLink,
+  hatchLinkPath,
+  hatchLinkWebUrl,
+  parseHatchLink,
+} from './deep-link';
 
 const origin = 'https://hatch.example';
 
@@ -75,5 +81,29 @@ describe('Hatch deep links', () => {
       instance: origin,
       ...page,
     });
+  });
+
+  it('read every link in deep-link-vectors.json as the hosts must', () => {
+    // The iOS host (clients/ios) reads the same vectors, so the link it
+    // hands the UI is the one the Web and the Mobile app would open.
+    const { vectors } = JSON.parse(
+      readFileSync(new URL('deep-link-vectors.json', import.meta.url), 'utf8'),
+    ) as {
+      vectors: {
+        input: string;
+        allowLoopbackHttp?: boolean;
+        link: { instance: string | null; path: string } | null;
+      }[];
+    };
+    expect(vectors.length).toBeGreaterThan(50);
+    for (const { input, allowLoopbackHttp, link } of vectors) {
+      const parsed = parseHatchLink(input, { allowLoopbackHttp });
+      expect({
+        input,
+        link: parsed
+          ? { instance: parsed.instance, path: hatchLinkPath(parsed) }
+          : null,
+      }).toEqual({ input, link });
+    }
   });
 });
