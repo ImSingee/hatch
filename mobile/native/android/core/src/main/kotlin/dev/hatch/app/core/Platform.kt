@@ -113,6 +113,10 @@ fun HttpTransport.cancelledBy(cancellation: HttpCancellation): HttpTransport {
  * write or read at once; a cancel while the connection is still being made
  * takes effect once it is made, or when its connect timeout passes: the
  * request's timeout, cut to the cancellation's deadline if it has one.
+ *
+ * Whatever a cancelled request then ends with (an error, even one from
+ * inside HttpURLConnection, or a body the close cut short) it fails as given
+ * up.
  */
 class UrlConnectionTransport : HttpTransport {
     /** Runs `use` on a connection for `request`, sent and closed again here. */
@@ -140,9 +144,12 @@ class UrlConnectionTransport : HttpTransport {
                 if (cancellation.isCancelled) throw givenUp()
             }
             request.body?.let { body -> connection.outputStream.use { it.write(body) } }
-            return use(connection)
-        } catch (error: IOException) {
-            if (cancellation?.isCancelled == true) throw givenUp().apply { initCause(error) }
+            val result = use(connection)
+            // A body the close cut short can end as if it were whole.
+            if (cancellation?.isCancelled == true) throw givenUp()
+            return result
+        } catch (error: Exception) {
+            if (error !is CancellationException && cancellation?.isCancelled == true) throw givenUp().apply { initCause(error) }
             throw error
         } finally {
             forget()
@@ -217,7 +224,8 @@ class UrlConnectionTransport : HttpTransport {
                 }
             }
             return HttpResponse(status, headers)
-        } catch (error: IOException) {
+        } catch (error: Exception) {
+            // Closing at the deadline can also fail inside HttpURLConnection.
             if (expired.get()) return HttpResponse(200)
             throw error
         } finally {
