@@ -587,6 +587,14 @@ test('puts the list and the App on either side of the fold the host reports', as
   await app.host.send('hatch.host.window.changed', fold(440, 20, 'horizontal'));
   await app.waitUntil(() => attached(app, 's1').length === 2);
   expect(app.shows('text:Harvest log')).toBe(false);
+  // A fold too near the edge to leave the list room, on a window wide
+  // enough for two columns: one column still, not two across the fold.
+  await app.host.send('hatch.host.window.changed', fold(100, 20));
+  await app.setViewport(1100, 900);
+  await app.waitUntil(() => app.layout('label:Me')!.y > 700);
+  expect(app.shows('text:Harvest log')).toBe(false);
+  expect(attached(app, 's1').length).toBe(2);
+  await app.setViewport(800, 900);
   // No fold again: a sidebar.
   await app.host.send('hatch.host.window.changed', { folds: [] });
   await app.waitUntil(() => app.layout('label:Apps')!.y < 400);

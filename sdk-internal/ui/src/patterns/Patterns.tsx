@@ -143,7 +143,10 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     const fold = pane.fold();
     return fold ? splitAtFold(pane.width(), fold, 0, FOLD_SIDE_MIN) : null;
   });
-  const wide = () => folded() !== null || pane.width() >= WIDE_MIN;
+  // Over a fold, two columns only on either side of it: one too near an
+  // edge to leave each side room stacks them as on a phone.
+  const wide = () =>
+    pane.fold() ? folded() !== null : pane.width() >= WIDE_MIN;
   // The empty state replaces the list, which is then not there to ask for
   // the first page: the page asks instead.
   loadFirstPage({

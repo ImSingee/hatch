@@ -891,6 +891,7 @@ function readFold(value: unknown): HostFold | null {
     !points(width, 0) ||
     !points(height, 0) ||
     typeof value.orientation !== 'string' ||
+    typeof value.state !== 'string' ||
     typeof value.occludes !== 'boolean'
   )
     throw invalid('window.changed');

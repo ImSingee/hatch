@@ -424,6 +424,8 @@ describe('host contract', () => {
       { folds: [{ ...fold, bounds: { ...fold.bounds, x: 1e9 } }] },
       { folds: [{ ...fold, bounds: { ...fold.bounds, y: Number.NaN } }] },
       { folds: [{ ...fold, orientation: 7 }] },
+      { folds: [{ ...fold, state: undefined }] },
+      { folds: [{ ...fold, state: true }] },
       { folds: [{ ...fold, occludes: 'no' }] },
     ])
       expect(() => readWindowChanged(bad)).toThrow(HostContractError);
