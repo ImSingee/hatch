@@ -13,7 +13,9 @@ installs an update only when it is signed with the same key as the installed
 app: Release is signed with the keystore `HATCH_ANDROID_KEYSTORE` names
 (`HATCH_ANDROID_KEYSTORE_PASSWORD`, `HATCH_ANDROID_KEY_ALIAS`,
 `HATCH_ANDROID_KEY_PASSWORD`), else with this machine's debug key, which
-does not replace an Expo build signed with another key.
+does not replace an Expo build signed with another key. It also needs a
+version code no lower than the installed app's: 1 by default (as the locally
+built Expo app), or `HATCH_ANDROID_VERSION_CODE`.
 Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with data of
 their own, so a development or acceptance build never replaces the Expo app
 on an emulator or device.

@@ -17,7 +17,10 @@ android {
         applicationId 'app.hatch.mobile'
         minSdk 26
         targetSdk 37
-        versionCode 1
+        // Android refuses an update with a lower version code than the
+        // installed app's: the locally built Expo app is 1, an EAS build may
+        // be higher, so a Release can be given one above it.
+        versionCode((System.getenv('HATCH_ANDROID_VERSION_CODE') ?: '1') as int)
         versionName '0.1.0'
         // NSH ships no 32-bit x86 engine, and the 64-bit one is for
         // emulators the arm64 image serves too.
