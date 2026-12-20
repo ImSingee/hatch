@@ -138,8 +138,10 @@ export function BesideApp(props: {
               void actions.close(current);
             else props.hide();
           };
+          // The column ends at the window's trailing edge, where a display
+          // can keep its status bar (the Duo's open display, by 84 points).
           return (
-            <View class="flex-1 self-stretch pt-[env(safe-area-inset-top)]">
+            <View class="flex-1 self-stretch pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)]">
               <Row gap="xs" align="center">
                 <View class="min-w-0 flex-1 pl-3">
                   <Heading level={4} lines={1}>

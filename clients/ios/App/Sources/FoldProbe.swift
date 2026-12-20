@@ -1,6 +1,7 @@
 import HatchShellCore
 import QuartzCore
 import UIKit
+import os
 
 /// Reads where the display folds across the platform UI (contract 1.7,
 /// `window.changed`): a view laid out over the same frame as the engine's,
@@ -14,6 +15,8 @@ import UIKit
 /// change has settled, and reports only a change.
 @MainActor
 final class FoldProbe: UIView {
+    private static let log = Logger(subsystem: "app.hatch.mobile", category: "window")
+
     /// Called with `window.changed`'s payload when the folds change.
     var onChange: (([String: Any]) -> Void)?
     /// The folds reported last, for an engine that starts listening.
@@ -85,7 +88,15 @@ final class FoldProbe: UIView {
     private func read() {
         guard window != nil else { return }
         let regions = Self.divisions(of: self)
-        if reported.update(regions) { onChange?(reported.payload) }
+        guard reported.update(regions) else { return }
+        // What a device reports, for telling a layout problem from a probe
+        // problem without a debugger.
+        let size = "\(Int(bounds.width))x\(Int(bounds.height))"
+        let folds = regions.map {
+            "\($0.x),\($0.y) \($0.width)x\($0.height)\($0.active ? " active" : "")"
+        }.joined(separator: "; ")
+        Self.log.notice("folds in \(size, privacy: .public): \(folds, privacy: .public)")
+        onChange?(reported.payload)
     }
 
     /// The view's division reserved regions, active or not: a display open
