@@ -1,3 +1,4 @@
+import CryptoKit
 import HatchAppCore
 import HatchShellCore
 import NativeShell
@@ -24,10 +25,12 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// newer one began meanwhile.
     private var starts = 0
     private let failure = UILabel()
-    /// Each instance's package and trust store, per origin.
-    private let instancesDirectory: URL
+    /// Where each instance's files are kept.
+    private let directories: InstanceDirectories
     private var packages: PlatformUiPackages?
     private var trusts: [String: InstanceTrust] = [:]
+    /// Each instance's native App packages, opened in its one trust store.
+    private var appPackages: [String: AppPackages] = [:]
     /// When the running instance's engine checks its package and trust.
     private var schedule: RefreshSchedule?
     private let network = NWPathMonitor()
@@ -36,7 +39,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     init() {
         client = InstanceClient(transport: transport)
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        instancesDirectory = support.appendingPathComponent("Instances", isDirectory: true)
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        directories = InstanceDirectories(support: support, caches: caches)
         #if DEBUG
             let loopbackHTTP = true
         #else
@@ -47,15 +51,16 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             client: client, allowLoopbackHTTP: loopbackHTTP)
         super.init(nibName: nil, bundle: nil)
         instances.delegate = self
+        // Before anything opens an instance's files.
+        directories.migrate(instances.origins)
         if let grant = BuiltInPlatformUI.grant.flatMap({ try? StrictJSON.read($0) }),
             let hostGrant = try? PlatformUiGrant(reading: grant)
         {
-            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            let directories = directories
             packages = PlatformUiPackages(
-                cacheRoot: caches.appendingPathComponent("PlatformUI", isDirectory: true),
+                directory: { directories.platformUiPackages($0) },
                 trust: { [unowned self] in self.trust(for: $0) }, hostGrant: hostGrant,
-                hostMajors: HostContract.major...HostContract.major,
-                hostVersion: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0")
+                hostMajors: HostContract.major...HostContract.major, hostBuild: BuiltInPlatformUI.digest)
         } else {
             Self.log.error("the built-in grant is unreadable: instances' packages are not used")
         }
@@ -70,14 +75,37 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     private func trust(for origin: String) -> InstanceTrust {
         if let trust = trusts[origin] { return trust }
         let trust = InstanceTrust(
-            directory: instanceDirectory(origin), makeStore: { try NshStore(directory: $0) })
+            directory: directories.instance(origin), makeStore: { try NshStore(directory: $0) })
         trusts[origin] = trust
         return trust
     }
 
-    private func instanceDirectory(_ origin: String) -> URL {
-        let key = URL(string: origin).map(InstanceKey.of) ?? "invalid"
-        return instancesDirectory.appendingPathComponent(key, isDirectory: true)
+    private func appPackages(for origin: String) -> AppPackages {
+        if let packages = appPackages[origin] { return packages }
+        let packages = AppPackages(
+            directory: directories.apps(origin).appendingPathComponent("packages", isDirectory: true),
+            trust: trust(for: origin))
+        appPackages[origin] = packages
+        return packages
+    }
+
+    /// What starts the App sessions of `origin`'s engine, with the session
+    /// it starts with.
+    private func launcher(for role: HostContract.Role) -> AppLauncher? {
+        guard case .signedIn(let origin) = role, let url = URL(string: origin),
+            let session = instances.session(for: origin)
+        else { return nil }
+        let token = session.token
+        // Each account keeps its own App storage.
+        let account = SHA256.hash(data: Data(session.user.id.utf8)).map { String(format: "%02x", $0) }.joined()
+        return AppLauncher(
+            origin: origin, url: url, token: token, transport: transport, packages: appPackages(for: origin),
+            accountDirectory: AppStorage.accountDirectory(directories.instance(origin), accountKey: account),
+            cacheRoot: directories.apps(origin).appendingPathComponent("engine", isDirectory: true),
+            unauthorized: { [weak self] in
+                guard let self, self.instances.expire(origin: origin, token: token) else { return }
+                self.instanceHost(start: .picker)
+            })
     }
 
     @available(*, unavailable)
@@ -133,7 +161,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     private func run(_ role: HostContract.Role, _ choice: PlatformUiChoice) {
-        let next = PlatformEngine(role: role, instances: instances, client: client, services: self)
+        let next = PlatformEngine(
+            role: role, instances: instances, client: client, services: self, directories: directories,
+            launcher: launcher(for: role))
         next.view.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(next.view, at: 0)
         NSLayoutConstraint.activate([
@@ -219,7 +249,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         // After the call that asked has its answer, and on a later turn, so
         // the engine that asked receives it before it stops.
         pending = role
-        CallScope.afterReply {
+        CallScope.afterReply { [weak self] in
             DispatchQueue.main.async { [weak self] in
                 guard let self, let role = self.pending else { return }
                 self.pending = nil
@@ -236,16 +266,20 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         // This device registers for push in a later step; nothing to drop yet.
     }
 
-    func instanceHost(removed origin: String) {
-        for directory in BuiltInPlatformUI.directories(of: origin) { try? FileManager.default.removeItem(at: directory) }
-        packages?.remove(origin)
-        let trust = trusts.removeValue(forKey: origin)
-        let directory = instanceDirectory(origin)
-        Task {
-            // After any check that still uses the store.
-            await trust?.remove()
-            try? FileManager.default.removeItem(at: directory)
+    func instanceHost(removed origin: String) async {
+        // Its engine stopped already; a check it began stops at its next
+        // step, and the store is removed once no caller uses it. Then
+        // nothing writes there again, and the files go now.
+        await packages?.remove(origin)
+        if let apps = appPackages[origin] {
+            await apps.remove()
+            if appPackages[origin] === apps { appPackages[origin] = nil }
         }
+        if let trust = trusts[origin] {
+            await trust.remove()
+            if trusts[origin] === trust { trusts[origin] = nil }
+        }
+        for directory in directories.all(origin) { try? FileManager.default.removeItem(at: directory) }
     }
 
     // MARK: - ShellServices
@@ -278,6 +312,14 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         let navigation = UINavigationController(rootViewController: notices)
         topmost.present(navigation, animated: true)
         return true
+    }
+
+    func appsSignedOut(_ origin: String) {
+        // Each account has its own storage, so another account never finds
+        // it even if this fails.
+        if !AppStorage.forget(directories.instance(origin)) {
+            Self.log.error("could not delete what Apps saved for a signed-out account")
+        }
     }
 
     func languageChanged(_ language: String?) {

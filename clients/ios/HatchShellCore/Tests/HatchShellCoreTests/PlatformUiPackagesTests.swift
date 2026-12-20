@@ -15,28 +15,47 @@ final class PlatformUiPackagesTests: XCTestCase {
     var source: FakeSource!
     var trusts: [String: InstanceTrust] = [:]
     var packages: PlatformUiPackages!
+    /// Runs inside every store's `openPackage`, before it reads the file.
+    var onOpen: (@MainActor @Sendable () async -> Void)?
+    /// Every store fails to read what it opens (an I/O error, no verdict).
+    var storesFail = false
 
     override func setUp() async throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("ui-packages-\(UUID().uuidString)")
         source = FakeSource()
-        packages = try makePackages(hostVersion: "1")
+        packages = try makePackages(hostBuild: "1")
     }
 
-    /// The packages as a version of the app sees them, over the same files.
-    func makePackages(hostVersion: String) throws -> PlatformUiPackages {
+    func cacheDirectory(_ origin: String) -> URL {
+        root.appendingPathComponent("cache/\(InstanceDirectories.key(origin))")
+    }
+
+    /// The packages as a build of the app sees them, over the same files.
+    func makePackages(hostBuild: String) throws -> PlatformUiPackages {
         let trustRoot = root.appendingPathComponent("instances")
+        let source = source!
         return PlatformUiPackages(
-            cacheRoot: root.appendingPathComponent("cache"),
+            directory: { [unowned self] in self.cacheDirectory($0) },
             trust: { [unowned self] origin in
                 if let trust = self.trusts[origin] { return trust }
                 let trust = InstanceTrust(
-                    directory: trustRoot.appendingPathComponent(InstanceKey.of(URL(string: origin)!)),
-                    makeStore: { try FakeStore(directory: $0) })
+                    directory: trustRoot.appendingPathComponent(InstanceDirectories.key(origin)),
+                    makeStore: { [unowned self] in
+                        let store = try FakeStore(directory: $0)
+                        store.onOpen = self.onOpen
+                        store.fails = self.storesFail
+                        return store
+                    })
                 self.trusts[origin] = trust
                 return trust
             },
             hostGrant: try PlatformUiGrant(reading: try StrictJSON.read(Data(Self.grant.utf8))),
-            hostMajors: 1...1, hostVersion: hostVersion, budget: 1)
+            hostMajors: 1...1, hostBuild: hostBuild,
+            // The budget runs out at once for an instance that hangs, and
+            // never otherwise.
+            sleep: { _ in
+                if !source.hangs { try await Task.sleep(nanoseconds: 60_000_000_000) }
+            })
     }
 
     override func tearDown() async throws {
@@ -84,6 +103,8 @@ final class PlatformUiPackagesTests: XCTestCase {
         for error in [
             PlatformError(code: "failed_precondition", publicCode: "PLATFORM_UI_UNAVAILABLE", message: "none"),
             PlatformError(code: "unimplemented", message: "older"),
+            // An instance older than the procedure answers 404.
+            PlatformError(code: "not_found", message: "no such procedure"),
         ] {
             source.serve(FakePackage(build: 1))
             _ = try await packages.refresh(Self.origin, source: source, running: nil)
@@ -158,7 +179,7 @@ final class PlatformUiPackagesTests: XCTestCase {
         XCTAssertFalse(source.calls.contains("download"))
         await assertStarts(nil)
         // Another version of the app tries it again.
-        packages = try makePackages(hostVersion: "2")
+        packages = try makePackages(hostBuild: "2")
         let found1 = try await packages.refresh(Self.origin, source: source, running: nil)
         XCTAssertEqual(found1, .staged)
         await assertStarts(FakePackage(build: 1).version)
@@ -263,13 +284,172 @@ final class PlatformUiPackagesTests: XCTestCase {
     func testRemovingAnInstanceForgetsItsPackageAndTrust() async throws {
         source.serve(FakePackage(build: 2))
         _ = try await packages.refresh(Self.origin, source: source, running: nil)
-        packages.remove(Self.origin)
-        await trusts[Self.origin]!.remove()
+        await packages.remove(Self.origin)
+        await trusts.removeValue(forKey: Self.origin)!.remove()
         await assertStarts(nil)
         // A new store accepts an older build again.
         source.serve(FakePackage(build: 1))
         _ = try await packages.refresh(Self.origin, source: source, running: nil)
         await assertStarts(FakePackage(build: 1).version)
+    }
+}
+
+extension PlatformUiPackagesTests {
+    func testAPackageLargerThanTheHostTakesIsRefusedBeforeItDownloads() async throws {
+        var large = FakePackage(build: 1).info.json
+        large["size"] = PlatformUiPackages.maxSize + 1
+        source.served = (PlatformUiPackageInfo(json: large)!, FakePackage(build: 1).bytes)
+        let refreshed = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(refreshed, .current)
+        XCTAssertFalse(source.calls.contains("download"))
+        await assertStarts(nil)
+    }
+
+    func testARunningPackageThatCannotBeCheckedAnyMoreCountsAsRevoked() async throws {
+        source.serve(FakePackage(build: 1))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        // The system purged the caches while it ran.
+        try FileManager.default.removeItem(at: cacheDirectory(Self.origin))
+        let refreshed = try await packages.refresh(Self.origin, source: source, running: running)
+        XCTAssertEqual(refreshed, .revoked)
+    }
+
+    func testARunningPackageTheStoreCouldNotCheckStopsButIsNotRefused() async throws {
+        source.serve(FakePackage(build: 1))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        trusts = [:]
+        storesFail = true
+        let refreshed = try await packages.refresh(Self.origin, source: source, running: running)
+        XCTAssertEqual(refreshed, .revoked)
+        // Once the store reads again, the same package starts.
+        trusts = [:]
+        storesFail = false
+        await assertStarts(FakePackage(build: 1).version)
+    }
+
+    func testAPackageWhoseFileWasPurgedIsDownloadedAgain() async throws {
+        source.serve(FakePackage(build: 1))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        // The system purged the file and kept its description.
+        try FileManager.default.removeItem(
+            at: cacheDirectory(Self.origin).appendingPathComponent("\(FakePackage(build: 1).info.sha256).nshpkg"))
+        let refreshed = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(refreshed, .staged)
+        await assertStarts(FakePackage(build: 1).version)
+    }
+
+    func testAPackageTheStoreCouldNotReadIsKeptNotRefused() async throws {
+        source.serve(FakePackage(build: 1))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        trusts = [:]
+        storesFail = true
+        await assertStarts(nil)
+        trusts = [:]
+        storesFail = false
+        await assertStarts(FakePackage(build: 1).version)
+    }
+
+    func testAStartWhileAPackageDownloadsLeavesTheDownloadAlone() async throws {
+        source.serve(FakePackage(build: 1))
+        let packages = packages!
+        // A start prunes the cache while the download is being checked.
+        onOpen = { packages.prune(Self.origin) }
+        let refreshed = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(refreshed, .staged)
+    }
+
+    func testARootTheInstanceDroppedOpensNothingAnyMore() async throws {
+        source.serve(FakePackage(build: 1))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        await assertStarts(FakePackage(build: 1).version)
+        // The instance replaced its root: what it signed under the old one
+        // opens no more, without a relaunch.
+        try await trusts[Self.origin]!.apply(
+            RuntimeTrust(initialized: true, roots: ["root2"], revocations: nil, revocationSequence: 0))
+        await assertStarts(nil)
+    }
+
+    func testADownloadTheInstanceNoLongerServesDropsTheCache() async throws {
+        source.serve(FakePackage(build: 1))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        source.serve(FakePackage(build: 2))
+        source.downloadError = PlatformError(
+            code: "failed_precondition", publicCode: "PLATFORM_UI_UNAVAILABLE", message: "none")
+        let refreshed = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(refreshed, .dropped)
+        await assertStarts(nil)
+    }
+
+    func testRemovingAnInstanceWaitsForTheRefreshUnderWayAndKeepsNothing() async throws {
+        source.serve(FakePackage(build: 1))
+        let gate = Gate()
+        source.downloadGate = gate
+        let packages = packages!
+        let source = source!
+        let refresh = Task { try await packages.refresh(Self.origin, source: source, running: nil) }
+        await gate.waiting()
+        let removed = expectation(description: "removed")
+        let early = expectation(description: "removed before the refresh ended")
+        early.isInverted = true
+        let removal = Task {
+            await packages.remove(Self.origin)
+            early.fulfill()
+            removed.fulfill()
+        }
+        // The refresh is still downloading: the removal waits for it.
+        await fulfillment(of: [early], timeout: 0.3)
+        gate.open()
+        await fulfillment(of: [removed], timeout: 5)
+        await removal.value
+        do {
+            _ = try await refresh.value
+            XCTFail("a refresh of a removed instance went on")
+        } catch is CancellationError {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cacheDirectory(Self.origin).path))
+    }
+}
+
+/// The directories kept per instance.
+final class InstanceDirectoriesTests: XCTestCase {
+    func testTheFirstBuildsDirectoriesMoveToTheirSHA256Names() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("dirs-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directories = InstanceDirectories(
+            support: root.appendingPathComponent("support"), caches: root.appendingPathComponent("caches"))
+        let origin = "https://hatch.example.com", other = "https://other.example.com"
+        let old = InstanceKey.of(URL(string: origin)!)
+        let files = FileManager.default
+        let legacy = [
+            directories.support.appendingPathComponent("Instances/\(old)/trust"),
+            directories.caches.appendingPathComponent("PlatformUI/\(old)"),
+            directories.support.appendingPathComponent("PlatformUI/instance-\(old)"),
+            directories.caches.appendingPathComponent("PlatformUIEngine/instance-\(old)"),
+        ]
+        for directory in legacy { try files.createDirectory(at: directory, withIntermediateDirectories: true) }
+        // Already under its new name: kept as it is.
+        let kept = directories.platformUiPackages(other)
+        try files.createDirectory(at: kept, withIntermediateDirectories: true)
+        let oldOther = directories.caches.appendingPathComponent(
+            "PlatformUI/\(InstanceKey.of(URL(string: other)!))")
+        try files.createDirectory(at: oldOther, withIntermediateDirectories: true)
+
+        directories.migrate([origin, other])
+
+        XCTAssertTrue(files.fileExists(atPath: directories.instance(origin).appendingPathComponent("trust").path))
+        XCTAssertTrue(files.fileExists(atPath: directories.platformUiPackages(origin).path))
+        XCTAssertTrue(files.fileExists(atPath: directories.platformUiStorage(.signedIn(origin: origin)).path))
+        XCTAssertTrue(files.fileExists(atPath: directories.platformUiCache(.signedIn(origin: origin)).path))
+        for directory in legacy { XCTAssertFalse(files.fileExists(atPath: directory.path)) }
+        XCTAssertTrue(files.fileExists(atPath: kept.path))
+        XCTAssertTrue(files.fileExists(atPath: oldOther.path))
+        // Removing the instance takes the old directory that stayed too.
+        XCTAssertTrue(directories.all(other).map(\.path).contains(oldOther.path))
     }
 }
 
@@ -297,27 +477,28 @@ final class RefreshScheduleTests: XCTestCase {
 
     func testANudgeChecksAtOnceAndAStoppedScheduleChecksNoMore() async {
         var checks = 0
-        var sleeping: [CheckedContinuation<Void, Error>] = []
+        let first = expectation(description: "first wait"), second = expectation(description: "second wait")
+        var waits = [first, second]
+        // Never opened: a wait ends only when its check is cut short.
+        let timer = Gate()
         let schedule = RefreshSchedule(
             check: {
                 checks += 1
                 return false
             },
-            sleep: { _ in try await withCheckedThrowingContinuation { sleeping.append($0) } })
-        func settle() async { for _ in 0..<50 { await Task.yield() } }
+            sleep: { _ in
+                if !waits.isEmpty { waits.removeFirst().fulfill() }
+                try await timer.wait()
+            })
         schedule.now()
-        await settle()
+        await fulfillment(of: [first], timeout: 5)
         XCTAssertEqual(checks, 1)
-        XCTAssertEqual(sleeping.count, 1)
         // Back in the foreground: no waiting out the retry.
         schedule.now()
-        sleeping.removeFirst().resume(throwing: CancellationError())
-        await settle()
+        await fulfillment(of: [second], timeout: 5)
         XCTAssertEqual(checks, 2)
         schedule.stop()
-        sleeping.forEach { $0.resume(throwing: CancellationError()) }
         schedule.now()
-        await settle()
         XCTAssertEqual(checks, 2)
     }
 }
@@ -326,57 +507,66 @@ final class RefreshScheduleTests: XCTestCase {
 @MainActor
 final class StartWatchTests: XCTestCase {
     var failures = 0
-    var timeout: CheckedContinuation<Void, Error>?
+    var failed: XCTestExpectation?
 
-    func watch() async -> StartWatch {
-        let watch = StartWatch(
-            major: 1, sleep: { [unowned self] _ in try await self.parkTimeout() },
-            failed: { [unowned self] in self.failures += 1 })
-        await settle()
-        return watch
+    /// A watch whose 20-second timer is `timer`.
+    func watch(_ timer: Gate) -> StartWatch {
+        StartWatch(
+            major: 1, sleep: { _ in try await timer.wait() },
+            failed: { [unowned self] in
+                failures += 1
+                failed?.fulfill()
+            })
     }
 
-    func parkTimeout() async throws {
-        try await withCheckedThrowingContinuation { timeout = $0 }
+    func expectFailure() -> XCTestExpectation {
+        let expectation = expectation(description: "failed")
+        failed = expectation
+        return expectation
     }
 
-    func settle() async {
-        for _ in 0..<20 { await Task.yield() }
-        // `failed` runs on a later turn of the main queue.
+    /// Runs what the main queue holds: `failed` runs on a later turn.
+    func drain() async {
         await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
     }
 
     func testAHelloForTheHostsMajorStartedIt() async {
-        let watch = await watch()
+        let timer = Gate()
+        let watch = watch(timer)
         watch.hello(contractMajor: 1)
         watch.error()
-        timeout?.resume()
-        await settle()
+        timer.open()
+        await drain()
         XCTAssertEqual(failures, 0)
     }
 
     func testAnErrorBeforeHelloAWrongMajorOrNoHelloInTimeDidNot() async {
-        let errored = await watch()
+        let errored = watch(Gate())
+        let first = expectFailure()
         errored.error()
         errored.error()
-        await settle()
+        await fulfillment(of: [first], timeout: 5)
+        await drain()
         XCTAssertEqual(failures, 1)
-        let refused = await watch()
+        let refused = watch(Gate())
+        let second = expectFailure()
         refused.hello(contractMajor: 2)
-        await settle()
+        await fulfillment(of: [second], timeout: 5)
         XCTAssertEqual(failures, 2)
-        let silent = await watch()
-        timeout?.resume()
-        await settle()
+        let timer = Gate()
+        let silent = watch(timer)
+        let third = expectFailure()
+        timer.open()
+        await fulfillment(of: [third], timeout: 5)
         XCTAssertEqual(failures, 3)
         XCTAssertTrue(silent.settled)
     }
 
     func testAStoppedEngineDecidesNothing() async {
-        let watch = await watch()
+        let watch = watch(Gate())
         watch.cancel()
         watch.error()
-        await settle()
+        await drain()
         XCTAssertEqual(failures, 0)
     }
 }
@@ -389,6 +579,7 @@ final class StartWatchTests: XCTestCase {
 struct FakePackage {
     var build: UInt64
     var key = "k1"
+    var root = "root"
     var capabilities: String? = PlatformUiPackagesTests.grant
     var hostApi = 1
     var id = PlatformUiPackageInfo.nshAppId
@@ -396,7 +587,7 @@ struct FakePackage {
     var version: String { "0.1.0+hostapi.\(hostApi).5.0123456789ab" }
 
     var bytes: Data {
-        var header = #"{"id":"\#(id)","version":"\#(version)","build":\#(build),"key":"\#(key)""#
+        var header = #"{"id":"\#(id)","version":"\#(version)","build":\#(build),"key":"\#(key)","root":"\#(root)""#
         if let capabilities { header += #","capabilities":\#(capabilities)"# }
         header += "}"
         var out = Data("NSHP".utf8) + Data([1, 0, 0, 0])
@@ -420,12 +611,15 @@ struct FakePackage {
     }
 }
 
-/// NSH's trust store as far as the host relies on it: roots it is given,
-/// a revocation list (newer only) and the builds it accepted, kept in
-/// `nsh-trust.json`; opening a package records its build.
+/// NSH's trust store as far as the host relies on it: roots it is given
+/// (kept until it closes), a revocation list (newer only) and the builds it
+/// accepted, kept in `nsh-trust.json`; opening a package records its build.
+/// A refusal is a `PackageRefused`; a file it cannot read throws as it is.
 final class FakeStore: PackageStore {
     let directory: URL
     var roots: Set<String> = []
+    var onOpen: (@MainActor @Sendable () async -> Void)?
+    var fails = false
     var revocations: [String: Any]?
     var builds: [String: UInt64] = [:]
 
@@ -450,16 +644,19 @@ final class FakeStore: PackageStore {
     }
 
     func openPackage(at file: URL) async throws -> OpenedPackage {
-        guard roots.contains("root") else { throw URLError(.userAuthenticationRequired) }
+        await onOpen?()
+        if fails { throw CocoaError(.fileReadUnknown) }
         let bytes = try Data(contentsOf: file)
-        guard bytes.prefix(4) == Data("NSHP".utf8), bytes.count > 76 else { throw URLError(.cannotDecodeContentData) }
-        let header = bytes.subdata(in: 12..<(bytes.count - 64))
-        let object = try JSONSerialization.jsonObject(with: header) as! [String: Any]
+        guard bytes.prefix(4) == Data("NSHP".utf8), bytes.count > 76,
+            let object = try? JSONSerialization.jsonObject(with: bytes.subdata(in: 12..<(bytes.count - 64)))
+                as? [String: Any]
+        else { throw PackageRefused("not a package") }
+        guard roots.contains(object["root"] as? String ?? "") else { throw PackageRefused("not trusted") }
         let id = object["id"] as! String
         let build = (object["build"] as! NSNumber).uint64Value
         let key = object["key"] as! String
-        if (revocations?["keys"] as? [String] ?? []).contains(key) { throw URLError(.userCancelledAuthentication) }
-        if let accepted = builds[id], build < accepted { throw URLError(.dataNotAllowed) }
+        if (revocations?["keys"] as? [String] ?? []).contains(key) { throw PackageRefused("revoked") }
+        if let accepted = builds[id], build < accepted { throw PackageRefused("build \(build) is older than build \(accepted)") }
         builds[id] = max(builds[id] ?? 0, build)
         try save()
         return OpenedPackage(id: id, version: object["version"] as! String, build: build, handle: key as NSString)
@@ -479,6 +676,9 @@ final class FakeSource: PlatformUiSource, @unchecked Sendable {
     var sequence = 0
     var describeError: Error?
     var downloadFails = false
+    var downloadError: Error?
+    /// Holds the download until the test opens it.
+    var downloadGate: Gate?
     var offline = false
     var hangs = false
     var calls: [String] = []
@@ -508,7 +708,9 @@ final class FakeSource: PlatformUiSource, @unchecked Sendable {
     func download() async throws -> (PlatformUiPackageInfo, Data) {
         calls.append("download")
         try await reach()
+        try await downloadGate?.wait()
         if downloadFails { throw URLError(.networkConnectionLost) }
+        if let downloadError { throw downloadError }
         return served!
     }
 

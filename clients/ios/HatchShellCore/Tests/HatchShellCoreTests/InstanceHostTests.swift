@@ -19,12 +19,17 @@ final class InstanceHostTests: XCTestCase {
         var verificationUrl = "\(InstanceHostTests.origin)/cli/authorize?user_code=ABCD-EFGH"
         var revoked: [String] = []
         var statusFor: [String: HTTPResponse] = [:]
+        /// Called when an address is checked (an anonymous GetStatus).
+        var checked: (@Sendable () -> Void)?
 
         func answer(_ request: HTTPRequest) -> HTTPResponse? {
             let auth = request.headers["authorization"]
             switch request.url.path {
             case "/api/rpc/hatch.platform.v1.AuthService/GetStatus":
-                guard let auth else { return json(401, ["code": "unauthenticated", "message": "Sign in"]) }
+                guard let auth else {
+                    checked?()
+                    return json(401, ["code": "unauthenticated", "message": "Sign in"])
+                }
                 let token = String(auth.dropFirst("Bearer ".count))
                 return statusFor[token]
                     ?? json(200, ["session": ["user": ["id": "u1", "name": "Avery", "email": "avery@example.test"]]])
@@ -316,6 +321,28 @@ final class InstanceHostTests: XCTestCase {
         // What it saved comes back on the next launch, and nothing it dropped.
         let again = self.host()
         XCTAssertEqual((again.list()["instances"] as? [Any])?.count, 0)
+    }
+
+    func testAddingAnInstanceAgainWaitsUntilItsRemovalFinished() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        let deleting = Gate()
+        delegate.removal = deleting
+        let removal = Task { await host.remove(Self.origin) }
+        await deleting.waiting()
+        // While what was kept for it is deleted, the address is not even
+        // checked.
+        let checked = expectation(description: "checked")
+        checked.isInverted = true
+        instance.checked = { checked.fulfill() }
+        let adding = Task { await host.add(Self.origin) }
+        await fulfillment(of: [checked], timeout: 0.3)
+        instance.checked = nil
+        deleting.open()
+        let removed = await removal.value
+        XCTAssertEqual(removed["removed"] as? Bool, true)
+        let added = await adding.value
+        XCTAssertNotNil(added["instance"])
     }
 
     func testKeepsTheInstancesAcrossLaunches() async throws {

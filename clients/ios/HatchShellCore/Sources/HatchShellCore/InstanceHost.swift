@@ -35,9 +35,11 @@ public protocol InstanceHostDelegate: AnyObject {
     /// Before a session is revoked by a sign-out or a removal: drop the
     /// device's push registration there (step 1 of `session.signOut`).
     func instanceHost(willSignOut origin: String, token: String) async
-    /// The instance was forgotten: drop its cached platform UI package and
-    /// the platform UI's storage for that origin.
-    func instanceHost(removed origin: String)
+    /// The instance was forgotten: delete everything kept for it (its
+    /// packages, trust store and storage) once the work still under way for
+    /// it stopped. A removal answers, and the instance can be added again,
+    /// only after this returns.
+    func instanceHost(removed origin: String) async
 }
 
 /// The saved instances and their sessions, and the instance picker's calls
@@ -75,6 +77,9 @@ public final class InstanceHost {
 
     private var attempt: Attempt?
     private var attempts = 0
+    /// Removals deleting what was kept for an instance: adding it again
+    /// waits for them.
+    private var removals: [String: Task<Void, Never>] = [:]
     /// Work the host started and does not wait for: sign-ins it follows and
     /// sessions it gives back.
     private var background: [Task<Void, Never>] = []
@@ -207,6 +212,9 @@ public final class InstanceHost {
         ["error": ["code": code, "message": message]]
     }
 
+    /// The saved instances' origins.
+    public var origins: [String] { saved.instances.map(\.origin) }
+
     public func list() -> [String: Any] {
         ["instances": saved.instances.map(shown), "current": saved.current as Any? ?? NSNull()]
     }
@@ -215,6 +223,7 @@ public final class InstanceHost {
     public func add(_ typed: String) async -> [String: Any] {
         guard let origin = InstanceOrigin.normalize(typed), takes(origin)
         else { return error("invalid_origin", "Enter the instance's https:// address.") }
+        await removals[origin]?.value
         if let at = index(origin) { return ["instance": shown(saved.instances[at])] }
         switch await client.probe(origin) {
         case .ok: break
@@ -244,7 +253,14 @@ public final class InstanceHost {
         }
         storage.setToken(nil, for: origin)
         persist()
-        delegate?.instanceHost(removed: origin)
+        let previous = removals[origin]
+        let removal = Task { [weak self] in
+            await previous?.value
+            await self?.delegate?.instanceHost(removed: origin)
+        }
+        removals[origin] = removal
+        await removal.value
+        if removals[origin] == removal { removals[origin] = nil }
         return ["removed": true]
     }
 

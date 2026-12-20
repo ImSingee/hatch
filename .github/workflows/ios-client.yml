@@ -1,6 +1,7 @@
 name: iOS Client
 
-# Tests the iOS client's host logic (clients/ios/HatchShellCore) and builds
+# Tests the iOS client's host logic (clients/ios/HatchShellCore) and the App
+# runtime core it shares (mobile/native/ios/HatchAppCore), and builds
 # the app (clients/ios) for the Simulator in Debug and Release, each time a
 # change lands on master and on a pull request that changes the client, the
 # phone runtime it links (mobile/native), the platform UI it ships
@@ -11,6 +12,7 @@ on:
   push:
     branches: [master]
   pull_request:
+    branches: [master]
     paths:
       - 'clients/ios/**'
       - 'mobile/native/**'
@@ -86,9 +88,16 @@ jobs:
 
       # The host logic: saved instances, the native sign-in, which calls each
       # engine may make (against the grant just built), the instance's
-      # package, and the origins the UI writes.
+      # package, App sessions, and the origins the UI writes.
       - name: Swift tests
         working-directory: clients/ios/HatchShellCore
+        run: swift test
+
+      # The App runtime core the client shares with the Expo app (bridge,
+      # package loading, trust refresh), on the macOS Foundation it ships on;
+      # ci.yml runs it on Linux.
+      - name: Swift tests (HatchAppCore)
+        working-directory: mobile/native/ios/HatchAppCore
         run: swift test
 
       - name: Build for the Simulator (Debug)

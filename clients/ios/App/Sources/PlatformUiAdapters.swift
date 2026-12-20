@@ -15,8 +15,15 @@ final class NshStore: PackageStore {
     func addRoot(_ publicKey: String) throws { try trust.addRoot(publicKey) }
     func updateRevocations(_ json: String) throws { try trust.updateRevocations(json) }
 
+    /// NSH's errors are its verdict: `InstanceTrust` hands it only a file it
+    /// can read.
     func openPackage(at file: URL) async throws -> OpenedPackage {
-        let package = try await trust.openPackage(at: file)
+        let package: NshPackage
+        do {
+            package = try await trust.openPackage(at: file)
+        } catch let error as NshError {
+            throw PackageRefused(error.message)
+        }
         return OpenedPackage(
             id: package.info.id, version: package.info.version, build: package.info.build, handle: package)
     }

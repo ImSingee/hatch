@@ -1,6 +1,8 @@
+import CryptoKit
 import Foundation
 import HatchAppCore
 import HatchShellCore
+import MachO
 import NativeShell
 import OSLog
 import UIKit
@@ -17,36 +19,34 @@ enum BuiltInPlatformUI {
             .flatMap { try? Data(contentsOf: $0) }
     }
 
-    /// The platform UI's storage (Application Support) and NSH's caches for
-    /// it (Caches): one directory per instance origin, and one of each for
-    /// the picker, so no engine sees another instance's.
-    static func storage(for role: HostContract.Role) -> URL { directory(for: role, in: storageRoot) }
-    static func cache(for role: HostContract.Role) -> URL { directory(for: role, in: cacheRoot) }
-
-    /// Both of an instance's directories, which go with it.
-    static func directories(of origin: String) -> [URL] {
-        [storageRoot, cacheRoot].map { directory(for: .signedIn(origin: origin), in: $0) }
-    }
-
-    private static var storageRoot: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("PlatformUI", isDirectory: true)
-    }
-
-    /// Not `Caches/PlatformUI`, which holds the instances' packages.
-    private static var cacheRoot: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("PlatformUIEngine", isDirectory: true)
-    }
-
-    private static func directory(for role: HostContract.Role, in root: URL) -> URL {
-        switch role {
-        case .picker:
-            return root.appendingPathComponent("picker", isDirectory: true)
-        case .signedIn(let origin):
-            let key = URL(string: origin).map(InstanceKey.of) ?? "invalid"
-            return root.appendingPathComponent("instance-\(key)", isDirectory: true)
+    /// SHA-256 of the bytecode, the grant and the host's own code (the
+    /// linker's UUID of the image this file is built into): it changes
+    /// with every build of the built-in copy or of the host, and with them
+    /// the NSH release and the host's checks, so an instance's package
+    /// refused by one build is tried again by the next.
+    static let digest: String = {
+        var hash = SHA256()
+        for part in [bundle.flatMap { try? Data(contentsOf: $0) }, grant, hostImageUUID] {
+            let data = part ?? Data()
+            withUnsafeBytes(of: UInt64(data.count).bigEndian) { hash.update(bufferPointer: $0) }
+            hash.update(data: data)
         }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }()
+
+    /// `LC_UUID` of the Mach-O image holding the host's code (the app, or
+    /// its debug dylib in a Debug build).
+    private static var hostImageUUID: Data? {
+        let header = #dsohandle.assumingMemoryBound(to: mach_header_64.self)
+        var command = UnsafeRawPointer(header).advanced(by: MemoryLayout<mach_header_64>.size)
+        for _ in 0..<header.pointee.ncmds {
+            let load = command.load(as: load_command.self)
+            if load.cmd == UInt32(LC_UUID) {
+                return withUnsafeBytes(of: command.load(as: uuid_command.self).uuid) { Data($0) }
+            }
+            command = command.advanced(by: Int(load.cmdsize))
+        }
+        return nil
     }
 }
 
@@ -66,10 +66,49 @@ final class PlatformEngine: EngineEvents {
     /// which has nothing to fall back to.
     private var watch: StartWatch?
 
-    init(role: HostContract.Role, instances: InstanceHost, client: InstanceClient, services: ShellServices) {
+    private let directories: InstanceDirectories
+    /// The App sessions of a signed-in engine; nil for the picker.
+    private(set) var apps: AppSessions?
+    private var observers: [NSObjectProtocol] = []
+
+    /// `launcher` starts the App sessions of a signed-in engine.
+    init(
+        role: HostContract.Role, instances: InstanceHost, client: InstanceClient, services: ShellServices,
+        directories: InstanceDirectories, launcher: AppLauncher?
+    ) {
+        self.directories = directories
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         host = PlatformEngineHost(
             role: role, instances: instances, client: client, events: self, services: services, hostVersion: version)
+        guard let launcher, case .signedIn = role else { return }
+        let limit = UIDevice.current.userInterfaceIdiom == .pad ? RunLedger.tabletLimit : RunLedger.phoneLimit
+        let apps = AppSessions(launcher: launcher, limit: limit) { [weak self] sessionId, reason in
+            self?.send(HostContract.Event.appsClosed.rawValue, ["sessionId": sessionId, "reason": reason])
+        }
+        launcher.sessions = apps
+        self.apps = apps
+        host.apps = apps
+        apps.setAppActive(UIApplication.shared.applicationState != .background)
+        // The user's background minutes, read now and again on every return
+        // to the foreground (a failed read, or a change made elsewhere).
+        let readMinutes = { [weak apps] in
+            Task { @MainActor in
+                if let minutes = await launcher.backgroundMinutes() { apps?.setBackgroundMinutes(minutes) }
+            }
+        }
+        let center = NotificationCenter.default
+        for (name, active) in [
+            (UIApplication.didEnterBackgroundNotification, false), (UIApplication.willEnterForegroundNotification, true),
+        ] {
+            observers.append(
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak apps] _ in
+                    MainActor.assumeIsolated {
+                        apps?.setAppActive(active)
+                        if active { _ = readMinutes() }
+                    }
+                })
+        }
+        _ = readMinutes()
     }
 
     var role: HostContract.Role { host.role }
@@ -86,16 +125,19 @@ final class PlatformEngine: EngineEvents {
             self?.watch?.error()
         }
         view.appearance = .light
-        let storage = BuiltInPlatformUI.storage(for: host.role)
+        let storage = directories.platformUiStorage(host.role)
         try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
         view.storageDirectory = storage
-        view.cacheOptions = NshCacheOptions(location: .directory(BuiltInPlatformUI.cache(for: host.role)))
+        view.cacheOptions = NshCacheOptions(location: .directory(directories.platformUiCache(host.role)))
         try view.grantCapabilities(PlatformGrant.narrowed(grant, role: host.role))
         for call in host.handled {
             view.handle(call.rawValue) { [weak host] data, reply in
                 guard let host else { return reply.reject("The engine stopped.") }
                 Task { await host.reply(call, data, resolve: reply.resolve, reject: reply.reject) }
             }
+        }
+        if let apps {
+            view.register(component: AppSurfaceComponent.name) { [weak apps] _ in AppSurfaceComponent(sessions: apps) }
         }
         host.start()
         switch choice {
@@ -125,6 +167,8 @@ final class PlatformEngine: EngineEvents {
 
     /// Stops the engine: it is released with its view.
     func stop() {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers = []
         watch?.cancel()
         host.stop()
         view.removeFromSuperview()
