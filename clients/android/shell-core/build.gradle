@@ -1,0 +1,35 @@
+// The host logic without Android or NSH: saved instances, the native
+// sign-in, which calls each engine may make and the grant it runs under.
+// JSON through org.json, which Android provides (only tests bring their
+// own), as in hatch-app-core.
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+dependencies {
+    api project(':hatch-app-core')
+    api 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2'
+    compileOnly 'org.json:json:20231013'
+    testImplementation 'org.json:json:20231013'
+    testImplementation 'org.jetbrains.kotlin:kotlin-test-junit'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2'
+}
+
+// The built-in platform UI's grant and the origins the UI writes, which
+// the tests check the host against (scripts/build.sh prepare writes the
+// grant).
+tasks.named('test') {
+    systemProperty 'hatch.repo', rootProject.projectDir.toPath().resolve('../..').normalize().toString()
+    systemProperty 'hatch.platformUi', rootProject.projectDir.toPath().resolve('build/assets/platform-ui').toString()
+}

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The platform UI draws everything, edge to edge, on its own light background. -->
+    <style name="Theme.Hatch" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/shell_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <style name="Theme.Hatch.Notices" parent="android:Theme.Material.Light">
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+
+    <color name="shell_background">#EDEBE6</color>
+</resources>

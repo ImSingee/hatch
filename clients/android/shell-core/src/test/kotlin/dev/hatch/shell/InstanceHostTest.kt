@@ -1,0 +1,276 @@
+package dev.hatch.shell
+
+import dev.hatch.app.core.HttpResponse
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+
+/**
+ * The picker's calls against a played instance: which addresses are
+ * instances, every way a sign-in ends, and what a session leaves behind.
+ */
+class InstanceHostTest {
+    private val origin = PlayedInstance.ORIGIN
+    private val instance = PlayedInstance()
+    private val http = FakeHttp { instance.answer(it) }
+    private val storage = MemoryStorage()
+    private val clock = VirtualClock()
+    private val delegate = RecordingDelegate()
+
+    private fun CoroutineScope.host(allowLoopbackHttp: Boolean = false): InstanceHost =
+        InstanceHost(storage, InstanceClient(http), this, clock, allowLoopbackHttp).also { it.delegate = delegate }
+
+    /** Runs a sign-in to its end: the outcome the picker hears. */
+    private suspend fun signIn(host: InstanceHost): Pair<Map<String, Any?>, String> {
+        val before = delegate.ended.size
+        val attempt = host.beginSignIn(origin)
+        assertNull(attempt.errorCode(), "$attempt")
+        host.settled()
+        assertEquals(before + 1, delegate.ended.size, "the sign-in ended once")
+        return attempt to delegate.ended.last().second
+    }
+
+    private fun TestScope.listed(host: InstanceHost): List<Map<String, Any?>> =
+        (host.list()["instances"] as List<*>).map { it.obj() }
+
+    @Test
+    fun addsOnlyAnAddressWhoseAnonymousStatusIsRefused() = runTest {
+        val host = host()
+        // Not an instance address, or plain HTTP where the token would cross a network.
+        for (typed in listOf("https://hatch.example.test/app", "http://hatch.example.test", "ftp://x.test")) {
+            assertEquals("invalid_origin", host.add(typed).errorCode(), typed)
+        }
+        // Loopback HTTP only in development builds.
+        assertEquals("invalid_origin", host.add("http://localhost:3000").errorCode())
+        val added = host.add("https://Hatch.Example.test:443/")
+        assertEquals(origin, added["instance"].obj()["origin"])
+        assertEquals(listOf("/api/rpc/hatch.platform.v1.AuthService/GetStatus"), http.paths())
+        assertNull(http.requests[0].headers["authorization"])
+        // Saved already: answered unchecked.
+        host.add(origin)
+        assertEquals(1, http.requests.size)
+
+        val probes: List<Pair<HttpResponse?, String>> =
+            listOf(
+                json(200, mapOf("session" to null)) to "not_hatch",
+                // A redirect is an answer the host cannot use: never followed.
+                HttpResponse(302, mapOf("location" to "https://elsewhere.test/")) to "not_hatch",
+                json(401, mapOf("code" to "permission_denied")) to "not_hatch",
+                null to "unreachable",
+            )
+        for ((probe, code) in probes) {
+            http.answer = { probe }
+            assertEquals(code, host.add("https://other.example.test").errorCode())
+        }
+        assertEquals(1, listed(host).size)
+        assertEquals("invalid_origin", host(allowLoopbackHttp = true).add("http://192.168.1.2:3000").errorCode())
+    }
+
+    @Test
+    fun aBuildWithoutPlainHttpDropsTheHttpInstanceAnotherSaved() = runTest {
+        val development = host(allowLoopbackHttp = true)
+        http.answer = { json(401, mapOf("code" to "unauthenticated")) }
+        development.add("http://localhost:3000")
+        storage.tokens["http://localhost:3000"] = "token-dev"
+        assertEquals(1, listed(development).size)
+        val release = host()
+        assertEquals(0, listed(release).size)
+        assertEquals(Role.Picker, release.launchRole)
+    }
+
+    @Test
+    fun signsInOnApprovalAndStartsTheInstance() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.addAll(
+            listOf(
+                json(400, mapOf("error" to "authorization_pending")),
+                json(400, mapOf("error" to "slow_down")),
+                json(503, emptyMap<String, Any?>()),
+                json(200, mapOf("access_token" to "token-1")),
+            )
+        )
+        val (attempt, outcome) = signIn(host)
+        assertEquals("signed_in", outcome)
+        assertEquals(instance.verificationUrl, attempt["verificationUrl"])
+        assertEquals("ABCD-EFGH", attempt["userCode"])
+        assertEquals(1_800_000_000_000L + 600_000, attempt["expiresAt"])
+        // 5 seconds, then 5 more after slow_down; a 5xx is asked again.
+        assertEquals(listOf(5_000L, 5_000L, 10_000L, 10_000L), clock.waits)
+        val code = http.requests.first { path(it) == "/api/auth/device/code" }
+        assertEquals("hatch-mobile", body(code)["client_id"])
+        assertEquals("token-1", storage.tokens[origin])
+        assertEquals(listOf<Role>(Role.SignedIn(origin)), delegate.started)
+        assertEquals(Role.SignedIn(origin), host.launchRole)
+        val session = host.sessionAnswer(origin).obj()
+        assertEquals("token-1", session["token"])
+        assertEquals("avery@example.test", session["user"].obj()["email"])
+        // The list shows who is signed in, never a token.
+        val entry = listed(host)[0]
+        assertEquals("Avery", entry["user"].obj()["name"])
+        assertFalse("token" in entry)
+        assertEquals(origin, host.list()["current"])
+
+        // Signing in again replaces the session and revokes the old one.
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        signIn(host)
+        host.settled()
+        assertEquals("token-2", storage.tokens[origin])
+        assertEquals(listOf("token-1"), instance.revoked)
+    }
+
+    @Test
+    fun anInstanceThatCouldNotStartIsNoLongerTheCurrentOne() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        assertEquals(Role.SignedIn(origin), host.launchRole)
+        host.couldNotStart(origin)
+        assertNull(host.list()["current"])
+        assertEquals(Role.Picker, host.launchRole)
+        // Still signed in, and so after a relaunch.
+        assertNotNull(host.session(origin))
+        val relaunched = host()
+        assertEquals(Role.Picker, relaunched.launchRole)
+        assertNotNull(relaunched.session(origin))
+    }
+
+    @Test
+    fun refusesASignInPageThatIsNotTheInstancesOwn() = runTest {
+        val host = host()
+        host.add(origin)
+        for (page in listOf(
+            "https://evil.example.test/cli/authorize?user_code=ABCD-EFGH",
+            "$origin/cli/authorize?user_code=OTHER",
+            "$origin/cli/authorize?user_code=ABCD-EFGH&next=x",
+            "$origin/login?user_code=ABCD-EFGH",
+            "$origin/cli/authorize?user_code=ABCD-EFGH#x",
+            "https://user@hatch.example.test/cli/authorize?user_code=ABCD-EFGH",
+        )) {
+            instance.verificationUrl = page
+            assertEquals("refused", host.beginSignIn(origin).errorCode(), page)
+        }
+        assertFalse("/api/auth/device/token" in http.paths())
+        assertEquals("not_found", host.beginSignIn("https://unsaved.example.test").errorCode())
+        http.answer = { null }
+        assertEquals("unreachable", host.beginSignIn(origin).errorCode())
+    }
+
+    @Test
+    fun endsASignInTheWayTheInstanceSays() = runTest {
+        val cases =
+            listOf(
+                json(400, mapOf("error" to "access_denied")) to "denied",
+                json(400, mapOf("error" to "expired_token")) to "expired",
+                json(400, mapOf("error" to "invalid_grant")) to "failed",
+                json(200, mapOf("access_token" to "has space")) to "failed",
+                // A token outside an answer that grants it.
+                json(400, mapOf("access_token" to "token-unearned")) to "failed",
+            )
+        for ((poll, outcome) in cases) {
+            val host = host()
+            host.add(origin)
+            instance.polls.add(poll)
+            assertEquals(outcome, signIn(host).second)
+            assertNull(storage.tokens[origin])
+        }
+        // Never approved: it ends at its expiry.
+        val host = host()
+        host.add(origin)
+        assertEquals("expired", signIn(host).second)
+        assertTrue(delegate.started.isEmpty())
+    }
+
+    @Test
+    fun revokesASessionApprovedForAnotherHostContractOrAfterACancel() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.uiMajor = 2
+        instance.polls.add(json(200, mapOf("access_token" to "token-new")))
+        assertEquals("too_new", signIn(host).second)
+        instance.uiMajor = 0
+        instance.polls.add(json(200, mapOf("access_token" to "token-old")))
+        assertEquals("too_old", signIn(host).second)
+        assertEquals(listOf("token-new", "token-old"), instance.revoked)
+        assertNull(storage.tokens[origin])
+
+        // Cancelled while the instance approves: the token is revoked, never
+        // saved, and nothing more is said about the attempt.
+        instance.uiMajor = 1
+        val attempt = host.beginSignIn(origin)
+        val id = attempt["attemptId"] as String
+        instance.polls.add(json(200, mapOf("access_token" to "token-late")))
+        host.cancelSignIn(id)
+        host.settled()
+        assertNull(storage.tokens[origin])
+        assertEquals(2, delegate.ended.size)
+        assertTrue(delegate.started.isEmpty())
+
+        // A Keystore that cannot keep the token: the session is given back
+        // and no signed-in engine starts without it.
+        storage.tokens[origin] = "token-kept"
+        storage.refusesTokens = true
+        // The cancelled attempt never polled again: its approval is not waiting.
+        instance.polls.clear()
+        instance.polls.add(json(200, mapOf("access_token" to "token-unkept")))
+        assertEquals("failed", signIn(host).second)
+        // Both the new session and the one the failed write dropped.
+        assertEquals(listOf("token-unkept", "token-kept"), instance.revoked.takeLast(2))
+        assertTrue(delegate.started.isEmpty())
+        assertEquals(Role.Picker, host.launchRole)
+    }
+
+    @Test
+    fun aSessionTheInstanceRefusedSendsThePickerAndRemovalSignsOut() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        // A refusal of another token says nothing about this session.
+        assertFalse(host.expire(origin, "token-0"))
+        assertTrue(host.expire(origin, "token-1"))
+        assertEquals(Role.Picker, host.launchRole)
+        assertNull(storage.tokens[origin])
+        val entry = listed(host)[0]
+        assertEquals(true, entry["expired"])
+        assertNull(entry["user"])
+        assertEquals("signed_out", host.select(origin).errorCode())
+
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        signIn(host)
+        assertEquals(true, host.remove(origin)["removed"])
+        assertEquals(listOf(origin), delegate.signedOut)
+        assertEquals("token-2", instance.revoked.last())
+        assertEquals(listOf(origin), delegate.removed)
+        assertNull(storage.tokens[origin])
+        assertNull(host.list()["current"])
+        assertEquals(false, host.remove(origin)["removed"])
+
+        // What it saved comes back on the next launch, and nothing it dropped.
+        assertEquals(0, listed(host()).size)
+    }
+
+    @Test
+    fun keepsTheInstancesAcrossLaunches() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        assertEquals(Role.SignedIn(origin), host().launchRole)
+        // A list written by hand with a bad or repeated origin keeps the rest.
+        storage.records =
+            """{"instances":[{"origin":"https://Bad.test","expired":false},{"origin":"https://hatch.example.test","expired":false},{"origin":"https://hatch.example.test","expired":true}],"current":"https://hatch.example.test"}"""
+                .toByteArray()
+        assertEquals(1, listed(host()).size)
+        // An unreadable list starts empty, and is not thrown at.
+        storage.records = "{".toByteArray()
+        assertEquals(0, listed(host()).size)
+    }
+}

@@ -7,9 +7,10 @@
  * - Android: `android/vendor/maven/com/longbridge/nsh/nsh/<version>/` (the
  *   release `nsh.aar` as a local Maven artifact: an Android library may not
  *   depend on a local `.aar` file)
- * - cli (Apple silicon Macs only): `cli/nsh/bin/nsh`, the same release's
- *   command line, which compiles the iOS client's built-in platform UI
- *   (`clients/ios`) to the bytecode the SDK's runtime runs
+ * - cli (Apple silicon Macs and x86-64 Linux): `cli/nsh/bin/nsh`, the same
+ *   release's command line, which compiles the iOS and Android clients'
+ *   built-in platform UI (`clients/ios`, `clients/android`) to the bytecode
+ *   the SDK's runtime runs
  *
  * Archives are cached in `~/.cache/hatch/nsh-sdk` (or `$HATCH_NSH_SDK_CACHE`)
  * and checked against the pin before use; a mismatch fails without unpacking.
@@ -141,13 +142,19 @@ async function fetchAndroid() {
   });
 }
 
+/** The command line pinned for this machine. */
+function cliKey() {
+  if (process.platform === 'darwin' && process.arch === 'arm64')
+    return 'cli-macos-arm64';
+  if (process.platform === 'linux' && process.arch === 'x64')
+    return 'cli-linux-x86_64';
+  throw new Error(
+    `nsh-sdk.json pins no nsh command line for ${process.platform} ${process.arch} (Apple silicon Macs and x86-64 Linux only).`,
+  );
+}
+
 async function fetchCli() {
-  const key = 'cli-macos-arm64';
-  if (process.platform !== 'darwin' || process.arch !== 'arm64') {
-    throw new Error(
-      `nsh-sdk.json pins the nsh command line for Apple silicon Macs only (${key}).`,
-    );
-  }
+  const key = cliKey();
   const target = join(root, 'cli');
   if (current(target, key)) return;
   const file = await archive(key, `nsh-${key.slice('cli-'.length)}.tar.gz`);

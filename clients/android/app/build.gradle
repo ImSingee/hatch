@@ -1,0 +1,105 @@
+// The Hatch app for Android: the NSH platform UI (built in by
+// scripts/build.sh prepare) for the instance picker and for one signed-in
+// instance at a time, with the host logic in :shell-core.
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+def assets = rootProject.file('build/assets')
+
+android {
+    namespace 'dev.hatch.client'
+    compileSdk 37
+
+    defaultConfig {
+        // Release replaces the Expo app under its identifier.
+        applicationId 'app.hatch.mobile'
+        minSdk 26
+        targetSdk 37
+        versionCode 1
+        versionName '0.1.0'
+        // NSH ships no 32-bit x86 engine, and the 64-bit one is for
+        // emulators the arm64 image serves too.
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    signingConfigs {
+        // Release is signed ad hoc for now: with the keystore the
+        // environment names, else the debug key (the user tests Release on
+        // real devices).
+        release {
+            def keystore = System.getenv('HATCH_ANDROID_KEYSTORE')
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('HATCH_ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('HATCH_ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('HATCH_ANDROID_KEY_PASSWORD') ?: System.getenv('HATCH_ANDROID_KEYSTORE_PASSWORD')
+            } else {
+                def debug = signingConfigs.debug
+                storeFile debug.storeFile
+                storePassword debug.storePassword
+                keyAlias debug.keyAlias
+                keyPassword debug.keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // A development build of its own, beside the Release app.
+            applicationIdSuffix '.next.dev'
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    buildFeatures { buildConfig true }
+
+    sourceSets {
+        main.assets.srcDirs += assets
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging false }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+dependencies {
+    implementation project(':shell-core')
+    implementation 'com.longbridge.nsh:nsh:0.10.1'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    implementation 'androidx.activity:activity:1.11.0'
+    implementation 'androidx.browser:browser:1.9.0'
+    implementation 'androidx.lifecycle:lifecycle-process:2.10.0'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test:core:1.6.1'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'org.jetbrains.kotlin:kotlin-test-junit'
+}
+
+// The built-in platform UI is built outside Gradle, with the pinned NSH
+// release: a build without it would ship an app that cannot start.
+tasks.named('preBuild') {
+    doFirst {
+        for (name in ['platform-ui/bundle.nshc', 'platform-ui/capabilities.json', 'platform-ui/app.json']) {
+            if (!new File(assets, name).isFile()) {
+                throw new GradleException("No built-in platform UI ($name): run clients/android/scripts/build.sh prepare first.")
+            }
+        }
+    }
+}

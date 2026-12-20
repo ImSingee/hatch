@@ -1,0 +1,182 @@
+package dev.hatch.shell
+
+/**
+ * The `hatch.host.*` contract the platform UI speaks to its host
+ * (`packages/hatch-platform-ui/app/host/contract.ts`,
+ * `docs/platform-ui-host.md`). This host serves major 1.
+ */
+object HostContract {
+    const val MAJOR = 1
+
+    /**
+     * The capabilities this host lists to an engine of [role], out of those it
+     * implements. The picker gets `instances`, and only the picker; a
+     * signed-in engine may only leave for it.
+     */
+    fun capabilities(role: Role, implemented: Set<Capability>): List<String> =
+        Capability.entries
+            .filter { capability ->
+                capability in implemented &&
+                    when (role) {
+                        Role.Picker -> capability !in SIGNED_IN_ONLY
+                        is Role.SignedIn -> capability != Capability.Instances
+                    }
+            }
+            .map { it.wire }
+
+    /**
+     * Whether an engine of [role] may make [call], given what the host listed
+     * to it. The required calls and the library's always pass; the rest only
+     * under a capability the engine was given.
+     */
+    fun allows(call: HostCall, role: Role, implemented: Set<Capability>): Boolean {
+        val capability = call.capability ?: return true
+        return capability.wire in capabilities(role, implemented)
+    }
+
+    /** The `hello` answer. */
+    fun hello(role: Role, implemented: Set<Capability>, hostName: String, hostVersion: String): Map<String, Any?> =
+        mapOf(
+            "contract" to mapOf("min" to MAJOR, "max" to MAJOR),
+            "host" to mapOf("name" to hostName, "version" to hostVersion, "platform" to "android"),
+            "capabilities" to capabilities(role, implemented),
+        )
+
+    /** An engine without a session has nothing to sign out of, run, receive or switch from. */
+    private val SIGNED_IN_ONLY =
+        setOf(
+            Capability.InstancesChoose,
+            Capability.SessionSignOut,
+            Capability.AppsOpen,
+            Capability.AppsAttach,
+            Capability.AppsClose,
+            Capability.Widgets,
+            Capability.Push,
+            Capability.Theme,
+            Capability.CameraCapture,
+            Capability.Links,
+        )
+}
+
+/** What started an engine. Only the host's own record of it decides which calls the engine gets. */
+sealed class Role {
+    /** The built-in copy with no session: the instance picker. */
+    data object Picker : Role()
+
+    /** The platform UI for one instance, for the engine's whole life. */
+    data class SignedIn(val origin: String) : Role()
+}
+
+enum class Capability(val wire: String) {
+    UrlOpen("url.open"),
+    AppsOpen("apps.open"),
+    AppsAttach("apps.attach"),
+    AppsClose("apps.close"),
+    Widgets("widgets"),
+    CameraCapture("camera.capture"),
+    Push("push"),
+    SessionSignOut("session.signOut"),
+    Theme("theme"),
+    Language("language"),
+    Licenses("licenses"),
+    Instances("instances"),
+    InstancesChoose("instances.choose"),
+    /** 1.6: the host sends `hatch.host.link.open` for a `hatch:` link. */
+    Links("links"),
+}
+
+/**
+ * Every call the built-in copy's grant names (`capabilities.host` in its
+ * `nsh.json`); `HostContractTest` keeps this list equal to that grant and to
+ * the UI's own.
+ */
+enum class HostCall(val wire: String, val capability: Capability?) {
+    Hello("hatch.host.hello", null),
+    SessionGet("hatch.host.session.get", null),
+    SessionExpired("hatch.host.session.expired", null),
+    UrlOpen("hatch.host.url.open", Capability.UrlOpen),
+    AppsOpen("hatch.host.apps.open", Capability.AppsOpen),
+    AppsAttach("hatch.host.apps.attach", Capability.AppsAttach),
+    AppsClose("hatch.host.apps.close", Capability.AppsClose),
+    WidgetsUnits("hatch.host.widgets.units", Capability.Widgets),
+    WidgetsRefresh("hatch.host.widgets.refresh", Capability.Widgets),
+    CameraCapture("hatch.host.camera.capture", Capability.CameraCapture),
+    PushGet("hatch.host.push.get", Capability.Push),
+    PushSet("hatch.host.push.set", Capability.Push),
+    PushOpenSettings("hatch.host.push.openSettings", Capability.Push),
+    SessionSignOut("hatch.host.session.signOut", Capability.SessionSignOut),
+    ThemeChanged("hatch.host.theme.changed", Capability.Theme),
+    LanguageChanged("hatch.host.language.changed", Capability.Language),
+    LicensesShow("hatch.host.licenses.show", Capability.Licenses),
+    InstancesChoose("hatch.host.instances.choose", Capability.InstancesChoose),
+    InstancesList("hatch.host.instances.list", Capability.Instances),
+    InstancesAdd("hatch.host.instances.add", Capability.Instances),
+    InstancesRemove("hatch.host.instances.remove", Capability.Instances),
+    InstancesSelect("hatch.host.instances.select", Capability.Instances),
+    SignInBegin("hatch.host.signIn.begin", Capability.Instances),
+    SignInCancel("hatch.host.signIn.cancel", Capability.Instances),
+    // `@hatch/ui`'s own calls, granted to the UI as to every App.
+    ThemeGet("hatch.theme.get", null),
+    NavSetTitle("hatch.nav.setTitle", null),
+    NavSetRoute("hatch.nav.setRoute", null),
+    NavOpen("hatch.nav.open", null);
+
+    /** The picker's calls: only the engine the host started as the picker gets them. */
+    val pickerOnly: Boolean
+        get() = capability == Capability.Instances
+}
+
+enum class HostEvent(val wire: String) {
+    SessionChanged("hatch.host.session.changed"),
+    AppsClosed("hatch.host.apps.closed"),
+    AppsNavigate("hatch.host.apps.navigate"),
+    WidgetsStarted("hatch.host.widgets.started"),
+    WidgetsRefreshable("hatch.host.widgets.refreshable"),
+    WidgetsRefreshed("hatch.host.widgets.refreshed"),
+    PushChanged("hatch.host.push.changed"),
+    PushOpened("hatch.host.push.opened"),
+    LinkOpen("hatch.host.link.open"),
+    SignInEnded("hatch.host.signIn.ended"),
+    /** `@hatch/ui`'s theme event, as every App gets it. */
+    Theme("hatch.theme"),
+}
+
+/** A user as the host keeps one with a session. */
+data class HostUser(val id: String, val name: String, val email: String?) {
+    val json: Map<String, Any?>
+        get() = mapOf("id" to id, "name" to name, "email" to email)
+}
+
+/** A session token as a host may hold one: printable ASCII, at most 8 KiB. */
+object SessionToken {
+    fun isValid(value: String): Boolean {
+        val bytes = value.toByteArray()
+        return bytes.isNotEmpty() && bytes.size <= 8192 && bytes.all { it in 0x21..0x7e }
+    }
+}
+
+/**
+ * The page where the user approves a sign-in to `origin`:
+ * `<origin>/cli/authorize?user_code=<userCode>` and nothing else, as the UI's
+ * own `signInPage` checks it. An instance that names another page is
+ * refused, never rewritten to the saved origin.
+ */
+object SignInPage {
+    fun check(origin: String, page: String, userCode: String): String? {
+        if (page.isEmpty() || page.toByteArray().size > 2048) return null
+        if (page.any { it.code <= 0x20 || it.code == 0x7f || it == '\\' || it.code > 0x7e }) return null
+        if (!isUserCode(userCode)) return null
+        val schemeEnd = page.indexOf("://")
+        if (schemeEnd < 0) return null
+        val pathStart = page.indexOf('/', schemeEnd + 3)
+        if (pathStart < 0) return null
+        val authority = page.substring(schemeEnd + 3, pathStart)
+        if ('@' in authority) return null
+        if (InstanceOrigin.normalize(page.substring(0, pathStart)) != origin) return null
+        return if (page.substring(pathStart) == "/cli/authorize?user_code=$userCode") page else null
+    }
+
+    /** A user code as Better Auth's device flow writes one. */
+    fun isUserCode(value: String): Boolean =
+        value.length in 1..64 && value.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' }
+}
