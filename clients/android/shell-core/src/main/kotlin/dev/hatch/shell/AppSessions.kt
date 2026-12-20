@@ -204,6 +204,8 @@ class AppSessions(
         private set
 
     /** The NSH theme every session gets. */
+    /** Read by native Apps' bridges off the main thread too (`hatch.theme.get`). */
+    @Volatile
     var theme: Any? = null
         private set
 
