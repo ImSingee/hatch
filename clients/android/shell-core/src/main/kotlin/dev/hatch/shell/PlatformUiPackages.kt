@@ -15,6 +15,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -169,7 +170,13 @@ class PlatformUiPackages(
         val pkg = file(origin, info.sha256)
         try {
             val opened = trust(origin).open(pkg)
-            val passes = withContext(io) { readOrNull(pkg)?.let { passes(opened, info, it) } }
+            val passes =
+                try {
+                    withContext(io) { readOrNull(pkg)?.let { passes(opened, info, it) } }
+                } catch (stopped: Throwable) {
+                    opened.close()
+                    throw stopped
+                }
             if (passes == true) return PlatformUiChoice.Instance(opened, info)
             opened.close()
             if (passes == false) withContext(io) { refuse(origin, info.sha256) }
@@ -283,7 +290,13 @@ class PlatformUiPackages(
             }
         }
         // A revoked package must not keep the session while a replacement downloads.
-        if (revoked) return PlatformUiRefresh.Revoked
+        if (revoked) {
+            // One the check could not open is not refused, but no start runs
+            // it again until a check took it: the store may open what the
+            // check cannot, and every restart would stop it again.
+            if (verdict == null) withContext(io) { if (cached(origin)?.sha256 == running?.sha256) drop(origin) }
+            return PlatformUiRefresh.Revoked
+        }
         describeFailure?.let { throw it }
         var serves = described ?: return PlatformUiRefresh.Dropped
         if (cachedRefused) {
@@ -373,17 +386,21 @@ class PlatformUiPackages(
             // Kept from a start's pruning until it is the cached package.
             staging += target.path
             try {
-                withContext(io) {
-                    target.delete()
-                    if (!stagingFile.renameTo(target)) throw IOException("Could not keep the package.")
+                // Not given up half way: once the store accepted the build, it
+                // refuses older ones, so the cache must name this one.
+                withContext(NonCancellable) {
+                    withContext(io) {
+                        target.delete()
+                        if (!stagingFile.renameTo(target)) throw IOException("Could not keep the package.")
+                    }
+                    // Records the build: older ones are refused from now on.
+                    trust.open(target).close()
+                    withContext(io) { write(currentFile(origin), Json.stringify(info.toMap())) }
                 }
-                // Records the build: older ones are refused from now on.
-                trust.open(target).close()
-                ensure(origin, generation)
-                withContext(io) { write(currentFile(origin), Json.stringify(info.toMap())) }
             } finally {
                 staging -= target.path
             }
+            ensure(origin, generation)
             return Staged.Staged
         } catch (error: PlatformException) {
             if (!isDefinite(error)) throw error

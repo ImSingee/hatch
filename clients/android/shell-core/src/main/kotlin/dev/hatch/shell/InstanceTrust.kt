@@ -9,6 +9,7 @@ import java.io.FileInputStream
 import java.nio.file.Files
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -172,11 +173,15 @@ class InstanceTrust(
         if (previous !== next) previous?.close()
     }
 
-    /** Runs [body] on [io] once no other caller uses the store. */
+    /**
+     * Runs [body] on [io] once no other caller uses the store. NSH's work is
+     * not given up half way, and what it opened reaches the caller, who
+     * closes it: a caller cancelled meanwhile would leave it open.
+     */
     private suspend fun <T> turn(body: () -> T): T =
         lock.withLock {
             if (removed) throw Removed()
-            withContext(io) { body() }
+            withContext(io + NonCancellable) { body() }
         }
 
     private companion object {

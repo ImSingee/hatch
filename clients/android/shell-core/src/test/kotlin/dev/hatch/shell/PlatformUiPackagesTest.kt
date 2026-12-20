@@ -44,11 +44,19 @@ class PlatformUiPackagesTest {
     private val source = FakeSource()
     private val trusts = mutableMapOf<String, InstanceTrust>()
 
-    /** Runs inside every store's `openPackage`, before it reads the file. */
-    private var onOpen: (() -> Unit)? = null
+    /** Runs inside every store's `openPackage` with the store's directory, before it reads the file. */
+    private var onOpen: ((File) -> Unit)? = null
 
     /** Every store fails to read what it opens (an I/O error, no verdict). */
     private var storesFail = false
+
+    /** Only the throwaway copies of a store fail (the scratch directory cannot be written, say). */
+    private var probesFail = false
+
+    private val scratch = File(root, "scratch")
+
+    /** The instance's real trust store, where opening a package records its build. */
+    private fun trustStore(origin: String) = File(root, "instances/${InstanceKeys.of(origin)}/trust")
 
     /** Every package a store opened, closed or not. */
     private val handles = mutableListOf<FakeHandle>()
@@ -69,9 +77,14 @@ class PlatformUiPackagesTest {
                 trusts.getOrPut(origin) {
                     InstanceTrust(
                         File(root, "instances/${InstanceKeys.of(origin)}"),
-                        scratch = File(root, "scratch"),
+                        scratch = scratch,
                         io = io,
-                        makeStore = { FakeStore(it, handles).also { store -> store.onOpen = onOpen; store.fails = storesFail } },
+                        makeStore = { directory ->
+                            FakeStore(directory, handles).also { store ->
+                                store.onOpen = { onOpen?.invoke(it) }
+                                store.fails = storesFail || (probesFail && directory.startsWith(scratch))
+                            }
+                        },
                     )
                 }
             },
@@ -343,10 +356,55 @@ class PlatformUiPackagesTest {
         trusts.clear()
         storesFail = true
         assertEquals(PlatformUiRefresh.Revoked, packages.refresh(ORIGIN, source, running))
-        // Once the store reads again, the same package starts.
+        // Once the store reads again, the same package is taken again: it was not refused.
         trusts.clear()
         storesFail = false
+        assertEquals(PlatformUiRefresh.Staged, packages.refresh(ORIGIN, source, running = null))
         assertEquals(FakePackage(build = 1).version, packages.starts())
+    }
+
+    /**
+     * A running package that only the check could not open (its throwaway
+     * copy of the store failed, the store itself opens it) stops, and the
+     * restart runs the built-in copy: starting it again would stop it again
+     * at the restart's first check, and so on.
+     */
+    @Test
+    fun aRunningPackageThatCannotBeCheckedDoesNotStartAgainUntilChecked() = runTest {
+        val packages = packages()
+        source.serve(FakePackage(build = 1))
+        packages.refresh(ORIGIN, source, running = null)
+        val running = packages.running()
+        probesFail = true
+        assertEquals(PlatformUiRefresh.Revoked, packages.refresh(ORIGIN, source, running))
+        assertNull(packages.starts())
+        // Checked again, it runs from the next start: it was not refused.
+        probesFail = false
+        assertEquals(PlatformUiRefresh.Staged, packages.refresh(ORIGIN, source, running = null))
+        assertEquals(FakePackage(build = 1).version, packages.starts())
+    }
+
+    /**
+     * A refresh given up just as the store accepts a newer build (the engine
+     * stopped) still makes it the cached package and closes what it opened:
+     * the store refuses the older build from then on, so a cache left naming
+     * it would start the built-in copy.
+     */
+    @Test
+    fun aRefreshGivenUpAsTheStoreAcceptsABuildStillCachesIt() = runTest {
+        val packages = packages()
+        source.serve(FakePackage(build = 1))
+        packages.refresh(ORIGIN, source, running = null)
+        val running = packages.running()
+        source.serve(FakePackage(build = 2))
+        val refresh = async { packages.refresh(ORIGIN, source, running) }
+        onOpen = { directory -> if (directory == trustStore(ORIGIN)) refresh.cancel() }
+        runCurrent()
+        onOpen = null
+        assertTrue(refresh.isCancelled)
+        // Only the running package is open.
+        assertEquals(1, handles.count { !it.closed }, "${handles.map { it.closed }}")
+        assertEquals(FakePackage(build = 2).version, packages.starts())
     }
 
     @Test
@@ -392,6 +450,20 @@ class PlatformUiPackagesTest {
         // opens no more, without a restart of the app.
         trusts.getValue(ORIGIN).apply(RuntimeTrust(initialized = true, roots = listOf("root2"), revocations = null, revocationSequence = 0))
         assertNull(packages.starts())
+    }
+
+    /** A start given up while the store opens the cached package (a newer start began) leaves it closed. */
+    @Test
+    fun aStartGivenUpWhileItOpensThePackageLeavesItClosed() = runTest {
+        val packages = packages()
+        source.serve(FakePackage(build = 1))
+        packages.refresh(ORIGIN, source, running = null)
+        val start = async { packages.choose(ORIGIN) }
+        onOpen = { directory -> if (directory == trustStore(ORIGIN)) start.cancel() }
+        runCurrent()
+        onOpen = null
+        assertTrue(start.isCancelled)
+        assertTrue(handles.all { it.closed }, "${handles.map { it.closed }}")
     }
 
     /** Every package a check opened is closed; only what a start runs stays open, for its engine. */
@@ -516,7 +588,7 @@ class FakeHandle(val key: String) : AutoCloseable {
  */
 class FakeStore(private val directory: File, private val handles: MutableList<FakeHandle>) : PackageStore {
     private val roots = mutableSetOf<String>()
-    var onOpen: (() -> Unit)? = null
+    var onOpen: ((File) -> Unit)? = null
     var fails = false
     private var revocations: Map<*, *>? = null
     private val builds = mutableMapOf<String, Long>()
@@ -539,7 +611,7 @@ class FakeStore(private val directory: File, private val handles: MutableList<Fa
     }
 
     override fun openPackage(file: File): OpenedPackage {
-        onOpen?.invoke()
+        onOpen?.invoke(directory)
         if (fails) throw IOException("could not read the store")
         val bytes = file.readBytes()
         if (bytes.size <= 76 || String(bytes, 0, 4) != "NSHP") throw PackageRefusedException("not a package")
