@@ -150,8 +150,7 @@ final class AppLauncher: AppSessionLauncher {
         try Task.checkCancellation()
         let runner = WebAppRunner(
             origin: origin, handoff: handoff, target: page.target, page: page.address, end: end,
-            // A `hatch:` link a web App opens is the app's own.
-            openOutside: { [openLink] url in if !openLink(url) { UIApplication.shared.open(url) } })
+            openOutside: { UIApplication.shared.open($0) }, openLink: { [openLink] url in _ = openLink(url) })
         do {
             try await runner.start()
         } catch {

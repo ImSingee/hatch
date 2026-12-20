@@ -122,11 +122,14 @@ public enum PushSetResult: Equatable, Sendable {
 /// with it shows as unverified. Push is on for an instance while this
 /// device keeps its record, from the moment the instance registered it
 /// until the instance turned it off. Operations on one instance run one at
-/// a time.
+/// a time; a session that ends cancels the ones under way or waiting, so
+/// its sign-out waits for no slow instance.
 @MainActor
 public final class PushRegistrar {
     private let platform: PushPlatform
     private var pending: [String: Task<Void, Never>] = [:]
+    /// Cancels each operation under way or waiting, per instance.
+    private var cancels: [String: [UUID: () -> Void]] = [:]
     /// Instances a first registration is under way for: their record is
     /// written before it, so a crash leaves push on as the user asked, but
     /// it is not on until the instance agreed.
@@ -136,19 +139,29 @@ public final class PushRegistrar {
         self.platform = platform
     }
 
-    /// Runs `operation` after the ones under way for `origin`.
-    private func exclusive<T: Sendable>(_ origin: String, _ operation: @escaping @MainActor () async -> T) async -> T {
+    /// Runs `operation` after the ones under way for `origin`, which it
+    /// cancels first when `cancelling`.
+    private func exclusive<T: Sendable>(
+        _ origin: String, cancelling: Bool = false, _ operation: @escaping @MainActor () async -> T
+    ) async -> T {
+        if cancelling { for cancel in (cancels[origin] ?? [:]).values { cancel() } }
         let previous = pending[origin]
         let result = Task { @MainActor in
             await previous?.value
             return await operation()
         }
+        let id = UUID()
+        if !cancelling { cancels[origin, default: [:]][id] = { result.cancel() } }
         let done = Task { @MainActor in _ = await result.value }
         pending[origin] = done
         let value = await result.value
+        cancels[origin]?[id] = nil
+        if cancels[origin]?.isEmpty == true { cancels[origin] = nil }
         if pending[origin] == done { pending[origin] = nil }
         return value
     }
+
+    private static let ending = PushSetResult.failed(code: "registration_failed", message: "This session is signing out.")
 
     /// `push.get`. A turn-off the instance has not confirmed is still on:
     /// turning it off again asks the instance again.
@@ -162,9 +175,11 @@ public final class PushRegistrar {
     /// leaves push off.
     public func enable(_ origin: String, account: PushAccount) async -> PushSetResult {
         await exclusive(origin) { [self] in
+            guard !Task.isCancelled else { return Self.ending }
             guard await platform.requestPermission() else {
                 return .failed(code: "permission_denied", message: "Notifications are turned off for this app.")
             }
+            guard !Task.isCancelled else { return Self.ending }
             let existing = platform.record(for: origin)
             var record =
                 existing
@@ -194,6 +209,7 @@ public final class PushRegistrar {
     /// `registration_failed`, and a refresh or another turn-off asks again.
     public func turnOff(_ origin: String, account: PushAccount) async -> PushSetResult {
         await exclusive(origin) { [self] in
+            guard !Task.isCancelled else { return Self.ending }
             if var record = platform.record(for: origin) {
                 platform.removeSharedKey(kid: record.kid)
                 record.disabling = true
@@ -214,9 +230,10 @@ public final class PushRegistrar {
     /// A sign-out, an ended session and a removed instance: the local key
     /// goes first, so no later push decrypts, then the record; the instance
     /// is told if it can be (`account` nil: the session is gone, and the
-    /// device with it on the instance).
+    /// device with it on the instance). It cancels the operations under way
+    /// or waiting for the instance and runs once they have stopped.
     public func disable(_ origin: String, account: PushAccount?) async {
-        await exclusive(origin) { [self] in
+        await exclusive(origin, cancelling: true) { [self] in
             if let record = platform.record(for: origin) { forget(origin, record) }
             try? await account?.unregister()
         }
@@ -228,7 +245,7 @@ public final class PushRegistrar {
     /// prompts.
     public func refresh(_ origin: String, account: PushAccount, token: String? = nil) async {
         await exclusive(origin) { [self] in
-            guard let record = platform.record(for: origin) else { return }
+            guard !Task.isCancelled, let record = platform.record(for: origin) else { return }
             if record.isDisabling {
                 if (try? await account.unregister()) != nil { platform.removeRecord(for: origin) }
                 return

@@ -204,6 +204,36 @@ final class PushRegistrarTests: XCTestCase {
         XCTAssertTrue(platform.shared.isEmpty)
     }
 
+    func testASessionThatEndsWaitsForNoSlowInstance() async {
+        // Registration hangs on an instance that does not answer; a refresh
+        // waits behind it. The sign-out stops both instead of waiting.
+        platform.allowed = .granted
+        let gate = Gate()
+        account.gate = gate
+        let enabling = Task { await registrar.enable(origin, account: account) }
+        await gate.waiting()
+        let refreshing = Task { await registrar.refresh(origin, account: account) }
+        for _ in 0..<5 { await Task.yield() }
+        var answered = false
+        let late = Task { @MainActor in
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            answered = true
+            gate.open()
+        }
+        await registrar.disable(origin, account: account)
+        XCTAssertFalse(answered, "the sign-out waited for the instance")
+        late.cancel()
+        let enabled = await enabling.value
+        guard case .failed = enabled else { return XCTFail("a cancelled enable answered \(enabled)") }
+        await refreshing.value
+        XCTAssertTrue(platform.records.isEmpty)
+        XCTAssertTrue(platform.shared.isEmpty)
+        XCTAssertTrue(account.registered.isEmpty)
+        XCTAssertEqual(account.unregistered, 1)
+        let state = await registrar.state(origin)
+        XCTAssertFalse(state.enabled)
+    }
+
     func testReadsOnlyWellFormedRecords() throws {
         let good = PushRecord(kid: "kid-0123456789", key: Data(repeating: 1, count: 32))
         XCTAssertEqual(PushRecord(reading: try JSONEncoder().encode(good)), good)

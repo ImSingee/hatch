@@ -21,6 +21,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private let page: String
     private let end: (String) -> Void
     private let openOutside: (URL) -> Void
+    private let openLink: (URL) -> Void
     private var started: CheckedContinuation<Void, Error>?
     private var running = false
     private var stopped = false
@@ -31,7 +32,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
 
     init(
         origin: String, handoff: WebHandoff, target: String, page: String, end: @escaping (String) -> Void,
-        openOutside: @escaping (URL) -> Void
+        openOutside: @escaping (URL) -> Void, openLink: @escaping (URL) -> Void
     ) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -43,6 +44,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         self.page = page
         self.end = end
         self.openOutside = openOutside
+        self.openLink = openLink
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -133,6 +135,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             return false
         case .external(let text):
             if let url = URL(string: text) { openOutside(url) }
+            return false
+        case .link(let text):
+            if let url = URL(string: text) { openLink(url) }
             return false
         }
     }
@@ -270,7 +275,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private func landed(_ url: String) {
         guard !stopped, policy.signedIn else { return }
         switch policy.decideLanded(url) {
-        case .load, .external: break
+        case .load, .external, .link: break
         case .expired: ended(AppSessions.Reason.closed)
         case .block:
             if webView.canGoBack {

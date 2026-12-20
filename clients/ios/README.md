@@ -125,7 +125,9 @@ the background minutes off screen, on sign-out and when the engine stops.
   group (`app.hatch.mobile.shared`, `app.hatch.mobile.next.dev.shared` in a
   Debug build). Turning push off, signing out, a session the instance
   ended and removing an instance drop the key before the registration,
-  so a push that still arrives shows nothing. A turn-off the instance did
+  so a push that still arrives shows nothing; a session that ends stops
+  the instance's push work under way instead of waiting for it. A
+  turn-off the instance did
   not confirm leaves push on, with no key, and is asked again at the
   next launch. Reply actions and forms are signed with the key and sent
   from the app, and a tapped push switches to its instance without

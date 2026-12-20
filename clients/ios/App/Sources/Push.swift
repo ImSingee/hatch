@@ -20,18 +20,24 @@ final class PushTokens {
     var changed: ((String) -> Void)?
 
     /// The token, once the system gives one; throws when it gives none in
-    /// time or refuses.
+    /// time or refuses, or the caller is cancelled.
     func request() async throws -> String {
         UIApplication.shared.registerForRemoteNotifications()
         if let current { return current }
+        try Task.checkCancellation()
         let id = UUID()
-        let token: String? = await withCheckedContinuation { waiter in
-            waiters[id] = waiter
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(Self.wait * 1_000_000_000))
-                self?.waiters.removeValue(forKey: id)?.resume(returning: nil)
+        let token: String? = await withTaskCancellationHandler {
+            await withCheckedContinuation { waiter in
+                waiters[id] = waiter
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(Self.wait * 1_000_000_000))
+                    self?.waiters.removeValue(forKey: id)?.resume(returning: nil)
+                }
             }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.waiters.removeValue(forKey: id)?.resume(returning: nil) }
         }
+        try Task.checkCancellation()
         guard let token else { throw URLError(.timedOut) }
         return token
     }

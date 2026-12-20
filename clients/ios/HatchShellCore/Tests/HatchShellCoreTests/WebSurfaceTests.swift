@@ -99,12 +99,17 @@ final class WebSurfaceTests: XCTestCase {
         XCTAssertEqual(app.decideLanded("https://elsewhere.example/"), .load)
     }
 
-    func testOpensNoHatchLink() {
+    func testOpensHatchLinksInTheApp() {
         let app = surface()
         for link in ["hatch://app/reading?instance=other.example#/books", "HATCH://agent/s1"] {
-            XCTAssertEqual(app.decideNewWindow(link), .block)
-            XCTAssertEqual(app.decideLoad(link, isTopFrame: true, type: .click), .block)
+            XCTAssertEqual(app.decideNewWindow(link), .link(link))
+            XCTAssertEqual(app.decideLoad(link, isTopFrame: true, type: .click), .link(link))
+            XCTAssertEqual(surface(signedIn: false).decideLoad(link, isTopFrame: true, type: .click), .block)
+            // Not while the page loads, as for any address leaving the view.
+            XCTAssertEqual(surface(ready: false).decideLoad(link, isTopFrame: true, type: .other), .block)
         }
+        // Never one that carries the sign-in ticket.
+        XCTAssertEqual(app.decideNewWindow("hatch://agent/\(Self.ticket)"), .block)
     }
 
     func testSendsFollowedCrossSiteLinksToTheSystemNeverWhileLoading() {

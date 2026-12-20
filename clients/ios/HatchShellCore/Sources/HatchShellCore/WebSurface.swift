@@ -42,9 +42,9 @@ public struct WebHandoff: Equatable, Sendable {
 }
 
 /// What a web App's view does with a navigation: a port of the Mobile app's
-/// rules (`mobile/src/core/surface-navigation.ts`) for a view that opens no
-/// Hatch page itself (it has no screens to route to yet), so the instance's
-/// pages outside the App and `hatch:` links stay put.
+/// rules (`mobile/src/core/surface-navigation.ts`). A `hatch:` link the page
+/// follows opens in the app, never through the system and back; the
+/// instance's pages outside the App stay put.
 public struct WebSurface: Sendable {
     public enum Decision: Equatable, Sendable {
         case load
@@ -54,6 +54,8 @@ public struct WebSurface: Sendable {
         /// Only this address goes to the system, which opens the browser or
         /// the app that owns its scheme.
         case external(String)
+        /// A `hatch:` link, which the app opens itself.
+        case link(String)
     }
 
     public enum NavigationType: Sendable {
@@ -156,10 +158,8 @@ public struct WebSurface: Sendable {
     }
 
     private func leave(_ value: String) -> Decision {
-        guard signedIn, value.range(of: "hatch:", options: [.anchored, .caseInsensitive]) == nil,
-            let url = externalUrl(value)
-        else { return .block }
-        return .external(url)
+        guard signedIn, let url = externalUrl(value) else { return .block }
+        return value.range(of: "hatch:", options: [.anchored, .caseInsensitive]) == nil ? .external(url) : .link(url)
     }
 
     /// The only thing that leaves the app is an address for the system to
