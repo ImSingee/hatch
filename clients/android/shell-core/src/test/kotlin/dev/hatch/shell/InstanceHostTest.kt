@@ -319,7 +319,69 @@ class InstanceHostTest {
     }
 
     @Test
-    fun aListItCannotReadWholeIsNotWrittenOver() = runTest {
+    fun anOlderSessionTheInstanceDoesNotRevokeNowLeavesTheReplacedOneRevokedAtOnce() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        storage.retired[origin] = "token-0"
+        val answer = http.answer
+        http.answer = { if (path(it) == "/api/auth/sign-out" && it.headers["authorization"] == "Bearer token-0") null else answer(it) }
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        assertEquals("signed_in", signIn(host).second)
+        host.settled()
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertEquals("token-0", storage.retired[origin])
+        assertEquals("token-2", storage.tokens[origin])
+        // Neither revoked: the new session is given back and the saved one kept.
+        http.answer = { if (path(it) == "/api/auth/sign-out") null else answer(it) }
+        instance.polls.add(json(200, mapOf("access_token" to "token-3")))
+        assertEquals("failed", signIn(host).second)
+        assertEquals("token-2", storage.tokens[origin])
+        assertEquals("token-0", storage.retired[origin])
+    }
+
+    @Test
+    fun aSignInGivenUpWhileAnOlderSessionIsRevokedSavesNothing() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        storage.retired[origin] = "token-0"
+        val answer = http.answer
+        http.answer = {
+            // The picker gives the sign-in up while the instance revokes the older session.
+            if (path(it) == "/api/auth/sign-out" && it.headers["authorization"] == "Bearer token-0") host.cancelSignIn()
+            answer(it)
+        }
+        val started = delegate.started.size
+        val ended = delegate.ended.size
+        assertNull(host.beginSignIn(origin).errorCode())
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        host.settled()
+        assertEquals("token-1", storage.tokens[origin])
+        assertEquals(listOf("token-0", "token-2"), instance.revoked)
+        assertNull(storage.retired[origin])
+        assertEquals(started, delegate.started.size)
+        assertEquals(ended, delegate.ended.size)
+    }
+
+    @Test
+    fun theSessionInUseIsNeverRevokedAsAReplacedOne() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        // Cut short between setting the session aside and saving the new one.
+        storage.retired[origin] = "token-1"
+        host().settled()
+        assertTrue(instance.revoked.isEmpty())
+        assertNull(storage.retired[origin])
+        assertEquals("token-1", storage.tokens[origin])
+    }
+
+    @Test
+    fun aListItCannotReadIsSetAsideNotWrittenOver() = runTest {
         http.answer = { json(401, mapOf("code" to "unauthenticated")) }
         val unreadable =
             listOf(
@@ -329,18 +391,29 @@ class InstanceHostTest {
             )
         for (text in unreadable) {
             storage.records = text.toByteArray()
+            storage.aside = null
             val host = host()
-            host.add("https://other.example.test")
-            assertEquals(1, listed(host).size, text)
+            assertEquals(0, listed(host).size, text)
+            // Nothing is written until the list changes; then it is kept under another name first.
             assertEquals(text, String(storage.records!!))
+            host.add("https://other.example.test")
+            assertEquals(text, String(storage.aside!!))
+            assertEquals(1, listed(host()).size, text)
         }
-        storage.records = null
+        // There, but not read: kept as well.
+        storage.records = "x".toByteArray()
         storage.unreadable = true
         host().add("https://other.example.test")
-        assertNull(storage.records)
+        assertEquals("x", String(storage.aside!!))
+        assertEquals(1, listed(host()).size)
+        // Where it cannot be set aside, nothing is written over it.
+        storage.records = "{".toByteArray()
+        storage.refusesSetAside = true
+        host().add("https://other.example.test")
+        assertEquals("{", String(storage.records!!))
 
         // An entry it cannot read is kept as it was.
-        storage.unreadable = false
+        storage.refusesSetAside = false
         storage.records =
             """{"version":1,"instances":[{"origin":"https://hatch.example.test","expired":false},{"address":"https://next.example.test","kind":7}]}"""
                 .toByteArray()

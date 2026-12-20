@@ -43,9 +43,21 @@ class MemoryStorage : InstanceStorage {
     /** Plays a list that is there but cannot be read. */
     var unreadable = false
 
+    /** A list set aside, and a device that cannot set one aside. */
+    var aside: ByteArray? = null
+    var refusesSetAside = false
+
     override fun loadRecords(): ByteArray? {
         if (unreadable) throw IOException("The disk is busy.")
         return records
+    }
+
+    override fun setAsideRecords(): Boolean {
+        if (refusesSetAside) return false
+        aside = records
+        records = null
+        unreadable = false
+        return true
     }
 
     override fun saveRecords(data: ByteArray) {

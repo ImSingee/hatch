@@ -74,10 +74,10 @@ instance.
 
 `<key>` is the SHA-256 of the instance's origin. Removing an instance
 deletes its sessions, its Keystore key and both of its directories. A list
-the app cannot read (another version's, or a read error) is left as it is,
-and nothing that run changes is saved over it. The
-app's data is left out of cloud backups and device transfers: a session is
-bound to this device's Keystore.
+the app cannot read (another version's, or a read error) is renamed to
+`files/instances/instances.unreadable-<time>.json` before the app saves a new
+one, never written over. The app's data is left out of cloud backups and
+device transfers: a session is bound to this device's Keystore.
 
 The shell keeps a sign-in going while the screen is rebuilt (the system may
 destroy it while the browser is open) and checks the current instance's

@@ -27,11 +27,23 @@ class KeystoreStorage(private val directory: File) : InstanceStorage {
             .onFailure { Log.e(TAG, "no Android Keystore: sessions are not kept", it) }
             .getOrNull()
 
+    /** AtomicFile's backup, restored over the list when a write was cut short. */
+    private val backup = File(directory, "instances.json.bak")
+
     /** None until a list was saved; one that is there and cannot be read throws. */
-    override fun loadRecords(): ByteArray? {
-        // AtomicFile restores its backup when a write was cut short.
-        val saved = records.baseFile.exists() || File(directory, "instances.json.bak").exists()
-        return if (saved) records.readFully() else null
+    override fun loadRecords(): ByteArray? =
+        if (records.baseFile.exists() || backup.exists()) records.readFully() else null
+
+    /** Renames the list (and its backup) to `instances.unreadable-<time>.json`, kept for whoever looks into it. */
+    override fun setAsideRecords(): Boolean {
+        val aside = "instances.unreadable-${System.currentTimeMillis()}.json"
+        for ((file, name) in listOf(records.baseFile to aside, backup to "$aside.bak")) {
+            if (file.exists() && !file.renameTo(File(directory, name))) {
+                Log.e(TAG, "cannot set the unreadable instance list aside: not saving over it")
+                return false
+            }
+        }
+        return true
     }
 
     override fun saveRecords(data: ByteArray) {

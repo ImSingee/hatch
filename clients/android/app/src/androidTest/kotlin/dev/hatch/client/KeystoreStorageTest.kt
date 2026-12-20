@@ -8,6 +8,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,5 +58,11 @@ class KeystoreStorageTest {
         File(directory, "instances.json").delete()
         File(directory, "instances.json").mkdirs()
         assertFailsWith<IOException> { storage.loadRecords() }
+        // Set aside, it makes room for a new list and stays.
+        assertTrue(storage.setAsideRecords())
+        assertNull(storage.loadRecords())
+        storage.saveRecords("{}".toByteArray())
+        assertContentEquals("{}".toByteArray(), storage.loadRecords())
+        assertEquals(1, directory.list()!!.count { it.startsWith("instances.unreadable-") })
     }
 }
