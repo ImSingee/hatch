@@ -24,15 +24,13 @@ env_logger = { version = "0.11", default-features = false, features = [
 # NSH, at exactly one release: every nsh crate is named so that `^0.10.1`
 # requirements inside NSH cannot resolve to a newer patch release. The
 # built-in platform UI is compiled by the same release's CLI (build.rs).
-nsh-engine = { version = "=0.10.1", default-features = false, features = [
-  "js-core",
-] }
+nsh-engine.workspace = true
 nsh-core = "=0.10.1"
 nsh-base = { version = "=0.10.1", default-features = false }
 nsh-js = "=0.10.1"
 nsh-i18n = "=0.10.1"
 nsh-macros = "=0.10.1"
-nsh-package = "=0.10.1"
+nsh-package.workspace = true
 nsh-updater = "=0.10.1"
 nsh-gpu = "=0.10.1"
 

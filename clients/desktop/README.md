@@ -53,11 +53,11 @@ HATCH_DESKTOP_SMOKE=1 cargo run -p hatch-desktop
 
 ## Running
 
-| Variable                | Effect                                                                                                                                                                                                    |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HATCH_DESKTOP_PROFILE` | A separate copy of everything (instances, the UI's storage, credentials), named by 1 to 32 of `a-z`, `0-9` and `-`. Use one for development and acceptance.                                               |
-| `HATCH_DESKTOP_SMOKE=1` | Keeps nothing (a scratch directory, credentials in memory) and exits 0 once the platform UI started and the host answered its `hello` and `instances.list`; 1 after 60 s or when the window closes first. |
-| `HATCH_DESKTOP_LOG`     | The log filter (`env_logger` syntax), `info` by default.                                                                                                                                                  |
+| Variable                | Effect                                                                                                                                                                                                                                                                                                                                  |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HATCH_DESKTOP_PROFILE` | A separate copy of everything (instances, the UI's storage, credentials), named by 1 to 32 of `a-z`, `0-9` and `-`. Use one for development and acceptance. A development run (`cargo run`: outside an app bundle on macOS, a debug build on Windows) without it uses the profile `dev`, never the released app's data and credentials. |
+| `HATCH_DESKTOP_SMOKE=1` | Keeps nothing (a scratch directory, credentials in memory) and exits 0 once the platform UI started and the host answered its `hello` and `instances.list`; 1 after 60 s or when the window closes first.                                                                                                                               |
+| `HATCH_DESKTOP_LOG`     | The log filter (`env_logger` syntax), `info` by default.                                                                                                                                                                                                                                                                                |
 
 What it keeps:
 
@@ -67,12 +67,15 @@ What it keeps:
   Each entry carries a SHA-256 fingerprint of its session token, and a
   token is used only beside the entry that names it. A token the list
   stops naming is listed as `unused` in the same write until the
-  credential store deletes it; each start tries again.
+  credential store deletes it; each start tries again, but only from a
+  list read whole: once a list is marked incomplete, its unused
+  credentials stay until the instance is signed in to or removed again.
 - The platform UI's storage beside it, under `ui/`: one directory per
   saved instance, named by its entry's random id (new each time the
   instance is saved, so an instance added again starts empty), and one for
-  the picker. Removing an instance takes it off the list first, then
-  deletes its directory. A start whose list was read whole deletes any
+  the picker. The instance's platform UI package and its trust store are
+  kept the same way, under `platform-ui/` and `trust/`. Removing an
+  instance takes it off the list first, then deletes its directories. A start whose list was read whole deletes any
   directory no entry names; one whose list could not be read deletes
   none, and deletes no credential. The next change to the list still
   writes over one it could not read, so the entries it held are lost from
@@ -82,7 +85,12 @@ What it keeps:
   started on the same data says so and quits.
 - Session tokens in the Keychain (macOS) or the Credential Manager
   (Windows), under the service `app.hatch.desktop.credentials` (a profile:
-  `app.hatch.desktop.next.<profile>.credentials`), one item per instance origin. A Windows credential holds at
+  `app.hatch.desktop.next.<profile>.credentials`). An instance origin has
+  two items, named by the origin and by the origin with `|1`, and its
+  entry names the one that holds its session: a new session replacing a
+  live one goes in the other, and the list naming it commits the change,
+  so the session before stays whole until then; the other item is then
+  deleted. A Windows credential holds at
   most 2,560 bytes, so a longer token takes up to four. The tail records
   live in two slots: a new token is written into the slot the current
   head does not name, and writing the head commits it, so a failed write
@@ -91,18 +99,34 @@ What it keeps:
 
 Builds are signed ad hoc. macOS ties a Keychain item to the code signature
 of the build that wrote it, so a new build asks once to read the sessions
-an older one saved.
+an older one saved. The window shows first, and the first engine starts
+once the Keychain answered.
 
 ## What it serves
 
 The picker and device sign-in (client `hatch-desktop`), sign-out, the
 session check when the app comes to the front, the instance's theme
-(`hatch.theme.get`) and `url.open`. Signed in, it runs its built-in copy of
-the platform UI, granted what that copy declares but narrowed: the picker
-reaches no host itself, and a signed-in engine reaches only its instance's
-host, scheme and port (one `network.http` rule). A loopback instance is
-reached directly, never through a system proxy; others through the
-proxy the system names, trusting the system's certificate roots. Not yet: the instance's package, Apps and their engines,
+(`hatch.theme.get`, `theme.changed`), `language.changed`,
+`instances.choose` and `url.open`. Signed in, it runs the instance's
+platform UI package (`docs/platform-ui-host.md`, "The instance's
+package"): it fetches the package and the instance's trust material in
+the background, checks it (signature, identity, host contract, and
+capabilities within the built-in copy's grant), caches it per instance
+under `platform-ui/` with NSH's trust store under `trust/`, and runs it
+from the next start; until then, and whenever one fails, the built-in
+copy. A revocation of the package that runs restarts the engine on the
+built-in copy at once. NSH 0.10.1 reports an engine that failed to start
+only in its development build, so a package that does not call `hello`
+within 20 seconds counts as not started: its digest is refused and the
+built-in copy starts.
+
+Every engine runs under the built-in copy's grant, narrowed for its role:
+each names only the host calls its role is answered, the picker reaches
+no host and shows no web view, and a signed-in engine reaches only its
+instance's host, scheme and port (one `network.http` rule, no
+WebSocket). A loopback instance is reached directly, never through a
+system proxy; others through the proxy the system names, trusting the
+system's certificate roots. Not yet: Apps and their engines,
 the Desk's widgets, the menu's sections and shortcuts, `hatch://` links,
 notifications, downloads, updates and announcements, and a release package
 (`scripts/bundle-macos.sh` builds a development app).

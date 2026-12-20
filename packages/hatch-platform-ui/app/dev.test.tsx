@@ -75,8 +75,9 @@ test("opens no approval page but the instance's own", async () => {
   const app = await openHarness(network);
   await app.press('text:a.example.test');
   await app.press('text:Sign in with the browser');
-  // The host refuses the sign-in itself: the instance is no use for it.
-  await app.waitFor('text:Sign-in not available');
+  // The host refuses the sign-in itself: the instance goes by another
+  // address than the one saved.
+  await app.waitFor("text:Use the instance's own address");
   expect(app.openedUrls()).toEqual([]);
   expect(requests.map((request) => request.url)).toEqual([
     '/api/auth/device/code',

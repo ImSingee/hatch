@@ -100,74 +100,26 @@ pub fn is_loopback(origin: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// The vectors the platform UI and the phone hosts read
+    /// (`packages/hatch-platform-ui/origin-vectors.json`).
     #[test]
-    fn writes_origins_as_the_url_standard_does() {
-        assert_eq!(
-            instance_origin("https://Hatch.Example.com/").as_deref(),
-            Some("https://hatch.example.com")
+    fn reads_origins_as_the_platform_ui_does() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../../packages/hatch-platform-ui/origin-vectors.json"
         );
-        assert_eq!(
-            instance_origin("https://hatch.example.com:443").as_deref(),
-            Some("https://hatch.example.com")
-        );
-        assert_eq!(
-            instance_origin("https://hatch.example.com:8443").as_deref(),
-            Some("https://hatch.example.com:8443")
-        );
-        assert_eq!(
-            instance_origin("https://127.1").as_deref(),
-            Some("https://127.0.0.1")
-        );
-        assert_eq!(
-            instance_origin("https://[0:0::1]").as_deref(),
-            Some("https://[::1]")
-        );
-    }
-
-    #[test]
-    fn takes_plain_http_only_on_loopback() {
-        assert_eq!(
-            instance_origin("http://localhost:3000").as_deref(),
-            Some("http://localhost:3000")
-        );
-        assert_eq!(
-            instance_origin("http://127.0.0.1:3000/").as_deref(),
-            Some("http://127.0.0.1:3000")
-        );
-        assert_eq!(
-            instance_origin("http://[::1]:3000").as_deref(),
-            Some("http://[::1]:3000")
-        );
-        assert_eq!(instance_origin("http://192.168.1.10:3000"), None);
-        assert_eq!(instance_origin("http://hatch.example.com"), None);
-        assert_eq!(instance_origin("http://localhost.:3000"), None);
-    }
-
-    #[test]
-    fn refuses_anything_after_the_authority_or_another_scheme() {
-        for value in [
-            "",
-            "hatch.example.com",
-            "ftp://hatch.example.com",
-            "https://hatch.example.com/path",
-            "https://hatch.example.com/?q",
-            "https://hatch.example.com/#x",
-            "https://user@hatch.example.com",
-            "https://user:pw@hatch.example.com",
-            "https://hatch.example.com:99999",
-            "https://hatch.example.com:",
-            "https://hatch example.com",
-            "https://hatch.example.com\\",
-            "https://[]",
-            "https://[::1",
-            "javascript:alert(1)",
-        ] {
-            assert_eq!(instance_origin(value), None, "{value}");
+        let vectors: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let vectors = vectors["vectors"].as_array().unwrap();
+        assert!(vectors.len() > 50);
+        for vector in vectors {
+            let input = vector["input"].as_str().unwrap();
+            assert_eq!(
+                instance_origin(input).as_deref(),
+                vector["origin"].as_str(),
+                "{input:?}"
+            );
         }
-        assert_eq!(
-            instance_origin(&format!("https://{}.com", "a".repeat(300))),
-            None
-        );
     }
 
     #[test]

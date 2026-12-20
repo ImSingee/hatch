@@ -38,6 +38,34 @@ pub const PICKER_CALLS: [&str; 6] = [
     SIGN_IN_CANCEL,
 ];
 
+/// The calls the host answers for the picker engine. Its grant names only
+/// these (`app/src/builtin.rs`), so NSH refuses any other before it reaches
+/// the host, which refuses them too.
+pub const PICKER_HANDLED: [&str; 9] = [
+    HELLO,
+    SESSION_GET,
+    URL_OPEN,
+    INSTANCES_LIST,
+    INSTANCES_ADD,
+    INSTANCES_REMOVE,
+    INSTANCES_SELECT,
+    SIGN_IN_BEGIN,
+    SIGN_IN_CANCEL,
+];
+
+/// The calls the host answers for a signed-in engine, as above.
+pub const SIGNED_IN_HANDLED: [&str; 9] = [
+    HELLO,
+    SESSION_GET,
+    SESSION_EXPIRED,
+    SESSION_SIGN_OUT,
+    URL_OPEN,
+    THEME_GET,
+    THEME_CHANGED,
+    LANGUAGE_CHANGED,
+    INSTANCES_CHOOSE,
+];
+
 /// The optional capabilities (`hello`'s `capabilities`) of the picker engine.
 pub const PICKER_CAPABILITIES: [&str; 2] = ["url.open", "instances"];
 

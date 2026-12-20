@@ -492,6 +492,9 @@ export type SignInBeginErrorCode =
   /** The instance refused to start a sign-in for this app: one too old
    * for its sign-in client, or with sign-in turned off. */
   | 'refused'
+  /** The instance named its sign-in page under another address than the
+   * one saved (`localhost` for `127.0.0.1`): it goes by that one. */
+  | 'other_origin'
   | (string & {});
 
 /** A sign-in the host started (1.5): the user approves `userCode` on the
@@ -980,6 +983,24 @@ export function signInPage(
   if (keys.length !== 1 || keys[0] !== 'user_code') return null;
   if (url.searchParams.get('user_code') !== userCode) return null;
   return url.href;
+}
+
+/** Whether `value` is a sign-in page (`/cli/authorize`) on an origin other
+ * than `origin`: the instance goes by another address than the one saved
+ * (`signIn.begin`'s `other_origin`). */
+export function signInPageElsewhere(origin: string, value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  return (
+    (url.protocol === 'http:' || url.protocol === 'https:') &&
+    url.pathname === '/cli/authorize' &&
+    url.origin !== origin
+  );
 }
 
 /** A user code as Better Auth's device flow writes one. */

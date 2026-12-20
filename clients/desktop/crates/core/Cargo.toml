@@ -17,6 +17,9 @@ tokio.workspace = true
 getrandom.workspace = true
 tempfile.workspace = true
 sha2 = "0.11"
+nsh-engine.workspace = true
+nsh-package.workspace = true
+base64 = "0.22"
 
 [lints]
 workspace = true

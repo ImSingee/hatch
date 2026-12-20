@@ -121,6 +121,7 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
         // SAFETY: the old view's window is a child of ours.
         let _ = unsafe { DestroyWindow(old.hwnd()) };
     }
+    let (bundle, assets) = builtin::engine_bundle(&start);
     let view = match AppView::new(
         Some(parent),
         AppOptions {
@@ -128,6 +129,7 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
             title: "Hatch".into(),
             data_dir: Some(storage),
             host: channel,
+            asset_base: assets.map(nsh_core::image::loader::AssetBase::Directory),
             ..AppOptions::default()
         },
     ) {
@@ -144,7 +146,7 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
         }
     };
     fit(parent, view.hwnd());
-    view.load(builtin::bundle(&start.role).into());
+    view.load(bundle.into());
     // SAFETY: plain calls on windows of this thread.
     unsafe {
         let _ = ShowWindow(view.hwnd(), SW_SHOW);
@@ -161,6 +163,14 @@ fn engine_hwnd() -> Option<HWND> {
 /// Windows apps have no bundle id: the profile comes from the variable.
 pub fn bundle_id() -> Option<String> {
     None
+}
+
+/// A debug build (`cargo run`). Windows has no app bundle to tell a
+/// development copy by, and the released app is a release build; a release
+/// build run from the repository needs `HATCH_DESKTOP_PROFILE` to keep off
+/// the released data.
+pub fn development_run() -> bool {
+    cfg!(debug_assertions)
 }
 
 pub fn open_url(url: &str) -> bool {
@@ -208,27 +218,29 @@ fn alert(text: &str) {
     }
 }
 
-/// The Credential Manager: an instance's token in generic credentials named
-/// `<service>:<origin>`, `<service>:<origin>#1` and so on, because one holds
-/// at most 2,560 bytes (`chunks`).
+/// The Credential Manager: a token in generic credentials named
+/// `<service>:<name>`, `<service>:<name>#1` and so on, because one holds at
+/// most 2,560 bytes (`chunks`). A name is an origin or an origin with `|1`
+/// ([`hatch_desktop_core::store::credential`]), so no record of one is
+/// another's.
 struct CredentialManager {
     service: String,
 }
 
 impl CredentialManager {
-    fn target(&self, origin: &str, record: usize) -> HSTRING {
+    fn target(&self, name: &str, record: usize) -> HSTRING {
         match record {
-            0 => HSTRING::from(format!("{}:{origin}", self.service)),
-            n => HSTRING::from(format!("{}:{origin}#{n}", self.service)),
+            0 => HSTRING::from(format!("{}:{name}", self.service)),
+            n => HSTRING::from(format!("{}:{name}#{n}", self.service)),
         }
     }
 
-    fn read(&self, origin: &str, record: usize) -> Result<Option<Vec<u8>>, String> {
+    fn read(&self, name: &str, record: usize) -> Result<Option<Vec<u8>>, String> {
         let mut credential: *mut CREDENTIALW = std::ptr::null_mut();
         // SAFETY: CredReadW fills `credential`, freed with CredFree below.
         match unsafe {
             CredReadW(
-                &self.target(origin, record),
+                &self.target(name, record),
                 CRED_TYPE_GENERIC,
                 None,
                 &mut credential,
@@ -255,13 +267,13 @@ impl CredentialManager {
         }
     }
 
-    fn write(&self, origin: &str, record: usize, blob: &[u8]) -> Result<(), String> {
-        let target = self.target(origin, record);
-        let mut name: Vec<u16> = target.iter().copied().chain([0]).collect();
-        let mut user: Vec<u16> = origin.encode_utf16().chain([0]).collect();
+    fn write(&self, name: &str, record: usize, blob: &[u8]) -> Result<(), String> {
+        let target = self.target(name, record);
+        let mut target_name: Vec<u16> = target.iter().copied().chain([0]).collect();
+        let mut user: Vec<u16> = name.encode_utf16().chain([0]).collect();
         let credential = CREDENTIALW {
             Type: CRED_TYPE_GENERIC,
-            TargetName: PWSTR(name.as_mut_ptr()),
+            TargetName: PWSTR(target_name.as_mut_ptr()),
             UserName: PWSTR(user.as_mut_ptr()),
             CredentialBlobSize: blob.len() as u32,
             CredentialBlob: blob.as_ptr() as *mut u8,
@@ -273,9 +285,9 @@ impl CredentialManager {
             .map_err(|error| format!("Credential Manager: {error}"))
     }
 
-    fn remove(&self, origin: &str, record: usize) -> Result<(), String> {
+    fn remove(&self, name: &str, record: usize) -> Result<(), String> {
         // SAFETY: plain call with a string that lives through it.
-        match unsafe { CredDeleteW(&self.target(origin, record), CRED_TYPE_GENERIC, None) } {
+        match unsafe { CredDeleteW(&self.target(name, record), CRED_TYPE_GENERIC, None) } {
             Ok(()) => Ok(()),
             Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => Ok(()),
             Err(error) => Err(format!("Credential Manager: {error}")),
@@ -283,38 +295,35 @@ impl CredentialManager {
     }
 }
 
-/// One origin's records in the Credential Manager.
-struct OriginRecords<'a> {
+/// One name's records in the Credential Manager.
+struct NameRecords<'a> {
     store: &'a CredentialManager,
-    origin: &'a str,
+    name: &'a str,
 }
 
-impl chunks::Records for OriginRecords<'_> {
+impl chunks::Records for NameRecords<'_> {
     fn read(&self, index: usize) -> Result<Option<Vec<u8>>, String> {
-        self.store.read(self.origin, index)
+        self.store.read(self.name, index)
     }
     fn write(&self, index: usize, blob: &[u8]) -> Result<(), String> {
-        self.store.write(self.origin, index, blob)
+        self.store.write(self.name, index, blob)
     }
     fn remove(&self, index: usize) -> Result<(), String> {
-        self.store.remove(self.origin, index)
+        self.store.remove(self.name, index)
     }
 }
 
 impl CredentialManager {
-    fn records<'a>(&'a self, origin: &'a str) -> OriginRecords<'a> {
-        OriginRecords {
-            store: self,
-            origin,
-        }
+    fn records<'a>(&'a self, name: &'a str) -> NameRecords<'a> {
+        NameRecords { store: self, name }
     }
 }
 
 /// The secret in records that `chunks` writes and reads: a new one commits
 /// with its head, and a failed write leaves the one before.
 impl Credentials for CredentialManager {
-    fn get(&self, origin: &str) -> Result<Option<String>, String> {
-        let Some(secret) = chunks::load(&self.records(origin))? else {
+    fn get(&self, name: &str) -> Result<Option<String>, String> {
+        let Some(secret) = chunks::load(&self.records(name))? else {
             return Ok(None);
         };
         String::from_utf8(secret)
@@ -322,12 +331,12 @@ impl Credentials for CredentialManager {
             .map_err(|_| "the saved session is unreadable".to_owned())
     }
 
-    fn set(&self, origin: &str, token: &str) -> Result<(), String> {
-        chunks::store(&self.records(origin), token.as_bytes(), CREDENTIAL_CAPACITY)
+    fn set(&self, name: &str, token: &str) -> Result<(), String> {
+        chunks::store(&self.records(name), token.as_bytes(), CREDENTIAL_CAPACITY)
     }
 
-    fn delete(&self, origin: &str) -> Result<(), String> {
-        chunks::erase(&self.records(origin))
+    fn delete(&self, name: &str) -> Result<(), String> {
+        chunks::erase(&self.records(name))
     }
 }
 
@@ -480,6 +489,14 @@ fn make_window() -> Result<HWND, String> {
     }
 }
 
+/// Sets the UI sets every engine serves (all of `nsh/base`), and names
+/// what they offer: an instance's package that needs more is refused.
+/// Called once, before the host starts.
+pub fn host_profile() -> nsh_package::HostProfile {
+    nsh_platform_windows::set_ui_sets(vec![nsh_base::registry()]);
+    nsh_platform_windows::host_profile()
+}
+
 pub fn run(host: Arc<DesktopHost>) -> ExitCode {
     // What `run_app` does for its process and an embedding host does itself.
     // SAFETY: process setup on the UI thread, before any window.
@@ -493,7 +510,6 @@ pub fn run(host: Arc<DesktopHost>) -> ExitCode {
             log::warn!("hatch: OLE: {error}");
         }
     }
-    nsh_platform_windows::set_ui_sets(vec![nsh_base::registry()]);
     let hwnd = match make_window() {
         Ok(hwnd) => hwnd,
         Err(error) => {
@@ -507,11 +523,12 @@ pub fn run(host: Arc<DesktopHost>) -> ExitCode {
         engine: None,
     }));
     MAIN.store(hwnd.0 as isize, Ordering::SeqCst);
-    host.launch();
     // SAFETY: plain calls and the message loop on the UI thread.
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
+        // The window first: the first engine waits on the credential store.
+        super::spawn_launch(&host);
         run_queued();
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {

@@ -13,6 +13,9 @@ use std::time::Duration;
 use url::Url;
 
 use crate::origin::is_loopback;
+use crate::trust::RuntimeTrust;
+use crate::ui_package::PackageInfo;
+use sha2::Digest as _;
 
 /// The device-login client the approval page names. Its approval page
 /// brings this app back to the front (`src/auth/device-clients.ts`).
@@ -24,6 +27,12 @@ const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// The longest answer read from a call that expects a small JSON body.
 const MAX_SMALL_BODY: usize = 1024 * 1024;
+/// A platform UI package download ends here.
+const PACKAGE_TIMEOUT: Duration = Duration::from_secs(120);
+/// The largest platform UI package accepted (the platform's are a few MB).
+const MAX_PACKAGE: usize = 64 * 1024 * 1024;
+/// Its stream: the bytes in base64, and the frames around them.
+const MAX_PACKAGE_STREAM: usize = MAX_PACKAGE / 3 * 4 + 1024 * 1024;
 /// A device login waits at most this long, whatever the instance says.
 pub const MAX_SIGN_IN: Duration = Duration::from_secs(30 * 60);
 
@@ -96,6 +105,10 @@ pub struct DeviceCode {
 pub enum BeginError {
     Unreachable,
     Refused,
+    /// The instance named its sign-in page on another origin: it knows
+    /// itself by another address than the one saved (`localhost` for
+    /// `127.0.0.1`, say).
+    OtherOrigin,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,6 +159,15 @@ pub fn sign_in_page(origin: &str, value: &str, user_code: &str) -> Option<String
         return None;
     }
     Some(url.to_string())
+}
+
+/// Whether `value` is a sign-in page on an origin other than `origin`.
+fn sign_in_page_elsewhere(origin: &str, value: &str) -> bool {
+    Url::parse(value).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && url.path() == DEVICE_VERIFICATION_PATH
+            && url.origin().ascii_serialization() != origin
+    })
 }
 
 fn user_code_ok(value: &str) -> bool {
@@ -285,8 +307,13 @@ impl Instances {
         else {
             return Err(BeginError::Refused);
         };
-        let verification_url =
-            sign_in_page(origin, verification, user_code).ok_or(BeginError::Refused)?;
+        let verification_url = sign_in_page(origin, verification, user_code).ok_or(
+            if sign_in_page_elsewhere(origin, verification) {
+                BeginError::OtherOrigin
+            } else {
+                BeginError::Refused
+            },
+        )?;
         Ok(DeviceCode {
             device_code: device_code.to_owned(),
             user_code: user_code.to_owned(),
@@ -350,6 +377,89 @@ impl Instances {
         let bytes = small_body(response).await?;
         let first = read_connect_stream(&bytes).ok()?.into_iter().next()?;
         first.pointer("/package/hostApi/major")?.as_i64()
+    }
+
+    /// The instance's platform UI package: its description
+    /// (`ServerService.GetPlatformUiPackage` with `descriptionOnly`).
+    pub async fn platform_ui_description(
+        &self,
+        origin: &str,
+        token: &str,
+    ) -> Result<PackageInfo, PackageError> {
+        let messages = self
+            .platform_ui_stream(origin, token, true, MAX_SMALL_BODY)
+            .await?;
+        messages
+            .first()
+            .and_then(|first| first.get("package"))
+            .and_then(PackageInfo::from_json)
+            .ok_or_else(|| PackageError::Transient("the description is unreadable".into()))
+    }
+
+    /// The instance's platform UI package and its description, whole: its
+    /// bytes match the description's size and SHA-256 (check 1).
+    pub async fn platform_ui_package(
+        &self,
+        origin: &str,
+        token: &str,
+    ) -> Result<(PackageInfo, Vec<u8>), PackageError> {
+        let messages = self
+            .platform_ui_stream(origin, token, false, MAX_PACKAGE_STREAM)
+            .await?;
+        assemble_package(messages)
+    }
+
+    async fn platform_ui_stream(
+        &self,
+        origin: &str,
+        token: &str,
+        description_only: bool,
+        max: usize,
+    ) -> Result<Vec<Value>, PackageError> {
+        let unreachable = |e: reqwest::Error| PackageError::Transient(e.to_string());
+        let response = self
+            .client(origin)
+            .post(rpc_url(origin, "ServerService/GetPlatformUiPackage"))
+            .header("content-type", "application/connect+json")
+            .header("connect-protocol-version", "1")
+            .bearer_auth(token)
+            .timeout(if description_only {
+                REQUEST_TIMEOUT
+            } else {
+                PACKAGE_TIMEOUT
+            })
+            .body(connect_envelope(
+                &json!({ "descriptionOnly": description_only }),
+            ))
+            .send()
+            .await
+            .map_err(unreachable)?;
+        let status = response.status().as_u16();
+        let body = body_up_to(response, max)
+            .await
+            .map_err(PackageError::Transient)?;
+        if !(200..300).contains(&status) {
+            let error = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            return Err(package_error(&error, status));
+        }
+        read_connect_stream(&body).map_err(|error| package_error(&error, status))
+    }
+
+    /// The instance's trust material (`AppService.GetAppRuntimeTrust`).
+    pub async fn runtime_trust(&self, origin: &str, token: &str) -> Result<RuntimeTrust, String> {
+        let response = self
+            .connect(origin, "AppService/GetAppRuntimeTrust", Some(token))
+            .body("{}")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = response.status().as_u16();
+        let body = small_json(response).await;
+        if !(200..300).contains(&status) {
+            return Err(format!("the instance answered {status}"));
+        }
+        serde_json::from_value(body.get("trust").cloned().unwrap_or(Value::Null))
+            .map_err(|e| format!("the trust material is unreadable: {e}"))
     }
 
     /// Ends `token`'s session on the instance (`/api/auth/sign-out`) within
@@ -434,6 +544,104 @@ pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, Value> {
     Ok(messages)
 }
 
+/// Why an instance gave no platform UI package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PackageError {
+    /// It has none for hosts (`PLATFORM_UI_UNAVAILABLE`), or it is older
+    /// than the method (`unimplemented`): this holds until the instance
+    /// changes.
+    Definite(String),
+    /// Asking again may succeed: no answer, a broken stream,
+    /// `PLATFORM_UI_CHANGED`, any other error.
+    Transient(String),
+}
+
+impl std::fmt::Display for PackageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PackageError::Definite(why) | PackageError::Transient(why) => f.write_str(why),
+        }
+    }
+}
+
+/// A Connect error (`{ code, message, details }`, inside `error` in a
+/// stream's end): the platform's own code rides in a detail's `debug`.
+fn package_error(error: &Value, status: u16) -> PackageError {
+    let error = error.get("error").unwrap_or(error);
+    let code = error
+        .get("code")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("HTTP {status}"));
+    let public = error
+        .get("details")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find_map(|detail| detail.pointer("/debug/code").and_then(Value::as_str));
+    if code == "unimplemented" || public == Some("PLATFORM_UI_UNAVAILABLE") {
+        PackageError::Definite(code)
+    } else {
+        PackageError::Transient(public.map(str::to_owned).unwrap_or(code))
+    }
+}
+
+/// The description, then the bytes in base64 chunks, checked against the
+/// description's size and SHA-256: a cut or mixed-up download never reaches
+/// the trust store as a package.
+fn assemble_package(messages: Vec<Value>) -> Result<(PackageInfo, Vec<u8>), PackageError> {
+    use base64::Engine as _;
+    let broken = |why: &str| PackageError::Transient(why.to_owned());
+    let mut parts = messages.into_iter();
+    let info = parts
+        .next()
+        .and_then(|first| first.get("package").and_then(PackageInfo::from_json))
+        .ok_or_else(|| broken("the package stream had no description"))?;
+    if info.size > MAX_PACKAGE as u64 {
+        return Err(broken("the package is too large"));
+    }
+    let mut bytes = Vec::with_capacity(info.size as usize);
+    for part in parts {
+        let chunk = part
+            .get("chunk")
+            .and_then(Value::as_str)
+            .ok_or_else(|| broken("the package stream sent something else"))?;
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(chunk)
+            .map_err(|_| broken("a package chunk is not base64"))?;
+        bytes.extend_from_slice(&decoded);
+        if bytes.len() > MAX_PACKAGE {
+            return Err(broken("the package is too large"));
+        }
+    }
+    let digest: String = sha2::Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if bytes.len() as u64 != info.size || digest != info.sha256 {
+        return Err(broken("the package did not arrive whole"));
+    }
+    Ok((info, bytes))
+}
+
+/// A body of at most `max` bytes.
+async fn body_up_to(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > max as u64)
+    {
+        return Err("the answer is too large".into());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        if body.len() + chunk.len() > max {
+            return Err("the answer is too large".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 fn read_poll(status: u16, body: &Value) -> Poll {
     // The status first: a server error or a throttle is asked again,
     // whatever its body says.
@@ -457,6 +665,9 @@ fn read_poll(status: u16, body: &Value) -> Poll {
         Some("slow_down") => Poll::SlowDown,
         Some("access_denied") => Poll::Denied,
         Some("expired_token") => Poll::Expired,
+        // A refusal the grant does not name, readable or not (a 404 page),
+        // will not change by asking again.
+        _ if (400..500).contains(&status) => Poll::Failed,
         _ if !body.is_object() => Poll::Unavailable,
         _ => Poll::Failed,
     }
@@ -529,6 +740,55 @@ mod tests {
         let code = runtime.block_on(instances.device_code(&origin)).unwrap();
         assert_eq!(code.expires_in, MAX_SIGN_IN);
         assert_eq!(code.interval, Duration::from_secs(120));
+    }
+
+    /// An instance that names its sign-in page under another address than
+    /// the one saved is told apart from one that refuses to sign in.
+    #[test]
+    fn a_sign_in_page_on_another_origin_is_named_so() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let stub = StubInstance::start();
+        let origin = stub.origin();
+        let elsewhere = origin.replace("127.0.0.1", "localhost");
+        assert_ne!(elsewhere, origin);
+        let instances = Instances::new("HatchDesktopTest/0");
+        for (page, expected) in [
+            (
+                format!("{elsewhere}/cli/authorize?user_code=ABCD-1234"),
+                BeginError::OtherOrigin,
+            ),
+            (
+                format!("{origin}/elsewhere?user_code=ABCD-1234"),
+                BeginError::Refused,
+            ),
+            (
+                format!("{origin}/cli/authorize?user_code=WXYZ-9876"),
+                BeginError::Refused,
+            ),
+        ] {
+            stub.route(
+                "POST /api/auth/device/code",
+                Reply::json(
+                    200,
+                    json!({
+                        "device_code": "dev-code",
+                        "user_code": "ABCD-1234",
+                        "verification_uri_complete": page,
+                        "expires_in": 600,
+                    }),
+                ),
+            );
+            assert_eq!(
+                runtime
+                    .block_on(instances.device_code(&origin))
+                    .unwrap_err(),
+                expected,
+                "{page}"
+            );
+        }
     }
 
     /// A proxy the system names never sees a loopback instance's session:
@@ -645,6 +905,10 @@ mod tests {
         );
         assert_eq!(read_poll(502, &json!({})), Poll::Unavailable);
         assert_eq!(read_poll(200, &Value::Null), Poll::Unavailable);
+        // A refusal in a body it cannot read (a 404 page): no grant answer
+        // will come.
+        assert_eq!(read_poll(404, &Value::Null), Poll::Failed);
+        assert_eq!(read_poll(400, &json!("Bad Request")), Poll::Failed);
         // A server error or a throttle is asked again whatever its body.
         assert_eq!(
             read_poll(503, &json!({ "error": "expired_token" })),
@@ -732,5 +996,116 @@ mod tests {
         assert!(!valid_token("a b"));
         assert!(!valid_token("é"));
         assert!(!valid_token(&"a".repeat(8193)));
+    }
+
+    /// The package arrives whole or not at all, and the instance's answers
+    /// sort into those that hold until it changes and those worth asking
+    /// again.
+    #[test]
+    fn reads_the_platform_ui_package_and_sorts_the_instances_refusals() {
+        use base64::Engine as _;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let stub = StubInstance::start();
+        let origin = stub.origin();
+        let instances = Instances::new("HatchDesktopTest/0");
+        const ROUTE: &str = "POST /api/rpc/hatch.platform.v1.ServerService/GetPlatformUiPackage";
+        let bytes = b"NSHP package bytes".to_vec();
+        let sha: String = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let description = |sha: &str| {
+            json!({ "package": {
+                "nshAppId": "dev.hatch.app.platform-ui",
+                "version": "0.1.0+hostapi.1.1.30741956de20",
+                "build": "7",
+                "hostApi": { "major": 1, "minor": 1 },
+                "sha256": sha,
+                "size": "18",
+            }})
+        };
+        let stream = |messages: &[Value], end: Value| {
+            let mut body: Vec<u8> = messages.iter().flat_map(connect_envelope).collect();
+            let mut last = connect_envelope(&end);
+            last[0] = 2;
+            body.extend(last);
+            Reply::bytes(200, "application/connect+json", body)
+        };
+        let chunk = |part: &[u8]| json!({ "chunk": base64::engine::general_purpose::STANDARD.encode(part) });
+
+        stub.route(
+            ROUTE,
+            stream(
+                &[description(&sha), chunk(&bytes[..5]), chunk(&bytes[5..])],
+                json!({}),
+            ),
+        );
+        let (info, package) = runtime
+            .block_on(instances.platform_ui_package(&origin, "sample-token"))
+            .unwrap();
+        assert_eq!(
+            (info.build, info.sha256.as_str(), package),
+            (7, sha.as_str(), bytes.clone())
+        );
+        assert_eq!(
+            stub.header_of(ROUTE, "authorization").as_deref(),
+            Some("Bearer sample-token")
+        );
+        assert_eq!(
+            runtime
+                .block_on(instances.platform_ui_description(&origin, "sample-token"))
+                .map(|info| info.sha256),
+            Ok(sha.clone())
+        );
+
+        // Cut short, or other bytes than described: never a package.
+        for broken in [
+            stream(&[description(&sha), chunk(&bytes[..5])], json!({})),
+            stream(&[description(&"0".repeat(64)), chunk(&bytes)], json!({})),
+        ] {
+            stub.route(ROUTE, broken);
+            assert!(matches!(
+                runtime.block_on(instances.platform_ui_package(&origin, "sample-token")),
+                Err(PackageError::Transient(_))
+            ));
+        }
+
+        let refusal = |code: &str, public: &str| {
+            json!({ "error": { "code": code, "message": "no", "details": [
+                { "type": "hatch.platform.v1.ErrorInfo", "value": "", "debug": { "code": public } }
+            ]}})
+        };
+        for (reply, definite) in [
+            (
+                stream(
+                    &[],
+                    refusal("failed_precondition", "PLATFORM_UI_UNAVAILABLE"),
+                ),
+                true,
+            ),
+            (
+                Reply::json(404, json!({ "code": "unimplemented", "message": "no" })),
+                true,
+            ),
+            (
+                stream(&[], refusal("aborted", "PLATFORM_UI_CHANGED")),
+                false,
+            ),
+            (Reply::json(503, json!({ "code": "unavailable" })), false),
+            (Reply::bytes(502, "text/html", b"<html>".to_vec()), false),
+        ] {
+            stub.route(ROUTE, reply);
+            let answer =
+                runtime.block_on(instances.platform_ui_description(&origin, "sample-token"));
+            assert_eq!(
+                matches!(answer, Err(PackageError::Definite(_))),
+                definite,
+                "{answer:?}"
+            );
+            assert!(answer.is_err());
+        }
     }
 }

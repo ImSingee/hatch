@@ -219,7 +219,14 @@ test("opens no sign-in page but the instance's own, and says when one cannot sta
                 verificationUrl: page(B),
                 expiresAt: Date.now() + 60_000,
               }
-            : { error: { code: 'refused', message: 'Unknown client.' } },
+            : begins === 2
+              ? { error: { code: 'refused', message: 'Unknown client.' } }
+              : {
+                  error: {
+                    code: 'other_origin',
+                    message: 'The instance knows itself by another address.',
+                  },
+                },
       },
     ),
   );
@@ -232,6 +239,9 @@ test("opens no sign-in page but the instance's own, and says when one cannot sta
   ]);
   await app.press('text:Sign in with the browser');
   await app.waitFor('text:Sign-in not available');
+  // One that goes by another address is not taken for one too old.
+  await app.press('text:Sign in with the browser');
+  await app.waitFor("text:Use the instance's own address");
   expect(calls(app, 'url.open')).toEqual([]);
   expect(posts(app, 'signIn.cancel')).toHaveLength(1);
 });

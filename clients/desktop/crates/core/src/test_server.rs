@@ -60,7 +60,6 @@ pub struct Reply {
     content_type: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
-    delay: Duration,
     /// Sends no length and keeps sending after `body` until the client
     /// hangs up (at most 10 s): an answer with no end in sight.
     endless: bool,
@@ -82,7 +81,6 @@ impl Reply {
             content_type: content_type.into(),
             headers: Vec::new(),
             body,
-            delay: Duration::ZERO,
             endless: false,
             gate: None,
         }
@@ -92,11 +90,6 @@ impl Reply {
         let mut reply = Self::bytes(302, "text/plain", Vec::new());
         reply.headers.push(("location".into(), location.into()));
         reply
-    }
-
-    pub fn delayed(mut self, delay: Duration) -> Self {
-        self.delay = delay;
-        self
     }
 
     /// Answers once `gate` opens.
@@ -266,9 +259,6 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
         shared.routes.get(&key).cloned()
     };
     let reply = reply.unwrap_or_else(|| Reply::bytes(404, "text/plain", b"no route".to_vec()));
-    if !reply.delay.is_zero() {
-        std::thread::sleep(reply.delay);
-    }
     if let Some(gate) = &reply.gate
         && !gate.pass()
     {

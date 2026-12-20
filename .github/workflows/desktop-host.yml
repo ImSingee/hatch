@@ -2,9 +2,9 @@ name: Desktop Host
 
 # Builds and tests the NSH desktop host (clients/desktop) on macOS and
 # Windows: formatting, clippy, the crates' tests, and a smoke run in which
-# the built-in platform UI starts and the host answers its first calls. The
-# host embeds the platform UI, so a change to it runs this too. Nothing is
-# packaged or uploaded yet.
+# the built-in platform UI starts and the host answers its first calls, then
+# a release build (laid out as an app on macOS). The host embeds the
+# platform UI, so a change to it runs this too. Nothing is uploaded yet.
 
 on:
   push:
@@ -16,6 +16,7 @@ on:
       - 'sdk-internal/ui/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - '.github/workflows/desktop-host.yml'
 
 permissions:
@@ -130,3 +131,18 @@ jobs:
           HATCH_DESKTOP_SMOKE: '1'
           HATCH_DESKTOP_LOG: info
         run: ./target/debug/hatch-desktop
+
+      - name: Release build (Windows)
+        if: runner.os == 'Windows'
+        working-directory: clients/desktop
+        run: cargo build --locked --release -p hatch-desktop
+
+      # A release build laid out as an app and signed ad hoc, as the
+      # acceptance copies are.
+      - name: Release bundle (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          app="$(clients/desktop/scripts/bundle-macos.sh --release --profile ci | tail -n 1)"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --verify --strict "$app"
+          test -f "$app/Contents/Resources/Hatch.icns"

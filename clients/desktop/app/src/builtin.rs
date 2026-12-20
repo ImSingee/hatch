@@ -1,8 +1,10 @@
 //! The copy of the platform UI the binary carries (`build.rs`), and the
 //! bundle each engine runs it from.
 
-use hatch_desktop_core::contract::PICKER_CALLS;
-use hatch_desktop_core::host::Role;
+use hatch_desktop_core::contract::{CONTRACT_MAX, CONTRACT_MIN, PICKER_HANDLED, SIGNED_IN_HANDLED};
+use hatch_desktop_core::host::{EngineStart, Role};
+use hatch_desktop_core::ui_grant::Grant;
+use hatch_desktop_core::ui_package::HostTerms;
 use nsh_core::access::Capabilities;
 use nsh_engine::Bundle;
 use serde_json::Value;
@@ -35,26 +37,35 @@ pub fn host_calls() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// What an engine of `role` is granted: what the copy declares, narrowed.
-/// The picker reaches no host itself (the host probes and signs in for
-/// it). A signed-in engine reaches only its own instance (its scheme, host
-/// and port: `network.hosts` would grant every port and scheme of the host
-/// name), and loses the picker's calls, which the host refuses by role as
-/// well.
+/// What an engine of `role` is granted: what the copy declares, narrowed
+/// ("The grant it runs under"). Narrowing only removes:
+///
+/// - Each engine's grant names only the host calls its role may make
+///   ([`PICKER_HANDLED`], [`SIGNED_IN_HANDLED`]), so NSH refuses any other
+///   before it reaches the host: a second wall behind the host's own
+///   refusal.
+/// - The picker reaches no host itself (the host probes and signs in for
+///   it) and shows no web content: no network host and no web views.
+/// - A signed-in engine reaches only its own instance: its scheme, host and
+///   port (`network.hosts` would grant every port and scheme of the host
+///   name), and no WebSocket.
 pub fn grant(role: &Role) -> Value {
     let mut grant = declared();
+    let handled: &[&str] = match role {
+        Role::Picker => &PICKER_HANDLED,
+        Role::SignedIn { .. } => &SIGNED_IN_HANDLED,
+    };
+    if let Some(calls) = grant.get_mut("host").and_then(Value::as_array_mut) {
+        calls.retain(|call| call.as_str().is_some_and(|name| handled.contains(&name)));
+    }
     let rules = match role {
-        Role::Picker => vec![],
-        Role::SignedIn { origin } => {
-            if let Some(calls) = grant.get_mut("host").and_then(Value::as_array_mut) {
-                calls.retain(|call| {
-                    !call
-                        .as_str()
-                        .is_some_and(|name| PICKER_CALLS.contains(&name))
-                });
+        Role::Picker => {
+            if let Some(object) = grant.as_object_mut() {
+                object.remove("webview");
             }
-            origin_rule(origin).into_iter().collect()
+            vec![]
         }
+        Role::SignedIn { origin } => origin_rule(origin).into_iter().collect(),
     };
     if let Some(network) = grant.get_mut("network").and_then(Value::as_object_mut) {
         network.insert("hosts".into(), Value::Array(vec![]));
@@ -64,9 +75,8 @@ pub fn grant(role: &Role) -> Value {
 }
 
 /// A `network.http` rule for an instance origin: its host as NSH matches
-/// requests (no port, an IPv6 literal in brackets), its scheme with the
-/// matching WebSocket one, and its port, the scheme's default when the
-/// origin has none.
+/// requests (no port, an IPv6 literal in brackets), its scheme, and its
+/// port, the scheme's default when the origin has none.
 fn origin_rule(origin: &str) -> Option<Value> {
     let (scheme, authority) = origin.split_once("://")?;
     let (host, port) = match authority.strip_prefix('[') {
@@ -79,9 +89,9 @@ fn origin_rule(origin: &str) -> Option<Value> {
             None => (authority.to_owned(), None),
         },
     };
-    let (schemes, default_port) = match scheme {
-        "https" => (["https", "wss"], 443),
-        "http" => (["http", "ws"], 80),
+    let default_port = match scheme {
+        "https" => 443,
+        "http" => 80,
         _ => return None,
     };
     let port = match port {
@@ -91,13 +101,41 @@ fn origin_rule(origin: &str) -> Option<Value> {
     (!host.is_empty()).then(|| {
         serde_json::json!({
             "host": host.to_ascii_lowercase(),
-            "schemes": schemes,
+            "schemes": [scheme],
             "port": port,
         })
     })
 }
 
-/// The bundle an engine of `role` runs.
+/// What an instance's package is checked against: the contracts this host
+/// serves, and the built-in copy's capabilities before any narrowing
+/// (check 5, "The grant it runs under").
+pub fn terms() -> HostTerms {
+    HostTerms {
+        majors: CONTRACT_MIN..=CONTRACT_MAX,
+        grant: Grant::from_json(CAPABILITIES.as_bytes())
+            .expect("the built-in grant reads as NSH does"),
+    }
+}
+
+/// The bundle an engine runs, and where its assets are: the instance's
+/// package with its own code and declaration, or the built-in copy. Both
+/// run under the built-in copy's grant, narrowed for the engine's role:
+/// never under the package's declaration alone.
+pub fn engine_bundle(start: &EngineStart) -> (Bundle, Option<std::path::PathBuf>) {
+    match &start.package {
+        Some(chosen) => {
+            let mut bundle = chosen.loaded.bundle.clone().with_app_id(Some(APP_ID));
+            let granted =
+                Capabilities::from_json(&grant(&start.role)).expect("the built-in grant parses");
+            bundle.policy.granted = Some(granted);
+            (bundle, Some(chosen.loaded.assets.clone()))
+        }
+        None => (bundle(&start.role), None),
+    }
+}
+
+/// The bundle an engine of `role` runs from the built-in copy.
 pub fn bundle(role: &Role) -> Bundle {
     // SAFETY: the bytecode is the binary's own: `build.rs` embeds what the
     // pinned NSH release compiled from the repository's sources, and refuses
@@ -113,10 +151,12 @@ pub fn bundle(role: &Role) -> Bundle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hatch_desktop_core::contract::{HELLO, INSTANCES_CHOOSE, SESSION_GET};
+    use hatch_desktop_core::contract::PICKER_CALLS;
 
+    /// Each engine is granted the declared calls its role is answered, and
+    /// the picker no web views.
     #[test]
-    fn a_signed_in_engine_is_not_granted_the_pickers_calls() {
+    fn each_engine_is_granted_only_the_calls_its_role_is_answered() {
         let calls = |role: &Role| -> Vec<String> {
             grant(role)["host"]
                 .as_array()
@@ -125,23 +165,42 @@ mod tests {
                 .map(|c| c.as_str().unwrap().to_owned())
                 .collect()
         };
-        let picker = calls(&Role::Picker);
-        let signed_in = calls(&Role::SignedIn {
+        let signed_in_role = Role::SignedIn {
             origin: "https://hatch.example".into(),
-        });
+        };
+        for (role, handled) in [
+            (Role::Picker, &PICKER_HANDLED[..]),
+            (signed_in_role.clone(), &SIGNED_IN_HANDLED[..]),
+        ] {
+            let expected: Vec<String> = host_calls()
+                .into_iter()
+                .filter(|call| handled.contains(&call.as_str()))
+                .collect();
+            assert_eq!(calls(&role), expected);
+            // The built-in copy declares every call the host answers.
+            assert_eq!(expected.len(), handled.len(), "{role:?}");
+        }
         for call in PICKER_CALLS {
-            assert!(picker.iter().any(|c| c == call), "{call}");
-            assert!(!signed_in.iter().any(|c| c == call), "{call}");
+            assert!(!calls(&signed_in_role).iter().any(|c| c == call), "{call}");
         }
-        for call in [HELLO, SESSION_GET, INSTANCES_CHOOSE] {
-            assert!(signed_in.iter().any(|c| c == call), "{call}");
-        }
-        assert_eq!(host_calls(), picker);
+        assert!(grant(&Role::Picker).get("webview").is_none());
+        assert!(grant(&signed_in_role).get("webview").is_some());
         // Both parse as NSH reads them.
         let _ = bundle(&Role::Picker);
-        let _ = bundle(&Role::SignedIn {
-            origin: "https://hatch.example".into(),
-        });
+        let _ = bundle(&signed_in_role);
+    }
+
+    /// The grant an instance's package is checked against reads, and the
+    /// built-in copy passes its own check.
+    #[test]
+    fn the_built_in_copy_declares_what_its_grant_allows() {
+        let declared =
+            hatch_desktop_core::strict_json::Json::read(CAPABILITIES.as_bytes()).unwrap();
+        assert_eq!(
+            hatch_desktop_core::ui_grant::grant_excess(&declared, &terms().grant),
+            None
+        );
+        assert!(terms().majors.contains(&CONTRACT_MAX));
     }
 
     #[test]
@@ -160,11 +219,9 @@ mod tests {
         for (origin, reached, refused) in [
             (
                 "https://hatch.example",
+                &["https://hatch.example:443/api/rpc"][..],
                 &[
-                    "https://hatch.example:443/api/rpc",
                     "wss://hatch.example/live",
-                ][..],
-                &[
                     "http://hatch.example/api/rpc",
                     "https://hatch.example:8443/api/rpc",
                     "https://elsewhere.example/",
@@ -180,8 +237,9 @@ mod tests {
             ),
             (
                 "http://127.0.0.1:3000",
-                &["http://127.0.0.1:3000/api/rpc", "ws://127.0.0.1:3000/live"][..],
+                &["http://127.0.0.1:3000/api/rpc"][..],
                 &[
+                    "ws://127.0.0.1:3000/live",
                     "http://127.0.0.1:3001/",
                     "https://127.0.0.1:3000/",
                     "http://127.0.0.1/",

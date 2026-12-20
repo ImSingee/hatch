@@ -598,6 +598,8 @@
     "tooOldBody": "%{instance} 运行的 Hatch 版本对本应用来说太旧。在实例上更新 Hatch 后再登录。",
     "refusedTitle": "无法登录",
     "refusedBody": "%{instance} 没有为本应用发起登录，可能是它运行的 Hatch 版本太旧。",
+    "otherOriginTitle": "请使用实例自己的地址",
+    "otherOriginBody": "%{instance} 使用的是另一个地址。请移除它，用你在浏览器中打开它的地址重新添加，然后再登录。",
     "failedTitle": "无法登录",
     "failedBody": "出了点问题，请重试。",
     "sessionEndedTitle": "会话已结束",

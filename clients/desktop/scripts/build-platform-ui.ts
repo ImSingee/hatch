@@ -63,14 +63,14 @@ function run(nsh: string, args: string[], cwd: string, cache: string) {
 
 /**
  * The committed sources only: no prepared files, and none of the dev
- * harness's sign-in or push, which `preparePlatformUi` writes empty.
+ * harness's sign-in, push or link, which `preparePlatformUi` writes empty.
  */
 function copySources(root: string): void {
   for (const entry of ['app', 'locales', 'package.json'])
     fs.cpSync(path.join(PLATFORM_UI_ROOT, entry), path.join(root, entry), {
       recursive: true,
       filter: (source) =>
-        !/(^|[/\\])(\.nsh|tsconfig\.json|instance\.gen\.ts|push-opened\.gen\.ts)$/.test(
+        !/(^|[/\\])(\.nsh|tsconfig\.json|instance\.gen\.ts|push-opened\.gen\.ts|link-open\.gen\.ts)$/.test(
           source,
         ),
     });

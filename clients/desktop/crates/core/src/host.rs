@@ -13,6 +13,8 @@ use crate::contract::*;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
 use crate::origin::instance_origin;
 use crate::store::{InstanceStore, Session};
+use crate::ui_package::PackageInfo;
+use crate::ui_packages::{ChosenPackage, InstanceSource, PlatformUiPackages, Refreshed};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -26,6 +28,13 @@ pub const REVOKE_DEADLINE: Duration = Duration::from_secs(20);
 const FOREGROUND_CHECK_GAP: Duration = Duration::from_secs(15);
 /// What a slow-down adds to the polling interval.
 const SLOW_DOWN: Duration = Duration::from_secs(5);
+/// A failed package and trust check is tried again this long after, then
+/// twice as long each time, at most [`LONGEST_RETRY`] ("Revocation").
+const FIRST_RETRY: Duration = Duration::from_secs(5);
+const LONGEST_RETRY: Duration = Duration::from_secs(60);
+/// How long the instance's package has to call `hello` before the host
+/// counts it as failed to start ("Fallback").
+pub const START_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// What an engine was started for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +56,9 @@ pub struct EngineStart {
     /// For a signed-in engine, the name of its instance's storage
     /// ([`InstanceStore::storage`]); `None` for the picker.
     pub storage: Option<String>,
+    /// The instance's package, verified, when the engine runs it; `None`
+    /// for the built-in copy, which the picker always runs.
+    pub package: Option<Arc<ChosenPackage>>,
 }
 
 /// The platform layer: engines, windows and the system.
@@ -61,14 +73,21 @@ pub trait Shell: Send + Sync + 'static {
     /// Opens `url` in the system's browser (or mail, phone) app.
     fn open_url(&self, url: &str) -> bool;
     /// Deletes what the host kept under a removed instance's storage name
-    /// ([`EngineStart::storage`]): the platform UI's storage and its cached
-    /// package. The list no longer names it, so what stays is deleted at
-    /// the next start.
+    /// ([`EngineStart::storage`]): the platform UI's storage. The list no
+    /// longer names it, so what stays is deleted at the next start. (The
+    /// host forgets the instance's packages and trust itself.)
     fn forget_instance(&self, storage: &str);
 }
 
 /// The answer to a call: a value, or a refusal with its message.
 pub type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
+
+/// The instances' copies of the platform UI ("The instance's package").
+pub struct UiPackages {
+    pub cache: Arc<PlatformUiPackages>,
+    /// [`START_TIMEOUT`], shorter in tests.
+    pub start_timeout: Duration,
+}
 
 /// How the host names itself in `hello`.
 #[derive(Debug, Clone)]
@@ -93,6 +112,14 @@ impl Cancel {
     fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
+    /// Returns once cancelled.
+    async fn cancelled(&self) {
+        let notified = self.notify.notified();
+        if self.is_cancelled() {
+            return;
+        }
+        notified.await;
+    }
     /// Sleeps `duration` unless cancelled first; whether it was cancelled.
     async fn sleep(&self, duration: Duration) -> bool {
         let notified = self.notify.notified();
@@ -104,6 +131,14 @@ impl Cancel {
             _ = notified => true,
         }
     }
+}
+
+/// The background checks of a signed-in engine's package and trust: ended
+/// with the engine, asked for again at once by `nudge`.
+#[derive(Default)]
+struct Checks {
+    cancel: Cancel,
+    nudge: Notify,
 }
 
 struct Attempt {
@@ -129,6 +164,12 @@ struct State {
     last_check: Option<Instant>,
     /// Tokens refused this run, so a refusal is acted on once.
     refused: Vec<String>,
+    /// The instance's package the engine runs (`None`: the built-in copy).
+    running: Option<PackageInfo>,
+    /// The engine whose package has not called `hello` yet.
+    watch: Option<EngineId>,
+    /// The checks of the signed-in engine's package and trust.
+    checks: Option<Arc<Checks>>,
 }
 
 pub struct Host<S: Shell> {
@@ -136,6 +177,7 @@ pub struct Host<S: Shell> {
     instances: Instances,
     runtime: tokio::runtime::Handle,
     info: HostInfo,
+    packages: Option<UiPackages>,
     state: Mutex<State>,
 }
 
@@ -185,12 +227,14 @@ impl<S: Shell> Host<S> {
         runtime: tokio::runtime::Handle,
         store: InstanceStore,
         info: HostInfo,
+        packages: Option<UiPackages>,
     ) -> Arc<Self> {
         Arc::new(Self {
             shell,
             instances,
             runtime,
             info,
+            packages,
             state: Mutex::new(State {
                 store,
                 engine: None,
@@ -203,6 +247,9 @@ impl<S: Shell> Host<S> {
                 language: None,
                 last_check: None,
                 refused: Vec::new(),
+                running: None,
+                watch: None,
+                checks: None,
             }),
         })
     }
@@ -234,10 +281,17 @@ impl<S: Shell> Host<S> {
     }
 
     /// Starts the first engine: the instance used last when its session
-    /// lives, else the picker.
-    pub fn launch(&self) {
+    /// lives, else the picker. Asks the credential store first, without
+    /// the lock: it may wait on the user (the Keychain's "allow access"
+    /// prompt), and the window and the foreground check must not wait with
+    /// it. The platform calls this off its UI thread, once the window
+    /// shows.
+    pub fn launch(self: &Arc<Self>) {
+        let startup = self.state().store.startup();
+        let started = startup.run();
         let role = {
             let mut state = self.state();
+            state.store.finish_startup(started);
             match state.store.current().map(str::to_owned) {
                 Some(origin) if state.store.session(&origin).is_some() => Role::SignedIn { origin },
                 _ => Role::Picker,
@@ -247,16 +301,26 @@ impl<S: Shell> Host<S> {
     }
 
     /// Stops the running engine and starts one for `role`.
-    fn start(&self, role: Role) {
+    fn start(self: &Arc<Self>, role: Role) {
         self.start_from(None, role);
     }
 
     /// [`Self::start`], if `from` is still the engine running (`None`:
     /// whichever runs); whether it started.
-    fn start_from(&self, from: Option<EngineId>, role: Role) -> bool {
+    fn start_from(self: &Arc<Self>, from: Option<EngineId>, role: Role) -> bool {
+        self.start_locked(&mut self.state(), from, role)
+    }
+
+    /// [`Self::start_from`] under a lock the caller holds, so what it
+    /// checked still holds when the engine starts.
+    fn start_locked(
+        self: &Arc<Self>,
+        state: &mut State,
+        from: Option<EngineId>,
+        role: Role,
+    ) -> bool {
         // The shell hears of the start under the same lock that numbered
         // it, so starts reach it in the order the host made them.
-        let mut state = self.state();
         {
             if from.is_some_and(|from| state.engine.as_ref().map(|(id, _)| *id) != Some(from)) {
                 return false;
@@ -281,12 +345,199 @@ impl<S: Shell> Host<S> {
             {
                 state.theme = None;
             }
+            // The instance's package if one on this device passes every
+            // check, else the built-in copy: the network is not waited for.
+            let package = match (&storage, &self.packages) {
+                (Some(storage), Some(packages)) => packages.cache.choose(storage),
+                _ => None,
+            };
+            if let Some(checks) = state.checks.take() {
+                checks.cancel.cancel();
+            }
+            state.running = package.as_ref().map(|chosen| chosen.info.clone());
+            state.watch = package.is_some().then_some(id);
             state.engine = Some((id, role.clone()));
-            log::info!("hatch: engine {} starts {:?}", id.0, role);
-            self.shell.start_engine(EngineStart { id, role, storage });
+            match &package {
+                Some(chosen) => log::info!(
+                    "hatch: engine {} starts {:?} on the instance's platform UI {}",
+                    id.0,
+                    role,
+                    chosen.info.version
+                ),
+                None => log::info!("hatch: engine {} starts {:?}", id.0, role),
+            }
+            self.shell.start_engine(EngineStart {
+                id,
+                role: role.clone(),
+                storage: storage.clone(),
+                package: package.clone(),
+            });
+            if let (Role::SignedIn { origin }, Some(storage), Some(packages)) =
+                (role, storage, &self.packages)
+            {
+                let checks = Arc::new(Checks::default());
+                state.checks = Some(checks.clone());
+                if package.is_some() {
+                    let host = self.clone();
+                    let (checks, timeout) = (checks.clone(), packages.start_timeout);
+                    self.runtime.spawn(async move {
+                        if !checks.cancel.sleep(timeout).await {
+                            host.package_failed(id, "it did not call hello in time");
+                        }
+                    });
+                }
+                self.runtime
+                    .spawn(self.clone().check_packages(id, origin, storage, checks));
+            }
         }
-        drop(state);
         true
+    }
+
+    // ---- the instance's package ----
+
+    /// Checks the instance's package and trust while `engine` runs: at once,
+    /// again [`FIRST_RETRY`] after a check that failed and then at most
+    /// [`LONGEST_RETRY`] apart, and at once when nudged ([`Self::foreground`]).
+    /// A newer package runs from the next start; a revocation of the
+    /// package that runs restarts the engine at once.
+    async fn check_packages(
+        self: Arc<Self>,
+        engine: EngineId,
+        origin: String,
+        storage: String,
+        checks: Arc<Checks>,
+    ) {
+        let mut delay = FIRST_RETRY;
+        loop {
+            // A switch wins over a check that ends at the same time: what
+            // the check would write belongs to an engine that stopped.
+            let reached = tokio::select! {
+                biased;
+                _ = checks.cancel.cancelled() => return,
+                reached = self.check_packages_once(engine, &origin, &storage) => reached,
+            };
+            let wait = if reached {
+                delay = FIRST_RETRY;
+                None
+            } else {
+                let wait = delay;
+                delay = (delay * 2).min(LONGEST_RETRY);
+                Some(wait)
+            };
+            tokio::select! {
+                biased;
+                _ = checks.cancel.cancelled() => return,
+                _ = checks.nudge.notified() => {}
+                _ = async {
+                    match wait {
+                        Some(wait) => tokio::time::sleep(wait).await,
+                        None => std::future::pending().await,
+                    }
+                } => {}
+            }
+        }
+    }
+
+    /// One check; whether it reached the instance.
+    async fn check_packages_once(
+        self: &Arc<Self>,
+        engine: EngineId,
+        origin: &str,
+        storage: &str,
+    ) -> bool {
+        let Some(packages) = &self.packages else {
+            return true;
+        };
+        let (token, running) = {
+            let mut state = self.state();
+            if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
+                return true;
+            }
+            let Some(session) = state.store.session(origin) else {
+                return true;
+            };
+            (session.token, state.running.clone())
+        };
+        let source = InstanceSource {
+            instances: &self.instances,
+            origin,
+            token: &token,
+        };
+        match packages
+            .cache
+            .refresh(storage, &source, running.as_ref())
+            .await
+        {
+            Ok(Refreshed::Revoked) => {
+                log::warn!("hatch: {origin} revoked the platform UI that runs; restarting");
+                self.start_from(
+                    Some(engine),
+                    Role::SignedIn {
+                        origin: origin.to_owned(),
+                    },
+                );
+                true
+            }
+            Ok(found) => {
+                log::info!("hatch: {origin}'s platform UI package: {found:?}");
+                true
+            }
+            Err(why) => {
+                log::info!("hatch: {origin}'s platform UI package was not checked: {why}");
+                false
+            }
+        }
+    }
+
+    /// The UI called `hello`: the instance's package started, unless it
+    /// asked for a contract this host does not serve (it refuses the host).
+    fn hello_received(self: &Arc<Self>, engine: EngineId, data: &Value) {
+        let major = data.pointer("/contract/major").and_then(Value::as_u64);
+        {
+            let mut state = self.state();
+            if state.watch != Some(engine) {
+                return;
+            }
+            if major.is_some_and(|major| {
+                (u64::from(CONTRACT_MIN)..=u64::from(CONTRACT_MAX)).contains(&major)
+            }) {
+                state.watch = None;
+                return;
+            }
+        }
+        self.package_failed(engine, "it refused this host's contract");
+    }
+
+    /// `engine` failed to start the instance's package: the package is
+    /// refused, and a new engine runs the built-in copy.
+    fn package_failed(self: &Arc<Self>, engine: EngineId, why: &str) {
+        let (role, storage, sha256) = {
+            let mut state = self.state();
+            if state.watch != Some(engine) {
+                return;
+            }
+            state.watch = None;
+            let Some((_, role)) = state.engine.clone() else {
+                return;
+            };
+            let Role::SignedIn { origin } = &role else {
+                return;
+            };
+            let Some(storage) = state.store.storage(origin) else {
+                return;
+            };
+            let Some(running) = state.running.clone() else {
+                return;
+            };
+            (role, storage, running.sha256)
+        };
+        log::warn!(
+            "hatch: the instance's platform UI did not start ({why}); running the built-in copy"
+        );
+        if let Some(packages) = &self.packages {
+            packages.cache.refuse(&storage, &sha256);
+        }
+        self.start_from(Some(engine), role);
     }
 
     /// The UI's calls and posts. A call from an engine that no longer runs,
@@ -297,13 +548,19 @@ impl<S: Shell> Host<S> {
             reply(Err("this engine has stopped".into()));
             return;
         };
-        let picker = role == Role::Picker;
-        if PICKER_CALLS.contains(&name) && !picker {
+        let handled: &[&str] = match role {
+            Role::Picker => &PICKER_HANDLED,
+            Role::SignedIn { .. } => &SIGNED_IN_HANDLED,
+        };
+        if !handled.contains(&name) {
             reply(Err(format!("{name} is not handled here")));
             return;
         }
         match (name, &role) {
-            (HELLO, _) => reply(Ok(self.hello(&role))),
+            (HELLO, _) => {
+                reply(Ok(self.hello(&role)));
+                self.hello_received(engine, &data);
+            }
             (SESSION_GET, _) => {
                 let session = self.session_of(&role);
                 reply(Ok(session.map(|s| session_json(&s)).unwrap_or(Value::Null)));
@@ -337,13 +594,7 @@ impl<S: Shell> Host<S> {
             (INSTANCES_LIST, _) => reply(Ok(self.list())),
             (INSTANCES_ADD, _) => self.add(data, reply),
             (INSTANCES_REMOVE, _) => self.remove(data, reply),
-            (INSTANCES_SELECT, _) => {
-                let (answer, next) = self.select(&data);
-                reply(Ok(answer));
-                if let Some(next) = next {
-                    self.start_from(Some(engine), next);
-                }
-            }
+            (INSTANCES_SELECT, _) => reply(Ok(self.select(engine, &data))),
             (SIGN_IN_BEGIN, _) => self.begin_sign_in(engine, data, reply),
             (SIGN_IN_CANCEL, _) => {
                 reply(Ok(Value::Null));
@@ -393,7 +644,7 @@ impl<S: Shell> Host<S> {
     // ---- sessions ----
 
     /// The instance refused `data.token` (a post, or the foreground check).
-    fn session_refused(&self, engine: EngineId, origin: &str, data: &Value) {
+    fn session_refused(self: &Arc<Self>, engine: EngineId, origin: &str, data: &Value) {
         let Some(token) = data.get("token").and_then(Value::as_str) else {
             return;
         };
@@ -410,7 +661,7 @@ impl<S: Shell> Host<S> {
         self.expire(engine, origin, token);
     }
 
-    fn expire(&self, engine: EngineId, origin: &str, token: &str) {
+    fn expire(self: &Arc<Self>, engine: EngineId, origin: &str, token: &str) {
         {
             let mut state = self.state();
             if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
@@ -434,27 +685,39 @@ impl<S: Shell> Host<S> {
     /// Checks the signed-in session when the app comes back to the
     /// foreground: a 401 ends it as a refused token does; no answer keeps it.
     pub fn foreground(self: &Arc<Self>) {
-        let (engine, session) = {
+        {
             let mut state = self.state();
             // A list write that failed is tried again.
             state.store.flush();
+            // So are the package and trust checks.
+            if let Some(checks) = &state.checks {
+                checks.nudge.notify_one();
+            }
+        }
+        self.check_session();
+    }
+
+    /// Asks the running engine's instance whether its session lives, at
+    /// most once per [`FOREGROUND_CHECK_GAP`], and ends it if refused; the
+    /// check under way, if one started.
+    fn check_session(self: &Arc<Self>) -> Option<tokio::task::JoinHandle<()>> {
+        let (engine, session) = {
+            let mut state = self.state();
             let Some((engine, Role::SignedIn { origin })) = state.engine.clone() else {
-                return;
+                return None;
             };
             if state
                 .last_check
                 .is_some_and(|last| last.elapsed() < FOREGROUND_CHECK_GAP)
             {
-                return;
+                return None;
             }
             state.last_check = Some(Instant::now());
-            let Some(session) = state.store.session(&origin) else {
-                return;
-            };
+            let session = state.store.session(&origin)?;
             (engine, session)
         };
         let host = self.clone();
-        self.runtime.spawn(async move {
+        Some(self.runtime.spawn(async move {
             let answer = host
                 .instances
                 .session_user(&session.origin, &session.token)
@@ -462,7 +725,7 @@ impl<S: Shell> Host<S> {
             if answer == Err(StatusError::Unauthorized) {
                 host.expire(engine, &session.origin, &session.token);
             }
-        });
+        }))
     }
 
     fn sign_out(self: &Arc<Self>, engine: EngineId, origin: String, reply: Reply) {
@@ -515,14 +778,15 @@ impl<S: Shell> Host<S> {
                 .filter(|(o, t, _)| *o == origin && Some(t) == token.as_ref())
                 .map(|(_, _, theme)| theme.clone())
         };
+        // The envelope of `docs/app-native-runtime.md` ("Host bridge").
         if let Some(theme) = cached {
-            reply(Ok(theme));
+            reply(Ok(json!({ "ok": true, "theme": theme })));
             return;
         }
         let host = self.clone();
         self.runtime.spawn(async move {
             match host.read_theme(&origin, None).await {
-                Some(theme) => reply(Ok(theme)),
+                Some(theme) => reply(Ok(json!({ "ok": true, "theme": theme }))),
                 None => reply(Err("the theme is not available".into())),
             }
         });
@@ -561,7 +825,8 @@ impl<S: Shell> Host<S> {
                 && state.engine.as_ref().map(|(id, _)| *id) == Some(engine)
             {
                 // Under the lock, so a later read cannot be sent first.
-                self.shell.send(engine, THEME_EVENT, theme.clone());
+                self.shell
+                    .send(engine, THEME_EVENT, json!({ "theme": theme.clone() }));
             }
         }
         Some(theme)
@@ -645,6 +910,9 @@ impl<S: Shell> Host<S> {
         // gets storage of its own.
         if let Some(storage) = storage {
             self.shell.forget_instance(&storage);
+            if let Some(packages) = &self.packages {
+                packages.cache.remove(&storage);
+            }
         }
         let host = self.clone();
         self.runtime.spawn(async move {
@@ -660,26 +928,26 @@ impl<S: Shell> Host<S> {
         });
     }
 
-    /// The answer, and the engine to start once it is on its way.
-    fn select(&self, data: &Value) -> (Value, Option<Role>) {
+    /// Makes a signed-in instance current and starts it in place of
+    /// `engine`, under one lock: a removal cannot come between the answer
+    /// and the switch it promises.
+    fn select(self: &Arc<Self>, engine: EngineId, data: &Value) -> Value {
         let Some(origin) = origin_of(data) else {
-            return (error("not_found", "Not saved."), None);
+            return error("not_found", "Not saved.");
         };
         let mut state = self.state();
         if !state.store.contains(&origin) {
-            return (error("not_found", "Not saved."), None);
+            return error("not_found", "Not saved.");
         }
         if state.store.session(&origin).is_none() {
-            return (error("signed_out", "Sign in first."), None);
+            return error("signed_out", "Sign in first.");
         }
         if let Err(failure) = state.store.use_instance(&origin) {
             log::warn!("hatch: {origin} could not be made the current instance: {failure}");
-            return (
-                error("not_saved", "Hatch could not save the instance list."),
-                None,
-            );
+            return error("not_saved", "Hatch could not save the instance list.");
         }
-        (json!({ "selected": true }), Some(Role::SignedIn { origin }))
+        self.start_locked(&mut state, Some(engine), Role::SignedIn { origin });
+        json!({ "selected": true })
     }
 
     fn cancel_sign_in(&self, id: &str) {
@@ -735,6 +1003,10 @@ impl<S: Shell> Host<S> {
                         BeginError::Refused => {
                             error("refused", "The instance did not start a sign-in.")
                         }
+                        BeginError::OtherOrigin => error(
+                            "other_origin",
+                            "The instance knows itself by another address.",
+                        ),
                     }));
                     return;
                 }
