@@ -3,6 +3,7 @@ package dev.hatch.shell
 import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.HttpTransport
+import java.net.SocketTimeoutException
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -47,6 +48,19 @@ class BlockingHttpTest {
         call.cancel()
         assertTrue(transport.cancelled.await(5, TimeUnit.SECONDS), "the request in flight was cut off")
         assertTrue(call.isCancelled)
+    }
+
+    @Test
+    fun aRequestEndsAtItsTimeoutWhateverTheTransportDoes() = runBlocking {
+        // A transport whose own timeouts never fire (an instance that trickles bytes).
+        val transport = Hanging()
+        val http = BlockingHttp(transport, executor)
+        val failure =
+            withTimeout(5_000) {
+                runCatching { http.send(HttpRequest("GET", "https://hatch.example.test/", timeoutMillis = 200)) }.exceptionOrNull()
+            }
+        assertTrue(failure is SocketTimeoutException, "$failure")
+        assertTrue(transport.cancelled.await(5, TimeUnit.SECONDS), "the request in flight was cut off")
     }
 
     @Test

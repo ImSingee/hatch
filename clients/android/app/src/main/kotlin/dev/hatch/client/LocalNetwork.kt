@@ -44,7 +44,7 @@ class LocalNetwork {
     suspend fun allow(origin: String) {
         if (!mayAsk) return
         val host = InstanceOrigin.parts(origin)?.host?.removePrefix("[")?.removeSuffix("]") ?: return
-        if (!resolvesLocal(host)) return
+        if (!LocalAddresses.isMulticastDnsName(host) && !resolvesLocal(host)) return
         val screen = screen ?: return
         val answer = asking ?: CompletableDeferred<Boolean>().also {
             asking = it

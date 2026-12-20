@@ -319,7 +319,7 @@ class InstanceHostTest {
     }
 
     @Test
-    fun anOlderSessionTheInstanceDoesNotRevokeNowLeavesTheReplacedOneRevokedAtOnce() = runTest {
+    fun aReplacementWaitsUntilTheInstanceRevokedTheOlderSessionSetAside() = runTest {
         val host = host()
         host.add(origin)
         instance.polls.add(json(200, mapOf("access_token" to "token-1")))
@@ -327,18 +327,21 @@ class InstanceHostTest {
         storage.retired[origin] = "token-0"
         val answer = http.answer
         http.answer = { if (path(it) == "/api/auth/sign-out" && it.headers["authorization"] == "Bearer token-0") null else answer(it) }
+        // The session in use is never revoked to make room: the new one is given back instead.
         instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        assertEquals("failed", signIn(host).second)
+        host.settled()
+        assertEquals(listOf("token-2"), instance.revoked)
+        assertEquals("token-1", storage.tokens[origin])
+        assertEquals("token-0", storage.retired[origin])
+        // Once the instance revokes it, the next sign-in replaces the session as usual.
+        http.answer = answer
+        instance.polls.add(json(200, mapOf("access_token" to "token-3")))
         assertEquals("signed_in", signIn(host).second)
         host.settled()
-        assertEquals(listOf("token-1"), instance.revoked)
-        assertEquals("token-0", storage.retired[origin])
-        assertEquals("token-2", storage.tokens[origin])
-        // Neither revoked: the new session is given back and the saved one kept.
-        http.answer = { if (path(it) == "/api/auth/sign-out") null else answer(it) }
-        instance.polls.add(json(200, mapOf("access_token" to "token-3")))
-        assertEquals("failed", signIn(host).second)
-        assertEquals("token-2", storage.tokens[origin])
-        assertEquals("token-0", storage.retired[origin])
+        assertEquals(listOf("token-2", "token-0", "token-1"), instance.revoked)
+        assertEquals("token-3", storage.tokens[origin])
+        assertNull(storage.retired[origin])
     }
 
     @Test
@@ -406,10 +409,12 @@ class InstanceHostTest {
         host().add("https://other.example.test")
         assertEquals("x", String(storage.aside!!))
         assertEquals(1, listed(host()).size)
-        // Where it cannot be set aside, nothing is written over it.
+        // Where it cannot be set aside, nothing is written over it, and the instance is not said to be saved.
         storage.records = "{".toByteArray()
         storage.refusesSetAside = true
-        host().add("https://other.example.test")
+        val refused = host()
+        assertEquals("not_saved", refused.add("https://other.example.test").errorCode())
+        assertEquals(0, listed(refused).size)
         assertEquals("{", String(storage.records!!))
 
         // An entry it cannot read is kept as it was.
@@ -423,5 +428,29 @@ class InstanceHostTest {
         assertEquals("https://next.example.test", (saved[2] as Map<*, *>)["address"])
         assertEquals(7L, ((saved[2] as Map<*, *>)["kind"] as Number).toLong())
         assertEquals(2, listed(host()).size)
+    }
+
+    @Test
+    fun aSignInWhoseInstanceCannotBeSavedIsGivenBack() = runTest {
+        val host = host()
+        host.add(origin)
+        storage.refusesRecords = true
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        assertEquals("failed", signIn(host).second)
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertNull(storage.tokens[origin])
+        assertTrue(delegate.started.isEmpty())
+        assertEquals("not_saved", host.add("https://other.example.test").errorCode())
+    }
+
+    @Test
+    fun aSavedDuplicateGoesWithItsInstance() = runTest {
+        storage.records =
+            """{"version":1,"instances":[{"origin":"https://hatch.example.test","expired":false},{"origin":"https://hatch.example.test","expired":true}],"current":null}"""
+                .toByteArray()
+        val host = host()
+        assertEquals(1, listed(host).size)
+        assertEquals(true, host.remove(origin)["removed"])
+        assertEquals(0, listed(host()).size)
     }
 }

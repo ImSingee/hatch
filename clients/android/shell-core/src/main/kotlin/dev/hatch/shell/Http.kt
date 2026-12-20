@@ -4,12 +4,14 @@ import dev.hatch.app.core.HttpCancellation
 import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.HttpTransport
+import java.net.SocketTimeoutException
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.ThreadContextElement
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -25,15 +27,18 @@ fun interface Http {
  * cuts off its request in flight (`HttpCancellation`).
  */
 class BlockingHttp(private val transport: HttpTransport, private val executor: Executor) : Http {
+    /** Fails with [SocketTimeoutException] once the request's whole timeout passed, however the instance trickles its answer. */
     override suspend fun send(request: HttpRequest): HttpResponse =
-        suspendCancellableCoroutine { continuation: CancellableContinuation<HttpResponse> ->
-            val cancellation = HttpCancellation()
-            continuation.invokeOnCancellation { cancellation.cancel() }
-            executor.execute {
-                // A cancelled continuation ignores what comes back.
-                continuation.resumeWith(runCatching { transport.send(request.copy(cancellation = cancellation)) })
+        withTimeoutOrNull(request.timeoutMillis) {
+            suspendCancellableCoroutine { continuation: CancellableContinuation<HttpResponse> ->
+                val cancellation = HttpCancellation()
+                continuation.invokeOnCancellation { cancellation.cancel() }
+                executor.execute {
+                    // A cancelled continuation ignores what comes back.
+                    continuation.resumeWith(runCatching { transport.send(request.copy(cancellation = cancellation)) })
+                }
             }
-        }
+        } ?: throw SocketTimeoutException("No answer within ${request.timeoutMillis} ms.")
 }
 
 /** Time for the sign-in's polling, replaceable in tests. Milliseconds since the epoch. */

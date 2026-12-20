@@ -60,8 +60,13 @@ class MemoryStorage : InstanceStorage {
         return true
     }
 
-    override fun saveRecords(data: ByteArray) {
+    /** Plays a disk that refuses to save the list. */
+    var refusesRecords = false
+
+    override fun saveRecords(data: ByteArray): Boolean {
+        if (refusesRecords) return false
         records = data
+        return true
     }
 
     override fun token(origin: String): String? = tokens[origin]

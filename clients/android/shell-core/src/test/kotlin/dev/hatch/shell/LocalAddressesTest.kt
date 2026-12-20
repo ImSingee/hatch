@@ -32,4 +32,13 @@ class LocalAddressesTest {
             LocalAddresses.anyLocal(listOf(InetAddress.getByName("8.8.8.8"), InetAddress.getByName("192.168.0.2"))),
         )
     }
+
+    @Test
+    fun aMulticastDnsNameIsLocalBeforeItIsResolved() {
+        // Resolving a `.local` name already needs the permission.
+        for (host in listOf("hatch.local", "Hatch.LOCAL", "nas.local.")) assertEquals(true, LocalAddresses.isMulticastDnsName(host), host)
+        for (host in listOf("hatch.example.test", "local", "hatch.localhost", "192.168.1.2")) {
+            assertEquals(false, LocalAddresses.isMulticastDnsName(host), host)
+        }
+    }
 }

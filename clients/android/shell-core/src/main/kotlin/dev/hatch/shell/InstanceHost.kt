@@ -14,7 +14,8 @@ interface InstanceStorage {
     /** The list as saved, or null when none was ever saved; throws when it is there but cannot be read. */
     fun loadRecords(): ByteArray?
 
-    fun saveRecords(data: ByteArray)
+    /** False when the list could not be saved. */
+    fun saveRecords(data: ByteArray): Boolean
 
     /** Keeps a list this build could not read under another name, so that saving one does not replace it. False when it cannot. */
     fun setAsideRecords(): Boolean
@@ -110,10 +111,12 @@ class InstanceHost(
         for (item in items) {
             val entry = item as? Map<*, *>
             val origin = entry?.get("origin") as? String
-            if (origin == null || InstanceOrigin.normalize(origin) != origin || !takes(origin) || index(origin) != null) {
+            if (origin == null || InstanceOrigin.normalize(origin) != origin || !takes(origin)) {
                 kept.add(item)
                 continue
             }
+            // Another entry for a saved instance names the same session and directories: it goes.
+            if (index(origin) != null) continue
             instances.add(Entry(origin, user(entry["user"]), entry["expired"] == true))
         }
         unread = kept
@@ -126,10 +129,11 @@ class InstanceHost(
         return HostUser(id, map["name"] as? String ?: "", map["email"] as? String)
     }
 
-    private fun persist() {
+    /** False when the list could not be saved. */
+    private fun persist(): Boolean {
         // Kept, not replaced; where it cannot be, nothing is written over it.
         if (!readWhole) readWhole = storage.setAsideRecords()
-        if (!readWhole) return
+        if (!readWhole) return false
         val saved =
             mapOf(
                 "version" to VERSION,
@@ -137,7 +141,7 @@ class InstanceHost(
                     instances.map { mapOf("origin" to it.origin, "user" to it.user?.json, "expired" to it.expired) } + unread,
                 "current" to current,
             )
-        storage.saveRecords(Json.stringify(saved).toByteArray())
+        return storage.saveRecords(Json.stringify(saved).toByteArray())
     }
 
     /** Plain http (loopback only) in development builds; a build that takes none also drops an http instance another build saved. */
@@ -246,7 +250,10 @@ class InstanceHost(
         index(origin)?.let { return mapOf("instance" to shown(instances[it])) }
         val entry = Entry(origin, null, false)
         instances.add(0, entry)
-        persist()
+        if (!persist()) {
+            instances.remove(entry)
+            return error("not_saved", "The app could not save the instance on this device.")
+        }
         return mapOf("instance" to shown(entry))
     }
 
@@ -393,22 +400,34 @@ class InstanceHost(
             revokeRetired(origin)
             return ended(id, "failed")
         }
-        if (previous != null) background { revokeRetired(origin) }
+        val before = Triple(entry.user, entry.expired, instances.toList())
+        val wasCurrent = current
         entry.user = user
         entry.expired = false
         use(origin)
-        persist()
+        // A session the list does not name would be lost at the next launch: given back, the saved one kept.
+        if (!persist()) {
+            entry.user = before.first
+            entry.expired = before.second
+            instances.clear()
+            instances.addAll(before.third)
+            current = wasCurrent
+            storage.setToken(previous, origin)
+            client.revoke(origin, token)
+            return ended(id, "failed")
+        }
+        if (previous != null) background { revokeRetired(origin) }
         ended(id, "signed_in")
         delegate?.startEngine(Role.SignedIn(origin))
     }
 
     /**
-     * Sets the replaced [token] aside until the instance revokes it. Where an
-     * older one the instance does not revoke now holds the place, [token] is
-     * revoked at once instead. False when it is neither revoked nor kept.
+     * Sets the replaced [token] aside until the instance revokes it, once the
+     * one set aside before it is revoked. False when it cannot: the session
+     * in use is never revoked to make room.
      */
     private suspend fun retire(origin: String, token: String): Boolean {
-        if (!revokeRetired(origin)) return client.revoke(origin, token)
+        if (!revokeRetired(origin)) return false
         storage.setRetired(token, origin)
         return storage.retired(origin) == token
     }

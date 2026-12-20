@@ -21,4 +21,10 @@ object LocalAddresses {
 
     /** Whether any of [addresses] (a host's, as resolved) is local. */
     fun anyLocal(addresses: List<InetAddress>): Boolean = addresses.any(::isLocal)
+
+    /** A `.local` name: resolving it already needs the permission, so it is asked for first. */
+    fun isMulticastDnsName(host: String): Boolean {
+        val name = host.lowercase().removeSuffix(".")
+        return name.endsWith(".local") && name.length > ".local".length
+    }
 }

@@ -46,15 +46,19 @@ class KeystoreStorage(private val directory: File) : InstanceStorage {
         return true
     }
 
-    override fun saveRecords(data: ByteArray) {
-        directory.mkdirs()
-        val stream = records.startWrite()
-        try {
+    override fun saveRecords(data: ByteArray): Boolean {
+        var stream: java.io.FileOutputStream? = null
+        return try {
+            directory.mkdirs()
+            stream = records.startWrite()
             stream.write(data)
             records.finishWrite(stream)
+            true
         } catch (error: Exception) {
-            records.failWrite(stream)
+            // A full disk, say: the list on the device stays as it was.
+            stream?.let(records::failWrite)
             Log.e(TAG, "cannot save the instances", error)
+            false
         }
     }
 
