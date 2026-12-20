@@ -476,12 +476,12 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         Task { await push.disable(origin, account: nil) }
     }
 
-    func instanceHost(replaced origin: String) async {
+    func instanceHost(replaced origin: String) {
         pushRevisions[origin, default: 0] += 1
         pushStates[origin] = nil
         opens.drop(for: origin)
         PushController.shared.removeDelivered(for: origin)
-        await push.disable(origin, account: nil)
+        Task { await push.disable(origin, account: nil) }
     }
 
     func instanceHost(removed origin: String) async {

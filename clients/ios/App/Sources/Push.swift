@@ -50,11 +50,10 @@ final class PushTokens {
         let token = data.map { String(format: "%02x", $0) }.joined()
         let previous = current
         current = token
-        let waited = !waiters.isEmpty
         finish(token)
-        // A registration waiting for the token sends it itself. The first
-        // token otherwise means every registration gave up waiting.
-        if previous != token, previous != nil || !waited { changed?(token) }
+        // The first token too: a registration may have given up waiting.
+        // One that sent it already does not send it again.
+        if previous != token { changed?(token) }
     }
 
     func failed(_ error: Error) {

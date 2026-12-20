@@ -105,7 +105,7 @@ final class RecordingDelegate: InstanceHostDelegate {
     }
     var expired: [String] = []
     func instanceHost(expired origin: String) { expired.append(origin) }
-    func instanceHost(replaced origin: String) async { log.append("replaced \(origin)") }
+    func instanceHost(replaced origin: String) { log.append("replaced \(origin)") }
     /// Holds a removal's deleting until the test opens it.
     var removal: Gate?
     func instanceHost(removed origin: String) async {

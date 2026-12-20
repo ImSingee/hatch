@@ -40,10 +40,10 @@ public protocol InstanceHostDelegate: AnyObject {
     /// The instance refused the session: its push key goes, as the device
     /// registration went with the session.
     func instanceHost(expired origin: String)
-    /// A sign-in replaces the instance's session, which is revoked and takes
-    /// the device registration with it: the push key goes before the new
-    /// session's engine starts.
-    func instanceHost(replaced origin: String) async
+    /// A sign-in saved a session in place of the instance's earlier one,
+    /// which is revoked and takes the device registration with it: its
+    /// push key goes, before the new session's engine starts.
+    func instanceHost(replaced origin: String)
     /// The instance was forgotten: delete everything kept for it (its
     /// packages, trust store and storage) once the work still under way for
     /// it stopped. A removal answers, and the instance can be added again,
@@ -384,10 +384,6 @@ public final class InstanceHost {
             await client.revoke(origin, token: token)
             return ended(id, major > HostContract.major ? "too_new" : "too_old")
         }
-        if let previous = storage.token(for: origin), previous != token {
-            await delegate?.instanceHost(replaced: origin)
-            guard live(id) else { return void(await client.revoke(origin, token: token)) }
-        }
         guard let at = index(origin) else {
             await client.revoke(origin, token: token)
             return ended(id, "failed")
@@ -401,12 +397,14 @@ public final class InstanceHost {
             await client.revoke(origin, token: token)
             // Nor is the session it replaced, once the write dropped it.
             if let previous, kept != previous {
+                delegate?.instanceHost(replaced: origin)
                 await client.revoke(origin, token: previous)
             }
             return ended(id, "failed")
         }
         // A session the instance still had for this device is replaced.
         if let previous, previous != token {
+            delegate?.instanceHost(replaced: origin)
             run { [client] in await client.revoke(origin, token: previous) }
         }
         saved.instances[at].user = user

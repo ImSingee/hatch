@@ -212,6 +212,26 @@ final class PushRegistrarTests: XCTestCase {
         XCTAssertEqual(platform.prompts, 1)
     }
 
+    /// A launch registers once: a token a registration already sent, which
+    /// the system hands on afterwards, is not sent again. A launch's own
+    /// refresh and another token are.
+    func testSendsATokenAnInstanceHasOnlyOnce() async {
+        _ = await registrar.enable(origin, account: account)
+        XCTAssertEqual(account.registered.count, 1)
+        await registrar.refresh(origin, account: account, token: "AB12CD34EF56AB78")
+        XCTAssertEqual(account.registered.count, 1)
+        await registrar.refresh(origin, account: account)
+        XCTAssertEqual(account.registered.count, 2)
+        await registrar.refresh(origin, account: account, token: "ffeeddccbbaa0099")
+        XCTAssertEqual(account.registered.count, 3)
+        // A registration the instance refused sends the token again.
+        account.refuses = true
+        await registrar.refresh(origin, account: account, token: "0011223344556677")
+        account.refuses = false
+        await registrar.refresh(origin, account: account, token: "0011223344556677")
+        XCTAssertEqual(account.registered.count, 4)
+    }
+
     func testOneInstanceRunsOneOperationAtATime() async {
         // A disable that starts while an enable runs comes after it, so
         // the key the enable wrote does not outlive the switch.

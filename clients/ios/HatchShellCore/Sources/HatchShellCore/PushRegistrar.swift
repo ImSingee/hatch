@@ -135,6 +135,10 @@ public final class PushRegistrar {
     /// written before it, so a crash leaves push on as the user asked, but
     /// it is not on until the instance agreed.
     private var enabling: Set<String> = []
+    /// The key id and token each instance last registered in this run: a
+    /// token the system hands on that a registration already sent (the
+    /// launch's own refresh waited for it) is not sent again.
+    private var sent: [String: String] = [:]
 
     public init(platform: PushPlatform) {
         self.platform = platform
@@ -192,7 +196,7 @@ public final class PushRegistrar {
             defer { enabling.remove(origin) }
             do {
                 try platform.setRecord(record, for: origin)
-                try await register(record, account: account, token: nil)
+                try await register(origin, record, account: account, token: nil)
             } catch let failure as PushFailure {
                 undo(origin, record, existing: existing)
                 return .failed(code: failure.code, message: failure.message)
@@ -215,6 +219,7 @@ public final class PushRegistrar {
     public func turnOff(_ origin: String, account: PushAccount) async -> PushSetResult {
         await exclusive(origin) { [self] in
             guard !Task.isCancelled else { return Self.ending }
+            sent[origin] = nil
             if var record = platform.record(for: origin) {
                 record.disabling = true
                 do {
@@ -260,8 +265,9 @@ public final class PushRegistrar {
                 if (try? await account.unregister()) != nil { platform.removeRecord(for: origin) }
                 return
             }
+            if let token, sent[origin] == "\(record.kid) \(token.lowercased())" { return }
             guard await platform.permission() == .granted else { return }
-            try? await register(record, account: account, token: token)
+            try? await register(origin, record, account: account, token: token)
         }
     }
 
@@ -276,6 +282,7 @@ public final class PushRegistrar {
     }
 
     private func forget(_ origin: String, _ record: PushRecord) {
+        sent[origin] = nil
         platform.removeSharedKey(kid: record.kid)
         platform.removeRecord(for: origin)
     }
@@ -285,7 +292,7 @@ public final class PushRegistrar {
         let message: String
     }
 
-    private func register(_ record: PushRecord, account: PushAccount, token: String?) async throws {
+    private func register(_ origin: String, _ record: PushRecord, account: PushAccount, token: String?) async throws {
         if !platform.hasSharedKey(kid: record.kid) { try platform.setSharedKey(record.key, kid: record.kid) }
         var hex = token ?? ""
         if token == nil {
@@ -309,6 +316,7 @@ public final class PushRegistrar {
         } catch {
             throw PushFailure(code: "registration_failed", message: String(describing: error))
         }
+        sent[origin] = "\(record.kid) \(hex)"
     }
 
     /// RFC 4648 base64url without padding.
