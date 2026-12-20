@@ -77,6 +77,9 @@ class InstanceHost(
     private val instances = mutableListOf<Entry>()
     private var current: String? = null
     private var attempt: Attempt? = null
+
+    /** Bumped when the engine that asked for sign-ins stops: a sign-in still waiting to begin starts no more. */
+    private var signInsGivenUp = 0
     private var attempts = 0
 
     /** False while a saved list this build could not read is in the way: set aside before the first write. */
@@ -94,25 +97,36 @@ class InstanceHost(
      * session it brings is not revoked as one saved during the sign-out, and
      * the files the removal deletes are not those of the instance added again.
      */
-    private val leaving = mutableMapOf<String, CompletableDeferred<Unit>>()
+    private val leaving = mutableMapOf<String, Leaving>()
 
-    /** Runs [body] as [origin] leaves; nested in a removal, the removal's own. */
-    private suspend fun <T> leave(origin: String, body: suspend () -> T): T {
+    /** The sign-outs and removals of one instance under way, done once the last ended. */
+    private class Leaving {
+        var count = 0
         val done = CompletableDeferred<Unit>()
-        val outer = leaving.putIfAbsent(origin, done)
+    }
+
+    /**
+     * Runs [body] as [origin] leaves. Overlapping ones (a removal and a
+     * sign-out, a removal's own sign-out) share one gate, open once the last
+     * ended; none waits for another.
+     */
+    private suspend fun <T> leave(origin: String, body: suspend () -> T): T {
+        val gate = leaving.getOrPut(origin) { Leaving() }
+        gate.count += 1
         try {
             return body()
         } finally {
-            if (outer == null) {
-                leaving.remove(origin)
-                done.complete(Unit)
+            gate.count -= 1
+            if (gate.count == 0) {
+                leaving.remove(origin, gate)
+                gate.done.complete(Unit)
             }
         }
     }
 
     /** Once [origin] is not leaving. */
     private suspend fun whenStayed(origin: String) {
-        while (true) leaving[origin]?.await() ?: return
+        while (true) leaving[origin]?.done?.await() ?: return
     }
 
     /** Work the host started and does not wait for: sign-ins it follows and sessions it gives back. */
@@ -344,9 +358,11 @@ class InstanceHost(
     /** Starts the device login to a saved instance; one at a time. */
     suspend fun beginSignIn(origin: String): Map<String, Any?> {
         if (kept(origin) == null) return error("not_found", "This instance is not saved.")
+        val givenUp = signInsGivenUp
         // Signing out: the sign-in starts once the session it ends is revoked.
         whenStayed(origin)
         if (kept(origin) == null) return error("not_found", "This instance is not saved.")
+        if (givenUp != signInsGivenUp) return error("cancelled", "The sign-in was given up.")
         attempt?.let { cancelSignIn(it.id) }
         attempts += 1
         val id = "sign-in-$attempts-${UUID.randomUUID().toString().take(8)}"
@@ -375,6 +391,7 @@ class InstanceHost(
 
     /** Gives up the sign-in under way, if any: the picker that began it is gone, and an approval must not switch the app on its own. */
     fun cancelSignIn() {
+        signInsGivenUp += 1
         attempt = null
     }
 

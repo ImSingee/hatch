@@ -30,6 +30,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -69,8 +70,11 @@ class PlatformUiPackagesTest {
     private fun cacheDirectory(origin: String) = File(root, "cache/${InstanceKeys.of(origin)}")
 
     /** The packages as a build of the app sees them, over the same files. */
-    private fun TestScope.packages(hostBuild: String = "1"): PlatformUiPackages {
-        val io = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+    private fun TestScope.packages(
+        hostBuild: String = "1",
+        /** The test's own dispatcher, or another one: work that switches to it comes back through a dispatch. */
+        io: CoroutineDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
+    ): PlatformUiPackages {
         return PlatformUiPackages(
             directory = ::cacheDirectory,
             trust = { origin ->
@@ -95,10 +99,9 @@ class PlatformUiPackagesTest {
         )
     }
 
-    private fun version(choice: PlatformUiChoice): String? = (choice as? PlatformUiChoice.Instance)?.opened?.version
-
-    /** What a start runs now: the instance's package version, null for the built-in copy. */
-    private suspend fun PlatformUiPackages.starts(): String? = version(choose(ORIGIN))
+    /** What a start runs now: the instance's package as `<version>#<build>` (builds may share a version), null for the built-in copy. */
+    private suspend fun PlatformUiPackages.starts(): String? =
+        (choose(ORIGIN) as? PlatformUiChoice.Instance)?.opened?.use { "${it.version}#${it.build}" }
 
     private suspend fun PlatformUiPackages.running(): PlatformUiPackageInfo =
         (choose(ORIGIN) as? PlatformUiChoice.Instance)?.info ?: fail("the package did not start")
@@ -109,7 +112,7 @@ class PlatformUiPackagesTest {
         assertNull(packages.starts())
         source.serve(FakePackage(build = 1))
         assertEquals(PlatformUiRefresh.Staged, packages.refresh(ORIGIN, source, running = null))
-        assertEquals(FakePackage(build = 1).version, packages.starts())
+        assertEquals(FakePackage(build = 1).started, packages.starts())
     }
 
     @Test
@@ -127,7 +130,7 @@ class PlatformUiPackagesTest {
         packages.refresh(ORIGIN, source, running = null)
         source.offline = true
         source.calls.clear()
-        assertEquals(FakePackage(build = 1).version, packages.starts())
+        assertEquals(FakePackage(build = 1).started, packages.starts())
         assertEquals(emptyList(), source.calls)
     }
 
@@ -153,12 +156,12 @@ class PlatformUiPackagesTest {
         for (error in listOf(IOException("offline"), PlatformException("aborted", "PLATFORM_UI_CHANGED", "changed"))) {
             source.describeError = error
             assertFails { packages.refresh(ORIGIN, source, running = null) }
-            assertEquals(FakePackage(build = 1).version, packages.starts())
+            assertEquals(FakePackage(build = 1).started, packages.starts())
         }
         source.describeError = null
         source.hangs = true
         assertIs<PlatformUiTimeout>(assertFails { packages.refresh(ORIGIN, source, running = null) })
-        assertEquals(FakePackage(build = 1).version, packages.starts())
+        assertEquals(FakePackage(build = 1).started, packages.starts())
     }
 
     @Test
@@ -177,7 +180,7 @@ class PlatformUiPackagesTest {
             source.served = refused
             assertEquals(PlatformUiRefresh.Current, packages.refresh(ORIGIN, source, running = null))
             // Build 2 was never accepted: build 1 still opens.
-            assertEquals(FakePackage(build = 1).version, packages.starts())
+            assertEquals(FakePackage(build = 1).started, packages.starts())
             // Not downloaded again while the instance serves it.
             source.calls.clear()
             packages.refresh(ORIGIN, source, running = null)
@@ -200,12 +203,12 @@ class PlatformUiPackagesTest {
         // Another version of the app tries it again.
         packages = packages(hostBuild = "2")
         assertEquals(PlatformUiRefresh.Staged, packages.refresh(ORIGIN, source, running = null))
-        assertEquals(FakePackage(build = 1).version, packages.starts())
+        assertEquals(FakePackage(build = 1).started, packages.starts())
         // So does a new package from the instance.
         packages.refuse(ORIGIN, running.sha256)
         source.serve(FakePackage(build = 2))
         assertEquals(PlatformUiRefresh.Staged, packages.refresh(ORIGIN, source, running = null))
-        assertEquals(FakePackage(build = 2).version, packages.starts())
+        assertEquals(FakePackage(build = 2).started, packages.starts())
     }
 
     @Test
@@ -220,7 +223,7 @@ class PlatformUiPackagesTest {
         source.calls.clear()
         assertEquals(PlatformUiRefresh.Current, packages.refresh(ORIGIN, source, running))
         assertFalse("download" in source.calls)
-        assertEquals(FakePackage(build = 2).version, packages.starts())
+        assertEquals(FakePackage(build = 2).started, packages.starts())
     }
 
     @Test
@@ -230,7 +233,7 @@ class PlatformUiPackagesTest {
         packages.refresh(ORIGIN, source, running = null)
         source.serve(FakePackage(build = 2))
         packages.refresh(ORIGIN, source, running = null)
-        assertEquals(FakePackage(build = 3).version, packages.starts())
+        assertEquals(FakePackage(build = 3).started, packages.starts())
     }
 
     @Test
@@ -276,7 +279,7 @@ class PlatformUiPackagesTest {
         assertNull(packages.starts())
         source.downloadError = null
         assertEquals(PlatformUiRefresh.Staged, packages.refresh(ORIGIN, source, running = null))
-        assertEquals(FakePackage(build = 1).version, packages.starts())
+        assertEquals(FakePackage(build = 1).started, packages.starts())
     }
 
     @Test
@@ -301,7 +304,7 @@ class PlatformUiPackagesTest {
         // A new store accepts an older build again.
         source.serve(FakePackage(build = 1))
         packages.refresh(ORIGIN, source, running = null)
-        assertEquals(FakePackage(build = 1).version, packages.starts())
+        assertEquals(FakePackage(build = 1).started, packages.starts())
     }
 
     /**
@@ -360,7 +363,7 @@ class PlatformUiPackagesTest {
         trusts.clear()
         storesFail = false
         assertEquals(PlatformUiRefresh.Staged, packages.refresh(ORIGIN, source, running = null))
-        assertEquals(FakePackage(build = 1).version, packages.starts())
+        assertEquals(FakePackage(build = 1).started, packages.starts())
     }
 
     /**
@@ -381,7 +384,7 @@ class PlatformUiPackagesTest {
         // Checked again, it runs from the next start: it was not refused.
         probesFail = false
         assertEquals(PlatformUiRefresh.Staged, packages.refresh(ORIGIN, source, running = null))
-        assertEquals(FakePackage(build = 1).version, packages.starts())
+        assertEquals(FakePackage(build = 1).started, packages.starts())
     }
 
     /**
@@ -392,7 +395,7 @@ class PlatformUiPackagesTest {
      */
     @Test
     fun aRefreshGivenUpAsTheStoreAcceptsABuildStillCachesIt() = runTest {
-        val packages = packages()
+        val packages = packages(io = StandardTestDispatcher(testScheduler, "io"))
         source.serve(FakePackage(build = 1))
         packages.refresh(ORIGIN, source, running = null)
         val running = packages.running()
@@ -404,7 +407,7 @@ class PlatformUiPackagesTest {
         assertTrue(refresh.isCancelled)
         // Only the running package is open.
         assertEquals(1, handles.count { !it.closed }, "${handles.map { it.closed }}")
-        assertEquals(FakePackage(build = 2).version, packages.starts())
+        assertEquals(FakePackage(build = 2).started, packages.starts())
     }
 
     @Test
@@ -415,7 +418,7 @@ class PlatformUiPackagesTest {
         // The file is gone and its description stayed.
         assertTrue(File(cacheDirectory(ORIGIN), "${FakePackage(build = 1).info.sha256}.nshpkg").delete())
         assertEquals(PlatformUiRefresh.Staged, packages.refresh(ORIGIN, source, running = null))
-        assertEquals(FakePackage(build = 1).version, packages.starts())
+        assertEquals(FakePackage(build = 1).started, packages.starts())
     }
 
     @Test
@@ -428,7 +431,7 @@ class PlatformUiPackagesTest {
         assertNull(packages.starts())
         trusts.clear()
         storesFail = false
-        assertEquals(FakePackage(build = 1).version, packages.starts())
+        assertEquals(FakePackage(build = 1).started, packages.starts())
     }
 
     @Test
@@ -445,17 +448,34 @@ class PlatformUiPackagesTest {
         val packages = packages()
         source.serve(FakePackage(build = 1))
         packages.refresh(ORIGIN, source, running = null)
-        assertEquals(FakePackage(build = 1).version, packages.starts())
+        assertEquals(FakePackage(build = 1).started, packages.starts())
         // The instance replaced its root: what it signed under the old one
         // opens no more, without a restart of the app.
         trusts.getValue(ORIGIN).apply(RuntimeTrust(initialized = true, roots = listOf("root2"), revocations = null, revocationSequence = 0))
         assertNull(packages.starts())
     }
 
+    /**
+     * A revocation list the store took is enforced on the package that runs
+     * even when keeping it failed afterwards (recording its sequence, say):
+     * the failure is reported, but only after the package was stopped.
+     */
+    @Test
+    fun aRevocationTheStoreTookStopsThePackageEvenIfRecordingItFailed() = runTest {
+        val packages = packages()
+        source.serve(FakePackage(build = 1, key = "k1"))
+        packages.refresh(ORIGIN, source, running = null)
+        val running = packages.running()
+        // The sequence cannot be recorded: its partial file's place is taken.
+        assertTrue(File(trustStore(ORIGIN), "revocations-sequence.partial").mkdirs())
+        source.revoke("k1")
+        assertEquals(PlatformUiRefresh.Revoked, packages.refresh(ORIGIN, source, running))
+    }
+
     /** A start given up while the store opens the cached package (a newer start began) leaves it closed. */
     @Test
     fun aStartGivenUpWhileItOpensThePackageLeavesItClosed() = runTest {
-        val packages = packages()
+        val packages = packages(io = StandardTestDispatcher(testScheduler, "io"))
         source.serve(FakePackage(build = 1))
         packages.refresh(ORIGIN, source, running = null)
         val start = async { packages.choose(ORIGIN) }
@@ -533,6 +553,10 @@ data class FakePackage(
 ) {
     val version: String
         get() = "0.1.0+hostapi.$hostApi.5.0123456789ab"
+
+    /** How a start that ran it reports it. */
+    val started: String
+        get() = "$version#$build"
 
     val bytes: ByteArray
         get() {

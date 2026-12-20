@@ -171,7 +171,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
      * built-in copy; an instance on the local network once the user allows
      * reaching it. The network is not waited for.
      */
-    private fun start(role: Role) {
+    private fun start(role: Role, builtIn: Boolean = false) {
         starts += 1
         val start = starts
         this.role = role
@@ -181,7 +181,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         scope.launch {
             if (localNetwork.mayAsk) localNetwork.allow(role.origin)
             if (start != starts || this@Shell.screen !== screen) return@launch
-            val choice = packages?.choose(role.origin) ?: PlatformUiChoice.BuiltIn
+            val choice = (if (builtIn) null else packages?.choose(role.origin)) ?: PlatformUiChoice.BuiltIn
             if (start == starts && this@Shell.screen === screen) {
                 run(role, screen, choice)
             } else {
@@ -231,7 +231,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         val running = engine.running ?: return
         if (this.engine !== engine) return
         packages?.refuse(role.origin, running.sha256)
-        start(role)
+        // The built-in copy, not another package staged meanwhile: that one runs from the next start.
+        start(role, builtIn = true)
     }
 
     /**
@@ -250,7 +251,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 try {
                     val found = packages.refresh(origin, source, engine.running)
                     Log.i(TAG, "platform UI package check: $found")
-                    if (found == PlatformUiRefresh.Revoked && this.engine === engine) start(role)
+                    // The built-in copy, as for a package that did not start.
+                    if (found == PlatformUiRefresh.Revoked && this.engine === engine) start(role, builtIn = true)
                     true
                 } catch (cancelled: CancellationException) {
                     // The engine stopped, or the instance was removed, during the check.

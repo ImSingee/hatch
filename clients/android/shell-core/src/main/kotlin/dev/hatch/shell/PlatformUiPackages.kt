@@ -268,7 +268,17 @@ class PlatformUiPackages(
         ensure(origin, generation)
         val material = within { source.runtimeTrust() }
         ensure(origin, generation)
-        trust(origin).apply(material)
+        // The store may have taken a revocation list before keeping it
+        // failed: the package that runs is checked against what the store
+        // holds now, and the failure reported after.
+        var applyFailure: Exception? = null
+        try {
+            trust(origin).apply(material)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            applyFailure = error
+        }
         ensure(origin, generation)
 
         // Revocations, checked without the builds accepted since: a newer
@@ -297,6 +307,7 @@ class PlatformUiPackages(
             if (verdict == null) withContext(io) { if (cached(origin)?.sha256 == running?.sha256) drop(origin) }
             return PlatformUiRefresh.Revoked
         }
+        applyFailure?.let { throw it }
         describeFailure?.let { throw it }
         var serves = described ?: return PlatformUiRefresh.Dropped
         if (cachedRefused) {

@@ -176,12 +176,15 @@ class InstanceTrust(
     /**
      * Runs [body] on [io] once no other caller uses the store. NSH's work is
      * not given up half way, and what it opened reaches the caller, who
-     * closes it: a caller cancelled meanwhile would leave it open.
+     * closes it: a caller cancelled meanwhile would leave it open. The
+     * return from [io] is made under [NonCancellable] too, since coming back
+     * through a dispatch would otherwise check the caller's cancellation and
+     * drop the result.
      */
     private suspend fun <T> turn(body: () -> T): T =
         lock.withLock {
             if (removed) throw Removed()
-            withContext(io + NonCancellable) { body() }
+            withContext(NonCancellable) { withContext(io) { body() } }
         }
 
     private companion object {
