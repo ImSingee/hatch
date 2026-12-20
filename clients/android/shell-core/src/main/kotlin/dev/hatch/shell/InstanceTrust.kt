@@ -73,9 +73,17 @@ class InstanceTrust(
     private val rootsFile = File(stateDirectory, "roots.json")
     private val stateFile = File(stateDirectory, "nsh-trust.json")
 
+    /**
+     * The roots of the last material applied, kept here as well as in
+     * [rootsFile]: keeping them there may fail after the store took them.
+     */
+    private var appliedRoots: List<String>? = null
+
     /** The roots of the last material applied. */
-    private fun savedRoots(): List<String> =
-        runCatching { (Json.parse(rootsFile.readText()) as? List<*>)?.filterIsInstance<String>() }.getOrNull() ?: emptyList()
+    private fun roots(): List<String> =
+        appliedRoots
+            ?: runCatching { (Json.parse(rootsFile.readText()) as? List<*>)?.filterIsInstance<String>() }.getOrNull()
+            ?: emptyList()
 
     /**
      * Brings the store up to the instance's material: its roots, and its
@@ -85,7 +93,10 @@ class InstanceTrust(
         turn {
             // NSH keeps every root a store was given until it closes: a root
             // the instance dropped goes with a store opened afresh.
-            if (!material.roots.containsAll(savedRoots())) replace(null)
+            if (!material.roots.containsAll(roots())) replace(null)
+            // From here on these are the roots, kept or not: a root the
+            // instance dropped is not trusted again from the file.
+            if (material.initialized) appliedRoots = material.roots
             TrustRefresh(File(stateDirectory, "revocations-sequence"), stateFile)
                 .refresh(
                     current(),
@@ -110,7 +121,7 @@ class InstanceTrust(
         turn {
             readable(file)
             val store = current()
-            val roots = savedRoots().ifEmpty { throw NoRoots() }
+            val roots = roots().ifEmpty { throw NoRoots() }
             for (root in roots) store.addRoot(root)
             store.openPackage(file)
         }
@@ -128,7 +139,7 @@ class InstanceTrust(
     suspend fun probe(file: File, acceptedBuilds: Boolean = true, revocations: String? = null): OpenedPackage =
         turn {
             readable(file)
-            val roots = savedRoots().ifEmpty { throw NoRoots() }
+            val roots = roots().ifEmpty { throw NoRoots() }
             scratch.mkdirs()
             val copy = Files.createTempDirectory(scratch.toPath(), "trust-probe-").toFile()
             try {

@@ -493,6 +493,24 @@ class PlatformUiPackagesTest {
         }
     }
 
+    /**
+     * A root the instance dropped is not trusted again when keeping the new
+     * roots failed: the package it signed stops, and no start runs it.
+     */
+    @Test
+    fun aDroppedRootStaysDroppedWhenKeepingTheNewRootsFailed() = runTest {
+        val packages = packages()
+        source.roots = listOf("old")
+        source.serve(FakePackage(build = 1, root = "old"))
+        packages.refresh(ORIGIN, source, running = null)
+        val running = packages.running()
+        // The roots cannot be kept: their partial file's place is taken.
+        assertTrue(File(trustStore(ORIGIN), "roots.json.partial").mkdirs())
+        source.roots = listOf("new")
+        assertEquals(PlatformUiRefresh.Revoked, packages.refresh(ORIGIN, source, running))
+        assertNull(packages.starts())
+    }
+
     /** A start given up while the store opens the cached package (a newer start began) leaves it closed. */
     @Test
     fun aStartGivenUpWhileItOpensThePackageLeavesItClosed() = runTest {
@@ -693,6 +711,9 @@ class FakeSource : PlatformUiSource {
     var hangs = false
     val calls = mutableListOf<String>()
 
+    /** The root keys the instance trusts. */
+    var roots = listOf("root")
+
     /** The largest package the last download was asked to read. */
     var downloadLimit: Int? = null
 
@@ -730,6 +751,6 @@ class FakeSource : PlatformUiSource {
         calls += "trust"
         reach()
         val list = if (sequence == 0) null else Json.stringify(mapOf("sequence" to sequence, "keys" to revokedKeys))
-        return RuntimeTrust(initialized = true, roots = listOf("root"), revocations = list, revocationSequence = sequence)
+        return RuntimeTrust(initialized = true, roots = roots, revocations = list, revocationSequence = sequence)
     }
 }
