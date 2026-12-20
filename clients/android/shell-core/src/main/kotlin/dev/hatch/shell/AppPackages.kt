@@ -1,0 +1,206 @@
+package dev.hatch.shell
+
+import dev.hatch.app.core.AppDescription
+import dev.hatch.app.core.AppPackageInfo
+import dev.hatch.app.core.AppScope
+import dev.hatch.app.core.PackageRefusedException
+import dev.hatch.app.core.RuntimeTrust
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Where an App's package and its description come from: the signed-in
+ * instance (`AppService.GetApp`, `GetAppRuntimeTrust`, `GetAppPackage`).
+ */
+interface AppPackageSource {
+    suspend fun describe(appId: String): AppDescription
+
+    suspend fun runtimeTrust(): RuntimeTrust
+
+    /** Writes the live package to [file], whole and matching its digest. */
+    suspend fun download(appId: String, file: File): AppPackageInfo
+}
+
+/**
+ * The signed packages of one instance's native Apps, verified in that
+ * instance's one trust store ([InstanceTrust], which the platform UI's
+ * packages use too) after its trust material was applied, and cached by App
+ * and build under `directory/<App id>/<build>.nshpkg`. Only the live build
+ * of an App is kept.
+ *
+ * Runs on one thread (the shell's), with the file and store work on [io].
+ */
+class AppPackages(
+    private val directory: File,
+    private val trust: InstanceTrust,
+    private val io: CoroutineContext = Dispatchers.IO,
+) {
+    /** An opened package (the caller closes it) and the description of the deployment it came from. */
+    class Opened(val pkg: OpenedPackage, val app: AppDescription)
+
+    private var removed = false
+    private var underway = 0
+    private var idle: CompletableDeferred<Unit>? = null
+
+    /**
+     * One load per App at a time, since a load prunes the App's directory
+     * (an App and its widgets, or two placements of a widget, open it
+     * together).
+     */
+    private val turns = mutableMapOf<String, Mutex>()
+
+    /**
+     * The live package of the App [appId] (described by `GetApp` as [app]),
+     * opened in the trust store, and the description of the deployment it
+     * came from. The id is the one the caller asked for: a description of
+     * another App, an id that is not a plain one or a package signed for
+     * another NSH app id never opens. Throws [AppOpenFailure], or
+     * [CancellationException] once the caller was cancelled.
+     */
+    suspend fun open(appId: String, app: AppDescription, source: AppPackageSource): Opened {
+        if (removed) throw AppOpenFailure.signedOut("The instance was removed.")
+        // The id names a directory of the cache: it is checked before any path is made of it.
+        if (!AppScope.isAppId(appId) || app.appId != appId) {
+            throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "The instance described another App.")
+        }
+        underway += 1
+        try {
+            return turns.getOrPut(appId) { Mutex() }.withLock { load(appId, app, source) }
+        } catch (failure: AppOpenFailure) {
+            throw failure
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (refused: PackageRefusedException) {
+            throw AppOpenFailure.refused(refused.message ?: "")
+        } catch (gone: InstanceTrust.Removed) {
+            throw AppOpenFailure.signedOut("The instance was removed.")
+        } catch (error: Exception) {
+            throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, error.toString())
+        } finally {
+            underway -= 1
+            if (underway == 0) idle?.complete(Unit)
+        }
+    }
+
+    private suspend fun ensure() {
+        currentCoroutineContext().ensureActive()
+        if (removed) throw AppOpenFailure.signedOut("The instance was removed.")
+    }
+
+    private suspend fun load(appId: String, app: AppDescription, source: AppPackageSource): Opened {
+        // A newer revocation list applies before any package opens.
+        val material = source.runtimeTrust()
+        ensure()
+        trust.apply(material)
+        ensure()
+        val packages = File(directory, appId)
+        val expected = nshAppId(appId)
+        val cached = app.packageBuild?.let { File(packages, "$it.nshpkg") }?.takeIf { withContext(io) { it.isFile } }
+
+        suspend fun open(file: File): OpenedPackage {
+            ensure()
+            val opened = trust.open(file)
+            // A package signed for another App (or the platform UI) would run with this App's scope.
+            if (opened.id != expected) {
+                opened.close()
+                throw PackageRefusedException("package signed for `${opened.id}`, not `$expected`")
+            }
+            return opened
+        }
+
+        // A cached package the store refuses now (its key was revoked, a
+        // newer build was accepted) is replaced by the live one, once.
+        if (cached != null) {
+            try {
+                return Opened(open(cached), app)
+            } catch (refused: PackageRefusedException) {
+                withContext(io) { cached.delete() }
+            }
+        }
+        val (file, live) = download(appId, app, packages, source)
+        try {
+            return Opened(open(file), live)
+        } catch (refused: PackageRefusedException) {
+            withContext(io) { file.delete() }
+            throw refused
+        }
+    }
+
+    /** Downloads the live package of [appId] into its directory, the only file kept there, and describes its deployment. */
+    private suspend fun download(
+        appId: String,
+        app: AppDescription,
+        packages: File,
+        source: AppPackageSource,
+    ): Pair<File, AppDescription> {
+        ensure()
+        val target = File(packages, "download-${UUID.randomUUID()}.part")
+        withContext(io) { if (!packages.isDirectory && !packages.mkdirs()) throw IOException("Could not make the App's directory.") }
+        val downloaded =
+            try {
+                source.download(appId, target).also { ensure() }
+            } catch (error: Throwable) {
+                withContext(io) { target.delete() }
+                throw error
+            }
+        val named = File(packages, "${downloaded.build}.nshpkg")
+        withContext(io) {
+            named.delete()
+            if (!target.renameTo(named)) {
+                target.delete()
+                throw IOException("Could not keep the package.")
+            }
+            for (old in packages.listFiles().orEmpty()) if (old.name != named.name) old.delete()
+        }
+        // The package is the live one: describe that deployment.
+        if (downloaded.deploymentId == app.deploymentId) return named to app
+        val live = source.describe(appId)
+        ensure()
+        if (live.appId != appId || live.deploymentId != downloaded.deploymentId) {
+            throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The App changed while it opened. Try again.")
+        }
+        return named to live
+    }
+
+    /**
+     * Ends every load (it fails at its next step), waits for them, then
+     * deletes the cache: nothing is written for the instance afterwards.
+     */
+    suspend fun remove() {
+        removed = true
+        while (underway > 0) {
+            val waiting = idle?.takeIf { !it.isCompleted } ?: CompletableDeferred<Unit>().also { idle = it }
+            waiting.await()
+        }
+        withContext(io) { directory.deleteRecursively() }
+    }
+
+    companion object {
+        /**
+         * The NSH app id a Hatch App's packages are signed for: the App id
+         * with every character but `[a-wyz0-9]` written as `x` and two hex
+         * digits, so the mapping is reversible (`src/app-native-config.ts`).
+         */
+        fun nshAppId(appId: String): String {
+            val encoded = StringBuilder()
+            for (char in appId) {
+                if (char in 'a'..'w' || char == 'y' || char == 'z' || char in '0'..'9') {
+                    encoded.append(char)
+                } else {
+                    for (byte in char.toString().toByteArray()) encoded.append("x%02x".format(byte.toInt() and 0xff))
+                }
+            }
+            return "dev.hatch.app.$encoded"
+        }
+    }
+}
