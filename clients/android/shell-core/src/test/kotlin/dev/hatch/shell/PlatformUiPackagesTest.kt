@@ -472,6 +472,27 @@ class PlatformUiPackagesTest {
         assertEquals(PlatformUiRefresh.Revoked, packages.refresh(ORIGIN, source, running))
     }
 
+    /**
+     * A revocation list the store took but could not save stops the package
+     * that runs: the check of it, made in a copy of what the store saved,
+     * is given the instance's list too.
+     */
+    @Test
+    fun aRevocationTheStoreCouldNotSaveStopsThePackage() = runTest {
+        val packages = packages()
+        source.serve(FakePackage(build = 1, key = "k1"))
+        packages.refresh(ORIGIN, source, running = null)
+        val running = packages.running()
+        val saved = File(trustStore(ORIGIN), "nsh-trust.json")
+        assertTrue(saved.setWritable(false))
+        try {
+            source.revoke("k1")
+            assertEquals(PlatformUiRefresh.Revoked, packages.refresh(ORIGIN, source, running))
+        } finally {
+            saved.setWritable(true)
+        }
+    }
+
     /** A start given up while the store opens the cached package (a newer start began) leaves it closed. */
     @Test
     fun aStartGivenUpWhileItOpensThePackageLeavesItClosed() = runTest {

@@ -120,9 +120,12 @@ class InstanceTrust(
      * verdict as [open], and nothing recorded. Without [acceptedBuilds] the
      * copy keeps the revocations but not the builds accepted, so a package
      * that runs is not refused because a newer build was accepted after it
-     * started.
+     * started. A [revocations] list (the instance's, signed) is given to the
+     * copy too: the store may have taken a list it could not save, and the
+     * copy starts from what it saved. A copy that holds it, or a newer one,
+     * ignores it.
      */
-    suspend fun probe(file: File, acceptedBuilds: Boolean = true): OpenedPackage =
+    suspend fun probe(file: File, acceptedBuilds: Boolean = true, revocations: String? = null): OpenedPackage =
         turn {
             readable(file)
             val roots = savedRoots().ifEmpty { throw NoRoots() }
@@ -140,6 +143,7 @@ class InstanceTrust(
                 val probe = makeStore(copy)
                 try {
                     for (root in roots) probe.addRoot(root)
+                    revocations?.let { probe.updateRevocations(it) }
                     probe.openPackage(file)
                 } finally {
                     probe.close()

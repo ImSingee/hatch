@@ -286,13 +286,15 @@ class PlatformUiPackages(
         // that cannot be checked (its file is gone, the store failed) counts
         // as revoked: the engine starts again on what passes. Only a verdict
         // refuses it for good.
-        val verdict = running?.let { attempt { check(origin, it, acceptedBuilds = false) } }
+        // The instance's list goes with each check: the store may have taken
+        // it without saving it (`applyFailure`).
+        val verdict = running?.let { attempt { check(origin, it, acceptedBuilds = false, material.revocations) } }
         val revoked = running != null && verdict != true
         ensure(origin, generation)
         var cachedRefused = false
         val cached = withContext(io) { cached(origin) }
         if (cached != null) {
-            val passes = if (cached.sha256 == running?.sha256) verdict != false else attempt { check(origin, cached) } != false
+            val passes = if (cached.sha256 == running?.sha256) verdict != false else attempt { check(origin, cached, revocations = material.revocations) } != false
             ensure(origin, generation)
             if (!passes) {
                 withContext(io) { refuse(origin, cached.sha256) }
@@ -330,12 +332,17 @@ class PlatformUiPackages(
     }
 
     /** Whether the store still takes the package of [info]; null when its file is gone or could not be read. */
-    private suspend fun check(origin: String, info: PlatformUiPackageInfo, acceptedBuilds: Boolean = true): Boolean? {
+    private suspend fun check(
+        origin: String,
+        info: PlatformUiPackageInfo,
+        acceptedBuilds: Boolean = true,
+        revocations: String? = null,
+    ): Boolean? {
         val pkg = file(origin, info.sha256)
         if (!withContext(io) { pkg.exists() }) return null
         val opened =
             try {
-                trust(origin).probe(pkg, acceptedBuilds)
+                trust(origin).probe(pkg, acceptedBuilds, revocations)
             } catch (refused: PackageRefusedException) {
                 return false
             }
