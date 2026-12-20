@@ -28,8 +28,16 @@ dependencies {
 
 // The built-in platform UI's grant and the origins the UI writes, which
 // the tests check the host against (scripts/build.sh prepare writes the
-// grant).
+// grant). They are the task's inputs too: the build cache would otherwise
+// give back an earlier pass after the UI's contract changed.
 tasks.named('test') {
-    systemProperty 'hatch.repo', rootProject.projectDir.toPath().resolve('../..').normalize().toString()
-    systemProperty 'hatch.platformUi', rootProject.projectDir.toPath().resolve('build/assets/platform-ui').toString()
+    def repo = rootProject.projectDir.toPath().resolve('../..').normalize()
+    def platformUi = rootProject.projectDir.toPath().resolve('build/assets/platform-ui')
+    systemProperty 'hatch.repo', repo.toString()
+    systemProperty 'hatch.platformUi', platformUi.toString()
+    inputs.files(
+        repo.resolve('packages/hatch-platform-ui/app/host/contract.ts').toFile(),
+        repo.resolve('packages/hatch-platform-ui/origin-vectors.json').toFile(),
+        platformUi.resolve('capabilities.json').toFile(),
+    ).withPropertyName('platformUiContract').withPathSensitivity(PathSensitivity.NAME_ONLY)
 }

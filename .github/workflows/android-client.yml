@@ -55,8 +55,11 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      # Gradle's own downloads and build cache between runs.
+      # Gradle's own downloads and build cache between runs, kept by the
+      # action's open-source cache rather than its commercial default.
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
 
       - name: Android SDK platform 37
         run: |
@@ -81,8 +84,10 @@ jobs:
         run: clients/android/scripts/build.sh prepare
 
       # Gradle sometimes fails to resolve its plugins from the plugin portal
-      # on a fresh runner: resolve them (and the build's dependencies) on
-      # their own, again after a failure, before anything is tested.
+      # on a fresh runner: configure the build on its own, again after a
+      # failure, before anything is tested. (`dependencies` lists a
+      # dependency it cannot resolve without failing: that fails the steps
+      # below.)
       - name: Resolve the Gradle build
         working-directory: clients/android
         run: |
@@ -100,6 +105,8 @@ jobs:
         working-directory: clients/android
         run: ./gradlew --no-daemon :shell-core:test
 
-      - name: Build the app (Debug and Release)
+      # The device tests are compiled here and run on an emulator
+      # (scripts/test-device.sh).
+      - name: Build the app (Debug and Release) and its device tests
         working-directory: clients/android
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest

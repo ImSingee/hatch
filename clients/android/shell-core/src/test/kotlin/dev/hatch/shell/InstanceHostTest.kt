@@ -8,8 +8,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -452,5 +456,73 @@ class InstanceHostTest {
         assertEquals(1, listed(host).size)
         assertEquals(true, host.remove(origin)["removed"])
         assertEquals(0, listed(host()).size)
+    }
+
+    /** Holds the revocation of [token] until the returned gate opens. */
+    private fun holdRevoking(token: String): CompletableDeferred<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        http.hold = { if (path(it) == "/api/auth/sign-out" && it.headers["authorization"] == "Bearer $token") gate.await() }
+        return gate
+    }
+
+    @Test
+    fun aSignInApprovedWhileTheInstanceSignsOutIsGivenBack() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val started = delegate.started.size
+        // Another sign-in to the instance is under way when the user signs out,
+        // and the instance approves it while it revokes the session signed out of.
+        assertNull(host.beginSignIn(origin).errorCode())
+        val gate = holdRevoking("token-1")
+        val signingOut = launch { host.signOut(origin) }
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        advanceUntilIdle()
+        gate.complete(Unit)
+        signingOut.join()
+        host.settled()
+        assertNull(storage.tokens[origin])
+        assertNull(listed(host)[0]["user"])
+        assertEquals(started, delegate.started.size)
+        assertEquals(Role.Picker, host().launchRole)
+        // A session the instance issued meanwhile is not left behind.
+        assertTrue(instance.polls.isNotEmpty() || "token-2" in instance.revoked)
+    }
+
+    @Test
+    fun anInstanceBeingRemovedNeitherSignsInNorStarts() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val started = delegate.started.size
+        val gate = holdRevoking("token-1")
+        val removing = async { host.remove(origin) }
+        advanceUntilIdle()
+        // The picker asks for it while the instance revokes its session.
+        assertEquals("not_found", host.beginSignIn(origin).errorCode())
+        assertEquals("not_found", host.select(origin).errorCode())
+        gate.complete(Unit)
+        assertEquals(true, removing.await()["removed"])
+        host.settled()
+        assertEquals(started, delegate.started.size)
+        assertEquals(listOf(origin), delegate.removed)
+        assertNull(storage.tokens[origin])
+    }
+
+    @Test
+    fun aSessionTheDeviceCannotReadIsSignedOutAllTheSame() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        // The Keystore fails for a moment as the user signs out.
+        storage.unreadableTokens = true
+        host.signOut(origin)
+        storage.unreadableTokens = false
+        assertNull(storage.tokens[origin])
+        assertNull(listed(host)[0]["user"])
+        assertEquals(Role.Picker, host().launchRole)
     }
 }

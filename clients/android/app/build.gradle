@@ -49,6 +49,16 @@ android {
         }
     }
 
+    // Said where it matters: a Release signed with the debug key does not
+    // replace an app signed with another.
+    if (!System.getenv('HATCH_ANDROID_KEYSTORE')) {
+        gradle.taskGraph.whenReady { graph ->
+            if (graph.allTasks.any { it.project == project && it.name ==~ /(package|bundle)Release/ }) {
+                logger.warn('warning: HATCH_ANDROID_KEYSTORE is not set: the Release build is signed with the debug key.')
+            }
+        }
+    }
+
     buildTypes {
         debug {
             // A development build of its own, beside the Release app.

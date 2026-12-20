@@ -79,12 +79,16 @@ class InstanceHost(
     /** Entries of the saved list this build cannot read, written back as they were. */
     private var unread = emptyList<Any?>()
 
+    /** Instances being forgotten: no sign-in to them or engine for them starts meanwhile. */
+    private val removing = mutableSetOf<String>()
+
     /** Work the host started and does not wait for: sign-ins it follows and sessions it gives back. */
     private val started = mutableListOf<Job>()
 
     init {
         load()
-        // Sessions replaced while the instance did not answer: revoked now.
+        // Sessions replaced while the instance did not answer: revoked now. One of an instance the list
+        // does not name (a list this build could not read) cannot be: its file names no origin to ask.
         for (entry in instances) {
             if (storage.retired(entry.origin) != null) background { revokeRetired(entry.origin) }
         }
@@ -149,6 +153,9 @@ class InstanceHost(
 
     private fun index(origin: String): Int? = instances.indexOfFirst { it.origin == origin }.takeIf { it >= 0 }
 
+    /** A saved instance that is not being forgotten. */
+    private fun kept(origin: String): Entry? = index(origin)?.takeIf { origin !in removing }?.let { instances[it] }
+
     /** Moves an instance to the top, as the one used last. */
     private fun use(origin: String) {
         val at = index(origin) ?: return
@@ -210,11 +217,17 @@ class InstanceHost(
      * anyway). The instance stays saved, signed out.
      */
     suspend fun signOut(origin: String) {
-        val token = storage.token(origin) ?: return
-        delegate?.willSignOut(origin, token)
-        client.revoke(origin, token, REVOKE_DEADLINE)
-        // Gone already if another sign-out or a sign-in replaced it meanwhile.
-        if (storage.token(origin) == token) storage.setToken(null, origin)
+        // A sign-in to it under way would bring the session back.
+        attempt?.takeIf { it.origin == origin }?.let { cancelSignIn(it.id) }
+        // One the device cannot read now (the Keystore failed) cannot be revoked, but it is forgotten all the same.
+        val token = storage.token(origin)
+        if (token != null) {
+            delegate?.willSignOut(origin, token)
+            client.revoke(origin, token, REVOKE_DEADLINE)
+        }
+        // A session saved while the instance answered goes too.
+        storage.token(origin)?.takeIf { it != token }?.let { late -> background { client.revoke(origin, late) } }
+        storage.setToken(null, origin)
         // A replaced session the instance did not revoke yet: tried again now, without holding up the
         // sign-out, and at the next launch if the instance still does not answer.
         background { revokeRetired(origin) }
@@ -259,15 +272,16 @@ class InstanceHost(
 
     /** Signs out there first, cancels a sign-in under way to it, then forgets the instance with its session. */
     suspend fun remove(origin: String): Map<String, Any?> {
-        if (index(origin) == null) return mapOf("removed" to false)
-        attempt?.takeIf { it.origin == origin }?.let { cancelSignIn(it.id) }
-        signOut(origin)
+        if (kept(origin) == null) return mapOf("removed" to false)
+        removing.add(origin)
+        try {
+            signOut(origin)
+        } finally {
+            removing.remove(origin)
+        }
         val at = index(origin) ?: return mapOf("removed" to false)
         instances.removeAt(at)
         if (current == origin) current = null
-        // A session saved while the sign-out waited on the instance.
-        storage.token(origin)?.let { late -> background { client.revoke(origin, late) } }
-        storage.setToken(null, origin)
         // Forgotten with the instance: tried once more, as no later launch would.
         storage.retired(origin)?.let { late -> background { client.revoke(origin, late) } }
         storage.setRetired(null, origin)
@@ -277,7 +291,7 @@ class InstanceHost(
     }
 
     fun select(origin: String): Map<String, Any?> {
-        if (index(origin) == null) return error("not_found", "This instance is not saved.")
+        if (kept(origin) == null) return error("not_found", "This instance is not saved.")
         if (session(origin) == null) return error("signed_out", "Sign in to this instance first.")
         use(origin)
         persist()
@@ -287,7 +301,7 @@ class InstanceHost(
 
     /** Starts the device login to a saved instance; one at a time. */
     suspend fun beginSignIn(origin: String): Map<String, Any?> {
-        if (index(origin) == null) return error("not_found", "This instance is not saved.")
+        if (kept(origin) == null) return error("not_found", "This instance is not saved.")
         attempt?.let { cancelSignIn(it.id) }
         attempts += 1
         val id = "sign-in-$attempts-${UUID.randomUUID().toString().take(8)}"
@@ -376,7 +390,7 @@ class InstanceHost(
             client.revoke(origin, token)
             return ended(id, if (major > HostContract.MAJOR) "too_new" else "too_old")
         }
-        val entry = index(origin)?.let { instances[it] }
+        val entry = kept(origin)
         if (entry == null) {
             client.revoke(origin, token)
             return ended(id, "failed")
@@ -387,7 +401,7 @@ class InstanceHost(
         if (previous != null) {
             val retired = retire(origin, previous)
             // Given up or removed while the instance answered: the saved session stays the one in use.
-            if (!retired || !live(id) || index(origin) == null) {
+            if (!retired || !live(id) || kept(origin) == null) {
                 if (storage.retired(origin) == previous) storage.setRetired(null, origin)
                 client.revoke(origin, token)
                 return ended(id, "failed")

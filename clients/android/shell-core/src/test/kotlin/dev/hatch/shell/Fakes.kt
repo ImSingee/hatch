@@ -11,11 +11,15 @@ import kotlinx.coroutines.yield
 class FakeHttp(var answer: (HttpRequest) -> HttpResponse?) : Http {
     val requests = mutableListOf<HttpRequest>()
 
+    /** Holds a request until the test lets the instance answer it. */
+    var hold: suspend (HttpRequest) -> Unit = {}
+
     fun paths(): List<String> = requests.map { URI(it.url).path }
 
     override suspend fun send(request: HttpRequest): HttpResponse {
         requests.add(request)
         yield()
+        hold(request)
         return answer(request) ?: throw IOException("The network is down.")
     }
 }
@@ -36,6 +40,9 @@ class MemoryStorage : InstanceStorage {
 
     /** Plays a Keystore that refuses every write. */
     var refusesTokens = false
+
+    /** Plays a Keystore that cannot read the sessions for now. */
+    var unreadableTokens = false
 
     /** Plays a device that cannot set a session aside. */
     var refusesRetired = false
@@ -69,7 +76,7 @@ class MemoryStorage : InstanceStorage {
         return true
     }
 
-    override fun token(origin: String): String? = tokens[origin]
+    override fun token(origin: String): String? = if (unreadableTokens) null else tokens[origin]
 
     override fun setToken(token: String?, origin: String) {
         tokens.remove(origin)

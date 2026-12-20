@@ -15,6 +15,7 @@
     "packages/hatch-platform-ui/scripts/*.ts",
     "packages/hatch-platform-ui/test/*.ts",
     "clients/desktop/scripts/*.ts",
+    "clients/android/scripts/*.ts",
     "vite.config.ts",
     "vitest.config.ts",
     "vitest.browser.config.ts",

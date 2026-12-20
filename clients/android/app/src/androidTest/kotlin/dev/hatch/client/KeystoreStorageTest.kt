@@ -1,9 +1,13 @@
 package dev.hatch.client
 
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.hatch.shell.InstanceKeys
 import java.io.File
 import java.io.IOException
+import javax.crypto.KeyGenerator
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -64,5 +68,29 @@ class KeystoreStorageTest {
         storage.saveRecords("{}".toByteArray())
         assertContentEquals("{}".toByteArray(), storage.loadRecords())
         assertEquals(1, directory.list()!!.count { it.startsWith("instances.unreadable-") })
+    }
+
+    @Test
+    fun aKeyThatCannotSealIsReplacedWithTheSessionsItKept() {
+        val storage = KeystoreStorage(directory)
+        storage.setToken("token-1", origin)
+        // The instance's key comes back unusable for sealing (the Keystore lost or restricted it):
+        // played by a key that can only decrypt, whose session is gone with the old key.
+        val alias = "instance-session-${InstanceKeys.of(origin)}"
+        KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            .apply {
+                init(
+                    KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_DECRYPT)
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .build()
+                )
+            }
+            .generateKey()
+        assertNull(storage.token(origin))
+        storage.setToken("token-2", origin)
+        assertEquals("token-2", storage.token(origin))
+        storage.setRetired("token-2", origin)
+        assertEquals("token-2", KeystoreStorage(directory).retired(origin))
     }
 }
