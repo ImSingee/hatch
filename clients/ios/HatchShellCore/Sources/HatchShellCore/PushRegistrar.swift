@@ -200,6 +200,9 @@ public final class PushRegistrar {
                 undo(origin, record, existing: existing)
                 return .failed(code: "registration_failed", message: String(describing: error))
             }
+            // The session ended while the instance answered: the sign-out
+            // that cancelled this removes what it wrote.
+            guard !Task.isCancelled else { return Self.ending }
             return .state(enabled: true, permission: await platform.permission())
         }
     }

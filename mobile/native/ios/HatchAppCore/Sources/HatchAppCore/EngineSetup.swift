@@ -5,6 +5,8 @@ import Foundation
 public struct EngineSetup: Equatable {
     /// The JS heap of one engine, as on the web Desk.
     public static let heapMegabytes: UInt32 = 96
+    /// The JS heap of one widget's engine: a Desk runs up to 12 of them.
+    public static let widgetHeapMegabytes: UInt32 = 32
 
     public let heapMegabytes: UInt32
     /// The capabilities document for `grantCapabilities`: never nil.
@@ -21,7 +23,7 @@ public struct EngineSetup: Equatable {
         platform: String, route: String, packageBuild: Int, appId: String, accountDirectory: URL,
         cacheRoot: URL, grants: NativeGrants = .none, widget: WidgetSurface? = nil
     ) {
-        heapMegabytes = Self.heapMegabytes
+        heapMegabytes = widget == nil ? Self.heapMegabytes : Self.widgetHeapMegabytes
         grant = HostCalls.grant(grants, widget: widget != nil)
         var params: [String: AnyHashable] = ["platform": platform, "route": route, "packageBuild": packageBuild]
         if let widget {

@@ -50,8 +50,10 @@ final class PushRegistrarTests: XCTestCase {
         var refuses = false
         var unregisterFails = false
         var gate: Gate?
+        /// Answers the registration even once the caller is cancelled.
+        var answersAnyway = false
         func register(_ fields: [String: Any]) async throws {
-            try await gate?.wait()
+            if answersAnyway { try? await gate?.wait() } else { try await gate?.wait() }
             if refuses { throw URLError(.badServerResponse) }
             registered.append(fields)
         }
@@ -247,6 +249,24 @@ final class PushRegistrarTests: XCTestCase {
         XCTAssertTrue(platform.shared.isEmpty)
         XCTAssertTrue(account.registered.isEmpty)
         XCTAssertEqual(account.unregistered, 1)
+        let state = await registrar.state(origin)
+        XCTAssertFalse(state.enabled)
+    }
+
+    /// The instance registers the device just as the session ends: the
+    /// enable does not answer on, and the sign-out leaves nothing.
+    func testAnEnableTheSessionEndedDuringIsNotOn() async {
+        platform.allowed = .granted
+        let gate = Gate()
+        account.gate = gate
+        account.answersAnyway = true
+        let enabling = Task { await registrar.enable(origin, account: account) }
+        await gate.waiting()
+        await registrar.disable(origin, account: account)
+        let enabled = await enabling.value
+        guard case .failed = enabled else { return XCTFail("an enable the session ended answered \(enabled)") }
+        XCTAssertTrue(platform.records.isEmpty)
+        XCTAssertTrue(platform.shared.isEmpty)
         let state = await registrar.state(origin)
         XCTAssertFalse(state.enabled)
     }

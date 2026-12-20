@@ -108,8 +108,13 @@ final class WebSurfaceTests: XCTestCase {
             // Not while the page loads, as for any address leaving the view.
             XCTAssertEqual(surface(ready: false).decideLoad(link, isTopFrame: true, type: .other), .block)
         }
-        // Never one that carries the sign-in ticket.
+        // Never one that carries the sign-in ticket, nor one to a page the
+        // app has no screen for, which the system browser could not show.
         XCTAssertEqual(app.decideNewWindow("hatch://agent/\(Self.ticket)"), .block)
+        for link in ["hatch://settings", "hatch://app/reading/other?instance=other.example", "hatch://api/rpc"] {
+            XCTAssertEqual(app.decideNewWindow(link), .block, link)
+            XCTAssertEqual(app.decideLoad(link, isTopFrame: true, type: .click), .block, link)
+        }
     }
 
     func testSendsFollowedCrossSiteLinksToTheSystemNeverWhileLoading() {

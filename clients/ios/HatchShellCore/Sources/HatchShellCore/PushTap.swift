@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import HatchAppCore
 
 /// What a Hatch notification the user opened carries, as the Notification
 /// Service Extension writes it after decrypting the push
@@ -148,7 +149,7 @@ public struct PushReply: Equatable, Sendable {
     public static let formAction = "hatch.reply.form"
 
     public let origin: String
-    public let request: URLRequest
+    public let request: HTTPRequest
 
     /// The request for `action` on the notification whose `body` and
     /// category are given; nil unless the extension signed the reply fields
@@ -175,16 +176,12 @@ public struct PushReply: Equatable, Sendable {
             return nil
         }
         let timestamp = String(Int64(now.timeIntervalSince1970 * 1000))
-        var request = URLRequest(url: base.appendingPathComponent("api/notifications/device-response"))
-        request.httpMethod = "POST"
-        request.timeoutInterval = 20
-        request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.setValue(kid, forHTTPHeaderField: "x-hatch-kid")
-        request.setValue(timestamp, forHTTPHeaderField: "x-hatch-timestamp")
-        request.setValue(
-            PushSignatures.response(timestamp: timestamp, body: data, key: secret),
-            forHTTPHeaderField: "x-hatch-signature")
-        request.httpBody = data
+        let request = HTTPRequest(
+            method: "POST", url: base.appendingPathComponent("api/notifications/device-response"),
+            headers: [
+                "content-type": "application/json", "x-hatch-kid": kid, "x-hatch-timestamp": timestamp,
+                "x-hatch-signature": PushSignatures.response(timestamp: timestamp, body: data, key: secret),
+            ], body: data, timeout: 20)
         return PushReply(origin: origin, request: request)
     }
 }

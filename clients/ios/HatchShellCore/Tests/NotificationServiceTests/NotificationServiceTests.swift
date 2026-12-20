@@ -60,8 +60,8 @@ final class NotificationServiceTests: XCTestCase {
             PushReply.make(
                 action: "hatch.reply.option.yes", text: nil, body: body, category: opened.1.categoryIdentifier,
                 now: Date(timeIntervalSince1970: 1_700_000_000), key: { $0 == self.kid ? self.key : nil }))
-        XCTAssertEqual(reply.request.url?.absoluteString, "https://Hatch.Example/api/notifications/device-response")
-        let sent = try JSONSerialization.jsonObject(with: reply.request.httpBody!) as! [String: Any]
+        XCTAssertEqual(reply.request.url.absoluteString, "https://Hatch.Example/api/notifications/device-response")
+        let sent = try JSONSerialization.jsonObject(with: reply.request.body!) as! [String: Any]
         XCTAssertEqual(sent["answers"] as? [String: String], ["choice": "yes"])
         XCTAssertEqual(sent["revision"] as? Int, 3)
     }

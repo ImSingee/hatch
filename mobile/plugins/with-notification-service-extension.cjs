@@ -232,3 +232,5 @@ module.exports = function withNotificationServiceExtension(config) {
   config = withExtensionTarget(config, { bundleIdentifier });
   return config;
 };
+
+module.exports.SWIFT_SOURCE = SWIFT_SOURCE;

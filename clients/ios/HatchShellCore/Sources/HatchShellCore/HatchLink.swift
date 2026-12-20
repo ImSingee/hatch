@@ -109,7 +109,8 @@ public enum HatchLinks {
     /// `scheme://host[:port][/]` with the host's percent escapes decoded,
     /// as the URL standard decodes a host before reading it
     /// (`https://%68atch.example` is `https://hatch.example`). Nil when one
-    /// does not decode to ASCII: an IDN, which nothing here names.
+    /// does not decode to ASCII (an IDN, which nothing here names) or
+    /// decodes to a code point no domain may hold, such as `:` or `/`.
     static func decodingHost(_ text: String) -> String? {
         guard text.contains("%"), let start = text.range(of: "://") else { return text }
         let authority = text[start.upperBound...]
@@ -117,11 +118,15 @@ public enum HatchLinks {
         guard !authority.hasPrefix("[") else { return text }
         let hostEnd = authority.firstIndex { $0 == ":" || $0 == "/" } ?? authority.endIndex
         let host = String(authority[..<hostEnd])
-        guard let decoded = host.removingPercentEncoding, decoded.unicodeScalars.allSatisfy(\.isASCII) else {
-            return nil
-        }
+        guard let decoded = host.removingPercentEncoding,
+            decoded.unicodeScalars.allSatisfy({ $0.isASCII && !forbiddenInDomain.contains($0) })
+        else { return nil }
         return String(text[..<start.upperBound]) + decoded + authority[hostEnd...]
     }
+
+    /// The URL standard's forbidden domain code points.
+    private static let forbiddenInDomain = CharacterSet(charactersIn: " #%/:<>?@[\\]^|")
+        .union(.controlCharacters)
 
     /// Splits a raw path into decoded segments (`linkPathSegments`): split
     /// before decoding, so an encoded slash is never a separator, and dot
@@ -153,6 +158,39 @@ public enum HatchLinks {
     private static func fragment(_ value: String?) -> String? {
         let hash = value ?? ""
         return hash.utf16.count > maxFragment ? nil : hash
+    }
+
+    /// Whether the platform UI has a screen for the page a link's `path`
+    /// names (`linkTarget` in `packages/hatch-platform-ui/app/core/links.ts`,
+    /// other than a page it opens outside). Any other page of the instance
+    /// needs a browser session the system browser does not have.
+    public static func hasScreen(_ path: String) -> Bool {
+        let end = path.firstIndex { $0 == "?" || $0 == "#" } ?? path.endIndex
+        guard let segments = pathSegments(String(path[..<end])) else { return false }
+        let count = segments.count
+        let second = count > 1 ? segments[1] : "", third = count > 2 ? segments[2] : ""
+        func name(_ value: String, _ longest: Int) -> Bool {
+            (1...longest).contains(value.utf8.count)
+                && value.unicodeScalars.allSatisfy {
+                    $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-")
+                }
+        }
+        let id = { (value: String) in name(value, 256) }
+        guard let first = segments.first else { return true }
+        switch first {
+        case "dashboard", "dashboards":
+            return count == 1 || (first == "dashboard" && count == 2 && id(second))
+        case "mobile": return second == "dashboard" && count == 3 && id(third)
+        case "apps": return count == 1
+        case "app":
+            return count == 1
+                || (name(second, 191) && (count == 2 || (count == 3 && (third == "embed" || third == "manage"))))
+        case "agent": return count == 1 || (count == 2 && id(second))
+        case "notifications":
+            return count == 1 || (count == 2 && second == "log") || (count == 3 && second == "log" && id(third))
+        case "more": return count == 3 && second == "notification-history" && id(third)
+        default: return false
+        }
     }
 
     /// An address on `origin` itself, read as a link to the same page there

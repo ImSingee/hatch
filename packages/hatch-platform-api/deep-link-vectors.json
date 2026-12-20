@@ -1,116 +1,132 @@
 {
-  "description": "hatch: links as parseHatchLink reads them (packages/hatch-platform-api/deep-link.ts): the instance the link names (null: the one shown) and hatchLinkPath, the path a host sends with link.open; null for a link that opens nothing. The TypeScript and Swift hosts read the same vectors.",
+  "description": "hatch: links as parseHatchLink reads them (packages/hatch-platform-api/deep-link.ts): the instance the link names (null: the one shown), hatchLinkPath, the path a host sends with link.open, and whether the platform UI has a screen for that path (linkTarget in packages/hatch-platform-ui/app/core/links.ts), which a link from a web App needs; null for a link that opens nothing. The TypeScript and Swift hosts read the same vectors.",
   "vectors": [
     {
       "input": "hatch://agent/c1",
       "link": {
         "instance": null,
-        "path": "/agent/c1"
+        "path": "/agent/c1",
+        "screen": true
       }
     },
     {
       "input": "hatch:///agent/c1",
       "link": {
         "instance": null,
-        "path": "/agent/c1"
+        "path": "/agent/c1",
+        "screen": true
       }
     },
     {
       "input": "hatch:agent/c1",
       "link": {
         "instance": null,
-        "path": "/agent/c1"
+        "path": "/agent/c1",
+        "screen": true
       }
     },
     {
       "input": "hatch:/agent/c1",
       "link": {
         "instance": null,
-        "path": "/agent/c1"
+        "path": "/agent/c1",
+        "screen": true
       }
     },
     {
       "input": "HATCH://Agent/C1",
       "link": {
         "instance": null,
-        "path": "/Agent/C1"
+        "path": "/Agent/C1",
+        "screen": false
       }
     },
     {
       "input": "hatch://",
       "link": {
         "instance": null,
-        "path": "/"
+        "path": "/",
+        "screen": true
       }
     },
     {
       "input": "hatch:",
       "link": {
         "instance": null,
-        "path": "/"
+        "path": "/",
+        "screen": true
       }
     },
     {
       "input": "hatch:///",
       "link": {
         "instance": null,
-        "path": "/"
+        "path": "/",
+        "screen": true
       }
     },
     {
       "input": "hatch://dashboard/",
       "link": {
         "instance": null,
-        "path": "/dashboard"
+        "path": "/dashboard",
+        "screen": true
       }
     },
     {
       "input": "hatch://app/sales#/orders/7",
       "link": {
         "instance": null,
-        "path": "/app/sales#/orders/7"
+        "path": "/app/sales#/orders/7",
+        "screen": true
       }
     },
     {
       "input": "hatch://app/seed-swap#/orders/7?x=1",
       "link": {
         "instance": null,
-        "path": "/app/seed-swap#/orders/7?x=1"
+        "path": "/app/seed-swap#/orders/7?x=1",
+        "screen": true
       }
     },
     {
       "input": "hatch:///apps?scope=all",
       "link": {
         "instance": null,
-        "path": "/apps?scope=all"
+        "path": "/apps?scope=all",
+        "screen": true
       }
     },
     {
       "input": "hatch://apps?scope=all&instance=other.example",
       "link": {
         "instance": "https://other.example",
-        "path": "/apps?scope=all"
+        "path": "/apps?scope=all",
+        "screen": true
       }
     },
     {
       "input": "hatch://agent/s1?instance=other.example",
       "link": {
         "instance": "https://other.example",
-        "path": "/agent/s1"
+        "path": "/agent/s1",
+        "screen": true
       }
     },
     {
       "input": "hatch://agent/s1?instance=https%3A%2F%2Fother.example%3A8443",
       "link": {
         "instance": "https://other.example:8443",
-        "path": "/agent/s1"
+        "path": "/agent/s1",
+        "screen": true
       }
     },
     {
       "input": "hatch://agent/s1?instance=Other.Example.COM",
       "link": {
         "instance": "https://other.example.com",
-        "path": "/agent/s1"
+        "path": "/agent/s1",
+        "screen": true
       }
     },
     {
@@ -118,7 +134,8 @@
       "allowLoopbackHttp": true,
       "link": {
         "instance": "http://localhost:3000",
-        "path": "/agent"
+        "path": "/agent",
+        "screen": true
       }
     },
     {
@@ -126,7 +143,8 @@
       "allowLoopbackHttp": true,
       "link": {
         "instance": "http://127.0.0.1:3961",
-        "path": "/agent"
+        "path": "/agent",
+        "screen": true
       }
     },
     {
@@ -166,7 +184,8 @@
       "input": "hatch://agent?instance=https://hatch.example:443",
       "link": {
         "instance": "https://hatch.example",
-        "path": "/agent"
+        "path": "/agent",
+        "screen": true
       }
     },
     {
@@ -177,35 +196,40 @@
       "input": "hatch://agent?a=1&&b=2",
       "link": {
         "instance": null,
-        "path": "/agent?a=1&b=2"
+        "path": "/agent?a=1&b=2",
+        "screen": true
       }
     },
     {
       "input": "hatch://agent?a=%20b",
       "link": {
         "instance": null,
-        "path": "/agent?a=%20b"
+        "path": "/agent?a=%20b",
+        "screen": true
       }
     },
     {
       "input": "hatch://app/demo##section",
       "link": {
         "instance": null,
-        "path": "/app/demo##section"
+        "path": "/app/demo##section",
+        "screen": true
       }
     },
     {
       "input": "hatch://app/x#",
       "link": {
         "instance": null,
-        "path": "/app/x"
+        "path": "/app/x",
+        "screen": true
       }
     },
     {
       "input": "hatch://app/x#yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
       "link": {
         "instance": null,
-        "path": "/app/x#yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+        "path": "/app/x#yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "screen": true
       }
     },
     {
@@ -240,7 +264,8 @@
       "input": "hatch://loginx",
       "link": {
         "instance": null,
-        "path": "/loginx"
+        "path": "/loginx",
+        "screen": false
       }
     },
     {
@@ -271,14 +296,16 @@
       "input": "hatch://app/%41pp",
       "link": {
         "instance": null,
-        "path": "/app/App"
+        "path": "/app/App",
+        "screen": true
       }
     },
     {
       "input": "hatch://app/%25252541",
       "link": {
         "instance": null,
-        "path": "/app/A"
+        "path": "/app/A",
+        "screen": true
       }
     },
     {
@@ -297,14 +324,16 @@
       "input": "hatch://app/..x",
       "link": {
         "instance": null,
-        "path": "/app/..x"
+        "path": "/app/..x",
+        "screen": false
       }
     },
     {
       "input": "hatch://app/~a_b.c-d",
       "link": {
         "instance": null,
-        "path": "/app/~a_b.c-d"
+        "path": "/app/~a_b.c-d",
+        "screen": false
       }
     },
     {
@@ -335,21 +364,24 @@
       "input": "hatch://expo-development-clientx",
       "link": {
         "instance": null,
-        "path": "/expo-development-clientx"
+        "path": "/expo-development-clientx",
+        "screen": false
       }
     },
     {
       "input": "hatch:expo-development-client",
       "link": {
         "instance": null,
-        "path": "/expo-development-client"
+        "path": "/expo-development-client",
+        "screen": false
       }
     },
     {
       "input": "hatch:///expo-development-client",
       "link": {
         "instance": null,
-        "path": "/expo-development-client"
+        "path": "/expo-development-client",
+        "screen": false
       }
     },
     {
@@ -376,7 +408,8 @@
       "input": "hatch://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "link": {
         "instance": null,
-        "path": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "path": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "screen": false
       }
     },
     {
@@ -387,28 +420,32 @@
       "input": "hatch://notifications/log/n1",
       "link": {
         "instance": null,
-        "path": "/notifications/log/n1"
+        "path": "/notifications/log/n1",
+        "screen": true
       }
     },
     {
       "input": "hatch://mobile/dashboard/d1",
       "link": {
         "instance": null,
-        "path": "/mobile/dashboard/d1"
+        "path": "/mobile/dashboard/d1",
+        "screen": true
       }
     },
     {
       "input": "hatch://more/notification-history/n1",
       "link": {
         "instance": null,
-        "path": "/more/notification-history/n1"
+        "path": "/more/notification-history/n1",
+        "screen": true
       }
     },
     {
       "input": "hatch://agent/c1/",
       "link": {
         "instance": null,
-        "path": "/agent/c1"
+        "path": "/agent/c1",
+        "screen": true
       }
     },
     {
@@ -419,21 +456,24 @@
       "input": "hatch://agent/c1?instance=https%3A%2F%2F%2568atch.example",
       "link": {
         "instance": "https://hatch.example",
-        "path": "/agent/c1"
+        "path": "/agent/c1",
+        "screen": true
       }
     },
     {
       "input": "hatch://agent/c1?instance=%2568atch.example",
       "link": {
         "instance": "https://hatch.example",
-        "path": "/agent/c1"
+        "path": "/agent/c1",
+        "screen": true
       }
     },
     {
       "input": "hatch://agent/c1?instance=https%3A%2F%2FHATCH%252Eexample%3A8443",
       "link": {
         "instance": "https://hatch.example:8443",
-        "path": "/agent/c1"
+        "path": "/agent/c1",
+        "screen": true
       }
     },
     {
@@ -452,7 +492,181 @@
       "input": "hatch://agent/c1?instance=https%3A%2F%2F%2531%2532%2537.0.0.1",
       "link": {
         "instance": "https://127.0.0.1",
-        "path": "/agent/c1"
+        "path": "/agent/c1",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch://agent/c1?instance=https%3A%2F%2Fhatch.example%253A8443",
+      "link": null
+    },
+    {
+      "input": "hatch://agent/c1?instance=https%3A%2F%2Fhatch.example%252F",
+      "link": null
+    },
+    {
+      "input": "hatch://agent/c1?instance=https%3A%2F%2Fu%2540hatch.example",
+      "link": null
+    },
+    {
+      "input": "hatch://agent/c1?instance=https%3A%2F%2Fhatch.example%253F",
+      "link": null
+    },
+    {
+      "input": "hatch://agent/c1?instance=http%3A%2F%2Flocalhost%253A3000",
+      "allowLoopbackHttp": true,
+      "link": null
+    },
+    {
+      "input": "hatch://settings",
+      "link": {
+        "instance": null,
+        "path": "/settings",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://dashboard/d1/x",
+      "link": {
+        "instance": null,
+        "path": "/dashboard/d1/x",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://dashboards/d1",
+      "link": {
+        "instance": null,
+        "path": "/dashboards/d1",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://dashboards",
+      "link": {
+        "instance": null,
+        "path": "/dashboards",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch://apps/x",
+      "link": {
+        "instance": null,
+        "path": "/apps/x",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://app/sales/embed",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/embed",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch://app/sales/manage",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/manage",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch://app/sales/other",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/other",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://app/sa.les",
+      "link": {
+        "instance": null,
+        "path": "/app/sa.les",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://app",
+      "link": {
+        "instance": null,
+        "path": "/app",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch://agent/c1/x",
+      "link": {
+        "instance": null,
+        "path": "/agent/c1/x",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://agent/c.1",
+      "link": {
+        "instance": null,
+        "path": "/agent/c.1",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://notifications",
+      "link": {
+        "instance": null,
+        "path": "/notifications",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch://notifications/log",
+      "link": {
+        "instance": null,
+        "path": "/notifications/log",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch://notifications/x",
+      "link": {
+        "instance": null,
+        "path": "/notifications/x",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://notifications/log/n.1",
+      "link": {
+        "instance": null,
+        "path": "/notifications/log/n.1",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://mobile/settings",
+      "link": {
+        "instance": null,
+        "path": "/mobile/settings",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://more/x/y",
+      "link": {
+        "instance": null,
+        "path": "/more/x/y",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://settings?instance=other.example",
+      "link": {
+        "instance": "https://other.example",
+        "path": "/settings",
+        "screen": false
       }
     }
   ]

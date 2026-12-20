@@ -40,7 +40,8 @@ enum HatchPushKeychain {
 
 /// Tap fields the Notification Service Extension signs after decrypting a push
 /// whose URL opens on tap (`tapSignature` in
-/// plugins/with-notification-service-extension.cjs; keep both in sync). Only a
+/// clients/ios/NotificationService/NotificationService.swift, which
+/// plugins/with-notification-service-extension.cjs ships; keep both in sync). Only a
 /// holder of this phone's key for the instance can produce the signature.
 enum HatchPushTap {
   static func isValid(mac: String, origin: String, id: String, url: String, key: SymmetricKey) -> Bool {
@@ -54,8 +55,9 @@ enum HatchPushTap {
 
 /// Reply fields the Notification Service Extension signs after decrypting a
 /// push whose reply form can be answered from the notification
-/// (\`replySignature\` in plugins/with-notification-service-extension.cjs; keep
-/// both in sync). Answers go only to an origin this phone's key vouched for.
+/// (\`replySignature\` in clients/ios/NotificationService/NotificationService.swift,
+/// which plugins/with-notification-service-extension.cjs ships; keep both in
+/// sync). Answers go only to an origin this phone's key vouched for.
 enum HatchReplyTap {
   static func isValid(mac: String, origin: String, id: String, field: String, key: SymmetricKey) -> Bool {
     guard let code = Data(base64Encoded: mac) else { return false }

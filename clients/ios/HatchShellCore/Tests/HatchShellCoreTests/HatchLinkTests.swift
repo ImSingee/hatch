@@ -6,7 +6,8 @@ import XCTest
 final class HatchLinkTests: XCTestCase {
     /// `packages/hatch-platform-api/deep-link-vectors.json`, which the
     /// grammar's own TypeScript runs too: the path this host sends with
-    /// `link.open` is the one the Web and the Mobile app would open.
+    /// `link.open` is the one the Web and the Mobile app would open, and
+    /// the platform UI has a screen for the paths it says.
     func testReadsEveryVectorAsTheSharedGrammarDoes() throws {
         let file = try Repo.file("packages/hatch-platform-api/deep-link-vectors.json")
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
@@ -15,10 +16,12 @@ final class HatchLinkTests: XCTestCase {
         for vector in vectors {
             let input = vector["input"] as! String
             let loopback = vector["allowLoopbackHttp"] as? Bool ?? false
-            let expected = (vector["link"] as? [String: Any]).map {
-                HatchLink(instance: $0["instance"] as? String, path: $0["path"] as! String)
-            }
+            let link = vector["link"] as? [String: Any]
+            let expected = link.map { HatchLink(instance: $0["instance"] as? String, path: $0["path"] as! String) }
             XCTAssertEqual(HatchLinks.parse(input, allowLoopbackHTTP: loopback), expected, "\(input.prefix(80))")
+            if let link, let path = link["path"] as? String {
+                XCTAssertEqual(HatchLinks.hasScreen(path), link["screen"] as? Bool, "\(input.prefix(80))")
+            }
         }
     }
 

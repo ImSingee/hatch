@@ -88,13 +88,13 @@ final class AppLauncher: AppSessionLauncher {
         }
         let runtime = try AppOpenFailure.runtime(of: app)
         if let widget = request.widget {
-            // Desk widgets on a phone are native: a web App's show on the
-            // Web Desk only.
+            // The platform UI shows a web App's widgets itself: the host
+            // runs native ones only.
             guard runtime == "native",
                 let surface = WidgetSurface(
                     widgetId: widget.widgetId, placementId: widget.instanceId, width: widget.units.w,
                     height: widget.units.h)
-            else { throw AppOpenFailure(AppOpenFailure.unsupportedRuntime, "This widget shows on the Web Desk only.") }
+            else { throw AppOpenFailure(AppOpenFailure.unsupportedRuntime, "The platform UI shows a web App's widget itself.") }
             return try await native(request.appId, app, route: "", widget: surface, events: events)
         }
         switch runtime {

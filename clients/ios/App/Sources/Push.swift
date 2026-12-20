@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import HatchAppCore
 import HatchShellCore
 import OSLog
 import Security
@@ -16,6 +17,8 @@ final class PushTokens {
 
     private(set) var current: String?
     private var waiters: [UUID: CheckedContinuation<String?, Never>] = [:]
+    /// Each waiter's give-up time, stopped once it has its answer.
+    private var timers: [UUID: Task<Void, Never>] = [:]
     /// A token other than the last one (or the first) arrived.
     var changed: ((String) -> Void)?
 
@@ -29,13 +32,14 @@ final class PushTokens {
         let token: String? = await withTaskCancellationHandler {
             await withCheckedContinuation { waiter in
                 waiters[id] = waiter
-                Task { @MainActor [weak self] in
+                timers[id] = Task { @MainActor [weak self] in
                     try? await Task.sleep(nanoseconds: UInt64(Self.wait * 1_000_000_000))
-                    self?.waiters.removeValue(forKey: id)?.resume(returning: nil)
+                    guard !Task.isCancelled else { return }
+                    self?.answer(id, nil)
                 }
             }
         } onCancel: {
-            Task { @MainActor [weak self] in self?.waiters.removeValue(forKey: id)?.resume(returning: nil) }
+            Task { @MainActor [weak self] in self?.answer(id, nil) }
         }
         try Task.checkCancellation()
         guard let token else { throw URLError(.timedOut) }
@@ -46,9 +50,11 @@ final class PushTokens {
         let token = data.map { String(format: "%02x", $0) }.joined()
         let previous = current
         current = token
+        let waited = !waiters.isEmpty
         finish(token)
-        // The first token too: a registration may have given up waiting.
-        if previous != token { changed?(token) }
+        // A registration waiting for the token sends it itself. The first
+        // token otherwise means every registration gave up waiting.
+        if previous != token, previous != nil || !waited { changed?(token) }
     }
 
     func failed(_ error: Error) {
@@ -58,9 +64,12 @@ final class PushTokens {
     }
 
     private func finish(_ token: String?) {
-        let waiting = waiters
-        waiters = [:]
-        for waiter in waiting.values { waiter.resume(returning: token) }
+        for id in Array(waiters.keys) { answer(id, token) }
+    }
+
+    private func answer(_ id: UUID, _ token: String?) {
+        timers.removeValue(forKey: id)?.cancel()
+        waiters.removeValue(forKey: id)?.resume(returning: token)
     }
 }
 
@@ -100,7 +109,7 @@ final class PushDevice: PushPlatform {
 
     func requestPermission() async -> Bool {
         if await permission() == .prompt {
-            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
         }
         return await permission() == .granted
     }
@@ -283,6 +292,8 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
     #endif
 
     private let device = PushDevice()
+    /// Answers from a notification: no cookies, and no redirects.
+    private let transport = URLSessionTransport()
     /// Taps that came before the app's screen.
     private var waiting: [(PushOpening) -> Void] = []
     weak var opener: PushOpening? {
@@ -374,18 +385,19 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
         withOpener { $0.open(notification, instance: tap.origin, trusted: verified) }
     }
 
-    /// Sends an answer while the system may suspend the app: a background
-    /// task covers the request. A refusal is reported on a notification
-    /// that opens the form.
+    /// Sends an answer while the system may suspend the app: background
+    /// time covers the request, which stops when that time runs out. A
+    /// refusal is reported on a notification that opens the form.
     private func send(_ reply: PushReply, notificationId: String, thread: String) async {
-        let task = UIApplication.shared.beginBackgroundTask(withName: "hatch.reply")
-        defer { UIApplication.shared.endBackgroundTask(task) }
+        let sending = Task { [transport] in try await transport.send(reply.request) }
+        let time = BackgroundTime("hatch.reply") { sending.cancel() }
+        defer { time.end() }
         var status = 0
         var message: String?
         do {
-            let (data, response) = try await URLSession.shared.data(for: reply.request)
-            status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let response = try await sending.value
+            status = response.status
+            let json = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any]
             message = (json?["error"] as? [String: Any])?["message"] as? String
         } catch {
             message = error.localizedDescription
@@ -401,6 +413,19 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
             UNNotificationRequest(identifier: "\(notificationId).reply-failed", content: content, trigger: nil))
     }
 
+    /// Removes what `origin` delivered from Notification Center: an account
+    /// signed out, replaced or expired leaves none of its notifications.
+    func removeDelivered(for origin: String) {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let delivered = await center.deliveredNotifications().filter {
+                let body = $0.request.content.userInfo["body"] as? [String: Any]
+                return (body?["hatchOrigin"] as? String).flatMap(InstanceOrigin.normalize) == origin
+            }.map(\.request.identifier)
+            if !delivered.isEmpty { center.removeDeliveredNotifications(withIdentifiers: delivered) }
+        }
+    }
+
     /// Without the filtering entitlement a recall leaves a silent
     /// "recalled" placeholder in Notification Center: cleared once the app
     /// is in front.
@@ -412,5 +437,25 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
             }.map(\.request.identifier)
             if !recalled.isEmpty { center.removeDeliveredNotifications(withIdentifiers: recalled) }
         }
+    }
+}
+
+/// Time the system gives the app in the background, ended once when the
+/// work is done or when the system takes it back (`expired` runs first).
+@MainActor
+private final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String, expired: @escaping () -> Void) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            expired()
+            self?.end()
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

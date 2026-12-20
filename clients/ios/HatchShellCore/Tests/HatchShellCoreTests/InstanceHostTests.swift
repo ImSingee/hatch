@@ -179,12 +179,17 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertNil(listed["token"])
         XCTAssertEqual(host.list()["current"] as? String, Self.origin)
 
-        // Signing in again replaces the session and revokes the old one.
+        // Signing in again replaces the session and revokes the old one; its
+        // push key goes before the new session's engine starts.
+        XCTAssertFalse(delegate.log.contains("replaced \(Self.origin)"))
+        delegate.log = []
         instance.polls = [json(200, ["access_token": "token-2"])]
         _ = try await signIn(host)
         await host.settled()
         XCTAssertEqual(storage.tokens[Self.origin], "token-2")
         XCTAssertEqual(instance.revoked, ["token-1"])
+        XCTAssertEqual(delegate.log.first, "replaced \(Self.origin)")
+        XCTAssertTrue(delegate.log.contains("start \(HostContract.Role.signedIn(origin: Self.origin))"))
     }
 
     func testAnInstanceThatCouldNotStartIsNoLongerTheCurrentOne() async throws {

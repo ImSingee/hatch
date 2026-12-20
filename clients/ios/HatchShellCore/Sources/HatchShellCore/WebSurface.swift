@@ -159,7 +159,13 @@ public struct WebSurface: Sendable {
 
     private func leave(_ value: String) -> Decision {
         guard signedIn, let url = externalUrl(value) else { return .block }
-        return value.range(of: "hatch:", options: [.anchored, .caseInsensitive]) == nil ? .external(url) : .link(url)
+        guard value.range(of: "hatch:", options: [.anchored, .caseInsensitive]) != nil else { return .external(url) }
+        // A page the app has no screen for stays where it is: the system
+        // browser has no session there.
+        guard let link = HatchLinks.parse(url, allowLoopbackHTTP: origin.hasPrefix("http://")),
+            HatchLinks.hasScreen(link.path)
+        else { return .block }
+        return .link(url)
     }
 
     /// The only thing that leaves the app is an address for the system to

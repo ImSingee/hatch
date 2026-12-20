@@ -118,7 +118,12 @@ the background minutes off screen, on sign-out and when the engine stops.
   never ended by the background minutes. Each placement keeps its own
   storage (`Instances/<key>/accounts/<account>/widget-storage/<app>/<placement>`):
   NSH writes a storage directory back whole, so two engines must not
-  share one. A widget of a `web` App is not shown here.
+  share one. The host is not told when a placement or its App goes, so
+  that storage stays, as an App's own does, until the instance is
+  removed. A widget engine's JS heap is 32 MB, a third of an App's. The
+  platform UI shows a `web` App's widgets itself; the host refuses only
+  an `apps.open` for a `web` App's widget surface
+  (`unsupported_runtime`).
 - **Push.** Push uses APNs and the Mobile app's encrypted payloads: the
   app keeps this device's push record (its key id and key) in its own
   Keychain items and the keys the extension decrypts with in the shared

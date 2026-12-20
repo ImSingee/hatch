@@ -92,7 +92,8 @@ describe('Hatch deep links', () => {
       vectors: {
         input: string;
         allowLoopbackHttp?: boolean;
-        link: { instance: string | null; path: string } | null;
+        // `screen` is the platform UI's (packages/hatch-platform-ui).
+        link: { instance: string | null; path: string; screen: boolean } | null;
       }[];
     };
     expect(vectors.length).toBeGreaterThan(50);
@@ -103,7 +104,10 @@ describe('Hatch deep links', () => {
         link: parsed
           ? { instance: parsed.instance, path: hatchLinkPath(parsed) }
           : null,
-      }).toEqual({ input, link });
+      }).toEqual({
+        input,
+        link: link ? { instance: link.instance, path: link.path } : null,
+      });
     }
   });
 });
