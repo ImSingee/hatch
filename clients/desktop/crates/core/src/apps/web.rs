@@ -1,0 +1,448 @@
+//! A web App's view: signed in with a handoff of its own and kept on the
+//! App's page. A port of the iOS host's `WebSurface` (itself the Mobile
+//! app's `surface-navigation.ts`), without `hatch:` links, which this host
+//! does not open yet (contract 1.6): one the page follows stays put.
+
+use url::Url;
+
+pub const CONSUME_PATH: &str = "/api/auth/handoffs/consume";
+pub const COMPLETION_PATH: &str = "/api/auth/handoffs/complete";
+const HANDOFF_PREFIX: &str = "/api/auth/handoffs/";
+/// Schemes a document resolves itself (`DOCUMENT_URL_SCHEMES` in
+/// `packages/hatch-platform-api/deep-link.ts`).
+const DOCUMENT_SCHEMES: [&str; 5] = ["about", "blob", "data", "file", "javascript"];
+
+/// A sign-in handoff for one web view (`AuthService.CreateHandoff`): the
+/// view POSTs `ticket` to `consume_url` and is signed in once the exact
+/// `completion_url` loads. Both are fixed endpoints of the instance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebHandoff {
+    pub consume_url: String,
+    pub completion_url: String,
+    pub ticket: String,
+}
+
+impl WebHandoff {
+    /// `None` unless both addresses are exactly the instance's endpoints
+    /// and the ticket is plain. (The instance checks its expiry.)
+    pub fn read(origin: &str, answer: &serde_json::Value) -> Option<Self> {
+        let text = |key: &str| answer.get(key).and_then(serde_json::Value::as_str);
+        let (url, ticket, completion) = (text("url")?, text("ticket")?, text("completionUrl")?);
+        let plain = (20..=512).contains(&ticket.len())
+            && ticket
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        (url == format!("{origin}{CONSUME_PATH}")
+            && completion == format!("{origin}{COMPLETION_PATH}")
+            && plain)
+            .then(|| Self {
+                consume_url: url.to_owned(),
+                completion_url: completion.to_owned(),
+                ticket: ticket.to_owned(),
+            })
+    }
+
+    /// The body of the POST: the ticket in a form, never in an address.
+    pub fn body(&self) -> String {
+        format!("ticket={}", self.ticket)
+    }
+}
+
+/// The path a web App's view shows (a trailing slash covers everything
+/// below), and the address of its page at `route` (its fragment without
+/// the `#` that starts it), with the platform the App's web player passes
+/// on. `None` for a slug that is not a plain one.
+pub fn app_page(origin: &str, slug: &str, route: &str, platform: &str) -> Option<(String, String)> {
+    if !super::is_app_id(slug) {
+        return None;
+    }
+    let target = format!("/app/{slug}/embed/");
+    let fragment = if route.is_empty() {
+        String::new()
+    } else {
+        format!("#{route}")
+    };
+    let address = format!("{origin}{target}?platform={platform}{fragment}");
+    Some((target, address))
+}
+
+/// What the view does with a navigation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    Load,
+    Block,
+    /// The view's browser session ended (the page went to sign-in).
+    Expired,
+    /// Only this address goes to the system, which opens the browser or the
+    /// app that owns its scheme.
+    External(String),
+}
+
+/// What started a navigation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavigationType {
+    Click,
+    FormSubmit,
+    BackForward,
+    Reload,
+    FormResubmit,
+    Other,
+}
+
+#[derive(Debug, Clone)]
+pub struct WebSurface {
+    pub origin: String,
+    pub target: String,
+    pub ticket: String,
+    pub completion_url: String,
+    /// The exact completion page loaded: the session cookie is stored.
+    pub signed_in: bool,
+    /// The App's page finished loading.
+    pub ready: bool,
+}
+
+impl WebSurface {
+    pub fn new(origin: &str, target: &str, handoff: &WebHandoff) -> Self {
+        Self {
+            origin: origin.to_owned(),
+            target: target.to_owned(),
+            ticket: handoff.ticket.clone(),
+            completion_url: handoff.completion_url.clone(),
+            signed_in: false,
+            ready: false,
+        }
+    }
+
+    /// A load inside the view: `top_frame` false for a subframe; `kind`
+    /// what started it.
+    pub fn decide_load(&self, value: &str, top_frame: bool, kind: NavigationType) -> Decision {
+        if value == "about:blank" {
+            return if !top_frame || !self.signed_in {
+                Decision::Load
+            } else {
+                Decision::Block
+            };
+        }
+        // Widgets mount in sandboxed srcdoc frames; an opaque document
+        // never replaces the signed-in page.
+        if value == "about:srcdoc" {
+            return if top_frame {
+                Decision::Block
+            } else {
+                Decision::Load
+            };
+        }
+        let own = self.own_path(value);
+        if !top_frame {
+            if own.is_some() {
+                return Decision::Load;
+            }
+            // A link followed inside an embedded frame leaves the app;
+            // frames that load on their own stay blocked.
+            return if kind == NavigationType::Click {
+                self.leave(value)
+            } else {
+                Decision::Block
+            };
+        }
+        if !self.signed_in {
+            let allowed = own.as_deref() == Some(CONSUME_PATH)
+                || (own.is_some() && value == self.completion_url);
+            return if allowed {
+                Decision::Load
+            } else {
+                Decision::Block
+            };
+        }
+        // Followed links leave the view. Script navigation counts only
+        // once the page is showing, so a page cannot send the person away
+        // while it loads.
+        let followed =
+            kind == NavigationType::Click || (kind == NavigationType::Other && self.ready);
+        match own {
+            Some(own) if self.in_target(&own) => Decision::Load,
+            Some(own) if own == "/login" => Decision::Expired,
+            Some(_) => Decision::Block,
+            None if followed => self.leave(value),
+            None => Decision::Block,
+        }
+    }
+
+    /// A new window (`target="_blank"`, `window.open` on a click) always
+    /// opens outside the app, even the App's own pages.
+    pub fn decide_new_window(&self, value: &str) -> Decision {
+        self.leave(value)
+    }
+
+    /// The view landed on `value` without a load request (the page's own
+    /// routing): whether it is still the App's page, and the sign-in page
+    /// when its session ended.
+    pub fn decide_landed(&self, value: &str) -> Decision {
+        let Some(own) = self.own_path(value) else {
+            return Decision::Load;
+        };
+        if !self.signed_in || value == self.completion_url || self.in_target(&own) {
+            return Decision::Load;
+        }
+        if own == "/login" {
+            Decision::Expired
+        } else {
+            Decision::Block
+        }
+    }
+
+    fn in_target(&self, path: &str) -> bool {
+        path == self.target || (self.target.ends_with('/') && path.starts_with(&self.target))
+    }
+
+    /// The path of `value` when it is on this instance and carries no
+    /// credentials, as the instance resolves it (ASCII escapes decoded, dot
+    /// segments resolved; a trailing slash kept). A path that still hides
+    /// an escape is "", which is no page.
+    pub fn own_path(&self, value: &str) -> Option<String> {
+        let url = Url::parse(value).ok()?;
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.origin().ascii_serialization() != self.origin
+        {
+            return None;
+        }
+        let raw = url.path();
+        Some(match decode_ascii(raw) {
+            Some(decoded) => {
+                let mut path = normalize_path(&decoded);
+                if path != "/" && (decoded.ends_with('/') || decoded.ends_with('\\')) {
+                    path.push('/');
+                }
+                path
+            }
+            None => String::new(),
+        })
+    }
+
+    fn leave(&self, value: &str) -> Decision {
+        if !self.signed_in {
+            return Decision::Block;
+        }
+        match self.external_url(value) {
+            // No `hatch:` link opens here yet: it has no browser session.
+            Some(url) if !url.to_ascii_lowercase().starts_with("hatch:") => {
+                Decision::External(url)
+            }
+            _ => Decision::Block,
+        }
+    }
+
+    /// The only thing that leaves the app is an address for the system to
+    /// open. It never carries the handoff ticket, however encoded; a web
+    /// address also carries no credentials and is never a handoff page of
+    /// the instance's machine, on either web scheme and any port.
+    pub fn external_url(&self, value: &str) -> Option<String> {
+        let url = Url::parse(value).ok()?;
+        let scheme = url.scheme();
+        if DOCUMENT_SCHEMES.contains(&scheme) {
+            return None;
+        }
+        let web = matches!(scheme, "http" | "https");
+        if web && (!url.username().is_empty() || url.password().is_some()) {
+            return None;
+        }
+        let text = decode_ascii(value)?;
+        if web
+            && let (Some(host), Some(instance)) =
+                (url.host_str(), Url::parse(&self.origin).ok())
+            && same_machine(host, instance.host_str().unwrap_or_default())
+        {
+            let path = decode_ascii(url.path())?;
+            let normalized = normalize_path(&path).to_ascii_lowercase();
+            if normalized == HANDOFF_PREFIX.trim_end_matches('/')
+                || normalized.starts_with(HANDOFF_PREFIX)
+            {
+                return None;
+            }
+        }
+        if !self.ticket.is_empty() && text.contains(&self.ticket) {
+            return None;
+        }
+        Some(url.to_string())
+    }
+}
+
+/// Whether two hosts, as the URL standard writes them, name one machine:
+/// trailing dots aside, and an IPv4-mapped IPv6 address as its IPv4 one.
+fn same_machine(a: &str, b: &str) -> bool {
+    fn identity(host: &str) -> String {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        if let Some(inner) = host
+            .strip_prefix('[')
+            .and_then(|h| h.strip_suffix(']'))
+            && let Ok(std::net::IpAddr::V6(v6)) = inner.parse::<std::net::IpAddr>()
+            && let Some(v4) = v6.to_ipv4_mapped()
+        {
+            return v4.to_string();
+        }
+        host
+    }
+    identity(a) == identity(b)
+}
+
+/// `value` with ASCII escapes decoded, four levels deep; `None` when one is
+/// still left (it hides something).
+fn decode_ascii(value: &str) -> Option<String> {
+    let mut text = value.to_owned();
+    for _ in 0..4 {
+        let decoded = decode_once(&text);
+        if decoded == text {
+            return Some(text);
+        }
+        text = decoded;
+    }
+    (!has_ascii_escape(&text)).then_some(text)
+}
+
+fn hex(byte: u8) -> Option<u8> {
+    (byte as char).to_digit(16).map(|d| d as u8)
+}
+
+fn ascii_escape_at(bytes: &[u8], at: usize) -> Option<u8> {
+    if bytes.get(at) != Some(&b'%') {
+        return None;
+    }
+    let high = hex(*bytes.get(at + 1)?)?;
+    let low = hex(*bytes.get(at + 2)?)?;
+    (high < 8).then_some(high * 16 + low)
+}
+
+fn decode_once(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        match ascii_escape_at(bytes, at) {
+            Some(byte) => {
+                out.push(byte);
+                at += 3;
+            }
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+}
+
+fn has_ascii_escape(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    (0..bytes.len()).any(|at| ascii_escape_at(bytes, at).is_some())
+}
+
+/// A decoded path as a web address resolves it: backslashes as slashes,
+/// dot segments resolved, and empty segments dropped (the instance's
+/// routes match them).
+fn normalize_path(path: &str) -> String {
+    let replaced = path.replace('\\', "/");
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in replaced.split('/').filter(|s| !s.is_empty()) {
+        match segment {
+            "." => {}
+            ".." => {
+                segments.pop();
+            }
+            other => segments.push(other),
+        }
+    }
+    format!("/{}", segments.join("/"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const ORIGIN: &str = "https://hatch.example";
+    const TICKET: &str = "abcdefghijklmnopqrstuvwxyz012345";
+
+    fn surface(signed_in: bool) -> WebSurface {
+        let handoff = WebHandoff::read(
+            ORIGIN,
+            &json!({
+                "url": format!("{ORIGIN}{CONSUME_PATH}"), "ticket": TICKET,
+                "completionUrl": format!("{ORIGIN}{COMPLETION_PATH}"),
+                "expiresAt": "2099-01-01T00:00:00Z",
+            }),
+        )
+        .unwrap();
+        let mut surface = WebSurface::new(ORIGIN, "/app/notes/embed/", &handoff);
+        surface.signed_in = signed_in;
+        surface.ready = signed_in;
+        surface
+    }
+
+    #[test]
+    fn a_handoff_is_only_the_instances_own_endpoints_with_a_plain_ticket() {
+        let answer = |url: &str, ticket: &str| {
+            json!({ "url": url, "ticket": ticket,
+                    "completionUrl": format!("{ORIGIN}{COMPLETION_PATH}") })
+        };
+        let consume = format!("{ORIGIN}{CONSUME_PATH}");
+        assert!(WebHandoff::read(ORIGIN, &answer(&consume, TICKET)).is_some());
+        for (url, ticket) in [
+            ("https://elsewhere.example/api/auth/handoffs/consume", TICKET),
+            (consume.as_str(), "short"),
+            (consume.as_str(), "abcdefghijklmnopqrstuvwxyz&x=1"),
+        ] {
+            assert!(WebHandoff::read(ORIGIN, &answer(url, ticket)).is_none(), "{url} {ticket}");
+        }
+        assert_eq!(
+            app_page(ORIGIN, "notes", "/a#b", "macos").unwrap().1,
+            "https://hatch.example/app/notes/embed/?platform=macos#/a#b"
+        );
+        assert!(app_page(ORIGIN, "../x", "", "macos").is_none());
+    }
+
+    #[test]
+    fn the_view_stays_on_the_apps_page_and_signs_in_only_through_the_handoff() {
+        let before = surface(false);
+        let top = |s: &WebSurface, url: &str| s.decide_load(url, true, NavigationType::Other);
+        assert_eq!(top(&before, &format!("{ORIGIN}{CONSUME_PATH}")), Decision::Load);
+        assert_eq!(top(&before, &format!("{ORIGIN}{COMPLETION_PATH}")), Decision::Load);
+        assert_eq!(top(&before, &format!("{ORIGIN}/app/notes/embed/")), Decision::Block);
+        let after = surface(true);
+        assert_eq!(top(&after, &format!("{ORIGIN}/app/notes/embed/x?y")), Decision::Load);
+        for escaped in [
+            "/app/notes/embed/../../settings",
+            "/app/notes/embed/%2e%2e/%2e%2e/settings",
+            "/app/notes/embed/%252e%252e/%252e%252e/settings",
+            "/app/notes/embed/..%5C..%5Csettings",
+        ] {
+            assert_eq!(top(&after, &format!("{ORIGIN}{escaped}")), Decision::Block, "{escaped}");
+        }
+        assert_eq!(top(&after, &format!("{ORIGIN}/login")), Decision::Expired);
+        assert_eq!(after.decide_landed(&format!("{ORIGIN}/login?x")), Decision::Expired);
+        // Links leave for the browser, never carrying the ticket or
+        // reaching a handoff page.
+        let click = |url: &str| after.decide_load(url, true, NavigationType::Click);
+        assert_eq!(
+            click("https://docs.example/a"),
+            Decision::External("https://docs.example/a".into())
+        );
+        for kept in [
+            format!("https://docs.example/?t={TICKET}"),
+            "http://hatch.example:8080/api/auth/handoffs/consume".into(),
+            "https://user:pw@docs.example/".into(),
+            "javascript:alert(1)".into(),
+            "hatch://open/app/notes".into(),
+        ] {
+            assert_eq!(click(&kept), Decision::Block, "{kept}");
+        }
+        // Before the page shows, a script cannot send the person away.
+        let mut loading = surface(true);
+        loading.ready = false;
+        assert_eq!(
+            loading.decide_load("https://docs.example/", true, NavigationType::Other),
+            Decision::Block
+        );
+    }
+}

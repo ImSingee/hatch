@@ -1,0 +1,353 @@
+//! The signed packages of one instance's native Apps, as iOS keeps them
+//! (`AppPackages.swift`): verified in the instance's one trust store (the
+//! one its platform UI's packages use, [`PlatformUiPackages::with_trust`])
+//! after its trust material was applied, and cached by App and build under
+//! `<root>/<App id>/<build>.nshpkg`. Only the live build of an App is kept.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use super::{AppDescription, AppPackageInfo, OpenFailure, is_app_id, nsh_app_id};
+use crate::instance::{Instances, RpcError};
+use crate::trust::{RuntimeTrust, Unverified};
+use crate::ui_packages::PlatformUiPackages;
+
+/// Where an App's package and its description come from.
+pub trait AppSource: Send + Sync {
+    fn describe(
+        &self,
+        app_id: &str,
+    ) -> impl Future<Output = Result<AppDescription, OpenFailure>> + Send;
+    fn runtime_trust(&self) -> impl Future<Output = Result<RuntimeTrust, String>> + Send;
+    /// The live package, whole and matching its description's digest.
+    fn download(
+        &self,
+        app_id: &str,
+    ) -> impl Future<Output = Result<(AppPackageInfo, Vec<u8>), String>> + Send;
+}
+
+/// A package opened in the trust store, and the deployment it came from.
+pub struct Opened {
+    pub loaded: nsh_engine::LoadedPackage,
+    pub app: AppDescription,
+}
+
+pub struct AppPackages {
+    root: PathBuf,
+    /// The instance's storage name: its trust store's.
+    key: String,
+    ui: Arc<PlatformUiPackages>,
+    /// One load per App at a time: a load prunes the App's directory.
+    turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+fn unavailable(why: impl std::fmt::Display) -> OpenFailure {
+    OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, why.to_string())
+}
+
+impl AppPackages {
+    pub fn new(root: impl Into<PathBuf>, key: &str, ui: Arc<PlatformUiPackages>) -> Self {
+        Self {
+            root: root.into(),
+            key: key.to_owned(),
+            ui,
+            turns: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn turn(&self, app_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.turns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(app_id.to_owned())
+            .or_default()
+            .clone()
+    }
+
+    /// The live package of App `app_id` (described by `GetApp` as `app`),
+    /// opened in the trust store, and the description of the deployment it
+    /// came from. The id is the one the caller asked for: a description of
+    /// another App, an id that is not a plain one or a package signed for
+    /// another NSH app id never opens.
+    pub async fn open(
+        &self,
+        app_id: &str,
+        app: &AppDescription,
+        source: &impl AppSource,
+    ) -> Result<Opened, OpenFailure> {
+        // The id names a directory of the cache: it is checked before any
+        // path is made of it.
+        if !is_app_id(app_id) || app.app_id != app_id {
+            return Err(OpenFailure::new(
+                OpenFailure::NOT_FOUND,
+                "The instance described another App.",
+            ));
+        }
+        let turn = self.turn(app_id);
+        let _turn = turn.lock().await;
+        // A newer revocation list applies before any package opens.
+        let material = source.runtime_trust().await.map_err(unavailable)?;
+        self.ui
+            .with_trust(&self.key, |trust| trust.apply(&material))
+            .map_err(unavailable)?;
+        let dir = self.root.join(app_id);
+        let expected = nsh_app_id(app_id);
+        // A cached package the store refuses now (its key was revoked, a
+        // newer build was accepted, the file was damaged) is replaced by
+        // the live one, once.
+        if let Some(build) = app.package_build {
+            let cached = dir.join(format!("{build}.nshpkg"));
+            if let Ok(bytes) = std::fs::read(&cached) {
+                match self.verify(&dir, &bytes, &expected) {
+                    Ok(loaded) => {
+                        return Ok(Opened {
+                            loaded,
+                            app: app.clone(),
+                        });
+                    }
+                    Err(why) => {
+                        log::info!("hatch: the cached package of {app_id} is downloaded again: {why}");
+                        let _ = std::fs::remove_file(&cached);
+                    }
+                }
+            }
+        }
+        let (info, bytes) = source.download(app_id).await.map_err(unavailable)?;
+        if info.app_id != app_id || info.nsh_app_id != expected {
+            return Err(OpenFailure::refused(&format!(
+                "the instance sent the package of {}",
+                info.nsh_app_id
+            )));
+        }
+        // The package is the live one: describe that deployment.
+        let live = if app.deployment_id.as_deref() == Some(info.deployment_id.as_str()) {
+            app.clone()
+        } else {
+            let live = source.describe(app_id).await?;
+            if live.app_id != app_id
+                || live.deployment_id.as_deref() != Some(info.deployment_id.as_str())
+            {
+                return Err(unavailable("The App changed while it opened. Try again."));
+            }
+            live
+        };
+        let file = self.keep(&dir, info.build, &bytes).map_err(unavailable)?;
+        // What the store reads is the kept file, never the bytes in hand.
+        let kept = std::fs::read(&file).map_err(unavailable)?;
+        match self.verify(&dir, &kept, &expected) {
+            Ok(loaded) => Ok(Opened { loaded, app: live }),
+            Err(Unverified::Refused(why)) => {
+                let _ = std::fs::remove_file(&file);
+                Err(OpenFailure::refused(&why))
+            }
+            Err(why) => Err(unavailable(why)),
+        }
+    }
+
+    /// Writes the live package as the App's only one.
+    fn keep(&self, dir: &Path, build: u64, bytes: &[u8]) -> Result<PathBuf, String> {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let named = dir.join(format!("{build}.nshpkg"));
+        crate::trust::write_whole(&named, bytes)?;
+        for old in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = old.path();
+            if path != named && path.extension().is_some_and(|e| e == "nshpkg") {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        // Assets of other builds: the App's session ended before it opens
+        // again, so none of them is in use.
+        let _ = std::fs::remove_dir_all(dir.join("assets"));
+        Ok(named)
+    }
+
+    /// Verifies `bytes` as App `expected`'s package and records its build.
+    fn verify(
+        &self,
+        dir: &Path,
+        bytes: &[u8],
+        expected: &str,
+    ) -> Result<nsh_engine::LoadedPackage, Unverified> {
+        let profile = self.ui.profile().clone();
+        self.ui.with_trust(&self.key, |trust| {
+            let loaded = trust.verify(bytes, &dir.join("assets"), &profile, true)?;
+            // A package signed for another App (or the platform UI) would
+            // run with this App's scope.
+            if loaded.app.id != expected {
+                return Err(Unverified::Refused(format!(
+                    "package signed for `{}`, not `{expected}`",
+                    loaded.app.id
+                )));
+            }
+            trust.accept(&loaded).map_err(Unverified::Failed)?;
+            Ok(loaded)
+        })
+    }
+}
+
+/// [`AppSource`] for an instance, with its session.
+pub struct InstanceAppSource<'a> {
+    pub instances: &'a Instances,
+    pub origin: &'a str,
+    pub token: &'a str,
+}
+
+impl AppSource for InstanceAppSource<'_> {
+    async fn describe(&self, app_id: &str) -> Result<AppDescription, OpenFailure> {
+        describe(self.instances, self.origin, self.token, app_id).await
+    }
+    async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
+        self.instances.runtime_trust(self.origin, self.token).await
+    }
+    async fn download(&self, app_id: &str) -> Result<(AppPackageInfo, Vec<u8>), String> {
+        self.instances
+            .app_package(self.origin, self.token, app_id)
+            .await
+            .map_err(|e: RpcError| e.to_string())
+    }
+}
+
+/// `AppService.GetApp`, read as [`AppDescription`].
+pub async fn describe(
+    instances: &Instances,
+    origin: &str,
+    token: &str,
+    app_id: &str,
+) -> Result<AppDescription, OpenFailure> {
+    let answer = instances
+        .unary(
+            origin,
+            token,
+            "AppService/GetApp",
+            &serde_json::json!({ "id": app_id }),
+        )
+        .await
+        .map_err(|e| OpenFailure::describing(&e.code, &e.message))?;
+    AppDescription::read(&answer)
+        .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "GetApp named no App."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::trust::tests::{Keys, host_profile};
+    use crate::ui_grant::Grant;
+    use crate::ui_package::HostTerms;
+    use serde_json::json;
+    use sha2::Digest as _;
+
+    const APP: &str = "app1";
+
+    struct Fake {
+        keys: Keys,
+        package: Mutex<(Vec<u8>, u64)>,
+        downloads: Mutex<u32>,
+        deployment: String,
+    }
+
+    impl AppSource for Fake {
+        async fn describe(&self, _: &str) -> Result<AppDescription, OpenFailure> {
+            Ok(description(Some(&self.deployment), None))
+        }
+        async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
+            Ok(self.keys.trust(None))
+        }
+        async fn download(&self, app_id: &str) -> Result<(AppPackageInfo, Vec<u8>), String> {
+            *self.downloads.lock().unwrap() += 1;
+            let (bytes, build) = self.package.lock().unwrap().clone();
+            Ok((
+                AppPackageInfo {
+                    app_id: app_id.into(),
+                    deployment_id: self.deployment.clone(),
+                    build,
+                    nsh_app_id: nsh_app_id(app_id),
+                    sha256: sha2::Sha256::digest(&bytes)
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect(),
+                    size: bytes.len() as u64,
+                },
+                bytes,
+            ))
+        }
+    }
+
+    fn description(deployment: Option<&str>, build: Option<u64>) -> AppDescription {
+        AppDescription {
+            app_id: APP.into(),
+            runtime: Some("native".into()),
+            deployment_id: deployment.map(str::to_owned),
+            package_build: build,
+            ..AppDescription::default()
+        }
+    }
+
+    fn cache(dir: &Path) -> AppPackages {
+        let ui = PlatformUiPackages::new(
+            dir.join("platform-ui"),
+            dir.join("trust"),
+            HostTerms {
+                majors: 1..=1,
+                grant: Grant::from_json(b"{}").unwrap(),
+            },
+            host_profile(),
+            "1.0.0",
+            std::time::Duration::from_secs(5),
+        );
+        AppPackages::new(dir.join("apps"), "inst", Arc::new(ui))
+    }
+
+    fn block<F: Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+
+    #[test]
+    fn a_package_opens_only_as_its_own_app_and_is_kept_by_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let packages = cache(dir.path());
+        let keys = Keys::new();
+        let package = (keys.package(&nsh_app_id(APP), "1", 4, json!({})), 4);
+        let fake = Fake {
+            keys,
+            package: Mutex::new(package),
+            downloads: Mutex::new(0),
+            deployment: "d1".into(),
+        };
+        let opened = block(packages.open(APP, &description(Some("d1"), Some(4)), &fake)).unwrap();
+        assert_eq!(opened.loaded.app.build, 4);
+        assert!(dir.path().join("apps/app1/4.nshpkg").exists());
+        // Opening again reads the cached build.
+        block(packages.open(APP, &description(Some("d1"), Some(4)), &fake)).unwrap();
+        assert_eq!(*fake.downloads.lock().unwrap(), 1);
+        // A damaged cached file is downloaded again, not refused.
+        std::fs::write(dir.path().join("apps/app1/4.nshpkg"), b"broken").unwrap();
+        block(packages.open(APP, &description(Some("d1"), Some(4)), &fake)).unwrap();
+        assert_eq!(*fake.downloads.lock().unwrap(), 2);
+        // A package signed for another App never opens as this one.
+        *fake.package.lock().unwrap() =
+            (fake.keys.package(&nsh_app_id("app2"), "1", 5, json!({})), 5);
+        let refused = block(packages.open(APP, &description(Some("d1"), Some(5)), &fake))
+            .err()
+            .unwrap();
+        assert_eq!(refused.code, OpenFailure::UNTRUSTED_PACKAGE);
+        // Nor does an older build than one accepted.
+        *fake.package.lock().unwrap() = (fake.keys.package(&nsh_app_id(APP), "1", 3, json!({})), 3);
+        let older = block(packages.open(APP, &description(Some("d1"), Some(3)), &fake))
+            .err()
+            .unwrap();
+        assert_eq!(older.code, OpenFailure::INCOMPATIBLE_PACKAGE);
+        // A description of another App opens nothing.
+        let other = AppDescription {
+            app_id: "app2".into(),
+            ..description(Some("d1"), Some(4))
+        };
+        assert_eq!(
+            block(packages.open(APP, &other, &fake)).err().unwrap().code,
+            OpenFailure::NOT_FOUND
+        );
+    }
+}

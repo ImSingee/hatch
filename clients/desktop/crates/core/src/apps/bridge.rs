@@ -1,0 +1,710 @@
+//! The host side of a native App's bridge (`host.call`): the same calls and
+//! answers as the web player's host (`sdk-internal/app/src/native-player.ts`,
+//! `docs/app-native-runtime.md` "Host bridge"), and as the iOS and Android
+//! shells' `HostBridge`.
+//!
+//! Every call is checked here before anything is sent, and every request is
+//! scoped to the App the session was opened for: its id and deployment are
+//! bound when the session starts and never read from a call's arguments.
+//! `hatch.rpc` reaches only `/api/app/<id>/rpc/<service>/<method>` and the
+//! data calls only `/api/app/<id>/data/*`, all on the signed-in instance
+//! with the signed-in session. Every answer is an envelope (`{ ok: true,
+//! ... }` or `{ ok: false, code, message }`): a rejected host call would
+//! reach the App with its message only.
+
+use serde_json::{Map, Value, json};
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::catalog::{self, NativeGrants};
+
+/// How long one `hatch.data.events` call waits before answering "none".
+pub const DATA_EVENTS_WAIT: Duration = Duration::from_secs(25);
+/// A backend call ends here.
+const RPC_TIMEOUT: Duration = Duration::from_secs(60);
+/// The largest answer a backend call reads.
+const MAX_ANSWER: usize = 16 * 1024 * 1024;
+const MAX_TITLE_LENGTH: usize = 256;
+/// Hatch App slugs: `[a-z0-9]` then `[a-z0-9-]`, at most 64.
+const MAX_SLUG_LENGTH: usize = 64;
+const DATA_DEPLOYMENT_HEADER: &str = "x-hatch-data-deployment";
+const NATIVE_PREFIX: &str = "hatch.native.";
+
+/// Events the host sends a native App.
+pub const THEME_EVENT: &str = "hatch.theme";
+pub const VISIBILITY_EVENT: &str = "hatch.visibility";
+pub const UPDATE_EVENT: &str = "hatch.update";
+
+/// The App a session runs: what every request of its bridge is scoped to,
+/// and the native capabilities it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppScope {
+    pub app_id: String,
+    pub deployment_id: String,
+    pub native_grants: NativeGrants,
+}
+
+/// An answer that never reached the network.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refusal {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl Refusal {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    /// A capability the App holds that this host does not implement.
+    pub fn unavailable(capability: &str) -> Self {
+        Self::new(
+            "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+            format!("{capability} is not available in this app."),
+        )
+    }
+
+    pub fn envelope(&self) -> Value {
+        json!({ "ok": false, "code": self.code, "message": self.message })
+    }
+}
+
+/// Which instance endpoint a request goes to, which decides how its answer
+/// is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Endpoint {
+    Rpc,
+    DataQuery,
+    DataMutate,
+    DataEvents,
+}
+
+/// A request to the instance, relative to its origin.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InstanceRequest {
+    pub endpoint: Endpoint,
+    pub method: &'static str,
+    /// Path and query, starting with `/api/app/<id>/`.
+    pub path: String,
+    pub headers: Vec<(&'static str, String)>,
+    pub body: Option<String>,
+}
+
+/// What a call needs.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Planned {
+    /// Answered at once with this envelope.
+    Answer(Value),
+    /// The current theme (`hatch.theme.get`).
+    Theme,
+    /// A request to the instance.
+    Instance(InstanceRequest),
+}
+
+fn is_identifier(value: &str) -> bool {
+    let mut chars = value.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// A protobuf service's full name: dot-separated identifiers.
+fn is_service_name(value: &str) -> bool {
+    !value.is_empty() && value.split('.').all(is_identifier)
+}
+
+/// `[a-z0-9][a-z0-9-]{0,63}`, as `APP_SLUG_RE` in `@hatch/manifest`.
+fn is_slug(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= MAX_SLUG_LENGTH
+        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+}
+
+/// Percent-encodes a query value (RFC 3986 unreserved characters stay).
+fn encode_component(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+impl AppScope {
+    /// Hatch ids only ([`super::is_app_id`]): anything else could leave
+    /// the App's path.
+    pub fn new(app_id: &str, deployment_id: &str, native_grants: NativeGrants) -> Option<Self> {
+        (super::is_app_id(app_id) && super::is_app_id(deployment_id)).then(|| Self {
+            app_id: app_id.to_owned(),
+            deployment_id: deployment_id.to_owned(),
+            native_grants,
+        })
+    }
+
+    fn base(&self) -> String {
+        format!("/api/app/{}", self.app_id)
+    }
+
+    /// Checks call `name` with `args` and says what answers it.
+    pub fn plan(&self, name: &str, args: &Value) -> Result<Planned, Refusal> {
+        let empty = Map::new();
+        let input = match args {
+            Value::Null => &empty,
+            Value::Object(map) => map,
+            _ => {
+                return Err(Refusal::new(
+                    "invalid_argument",
+                    format!("{name} takes an object."),
+                ));
+            }
+        };
+        let ok = || Ok(Planned::Answer(json!({ "ok": true })));
+        match name {
+            "hatch.rpc" => self.rpc(input),
+            "hatch.data.query" => self.data(Endpoint::DataQuery, "query", input),
+            "hatch.data.mutate" => self.data(Endpoint::DataMutate, "mutate", input),
+            "hatch.data.events" => self.events(input),
+            "hatch.theme.get" => Ok(Planned::Theme),
+            // The platform UI draws the App's frame and keeps no title or
+            // route of it: the call is checked and changes nothing.
+            "hatch.nav.setTitle" => match input.get("title") {
+                Some(Value::Null) => ok(),
+                Some(Value::String(title)) if title.chars().count() <= MAX_TITLE_LENGTH => ok(),
+                _ => Err(Refusal::new(
+                    "invalid_argument",
+                    format!(
+                        "hatch.nav.setTitle needs {{ title }} (a string of at most {MAX_TITLE_LENGTH} characters, or null)."
+                    ),
+                )),
+            },
+            "hatch.nav.setRoute" => match input.get("route") {
+                Some(Value::String(route))
+                    if route.chars().count() <= super::MAX_ROUTE && !route.starts_with('#') =>
+                {
+                    ok()
+                }
+                _ => Err(Refusal::new(
+                    "invalid_argument",
+                    "hatch.nav.setRoute needs { route }: a fragment without \"#\".",
+                )),
+            },
+            // Opening another App goes through the platform UI
+            // (`apps.navigate`, contract 1.2), which this host does not
+            // serve yet.
+            "hatch.nav.open" => match (input.get("slug"), input.get("route")) {
+                (Some(Value::String(slug)), None | Some(Value::Null) | Some(Value::String(_)))
+                    if is_slug(slug) =>
+                {
+                    Err(Refusal::new(
+                        "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+                        "Opening another App is not available in this app yet.",
+                    ))
+                }
+                _ => Err(Refusal::new(
+                    "invalid_argument",
+                    "hatch.nav.open needs { slug, route? }.",
+                )),
+            },
+            "hatch.native.supports" => Ok(Planned::Answer(catalog::supports(&self.native_grants))),
+            _ if name.starts_with(NATIVE_PREFIX) => Err(self.native(name)),
+            _ => Err(Refusal::new(
+                "unimplemented",
+                format!("{name} is not a host function."),
+            )),
+        }
+    }
+
+    /// A capability's call, `hatch.native.<id>.<method>`: this host offers
+    /// none, so one the App holds is unavailable and any other denied.
+    fn native(&self, name: &str) -> Refusal {
+        let rest = &name[NATIVE_PREFIX.len()..];
+        let Some((id, _)) = rest.split_once('.').filter(|(_, m)| !m.is_empty()) else {
+            return Refusal::new("unimplemented", format!("{name} is not a host function."));
+        };
+        if !self.native_grants.holds(id) {
+            return Refusal::new(
+                "ERR_ACCESS_DENIED",
+                format!("This App does not hold the native capability {id}."),
+            );
+        }
+        Refusal::unavailable(id)
+    }
+
+    fn rpc(&self, input: &Map<String, Value>) -> Result<Planned, Refusal> {
+        let invalid = || {
+            Refusal::new(
+                "invalid_argument",
+                "hatch.rpc needs { service, method, message }.",
+            )
+        };
+        let service = input
+            .get("service")
+            .and_then(Value::as_str)
+            .ok_or_else(invalid)?;
+        let method = input
+            .get("method")
+            .and_then(Value::as_str)
+            .ok_or_else(invalid)?;
+        // Any JSON value: a message's JSON form need not be an object
+        // (`google.protobuf.Value`, wrappers). The backend checks its shape.
+        let message = input.get("message").ok_or_else(invalid)?;
+        if !is_service_name(service) || !is_identifier(method) {
+            return Err(invalid());
+        }
+        Ok(Planned::Instance(InstanceRequest {
+            endpoint: Endpoint::Rpc,
+            method: "POST",
+            path: format!("{}/rpc/{service}/{method}", self.base()),
+            headers: vec![
+                ("content-type", "application/json".into()),
+                ("connect-protocol-version", "1".into()),
+            ],
+            body: Some(message.to_string()),
+        }))
+    }
+
+    fn data(
+        &self,
+        endpoint: Endpoint,
+        action: &str,
+        input: &Map<String, Value>,
+    ) -> Result<Planned, Refusal> {
+        let body = match input.get("body") {
+            Some(body @ Value::Object(_)) => body,
+            _ => {
+                return Err(Refusal::new(
+                    "invalid_argument",
+                    format!("hatch.data.{action} needs {{ body }}."),
+                ));
+            }
+        };
+        Ok(Planned::Instance(InstanceRequest {
+            endpoint,
+            method: "POST",
+            path: format!("{}/data/{action}", self.base()),
+            headers: vec![
+                ("content-type", "application/json".into()),
+                (DATA_DEPLOYMENT_HEADER, self.deployment_id.clone()),
+            ],
+            body: Some(body.to_string()),
+        }))
+    }
+
+    fn events(&self, input: &Map<String, Value>) -> Result<Planned, Refusal> {
+        let table = input.get("table").and_then(Value::as_str);
+        let since = input.get("since").and_then(Value::as_i64);
+        let safe = |n: i64| (0..=9_007_199_254_740_991).contains(&n);
+        match (table, since) {
+            (Some(table), Some(since))
+                if !table.is_empty()
+                    && safe(since)
+                    && input
+                        .get("since")
+                        .is_some_and(|v| v.is_i64() || v.is_u64()) =>
+            {
+                Ok(Planned::Instance(InstanceRequest {
+                    endpoint: Endpoint::DataEvents,
+                    method: "GET",
+                    path: format!(
+                        "{}/data/events?since={since}&table={}",
+                        self.base(),
+                        encode_component(table)
+                    ),
+                    headers: vec![(DATA_DEPLOYMENT_HEADER, self.deployment_id.clone())],
+                    body: None,
+                }))
+            }
+            _ => Err(Refusal::new(
+                "invalid_argument",
+                "hatch.data.events needs { table, since }.",
+            )),
+        }
+    }
+}
+
+/// Connect code for an HTTP status the instance answered with.
+pub fn code_for_status(status: u16) -> &'static str {
+    match status {
+        400 => "invalid_argument",
+        401 => "unauthenticated",
+        403 => "permission_denied",
+        404 => "not_found",
+        409 => "already_exists",
+        429 => "resource_exhausted",
+        503 => "unavailable",
+        504 => "deadline_exceeded",
+        s if s >= 500 => "internal",
+        _ => "unknown",
+    }
+}
+
+/// The envelope for the instance's answer to a request to `endpoint`.
+pub fn answer(endpoint: Endpoint, status: u16, headers: &[(String, String)], text: &str) -> Value {
+    let ok = (200..300).contains(&status);
+    match endpoint {
+        Endpoint::Rpc => {
+            let parsed: Option<Value> = if text.is_empty() {
+                Some(json!({}))
+            } else {
+                serde_json::from_str(text).ok()
+            };
+            if !ok {
+                let failure = parsed.as_ref().and_then(Value::as_object);
+                let code = failure
+                    .and_then(|f| f.get("code"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| code_for_status(status).to_owned());
+                let message = failure
+                    .and_then(|f| f.get("message"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("HTTP {status}"));
+                return json!({ "ok": false, "code": code, "message": message });
+            }
+            match parsed {
+                Some(message) => {
+                    let header: Map<String, Value> = headers
+                        .iter()
+                        .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+                        .collect();
+                    json!({ "ok": true, "message": message, "header": header })
+                }
+                None => Refusal::new("internal", "The backend answered with no JSON message.")
+                    .envelope(),
+            }
+        }
+        Endpoint::DataQuery | Endpoint::DataMutate | Endpoint::DataEvents => {
+            if !ok {
+                let message = if text.is_empty() {
+                    format!("HTTP {status}")
+                } else {
+                    text.to_owned()
+                };
+                return json!({ "ok": false, "code": code_for_status(status), "message": message });
+            }
+            if endpoint == Endpoint::DataEvents {
+                return json!({ "ok": true, "events": parse_events(text) });
+            }
+            match serde_json::from_str::<Value>(text) {
+                Ok(result) => json!({ "ok": true, "result": result }),
+                Err(_) => {
+                    Refusal::new("internal", "The Data API answered with no JSON.").envelope()
+                }
+            }
+        }
+    }
+}
+
+/// The change events in a server-sent event stream's text:
+/// `[{ revision?, reset }]`.
+pub fn parse_events(text: &str) -> Vec<Value> {
+    let mut found = Vec::new();
+    for block in text.split("\n\n") {
+        let mut kind = None;
+        let mut id = None;
+        for line in block.lines() {
+            if let Some(rest) = line.strip_prefix("event:") {
+                kind = Some(rest.trim().to_owned());
+            } else if let Some(rest) = line.strip_prefix("id:") {
+                id = rest.trim().parse::<u64>().ok();
+            }
+        }
+        let Some(kind) = kind else { continue };
+        let mut event = Map::new();
+        if let Some(id) = id.filter(|id| *id <= 9_007_199_254_740_991) {
+            event.insert("revision".into(), json!(id));
+        }
+        event.insert("reset".into(), json!(kind == "reset"));
+        found.push(Value::Object(event));
+    }
+    found
+}
+
+/// What the bridge asks of the session around it.
+pub trait BridgeShell: Send + Sync {
+    /// The signed-in user's theme, `None` when it could not be read.
+    fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>);
+    /// The instance refused the session (HTTP 401).
+    fn unauthorized(&self);
+    /// The Data API says the deployment is no longer live (HTTP 409).
+    fn deployment_stale(&self);
+}
+
+/// One native session's bridge: its calls, scoped to its App, on the
+/// signed-in instance with the signed-in session.
+pub struct Bridge {
+    scope: AppScope,
+    origin: String,
+    token: String,
+    http: reqwest::Client,
+    runtime: tokio::runtime::Handle,
+    /// Holds the session weakly: a bridge outlives nothing.
+    shell: Arc<dyn BridgeShell>,
+}
+
+impl Bridge {
+    pub fn new(
+        scope: AppScope,
+        origin: String,
+        token: String,
+        http: reqwest::Client,
+        runtime: tokio::runtime::Handle,
+        shell: Arc<dyn BridgeShell>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            scope,
+            origin,
+            token,
+            http,
+            runtime,
+            shell,
+        })
+    }
+
+    /// Answers call `name` with `args`: at once, or from the runtime.
+    pub fn call(self: &Arc<Self>, name: &str, args: &Value, reply: Box<dyn FnOnce(Value) + Send>) {
+        match self.scope.plan(name, args) {
+            Err(refusal) => reply(refusal.envelope()),
+            Ok(Planned::Answer(answer)) => reply(answer),
+            Ok(Planned::Theme) => self.shell.theme(Box::new(move |theme| {
+                reply(match theme {
+                    Some(theme) => json!({ "ok": true, "theme": theme }),
+                    None => Refusal::new("unavailable", "The theme could not be read.").envelope(),
+                })
+            })),
+            Ok(Planned::Instance(request)) => {
+                let bridge = self.clone();
+                self.runtime.spawn(async move {
+                    let (status, answer) = bridge.send(request).await;
+                    match status {
+                        401 => bridge.shell.unauthorized(),
+                        409 => bridge.shell.deployment_stale(),
+                        _ => {}
+                    }
+                    reply(answer);
+                });
+            }
+        }
+    }
+
+    /// Sends a planned request with the session and reads its answer; the
+    /// status (0 without one) and the envelope.
+    async fn send(&self, request: InstanceRequest) -> (u16, Value) {
+        let url = format!("{}{}", self.origin, request.path);
+        let mut builder = match request.method {
+            "GET" => self.http.get(url),
+            _ => self.http.post(url),
+        }
+        .bearer_auth(&self.token)
+        .timeout(if request.endpoint == Endpoint::DataEvents {
+            DATA_EVENTS_WAIT + Duration::from_secs(10)
+        } else {
+            RPC_TIMEOUT
+        });
+        for (name, value) in &request.headers {
+            builder = builder.header(*name, value);
+        }
+        if let Some(body) = request.body {
+            builder = builder.body(body);
+        }
+        let unavailable =
+            |message: String| json!({ "ok": false, "code": "unavailable", "message": message });
+        let response = match builder.send().await {
+            Ok(response) => response,
+            Err(error) => return (0, unavailable(error.to_string())),
+        };
+        let status = response.status().as_u16();
+        if request.endpoint == Endpoint::DataEvents && (200..300).contains(&status) {
+            return (status, json!({ "ok": true, "events": read_events(response).await }));
+        }
+        let headers: Vec<(String, String)> = response
+            .headers()
+            .iter()
+            .filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned())))
+            .collect();
+        match crate::instance::body_up_to(response, MAX_ANSWER).await {
+            Ok(body) => (
+                status,
+                answer(
+                    request.endpoint,
+                    status,
+                    &headers,
+                    &String::from_utf8_lossy(&body),
+                ),
+            ),
+            Err(why) => (status, unavailable(why)),
+        }
+    }
+}
+
+/// Reads a change stream until its first events, or "none" after the wait.
+async fn read_events(mut response: reqwest::Response) -> Vec<Value> {
+    let mut text = String::new();
+    let wait = tokio::time::timeout(DATA_EVENTS_WAIT, async {
+        while let Ok(Some(chunk)) = response.chunk().await {
+            text.push_str(&String::from_utf8_lossy(&chunk));
+            if text.len() > MAX_ANSWER {
+                break;
+            }
+            // Only whole blocks count.
+            if let Some(end) = text.rfind("\n\n") {
+                let events = parse_events(&text[..end + 2]);
+                if !events.is_empty() {
+                    return events;
+                }
+            }
+        }
+        Vec::new()
+    });
+    wait.await.unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scope() -> AppScope {
+        AppScope::new(
+            "01m8f6110hdf7rm7hbgrh239ae",
+            "01m8f614x5k3kz5pm9xfydbvnf",
+            NativeGrants::parse(&json!([{ "capability": "widget" }])),
+        )
+        .unwrap()
+    }
+
+    fn refused(name: &str, args: Value) -> Refusal {
+        scope().plan(name, &args).expect_err(name)
+    }
+
+    fn instance(name: &str, args: Value) -> InstanceRequest {
+        match scope().plan(name, &args).expect(name) {
+            Planned::Instance(request) => request,
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rpc_reaches_only_the_apps_own_backend() {
+        let request = instance(
+            "hatch.rpc",
+            json!({ "service": "counter.v1.CounterService", "method": "Increment",
+                    "message": { "amount": 1 }, "appId": "other" }),
+        );
+        assert_eq!(
+            request.path,
+            "/api/app/01m8f6110hdf7rm7hbgrh239ae/rpc/counter.v1.CounterService/Increment"
+        );
+        assert_eq!(request.body.as_deref(), Some(r#"{"amount":1}"#));
+        for (service, method) in [
+            ("../other", "Call"),
+            ("a.B/../../x", "C"),
+            ("a.B", "C/D"),
+            ("a..B", "C"),
+            ("a.B", "../../../api/rpc"),
+            ("", "C"),
+            ("a.B", "C?x=1"),
+            ("a.B%2F", "C"),
+        ] {
+            let refusal = refused(
+                "hatch.rpc",
+                json!({ "service": service, "method": method, "message": {} }),
+            );
+            assert_eq!(refusal.code, "invalid_argument", "{service}/{method}");
+        }
+    }
+
+    #[test]
+    fn data_calls_are_scoped_to_the_app_and_its_deployment() {
+        let query = instance("hatch.data.query", json!({ "body": { "table": "notes" } }));
+        assert_eq!(query.path, "/api/app/01m8f6110hdf7rm7hbgrh239ae/data/query");
+        assert!(query.headers.contains(&(
+            "x-hatch-data-deployment",
+            "01m8f614x5k3kz5pm9xfydbvnf".into()
+        )));
+        let events = instance(
+            "hatch.data.events",
+            json!({ "table": "notes/../x&y=1", "since": 4 }),
+        );
+        assert_eq!(
+            events.path,
+            "/api/app/01m8f6110hdf7rm7hbgrh239ae/data/events?since=4&table=notes%2F..%2Fx%26y%3D1"
+        );
+        for (name, args) in [
+            ("hatch.data.query", json!({ "body": "select" })),
+            ("hatch.data.events", json!({ "table": "t", "since": -1 })),
+            ("hatch.data.events", json!({ "table": "t", "since": 1.5 })),
+            ("hatch.data.events", json!({ "table": "t", "since": "1" })),
+        ] {
+            assert_eq!(
+                refused(name, args.clone()).code,
+                "invalid_argument",
+                "{name} {args}"
+            );
+        }
+    }
+
+    #[test]
+    fn capability_calls_are_denied_unless_held_and_unavailable_when_held() {
+        assert_eq!(
+            refused("hatch.native.widget.reload", json!({})).code,
+            "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM"
+        );
+        assert_eq!(
+            refused("hatch.native.health.read", json!({})).code,
+            "ERR_ACCESS_DENIED"
+        );
+        assert_eq!(refused("hatch.native.widget", json!({})).code, "unimplemented");
+        assert_eq!(refused("hatch.fetch", json!({})).code, "unimplemented");
+        assert_eq!(
+            scope().plan("hatch.native.supports", &Value::Null),
+            Ok(Planned::Answer(json!({
+                "ok": true, "capabilities": [], "offered": [], "granted": ["widget"],
+                "catalogVersion": 1,
+            })))
+        );
+    }
+
+    #[test]
+    fn answers_are_envelopes() {
+        assert_eq!(
+            answer(Endpoint::Rpc, 200, &[("x-a".into(), "1".into())], r#"{"count":2}"#),
+            json!({ "ok": true, "message": { "count": 2 }, "header": { "x-a": "1" } })
+        );
+        assert_eq!(
+            answer(
+                Endpoint::Rpc,
+                400,
+                &[],
+                r#"{"code":"invalid_argument","message":"amount must be positive"}"#
+            ),
+            json!({ "ok": false, "code": "invalid_argument", "message": "amount must be positive" })
+        );
+        assert_eq!(
+            answer(Endpoint::Rpc, 502, &[], "<html>bad gateway</html>"),
+            json!({ "ok": false, "code": "internal", "message": "HTTP 502" })
+        );
+        assert_eq!(
+            answer(Endpoint::DataQuery, 409, &[], "stale"),
+            json!({ "ok": false, "code": "already_exists", "message": "stale" })
+        );
+        assert_eq!(
+            answer(
+                Endpoint::DataEvents,
+                200,
+                &[],
+                "event: change\nid: 7\ndata: {}\n\nevent: reset\ndata: {}\n\n"
+            ),
+            json!({ "ok": true, "events": [{ "revision": 7, "reset": false }, { "reset": true }] })
+        );
+    }
+}

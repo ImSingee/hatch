@@ -157,6 +157,19 @@ impl PlatformUiPackages {
         InstanceTrust::new(self.trust.join(if is_key(key) { key } else { "invalid" }))
     }
 
+    /// Runs `f` with the instance's trust store, one operation at a time
+    /// with this cache's: its Apps' packages are verified and accepted in
+    /// the same store.
+    pub fn with_trust<R>(&self, key: &str, f: impl FnOnce(&InstanceTrust) -> R) -> R {
+        let _guard = self.lock();
+        f(&self.trust(key))
+    }
+
+    /// What this host offers a package (its runtime and parts).
+    pub fn profile(&self) -> &nsh_package::HostProfile {
+        &self.profile
+    }
+
     // ---- the cache ----
 
     /// The description of the cached package, if its file is there.
