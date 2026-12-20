@@ -1,7 +1,15 @@
 import { Scroll, Text, View, computed, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Each, If } from '../core/control';
-import { WIDE_MIN, byLook, look, mobileLook, paneWidth } from '../core/env';
+import {
+  PaneContext,
+  WIDE_MIN,
+  byLook,
+  currentPane,
+  look,
+  mobileLook,
+} from '../core/env';
+import { splitAtFold } from '../core/fold';
 import { SurfaceContext } from '../core/surface';
 import { ShellScopeContext, claimTitle } from '../core/shell';
 import type { ShellScope } from '../core/shell';
@@ -111,6 +119,9 @@ const WIDE_FRAME = byLook({
   macos: 'flex-1 flex-row',
   windows: 'flex-1 flex-row',
 });
+/** Over a fold, the narrowest side that still takes a list or a detail. */
+const FOLD_SIDE_MIN = 260;
+
 /**
  * A list of records and the detail of the chosen one: side by side in a
  * wide pane, one after the other with a back button in a narrow one.
@@ -125,7 +136,14 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   };
   const selected = () =>
     props.items.find((item) => props.getKey(item) === selectedKey()) ?? null;
-  const wide = () => paneWidth() >= WIDE_MIN;
+  const pane = currentPane();
+  // Over a fold the list and the detail take a side each, however wide the
+  // pane: the fold never runs through either.
+  const folded = computed(() => {
+    const fold = pane.fold();
+    return fold ? splitAtFold(pane.width(), fold, 0, FOLD_SIDE_MIN) : null;
+  });
+  const wide = () => folded() !== null || pane.width() >= WIDE_MIN;
   // The empty state replaces the list, which is then not there to ask for
   // the first page: the page asks instead.
   loadFirstPage({
@@ -276,9 +294,20 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     </Each>
   );
 
+  // Over a fold each side is a pane of its own, with no fold in it; side by
+  // side without one, both follow the page's pane as before.
+  const listPane = {
+    width: () => folded()?.leading ?? pane.width(),
+    fold: () => (folded() ? null : pane.fold()),
+  };
+  const detailPane = {
+    width: () => folded()?.trailing ?? pane.width(),
+    fold: () => (folded() ? null : pane.fold()),
+  };
+
   // `If`, not a ternary: a ternary would rebuild the layout (and lose the
   // search text, focus and scroll) on every pane resize, `If` only when it
-  // crosses `WIDE_MIN`.
+  // crosses between one column and two.
   return (
     <View class="flex-1 self-stretch">
       <If
@@ -310,65 +339,75 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       >
         <ShellScopeContext.Provider value={column}>
           <View class={WIDE_FRAME}>
-            <View class="w-90 border-r border-hairline">
-              <Scroll
-                class="flex-1"
-                contentClass="pt-[env(safe-area-inset-top)]"
-              >
-                <View class="gap-4 p-5">
-                  <Row justify="between" align="start">
-                    <SidebarToggleButton />
-                    {nav?.canGoBack() ? (
-                      <View class="-ml-2">
-                        <IconButton
-                          icon={
-                            look === 'android' || look === 'windows'
-                              ? IconArrowLeft
-                              : IconChevronLeft
-                          }
-                          label={label('back')}
-                          onPress={nav.back}
-                        />
-                      </View>
-                    ) : null}
-                    <View class="flex-1 gap-1 pt-1">
-                      <HeadingText
-                        level={1}
-                        class={`${TITLE.section} text-foreground`}
-                      >
-                        {props.title}
-                      </HeadingText>
-                      {props.description ? (
-                        <Text class={`${BODY.body} text-muted-foreground`}>
-                          {props.description}
-                        </Text>
+            <View
+              class={`border-r border-hairline ${folded() ? '' : 'w-90'}`}
+              style={folded() ? { width: folded()?.leading } : undefined}
+            >
+              <PaneContext.Provider value={listPane}>
+                <Scroll
+                  class="flex-1"
+                  contentClass="pt-[env(safe-area-inset-top)]"
+                >
+                  <View class="gap-4 p-5">
+                    <Row justify="between" align="start">
+                      <SidebarToggleButton />
+                      {nav?.canGoBack() ? (
+                        <View class="-ml-2">
+                          <IconButton
+                            icon={
+                              look === 'android' || look === 'windows'
+                                ? IconArrowLeft
+                                : IconChevronLeft
+                            }
+                            label={label('back')}
+                            onPress={nav.back}
+                          />
+                        </View>
                       ) : null}
-                    </View>
-                    {props.actions ?? null}
-                  </Row>
-                  <SurfaceContext.Provider
-                    value={mobileLook ? 'background' : 'window'}
-                  >
-                    {list(true)}
-                  </SurfaceContext.Provider>
-                </View>
-              </Scroll>
-            </View>
-            <View class="flex-1">
-              <If
-                when={selected() !== null}
-                else={
-                  <View class="flex-1 items-center justify-center">
-                    <EmptyState
-                      title={label('nothingSelected')}
-                      description={label('nothingSelectedDescription')}
-                      compact
-                    />
+                      <View class="flex-1 gap-1 pt-1">
+                        <HeadingText
+                          level={1}
+                          class={`${TITLE.section} text-foreground`}
+                        >
+                          {props.title}
+                        </HeadingText>
+                        {props.description ? (
+                          <Text class={`${BODY.body} text-muted-foreground`}>
+                            {props.description}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {props.actions ?? null}
+                    </Row>
+                    <SurfaceContext.Provider
+                      value={mobileLook ? 'background' : 'window'}
+                    >
+                      {list(true)}
+                    </SurfaceContext.Provider>
                   </View>
-                }
-              >
-                {detail()}
-              </If>
+                </Scroll>
+              </PaneContext.Provider>
+            </View>
+            <View
+              class="flex-1"
+              style={folded() ? { marginLeft: folded()?.gutter } : undefined}
+            >
+              <PaneContext.Provider value={detailPane}>
+                <If
+                  when={selected() !== null}
+                  else={
+                    <View class="flex-1 items-center justify-center">
+                      <EmptyState
+                        title={label('nothingSelected')}
+                        description={label('nothingSelectedDescription')}
+                        compact
+                      />
+                    </View>
+                  }
+                >
+                  {detail()}
+                </If>
+              </PaneContext.Provider>
             </View>
           </View>
         </ShellScopeContext.Provider>

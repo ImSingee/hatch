@@ -34,6 +34,7 @@ import {
   readWidgetRefreshable,
   readWidgetRefreshed,
   readWidgetStarted,
+  readWindowChanged,
 } from '../app/host/contract';
 import { platformUiCapabilities } from '../scripts/prepare';
 
@@ -386,6 +387,46 @@ describe('host contract', () => {
       { path: `/${'a'.repeat(4096)}` },
     ])
       expect(() => readLinkOpen(bad)).toThrow(HostContractError);
+  });
+
+  it('reads the 1.7 folds, and drops the ones it cannot lay out around', () => {
+    expect(
+      readHello(hello({ min: 1, max: 1 }, ['window'])).capabilities,
+    ).toEqual(['window']);
+    const fold = {
+      bounds: { x: 415, y: 0, width: 20, height: 900 },
+      orientation: 'vertical',
+      state: 'halfOpened',
+      occludes: false,
+    };
+    expect(readWindowChanged({ folds: [fold], extra: 1 })).toEqual({
+      folds: [fold],
+    });
+    expect(readWindowChanged({ folds: [] })).toEqual({ folds: [] });
+    // A fold running a way this version does not know is left out; a state
+    // it does not know lays out as a flat one.
+    expect(
+      readWindowChanged({
+        folds: [
+          { ...fold, orientation: 'diagonal' },
+          { ...fold, state: 'tented' },
+        ],
+      }),
+    ).toEqual({ folds: [{ ...fold, state: 'flat' }] });
+    for (const bad of [
+      null,
+      {},
+      { folds: {} },
+      { folds: [null] },
+      { folds: Array.from({ length: 9 }, () => fold) },
+      { folds: [{ ...fold, bounds: { x: 1, y: 0, width: -1, height: 9 } }] },
+      { folds: [{ ...fold, bounds: { x: 'a', y: 0, width: 1, height: 9 } }] },
+      { folds: [{ ...fold, bounds: { ...fold.bounds, x: 1e9 } }] },
+      { folds: [{ ...fold, bounds: { ...fold.bounds, y: Number.NaN } }] },
+      { folds: [{ ...fold, orientation: 7 }] },
+      { folds: [{ ...fold, occludes: 'no' }] },
+    ])
+      expect(() => readWindowChanged(bad)).toThrow(HostContractError);
   });
 
   it('reads the 1.4 answers, from a host that answers sign-out with nothing', () => {

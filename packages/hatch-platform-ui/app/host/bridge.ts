@@ -36,6 +36,7 @@ import {
   readWidgetRefreshable,
   readWidgetRefreshed,
   readWidgetStarted,
+  readWindowChanged,
 } from './contract';
 import type {
   AppsAttachRequest,
@@ -225,6 +226,21 @@ export async function connectHost(): Promise<HostApi> {
         },
       }
     : null;
+  const window: HostApi['window'] = can('window')
+    ? {
+        onChanged(listener) {
+          return host.on(HOST_EVENTS.windowChanged, (payload) => {
+            try {
+              listener(readWindowChanged(payload));
+            } catch (error) {
+              console.warn(
+                `platform-ui: ignored a window change: ${String(error)}`,
+              );
+            }
+          });
+        },
+      }
+    : null;
   const call = async (name: string, request: unknown) =>
     host.call(name, request, { timeout: INSTANCE_CALL_TIMEOUT_MS });
   const instances: HostApi['instances'] = can('instances')
@@ -285,6 +301,7 @@ export async function connectHost(): Promise<HostApi> {
     widgets,
     push,
     links,
+    window,
     instances,
     chooseInstance: can('instances.choose')
       ? async () =>

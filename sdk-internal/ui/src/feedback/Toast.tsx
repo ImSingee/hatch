@@ -7,7 +7,7 @@ import {
   type ToastEntry,
 } from 'nsh/base';
 import { Each } from '../core/control';
-import { byLook, look, mobileLook, paneSize } from '../core/env';
+import { byLook, look, mobileLook, paneWidth, sizeOf } from '../core/env';
 import { FOCUS_RING } from '../core/styles';
 import { bottomBarShown } from '../navigation/nav-context';
 import type { Action } from '../core/types';
@@ -239,7 +239,8 @@ function ToastCard(props: { entry: () => ToastEntry }): JSX.Element {
 
 /** Where toasts show. `mount` renders it; Apps do not. */
 export function ToastRegion(): JSX.Element {
-  const compact = () => paneSize() === 'compact';
+  // Over the whole surface, whatever panes it is split into.
+  const compact = () => sizeOf(paneWidth()) === 'compact';
   // On iOS and Android toasts rise above an `AppShell`'s bottom bar.
   const clear = () => mobileLook && bottomBarShown();
   return (

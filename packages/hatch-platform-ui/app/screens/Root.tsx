@@ -22,15 +22,20 @@ import {
   signal,
 } from '@hatch/ui';
 import type { LibraryLabels } from '@hatch/ui';
-import { cleanup, platform, untracked } from 'nsh';
+import { cleanup, computed, platform, untracked, windowSize } from 'nsh';
+import type { PaneFold } from '@hatch/ui/surfaces';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
 import type { HostApi } from '../host/api';
 import { HostContractError } from '../host/contract';
-import type { HostSession } from '../host/contract';
+import type { HostFold, HostSession } from '../host/contract';
 import { Agent } from './Agent';
-import { Apps } from './Apps';
+import { Apps, appActions } from './Apps';
+import type { AppActions, BesideControl } from './Apps';
+import { createApps } from './apps-state';
+import type { AppsState } from './apps-state';
+import { BesideApp, BesideLayout, besideSplit, surfaceFold } from './Beside';
 import { Desk } from './Desk';
 import { ChooseInstance, Instances } from './Instances';
 import { createLanguage } from './language-state';
@@ -57,6 +62,18 @@ function oncePerToken(report: (token: string) => void) {
   };
 }
 
+/** `make()` the first time `get` is called, the same value after; `made`
+ * without making it. */
+function lazily<T>(make: () => T): { get: () => T; made: () => T | null } {
+  let value: T | null = null;
+  return {
+    get: () => {
+      value ??= make();
+      return value;
+    },
+    made: () => value,
+  };
+}
 /** The screens for one user on one instance: built again when the host
  * signs in as someone else or to another instance. A new token for the
  * same user (`token()`) keeps them. */
@@ -64,6 +81,9 @@ function Signed(props: {
   host: HostApi;
   session: NonNullable<HostSession>;
   token: () => string;
+  /** The window's width, and the fold across it (1.7). */
+  width: () => number;
+  fold: () => PaneFold | null;
 }) {
   const { host, session } = props;
   const expired = oncePerToken((token) =>
@@ -184,77 +204,141 @@ function Signed(props: {
         }
       }),
     );
+  // The Apps' state, shared with the App beside the sections: made when
+  // Apps first shows, as the section's own state was.
+  /** The App beside the sections, by id ("Open beside"): one at a time. */
+  const besideId = signal<string | null>(null);
+  const apps = lazily((): { state: AppsState; actions: AppActions } => {
+    const state = createApps(ctx);
+    const actions = appActions(ctx, state);
+    return {
+      state,
+      actions: {
+        ...actions,
+        // Closed by the user, from its row or beside: no longer beside.
+        // (One the host ended stays, saying why, as in Apps.)
+        close: (app) => {
+          if (untracked(besideId) === app.id) besideId.set(null);
+          actions.close(app);
+        },
+      },
+    };
+  });
+  const appsOf = apps.get;
+  cleanup(() => apps.made()?.state.dispose());
+  const beside: BesideControl = {
+    appId: besideId,
+    open: (app) => {
+      besideId.set(app.id);
+      appsOf().state.open(app);
+    },
+    clear: () => besideId.set(null),
+    room: () => besideSplit(props.width(), props.fold()) !== null,
+  };
+  const besideApp = () => {
+    const id = besideId();
+    const made = apps.made();
+    if (id === null || !made) return null;
+    const { state } = made;
+    return (
+      [...state.apps(), ...state.departed()].find((app) => app.id === id) ??
+      null
+    );
+  };
+  const split = computed(() =>
+    besideApp() ? besideSplit(props.width(), props.fold()) : null,
+  );
   const unread = () => notifications.unread();
-  // A tab bar on phones, a sidebar on wide panes, as each platform has it.
+  // A tab bar on phones, a sidebar on wide panes, as each platform has it;
+  // an App beside them where the window has room.
   return (
-    <AppShell
-      title={t('app.name')}
-      value={section()}
-      onChange={(id) => section.set(id)}
-      sections={[
-        {
-          id: 'desk',
-          label: t('desk.title'),
-          icon: IconDashboard,
-          content: () => (
-            <Desk
-              ctx={ctx}
-              openApp={openApp}
-              opening={dashboardOpening}
-              onOpening={() => dashboardOpening.set(null)}
-            />
-          ),
-        },
-        {
-          id: 'agent',
-          label: t('agent.title'),
-          icon: IconMessages,
-          content: () => (
-            <Agent
-              ctx={ctx}
-              opening={chatOpening}
-              onOpening={() => chatOpening.set(null)}
-            />
-          ),
-        },
-        {
-          id: 'apps',
-          label: t('apps.title'),
-          icon: IconApps,
-          content: () => (
-            <Apps
-              ctx={ctx}
-              request={request}
-              details={appDetails}
-              onDetails={() => appDetails.set(null)}
-            />
-          ),
-        },
-        {
-          id: 'notifications',
-          label: t('notifications.title'),
-          icon: IconBell,
-          // The count every device shares; more than 99 shows as 99+.
-          badge:
-            unread() > 99 ? '99+' : unread() > 0 ? String(unread()) : undefined,
-          content: () => (
-            <Notifications
-              ctx={ctx}
-              state={notifications}
-              openApp={openApp}
-              opening={pushOpened}
-              onOpening={() => pushOpened.set(null)}
-            />
-          ),
-        },
-        {
-          id: 'me',
-          label: t('me.title'),
-          icon: IconUser,
-          content: () => <Me ctx={ctx} language={language} />,
-        },
-      ]}
-    />
+    <BesideLayout
+      width={props.width}
+      fold={props.fold}
+      split={split}
+      column={() => (
+        <BesideApp
+          app={besideApp}
+          actions={appsOf().actions}
+          hide={beside.clear}
+        />
+      )}
+    >
+      <AppShell
+        title={t('app.name')}
+        value={section()}
+        onChange={(id) => section.set(id)}
+        sections={[
+          {
+            id: 'desk',
+            label: t('desk.title'),
+            icon: IconDashboard,
+            content: () => (
+              <Desk
+                ctx={ctx}
+                openApp={openApp}
+                opening={dashboardOpening}
+                onOpening={() => dashboardOpening.set(null)}
+              />
+            ),
+          },
+          {
+            id: 'agent',
+            label: t('agent.title'),
+            icon: IconMessages,
+            content: () => (
+              <Agent
+                ctx={ctx}
+                opening={chatOpening}
+                onOpening={() => chatOpening.set(null)}
+              />
+            ),
+          },
+          {
+            id: 'apps',
+            label: t('apps.title'),
+            icon: IconApps,
+            content: () => (
+              <Apps
+                ctx={ctx}
+                apps={appsOf}
+                beside={beside}
+                request={request}
+                details={appDetails}
+                onDetails={() => appDetails.set(null)}
+              />
+            ),
+          },
+          {
+            id: 'notifications',
+            label: t('notifications.title'),
+            icon: IconBell,
+            // The count every device shares; more than 99 shows as 99+.
+            badge:
+              unread() > 99
+                ? '99+'
+                : unread() > 0
+                  ? String(unread())
+                  : undefined,
+            content: () => (
+              <Notifications
+                ctx={ctx}
+                state={notifications}
+                openApp={openApp}
+                opening={pushOpened}
+                onOpening={() => pushOpened.set(null)}
+              />
+            ),
+          },
+          {
+            id: 'me',
+            label: t('me.title'),
+            icon: IconUser,
+            content: () => <Me ctx={ctx} language={language} />,
+          },
+        ]}
+      />
+    </BesideLayout>
   );
 }
 
@@ -292,6 +376,12 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
       }) satisfies Required<LibraryLabels>,
   );
   const state = signal<State>({ kind: 'connecting' });
+  /** The folds across the surface, as the host last reported them (1.7):
+   * kept for the engine's life, since the host reports them once after
+   * `hello` and then only when they change. */
+  const folds = signal<readonly HostFold[]>([]);
+  const width = () => windowSize().width;
+  const fold = computed(() => surfaceFold(folds(), width()));
   /** Stops the current attempt: its session listener, and its answers. */
   const attempt = { stop: () => undefined as void };
   /**
@@ -315,6 +405,8 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   const connect = () => {
     attempt.stop();
     state.set({ kind: 'connecting' });
+    // The host reports them again after the next `hello`.
+    folds.set([]);
     let current = true;
     let unlisten = () => undefined as void;
     attempt.stop = () => {
@@ -333,8 +425,13 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
           changed = true;
           ready(host, session);
         });
+        const unfold =
+          host.window?.onChanged((event) => {
+            if (current) folds.set(event.folds);
+          }) ?? (() => undefined);
         unlisten = () => {
           remove();
+          unfold();
         };
         const session = await host.session();
         if (current && !changed) ready(host, session);
@@ -386,6 +483,8 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
               <Signed
                 host={current.host}
                 session={current.session}
+                width={width}
+                fold={fold}
                 token={() => {
                   // A new token for the same user and instance only: once
                   // the host switches, this instance never sees another's.
