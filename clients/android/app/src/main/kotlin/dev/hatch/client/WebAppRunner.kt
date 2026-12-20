@@ -41,8 +41,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * The WebView profiles of web App sessions: one each, named
  * `hatch-web-<random>`, so no two views and no other WebView of the app
- * share cookies or storage, and deleted when the session ends. Use on the
- * main thread.
+ * share cookies or storage. A session's cookies and storage go when it
+ * ends, its profile at the next launch. Use on the main thread.
  */
 object WebProfiles {
     private const val PREFIX = "hatch-web-"
@@ -59,8 +59,18 @@ object WebProfiles {
         return name
     }
 
-    /** Deletes [name] once no view uses it; one still in use is left for the next launch's sweep. */
-    fun delete(name: String) {
+    /**
+     * Ends [name]'s browser session: its cookies and storage go at once. The
+     * profile itself is deleted by the next launch's sweep: WebView keeps a
+     * profile a view used in use for the rest of the process.
+     */
+    fun clear(name: String) {
+        val profile = ProfileStore.getInstance().getProfile(name) ?: return
+        profile.cookieManager.removeAllCookies(null)
+        profile.webStorage.deleteAllData()
+    }
+
+    private fun delete(name: String) {
         try {
             ProfileStore.getInstance().deleteProfile(name)
         } catch (_: IllegalStateException) {
@@ -176,8 +186,7 @@ class WebAppRunner(
         webView.webChromeClient = null
         release(webView)
         webView.destroy()
-        // After the view is gone: a profile in use cannot be deleted.
-        main.post { WebProfiles.delete(profile) }
+        WebProfiles.clear(profile)
     }
 
     // The App's web player takes the instance's theme itself.
