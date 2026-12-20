@@ -77,11 +77,13 @@ for revocations in a copy without the builds accepted since, so a newer
 build waiting for the next start does not stop it. A package that fails a
 check, or does not call `hello` (an error first, a major the host does not
 serve, or nothing within 20 seconds), runs no more and is not downloaded
-again until the instance serves another or the built-in copy changes
-(`refused.json`, keyed on the built-in copy's digest). A package larger than
-64 MiB is refused before it downloads. Only NSH's verdict refuses a package:
-a file the store could not read stays cached and is tried again, and a
-running package that can no longer be checked counts as revoked. `<key>` is
+again until the instance serves another or the host changes
+(`refused.json`, keyed on a digest of the built-in copy, its grant and the
+`LC_UUID` of the host's own code, so any new build of the app tries again).
+A package larger than 64 MiB is refused before it downloads. Only NSH's
+verdict refuses a package: a file the store could not read stays cached and
+is tried again, and a running package that can no longer be checked stops
+(counts as revoked) without being refused. `<key>` is
 the SHA-256 of the instance's origin; directories the first build named by
 a shorter hash are moved on launch. Removing an instance first waits for
 its refresh under way, then deletes all four. Me → This app → Interface version tells the copies apart: the
@@ -102,9 +104,11 @@ the background minutes off screen, on sign-out and when the engine stops.
   sign-out deletes.
 - A `web` App runs in a web view with a store nothing keeps. It signs in
   with a handoff of its own (`AuthService.CreateHandoff`) posted into that
-  view, then loads `/app/<slug>/embed/`. `WebSurface` keeps it there: other
-  pages of the instance are blocked, other sites open in the browser, and
-  the sign-in page ends the session.
+  view, then loads `/app/<slug>/embed/`. `WebSurface` keeps the page there:
+  it cannot go to another page of the instance (frames inside it may load
+  the instance's pages, as in the Mobile app), other sites open in the
+  browser, and the sign-in page ends the session. Its dialogs show only
+  while it is on screen.
 
 ## Tests
 

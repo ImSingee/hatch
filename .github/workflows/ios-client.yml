@@ -12,7 +12,7 @@ on:
   push:
     branches: [master]
   pull_request:
-    branches: [main, master]
+    branches: [master]
     paths:
       - 'clients/ios/**'
       - 'mobile/native/**'

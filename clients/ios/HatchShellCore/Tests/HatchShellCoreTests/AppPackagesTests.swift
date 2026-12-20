@@ -11,7 +11,8 @@ final class AppPackagesTests: XCTestCase {
     /// The instance's side: GetApp, GetAppRuntimeTrust and GetAppPackage.
     final class Source: AppPackageSource, @unchecked Sendable {
         let trust = FakeSource()
-        var package = FakePackage(build: 1, id: "dev.hatch.app.notes")
+        var package = FakePackage(build: 1, id: "dev.hatch.app.a1")
+        var appId = "a1"
         var deployment = "d1"
         var downloadError: Error?
         var gate: Gate?
@@ -19,7 +20,7 @@ final class AppPackagesTests: XCTestCase {
 
         var app: AppDescription {
             AppDescription(
-                appId: "a1", slug: "notes", name: "Notes", runtime: "native", packageBuild: Int(package.build),
+                appId: appId, slug: "notes", name: "Notes", runtime: "native", packageBuild: Int(package.build),
                 deploymentId: deployment, rpcMethods: [:], hasData: false)
         }
 
@@ -62,7 +63,7 @@ final class AppPackagesTests: XCTestCase {
     }
 
     func open() async throws -> OpenedPackage {
-        try await packages.open(source.app, source: source).package
+        try await packages.open("a1", source.app, source: source).package
     }
 
     func code(_ body: () async throws -> Void) async -> String? {
@@ -90,6 +91,36 @@ final class AppPackagesTests: XCTestCase {
         let kept = try FileManager.default.contentsOfDirectory(
             atPath: root.appendingPathComponent("apps/a1").path)
         XCTAssertEqual(kept, ["2.nshpkg"])
+    }
+
+    func testAnAppIdFromTheInstanceNeverBecomesAPathOutsideTheCache() async throws {
+        // Something beside the cache that a prune must not reach.
+        let victim = root.appendingPathComponent("victim")
+        try FileManager.default.createDirectory(at: victim, withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: victim.appendingPathComponent("instances.json"))
+        source.appId = "../victim"
+        let described = await code { _ = try await self.open() }
+        let requested = await code { _ = try await self.packages.open("../victim", self.source.app, source: self.source) }
+        XCTAssertEqual(described, "not_found")
+        XCTAssertEqual(requested, "not_found")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: victim.path), ["instances.json"])
+        XCTAssertFalse(source.calls.contains("download"))
+    }
+
+    func testAPackageSignedForAnotherAppDoesNotOpen() async throws {
+        for id in ["dev.hatch.app.a2", "dev.hatch.app.platform-ui"] {
+            source.package.id = id
+            let refused = await code { _ = try await self.open() }
+            XCTAssertEqual(refused, "untrusted_package", id)
+        }
+        source.package.id = "dev.hatch.app.a1"
+        _ = try await open()
+    }
+
+    func testNamesTheNshAppIdAsTheInstanceSigns() {
+        XCTAssertEqual(AppPackages.nshAppId("habit-tracker"), "dev.hatch.app.habitx2dtracker")
+        XCTAssertEqual(AppPackages.nshAppId("box"), "dev.hatch.app.box78")
+        XCTAssertEqual(AppPackages.nshAppId("01m8f6110hdf7rm7hbgrh239ae"), "dev.hatch.app.01m8f6110hdf7rm7hbgrh239ae")
     }
 
     func testACachedPackageWhoseKeyWasRevokedIsReplacedByTheReSignedOne() async throws {
@@ -124,7 +155,7 @@ final class AppPackagesTests: XCTestCase {
         source.gate = gate
         let packages = packages!
         let source = source!
-        let load = Task { try await packages.open(source.app, source: source) }
+        let load = Task { try await packages.open("a1", source.app, source: source) }
         await gate.waiting()
         let removed = expectation(description: "removed")
         let early = expectation(description: "removed before the load ended")

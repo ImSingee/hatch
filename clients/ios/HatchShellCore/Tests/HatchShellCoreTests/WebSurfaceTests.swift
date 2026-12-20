@@ -79,6 +79,15 @@ final class WebSurfaceTests: XCTestCase {
         let origin = Self.origin
         XCTAssertEqual(app.decideLoad("\(origin)/app/notes/embed/#/detail", isTopFrame: true, type: .click), .load)
         XCTAssertEqual(app.decideLoad("\(origin)/app/notes/embed/page.html?x=1", isTopFrame: true, type: .click), .load)
+        // A path that climbs out of the App's page is resolved first, however
+        // its dots and slashes are written.
+        for escaped in ["/app/notes/embed/../../../settings", "/app/notes/embed/%2e%2e/%2E%2E/%2e%2e/settings",
+            "/app/notes/embed/..%2f..%2f..%2fsettings", "/app/notes/embed%2F..%2F..%2F..%2Fsettings", "/app/notes/embed/%252e%252e/x"]
+        {
+            XCTAssertEqual(app.decideLoad("\(origin)\(escaped)", isTopFrame: true, type: .click), .block, escaped)
+        }
+        XCTAssertEqual(app.decideLoad("\(origin)/app/notes/embed/a/../b", isTopFrame: true, type: .click), .load)
+        XCTAssertEqual(app.decideLoad("\(origin)/app/notes/embed/%2e%2e/%2e%2e/%2e%2e/login", isTopFrame: true, type: .click), .expired)
         for page in ["\(origin)/app/reading#/books/7", "\(origin)/agent/s1", "\(origin)/api/rpc", "\(origin)/dashboard"] {
             XCTAssertEqual(app.decideLoad(page, isTopFrame: true, type: .click), .block, page)
         }

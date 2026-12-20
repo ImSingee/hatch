@@ -181,7 +181,7 @@ public final class PlatformEngineHost {
         case .appsOpen:
             guard let request = AppOpenRequest.read(input) else { throw Refusal(message: "apps.open needs an App id.") }
             guard let apps else {
-                return AppSessions.answer(AppOpenFailure(AppOpenFailure.signedOut, "No App runs here."))
+                return AppSessions.answer(AppOpenFailure.signedOut("No App runs here."))
             }
             return await apps.open(request)
         case .appsAttach:

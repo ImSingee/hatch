@@ -212,14 +212,15 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
 
     // MARK: - The page's dialogs
 
-    /// Shows the App's own dialog over the app, one at a time; a frame of
-    /// another site, or a dialog while one is on show, gets the answer of
-    /// one dismissed.
+    /// Shows the App's own dialog over the app, one at a time, while the
+    /// App is on screen; a frame of another site, a dialog while one is on
+    /// show or one from an App the user does not see (its surface hidden in
+    /// the platform UI) gets the answer of one dismissed.
     private func present(
         _ message: String, frame: WKFrameInfo, field: String?? = nil, confirm: Bool,
         done: @escaping (_ ok: Bool, _ text: String?) -> Void
     ) {
-        guard !stopped, dialog == nil, frame.isMainFrame, policy.ownPath(frame.request.url?.absoluteString ?? "") != nil,
+        guard !stopped, dialog == nil, isOnScreen, frame.isMainFrame, policy.ownPath(frame.request.url?.absoluteString ?? "") != nil,
             var top = webView.window?.rootViewController
         else { return done(false, nil) }
         while let presented = top.presentedViewController { top = presented }

@@ -58,12 +58,16 @@ public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
 
     public static let notFound = "not_found"
     public static let notDeployed = "not_deployed"
-    public static let noFrontend = "no_frontend"
     public static let unsupportedRuntime = "unsupported_runtime"
     public static let packageUnavailable = "package_unavailable"
     public static let untrustedPackage = "untrusted_package"
     public static let incompatiblePackage = "incompatible_package"
-    public static let signedOut = "signed_out"
+
+    /// Why no App opens once the user signed out (or the engine stops): the
+    /// contract has no code of its own for it, and the UI is going away.
+    public static func signedOut(_ message: String) -> AppOpenFailure {
+        AppOpenFailure(packageUnavailable, message)
+    }
 
     /// The instance's `GetApp` failed.
     public static func describing(_ error: Error) -> AppOpenFailure {
@@ -72,7 +76,7 @@ public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
         }
         switch error.code {
         case "not_found", "permission_denied", "invalid_argument": return AppOpenFailure(notFound, error.message)
-        case "unauthenticated": return AppOpenFailure(signedOut, error.message)
+        case "unauthenticated": return signedOut(error.message)
         default: return AppOpenFailure(packageUnavailable, error.message)
         }
     }
@@ -84,7 +88,9 @@ public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
             throw AppOpenFailure(notDeployed, "The App has no live deployment.")
         }
         switch app.runtime {
-        case nil: throw AppOpenFailure(noFrontend, "The App's live deployment has no frontend.")
+        // The UI checks this before it asks; a deployment that changed
+        // since has, for the contract, nothing live to run.
+        case nil: throw AppOpenFailure(notDeployed, "The App's live deployment has no frontend.")
         case "native", "web": return app.runtime!
         case let other?: throw AppOpenFailure(unsupportedRuntime, "This app cannot show a \(other) frontend.")
         }
@@ -204,7 +210,7 @@ public final class AppSessions {
     /// one once it started. Opens of the same App and surface share one
     /// start.
     public func open(_ request: AppOpenRequest) async -> [String: Any] {
-        guard !stopped else { return Self.answer(AppOpenFailure(AppOpenFailure.signedOut, "Signed out.")) }
+        guard !stopped else { return Self.answer(AppOpenFailure.signedOut("Signed out.")) }
         // Desk widgets (1.2) run from a later version of this app.
         guard request.surface == "app" else {
             return Self.answer(
@@ -229,13 +235,13 @@ public final class AppSessions {
             return Self.answer(failure)
         } catch {
             // Cancelled by `endAll`, or failed meanwhile: either way ended.
-            if stopped { return Self.answer(AppOpenFailure(AppOpenFailure.signedOut, "Signed out.")) }
+            if stopped { return Self.answer(AppOpenFailure.signedOut("Signed out.")) }
             return Self.answer(AppOpenFailure(AppOpenFailure.packageUnavailable, String(describing: error)))
         }
         // The engine stopped while it started: answered to no one.
         guard !stopped else {
             runner.stop()
-            return Self.answer(AppOpenFailure(AppOpenFailure.signedOut, "Signed out."))
+            return Self.answer(AppOpenFailure.signedOut("Signed out."))
         }
         sessions[id] = Session(id: id, key: key, runner: runner)
         byKey[key] = id
@@ -276,7 +282,8 @@ public final class AppSessions {
     /// A `HatchAppSurface` got its `viewId`: an `apps.attach` waiting for
     /// it shows its session there now.
     public func register(_ slot: AppSurfaceSlot, viewId: String) {
-        slots = slots.filter { $0.value.slot != nil }
+        // A surface whose view id changed no longer answers to the old one.
+        slots = slots.filter { $0.value.slot != nil && $0.value.slot !== slot }
         slots[viewId] = WeakSlot(slot)
         for waiter in waiting.removeValue(forKey: viewId) ?? [] {
             guard sessions[waiter.sessionId] != nil else {
@@ -340,8 +347,9 @@ public final class AppSessions {
     }
 
     public func setAppActive(_ active: Bool) {
+        let returning = active && !appActive
         appActive = active
-        refreshVisibility()
+        refreshVisibility(returning: returning)
     }
 
     public func setBackgroundMinutes(_ minutes: Int) {
@@ -354,19 +362,27 @@ public final class AppSessions {
     /// the host hears of, and at least every 30 seconds while a session
     /// runs (a surface hidden inside the UI says nothing).
     public func refreshVisibility() {
+        refreshVisibility(returning: false)
+    }
+
+    /// `returning`: the app is active again after the background, where iOS
+    /// may have suspended it. Its timer did not run then, so sessions that
+    /// waited past the background minutes end before any is shown again.
+    /// Otherwise what is on screen now is read first: a session the user
+    /// went back to inside the UI (which says nothing) is not overdue.
+    private func refreshVisibility(returning: Bool) {
         guard !stopped else { return }
         let at = now()
-        // Overdue first: a suspended app runs no timer, and showing a
-        // session again would forget how long it waited.
-        for key in ledger.stopWaiting(now: at).stopped {
-            if let id = byKey[key] { end(id, reason: Reason.closed) }
-        }
+        if returning { endOverdue(at) }
+        guard !stopped else { return }
         let shown = appActive ? Set(sessions.values.filter { $0.runner.isOnScreen }.map(\.id)) : []
         for session in sessions.values where shown.contains(session.id) != visible.contains(session.id) {
             session.runner.visibilityChanged(shown.contains(session.id))
         }
         visible = shown
         ledger.setVisible(Set(shown.compactMap { sessions[$0]?.key }), now: at)
+        if !returning { endOverdue(at) }
+        guard !stopped else { return }
         let nextDue = ledger.stopWaiting(now: at).nextDue
         timer?.cancel()
         timer = nil
@@ -380,6 +396,12 @@ public final class AppSessions {
         timer = Task { [weak self] in
             do { try await sleep(wait) } catch { return }
             self?.refreshVisibility()
+        }
+    }
+
+    private func endOverdue(_ at: ContinuousClock.Instant) {
+        for key in ledger.stopWaiting(now: at).stopped {
+            if let id = byKey[key] { end(id, reason: Reason.closed) }
         }
     }
 }

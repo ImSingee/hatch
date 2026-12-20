@@ -28,14 +28,37 @@ public final class AppPackages {
         self.trust = trust
     }
 
-    /// The live package of `app` (described by `GetApp`), opened in the
-    /// trust store, and the description of the deployment it came from.
-    /// Throws `AppOpenFailure`, or `CancellationError` once the task was
-    /// cancelled or the instance removed.
-    public func open(_ app: AppDescription, source: AppPackageSource) async throws
+    /// The NSH app id a Hatch App's packages are signed for: the App id
+    /// with every character but `[a-wyz0-9]` written as `x` and two hex
+    /// digits, so the mapping is reversible (`src/app-native-config.ts`).
+    public static func nshAppId(_ appId: String) -> String {
+        var encoded = ""
+        for scalar in appId.unicodeScalars {
+            if ("a"..."w").contains(scalar) || scalar == "y" || scalar == "z" || ("0"..."9").contains(scalar) {
+                encoded.unicodeScalars.append(scalar)
+            } else {
+                for byte in String(scalar).utf8 { encoded += "x" + String(format: "%02x", byte) }
+            }
+        }
+        return "dev.hatch.app.\(encoded)"
+    }
+
+    /// The live package of the App `appId` (described by `GetApp` as `app`),
+    /// opened in the trust store, and the description of the deployment it
+    /// came from. The id is the one the caller asked for: a description of
+    /// another App, an id that is not a plain one or a package signed for
+    /// another NSH app id never opens. Throws `AppOpenFailure`, or
+    /// `CancellationError` once the task was cancelled or the instance
+    /// removed.
+    public func open(_ appId: String, _ app: AppDescription, source: AppPackageSource) async throws
         -> (package: OpenedPackage, app: AppDescription)
     {
         guard !removed else { throw CancellationError() }
+        // The id names a directory of the cache: it is checked before any
+        // path is made of it.
+        guard AppScope.isAppId(appId), app.appId == appId else {
+            throw AppOpenFailure(AppOpenFailure.notFound, "The instance described another App.")
+        }
         underway += 1
         defer {
             underway -= 1
@@ -46,7 +69,7 @@ public final class AppPackages {
             }
         }
         do {
-            return try await load(app, source: source)
+            return try await load(appId, app, source: source)
         } catch let error as PackageRefused {
             throw AppOpenFailure.refused(error.description)
         } catch let error as AppOpenFailure {
@@ -64,7 +87,7 @@ public final class AppPackages {
         if removed || Task.isCancelled { throw CancellationError() }
     }
 
-    private func load(_ app: AppDescription, source: AppPackageSource) async throws
+    private func load(_ appId: String, _ app: AppDescription, source: AppPackageSource) async throws
         -> (package: OpenedPackage, app: AppDescription)
     {
         // A newer revocation list applies before any package opens.
@@ -72,11 +95,11 @@ public final class AppPackages {
         try ensure()
         try await trust.apply(material)
         try ensure()
-        let appId = app.appId
         let packages = directory.appendingPathComponent(appId, isDirectory: true)
         let cached = app.packageBuild.map { packages.appendingPathComponent("\($0).nshpkg") }
             .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
         let trust = trust
+        let expected = Self.nshAppId(appId)
         // A cached package the store refuses now (its key was revoked, a
         // newer build was accepted) is replaced by the live one, once.
         let loaded = try await PackageLoad.open(
@@ -106,7 +129,7 @@ public final class AppPackages {
                 if downloaded.deploymentId != app.deploymentId {
                     live = try await source.describe(appId)
                     try self.ensure()
-                    guard live.deploymentId == downloaded.deploymentId else {
+                    guard live.appId == appId, live.deploymentId == downloaded.deploymentId else {
                         throw AppOpenFailure(
                             AppOpenFailure.packageUnavailable, "The App changed while it opened. Try again.")
                     }
@@ -115,7 +138,13 @@ public final class AppPackages {
             },
             open: { file in
                 try self.ensure()
-                return try await trust.open(file)
+                let opened = try await trust.open(file)
+                // A package signed for another App (or the platform UI)
+                // would run with this App's scope.
+                guard opened.id == expected else {
+                    throw PackageRefused("package signed for `\(opened.id)`, not `\(expected)`")
+                }
+                return opened
             },
             discard: { try? FileManager.default.removeItem(at: $0) })
         try ensure()

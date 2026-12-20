@@ -80,20 +80,25 @@ final class AppLauncher: AppSessionLauncher {
             throw AppOpenFailure.describing(error)
         }
         try Task.checkCancellation()
+        // Everything below (cache paths, the App's scope) is keyed on the
+        // id the platform UI asked for: a description of another App ends
+        // the start.
+        guard app.appId == request.appId else {
+            throw AppOpenFailure(AppOpenFailure.notFound, "The instance described another App.")
+        }
         switch try AppOpenFailure.runtime(of: app) {
-        case "native": return try await native(app, route: request.route)
+        case "native": return try await native(request.appId, app, route: request.route)
         default: return try await web(app, route: request.route, end: end)
         }
     }
 
-    private func native(_ app: AppDescription, route: String) async throws -> AppSessionRunner {
-        let opened = try await packages.open(app, source: Source(client: client))
+    private func native(_ appId: String, _ app: AppDescription, route: String) async throws -> AppSessionRunner {
+        let opened = try await packages.open(appId, app, source: Source(client: client))
         guard let package = opened.package.handle as? NshPackage else {
             throw AppOpenFailure(AppOpenFailure.untrustedPackage, "The package was not opened by NSH.")
         }
         try Task.checkCancellation()
         let client = client
-        let appId = app.appId
         let shell = NativeAppRunner.Shell(
             themeJSON: { [weak self] in self?.themeJSON },
             unauthorized: { [weak self] in self?.unauthorized() },

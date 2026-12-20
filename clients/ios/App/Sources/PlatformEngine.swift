@@ -89,18 +89,26 @@ final class PlatformEngine: EngineEvents {
         self.apps = apps
         host.apps = apps
         apps.setAppActive(UIApplication.shared.applicationState != .background)
+        // The user's background minutes, read now and again on every return
+        // to the foreground (a failed read, or a change made elsewhere).
+        let readMinutes = { [weak apps] in
+            Task { @MainActor in
+                if let minutes = await launcher.backgroundMinutes() { apps?.setBackgroundMinutes(minutes) }
+            }
+        }
         let center = NotificationCenter.default
         for (name, active) in [
             (UIApplication.didEnterBackgroundNotification, false), (UIApplication.willEnterForegroundNotification, true),
         ] {
             observers.append(
                 center.addObserver(forName: name, object: nil, queue: .main) { [weak apps] _ in
-                    MainActor.assumeIsolated { apps?.setAppActive(active) }
+                    MainActor.assumeIsolated {
+                        apps?.setAppActive(active)
+                        if active { _ = readMinutes() }
+                    }
                 })
         }
-        Task { [weak apps] in
-            if let minutes = await launcher.backgroundMinutes() { apps?.setBackgroundMinutes(minutes) }
-        }
+        _ = readMinutes()
     }
 
     var role: HostContract.Role { host.role }

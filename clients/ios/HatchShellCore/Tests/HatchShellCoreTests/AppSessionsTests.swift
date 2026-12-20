@@ -178,7 +178,7 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertFalse(answered)
         // The start under way is cancelled: it goes no further.
         let answer = await late.value
-        XCTAssertEqual(code(answer), "signed_out")
+        XCTAssertEqual(code(answer), "package_unavailable")
         XCTAssertEqual(launcher.runners.count, 1)
         XCTAssertTrue(launcher.runners.allSatisfy(\.stopped))
         let after = await sessions.open(AppOpenRequest(appId: "a3"))
@@ -240,6 +240,46 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertTrue(launcher.runners[0].stopped)
     }
 
+    func testASessionBackOnScreenInsideTheUiBeforeItsDeadlineSurvivesThePoll() async {
+        sessions.setBackgroundMinutes(5)
+        let a = id(await sessions.open(AppOpenRequest(appId: "a1")))!
+        let slot = Slot()
+        sessions.register(slot, viewId: "v1")
+        _ = await sessions.attach(sessionId: a, viewId: "v1")
+        let runner = launcher.runners[0]
+        // The user leaves the Apps section: the next poll sees it hidden.
+        runner.isOnScreen = false
+        sessions.refreshVisibility()
+        // Back at 4:45, which the UI does not report; the timer fires at
+        // the deadline.
+        clock = clock.advanced(by: .seconds(285))
+        runner.isOnScreen = true
+        clock = clock.advanced(by: .seconds(15))
+        sessions.refreshVisibility()
+        XCTAssertTrue(closed.isEmpty)
+        XCTAssertEqual(runner.visibility.last, true)
+        // Hidden again past the deadline, it ends at the next poll.
+        runner.isOnScreen = false
+        sessions.refreshVisibility()
+        clock = clock.advanced(by: .seconds(301))
+        sessions.refreshVisibility()
+        XCTAssertEqual(closed.map(\.1), ["closed"])
+        XCTAssertTrue(runner.stopped)
+    }
+
+    func testASurfaceWhoseViewIdChangedNoLongerAnswersToTheOldOne() async {
+        let a = id(await sessions.open(AppOpenRequest(appId: "a1")))!
+        let slot = Slot()
+        sessions.register(slot, viewId: "v1")
+        sessions.register(slot, viewId: "v2")
+        let old = await waitingAttach(a, "v1")
+        let attached = await sessions.attach(sessionId: a, viewId: "v2")
+        XCTAssertTrue(attached)
+        sessions.end(a, reason: nil)
+        let answered = await old.value
+        XCTAssertFalse(answered)
+    }
+
     func testEverySessionGetsTheHostsTheme() async {
         sessions.setTheme("dark")
         _ = await sessions.open(AppOpenRequest(appId: "a1"))
@@ -278,7 +318,7 @@ final class AppSessionsTests: XCTestCase {
         }
         XCTAssertNil(code(app(runtime: "native")))
         XCTAssertNil(code(app(runtime: "web")))
-        XCTAssertEqual(code(app(runtime: nil)), "no_frontend")
+        XCTAssertEqual(code(app(runtime: nil)), "not_deployed")
         XCTAssertEqual(code(app(runtime: "native", deployment: nil)), "not_deployed")
         XCTAssertEqual(code(app(runtime: "native", archived: true)), "not_deployed")
         XCTAssertEqual(code(app(runtime: "flutter")), "unsupported_runtime")
@@ -286,6 +326,10 @@ final class AppSessionsTests: XCTestCase {
             AppOpenFailure.describing(PlatformError(code: "not_found", message: "no")).code, "not_found")
         XCTAssertEqual(
             AppOpenFailure.describing(URLError(.notConnectedToInternet)).code, "package_unavailable")
+        // Only codes of the contract's table are answered.
+        XCTAssertEqual(
+            AppOpenFailure.describing(PlatformError(code: "unauthenticated", message: "no")).code,
+            "package_unavailable")
         // NSH's words (0.10.1).
         for message in [
             "package `dev.hatch.app.x` build 2 is older than build 3", "needs NSH 0.11.0 or newer; the host runs 0.10.1",

@@ -145,7 +145,9 @@ public struct WebSurface: Sendable {
     }
 
     /// The path of `value` when it is on this instance and carries no
-    /// credentials.
+    /// credentials, as the instance resolves it (ASCII escapes decoded, dot
+    /// segments resolved; a trailing slash kept). A path that still hides
+    /// an escape is "", which is no page.
     public func ownPath(_ value: String) -> String? {
         guard let parsed = Self.parse(value), parsed.origin == origin, !parsed.credentials else { return nil }
         return parsed.path
@@ -194,7 +196,11 @@ public struct WebSurface: Sendable {
             scheme == "https" || scheme == "http", let authority = authority(value)
         else { return nil }
         let origin = InstanceOrigin.normalize("\(scheme)://\(authority.hostAndPort)")
-        let path = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
+        var path = ""
+        if let decoded = decodeAscii(components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath) {
+            path = normalizePath(decoded)
+            if path != "/", decoded.hasSuffix("/") || decoded.hasSuffix("\\") { path += "/" }
+        }
         return Parsed(origin: origin, path: path, credentials: authority.credentials)
     }
 
