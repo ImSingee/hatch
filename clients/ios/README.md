@@ -143,6 +143,13 @@ the background minutes off screen, on sign-out and when the engine stops.
   `packages/hatch-platform-api/deep-link-vectors.json` test both. A link
   for another instance than the one shown asks first; one for an
   instance this app holds no session for opens nothing.
+- **Folds and two panes.** On a display that folds (iPhone Duo), the
+  app reports where across the platform UI it folds (contract 1.7,
+  `window.changed`): `FoldProbe`, a view laid out as the engine's, reads
+  UIKit's division reserved regions (iOS 27.1), active or not, after
+  layout, after the scene's geometry changes and on each hinge update,
+  and sends only a change. The platform UI then puts its columns, and an
+  App opened beside the sections, on either side of the fold.
 
 ## Tests
 

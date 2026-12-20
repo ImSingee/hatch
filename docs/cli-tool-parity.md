@@ -183,6 +183,18 @@ has no CLI command of its own; the CLI does the same for its own profiles:
   session the app uses. The CLI switches with `--profile` and signs out with
   `hatch auth logout`.
 
+## The platform UI's two panes: host-bound exceptions
+
+How the platform UI lays itself out on the device it runs on has no CLI
+command, since it changes nothing on the instance and the CLI has no
+screen to lay out:
+
+- Folds (contract 1.7, `hatch.host.window.changed`) report where the
+  device's display folds, so the UI places its columns on either side.
+- Open beside shows a running App in a second column of the same window.
+  The App runs as when Apps opens it, and Apps stay reachable from the CLI
+  with `app get` and their own commands.
+
 ## Notification center: CLI only, no Agent Tool
 
 `hatch notification ...` (history, test/send/update/recall/delete/respond/retry, sources, APNs status,
