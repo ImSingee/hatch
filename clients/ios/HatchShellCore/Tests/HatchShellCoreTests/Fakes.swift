@@ -48,9 +48,11 @@ final class MemoryStorage: InstanceStorage {
     var tokens: [String: String] = [:]
     /// Plays a Keychain that refuses every write.
     var refusesTokens = false
+    /// Plays a Keychain whose reads fail: the items stay, unread.
+    var unreadable = false
     func loadRecords() -> Data? { records }
     func saveRecords(_ data: Data) { records = data }
-    func token(for origin: String) -> String? { tokens[origin] }
+    func token(for origin: String) -> String? { unreadable ? nil : tokens[origin] }
     func setToken(_ token: String?, for origin: String) {
         tokens[origin] = nil
         if !refusesTokens { tokens[origin] = token }
@@ -92,7 +94,15 @@ final class RecordingDelegate: InstanceHostDelegate {
         ended.append((attemptId, outcome))
         onEnded?()
     }
-    func instanceHost(willSignOut origin: String, token: String) async { signedOut.append(origin) }
+    /// The token each sign-out had to unregister with.
+    var signOutTokens: [String?] = []
+    /// Holds a sign-out at its push step until the test opens it.
+    var signingOut: Gate?
+    func instanceHost(willSignOut origin: String, token: String?) async {
+        signedOut.append(origin)
+        signOutTokens.append(token)
+        try? await signingOut?.wait()
+    }
     var expired: [String] = []
     func instanceHost(expired origin: String) { expired.append(origin) }
     /// Holds a removal's deleting until the test opens it.

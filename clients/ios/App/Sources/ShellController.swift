@@ -447,9 +447,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         engine?.host.signInEnded(attemptId, outcome: outcome)
     }
 
-    func instanceHost(willSignOut origin: String, token: String) async {
+    func instanceHost(willSignOut origin: String, token: String?) async {
         // While the session still works: the instance turns the device off.
-        await push.disable(origin, account: pushAccount(origin, token: token))
+        await push.disable(origin, account: token.flatMap { pushAccount(origin, token: $0) })
         pushStates[origin] = nil
         opens.drop(for: origin)
     }

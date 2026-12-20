@@ -34,7 +34,9 @@ public protocol InstanceHostDelegate: AnyObject {
     func instanceHost(signInEnded attemptId: String, outcome: String)
     /// Before a session is revoked by a sign-out or a removal: drop the
     /// device's push registration there (step 1 of `session.signOut`).
-    func instanceHost(willSignOut origin: String, token: String) async
+    /// `token` is nil when the stored session could not be read: the push
+    /// key goes all the same.
+    func instanceHost(willSignOut origin: String, token: String?) async
     /// The instance refused the session: its push key goes, as the device
     /// registration went with the session.
     func instanceHost(expired origin: String)
@@ -189,11 +191,19 @@ public final class InstanceHost {
     /// then the session on the instance (offline, it forgets the session
     /// anyway). The instance stays saved, signed out.
     public func signOut(origin: String) async {
-        guard let token = storage.token(for: origin) else { return }
+        // A sign-in to it under way would land after the sign-out.
+        if let attempt, attempt.origin == origin { cancelSignIn(attempt.id) }
+        // A session that cannot be read (the Keychain failed) is not revoked,
+        // but this device forgets it all the same.
+        let token = storage.token(for: origin)
         await delegate?.instanceHost(willSignOut: origin, token: token)
-        await client.revoke(origin, token: token, timeout: Self.revokeDeadline)
-        // Gone already if another sign-out or a sign-in replaced it meanwhile.
-        if storage.token(for: origin) == token { storage.setToken(nil, for: origin) }
+        if let token { await client.revoke(origin, token: token, timeout: Self.revokeDeadline) }
+        // A session saved while this waited (a sign-in approved meanwhile)
+        // goes too: the user asked to be signed out.
+        if let late = storage.token(for: origin), late != token {
+            run { [client] in await client.revoke(origin, token: late) }
+        }
+        storage.setToken(nil, for: origin)
         if let at = index(origin) {
             saved.instances[at].user = nil
             saved.instances[at].expired = false

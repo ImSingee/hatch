@@ -326,6 +326,52 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertEqual((again.list()["instances"] as? [Any])?.count, 0)
     }
 
+    func testASignOutLeavesNoSessionThatLandedWhileItWaited() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        // A sign-in to the same instance under way, and a sign-out held at
+        // its push step.
+        let attempt = await host.beginSignIn(Self.origin)
+        XCTAssertNil(error(attempt))
+        let gate = Gate()
+        delegate.signingOut = gate
+        let signingOut = Task { await host.signOut(origin: Self.origin) }
+        await gate.waiting()
+        // The sign-in's approval arrives now, and a session lands meanwhile.
+        instance.polls = [json(200, ["access_token": "token-2"])]
+        storage.tokens[Self.origin] = "token-late"
+        gate.open()
+        await signingOut.value
+        await host.settled()
+        XCTAssertNil(storage.tokens[Self.origin])
+        XCTAssertEqual(Set(instance.revoked), ["token-1", "token-late"])
+        XCTAssertFalse(delegate.ended.contains { $0.1 == "signed_in" && $0.0 == attempt["attemptId"] as? String })
+        let listed = (host.list()["instances"] as! [[String: Any]])[0]
+        XCTAssertTrue(listed["user"] is NSNull)
+        XCTAssertNil(host.session(for: Self.origin))
+    }
+
+    func testASignOutWhoseSessionCannotBeReadStillForgetsIt() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        storage.unreadable = true
+        await host.signOut(origin: Self.origin)
+        // Nothing to revoke with, but the push key goes and the items too.
+        XCTAssertEqual(delegate.signOutTokens, [nil])
+        XCTAssertEqual(instance.revoked, [])
+        XCTAssertNil(storage.tokens[Self.origin])
+        let listed = (host.list()["instances"] as! [[String: Any]])[0]
+        XCTAssertTrue(listed["user"] is NSNull)
+        // Readable again later, it stays signed out.
+        storage.unreadable = false
+        XCTAssertNil(host.session(for: Self.origin))
+        XCTAssertEqual(self.host().launchRole, .picker)
+    }
+
     func testAddingAnInstanceAgainWaitsUntilItsRemovalFinished() async throws {
         let host = host()
         _ = await host.add(Self.origin)
