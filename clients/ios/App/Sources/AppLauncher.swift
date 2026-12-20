@@ -2,6 +2,7 @@ import Foundation
 import HatchAppCore
 import HatchShellCore
 import NativeShell
+import OSLog
 import UIKit
 
 /// Starts the App sessions of one signed-in platform UI engine, with the
@@ -10,6 +11,7 @@ import UIKit
 /// trust store) or a web App's signed-in view.
 @MainActor
 final class AppLauncher: AppSessionLauncher {
+    nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "apps")
     private let origin: String
     private let url: URL
     private let token: String
@@ -53,6 +55,21 @@ final class AppLauncher: AppSessionLauncher {
     }
 
     func launch(_ request: AppOpenRequest, end: @escaping @MainActor (String) -> Void) async throws
+        -> AppSessionRunner
+    {
+        do {
+            return try await start(request, end: end)
+        } catch let failure as AppOpenFailure {
+            // The platform UI shows the code; the words (NSH's own, for a
+            // refused package) are kept for diagnosis.
+            Self.log.notice(
+                "App \(request.appId, privacy: .public) did not open: \(failure.code, privacy: .public): \(failure.message, privacy: .public)"
+            )
+            throw failure
+        }
+    }
+
+    private func start(_ request: AppOpenRequest, end: @escaping @MainActor (String) -> Void) async throws
         -> AppSessionRunner
     {
         let app: AppDescription

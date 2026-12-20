@@ -88,7 +88,7 @@ final class AppPackagesTests: XCTestCase {
         let next = try await open()
         XCTAssertEqual(next.build, 2)
         let kept = try FileManager.default.contentsOfDirectory(
-            atPath: root.appendingPathComponent("apps/packages/a1").path)
+            atPath: root.appendingPathComponent("apps/a1").path)
         XCTAssertEqual(kept, ["2.nshpkg"])
     }
 

@@ -13,7 +13,7 @@ public protocol AppPackageSource: Sendable {
 /// The signed packages of one instance's native Apps, verified in that
 /// instance's one trust store (`InstanceTrust`, which the platform UI's
 /// packages use too) after its trust material was applied, and cached by
-/// App and build under `directory/packages/<App id>/<build>.nshpkg`. Only
+/// App and build under `directory/<App id>/<build>.nshpkg`. Only
 /// the live build of an App is kept.
 @MainActor
 public final class AppPackages {
@@ -73,7 +73,7 @@ public final class AppPackages {
         try await trust.apply(material)
         try ensure()
         let appId = app.appId
-        let packages = directory.appendingPathComponent("packages/\(appId)", isDirectory: true)
+        let packages = directory.appendingPathComponent(appId, isDirectory: true)
         let cached = app.packageBuild.map { packages.appendingPathComponent("\($0).nshpkg") }
             .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
         let trust = trust
