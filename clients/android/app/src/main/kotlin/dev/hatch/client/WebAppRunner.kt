@@ -60,11 +60,12 @@ object WebProfiles {
     }
 
     /**
-     * Ends [name]'s browser session: its cookies and storage go at once. The
-     * profile itself is deleted by the next launch's sweep: WebView keeps a
-     * profile a view used in use for the rest of the process.
+     * Ends the browser session of [name], whose view is gone: its cookies
+     * and storage go now. The profile itself is deleted by the next launch's
+     * sweep, as WebView holds on to a profile a view used until the process
+     * ends.
      */
-    fun clear(name: String) {
+    fun end(name: String) {
         val profile = ProfileStore.getInstance().getProfile(name) ?: return
         profile.cookieManager.removeAllCookies(null)
         profile.webStorage.deleteAllData()
@@ -94,7 +95,7 @@ object WebProfiles {
  * A web App session: one WebView of its own, signed in with a handoff of
  * its own (`AuthService.CreateHandoff`) and kept on the App's page
  * (`WebSurface`). Its cookies and storage live in a WebView profile no
- * other view shares, deleted when the session ends, so the browser session
+ * other view shares and go when the session ends, so the browser session
  * ends with it. Runs on the main thread.
  */
 @SuppressLint("SetJavaScriptEnabled")
@@ -186,7 +187,7 @@ class WebAppRunner(
         webView.webChromeClient = null
         release(webView)
         webView.destroy()
-        WebProfiles.clear(profile)
+        WebProfiles.end(profile)
     }
 
     // The App's web player takes the instance's theme itself.
