@@ -54,11 +54,9 @@ final class AppLauncher: AppSessionLauncher {
         try? await client.backgroundAppMinutes()
     }
 
-    func launch(_ request: AppOpenRequest, end: @escaping @MainActor (String) -> Void) async throws
-        -> AppSessionRunner
-    {
+    func launch(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner {
         do {
-            return try await start(request, end: end)
+            return try await start(request, events: events)
         } catch let failure as AppOpenFailure {
             // The platform UI shows the code; the words (NSH's own, for a
             // refused package) are kept for diagnosis.
@@ -69,9 +67,7 @@ final class AppLauncher: AppSessionLauncher {
         }
     }
 
-    private func start(_ request: AppOpenRequest, end: @escaping @MainActor (String) -> Void) async throws
-        -> AppSessionRunner
-    {
+    private func start(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner {
         let app: AppDescription
         do {
             app = try await client.describeApp(request.appId)
@@ -86,13 +82,26 @@ final class AppLauncher: AppSessionLauncher {
         guard app.appId == request.appId else {
             throw AppOpenFailure(AppOpenFailure.notFound, "The instance described another App.")
         }
-        switch try AppOpenFailure.runtime(of: app) {
-        case "native": return try await native(request.appId, app, route: request.route)
-        default: return try await web(app, route: request.route, end: end)
+        let runtime = try AppOpenFailure.runtime(of: app)
+        if let widget = request.widget {
+            // Desk widgets on a phone are native: a web App's show on the
+            // Web Desk only.
+            guard runtime == "native",
+                let surface = WidgetSurface(
+                    widgetId: widget.widgetId, placementId: widget.instanceId, width: widget.units.w,
+                    height: widget.units.h)
+            else { throw AppOpenFailure(AppOpenFailure.unsupportedRuntime, "This widget shows on the Web Desk only.") }
+            return try await native(request.appId, app, route: "", widget: surface, events: events)
+        }
+        switch runtime {
+        case "native": return try await native(request.appId, app, route: request.route, events: events)
+        default: return try await web(app, route: request.route, end: events.end)
         }
     }
 
-    private func native(_ appId: String, _ app: AppDescription, route: String) async throws -> AppSessionRunner {
+    private func native(
+        _ appId: String, _ app: AppDescription, route: String, widget: WidgetSurface? = nil, events: AppSessionEvents
+    ) async throws -> AppSessionRunner {
         let opened = try await packages.open(appId, app, source: Source(client: client))
         guard let package = opened.package.handle as? NshPackage else {
             throw AppOpenFailure(AppOpenFailure.untrustedPackage, "The package was not opened by NSH.")
@@ -102,11 +111,13 @@ final class AppLauncher: AppSessionLauncher {
         let shell = NativeAppRunner.Shell(
             themeJSON: { [weak self] in self?.themeJSON },
             unauthorized: { [weak self] in self?.unauthorized() },
-            describe: { try? await client.describeApp(appId) })
+            describe: { try? await client.describeApp(appId) },
+            navigate: events.navigate)
         do {
             return try NativeAppRunner(
-                package: package, app: opened.app, route: route, origin: url, token: token, transport: transport,
-                accountDirectory: accountDirectory, cacheRoot: cacheRoot, shell: shell)
+                package: package, app: opened.app, route: route, widget: widget, origin: url, token: token,
+                transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot, shell: shell,
+                report: events.widget)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {

@@ -35,6 +35,9 @@ public protocol InstanceHostDelegate: AnyObject {
     /// Before a session is revoked by a sign-out or a removal: drop the
     /// device's push registration there (step 1 of `session.signOut`).
     func instanceHost(willSignOut origin: String, token: String) async
+    /// The instance refused the session: its push key goes, as the device
+    /// registration went with the session.
+    func instanceHost(expired origin: String)
     /// The instance was forgotten: delete everything kept for it (its
     /// packages, trust store and storage) once the work still under way for
     /// it stopped. A removal answers, and the instance can be added again,
@@ -178,6 +181,7 @@ public final class InstanceHost {
         storage.setToken(nil, for: origin)
         saved.instances[at].expired = true
         persist()
+        delegate?.instanceHost(expired: origin)
         return true
     }
 

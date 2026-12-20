@@ -82,9 +82,12 @@ final class PlatformEngine: EngineEvents {
             role: role, instances: instances, client: client, events: self, services: services, hostVersion: version)
         guard let launcher, case .signedIn = role else { return }
         let limit = UIDevice.current.userInterfaceIdiom == .pad ? RunLedger.tabletLimit : RunLedger.phoneLimit
-        let apps = AppSessions(launcher: launcher, limit: limit) { [weak self] sessionId, reason in
-            self?.send(HostContract.Event.appsClosed.rawValue, ["sessionId": sessionId, "reason": reason])
-        }
+        let apps = AppSessions(
+            launcher: launcher, limit: limit,
+            closed: { [weak self] sessionId, reason in
+                self?.send(HostContract.Event.appsClosed.rawValue, ["sessionId": sessionId, "reason": reason])
+            },
+            send: { [weak self] event, data in self?.send(event, data) })
         launcher.sessions = apps
         self.apps = apps
         host.apps = apps
@@ -161,8 +164,18 @@ final class PlatformEngine: EngineEvents {
         view.send(event, data)
     }
 
+    /// Whether the UI called `hello` for the major this host serves: it
+    /// runs, and keeps events for its listeners from then on.
+    private(set) var listening = false
+    /// Runs at the UI's first such `hello`.
+    var onHello: (() -> Void)?
+
     func helloReceived(contractMajor: Int?) {
         watch?.hello(contractMajor: contractMajor)
+        // A UI of another major is replaced by the built-in copy.
+        guard !listening, contractMajor == HostContract.major else { return }
+        listening = true
+        onHello?()
     }
 
     /// Stops the engine: it is released with its view.

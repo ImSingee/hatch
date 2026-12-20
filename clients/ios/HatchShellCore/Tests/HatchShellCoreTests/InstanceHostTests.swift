@@ -298,7 +298,10 @@ final class InstanceHostTests: XCTestCase {
         _ = try await signIn(host)
         // A refusal of another token says nothing about this session.
         XCTAssertFalse(host.expire(origin: Self.origin, token: "token-0"))
+        XCTAssertTrue(delegate.expired.isEmpty)
         XCTAssertTrue(host.expire(origin: Self.origin, token: "token-1"))
+        // Its push key goes with it.
+        XCTAssertEqual(delegate.expired, [Self.origin])
         XCTAssertEqual(host.launchRole, .picker)
         XCTAssertEqual(storage.tokens[Self.origin], nil)
         let listed = (host.list()["instances"] as! [[String: Any]])[0]

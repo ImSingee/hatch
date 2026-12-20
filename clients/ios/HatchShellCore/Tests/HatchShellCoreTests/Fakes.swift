@@ -93,6 +93,8 @@ final class RecordingDelegate: InstanceHostDelegate {
         onEnded?()
     }
     func instanceHost(willSignOut origin: String, token: String) async { signedOut.append(origin) }
+    var expired: [String] = []
+    func instanceHost(expired origin: String) { expired.append(origin) }
     /// Holds a removal's deleting until the test opens it.
     var removal: Gate?
     func instanceHost(removed origin: String) async {

@@ -28,8 +28,9 @@ public protocol LegacyKeychain {
 /// - its navigation in `app.hatch.mobile.preferences` and its push records
 ///   in `app.hatch.mobile.push`.
 /// Its push keys (`app.hatch.mobile.push-keys`) are in the group it shared
-/// with its notification extension, which this app does not join; they
-/// hold no session.
+/// with its notification extension, which this app and its own extension
+/// join too; they hold no session, and the app deletes those no record of
+/// its own names once the sessions are retired.
 public enum ExpoSessions {
     static let credentials = "app.hatch.mobile.credentials"
     static let tokenPrefix = "hatch.mobile.token.v1."

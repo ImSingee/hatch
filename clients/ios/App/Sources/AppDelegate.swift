@@ -2,6 +2,7 @@ import HatchAppCore
 import HatchShellCore
 import OSLog
 import UIKit
+import UserNotifications
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -11,7 +12,17 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // Requests to an instance carry its session: never keep responses.
         URLCache.shared.removeAllCachedResponses()
         URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0, diskPath: nil)
+        // Before the launch ends, so the tap that launched the app arrives.
+        UNUserNotificationCenter.current().delegate = PushController.shared
         return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        PushTokens.shared.received(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        PushTokens.shared.failed(error)
     }
 
     func application(
@@ -39,7 +50,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         self.window = window
         self.shell = shell
+        PushController.shared.opener = shell
         retireExpoSessions()
+        // The link that launched the app.
+        for context in options.urlContexts { shell.openURL(context.url) }
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        for context in URLContexts { shell?.openURL(context.url) }
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        PushController.shared.clearRecalledPlaceholders()
     }
 
     /// Release builds replace the Expo app under its identifier: its
@@ -59,6 +81,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 let client = InstanceClient(transport: URLSessionTransport())
                 do {
                     if try await ExpoSessions.retire(keychain: SecurityKeychain(), client: client, last: attempt >= 5) {
+                        // Its push keys, in the group its extension shared
+                        // with it, decrypt nothing any more.
+                        PushDevice().removeForeignSharedKeys()
                         defaults.set(true, forKey: done)
                     }
                 } catch {
