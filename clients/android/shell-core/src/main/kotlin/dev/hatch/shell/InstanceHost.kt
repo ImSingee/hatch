@@ -2,6 +2,7 @@ package dev.hatch.shell
 
 import dev.hatch.app.core.Json
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -43,8 +44,13 @@ interface InstanceHostDelegate {
     /** Before a session is revoked by a sign-out or a removal: drop the device's push registration there. */
     suspend fun willSignOut(origin: String, token: String)
 
-    /** The instance was forgotten: drop its cached platform UI package and the platform UI's storage for that origin. */
-    fun removed(origin: String)
+    /**
+     * The instance is being forgotten: its session is gone, and it leaves the
+     * list once this returns. Delete what the app keeps for it (its platform
+     * UI packages and trust, the platform UI's storage), giving up work under
+     * way for it first.
+     */
+    suspend fun removed(origin: String)
 }
 
 /**
@@ -81,6 +87,33 @@ class InstanceHost(
 
     /** Instances being forgotten: no sign-in to them or engine for them starts meanwhile. */
     private val removing = mutableSetOf<String>()
+
+    /**
+     * Instances signing out or being forgotten, done when that ended: a
+     * sign-in begun or an address added meanwhile waits for it, so the
+     * session it brings is not revoked as one saved during the sign-out, and
+     * the files the removal deletes are not those of the instance added again.
+     */
+    private val leaving = mutableMapOf<String, CompletableDeferred<Unit>>()
+
+    /** Runs [body] as [origin] leaves; nested in a removal, the removal's own. */
+    private suspend fun <T> leave(origin: String, body: suspend () -> T): T {
+        val done = CompletableDeferred<Unit>()
+        val outer = leaving.putIfAbsent(origin, done)
+        try {
+            return body()
+        } finally {
+            if (outer == null) {
+                leaving.remove(origin)
+                done.complete(Unit)
+            }
+        }
+    }
+
+    /** Once [origin] is not leaving. */
+    private suspend fun whenStayed(origin: String) {
+        while (true) leaving[origin]?.await() ?: return
+    }
 
     /** Work the host started and does not wait for: sign-ins it follows and sessions it gives back. */
     private val started = mutableListOf<Job>()
@@ -216,7 +249,9 @@ class InstanceHost(
      * then the session on the instance (offline, it forgets the session
      * anyway). The instance stays saved, signed out.
      */
-    suspend fun signOut(origin: String) {
+    suspend fun signOut(origin: String): Unit = leave(origin) { signingOut(origin) }
+
+    private suspend fun signingOut(origin: String) {
         // A sign-in to it under way would bring the session back.
         attempt?.takeIf { it.origin == origin }?.let { cancelSignIn(it.id) }
         // One the device cannot read now (the Keystore failed) cannot be revoked, but it is forgotten all the same.
@@ -253,13 +288,16 @@ class InstanceHost(
         val origin =
             InstanceOrigin.normalize(typed)?.takeIf(::takes)
                 ?: return error("invalid_origin", "Enter the instance's https:// address.")
+        // Being forgotten: added afresh once it is gone.
+        whenStayed(origin)
         index(origin)?.let { return mapOf("instance" to shown(instances[it])) }
         when (client.probe(origin)) {
             InstanceClient.Probe.Ok -> Unit
             InstanceClient.Probe.Unreachable -> return error("unreachable", "No answer from the instance.")
             InstanceClient.Probe.NotHatch -> return error("not_hatch", "This address is not a Hatch instance.")
         }
-        // Saved meanwhile by another call.
+        // Saved meanwhile by another call, or being forgotten since.
+        whenStayed(origin)
         index(origin)?.let { return mapOf("instance" to shown(instances[it])) }
         val entry = Entry(origin, null, false)
         instances.add(0, entry)
@@ -275,19 +313,23 @@ class InstanceHost(
         if (kept(origin) == null) return mapOf("removed" to false)
         removing.add(origin)
         try {
-            signOut(origin)
+            return leave(origin) {
+                signOut(origin)
+                // Its files go while it is still listed as being removed: an
+                // address added again waits, and keeps what it saves.
+                delegate?.removed(origin)
+                val at = index(origin) ?: return@leave mapOf("removed" to false)
+                instances.removeAt(at)
+                if (current == origin) current = null
+                // Forgotten with the instance: tried once more, as no later launch would.
+                storage.retired(origin)?.let { late -> background { client.revoke(origin, late) } }
+                storage.setRetired(null, origin)
+                persist()
+                mapOf("removed" to true)
+            }
         } finally {
             removing.remove(origin)
         }
-        val at = index(origin) ?: return mapOf("removed" to false)
-        instances.removeAt(at)
-        if (current == origin) current = null
-        // Forgotten with the instance: tried once more, as no later launch would.
-        storage.retired(origin)?.let { late -> background { client.revoke(origin, late) } }
-        storage.setRetired(null, origin)
-        persist()
-        delegate?.removed(origin)
-        return mapOf("removed" to true)
     }
 
     fun select(origin: String): Map<String, Any?> {
@@ -301,6 +343,9 @@ class InstanceHost(
 
     /** Starts the device login to a saved instance; one at a time. */
     suspend fun beginSignIn(origin: String): Map<String, Any?> {
+        if (kept(origin) == null) return error("not_found", "This instance is not saved.")
+        // Signing out: the sign-in starts once the session it ends is revoked.
+        whenStayed(origin)
         if (kept(origin) == null) return error("not_found", "This instance is not saved.")
         attempt?.let { cancelSignIn(it.id) }
         attempts += 1

@@ -68,6 +68,19 @@ class TransportTest {
             }
             exchange.close()
         }
+        // 64 KiB, with its length declared up front or not.
+        server.createContext("/sized") { exchange ->
+            runCatching {
+                exchange.sendResponseHeaders(200, 65_536)
+                exchange.responseBody.use { it.write(ByteArray(65_536)) }
+            }
+        }
+        server.createContext("/chunked") { exchange ->
+            runCatching {
+                exchange.sendResponseHeaders(200, 0)
+                exchange.responseBody.use { body -> repeat(64) { body.write(ByteArray(1_024)) } }
+            }
+        }
         server.executor = java.util.concurrent.Executors.newCachedThreadPool()
         server.start()
         base = "http://127.0.0.1:${server.address.port}"
@@ -164,6 +177,17 @@ class TransportTest {
     fun anOverlongLineFailsTheRead() {
         assertFailsWith<IOException> {
             UrlConnectionTransport().lines(HttpRequest("GET", "$base/long-line"), 5_000) { true }
+        }
+    }
+
+    /** A body longer than the request takes fails the read, whether or not its length was declared. */
+    @Test
+    fun aBodyLargerThanTheRequestTakesFailsTheRead() {
+        for (path in listOf("/sized", "/chunked")) {
+            assertEquals(65_536, UrlConnectionTransport().send(HttpRequest("GET", "$base$path", maxBodyBytes = 65_536)).body.size)
+            assertFailsWith<IOException>(path) {
+                UrlConnectionTransport().send(HttpRequest("GET", "$base$path", maxBodyBytes = 65_535))
+            }
         }
     }
 }

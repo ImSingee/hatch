@@ -83,6 +83,35 @@ class PlatformUiPackageTest {
         assertEquals("PLATFORM_UI_UNAVAILABLE", error.publicCode)
     }
 
+    /**
+     * A download reads no more than a package the host takes needs, whatever the instance sends, and a package
+     * larger than that is refused even when the body fits.
+     */
+    @Test
+    fun aDownloadReadsNoMoreThanThePackageTheHostTakes() {
+        val bytes = ByteArray(1_000) { it.toByte() }
+        val body =
+            frame(mapOf("package" to description(bytes))) +
+                frame(mapOf("chunk" to Base64.getEncoder().encodeToString(bytes))) +
+                frame(emptyMap(), end = true)
+        val sent = mutableListOf<HttpRequest>()
+        val transport =
+            object : HttpTransport {
+                override fun send(request: HttpRequest): HttpResponse {
+                    sent += request
+                    return HttpResponse(200, body = body)
+                }
+
+                override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) =
+                    error("not streamed")
+            }
+        val client = PlatformClient("https://hatch.example.com", { "token" }, transport)
+        assertTrue(bytes.contentEquals(client.downloadPlatformUi(SumHasher(), maxSize = 1_000).second))
+        val limit = assertNotNull(sent.single().maxBodyBytes)
+        assertTrue(limit >= body.size && limit < 1_000L * 2 + 64 * 1024, "limit $limit")
+        assertFailsWith<PlatformException> { client.downloadPlatformUi(SumHasher(), maxSize = 999) }
+    }
+
     @Test
     fun startsOnlyThePlatformUiItWasDescribedOnAContractTheHostServes() {
         val info = PlatformUiPackageInfo.parse(description(byteArrayOf(1)))!!

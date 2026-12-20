@@ -130,7 +130,11 @@ class RecordingDelegate : InstanceHostDelegate {
         signedOut.add(origin)
     }
 
-    override fun removed(origin: String) {
+    /** Runs as the app deletes the instance's files. */
+    var onRemoved: suspend (String) -> Unit = {}
+
+    override suspend fun removed(origin: String) {
+        onRemoved(origin)
         removed.add(origin)
     }
 }

@@ -20,6 +20,8 @@ data class HttpRequest(
     val timeoutMillis: Long = 30_000,
     /** Gives the request up before its timeout; null: only the timeout ends it. */
     val cancellation: HttpCancellation? = null,
+    /** The longest body [HttpTransport.send] reads; a longer one fails the read. Null: no limit. */
+    val maxBodyBytes: Long? = null,
 )
 
 /**
@@ -157,12 +159,26 @@ class UrlConnectionTransport : HttpTransport {
         connect(request) { connection ->
             val status = connection.responseCode
             val stream = if (status >= 400) connection.errorStream else connection.inputStream
-            val body = stream?.use { input -> ByteArrayOutputStream().also { input.copyTo(it) }.toByteArray() }
+            val limit = request.maxBodyBytes
+            if (limit != null && connection.contentLengthLong > limit) throw IOException("The response is too large.")
+            val body = stream?.use { input -> readBody(input, limit) }
             HttpResponse(status, headers(connection), body ?: ByteArray(0))
         }
 
     override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean): HttpResponse =
         connect(request) { connection -> readLines(connection, deadlineMillis, line) }
+
+    /** The whole of `input`, failing once it is longer than `limit`. */
+    private fun readBody(input: java.io.InputStream, limit: Long?): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) return out.toByteArray()
+            if (limit != null && out.size() + read > limit) throw IOException("The response is too large.")
+            out.write(buffer, 0, read)
+        }
+    }
 
     private fun readLines(connection: HttpURLConnection, deadlineMillis: Long, line: (String) -> Boolean): HttpResponse {
         // A blocked read checks no interruption: closing the connection at the
@@ -496,7 +512,7 @@ class PlatformClient(
         return info
     }
 
-    private fun platformUiStream(descriptionOnly: Boolean): ByteArray {
+    private fun platformUiStream(descriptionOnly: Boolean, maxBodyBytes: Long? = null): ByteArray {
         val response =
             transport.send(
                 HttpRequest(
@@ -505,6 +521,7 @@ class PlatformClient(
                     headers("application/connect+json"),
                     envelope(Json.stringify(mapOf("descriptionOnly" to descriptionOnly)).toByteArray()),
                     timeoutMillis = if (descriptionOnly) 30_000 else 120_000,
+                    maxBodyBytes = maxBodyBytes,
                 )
             )
         if (response.status !in 200..299) {
@@ -525,7 +542,14 @@ class PlatformClient(
      * and SHA-256. Nothing else is checked yet: the caller writes the bytes to a staging file, opens it in the
      * instance's trust store, runs [PlatformUiCheck], and only then moves it into its cache
      * (`docs/platform-ui-host.md`, "Caching it").
+     *
+     * A package larger than `maxSize` bytes is refused, and the body is read no further than such a package's
+     * stream would take (base64 in JSON frames).
      */
-    fun downloadPlatformUi(hasher: PackageHasher): Pair<PlatformUiPackageInfo, ByteArray> =
-        readPlatformUiPackage(platformUiStream(descriptionOnly = false), hasher)
+    fun downloadPlatformUi(hasher: PackageHasher, maxSize: Int): Pair<PlatformUiPackageInfo, ByteArray> {
+        val body = platformUiStream(descriptionOnly = false, maxBodyBytes = maxSize.toLong() * 4 / 3 + 64 * 1024)
+        val (info, bytes) = readPlatformUiPackage(body, hasher)
+        if (info.size > maxSize) throw PlatformException("internal", message = "The package is larger than the app takes.")
+        return info to bytes
+    }
 }

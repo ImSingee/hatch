@@ -29,17 +29,26 @@ fun interface Http {
 class BlockingHttp(private val transport: HttpTransport, private val executor: Executor) : Http {
     /** Fails with [SocketTimeoutException] once the request's whole timeout passed, however the instance trickles its answer. */
     override suspend fun send(request: HttpRequest): HttpResponse =
-        withTimeoutOrNull(request.timeoutMillis) {
-            suspendCancellableCoroutine { continuation: CancellableContinuation<HttpResponse> ->
-                val cancellation = HttpCancellation()
-                continuation.invokeOnCancellation { cancellation.cancel() }
-                executor.execute {
-                    // A cancelled continuation ignores what comes back.
-                    continuation.resumeWith(runCatching { transport.send(request.copy(cancellation = cancellation)) })
-                }
-            }
-        } ?: throw SocketTimeoutException("No answer within ${request.timeoutMillis} ms.")
+        blocking(executor, request.timeoutMillis) { cancellation -> transport.send(request.copy(cancellation = cancellation)) }
 }
+
+/**
+ * Runs [call], which blocks, on [executor]: the coroutine suspends meanwhile.
+ * Cancelling it, or [timeoutMillis] passing, gives up the requests [call]
+ * makes with the [HttpCancellation] it is handed (the connection is closed);
+ * a timeout fails with [SocketTimeoutException].
+ */
+suspend fun <T> blocking(executor: Executor, timeoutMillis: Long, call: (HttpCancellation) -> T): T =
+    withTimeoutOrNull(timeoutMillis) {
+        suspendCancellableCoroutine { continuation: CancellableContinuation<T> ->
+            val cancellation = HttpCancellation()
+            continuation.invokeOnCancellation { cancellation.cancel() }
+            executor.execute {
+                // A cancelled continuation ignores what comes back.
+                continuation.resumeWith(runCatching { call(cancellation) })
+            }
+        }
+    } ?: throw SocketTimeoutException("No answer within $timeoutMillis ms.")
 
 /** Time for the sign-in's polling, replaceable in tests. Milliseconds since the epoch. */
 interface HostClock {
