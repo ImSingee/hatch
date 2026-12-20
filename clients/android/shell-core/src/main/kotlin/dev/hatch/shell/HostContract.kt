@@ -162,7 +162,17 @@ object SessionToken {
  * refused, never rewritten to the saved origin.
  */
 object SignInPage {
-    fun check(origin: String, page: String, userCode: String): String? {
+    fun check(origin: String, page: String, userCode: String): String? = page.takeIf { pageOrigin(page, userCode) == origin }
+
+    /**
+     * The origin of a sign-in page that is right in all but its origin: the
+     * address the instance answers at, when it was saved under another
+     * (`localhost` against `127.0.0.1`).
+     */
+    fun elsewhere(origin: String, page: String, userCode: String): String? = pageOrigin(page, userCode)?.takeIf { it != origin }
+
+    /** The origin of `<origin>/cli/authorize?user_code=<userCode>`, or null for any other page. */
+    private fun pageOrigin(page: String, userCode: String): String? {
         if (page.isEmpty() || page.toByteArray().size > 2048) return null
         if (page.any { it.code <= 0x20 || it.code == 0x7f || it == '\\' || it.code > 0x7e }) return null
         if (!isUserCode(userCode)) return null
@@ -172,8 +182,8 @@ object SignInPage {
         if (pathStart < 0) return null
         val authority = page.substring(schemeEnd + 3, pathStart)
         if ('@' in authority) return null
-        if (InstanceOrigin.normalize(page.substring(0, pathStart)) != origin) return null
-        return if (page.substring(pathStart) == "/cli/authorize?user_code=$userCode") page else null
+        if (page.substring(pathStart) != "/cli/authorize?user_code=$userCode") return null
+        return InstanceOrigin.normalize(page.substring(0, pathStart))
     }
 
     /** A user code as Better Auth's device flow writes one. */

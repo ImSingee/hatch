@@ -32,10 +32,21 @@ class MemoryStorage : InstanceStorage {
     var records: ByteArray? = null
     val tokens = mutableMapOf<String, String>()
 
+    val retired = mutableMapOf<String, String>()
+
     /** Plays a Keystore that refuses every write. */
     var refusesTokens = false
 
-    override fun loadRecords(): ByteArray? = records
+    /** Plays a device that cannot set a session aside. */
+    var refusesRetired = false
+
+    /** Plays a list that is there but cannot be read. */
+    var unreadable = false
+
+    override fun loadRecords(): ByteArray? {
+        if (unreadable) throw IOException("The disk is busy.")
+        return records
+    }
 
     override fun saveRecords(data: ByteArray) {
         records = data
@@ -46,6 +57,13 @@ class MemoryStorage : InstanceStorage {
     override fun setToken(token: String?, origin: String) {
         tokens.remove(origin)
         if (!refusesTokens && token != null) tokens[origin] = token
+    }
+
+    override fun retired(origin: String): String? = retired[origin]
+
+    override fun setRetired(token: String?, origin: String) {
+        retired.remove(origin)
+        if (!refusesRetired && token != null) retired[origin] = token
     }
 }
 

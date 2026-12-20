@@ -1,6 +1,7 @@
 package dev.hatch.shell
 
 import dev.hatch.app.core.HttpResponse
+import dev.hatch.app.core.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -92,7 +93,8 @@ class InstanceHostTest {
             listOf(
                 json(400, mapOf("error" to "authorization_pending")),
                 json(400, mapOf("error" to "slow_down")),
-                json(503, emptyMap<String, Any?>()),
+                // A server error is asked again, whatever its body says.
+                json(503, mapOf("error" to "expired_token")),
                 json(200, mapOf("access_token" to "token-1")),
             )
         )
@@ -158,6 +160,13 @@ class InstanceHostTest {
             assertEquals("refused", host.beginSignIn(origin).errorCode(), page)
         }
         assertFalse("/api/auth/device/token" in http.paths())
+        // Saved under another address than the one the instance answers at
+        // (localhost against 127.0.0.1): the refusal names that address.
+        instance.verificationUrl = "https://127.0.0.1:8443/cli/authorize?user_code=ABCD-EFGH"
+        val elsewhere = host.beginSignIn(origin)
+        assertEquals("refused", elsewhere.errorCode())
+        val message = (elsewhere["error"] as Map<*, *>)["message"] as String
+        assertTrue("https://127.0.0.1:8443" in message, message)
         assertEquals("not_found", host.beginSignIn("https://unsaved.example.test").errorCode())
         http.answer = { null }
         assertEquals("unreachable", host.beginSignIn(origin).errorCode())
@@ -173,6 +182,9 @@ class InstanceHostTest {
                 json(200, mapOf("access_token" to "has space")) to "failed",
                 // A token outside an answer that grants it.
                 json(400, mapOf("access_token" to "token-unearned")) to "failed",
+                // A refusal it cannot read ends the sign-in instead of polling until it expires.
+                HttpResponse(400, emptyMap(), "<html>Bad Request</html>".toByteArray()) to "failed",
+                HttpResponse(403, emptyMap(), ByteArray(0)) to "failed",
             )
         for ((poll, outcome) in cases) {
             val host = host()
@@ -266,11 +278,77 @@ class InstanceHostTest {
         assertEquals(Role.SignedIn(origin), host().launchRole)
         // A list written by hand with a bad or repeated origin keeps the rest.
         storage.records =
-            """{"instances":[{"origin":"https://Bad.test","expired":false},{"origin":"https://hatch.example.test","expired":false},{"origin":"https://hatch.example.test","expired":true}],"current":"https://hatch.example.test"}"""
+            """{"version":1,"instances":[{"origin":"https://Bad.test","expired":false},{"origin":"https://hatch.example.test","expired":false},{"origin":"https://hatch.example.test","expired":true}],"current":"https://hatch.example.test"}"""
                 .toByteArray()
         assertEquals(1, listed(host()).size)
         // An unreadable list starts empty, and is not thrown at.
         storage.records = "{".toByteArray()
         assertEquals(0, listed(host()).size)
+    }
+
+    @Test
+    fun aReplacedSessionIsRevokedOnceTheInstanceAnswers() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        // The instance approves the new session, then does not answer the
+        // revocation of the old one: it is kept until it is revoked.
+        val answer = http.answer
+        http.answer = { if (path(it) == "/api/auth/sign-out") null else answer(it) }
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        signIn(host)
+        host.settled()
+        assertEquals("token-2", storage.tokens[origin])
+        assertTrue(instance.revoked.isEmpty())
+        assertEquals("token-1", storage.retired[origin])
+        // The next launch tries again.
+        http.answer = answer
+        host().settled()
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertNull(storage.retired[origin])
+        assertEquals("token-2", storage.tokens[origin])
+
+        // A device that cannot keep the old session aside keeps it in place
+        // and gives the new one back.
+        storage.refusesRetired = true
+        instance.polls.add(json(200, mapOf("access_token" to "token-3")))
+        assertEquals("failed", signIn(host()).second)
+        assertEquals("token-2", storage.tokens[origin])
+        assertEquals("token-3", instance.revoked.last())
+    }
+
+    @Test
+    fun aListItCannotReadWholeIsNotWrittenOver() = runTest {
+        http.answer = { json(401, mapOf("code" to "unauthenticated")) }
+        val unreadable =
+            listOf(
+                "{",
+                """{"instances":[]}""",
+                """{"version":2,"instances":[{"origin":"https://hatch.example.test"}]}""",
+            )
+        for (text in unreadable) {
+            storage.records = text.toByteArray()
+            val host = host()
+            host.add("https://other.example.test")
+            assertEquals(1, listed(host).size, text)
+            assertEquals(text, String(storage.records!!))
+        }
+        storage.records = null
+        storage.unreadable = true
+        host().add("https://other.example.test")
+        assertNull(storage.records)
+
+        // An entry it cannot read is kept as it was.
+        storage.unreadable = false
+        storage.records =
+            """{"version":1,"instances":[{"origin":"https://hatch.example.test","expired":false},{"address":"https://next.example.test","kind":7}]}"""
+                .toByteArray()
+        host().add("https://other.example.test")
+        val saved = (Json.parse(String(storage.records!!)) as Map<*, *>)["instances"] as List<*>
+        assertEquals(listOf("https://other.example.test", "https://hatch.example.test"), saved.take(2).map { (it as Map<*, *>)["origin"] })
+        assertEquals("https://next.example.test", (saved[2] as Map<*, *>)["address"])
+        assertEquals(7L, ((saved[2] as Map<*, *>)["kind"] as Number).toLong())
+        assertEquals(2, listed(host()).size)
     }
 }

@@ -1,0 +1,61 @@
+package dev.hatch.client
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.io.IOException
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The sessions in the Android Keystore and the instance list on the
+ * device: a replaced session outlives the current one's deletion, and a
+ * list that is there but cannot be read is not taken for none.
+ */
+@RunWith(AndroidJUnit4::class)
+class KeystoreStorageTest {
+    private val directory =
+        File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "keystore-storage-test")
+    private val origin = "https://storage-test.example.test"
+
+    @After
+    fun tearDown() {
+        val storage = KeystoreStorage(directory)
+        storage.setToken(null, origin)
+        storage.setRetired(null, origin)
+        directory.deleteRecursively()
+    }
+
+    @Test
+    fun aReplacedSessionKeepsItsKeyUntilBothAreGone() {
+        val storage = KeystoreStorage(directory)
+        storage.setToken("token-1", origin)
+        storage.setRetired("token-1", origin)
+        storage.setToken("token-2", origin)
+        assertEquals("token-2", storage.token(origin))
+        assertEquals("token-1", storage.retired(origin))
+        // Signed out while the old session waits: it still decrypts.
+        storage.setToken(null, origin)
+        assertNull(storage.token(origin))
+        assertEquals("token-1", KeystoreStorage(directory).retired(origin))
+        storage.setRetired(null, origin)
+        assertNull(storage.retired(origin))
+        assertEquals(emptyList(), File(directory, "sessions").list()!!.toList())
+    }
+
+    @Test
+    fun aListThatCannotBeReadIsNotNone() {
+        val storage = KeystoreStorage(directory)
+        assertNull(storage.loadRecords())
+        storage.saveRecords("{}".toByteArray())
+        assertContentEquals("{}".toByteArray(), storage.loadRecords())
+        File(directory, "instances.json").delete()
+        File(directory, "instances.json").mkdirs()
+        assertFailsWith<IOException> { storage.loadRecords() }
+    }
+}

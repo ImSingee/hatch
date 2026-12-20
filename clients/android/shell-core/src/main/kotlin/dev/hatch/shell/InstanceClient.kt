@@ -43,7 +43,7 @@ class InstanceClient(private val http: Http) {
 
         data object SlowDown : Poll()
 
-        /** No usable answer (the network, a 5xx, an unreadable body): ask again at the next interval. */
+        /** No usable answer (the network, a 5xx, a success it cannot read): ask again at the next interval. */
         data object Unavailable : Poll()
 
         data class Approved(val token: String) : Poll()
@@ -125,6 +125,9 @@ class InstanceClient(private val http: Http) {
                     ),
                 )
             ) ?: return Poll.Unavailable
+        // The status first: a server error or a throttle is asked again, whatever its body says.
+        if (response.status >= 500) return Poll.Unavailable
+        if (response.status == 429) return Poll.SlowDown
         val value = obj(response)
         // A token counts only in an answer that grants it.
         val token = value?.get("access_token") as? String
@@ -137,9 +140,8 @@ class InstanceClient(private val http: Http) {
             "access_denied" -> return Poll.Denied
             "expired_token" -> return Poll.Expired
         }
-        if (response.status == 429) return Poll.SlowDown
-        if (response.status >= 500 || value == null) return Poll.Unavailable
-        return Poll.Failed
+        // A success it cannot read is asked again; a refusal it cannot read ends the sign-in.
+        return if (response.status in 200..299 && value == null) Poll.Unavailable else Poll.Failed
     }
 
     /** `AuthService.GetStatus` with the token: the sign-in session's user. */

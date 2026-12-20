@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
  * session token per origin (Keystore-encrypted files in the app).
  */
 interface InstanceStorage {
+    /** The list as saved, or null when none was ever saved; throws when it is there but cannot be read. */
     fun loadRecords(): ByteArray?
 
     fun saveRecords(data: ByteArray)
@@ -19,6 +20,12 @@ interface InstanceStorage {
 
     /** Writes or (null) deletes the token; a write that fails leaves none. */
     fun setToken(token: String?, origin: String)
+
+    /** A session replaced but not yet revoked on the instance. */
+    fun retired(origin: String): String?
+
+    /** Writes or (null) deletes the replaced session; a write that fails leaves none. */
+    fun setRetired(token: String?, origin: String)
 }
 
 /** What the instance host asks of the app. */
@@ -62,23 +69,51 @@ class InstanceHost(
     private var attempt: Attempt? = null
     private var attempts = 0
 
+    /** False when a saved list is there but could not be read: it is left as it is, and nothing this run does is saved over it. */
+    private var writable = true
+
+    /** Entries of the saved list this build cannot read, written back as they were. */
+    private var unread = emptyList<Any?>()
+
     /** Work the host started and does not wait for: sign-ins it follows and sessions it gives back. */
     private val started = mutableListOf<Job>()
 
     init {
         load()
+        // Sessions replaced while the instance did not answer: revoked now.
+        for (entry in instances) {
+            if (storage.retired(entry.origin) != null) background { revokeRetired(entry.origin) }
+        }
     }
 
     // State
 
     private fun load() {
-        val saved = storage.loadRecords()?.let { runCatching { Json.parse(String(it)) as? Map<*, *> }.getOrNull() } ?: return
-        for (item in saved["instances"] as? List<*> ?: emptyList<Any?>()) {
-            val entry = item as? Map<*, *> ?: continue
-            val origin = entry["origin"] as? String ?: continue
-            if (InstanceOrigin.normalize(origin) != origin || !takes(origin) || index(origin) != null) continue
+        val bytes =
+            try {
+                storage.loadRecords()
+            } catch (error: Exception) {
+                writable = false
+                return
+            } ?: return
+        val saved = runCatching { Json.parse(String(bytes)) as? Map<*, *> }.getOrNull()
+        val items = saved?.get("instances") as? List<*>
+        // Another version's list (a newer build's, before a downgrade) is not this build's to rewrite.
+        if (saved == null || items == null || (saved["version"] as? Number)?.toDouble() != VERSION.toDouble()) {
+            writable = false
+            return
+        }
+        val kept = mutableListOf<Any?>()
+        for (item in items) {
+            val entry = item as? Map<*, *>
+            val origin = entry?.get("origin") as? String
+            if (origin == null || InstanceOrigin.normalize(origin) != origin || !takes(origin) || index(origin) != null) {
+                kept.add(item)
+                continue
+            }
             instances.add(Entry(origin, user(entry["user"]), entry["expired"] == true))
         }
+        unread = kept
         current = (saved["current"] as? String)?.takeIf { index(it) != null }
     }
 
@@ -89,9 +124,12 @@ class InstanceHost(
     }
 
     private fun persist() {
+        if (!writable) return
         val saved =
             mapOf(
-                "instances" to instances.map { mapOf("origin" to it.origin, "user" to it.user?.json, "expired" to it.expired) },
+                "version" to VERSION,
+                "instances" to
+                    instances.map { mapOf("origin" to it.origin, "user" to it.user?.json, "expired" to it.expired) } + unread,
                 "current" to current,
             )
         storage.saveRecords(Json.stringify(saved).toByteArray())
@@ -168,6 +206,8 @@ class InstanceHost(
         client.revoke(origin, token, REVOKE_DEADLINE)
         // Gone already if another sign-out or a sign-in replaced it meanwhile.
         if (storage.token(origin) == token) storage.setToken(null, origin)
+        // A replaced session the instance did not revoke yet: kept for the next launch if it still does not.
+        revokeRetired(origin)
         val entry = index(origin)?.let { instances[it] } ?: return
         entry.user = null
         entry.expired = false
@@ -215,6 +255,8 @@ class InstanceHost(
         // A session saved while the sign-out waited on the instance.
         storage.token(origin)?.let { late -> background { client.revoke(origin, late) } }
         storage.setToken(null, origin)
+        // Forgotten with the instance: no later launch would try it again.
+        storage.setRetired(null, origin)
         persist()
         delegate?.removed(origin)
         return mapOf("removed" to true)
@@ -242,11 +284,11 @@ class InstanceHost(
         val page = code?.let { SignInPage.check(origin, it.verificationUrl, it.userCode) }
         if (code == null || page == null) {
             attempt = null
-            return if (answer == InstanceClient.DeviceCodeAnswer.Unreachable) {
-                error("unreachable", "No answer from the instance.")
-            } else {
-                error("refused", "The instance did not start a sign-in. It may be too old for this app.")
+            if (answer == InstanceClient.DeviceCodeAnswer.Unreachable) return error("unreachable", "No answer from the instance.")
+            code?.let { SignInPage.elsewhere(origin, it.verificationUrl, it.userCode) }?.let { other ->
+                return error("refused", "This instance answers at $other. Add it under that address.")
             }
+            return error("refused", "The instance did not start a sign-in. It may be too old for this app.")
         }
         val expiresAt = clock.now() + code.expiresIn * 1000L
         background { follow(id, origin, code, expiresAt) }
@@ -325,24 +367,42 @@ class InstanceHost(
             client.revoke(origin, token)
             return ended(id, "failed")
         }
-        val previous = storage.token(origin)
-        storage.setToken(token, origin)
-        // A session the device cannot keep (the Keystore refused it) is given back rather than run once and lost.
-        val kept = storage.token(origin)
-        if (kept != token) {
+        // A session the instance still had for this device is set aside until the instance revoked it,
+        // so neither a crash nor an instance that does not answer loses it unrevoked.
+        val previous = storage.token(origin)?.takeIf { it != token }
+        if (previous != null && !retire(origin, previous)) {
             client.revoke(origin, token)
-            // Nor is the session it replaced, once the write dropped it.
-            if (previous != null && kept != previous) client.revoke(origin, previous)
             return ended(id, "failed")
         }
-        // A session the instance still had for this device is replaced.
-        if (previous != null && previous != token) background { client.revoke(origin, previous) }
+        storage.setToken(token, origin)
+        // A session the device cannot keep (the Keystore refused it) is given back rather than run once and lost.
+        if (storage.token(origin) != token) {
+            client.revoke(origin, token)
+            revokeRetired(origin)
+            return ended(id, "failed")
+        }
+        if (previous != null) background { revokeRetired(origin) }
         entry.user = user
         entry.expired = false
         use(origin)
         persist()
         ended(id, "signed_in")
         delegate?.startEngine(Role.SignedIn(origin))
+    }
+
+    /** Sets [token] aside as replaced, after the one set aside before it is revoked. False when it cannot. */
+    private suspend fun retire(origin: String, token: String): Boolean {
+        if (!revokeRetired(origin)) return false
+        storage.setRetired(token, origin)
+        return storage.retired(origin) == token
+    }
+
+    /** Revokes the session set aside, if any; false while the instance does not answer. */
+    private suspend fun revokeRetired(origin: String): Boolean {
+        val token = storage.retired(origin) ?: return true
+        if (!client.revoke(origin, token)) return false
+        if (storage.retired(origin) == token) storage.setRetired(null, origin)
+        return true
     }
 
     /** Starts [work] on the host's own: not part of the engine call that started it. */
@@ -361,6 +421,9 @@ class InstanceHost(
     }
 
     companion object {
+        /** The saved list's format. */
+        const val VERSION = 1
+
         /** How long a sign-out or a removal waits for the instance to revoke the session: less than the UI waits for the answer (30 seconds). */
         const val REVOKE_DEADLINE = 20_000L
     }

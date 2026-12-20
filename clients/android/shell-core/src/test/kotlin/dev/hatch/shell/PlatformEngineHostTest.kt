@@ -63,6 +63,7 @@ class PlatformEngineHostTest {
             records =
                 Json.stringify(
                         mapOf(
+                            "version" to 1,
                             "instances" to
                                 listOf(
                                     mapOf(

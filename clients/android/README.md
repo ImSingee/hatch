@@ -68,11 +68,14 @@ instance.
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `files/instances/instances.json`                  | The saved instances, their users and which one is current.                                |
 | `files/instances/sessions/<key>.bin`              | An instance's session token, encrypted with an Android Keystore key of its own (AES-GCM). |
+| `files/instances/sessions/<key>.retired.bin`      | A session a new sign-in replaced, until the instance revokes it (tried again at launch).  |
 | `files/platform-ui/instance-<key>/`, `.../picker` | The platform UI's storage for an instance, and the picker's.                              |
 | `cache/platform-ui-engine/instance-<key>/`        | NSH's caches for the instance's engine.                                                   |
 
 `<key>` is the SHA-256 of the instance's origin. Removing an instance
-deletes its session, its Keystore key and both of its directories. The
+deletes its sessions, its Keystore key and both of its directories. A list
+the app cannot read (another version's, or a read error) is left as it is,
+and nothing that run changes is saved over it. The
 app's data is left out of cloud backups and device transfers: a session is
 bound to this device's Keystore.
 

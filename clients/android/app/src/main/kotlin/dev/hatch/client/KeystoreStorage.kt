@@ -27,7 +27,12 @@ class KeystoreStorage(private val directory: File) : InstanceStorage {
             .onFailure { Log.e(TAG, "no Android Keystore: sessions are not kept", it) }
             .getOrNull()
 
-    override fun loadRecords(): ByteArray? = runCatching { records.readFully() }.getOrNull()
+    /** None until a list was saved; one that is there and cannot be read throws. */
+    override fun loadRecords(): ByteArray? {
+        // AtomicFile restores its backup when a write was cut short.
+        val saved = records.baseFile.exists() || File(directory, "instances.json.bak").exists()
+        return if (saved) records.readFully() else null
+    }
 
     override fun saveRecords(data: ByteArray) {
         directory.mkdirs()
@@ -41,14 +46,31 @@ class KeystoreStorage(private val directory: File) : InstanceStorage {
         }
     }
 
-    /** One file and one key per instance, both named by its origin's SHA-256. */
-    private fun file(origin: String) = AtomicFile(File(tokens, "${InstanceKeys.of(origin)}.bin"))
+    /**
+     * One key per instance, named by its origin's SHA-256, and a file for its
+     * session and one for a session it replaced that the instance has not
+     * revoked yet.
+     */
+    private fun file(origin: String, slot: Slot) = AtomicFile(File(tokens, "${InstanceKeys.of(origin)}${slot.suffix}"))
+
+    private enum class Slot(val suffix: String) {
+        Current(".bin"),
+        Retired(".retired.bin"),
+    }
 
     private fun alias(origin: String) = "instance-session-${InstanceKeys.of(origin)}"
 
-    override fun token(origin: String): String? {
+    override fun token(origin: String): String? = read(origin, Slot.Current)
+
+    override fun setToken(token: String?, origin: String) = write(token, origin, Slot.Current)
+
+    override fun retired(origin: String): String? = read(origin, Slot.Retired)
+
+    override fun setRetired(token: String?, origin: String) = write(token, origin, Slot.Retired)
+
+    private fun read(origin: String, slot: Slot): String? {
         val keystore = keystore ?: return null
-        val bytes = runCatching { file(origin).readFully() }.getOrNull() ?: return null
+        val bytes = runCatching { file(origin, slot).readFully() }.getOrNull() ?: return null
         return try {
             val key = keystore.getKey(alias(origin), null) as? SecretKey ?: return null
             if (bytes.size <= IV_BYTES) return null
@@ -63,12 +85,13 @@ class KeystoreStorage(private val directory: File) : InstanceStorage {
         }
     }
 
-    override fun setToken(token: String?, origin: String) {
-        val file = file(origin)
+    private fun write(token: String?, origin: String, slot: Slot) {
+        val file = file(origin, slot)
         file.delete()
         val keystore = keystore ?: return
         if (token == null) {
-            runCatching { keystore.deleteEntry(alias(origin)) }
+            // The key goes with the instance's last session.
+            if (Slot.entries.none { file(origin, it).baseFile.exists() }) runCatching { keystore.deleteEntry(alias(origin)) }
             return
         }
         try {
@@ -90,7 +113,7 @@ class KeystoreStorage(private val directory: File) : InstanceStorage {
                 throw error
             }
             // Kept only if it reads back: the host gives back a session it cannot keep.
-            check(token(origin) == token) { "the saved session does not read back" }
+            check(read(origin, slot) == token) { "the saved session does not read back" }
         } catch (error: Exception) {
             Log.e(TAG, "cannot keep a session", error)
             file.delete()
