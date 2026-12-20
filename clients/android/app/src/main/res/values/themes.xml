@@ -8,7 +8,7 @@
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
-    <style name="Theme.Hatch.Notices" parent="android:Theme.Material.Light">
+    <style name="Theme.Hatch.Notices" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@android:color/white</item>
     </style>
 

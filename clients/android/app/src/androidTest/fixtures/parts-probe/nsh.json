@@ -1,0 +1,9 @@
+{
+  "name": "Parts probe",
+  "id": "dev.hatch.test.parts-probe",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": {
+    "host": ["probe.ran"]
+  }
+}

@@ -61,6 +61,8 @@ android {
 
     sourceSets {
         main.assets.srcDirs += assets
+        // The engine tests' signed fixture packages: scripts/test-device.sh.
+        androidTest.assets.srcDirs += rootProject.file('build/engine-test-assets')
     }
 
     compileOptions {
@@ -84,6 +86,7 @@ dependencies {
     implementation 'com.longbridge.nsh:nsh:0.10.1'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     implementation 'androidx.activity:activity:1.11.0'
+    implementation 'androidx.core:core:1.17.0'
     implementation 'androidx.browser:browser:1.9.0'
     implementation 'androidx.lifecycle:lifecycle-process:2.10.0'
     androidTestImplementation 'androidx.test:runner:1.6.2'
