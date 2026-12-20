@@ -71,11 +71,12 @@ class KeystoreStorageTest {
     }
 
     @Test
-    fun aKeyThatCannotSealIsReplacedWithTheSessionsItKept() {
+    fun aKeyThatCannotSealIsReplaced() {
         val storage = KeystoreStorage(directory)
         storage.setToken("token-1", origin)
+        storage.setRetired("token-0", origin)
         // The instance's key comes back unusable for sealing (the Keystore lost or restricted it):
-        // played by a key that can only decrypt, whose session is gone with the old key.
+        // played by a key that can only decrypt. The sessions sealed with the old key are gone.
         val alias = "instance-session-${InstanceKeys.of(origin)}"
         KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
             .apply {
@@ -90,7 +91,8 @@ class KeystoreStorageTest {
         assertNull(storage.token(origin))
         storage.setToken("token-2", origin)
         assertEquals("token-2", storage.token(origin))
-        storage.setRetired("token-2", origin)
-        assertEquals("token-2", KeystoreStorage(directory).retired(origin))
+        assertEquals(listOf("${InstanceKeys.of(origin)}.bin"), File(directory, "sessions").list()!!.toList())
+        storage.setRetired("token-1", origin)
+        assertEquals("token-1", KeystoreStorage(directory).retired(origin))
     }
 }

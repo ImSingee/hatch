@@ -1,12 +1,12 @@
 name: Android Client
 
 # Tests the Android client's host logic (clients/android/shell-core) and
-# builds the app (clients/android) in Debug and Release, each time a change
-# lands on master and on a pull request that changes the client, the phone
-# runtime core it links (mobile/native), the platform UI it ships
-# (packages/hatch-platform-ui and the SDK code it builds from) or the
-# dependencies that build it. The engine itself runs only on a device or an
-# emulator: clients/android/scripts/test-device.sh.
+# builds the app (clients/android) in Debug and Release, with its device
+# tests compiled, each time a change lands on master and on a pull request
+# that changes the client, the phone runtime core it links (mobile/native),
+# the platform UI it ships (packages/hatch-platform-ui and the SDK code it
+# builds from) or the dependencies that build it. The device tests run only
+# on a device or an emulator: clients/android/scripts/test-device.sh.
 
 on:
   push:

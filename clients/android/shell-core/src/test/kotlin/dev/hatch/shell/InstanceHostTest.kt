@@ -491,6 +491,24 @@ class InstanceHostTest {
     }
 
     @Test
+    fun aSessionSavedWhileTheInstanceSignsOutIsRevokedToo() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val gate = holdRevoking("token-1")
+        val signingOut = launch { host.signOut(origin) }
+        advanceUntilIdle()
+        // Saved by a sign-in past its last check, while the instance revokes the old session.
+        storage.tokens[origin] = "token-2"
+        gate.complete(Unit)
+        signingOut.join()
+        host.settled()
+        assertNull(storage.tokens[origin])
+        assertEquals(listOf("token-1", "token-2"), instance.revoked)
+    }
+
+    @Test
     fun anInstanceBeingRemovedNeitherSignsInNorStarts() = runTest {
         val host = host()
         host.add(origin)

@@ -111,7 +111,7 @@ class KeystoreStorage(private val directory: File) : InstanceStorage {
             return
         }
         try {
-            val (cipher, carried) = sealer(keystore, origin, slot)
+            val cipher = sealer(keystore, origin, slot)
             val sealed = cipher.doFinal(token.toByteArray())
             val iv = cipher.iv
             check(iv.size == IV_BYTES) { "unexpected IV of ${iv.size} bytes" }
@@ -127,7 +127,6 @@ class KeystoreStorage(private val directory: File) : InstanceStorage {
             }
             // Kept only if it reads back: the host gives back a session it cannot keep.
             check(read(origin, slot) == token) { "the saved session does not read back" }
-            for ((other, kept) in carried) write(kept, origin, other)
         } catch (error: Exception) {
             Log.e(TAG, "cannot keep a session", error)
             file.delete()
@@ -137,23 +136,19 @@ class KeystoreStorage(private val directory: File) : InstanceStorage {
     /**
      * A cipher that seals with the instance's key. A key the Keystore cannot
      * read or seal with would refuse every session from now on: it is
-     * replaced, and the other sessions it still decrypts are carried over to
-     * the new one (written back after this one); those it does not are gone.
+     * replaced, and the instance's other session, sealed with it, goes with
+     * it (the user signs in again; one set aside is left to expire).
      */
-    private fun sealer(keystore: KeyStore, origin: String, slot: Slot): Pair<Cipher, Map<Slot, String>> {
+    private fun sealer(keystore: KeyStore, origin: String, slot: Slot): Cipher {
         val alias = alias(origin)
         try {
-            return seal(keystore.getKey(alias, null) as? SecretKey ?: newKey(alias), origin) to emptyMap()
+            return seal(keystore.getKey(alias, null) as? SecretKey ?: newKey(alias), origin)
         } catch (error: Exception) {
             Log.w(TAG, "the instance's key cannot seal a session: replacing it", error)
         }
-        val carried = mutableMapOf<Slot, String>()
-        for (other in Slot.entries.filter { it != slot }) {
-            read(origin, other)?.let { carried[other] = it }
-            file(origin, other).delete()
-        }
+        for (other in Slot.entries) if (other != slot) file(origin, other).delete()
         runCatching { keystore.deleteEntry(alias) }
-        return seal(newKey(alias), origin) to carried
+        return seal(newKey(alias), origin)
     }
 
     private fun seal(key: SecretKey, origin: String): Cipher =
