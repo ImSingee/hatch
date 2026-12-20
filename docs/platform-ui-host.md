@@ -497,6 +497,34 @@ whose signature it could not verify; one for an
 instance it holds no session for says so and opens nothing. It keeps one such open,
 for up to 5 minutes, until a signed-in engine said `hello`.
 
+The Android host (`clients/android`) also runs `native` and `web` Apps
+`embedded`, 3 sessions on a phone and 6 on a tablet (a smallest width of
+600 dp), with the same ends: `evicted`, `closed` after the background
+minutes (read when the engine starts and each time the app returns to the
+foreground; on that return an overdue session ends before anything
+else), `crashed` when a web view's page process dies, and `signed_out`.
+It keys a `native` App's package on the requested App id, never on the id
+the instance answers, and opens it only if the package is signed for that
+App (`AppPackages` in `shell-core`). A `web` App's web view gets a WebView
+profile of its own (`androidx.webkit` multi-profile), so it shares cookies
+and storage with no other view; a WebView without multi-profile support
+answers `unsupported_runtime`, and the UI offers the browser. The view
+signs in with a handoff of its own (it posts the ticket, as the Mobile
+app's web view does) and loads the App's page with `platform=android`.
+When the session ends its cookies and storage are cleared. WebView keeps
+a profile a view used for the rest of the process, so the profile itself
+is deleted at the next launch, before the first web App opens. Android's
+WebView does not report every navigation to the host: a POST and most
+navigations inside a frame reach no `shouldOverrideUrlLoading`. The host
+therefore answers every top-level request the navigation rules would not
+load with an empty response. It turns off new windows, so a link to a new
+window goes through the same rules in place. A frame of another site
+follows the page's own CSP. `alert`, `confirm` and `prompt` show only
+while the view is on screen and on the App's own page, and are answered
+as cancelled otherwise. A page's permission and location requests are
+denied. It answers an `apps.open` for a widget surface with
+`unsupported_runtime` until it serves contract 1.2.
+
 ##### Desk widgets (1.2, capability `widgets`)
 
 The Desk runs each `native` widget of the dashboard on show as an App
@@ -1666,9 +1694,12 @@ Not in this slice:
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
 - contracts 1.2 to 1.6 in the desktop and Android hosts: the dev
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
-  all but camera capture, and the desktop host (`clients/desktop`) the
-  picker and sign-in so far (the Expo and Tauri apps will not host the
-  platform UI);
+  all but camera capture, the Android host (`clients/android`) all but
+  widgets (1.2), push (1.3) and links (1.6) so far, and the desktop host
+  (`clients/desktop`) the picker and sign-in (the Expo and Tauri apps will
+  not host the platform UI);
+- choosing or downloading files in a web App on Android: its web view
+  opens no file chooser and starts no download;
 - web widgets in Android's web view (checked in iOS's and macOS's);
 - managing an App (deployments, grants, data: its details link to the
   web), and reloading a running App;
