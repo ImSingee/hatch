@@ -292,8 +292,10 @@ impl<S: Shell> Host<S> {
         let role = {
             let mut state = self.state();
             state.store.finish_startup(started);
+            // Only what the read found: asking again here would wait on
+            // the user under the lock.
             match state.store.current().map(str::to_owned) {
-                Some(origin) if state.store.session(&origin).is_some() => Role::SignedIn { origin },
+                Some(origin) if state.store.has_read_session(&origin) => Role::SignedIn { origin },
                 _ => Role::Picker,
             }
         };

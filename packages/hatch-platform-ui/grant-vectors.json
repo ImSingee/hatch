@@ -1028,7 +1028,30 @@
       "nsh": "unreadable"
     },
     { "declared": null, "excess": "capabilities", "nsh": "unreadable" },
-    { "declared": [], "excess": "capabilities", "nsh": "unreadable" }
+    { "declared": [], "excess": "capabilities", "nsh": "unreadable" },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "paths": ["/a/./b"] }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": {
+        "network": {
+          "http": [{ "host": "api.example.test", "path_prefixes": ["/a/%2e"] }]
+        }
+      },
+      "excess": "network.http",
+      "nsh": "unreadable"
+    },
+    {
+      "declared": { "process": { "execute": ["."] } },
+      "excess": "process.execute",
+      "nsh": "unreadable"
+    }
   ],
   "headers": [
     {

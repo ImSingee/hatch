@@ -651,6 +651,60 @@ fn launching_asks_the_credential_store_without_the_lock() {
     );
 }
 
+/// A session the credential store would not give (the user denied the
+/// Keychain's prompt) is asked for once: the picker starts, and the store
+/// is not asked again with the lock held.
+#[test]
+fn launching_asks_the_credential_store_once() {
+    #[derive(Default)]
+    struct Denying {
+        inner: MemoryCredentials,
+        reads: std::sync::atomic::AtomicUsize,
+    }
+    impl Credentials for Denying {
+        fn get(&self, _: &str) -> Result<Option<String>, String> {
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err("the user denied access".into())
+        }
+        fn set(&self, name: &str, token: &str) -> Result<(), String> {
+            self.inner.set(name, token)
+        }
+        fn delete(&self, name: &str) -> Result<(), String> {
+            self.inner.delete(name)
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("instances.json");
+    let credentials = Arc::new(Denying::default());
+    let mut before = InstanceStore::open(Some(list.clone()), credentials.clone());
+    signed_in("https://a.example.com", "t1")(&mut before);
+    drop(before);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let shell = FakeShell::default();
+    let host = Host::new(
+        shell.clone(),
+        Instances::new("HatchDesktopTest/0"),
+        runtime.handle().clone(),
+        InstanceStore::open(Some(list), credentials.clone()),
+        HostInfo {
+            name: "Hatch".into(),
+            version: "0.0.0".into(),
+            platform: "test".into(),
+        },
+        None,
+    );
+    host.launch();
+    assert_eq!(shell.last_start().role, Role::Picker);
+    assert_eq!(
+        credentials.reads.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+}
+
 /// Refused, and told apart from an instance that will not sign in, without
 /// naming the other address: the UI asks for the one the user knows.
 #[test]
@@ -797,6 +851,41 @@ fn a_session_signing_out_cannot_be_selected_again() {
     gate.open();
     let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
     assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
+}
+
+/// The switch `instances.select` promises has happened by the time it
+/// answers: no removal from the picker can come between the two and leave
+/// the picker running.
+#[test]
+fn a_selection_switches_before_it_answers() {
+    let origin = "https://a.example.com";
+    let fx = fixture_with(signed_in(origin, "t1"));
+    fx.host.start(Role::Picker);
+    let picker = fx.engine();
+    let (tx, rx) = mpsc::channel();
+    let shell = fx.shell.clone();
+    fx.host.call(
+        picker,
+        INSTANCES_SELECT,
+        json!({ "origin": origin }),
+        Box::new(move |answer| {
+            let _ = tx.send((answer, shell.last_start().role));
+        }),
+    );
+    let (answer, running) = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(answer.unwrap(), json!({ "selected": true }));
+    assert_eq!(
+        running,
+        Role::SignedIn {
+            origin: origin.into()
+        }
+    );
+    // The picker that asked is gone: a removal it sends now is refused.
+    assert!(
+        fx.call(picker, INSTANCES_REMOVE, json!({ "origin": origin }))
+            .is_err()
+    );
+    assert!(fx.host.state().store.contains(origin));
 }
 
 #[test]

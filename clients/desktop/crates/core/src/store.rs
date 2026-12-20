@@ -615,6 +615,15 @@ impl InstanceStore {
         Ok(true)
     }
 
+    /// Whether `origin` has a live session already read this run: what
+    /// [`Self::session`] answers without asking the credential store.
+    pub fn has_read_session(&self, origin: &str) -> bool {
+        self.tokens.contains_key(origin)
+            && self
+                .find(origin)
+                .is_some_and(|entry| entry.signed_in && !entry.expired && entry.user.is_some())
+    }
+
     /// The session kept for `origin`, while it has not ended.
     pub fn session(&mut self, origin: &str) -> Option<Session> {
         let entry = self.find(origin)?;
