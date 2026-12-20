@@ -179,6 +179,20 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertTrue(launcher.runners.allSatisfy(\.stopped))
     }
 
+    /// A Desk that opens more widgets at once than run gets `too_many` for
+    /// the extra ones only, while the others still start.
+    func testWidgetsOpenedTogetherPastTheLimitRefuseOnlyTheExtraOnes() async {
+        // Every open is asked for before any of them starts.
+        let sessions = sessions!
+        let opens = (0...AppSessions.widgetLimit).map { index in
+            Task { await sessions.open(widget("a1", "p\(index)")) }
+        }
+        var answers: [[String: Any]] = []
+        for open in opens { answers.append(await open.value) }
+        XCTAssertEqual(answers.filter { code($0) == "too_many" }.count, 1)
+        XCTAssertEqual(answers.compactMap(id).count, AppSessions.widgetLimit)
+    }
+
     /// The UI's posts reach only the widget session they name, and the
     /// widget's reports go back as `widgets.*` events with its session id.
     func testWidgetPostsAndReportsGoToTheirSession() async {

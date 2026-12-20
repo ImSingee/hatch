@@ -62,13 +62,36 @@ public protocol PushAccount: Sendable {
 
 /// `PushAccount` over a signed-in instance's Connect API.
 public struct PlatformPushAccount: PushAccount {
-    let client: PlatformClient
-    public init(client: PlatformClient) { self.client = client }
+    /// How long a sign-out waits for the instance to turn the device off:
+    /// the revoke and the UI's own wait come after it. The device goes
+    /// with the session anyway.
+    public static let unregisterTimeout: TimeInterval = 5
+
+    let origin: URL
+    let token: String
+    let transport: HTTPTransport
+
+    public init(origin: URL, token: String, transport: HTTPTransport) {
+        self.origin = origin
+        self.token = token
+        self.transport = transport
+    }
+
     public func register(_ fields: [String: Any]) async throws {
+        let token = token
+        let client = PlatformClient(origin: origin, credential: { token }, transport: transport)
         _ = try await client.unary("hatch.platform.v1.NotificationService", "RegisterDevice", fields)
     }
+
     public func unregister() async throws {
-        _ = try await client.unary("hatch.platform.v1.NotificationService", "UnregisterDevice")
+        let request = HTTPRequest(
+            method: "POST",
+            url: origin.appendingPathComponent("api/rpc/hatch.platform.v1.NotificationService/UnregisterDevice"),
+            headers: [
+                "content-type": "application/json", "connect-protocol-version": "1", "authorization": "Bearer \(token)",
+            ], body: Data("{}".utf8), timeout: Self.unregisterTimeout)
+        let response = try await transport.send(request)
+        guard (200..<300).contains(response.status) else { throw URLError(.badServerResponse) }
     }
 }
 

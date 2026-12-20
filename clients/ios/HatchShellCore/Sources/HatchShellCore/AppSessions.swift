@@ -282,6 +282,8 @@ public final class AppSessions {
     private var sessions: [String: Session] = [:]
     private var byKey: [String: String] = [:]
     private var opening: [String: Task<[String: Any], Never>] = [:]
+    /// Widget opens admitted and still starting.
+    private var openingWidgets = 0
     private var slots: [String: WeakSlot] = [:]
     /// `apps.attach` calls whose surface has no `viewId` yet.
     private var waiting: [String: [(sessionId: String, answer: CheckedContinuation<Bool, Never>)]] = [:]
@@ -332,8 +334,20 @@ public final class AppSessions {
         }
         if let id = byKey[key] { return ["sessionId": id, "presentation": "embedded"] }
         if let started = opening[key] { return await started.value }
+        // Widgets are admitted as they are asked for: a Desk that opens
+        // more than the limit at once gets `too_many` for the extra ones.
+        if request.widget != nil {
+            guard sessions.values.filter(\.widget).count + openingWidgets < Self.widgetLimit else {
+                return Self.answer(AppOpenFailure(AppOpenFailure.tooMany, "Too many widgets run at once."))
+            }
+            openingWidgets += 1
+        }
         let id = UUID().uuidString.lowercased()
-        let started = Task { await start(request, id: id, key: key) }
+        let started = Task {
+            // Once it runs (counted as a session) or failed, in one turn.
+            defer { if request.widget != nil { openingWidgets -= 1 } }
+            return await start(request, id: id, key: key)
+        }
         opening[key] = started
         let answer = await started.value
         if opening[key] == started { opening[key] = nil }
@@ -342,13 +356,6 @@ public final class AppSessions {
 
     private func start(_ request: AppOpenRequest, id: String, key: String) async -> [String: Any] {
         let widget = request.widget != nil
-        // Widget keys have three parts; this open is among those starting.
-        let widgets =
-            sessions.values.filter(\.widget).count
-            + opening.keys.filter { $0.split(separator: "\n").count == 3 }.count
-        if widget, widgets > Self.widgetLimit {
-            return Self.answer(AppOpenFailure(AppOpenFailure.tooMany, "Too many widgets run at once."))
-        }
         let runner: AppSessionRunner
         let events = AppSessionEvents(
             end: { [weak self] reason in self?.end(id, reason: reason) },

@@ -21,6 +21,8 @@ final class AppLauncher: AppSessionLauncher {
     private let accountDirectory: URL
     private let cacheRoot: URL
     private let unauthorized: () -> Void
+    /// Opens a `hatch:` link in the app; false for any other URL.
+    private let openLink: (URL) -> Bool
     weak var sessions: AppSessions?
 
     struct Source: AppPackageSource {
@@ -35,8 +37,10 @@ final class AppLauncher: AppSessionLauncher {
     /// `unauthorized` runs when the instance refused the session's token.
     init(
         origin: String, url: URL, token: String, transport: HTTPTransport, packages: AppPackages,
-        accountDirectory: URL, cacheRoot: URL, unauthorized: @escaping () -> Void
+        accountDirectory: URL, cacheRoot: URL, unauthorized: @escaping () -> Void,
+        openLink: @escaping (URL) -> Bool
     ) {
+        self.openLink = openLink
         self.origin = origin
         self.url = url
         self.token = token
@@ -146,7 +150,8 @@ final class AppLauncher: AppSessionLauncher {
         try Task.checkCancellation()
         let runner = WebAppRunner(
             origin: origin, handoff: handoff, target: page.target, page: page.address, end: end,
-            openOutside: { url in UIApplication.shared.open(url) })
+            // A `hatch:` link a web App opens is the app's own.
+            openOutside: { [openLink] url in if !openLink(url) { UIApplication.shared.open(url) } })
         do {
             try await runner.start()
         } catch {

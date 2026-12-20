@@ -40,6 +40,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// What `push.get` or `push.set` answered last per instance: a change
     /// made in the system settings meanwhile goes as `push.changed`.
     private var pushStates: [String: [String: Any]] = [:]
+    /// The role started last: the engine shown, or the one starting while
+    /// its package is chosen.
+    private var started: HostContract.Role?
     /// The link or push waiting for a signed-in engine to listen.
     private let opens = PendingOpens()
     /// An alert waiting for this screen to be in a window.
@@ -114,7 +117,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             unauthorized: { [weak self] in
                 guard let self, self.instances.expire(origin: origin, token: token) else { return }
                 self.instanceHost(start: .picker)
-            })
+            },
+            openLink: { [weak self] url in self?.openURL(url) ?? false })
     }
 
     @available(*, unavailable)
@@ -163,6 +167,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// instance's package if one on this device passes every check, else the
     /// built-in copy. The network is not waited for.
     private func start(_ role: HostContract.Role) {
+        started = role
         starts += 1
         let start = starts
         stopEngine()
@@ -272,17 +277,20 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
 
     // MARK: - Links and opened pushes
 
-    /// The instance the app shows: the running engine's, or before the
-    /// first start the one it starts with.
+    /// The instance the app shows: the one started last (its engine may
+    /// still be starting), or before the first start the one it starts
+    /// with.
     private var shownInstance: String? {
-        let role = engine?.role ?? (starts == 0 ? instances.launchRole : nil)
+        let role = pending ?? started ?? instances.launchRole
         if case .signedIn(let origin) = role { return origin }
         return nil
     }
 
-    /// Opens a URL the system handed the app: a `hatch:` link (this
-    /// build's own scheme in a development build).
-    func openURL(_ url: URL) {
+    /// Opens a `hatch:` link the system or a web App handed the app (this
+    /// build's own scheme in a development build). False for any other URL;
+    /// a malformed link opens nothing, and is not handed on.
+    @discardableResult
+    func openURL(_ url: URL) -> Bool {
         var text = url.absoluteString
         #if DEBUG
             if let scheme = Bundle.main.object(forInfoDictionaryKey: "HatchUrlScheme") as? String, scheme != "hatch",
@@ -291,11 +299,13 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
                 text = "hatch:" + text.dropFirst(scheme.count + 1)
             }
         #endif
+        guard HatchLinks.isLink(text) else { return false }
         guard let link = HatchLinks.parse(text, allowLoopbackHTTP: Self.loopbackHTTP) else {
             Self.log.notice("ignored a link this app cannot open")
-            return
+            return true
         }
         open(.link(path: link.path), instance: link.instance, trusted: false)
+        return true
     }
 
     /// Sends `open` to the engine of the instance it names (nil: the one
@@ -367,7 +377,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
 
     private func pushAccount(_ origin: String, token: String) -> PushAccount? {
         guard let url = URL(string: origin) else { return nil }
-        return PlatformPushAccount(client: PlatformClient(origin: url, credential: { token }, transport: transport))
+        return PlatformPushAccount(origin: url, token: token, transport: transport)
     }
 
     /// Sends this device's token again to every instance it gets pushes
