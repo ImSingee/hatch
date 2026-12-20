@@ -16,3 +16,43 @@ final class PushSignaturesTests: XCTestCase {
             "r+wBSlKZ3uqQpVRS48H5abn4drCVgoV0B+NP2Ktac40=")
     }
 }
+
+final class PushTapTests: XCTestCase {
+    /// A verified tap URL opens a page of an instance in the app, any other
+    /// web page or mail through the system, and nothing else.
+    func testOpensAVerifiedUrlByWhatItNames() {
+        let origin = "https://hatch.example"
+        XCTAssertEqual(
+            TapAction.of("hatch://agent/c1", origin: origin, allowLoopbackHTTP: false),
+            .page(HatchLink(instance: nil, path: "/agent/c1")))
+        XCTAssertEqual(
+            TapAction.of("https://hatch.example/app/notes#/n/1", origin: origin, allowLoopbackHTTP: false),
+            .page(HatchLink(instance: origin, path: "/app/notes#/n/1")))
+        XCTAssertEqual(
+            TapAction.of("https://docs.example/a", origin: origin, allowLoopbackHTTP: false),
+            .outside(URL(string: "https://docs.example/a")!))
+        XCTAssertEqual(
+            TapAction.of("mailto:a@example.test", origin: origin, allowLoopbackHTTP: false),
+            .outside(URL(string: "mailto:a@example.test")!))
+        for url in ["javascript:alert(1)", "data:text/html,x", "hatch://api/rpc", "file:///etc/hosts", "sms:1"] {
+            XCTAssertEqual(TapAction.of(url, origin: origin, allowLoopbackHTTP: false), TapAction.none, url)
+        }
+    }
+
+    func testShowsANotificationInFrontAsTheEventAsks() {
+        XCTAssertEqual(PushPresentation.of(["hatchEvent": "created"]), .banner)
+        XCTAssertEqual(PushPresentation.of(nil), .banner)
+        XCTAssertEqual(PushPresentation.of(["hatchEvent": "updated"]), .listOnly)
+        XCTAssertEqual(PushPresentation.of(["hatchEvent": "updated", "hatchAlert": true]), .banner)
+        XCTAssertEqual(PushPresentation.of(["hatchEvent": "recalled"]), .nothing)
+    }
+
+    func testReadsOnlyATapFromAnInstance() {
+        XCTAssertNil(PushTap.read(["hatchOrigin": "http://hatch.example", "hatchNotificationId": "n1"], allowLoopbackHTTP: false))
+        XCTAssertNil(PushTap.read(["hatchOrigin": "https://hatch.example", "hatchNotificationId": "../n"], allowLoopbackHTTP: false))
+        XCTAssertNil(PushTap.read(["hatchNotificationId": "n1"], allowLoopbackHTTP: false))
+        XCTAssertEqual(
+            PushTap.read(["hatchOrigin": "http://127.0.0.1:3961", "hatchNotificationId": "n1"], allowLoopbackHTTP: true)?
+                .origin, "http://127.0.0.1:3961")
+    }
+}

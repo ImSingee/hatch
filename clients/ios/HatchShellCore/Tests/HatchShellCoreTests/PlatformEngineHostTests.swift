@@ -28,6 +28,19 @@ final class PlatformEngineHostTests: XCTestCase {
         func languageChanged(_ language: String?) { languages.append(language) }
         var signedOut: [String] = []
         func appsSignedOut(_ origin: String) { signedOut.append(origin) }
+        var pushCalls: [String] = []
+        func pushState(_ origin: String) async -> [String: Any] {
+            pushCalls.append("get \(origin)")
+            return ["enabled": false, "permission": "prompt"]
+        }
+        func pushSet(_ origin: String, enabled: Bool) async -> [String: Any] {
+            pushCalls.append("set \(origin) \(enabled)")
+            return ["enabled": enabled, "permission": "granted"]
+        }
+        func pushOpenSettings() async -> Bool {
+            pushCalls.append("settings")
+            return true
+        }
     }
 
     let origin = InstanceHostTests.origin
@@ -133,9 +146,22 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(
             signedInHello["capabilities"] as? [String],
             [
-                "url.open", "apps.open", "apps.attach", "apps.close", "session.signOut", "theme", "language", "licenses",
-                "instances.choose",
+                "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "session.signOut", "theme",
+                "language", "licenses", "instances.choose", "links",
             ])
+        // Push is the signed-in instance's, and the switch a boolean.
+        _ = try await signedIn.answer(.pushGet, nil)
+        _ = try await signedIn.answer(.pushSet, ["enabled": true])
+        _ = try await signedIn.answer(.pushOpenSettings, nil)
+        XCTAssertEqual(services.pushCalls, ["get \(origin)", "set \(origin) true", "settings"])
+        do {
+            _ = try await signedIn.answer(.pushSet, ["enabled": 1])
+            XCTFail("push.set took a number")
+        } catch {}
+        do {
+            _ = try await picker.answer(.pushGet, nil)
+            XCTFail("the picker read push")
+        } catch {}
         // An App host call this host does not serve answers with the flat
         // envelope of `docs/app-native-runtime.md`, not a rejection.
         let opened = try await object(signedIn, .navOpen, ["url": "/apps/notes"])
@@ -365,7 +391,9 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertFalse(calls.contains { HostContract.Call(rawValue: $0)?.pickerOnly == true })
         XCTAssertTrue(calls.contains("hatch.host.instances.choose"))
         XCTAssertTrue(calls.contains("hatch.host.apps.open"))
-        XCTAssertFalse(calls.contains("hatch.host.widgets.units"))
+        XCTAssertTrue(calls.contains("hatch.host.widgets.units"))
+        XCTAssertTrue(calls.contains("hatch.host.push.set"))
+        XCTAssertFalse(calls.contains("hatch.host.camera.capture"))
         // Everything else is the built-in grant as it is.
         for key in original.keys where !["network", "webview", "host"].contains(key) {
             XCTAssertEqual(

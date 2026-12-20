@@ -1,6 +1,50 @@
 import Foundation
 import HatchAppCore
 
+/// A widget's footprint on the Desk grid: up to 12 columns and 100 rows.
+public struct WidgetUnits: Equatable, Sendable {
+    public let w: Int
+    public let h: Int
+
+    public init?(w: Int, h: Int) {
+        guard (1...12).contains(w), (1...100).contains(h) else { return nil }
+        self.w = w
+        self.h = h
+    }
+
+    /// Units as the UI sends them: whole numbers only.
+    public static func read(_ value: Any?) -> WidgetUnits? {
+        guard let value = value as? [String: Any], let w = value["w"] as? NSNumber, let h = value["h"] as? NSNumber,
+            CFGetTypeID(w) != CFBooleanGetTypeID(), CFGetTypeID(h) != CFBooleanGetTypeID(),
+            w.doubleValue == Double(w.intValue), h.doubleValue == Double(h.intValue)
+        else { return nil }
+        return WidgetUnits(w: w.intValue, h: h.intValue)
+    }
+
+    public var json: [String: Any] { ["w": w, "h": h] }
+}
+
+/// `apps.open`'s `widget` (1.2): the Desk placement a `widget:<id>` surface
+/// shows, and its units at the open.
+public struct WidgetOpen: Equatable, Sendable {
+    /// The widget's id in the App's manifest.
+    public let widgetId: String
+    /// The placement: a widget placed twice runs twice. Letters, digits,
+    /// `_` and `-` only, so it may name a directory.
+    public let instanceId: String
+    public let units: WidgetUnits
+
+    public init(widgetId: String, instanceId: String, units: WidgetUnits) {
+        self.widgetId = widgetId
+        self.instanceId = instanceId
+        self.units = units
+    }
+
+    static func isName(_ value: String) -> Bool {
+        (1...128).contains(value.utf8.count) && value.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil
+    }
+}
+
 /// What the platform UI asks `apps.open` for (`docs/platform-ui-host.md`,
 /// "App sessions"). A 1.0 request names only `appId` and `route`: an `app`
 /// surface of an App the host looks up itself.
@@ -12,10 +56,12 @@ public struct AppOpenRequest: Equatable, Sendable {
     public let runtime: String?
     public let surface: String
     public let route: String
+    /// With a `widget:<id>` surface only.
+    public let widget: WidgetOpen?
 
     public init(
         appId: String, slug: String? = nil, name: String? = nil, runtime: String? = nil, surface: String = "app",
-        route: String = ""
+        route: String = "", widget: WidgetOpen? = nil
     ) {
         self.appId = appId
         self.slug = slug
@@ -23,6 +69,7 @@ public struct AppOpenRequest: Equatable, Sendable {
         self.runtime = runtime
         self.surface = surface
         self.route = route
+        self.widget = widget
     }
 
     /// Nil for a request the UI could not have sent.
@@ -39,8 +86,20 @@ public struct AppOpenRequest: Equatable, Sendable {
             let runtime = optional("runtime", limit: 64), let surface = optional("surface", limit: 256),
             let route = optional("route", limit: HostBridge.maxRouteLength)
         else { return nil }
+        let shown = surface ?? "app"
+        var widget: WidgetOpen?
+        if shown.hasPrefix("widget:") {
+            // A widget surface names a valid widget and comes with its
+            // placement and units.
+            let widgetId = String(shown.dropFirst("widget:".count))
+            guard WidgetOpen.isName(widgetId), let open = input["widget"] as? [String: Any],
+                let instanceId = open["instanceId"] as? String, WidgetOpen.isName(instanceId),
+                let units = WidgetUnits.read(open["units"])
+            else { return nil }
+            widget = WidgetOpen(widgetId: widgetId, instanceId: instanceId, units: units)
+        }
         return AppOpenRequest(
-            appId: appId, slug: slug, name: name, runtime: runtime, surface: surface ?? "app", route: route ?? "")
+            appId: appId, slug: slug, name: name, runtime: runtime, surface: shown, route: route ?? "", widget: widget)
     }
 }
 
@@ -62,6 +121,7 @@ public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
     public static let packageUnavailable = "package_unavailable"
     public static let untrustedPackage = "untrusted_package"
     public static let incompatiblePackage = "incompatible_package"
+    public static let tooMany = "too_many"
 
     /// Why no App opens once the user signed out (or the engine stops): the
     /// contract has no code of its own for it, and the UI is going away.
@@ -121,17 +181,54 @@ public protocol AppSessionRunner: AnyObject {
     func visibilityChanged(_ visible: Bool)
     /// Shown in a surface that is in a window now.
     var isOnScreen: Bool { get }
+    /// A widget session's card spans other units now (`hatch.widget.units`).
+    func widgetUnits(_ units: WidgetUnits)
+    /// The user refreshed a widget session (`hatch.widget.refresh`).
+    func widgetRefresh(requestId: String)
+}
+
+extension AppSessionRunner {
+    public func widgetUnits(_ units: WidgetUnits) {}
+    public func widgetRefresh(requestId: String) {}
+}
+
+/// What a widget engine said, for the `widgets.*` events (1.2).
+public enum WidgetReport: Equatable, Sendable {
+    /// Its entry module ran.
+    case started
+    /// `hatch.widget.refreshable`.
+    case refreshable(Bool)
+    /// `hatch.widget.refreshed`.
+    case refreshed(requestId: String, ok: Bool)
+}
+
+/// What a running session tells the host, bound to its session.
+public struct AppSessionEvents {
+    /// Ends the session from the runner's side (it crashed, its sign-in
+    /// lapsed) with an `apps.closed` reason. Before the launch answers it
+    /// does nothing, so a launch that fails throws instead.
+    public let end: @MainActor (String) -> Void
+    /// A widget session's reports.
+    public let widget: @MainActor (WidgetReport) -> Void
+    /// The App asked to open an App (`hatch.nav.open`): `apps.navigate`.
+    public let navigate: @MainActor (_ slug: String, _ route: String) -> Void
+
+    public init(
+        end: @escaping @MainActor (String) -> Void, widget: @escaping @MainActor (WidgetReport) -> Void = { _ in },
+        navigate: @escaping @MainActor (String, String) -> Void = { _, _ in }
+    ) {
+        self.end = end
+        self.widget = widget
+        self.navigate = navigate
+    }
 }
 
 /// Starts the runners of App sessions.
 @MainActor
 public protocol AppSessionLauncher: AnyObject {
-    /// Starts `request`'s App and answers once it runs, or throws
-    /// `AppOpenFailure`. `end` ends the session from the runner's side (it
-    /// crashed, its sign-in lapsed) with a `apps.closed` reason; before the
-    /// launch answers it does nothing, so a launch that fails throws.
-    func launch(_ request: AppOpenRequest, end: @escaping @MainActor (String) -> Void) async throws
-        -> AppSessionRunner
+    /// Starts `request`'s App (or one of its widgets) and answers once it
+    /// runs, or throws `AppOpenFailure`.
+    func launch(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner
 }
 
 /// A `HatchAppSurface` the platform UI rendered, by its `viewId`.
@@ -143,10 +240,15 @@ public protocol AppSurfaceSlot: AnyObject {
 
 /// The App sessions of one engine of the platform UI, for the signed-in
 /// instance it runs for: `apps.open`, `apps.attach`, `apps.close` and the
-/// sessions' ends (`apps.closed`). The Desk's rules decide how many run
-/// (`RunLedger`): at the limit the session shown least recently ends
-/// (`evicted`), and one off screen ends (`closed`) once it waited the
-/// user's background minutes. A session outlives the surfaces that show it.
+/// sessions' ends (`apps.closed`). The Desk's rules decide how many App
+/// sessions run (`RunLedger`): at the limit the session shown least
+/// recently ends (`evicted`), and one off screen ends (`closed`) once it
+/// waited the user's background minutes. Desk widgets (1.2) run as
+/// sessions of their own, one per placement, counted apart: the UI runs
+/// them only while the Desk shows, so they never evict an App, never wait
+/// out the background minutes and end only when the UI closes them, past
+/// `widgetLimit` or at sign-out. A session outlives the surfaces that show
+/// it.
 @MainActor
 public final class AppSessions {
     public enum Reason {
@@ -160,7 +262,11 @@ public final class AppSessions {
         let id: String
         let key: String
         let runner: AppSessionRunner
+        let widget: Bool
     }
+
+    /// The most widget sessions that run at once.
+    public static let widgetLimit = 12
 
     private final class WeakSlot {
         weak var slot: AppSurfaceSlot?
@@ -169,6 +275,7 @@ public final class AppSessions {
 
     private let launcher: AppSessionLauncher
     private let closed: (String, String) -> Void
+    private let send: (String, [String: Any]) -> Void
     private let ledger: RunLedger
     private let now: () -> ContinuousClock.Instant
     private let sleep: @Sendable (TimeInterval) async throws -> Void
@@ -186,10 +293,12 @@ public final class AppSessions {
     /// The NSH theme every session gets.
     public private(set) var theme: Any?
 
-    /// `closed` sends `apps.closed` (session id, reason). `sleep` and `now`
-    /// are the clock of the background time.
+    /// `closed` sends `apps.closed` (session id, reason), `send` the
+    /// sessions' other events (`widgets.*`, `apps.navigate`). `sleep` and
+    /// `now` are the clock of the background time.
     public init(
         launcher: AppSessionLauncher, limit: Int, closed: @escaping (String, String) -> Void,
+        send: @escaping (String, [String: Any]) -> Void = { _, _ in },
         now: @escaping () -> ContinuousClock.Instant = { .now },
         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
             try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
@@ -197,6 +306,7 @@ public final class AppSessions {
     ) {
         self.launcher = launcher
         self.closed = closed
+        self.send = send
         ledger = RunLedger(limit: limit)
         self.now = now
         self.sleep = sleep
@@ -211,12 +321,15 @@ public final class AppSessions {
     /// start.
     public func open(_ request: AppOpenRequest) async -> [String: Any] {
         guard !stopped else { return Self.answer(AppOpenFailure.signedOut("Signed out.")) }
-        // Desk widgets (1.2) run from a later version of this app.
-        guard request.surface == "app" else {
+        let key: String
+        if let widget = request.widget {
+            key = "\(request.appId)\n\(request.surface)\n\(widget.instanceId)"
+        } else if request.surface == "app" {
+            key = "\(request.appId)\napp"
+        } else {
             return Self.answer(
-                AppOpenFailure(AppOpenFailure.unsupportedRuntime, "This app shows no widgets yet."))
+                AppOpenFailure(AppOpenFailure.unsupportedRuntime, "This app shows no \(request.surface) surface."))
         }
-        let key = "\(request.appId)\n\(request.surface)"
         if let id = byKey[key] { return ["sessionId": id, "presentation": "embedded"] }
         if let started = opening[key] { return await started.value }
         let id = UUID().uuidString.lowercased()
@@ -228,9 +341,24 @@ public final class AppSessions {
     }
 
     private func start(_ request: AppOpenRequest, id: String, key: String) async -> [String: Any] {
+        let widget = request.widget != nil
+        // Widget keys have three parts; this open is among those starting.
+        let widgets =
+            sessions.values.filter(\.widget).count
+            + opening.keys.filter { $0.split(separator: "\n").count == 3 }.count
+        if widget, widgets > Self.widgetLimit {
+            return Self.answer(AppOpenFailure(AppOpenFailure.tooMany, "Too many widgets run at once."))
+        }
         let runner: AppSessionRunner
+        let events = AppSessionEvents(
+            end: { [weak self] reason in self?.end(id, reason: reason) },
+            widget: { [weak self] report in self?.report(id, report) },
+            navigate: { [weak self] slug, route in
+                guard let self, !self.stopped, self.sessions[id] != nil else { return }
+                self.send(HostContract.Event.appsNavigate.rawValue, ["sessionId": id, "slug": slug, "route": route])
+            })
         do {
-            runner = try await launcher.launch(request) { [weak self] reason in self?.end(id, reason: reason) }
+            runner = try await launcher.launch(request, events: events)
         } catch let failure as AppOpenFailure where !stopped {
             return Self.answer(failure)
         } catch {
@@ -243,10 +371,12 @@ public final class AppSessions {
             runner.stop()
             return Self.answer(AppOpenFailure.signedOut("Signed out."))
         }
-        sessions[id] = Session(id: id, key: key, runner: runner)
+        sessions[id] = Session(id: id, key: key, runner: runner, widget: widget)
         byKey[key] = id
-        for victim in ledger.start(key, route: request.route, now: now()) {
-            if let victimId = byKey[victim] { end(victimId, reason: Reason.evicted) }
+        if !widget {
+            for victim in ledger.start(key, route: request.route, now: now()) {
+                if let victimId = byKey[victim] { end(victimId, reason: Reason.evicted) }
+            }
         }
         if let theme { runner.theme(theme) }
         runner.visibilityChanged(false)
@@ -275,6 +405,34 @@ public final class AppSessions {
     /// UI asked, so no `apps.closed` goes back.
     public func close(sessionId: String) {
         end(sessionId, reason: nil)
+    }
+
+    /// `widgets.units`: a running widget session's card spans `units` now.
+    public func widgetUnits(sessionId: String, units: WidgetUnits) {
+        guard let session = sessions[sessionId], session.widget else { return }
+        session.runner.widgetUnits(units)
+    }
+
+    /// `widgets.refresh`: the user refreshed a running widget session.
+    public func widgetRefresh(sessionId: String, requestId: String) {
+        guard let session = sessions[sessionId], session.widget else { return }
+        session.runner.widgetRefresh(requestId: requestId)
+    }
+
+    /// A widget's report, as its `widgets.*` event. One that comes before
+    /// the open's answer still goes: the UI keeps it until the answer.
+    private func report(_ sessionId: String, _ report: WidgetReport) {
+        guard !stopped else { return }
+        switch report {
+        case .started:
+            send(HostContract.Event.widgetsStarted.rawValue, ["sessionId": sessionId])
+        case .refreshable(let supported):
+            send(HostContract.Event.widgetsRefreshable.rawValue, ["sessionId": sessionId, "supported": supported])
+        case .refreshed(let requestId, let ok):
+            send(
+                HostContract.Event.widgetsRefreshed.rawValue,
+                ["sessionId": sessionId, "requestId": requestId, "ok": ok])
+        }
     }
 
     // MARK: - Surfaces
@@ -308,7 +466,7 @@ public final class AppSessions {
         guard let session = sessions.removeValue(forKey: sessionId) else { return }
         byKey[session.key] = nil
         visible.remove(sessionId)
-        ledger.stop(session.key)
+        if !session.widget { ledger.stop(session.key) }
         session.runner.stop()
         answerWaiting(for: sessionId)
         if let reason { closed(sessionId, reason) }
@@ -380,7 +538,8 @@ public final class AppSessions {
             session.runner.visibilityChanged(shown.contains(session.id))
         }
         visible = shown
-        ledger.setVisible(Set(shown.compactMap { sessions[$0]?.key }), now: at)
+        ledger.setVisible(
+            Set(shown.compactMap { id in sessions[id].flatMap { $0.widget ? nil : $0.key } }), now: at)
         if !returning { endOverdue(at) }
         guard !stopped else { return }
         let nextDue = ledger.stopWaiting(now: at).nextDue

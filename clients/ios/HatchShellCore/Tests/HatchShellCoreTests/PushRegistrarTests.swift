@@ -1,0 +1,159 @@
+import Foundation
+import XCTest
+
+@testable import HatchShellCore
+
+/// Push per instance, as `PushRegistrar` in `mobile/src/core/push.ts` does
+/// it: what stays on the device after each outcome decides what a later
+/// push can decrypt.
+@MainActor
+final class PushRegistrarTests: XCTestCase {
+    final class Platform: PushPlatform {
+        var environment = "sandbox"
+        var allowed: PushPermission = .prompt
+        var answersPrompt = true
+        var token: String? = "ab12cd34ef56ab78"
+        var shared: [String: Data] = [:]
+        var records: [String: PushRecord] = [:]
+        var prompts = 0
+        var counter: UInt8 = 0
+        func deviceName() -> String { "Avery's iPhone" }
+        func permission() async -> PushPermission { allowed }
+        func requestPermission() async -> Bool {
+            prompts += 1
+            if allowed == .prompt { allowed = answersPrompt ? .granted : .denied }
+            return allowed == .granted
+        }
+        func apnsToken() async throws -> String {
+            guard let token else { throw URLError(.timedOut) }
+            return token
+        }
+        func randomBytes(_ count: Int) -> Data {
+            counter += 1
+            return Data(repeating: counter, count: count)
+        }
+        func setSharedKey(_ key: Data, kid: String) throws { shared[kid] = key }
+        func hasSharedKey(kid: String) -> Bool { shared[kid] != nil }
+        func removeSharedKey(kid: String) { shared[kid] = nil }
+        func record(for origin: String) -> PushRecord? { records[origin] }
+        func setRecord(_ record: PushRecord, for origin: String) throws { records[origin] = record }
+        func removeRecord(for origin: String) { records[origin] = nil }
+    }
+
+    final class Account: PushAccount, @unchecked Sendable {
+        var registered: [[String: Any]] = []
+        var unregistered = 0
+        var refuses = false
+        func register(_ fields: [String: Any]) async throws {
+            if refuses { throw URLError(.badServerResponse) }
+            registered.append(fields)
+        }
+        func unregister() async throws { unregistered += 1 }
+    }
+
+    let origin = "https://hatch.example"
+    var platform: Platform!
+    var account: Account!
+    var registrar: PushRegistrar!
+
+    override func setUp() async throws {
+        platform = Platform()
+        account = Account()
+        registrar = PushRegistrar(platform: platform)
+    }
+
+    func testEnablingSharesOneKeyWithTheInstanceAndTheExtension() async throws {
+        let result = await registrar.enable(origin, account: account)
+        XCTAssertEqual(result, .state(enabled: true, permission: .granted))
+        let record = try XCTUnwrap(platform.records[origin])
+        XCTAssertEqual(record.key.count, 32)
+        XCTAssertEqual(platform.shared[record.kid], record.key)
+        let sent = try XCTUnwrap(account.registered.first)
+        XCTAssertEqual(sent["platform"] as? String, "ios")
+        XCTAssertEqual(sent["apnsToken"] as? String, "ab12cd34ef56ab78")
+        XCTAssertEqual(sent["apnsEnvironment"] as? String, "sandbox")
+        XCTAssertEqual(sent["e2eKeyId"] as? String, record.kid)
+        XCTAssertEqual(sent["e2eKey"] as? String, PushRegistrar.base64url(record.key))
+        XCTAssertEqual((sent["e2eKey"] as? String)?.count, 43)
+        let state = await registrar.state(origin)
+        XCTAssertTrue(state.enabled)
+        // Enabling again keeps the key: pushes in flight still decrypt.
+        _ = await registrar.enable(origin, account: account)
+        XCTAssertEqual(platform.records[origin], record)
+        XCTAssertEqual(account.registered.count, 2)
+    }
+
+    func testAFailedEnableLeavesNoKeyBehind() async {
+        platform.answersPrompt = false
+        let denied = await registrar.enable(origin, account: account)
+        XCTAssertEqual(denied, .failed(code: "permission_denied", message: "Notifications are turned off for this app."))
+        XCTAssertTrue(platform.records.isEmpty)
+
+        platform.allowed = .granted
+        account.refuses = true
+        guard case .failed(let code, _) = await registrar.enable(origin, account: account) else {
+            return XCTFail("a refused registration enabled push")
+        }
+        XCTAssertEqual(code, "registration_failed")
+        XCTAssertTrue(platform.records.isEmpty)
+        XCTAssertTrue(platform.shared.isEmpty)
+
+        account.refuses = false
+        platform.token = nil
+        guard case .failed(let tokenCode, _) = await registrar.enable(origin, account: account) else {
+            return XCTFail("enabled without a token")
+        }
+        XCTAssertEqual(tokenCode, "registration_failed")
+        XCTAssertTrue(platform.shared.isEmpty)
+    }
+
+    func testDisablingDropsTheKeyEvenWhenTheInstanceIsGone() async {
+        _ = await registrar.enable(origin, account: account)
+        let kid = platform.records[origin]!.kid
+        await registrar.disable(origin, account: nil)
+        XCTAssertNil(platform.records[origin])
+        XCTAssertNil(platform.shared[kid])
+        XCTAssertEqual(account.unregistered, 0)
+        _ = await registrar.enable(origin, account: account)
+        await registrar.disable(origin, account: account)
+        XCTAssertEqual(account.unregistered, 1)
+        XCTAssertTrue(platform.shared.isEmpty)
+    }
+
+    func testRefreshSendsANewTokenOnlyWhilePushIsOn() async {
+        await registrar.refresh(origin, account: account, token: "ffeeddccbbaa0099")
+        XCTAssertTrue(account.registered.isEmpty)
+        _ = await registrar.enable(origin, account: account)
+        await registrar.refresh(origin, account: account, token: "FFEEDDCCBBAA0099")
+        XCTAssertEqual(account.registered.last?["apnsToken"] as? String, "ffeeddccbbaa0099")
+        // Turned off in the system settings: nothing is sent, nothing asked.
+        platform.allowed = .denied
+        await registrar.refresh(origin, account: account)
+        XCTAssertEqual(account.registered.count, 2)
+        XCTAssertEqual(platform.prompts, 1)
+    }
+
+    func testOneInstanceRunsOneOperationAtATime() async {
+        // A disable that starts while an enable runs comes after it, so
+        // the key the enable wrote does not outlive the switch.
+        let enable = Task { await registrar.enable(origin, account: account) }
+        let disable = Task { await registrar.disable(origin, account: account) }
+        _ = await enable.value
+        await disable.value
+        XCTAssertNil(platform.records[origin])
+        XCTAssertTrue(platform.shared.isEmpty)
+    }
+
+    func testReadsOnlyWellFormedRecords() throws {
+        let good = PushRecord(kid: "kid-0123456789", key: Data(repeating: 1, count: 32))
+        XCTAssertEqual(PushRecord(reading: try JSONEncoder().encode(good)), good)
+        for bad in [
+            PushRecord(kid: "short", key: Data(repeating: 1, count: 32)),
+            PushRecord(kid: "kid-0123456789", key: Data(repeating: 1, count: 16)),
+            PushRecord(kid: "kid/012345678", key: Data(repeating: 1, count: 32)),
+        ] {
+            XCTAssertNil(PushRecord(reading: try JSONEncoder().encode(bad)))
+        }
+        XCTAssertNil(PushRecord(reading: Data("{}".utf8)))
+    }
+}

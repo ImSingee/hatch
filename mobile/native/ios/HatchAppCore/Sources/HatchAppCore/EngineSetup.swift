@@ -19,13 +19,55 @@ public struct EngineSetup: Equatable {
 
     public init(
         platform: String, route: String, packageBuild: Int, appId: String, accountDirectory: URL,
-        cacheRoot: URL, grants: NativeGrants = .none
+        cacheRoot: URL, grants: NativeGrants = .none, widget: WidgetSurface? = nil
     ) {
         heapMegabytes = Self.heapMegabytes
-        grant = HostCalls.grant(grants)
-        params = ["platform": platform, "route": route, "packageBuild": packageBuild]
-        storageDirectory = accountDirectory.appendingPathComponent("storage/\(appId)", isDirectory: true)
+        grant = HostCalls.grant(grants, widget: widget != nil)
+        var params: [String: AnyHashable] = ["platform": platform, "route": route, "packageBuild": packageBuild]
+        if let widget {
+            params["surface"] = "widget:\(widget.widgetId)"
+            params["units"] = ["w": widget.width, "h": widget.height] as [String: Int]
+            // NSH keeps `Storage` in memory and writes it back whole, so two
+            // engines never share one directory: each placement keeps its own.
+            storageDirectory = accountDirectory.appendingPathComponent(
+                "widget-storage/\(appId)/\(widget.placementId)", isDirectory: true)
+        } else {
+            storageDirectory = accountDirectory.appendingPathComponent("storage/\(appId)", isDirectory: true)
+        }
+        self.params = params
         cacheDirectory = cacheRoot.appendingPathComponent("nsh", isDirectory: true)
+    }
+}
+
+/// One of an App's Desk widgets, run by an engine of its own
+/// (`host.params.surface` `widget:<id>`, `host.params.units`).
+public struct WidgetSurface: Equatable {
+    /// The widget's id in the App's manifest.
+    public let widgetId: String
+    /// The Desk placement: letters, digits, `_` and `-` only, as it names
+    /// a directory.
+    public let placementId: String
+    /// Grid units: 1 to 12 columns, 1 to 100 rows.
+    public let width: Int
+    public let height: Int
+
+    /// Nil for an id or placement that is not a plain name, or units off
+    /// the grid.
+    public init?(widgetId: String, placementId: String, width: Int, height: Int) {
+        guard Self.isName(widgetId), Self.isName(placementId), (1...12).contains(width), (1...100).contains(height)
+        else { return nil }
+        self.widgetId = widgetId
+        self.placementId = placementId
+        self.width = width
+        self.height = height
+    }
+
+    static func isName(_ value: String) -> Bool {
+        (1...128).contains(value.utf8.count)
+            && value.unicodeScalars.allSatisfy {
+                ("A"..."Z").contains($0) || ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "_"
+                    || $0 == "-"
+            }
     }
 }
 
