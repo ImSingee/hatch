@@ -93,6 +93,23 @@ final class AppPackagesTests: XCTestCase {
         XCTAssertEqual(kept, ["2.nshpkg"])
     }
 
+    func testLoadsOfOneAppOpenedTogetherBothOpen() async throws {
+        // Two placements of a widget start before the App is cached: the
+        // second waits, then opens what the first downloaded.
+        let gate = Gate()
+        source.gate = gate
+        let first = Task { try await self.open() }
+        await gate.waiting()
+        let second = Task { try await self.open() }
+        await Task.yield()
+        gate.open()
+        let opened = try await [first.value, second.value]
+        XCTAssertEqual(opened.map(\.build), [1, 1])
+        XCTAssertEqual(source.calls.filter { $0 == "download" }.count, 1)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("apps/a1").path)
+        XCTAssertEqual(kept, ["1.nshpkg"])
+    }
+
     func testAnAppIdFromTheInstanceNeverBecomesAPathOutsideTheCache() async throws {
         // Something beside the cache that a prune must not reach.
         let victim = root.appendingPathComponent("victim")

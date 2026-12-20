@@ -11,7 +11,7 @@ import UIKit
 /// instance picker or for one signed-in instance. Switching stops the engine
 /// and starts the right one ("One instance per engine").
 @MainActor
-final class ShellController: UIViewController, InstanceHostDelegate, ShellServices {
+final class ShellController: UIViewController, InstanceHostDelegate, ShellServices, PushOpening {
     private static let log = Logger(subsystem: "app.hatch.mobile", category: "shell")
 
     private let transport = URLSessionTransport()
@@ -35,20 +35,37 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     private var schedule: RefreshSchedule?
     private let network = NWPathMonitor()
     private var online = true
+    private let pushDevice = PushDevice()
+    private lazy var push = PushRegistrar(platform: pushDevice)
+    /// What `push.get` or `push.set` answered last per instance: a change
+    /// made in the system settings meanwhile goes as `push.changed`.
+    private var pushStates: [String: [String: Any]] = [:]
+    /// Counts each instance's push changes, so a read that began before a
+    /// change never replaces what the change left.
+    private var pushRevisions: [String: Int] = [:]
+    /// Sessions being signed out: push is not turned on under them again.
+    private var closingSessions: Set<String> = []
+    /// The role started last: the engine shown, or the one starting while
+    /// its package is chosen.
+    private var started: HostContract.Role?
+    /// The link or push waiting for a signed-in engine to listen.
+    private let opens = PendingOpens()
+    /// An alert waiting for this screen to be in a window.
+    private var waitingAlert: UIAlertController?
+    #if DEBUG
+        private static let loopbackHTTP = true
+    #else
+        private static let loopbackHTTP = false
+    #endif
 
     init() {
         client = InstanceClient(transport: transport)
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         directories = InstanceDirectories(support: support, caches: caches)
-        #if DEBUG
-            let loopbackHTTP = true
-        #else
-            let loopbackHTTP = false
-        #endif
         instances = InstanceHost(
             storage: KeychainStorage(directory: support.appendingPathComponent("Instances", isDirectory: true)),
-            client: client, allowLoopbackHTTP: loopbackHTTP)
+            client: client, allowLoopbackHTTP: Self.loopbackHTTP)
         super.init(nibName: nil, bundle: nil)
         instances.delegate = self
         // Before anything opens an instance's files.
@@ -105,7 +122,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             unauthorized: { [weak self] in
                 guard let self, self.instances.expire(origin: origin, token: token) else { return }
                 self.instanceHost(start: .picker)
-            })
+            },
+            openLink: { [weak self] url in self?.openURL(url) ?? false })
     }
 
     @available(*, unavailable)
@@ -130,7 +148,19 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
         // An engine runs while its view is in a window.
-        if starts == 0 { start(instances.launchRole) }
+        if starts == 0 {
+            start(instances.launchRole)
+            refreshPush(token: nil)
+            PushTokens.shared.changed = { [weak self] token in self?.refreshPush(token: token) }
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if let alert = waitingAlert {
+            waitingAlert = nil
+            topmost.present(alert, animated: true)
+        }
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle { NshAppView.preferredStatusBarStyle }
@@ -142,6 +172,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// instance's package if one on this device passes every check, else the
     /// built-in copy. The network is not waited for.
     private func start(_ role: HostContract.Role) {
+        started = role
         starts += 1
         let start = starts
         stopEngine()
@@ -173,6 +204,10 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             next.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
         engine = next
+        next.onHello = { [weak self, weak next] in
+            guard let self, let next, self.engine === next else { return }
+            self.deliverOpen()
+        }
         do {
             try next.load(choice) { [weak self, weak next] in
                 guard let self, let next, self.engine === next, case .signedIn(let origin) = role,
@@ -238,9 +273,171 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// the theme may have changed.
     func enteredForeground() {
         schedule?.now()
-        guard let host = engine?.host else { return }
+        guard let engine else { return }
+        let host = engine.host!
         host.refreshTheme()
         Task { await host.checkSession() }
+        Task { await self.pushMayHaveChanged(engine) }
+    }
+
+    // MARK: - Links and opened pushes
+
+    /// The instance the app shows: the one started last (its engine may
+    /// still be starting), or before the first start the one it starts
+    /// with.
+    private var shownInstance: String? {
+        let role = pending ?? started ?? instances.launchRole
+        if case .signedIn(let origin) = role { return origin }
+        return nil
+    }
+
+    /// Opens a `hatch:` link the system or a web App handed the app (this
+    /// build's own scheme in a development build). False for any other URL;
+    /// a malformed link opens nothing, and is not handed on.
+    @discardableResult
+    func openURL(_ url: URL) -> Bool {
+        var text = url.absoluteString
+        #if DEBUG
+            if let scheme = Bundle.main.object(forInfoDictionaryKey: "HatchUrlScheme") as? String, scheme != "hatch",
+                text.lowercased().hasPrefix("\(scheme):")
+            {
+                text = "hatch:" + text.dropFirst(scheme.count + 1)
+            }
+        #endif
+        guard HatchLinks.isLink(text) else { return false }
+        guard let link = HatchLinks.parse(text, allowLoopbackHTTP: Self.loopbackHTTP) else {
+            Self.log.notice("ignored a link this app cannot open")
+            return true
+        }
+        open(.link(path: link.path), instance: link.instance, trusted: false)
+        return true
+    }
+
+    /// Sends `open` to the engine of the instance it names (nil: the one
+    /// shown), once that engine listens: as `deliveryPlan` decides, after
+    /// the user agreed to leave the instance shown when `confirm`.
+    func open(_ open: HostOpen, instance: String?, trusted: Bool) {
+        let plan = OpenPlan.of(
+            instance: instance, trusted: trusted, shown: shownInstance,
+            signedIn: { [instances] in instances.session(for: $0) != nil })
+        switch plan {
+        case .deliver(let origin):
+            opens.put(open, for: origin)
+            deliverOpen()
+        case .hold:
+            opens.put(open, for: nil)
+            deliverOpen()
+        case .switchTo(let origin, let confirm):
+            guard confirm else { return switchTo(origin, with: open) }
+            let alert = UIAlertController(
+                title: "Open on \(Self.name(origin))?",
+                message: open.isPush
+                    ? "This notification is from another instance you're signed in to."
+                    : "This link is for another instance you're signed in to.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            alert.addAction(
+                UIAlertAction(title: "Open", style: .default) { [weak self] _ in self?.switchTo(origin, with: open) })
+            present(alert)
+        case .unavailable(let origin):
+            let alert = UIAlertController(
+                title: "Not signed in to \(Self.name(origin))",
+                message: "Sign in to that instance in Hatch, then open the link again.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            present(alert)
+        }
+    }
+
+    private func switchTo(_ origin: String, with open: HostOpen) {
+        opens.put(open, for: origin)
+        if shownInstance == origin { return deliverOpen() }
+        _ = instances.select(origin)
+    }
+
+    /// Hands the waiting open to the running engine if it is the one it
+    /// waits for and it listens.
+    private func deliverOpen() {
+        // An engine about to be replaced never takes it: the next one does.
+        guard pending == nil, let engine, engine.listening, case .signedIn(let origin) = engine.role,
+            let open = opens.take(for: origin)
+        else { return }
+        let event = open.event
+        engine.send(event.name, event.data)
+    }
+
+    func openOutside(_ url: URL) async -> Bool {
+        await UIApplication.shared.open(url)
+    }
+
+    /// The instance as the picker names it: host and port.
+    private static func name(_ origin: String) -> String {
+        origin.components(separatedBy: "://").last ?? origin
+    }
+
+    private func present(_ alert: UIAlertController) {
+        guard view.window != nil else {
+            waitingAlert = alert
+            return
+        }
+        topmost.present(alert, animated: true)
+    }
+
+    // MARK: - Push
+
+    private func pushAccount(_ origin: String, token: String) -> PushAccount? {
+        guard let url = URL(string: origin) else { return nil }
+        return PlatformPushAccount(origin: url, token: token, transport: transport)
+    }
+
+    /// Sends this device's token again to every instance it gets pushes
+    /// from (a launch, or a new token).
+    private func refreshPush(token: String?) {
+        for origin in instances.origins {
+            guard let session = instances.session(for: origin), pushDevice.record(for: origin) != nil,
+                let account = pushAccount(origin, token: session.token)
+            else { continue }
+            Task { await push.refresh(origin, account: account, token: token) }
+        }
+    }
+
+    /// The user may have turned notifications off or on in the system
+    /// settings while away.
+    private func pushMayHaveChanged(_ engine: PlatformEngine) async {
+        guard case .signedIn(let origin) = engine.role, let previous = pushStates[origin] else { return }
+        let revision = pushRevisions[origin, default: 0]
+        let state = await push.state(origin)
+        let answer: [String: Any] = ["enabled": state.enabled, "permission": state.permission.rawValue]
+        guard self.engine === engine, pushRevisions[origin, default: 0] == revision,
+            !NSDictionary(dictionary: previous).isEqual(to: answer)
+        else { return }
+        pushStates[origin] = answer
+        engine.send(HostContract.Event.pushChanged.rawValue, answer)
+    }
+
+    func pushState(_ origin: String) async -> [String: Any] {
+        let revision = pushRevisions[origin, default: 0]
+        let state = await push.state(origin)
+        let answer: [String: Any] = ["enabled": state.enabled, "permission": state.permission.rawValue]
+        if pushRevisions[origin, default: 0] == revision { pushStates[origin] = answer }
+        return answer
+    }
+
+    func pushSet(_ origin: String, enabled: Bool) async -> [String: Any] {
+        guard let session = instances.session(for: origin), let account = pushAccount(origin, token: session.token)
+        else { return PushSetResult.failed(code: "unavailable", message: "Not signed in.").answer }
+        if enabled, closingSessions.contains(session.token) {
+            return PushSetResult.failed(code: "registration_failed", message: "This session is signing out.").answer
+        }
+        pushRevisions[origin, default: 0] += 1
+        let result =
+            enabled ? await push.enable(origin, account: account) : await push.turnOff(origin, account: account)
+        pushRevisions[origin, default: 0] += 1
+        if case .state = result { pushStates[origin] = result.answer } else { pushStates[origin] = nil }
+        return result.answer
+    }
+
+    func pushOpenSettings() async -> Bool {
+        guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return false }
+        return await UIApplication.shared.open(url)
     }
 
     // MARK: - InstanceHostDelegate
@@ -262,11 +459,33 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         engine?.host.signInEnded(attemptId, outcome: outcome)
     }
 
-    func instanceHost(willSignOut origin: String, token: String) async {
-        // This device registers for push in a later step; nothing to drop yet.
+    func instanceHost(willSignOut origin: String, token: String?) async {
+        if let token { closingSessions.insert(token) }
+        pushRevisions[origin, default: 0] += 1
+        // While the session still works: the instance turns the device off.
+        await push.disable(origin, account: token.flatMap { pushAccount(origin, token: $0) })
+        pushStates[origin] = nil
+        opens.drop(for: origin)
+        PushController.shared.removeDelivered(for: origin)
+    }
+
+    func instanceHost(expired origin: String) {
+        pushStates[origin] = nil
+        opens.drop(for: origin)
+        PushController.shared.removeDelivered(for: origin)
+        Task { await push.disable(origin, account: nil) }
+    }
+
+    func instanceHost(replaced origin: String) {
+        pushRevisions[origin, default: 0] += 1
+        pushStates[origin] = nil
+        opens.drop(for: origin)
+        PushController.shared.removeDelivered(for: origin)
+        Task { await push.disable(origin, account: nil) }
     }
 
     func instanceHost(removed origin: String) async {
+        await push.disable(origin, account: nil)
         // Its engine stopped already; a check it began stops at its next
         // step, and the store is removed once no caller uses it. Then
         // nothing writes there again, and the files go now.

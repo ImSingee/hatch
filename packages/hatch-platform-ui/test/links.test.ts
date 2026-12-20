@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   HostContractError,
@@ -272,6 +273,33 @@ describe('a page a hatch: link opens (link.open, 1.6)', () => {
       LINK_PATH_MAX - 3,
     ]);
     for (const path of paths) expect(readLinkOpen({ path })).toEqual({ path });
+  });
+
+  it('has a screen for the paths deep-link-vectors.json says', () => {
+    // The iOS host opens a web App's `hatch:` link only to these pages: the
+    // system browser has no session for the others.
+    const { vectors } = JSON.parse(
+      readFileSync(
+        new URL(
+          '../../hatch-platform-api/deep-link-vectors.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ) as {
+      vectors: {
+        input: string;
+        link: { path: string; screen: boolean } | null;
+      }[];
+    };
+    for (const { input, link } of vectors) {
+      if (!link) continue;
+      const target = linkTarget(link.path, ORIGIN);
+      expect({
+        input,
+        screen: target !== null && target.kind !== 'url',
+      }).toEqual({ input, screen: link.screen });
+    }
   });
 
   it('reads every path the event may carry', () => {

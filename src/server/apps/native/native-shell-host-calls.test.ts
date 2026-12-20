@@ -11,6 +11,7 @@ import {
   NATIVE_CAPABILITY_CATALOG_VERSION,
   NATIVE_CAPABILITY_IDS,
 } from '../../../../packages/hatch-manifest/src/native-capabilities';
+import { NATIVE_WIDGET_HOST_CALLS } from '../../../app-native-config';
 import { NATIVE_HOST_CALLS } from './nsh-config';
 
 const native = new URL('../../../../mobile/native/', import.meta.url);
@@ -91,6 +92,16 @@ describe('phone runtime host calls', () => {
         ']',
       ),
     ).toEqual([...NATIVE_HOST_CALLS]);
+  });
+
+  it('iOS grants widget engines exactly the platform widget calls', () => {
+    expect(
+      namesIn(
+        'ios/HatchAppCore/Sources/HatchAppCore/HostCalls.swift',
+        'static let widgetNames: [String] = [',
+        ']',
+      ),
+    ).toEqual([...NATIVE_WIDGET_HOST_CALLS]);
   });
 
   it('Android grants exactly the platform list', () => {

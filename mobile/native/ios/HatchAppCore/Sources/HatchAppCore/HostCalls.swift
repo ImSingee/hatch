@@ -22,10 +22,17 @@ public enum HostCalls {
         "hatch.native.supports",
     ]
 
+    /// What a widget engine posts to its host (`NATIVE_WIDGET_HOST_CALLS`
+    /// in `src/app-native-config.ts`): granted to widget engines only.
+    public static let widgetNames: [String] = [
+        "hatch.widget.refreshable",
+        "hatch.widget.refreshed",
+    ]
+
     /// The capabilities document NSH reads (`grantCapabilities`) for an App
-    /// holding `grants`.
-    public static func grant(_ grants: NativeGrants = .none) -> String {
-        let document = ["host": names + grants.hostPatterns]
+    /// holding `grants`, with the widget calls when it runs a widget.
+    public static func grant(_ grants: NativeGrants = .none, widget: Bool = false) -> String {
+        let document = ["host": names + (widget ? widgetNames : []) + grants.hostPatterns]
         // Strings only: serializing them cannot fail.
         let data = try! JSONSerialization.data(withJSONObject: document, options: [.withoutEscapingSlashes])
         return String(decoding: data, as: UTF8.self)
@@ -38,4 +45,8 @@ public enum HostEvents {
     public static let nav = "hatch.nav"
     public static let visibility = "hatch.visibility"
     public static let update = "hatch.update"
+    /// A widget engine's card spans other grid units (`{ w, h }`).
+    public static let widgetUnits = "hatch.widget.units"
+    /// The user refreshed a widget (`{ requestId }`).
+    public static let widgetRefresh = "hatch.widget.refresh"
 }

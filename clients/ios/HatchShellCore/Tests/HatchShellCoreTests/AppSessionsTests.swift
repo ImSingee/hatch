@@ -15,10 +15,14 @@ final class AppSessionsTests: XCTestCase {
         var visibility: [Bool] = []
         var isOnScreen = false
         var shownIn: Slot?
+        var units: [WidgetUnits] = []
+        var refreshes: [String] = []
         init(appId: String) { self.appId = appId }
         func stop() { stopped = true }
         func theme(_ theme: Any) { themes.append(theme as? String ?? "") }
         func visibilityChanged(_ visible: Bool) { visibility.append(visible) }
+        func widgetUnits(_ units: WidgetUnits) { self.units.append(units) }
+        func widgetRefresh(requestId: String) { refreshes.append(requestId) }
     }
 
     final class Slot: AppSurfaceSlot {
@@ -31,32 +35,33 @@ final class AppSessionsTests: XCTestCase {
     final class Launcher: AppSessionLauncher {
         var launched: [AppOpenRequest] = []
         var runners: [Runner] = []
-        var ends: [(String) -> Void] = []
+        var events: [AppSessionEvents] = []
+        var ends: [(String) -> Void] { events.map(\.end) }
         var failure: AppOpenFailure?
         /// Holds every launch until it opens.
         var gate: Gate?
 
-        func launch(_ request: AppOpenRequest, end: @escaping @MainActor (String) -> Void) async throws
-            -> AppSessionRunner
-        {
+        func launch(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner {
             launched.append(request)
             try await gate?.wait()
             if let failure { throw failure }
             let runner = Runner(appId: request.appId)
             runners.append(runner)
-            ends.append(end)
+            self.events.append(events)
             return runner
         }
     }
 
     var launcher: Launcher!
     var closed: [(String, String)] = []
+    var sent: [(String, [String: Any])] = []
     var clock = ContinuousClock.now
     var sessions: AppSessions!
 
     override func setUp() async throws {
         launcher = Launcher()
         closed = []
+        sent = []
         clock = .now
         sessions = makeSessions(limit: 3)
     }
@@ -64,7 +69,7 @@ final class AppSessionsTests: XCTestCase {
     func makeSessions(limit: Int) -> AppSessions {
         AppSessions(
             launcher: launcher, limit: limit, closed: { [unowned self] in self.closed.append(($0, $1)) },
-            now: { [unowned self] in self.clock },
+            send: { [unowned self] in self.sent.append(($0, $1)) }, now: { [unowned self] in self.clock },
             // The timer never fires: the test checks the time itself.
             sleep: { _ in try await Task.sleep(nanoseconds: 60_000_000_000) })
     }
@@ -130,10 +135,97 @@ final class AppSessionsTests: XCTestCase {
         let answer = await sessions.open(AppOpenRequest(appId: "a1"))
         XCTAssertEqual(code(answer), "untrusted_package")
         XCTAssertTrue(sessions.sessionIds.isEmpty)
-        // Desk widgets run from a later version.
-        let widget = await sessions.open(AppOpenRequest(appId: "a1", surface: "widget:w1"))
-        XCTAssertEqual(code(widget), "unsupported_runtime")
+        // A surface the contract does not name.
+        let other = await sessions.open(AppOpenRequest(appId: "a1", surface: "glance"))
+        XCTAssertEqual(code(other), "unsupported_runtime")
         XCTAssertEqual(launcher.launched.count, 1)
+    }
+
+    func widget(_ appId: String, _ placement: String, w: Int = 4, h: Int = 3) -> AppOpenRequest {
+        AppOpenRequest(
+            appId: appId, slug: appId, name: appId, runtime: "native", surface: "widget:counter",
+            widget: WidgetOpen(widgetId: "counter", instanceId: placement, units: WidgetUnits(w: w, h: h)!))
+    }
+
+    /// Desk widgets (1.2): one session per placement, counted apart from
+    /// the App sessions, so they never evict an App or end in the
+    /// background; at `widgetLimit` a further widget answers `too_many`.
+    func testWidgetsRunPerPlacementApartFromTheAppLimit() async {
+        sessions = makeSessions(limit: 1)
+        let app = id(await sessions.open(AppOpenRequest(appId: "a1")))!
+        let p1 = id(await sessions.open(widget("a1", "p1")))!
+        let p2 = id(await sessions.open(widget("a1", "p2")))!
+        let again = id(await sessions.open(widget("a1", "p1")))
+        XCTAssertEqual(again, p1)
+        XCTAssertEqual(Set([app, p1, p2]).count, 3)
+        XCTAssertTrue(closed.isEmpty)
+        sessions.setBackgroundMinutes(1)
+        sessions.setAppActive(false)
+        clock = clock.advanced(by: .seconds(120))
+        sessions.refreshVisibility()
+        XCTAssertEqual(closed.map(\.0), [app])
+        XCTAssertFalse(launcher.runners[1].stopped)
+        for index in 3...AppSessions.widgetLimit {
+            let answer = await sessions.open(widget("a1", "p\(index)"))
+            XCTAssertNotNil(id(answer))
+        }
+        let over = await sessions.open(widget("a1", "p99"))
+        XCTAssertEqual(code(over), "too_many")
+        sessions.close(sessionId: p2)
+        let room = await sessions.open(widget("a1", "p99"))
+        XCTAssertNotNil(id(room))
+        // A sign-out ends widgets too.
+        sessions.endAll(reason: AppSessions.Reason.signedOut)
+        XCTAssertTrue(launcher.runners.allSatisfy(\.stopped))
+    }
+
+    /// A Desk that opens more widgets at once than run gets `too_many` for
+    /// the extra ones only, while the others still start.
+    func testWidgetsOpenedTogetherPastTheLimitRefuseOnlyTheExtraOnes() async {
+        // Every open is asked for before any of them starts.
+        let sessions = sessions!
+        let opens = (0...AppSessions.widgetLimit).map { index in
+            Task { await sessions.open(widget("a1", "p\(index)")) }
+        }
+        var answers: [[String: Any]] = []
+        for open in opens { answers.append(await open.value) }
+        XCTAssertEqual(answers.filter { code($0) == "too_many" }.count, 1)
+        XCTAssertEqual(answers.compactMap(id).count, AppSessions.widgetLimit)
+    }
+
+    /// The UI's posts reach only the widget session they name, and the
+    /// widget's reports go back as `widgets.*` events with its session id.
+    func testWidgetPostsAndReportsGoToTheirSession() async {
+        let app = id(await sessions.open(AppOpenRequest(appId: "a1")))!
+        let w = id(await sessions.open(widget("a1", "p1")))!
+        sessions.widgetUnits(sessionId: w, units: WidgetUnits(w: 8, h: 2)!)
+        sessions.widgetUnits(sessionId: app, units: WidgetUnits(w: 8, h: 2)!)
+        sessions.widgetRefresh(sessionId: w, requestId: "r1")
+        sessions.widgetRefresh(sessionId: "gone", requestId: "r2")
+        XCTAssertEqual(launcher.runners[1].units, [WidgetUnits(w: 8, h: 2)!])
+        XCTAssertEqual(launcher.runners[1].refreshes, ["r1"])
+        XCTAssertTrue(launcher.runners[0].units.isEmpty)
+        let events = launcher.events[1]
+        events.widget(.started)
+        events.widget(.refreshable(true))
+        events.widget(.refreshed(requestId: "r1", ok: false))
+        launcher.events[0].navigate("notes", "/n/1")
+        XCTAssertEqual(
+            sent.map(\.0),
+            [
+                "hatch.host.widgets.started", "hatch.host.widgets.refreshable", "hatch.host.widgets.refreshed",
+                "hatch.host.apps.navigate",
+            ])
+        XCTAssertEqual(sent[1].1["supported"] as? Bool, true)
+        XCTAssertEqual(sent[2].1["requestId"] as? String, "r1")
+        XCTAssertEqual(sent[2].1["ok"] as? Bool, false)
+        XCTAssertEqual(sent[2].1["sessionId"] as? String, w)
+        XCTAssertEqual(sent[3].1["sessionId"] as? String, app)
+        XCTAssertEqual(sent[3].1["route"] as? String, "/n/1")
+        // An ended session reports nothing more.
+        sessions.close(sessionId: app)
+        launcher.events[0].navigate("notes", "")
+        XCTAssertEqual(sent.count, 4)
     }
 
     func testAnAttachBeforeItsSurfaceHasItsViewIdWaitsForIt() async {
@@ -295,8 +387,20 @@ final class AppSessionsTests: XCTestCase {
                 "appId": "a1", "slug": "notes", "name": "Notes", "runtime": "web", "surface": "app", "route": "",
             ]),
             AppOpenRequest(appId: "a1", slug: "notes", name: "Notes", runtime: "web"))
+        XCTAssertEqual(
+            AppOpenRequest.read([
+                "appId": "a1", "surface": "widget:counter", "route": "",
+                "widget": ["instanceId": "01maa9", "units": ["w": 4, "h": 3]],
+            ])?.widget,
+            WidgetOpen(widgetId: "counter", instanceId: "01maa9", units: WidgetUnits(w: 4, h: 3)!))
         for input: [String: Any] in [
             [:], ["appId": "../a"], ["appId": "a1", "route": 3], ["appId": "a1", "slug": String(repeating: "s", count: 192)],
+            ["appId": "a1", "surface": "widget:counter"],
+            ["appId": "a1", "surface": "widget:../x", "widget": ["instanceId": "p", "units": ["w": 4, "h": 3]]],
+            ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "../p", "units": ["w": 4, "h": 3]]],
+            ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "p", "units": ["w": 13, "h": 3]]],
+            ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "p", "units": ["w": 4.5, "h": 3]]],
+            ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "p", "units": ["w": true, "h": 3]]],
         ] {
             XCTAssertNil(AppOpenRequest.read(input))
         }

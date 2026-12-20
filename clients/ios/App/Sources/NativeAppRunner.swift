@@ -28,6 +28,8 @@ final class NativeAppRunner: ShownRunner {
     private let token: TokenBox
     private let bridge: HostBridge
     private let build: Int
+    /// Set for a Desk widget's engine.
+    private let widget: WidgetSurface?
 
     /// What the App's calls change outside it.
     final class Shell: BridgeShell, @unchecked Sendable {
@@ -35,22 +37,31 @@ final class NativeAppRunner: ShownRunner {
         let themeJSON: @MainActor () -> String?
         let unauthorized: @MainActor () -> Void
         let describe: @Sendable () async -> AppDescription?
+        let navigate: @MainActor (String, String) -> Void
 
         init(
             themeJSON: @escaping @MainActor () -> String?, unauthorized: @escaping @MainActor () -> Void,
-            describe: @escaping @Sendable () async -> AppDescription?
+            describe: @escaping @Sendable () async -> AppDescription?,
+            navigate: @escaping @MainActor (String, String) -> Void
         ) {
             self.themeJSON = themeJSON
             self.unauthorized = unauthorized
             self.describe = describe
+            self.navigate = navigate
         }
 
         func themeJSON() async -> String? { await MainActor.run { themeJSON() } }
         // The platform UI draws the App's frame and keeps no route for it.
         func setTitle(_ title: String?) async {}
         func setRoute(_ route: String) async {}
-        // Opening another App (`apps.navigate`) comes with contract 1.2.
-        func openApp(slug: String, route: String) async -> Bool { false }
+        /// The platform UI opens the App (`apps.navigate`, 1.2).
+        func openApp(slug: String, route: String) async -> Bool {
+            await MainActor.run {
+                guard runner?.token.value != nil else { return false }
+                navigate(slug, route)
+                return true
+            }
+        }
         func unauthorized() async {
             await MainActor.run { if runner?.token.value != nil { unauthorized() } }
         }
@@ -64,13 +75,16 @@ final class NativeAppRunner: ShownRunner {
         }
     }
 
-    /// Starts `package` (`app`'s live deployment) at `route`.
+    /// Starts `package` (`app`'s live deployment) at `route`, or as the
+    /// Desk widget `widget`, whose reports go to `report`.
     init(
-        package: NshPackage, app: AppDescription, route: String, origin: URL, token: String, transport: HTTPTransport,
-        accountDirectory: URL, cacheRoot: URL, shell: Shell
+        package: NshPackage, app: AppDescription, route: String, widget: WidgetSurface? = nil, origin: URL,
+        token: String, transport: HTTPTransport, accountDirectory: URL, cacheRoot: URL, shell: Shell,
+        report: @escaping @MainActor (WidgetReport) -> Void = { _ in }
     ) throws {
         let box = TokenBox(token)
         self.token = box
+        self.widget = widget
         build = Int(package.info.build)
         guard
             let scope = AppScope(
@@ -81,7 +95,7 @@ final class NativeAppRunner: ShownRunner {
         shell.runner = self
         let setup = EngineSetup(
             platform: "ios", route: route, packageBuild: build, appId: app.appId, accountDirectory: accountDirectory,
-            cacheRoot: cacheRoot, grants: app.nativeGrants)
+            cacheRoot: cacheRoot, grants: app.nativeGrants, widget: widget)
         try engine.apply(setup)
         let appId = app.appId
         engine.onError = { message in
@@ -89,10 +103,47 @@ final class NativeAppRunner: ShownRunner {
             Self.log.error("App \(appId, privacy: .public): \(message, privacy: .public)")
         }
         let bridge = bridge
+        // `@hatch/ui` reads the theme before it draws anything, on every
+        // surface: a widget's first read says its module ran (NSH has no
+        // hook for that), and the UI stops waiting for it.
+        var started = widget == nil
         for name in bridge.hostCalls {
-            engine.handle(name) { data in await bridge.call(name, data) }
+            if name == "hatch.theme.get" {
+                engine.handle(name) { [weak box] data in
+                    if !started, box?.value != nil {
+                        started = true
+                        report(.started)
+                    }
+                    return await bridge.call(name, data)
+                }
+            } else {
+                engine.handle(name) { data in await bridge.call(name, data) }
+            }
         }
+        if widget != nil { Self.handleWidgetPosts(engine, token: box, report: report) }
         engine.run(package)
+    }
+
+    /// What a widget posts: whether it refreshes, and a refresh it finished.
+    private static func handleWidgetPosts(
+        _ engine: NshAppView, token: TokenBox, report: @escaping @MainActor (WidgetReport) -> Void
+    ) {
+        engine.handle("hatch.widget.refreshable") { [weak token] data, reply in
+            reply.resolve(nil)
+            guard token?.value != nil, let flag = (data as? [String: Any])?["supported"] as? NSNumber,
+                CFGetTypeID(flag) == CFBooleanGetTypeID()
+            else { return }
+            report(.refreshable(flag.boolValue))
+        }
+        engine.handle("hatch.widget.refreshed") { [weak token] data, reply in
+            reply.resolve(nil)
+            let input = data as? [String: Any]
+            guard token?.value != nil, let requestId = input?["requestId"] as? String,
+                (1...200).contains(requestId.utf8.count), let ok = input?["ok"] as? NSNumber,
+                CFGetTypeID(ok) == CFBooleanGetTypeID()
+            else { return }
+            report(.refreshed(requestId: requestId, ok: ok.boolValue))
+        }
     }
 
     deinit {
@@ -112,6 +163,16 @@ final class NativeAppRunner: ShownRunner {
 
     func visibilityChanged(_ visible: Bool) {
         engine.send(HostEvents.visibility, ["visible": visible])
+    }
+
+    func widgetUnits(_ units: WidgetUnits) {
+        guard widget != nil else { return }
+        engine.send(HostEvents.widgetUnits, units.json)
+    }
+
+    func widgetRefresh(requestId: String) {
+        guard widget != nil else { return }
+        engine.send(HostEvents.widgetRefresh, ["requestId": requestId])
     }
 
     var isOnScreen: Bool { engine.isOnScreen }

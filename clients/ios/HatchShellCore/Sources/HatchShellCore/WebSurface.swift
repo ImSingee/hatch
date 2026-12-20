@@ -42,9 +42,9 @@ public struct WebHandoff: Equatable, Sendable {
 }
 
 /// What a web App's view does with a navigation: a port of the Mobile app's
-/// rules (`mobile/src/core/surface-navigation.ts`) for a view that opens no
-/// Hatch page itself (it has no screens to route to yet), so the instance's
-/// pages outside the App and `hatch:` links stay put.
+/// rules (`mobile/src/core/surface-navigation.ts`). A `hatch:` link the page
+/// follows opens in the app, never through the system and back; the
+/// instance's pages outside the App stay put.
 public struct WebSurface: Sendable {
     public enum Decision: Equatable, Sendable {
         case load
@@ -54,6 +54,8 @@ public struct WebSurface: Sendable {
         /// Only this address goes to the system, which opens the browser or
         /// the app that owns its scheme.
         case external(String)
+        /// A `hatch:` link, which the app opens itself.
+        case link(String)
     }
 
     public enum NavigationType: Sendable {
@@ -61,7 +63,9 @@ public struct WebSurface: Sendable {
     }
 
     private static let handoffPrefix = "/api/auth/handoffs/"
-    private static let documentSchemes: Set<String> = ["about", "blob", "data", "file", "javascript"]
+    /// Schemes a document resolves itself (`DOCUMENT_URL_SCHEMES` in
+    /// `packages/hatch-platform-api/deep-link.ts`).
+    static let documentSchemes: Set<String> = ["about", "blob", "data", "file", "javascript"]
 
     public let origin: String
     /// The path the view shows; a trailing slash covers everything below.
@@ -154,10 +158,14 @@ public struct WebSurface: Sendable {
     }
 
     private func leave(_ value: String) -> Decision {
-        guard signedIn, value.range(of: "hatch:", options: [.anchored, .caseInsensitive]) == nil,
-            let url = externalUrl(value)
+        guard signedIn, let url = externalUrl(value) else { return .block }
+        guard value.range(of: "hatch:", options: [.anchored, .caseInsensitive]) != nil else { return .external(url) }
+        // A page the app has no screen for stays where it is: the system
+        // browser has no session there.
+        guard let link = HatchLinks.parse(url, allowLoopbackHTTP: origin.hasPrefix("http://")),
+            HatchLinks.hasScreen(link.path)
         else { return .block }
-        return .external(url)
+        return .link(url)
     }
 
     /// The only thing that leaves the app is an address for the system to

@@ -84,6 +84,8 @@ public enum HostContract {
         case pushChanged = "hatch.host.push.changed"
         case pushOpened = "hatch.host.push.opened"
         case signInEnded = "hatch.host.signIn.ended"
+        /// 1.6: a link to a page of the instance (`links`).
+        case linkOpen = "hatch.host.link.open"
         /// `@hatch/ui`'s theme event, as every App gets it.
         case theme = "hatch.theme"
     }

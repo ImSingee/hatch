@@ -18,6 +18,10 @@ let package = Package(
             dependencies: [.product(name: "HatchAppCore", package: "HatchAppCore")]
         ),
         .testTarget(name: "HatchShellCoreTests", dependencies: ["HatchShellCore"]),
+        // The Notification Service Extension's own source
+        // (`clients/ios/NotificationService`, linked here), against what the
+        // app checks of the fields it writes.
+        .testTarget(name: "NotificationServiceTests", dependencies: ["HatchShellCore"]),
     ],
     swiftLanguageVersions: [.v5]
 )

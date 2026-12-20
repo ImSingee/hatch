@@ -5,7 +5,8 @@ name: iOS Client
 # the app (clients/ios) for the Simulator in Debug and Release, each time a
 # change lands on master and on a pull request that changes the client, the
 # phone runtime it links (mobile/native), the platform UI it ships
-# (packages/hatch-platform-ui and the SDK code it builds from) or the
+# (packages/hatch-platform-ui and the SDK code it builds from), the
+# Mobile app's plugins that ship its Notification Service Extension or the
 # dependencies that build it.
 
 on:
@@ -16,6 +17,8 @@ on:
     paths:
       - 'clients/ios/**'
       - 'mobile/native/**'
+      - 'mobile/plugins/**'
+      - '.easignore'
       - 'packages/hatch-platform-ui/**'
       - 'packages/hatch-platform-api/**'
       - 'packages/hatch-design-tokens/**'
