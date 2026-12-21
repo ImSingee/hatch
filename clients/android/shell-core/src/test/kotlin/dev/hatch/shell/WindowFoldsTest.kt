@@ -104,4 +104,30 @@ class WindowFoldsTest {
         assertNull(reporter.read(listOf(flat)))
         assertNull(reporter.read(emptyList()))
     }
+
+    /**
+     * The device folded or turned before WindowManager reported its folds:
+     * the folds of the display before are not told as this one's.
+     */
+    @Test
+    fun foldsReportedForAnotherDisplayAreNotTold() {
+        val inner = WindowFolds.Display(2208, 1840)
+        val outer = WindowFolds.Display(1080, 2092)
+        val turned = WindowFolds.Display(1840, 2208)
+        val features = WindowFolds.Features<WindowFolds.Region>()
+        val reporter = WindowFolds.Reporter()
+        reporter.hello(contractMinor = 7)
+        features.reported(listOf(flat), inner)
+        assertNotNull(reporter.read(features.current(inner)))
+        // Folded: the outer display has no fold, whatever was reported for the inner one.
+        assertEquals(mapOf("folds" to emptyList<Any?>()), reporter.read(features.current(outer)))
+        features.reported(emptyList(), outer)
+        assertNull(reporter.read(features.current(outer)))
+        // Unfolded and turned: the fold reported for the display upright is not where it is now.
+        features.reported(listOf(flat), inner)
+        assertNotNull(reporter.read(features.current(inner)))
+        assertEquals(emptyList(), features.current(turned))
+        // A half turn keeps the display's size, and WindowManager need not report again.
+        assertEquals(listOf(flat), features.current(WindowFolds.Display(2208, 1840)))
+    }
 }

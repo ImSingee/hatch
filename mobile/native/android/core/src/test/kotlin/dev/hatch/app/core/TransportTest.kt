@@ -19,7 +19,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.test.fail
 
 /** The real transport against a local server that streams like the Data API. */
 class TransportTest {
@@ -29,11 +28,11 @@ class TransportTest {
     /** The paths whose requests reached the server, in order. */
     private val reached = LinkedBlockingQueue<String>()
 
-    /** Holds the stalling handlers until the test ends, or lets them end: each attempt of [assertEndsAtOnce] has its own. */
-    @Volatile private var hold = CountDownLatch(1)
+    /** Holds the stalling handlers until the test ends. */
+    private val hold = CountDownLatch(1)
 
-    /** Holds the half-sent package until the test ends, or lets it end: each attempt of [assertEndsAtOnce] has its own. */
-    @Volatile private var packageHold = CountDownLatch(1)
+    /** Keeps the half-sent package coming until the test ends. */
+    private val packageHold = CountDownLatch(1)
 
     @BeforeTest
     fun start() {
@@ -57,20 +56,22 @@ class TransportTest {
         }
         // Never answers.
         server.createContext("/silent") { exchange ->
-            val held = hold
             reached.add("/silent")
-            held.await(30, TimeUnit.SECONDS)
+            hold.await(30, TimeUnit.SECONDS)
             exchange.close()
         }
-        // A package download that stops halfway through its body.
+        // A package download that is still coming halfway through its body:
+        // a byte every 20 ms, until the client hangs up or the test ends.
         server.createContext("/api/rpc/hatch.platform.v1.AppService/GetAppPackage") { exchange ->
-            val held = packageHold
             reached.add("/package")
             runCatching {
                 exchange.sendResponseHeaders(200, 1_000_000)
                 exchange.responseBody.write(ByteArray(1_000))
                 exchange.responseBody.flush()
-                held.await(30, TimeUnit.SECONDS)
+                while (!packageHold.await(20, TimeUnit.MILLISECONDS)) {
+                    exchange.responseBody.write(0)
+                    exchange.responseBody.flush()
+                }
             }
             exchange.close()
         }
@@ -135,40 +136,31 @@ class TransportTest {
         return thread { failure.set(runCatching(request).exceptionOrNull()) } to failure
     }
 
-    /**
-     * Makes a request with [cancelled] (it cancels the request and returns
-     * its thread) until one ends within 5 s of the cancel, at most three
-     * times; each fails as given up. On the JVM a close that finds a read
-     * under way waits for that read (HttpURLConnection's stream holds a lock
-     * while it reads), which a busy machine can make it find: then the
-     * server lets that request go ([held] makes each attempt's latch), it
-     * still has to fail as given up, and the next attempt tries again. A
-     * request that no cancel cuts off ends late every time.
-     */
-    private fun assertEndsAtOnce(held: () -> CountDownLatch, cancelled: () -> Pair<Thread, AtomicReference<Throwable?>>) {
-        repeat(3) {
-            val release = held()
-            val (thread, failure) = cancelled()
-            thread.join(5_000)
-            val atOnce = !thread.isAlive
-            if (!atOnce) {
-                release.countDown()
-                thread.join(5_000)
-            }
-            assertFalse(thread.isAlive)
-            assertIs<CancellationException>(failure.get())
-            if (atOnce) return
-        }
-        fail("no cancel cut its request off within 5 s")
+    /** Cancels a request [cancelled] made (it returns the request's thread): it ends within 5 s, as given up. */
+    private fun assertEndsAtOnce(cancelled: () -> Pair<Thread, AtomicReference<Throwable?>>) {
+        val (thread, failure) = cancelled()
+        thread.join(5_000)
+        assertFalse(thread.isAlive, "the cancel did not cut its request off within 5 s")
+        assertIs<CancellationException>(failure.get())
     }
 
     /**
      * A cancel cuts a request off wherever it waits, well before its timeout:
      * for the response, or halfway through a package download's body.
+     *
+     * The JVM's HttpURLConnection, which these tests run, closes a body only
+     * once the read under way returns (`MeteredStream` holds its lock while
+     * it reads, and `disconnect` closes the stream), and a reader that reads
+     * on can take the lock back first; before the response it closes the
+     * socket at once. Android's (OkHttp's) `disconnect` closes the socket
+     * either way. So the download here keeps coming, a byte at a time, as a
+     * download under way does: wherever the cancel finds it, however late a
+     * busy machine makes it, the transport reads nothing more once it is
+     * cancelled, and the JVM cuts it off too.
      */
     @Test
     fun aCancelledRequestEndsAtOnce() {
-        assertEndsAtOnce({ CountDownLatch(1).also { hold = it } }) {
+        assertEndsAtOnce {
             val silent = HttpCancellation()
             val waiting =
                 inBackground {
@@ -179,18 +171,22 @@ class TransportTest {
             waiting
         }
 
-        val files = mutableListOf<File>()
-        assertEndsAtOnce({ CountDownLatch(1).also { packageHold = it } }) {
-            val download = HttpCancellation()
-            val client = PlatformClient(base, { "token" }, UrlConnectionTransport().cancelledBy(download))
-            val file = File.createTempFile("package", ".nshpkg").apply { delete() }
-            files += file
+        val download = HttpCancellation()
+        val client = PlatformClient(base, { "token" }, UrlConnectionTransport().cancelledBy(download))
+        val file = File.createTempFile("package", ".nshpkg").apply { delete() }
+        assertEndsAtOnce {
             val reading = inBackground { client.downloadPackage("app1", file, SumHasher()) }
             assertEquals("/package", reached.poll(5, TimeUnit.SECONDS))
+            // The server takes the request before it answers: cancel once the download reads the body.
+            val readsBody = System.nanoTime() + 5_000_000_000
+            while (reading.first.stackTrace.none { it.className.endsWith("\$CancelledReads") }) {
+                assertTrue(System.nanoTime() < readsBody, "the download never read the package's body")
+                Thread.sleep(1)
+            }
             download.cancel()
             reading
         }
-        assertTrue(files.none { it.exists() })
+        assertFalse(file.exists())
     }
 
     /**
