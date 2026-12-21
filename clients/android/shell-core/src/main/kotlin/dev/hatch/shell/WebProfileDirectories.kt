@@ -19,12 +19,17 @@ object WebProfileDirectories {
     /** Whether there were profile directories, and the names of those that are still there. */
     data class Cleared(val found: Boolean, val left: List<String>)
 
-    /** Deletes them under each of [roots]; one that stays does not keep the others. */
+    /** Deletes them under each of [roots]; one that stays (or a root it cannot read) does not keep the others. */
     fun clear(vararg roots: File): Cleared {
         var found = false
         val left = mutableListOf<String>()
         for (root in roots) {
-            val profiles = root.listFiles { file -> file.isDirectory && file.name.startsWith("Profile ") } ?: continue
+            val profiles = root.listFiles { file -> file.isDirectory && file.name.startsWith("Profile ") }
+            if (profiles == null) {
+                // There and not to be read: it may hold a profile, so it is not clean.
+                if (root.exists()) left += root.name
+                continue
+            }
             for (profile in profiles) {
                 found = true
                 if (!profile.deleteRecursively()) left += profile.name

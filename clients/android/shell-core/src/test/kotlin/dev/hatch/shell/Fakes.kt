@@ -126,8 +126,12 @@ class RecordingDelegate : InstanceHostDelegate {
         ended.add(attemptId to outcome)
     }
 
-    override suspend fun willSignOut(origin: String, token: String) {
+    /** Runs as the app is told a session is signed out of, with the token it could read. */
+    var onWillSignOut: suspend (String?) -> Unit = {}
+
+    override suspend fun willSignOut(origin: String, token: String?) {
         signedOut.add(origin)
+        onWillSignOut(token)
     }
 
     /** Runs as the app deletes the instance's files. */

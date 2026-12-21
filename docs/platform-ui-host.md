@@ -650,7 +650,18 @@ page of that one widget, `/mobile/widget/<dashboard>/<placement>#w=<w>&h=<h>`,
 which runs the widget's script as the Web Desk does. The view is
 `incognito` and kept from the handoff to the page, so the cookie stays in
 it alone; a new view has no cookie, so every view the Desk makes (a widget
-shown again, **Try again**) starts with a handoff of its own. The page and the view talk through DOM events of the page's
+shown again, **Try again**) starts with a handoff of its own. On
+Android, NSH's `incognito` keeps nothing apart: every such view stores
+into WebView's one default profile, and the handoff's cookie stays there
+after the view. The Android host keeps that profile to one account at a
+time. Before a signed-in engine of another account (or another instance)
+starts, it deletes every cookie and all storage there, and starts the
+engine only once WebView reports none; when it cannot, the instance does
+not open, and choosing it tries again. With no signed-in engine running
+(at launch, and as the picker starts) it deletes them when their account
+is no longer signed in there, so a sign-out leaves no cookie, offline
+too. Web widgets of the instance the user switched away from lose what
+they stored. The page and the view talk through DOM events of the page's
 window: the view sends `hatch:widget-refresh` and `hatch:widget-units`
 `{ w, h }` by injected script, and the page reports
 `hatch:widget-state` `{ status, refreshable, refreshing }` (and keeps the
@@ -1892,6 +1903,9 @@ Not in this slice:
   finish after its session closes, and a running native App whose
   release key is revoked keeps running until it closes (the next open
   refuses its package);
+- keeping each web widget's website data in its own view on Android
+  (NSH's `incognito` does not there): the host clears WebView's default
+  profile between accounts instead (see web widgets);
 - choosing or downloading files in a web App on Android: its web view
   opens no file chooser and starts no download;
 - navigations inside a frame of a web App on Android: WebView reports

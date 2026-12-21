@@ -192,7 +192,10 @@ class TransportTest {
      */
     @Test
     fun everyCancelledDownloadFailsAsGivenUp() {
+        // Each cancel ends in well under a millisecond's worth of this; one that trickles on fails, not hangs.
+        val giveUp = System.nanoTime() + TimeUnit.SECONDS.toNanos(120)
         for (attempt in 0 until 1_000) {
+            assertTrue(System.nanoTime() < giveUp, "1,000 cancelled downloads took over 120 s; $attempt ended")
             val download = HttpCancellation()
             val client = PlatformClient("$base/trickle", { "token" }, UrlConnectionTransport().cancelledBy(download))
             val file = File.createTempFile("package", ".nshpkg").apply { delete() }

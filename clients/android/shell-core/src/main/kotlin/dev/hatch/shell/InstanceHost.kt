@@ -42,8 +42,13 @@ interface InstanceHostDelegate {
     /** A sign-in the picker started ended: send `signIn.ended`. */
     fun signInEnded(attemptId: String, outcome: String)
 
-    /** Before a session is revoked by a sign-out or a removal: drop the device's push registration there. */
-    suspend fun willSignOut(origin: String, token: String)
+    /**
+     * Before a session is revoked by a sign-out or a removal: drop what
+     * waits for the instance (a link) and, with the [token] the device could
+     * read (null when it cannot now), the device's push registration there.
+     * A failure here never keeps the session.
+     */
+    suspend fun willSignOut(origin: String, token: String?)
 
     /** The instance refused the session: what waited for it (a link) goes with it. */
     fun expired(origin: String) {}
@@ -308,10 +313,14 @@ class InstanceHost(
         attempt?.takeIf { it.origin == origin }?.let { cancelSignIn(it.id) }
         // One the device cannot read now (the Keystore failed) cannot be revoked, but it is forgotten all the same.
         val token = storage.token(origin)
-        if (token != null) {
+        try {
             delegate?.willSignOut(origin, token)
-            client.revoke(origin, token, REVOKE_DEADLINE)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The app logged it; the session goes all the same.
         }
+        if (token != null) client.revoke(origin, token, REVOKE_DEADLINE)
         // A session saved while the instance answered goes too.
         storage.token(origin)?.takeIf { it != token }?.let { late -> background { client.revoke(origin, late) } }
         storage.setToken(null, origin)

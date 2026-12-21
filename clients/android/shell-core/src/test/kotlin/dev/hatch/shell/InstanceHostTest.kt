@@ -520,6 +520,32 @@ class InstanceHostTest {
     }
 
     /**
+     * What the app does as a session is signed out of (its push
+     * registration, what waited for the instance) never keeps the session,
+     * and happens even for a session the device cannot read now.
+     */
+    @Test
+    fun aSignOutTellsTheAppAndAFailureThereKeepsNothing() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        delegate.onWillSignOut = { throw java.io.IOException("The push provider failed.") }
+        host.signOut(origin)
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertNull(storage.tokens[origin])
+        assertNull(host.session(origin))
+
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        signIn(host)
+        var told: String? = "not told"
+        delegate.onWillSignOut = { told = it }
+        storage.unreadableTokens = true
+        host.signOut(origin)
+        assertNull(told, "the app was not told of a sign-out whose session it cannot read")
+    }
+
+    /**
      * A sign-out whose start cannot be saved moves nothing aside: an app
      * stopped before the forget would come back signed in without it.
      */

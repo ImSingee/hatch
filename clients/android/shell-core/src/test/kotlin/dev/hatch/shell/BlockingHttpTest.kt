@@ -130,8 +130,9 @@ class BlockingHttpTest {
      */
     @Test
     fun aCallThatRunsToItsEndConnectsWithinItsOwnBound() = runBlocking {
-        val connect = withTimeout(5_000) { blockingToEnd(executor, 120_000, connectMillis = 1_000) { it.connectTimeoutMillis(120_000) } }
-        assertTrue(connect in 1..1_000, "$connect")
+        // Its own bound, not the call's: measured from before the hop to the executor, so with room for a slow hop.
+        val connect = withTimeout(30_000) { blockingToEnd(executor, 120_000, connectMillis = 10_000) { it.connectTimeoutMillis(120_000) } }
+        assertTrue(connect in 1..10_000, "$connect")
     }
 
     @Test

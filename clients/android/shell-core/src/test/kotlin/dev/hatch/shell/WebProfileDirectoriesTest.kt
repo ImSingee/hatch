@@ -72,4 +72,23 @@ class WebProfileDirectoriesTest {
     fun noWebViewDataIsNothingToClear() {
         assertEquals(WebProfileDirectories.Cleared(found = false, left = emptyList()), WebProfileDirectories.clear(File("/nonexistent/app_webview")))
     }
+
+    /** A directory it cannot look into may hold a profile: reported as left, not as clean. */
+    @Test
+    fun aRootItCannotListIsNotClean() {
+        val data = temporary("app_webview")
+        val cache = temporary("WebView")
+        File(cache, "Profile 2").mkdirs()
+        try {
+            data.setReadable(false)
+            val cleared = WebProfileDirectories.clear(data, cache)
+            assertEquals(listOf(data.name), cleared.left)
+            assertTrue(cleared.found)
+            assertFalse(File(cache, "Profile 2").exists())
+        } finally {
+            data.setReadable(true)
+            data.deleteRecursively()
+            cache.deleteRecursively()
+        }
+    }
 }

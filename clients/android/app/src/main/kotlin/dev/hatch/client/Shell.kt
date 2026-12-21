@@ -18,6 +18,8 @@ import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.shell.WaitingAlert
+import dev.hatch.shell.WidgetWebDataOwner
 import dev.hatch.shell.AppPackages
 import dev.hatch.shell.BlockingHttp
 import dev.hatch.shell.CallScope
@@ -94,6 +96,10 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     private val opens = PendingOpens(android.os.SystemClock::elapsedRealtime)
 
     /** Each instance's one trust store, shared by everything started for it. */
+    /** Whose data web widgets left in WebView's default profile (NSH's `incognito` keeps none apart on Android). */
+    private val widgetData = WidgetWebDataOwner(File(app.noBackupFilesDir, "widget-web-data.json")) { WidgetWebData.clear() }
+
+    private val waitingAlert = WaitingAlert<ShellActivity>()
     private val trusts = mutableMapOf<String, InstanceTrust>()
 
     /** Each instance's native App packages, in its one trust store. */
@@ -162,6 +168,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             scope.launch { WebProfiles.ready(app) }
             false
         }
+        // What web widgets of an account no longer signed in kept (an offline sign-out's cookie among it).
+        scope.launch { widgetData.sweep(::signedInUser) }
         // A sign-out the app stopped in: the instance shows signed out until this ends it.
         for (origin in instances.interruptedSignOuts) {
             scope.launch { instances.signOut(origin) { moveAside -> if (moveAside) appsSignedOut(origin) } }
@@ -185,6 +193,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         val kept = role?.takeIf { it !is Role.SignedIn || instances.session(it.origin) != null }
         start(pending ?: kept ?: instances.launchRole)
         pending = null
+        // A dialog asked for while no screen was there, after the screen's own start.
+        main.post { if (screen === activity && !activity.isFinishing) waitingAlert.attached(activity) }
     }
 
     /** The activity goes away: its engine goes with it; a sign-in under way does not. */
@@ -285,12 +295,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         engine.send(open.event.wire, open.data)
     }
 
-    /** Shows a dialog on the screen, once there is one. */
+    /** Shows a dialog on the screen, or on the next one when none is there. */
     private fun alert(build: (ShellActivity) -> AlertDialog.Builder) {
-        main.post {
-            val screen = screen ?: return@post
-            if (!screen.isFinishing) build(screen).show()
-        }
+        main.post { waitingAlert.show(screen?.takeUnless { it.isFinishing }) { build(it).show() } }
     }
 
     /** The system's back: the platform UI's own first (a dialog, a page), else the app goes to the background. */
@@ -334,10 +341,24 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         val start = starts
         this.role = role
         stopEngine()
+        if (role !is Role.SignedIn) {
+            // No widget runs now: what those of an account signed out of, removed or expired kept goes.
+            scope.launch { widgetData.sweep(::signedInUser) }
+        }
         val screen = screen ?: return
         if (role !is Role.SignedIn) return run(role, screen, PlatformUiChoice.BuiltIn)
         scope.launch {
             if (localNetwork.mayAsk) localNetwork.allow(role.origin)
+            if (start != starts || this@Shell.screen !== screen) return@launch
+            // Its web widgets write into WebView's one shared profile: never on another account's data.
+            val user = signedInUser(role.origin)
+            if (user == null || !widgetData.claim(role.origin, user)) {
+                if (start != starts || this@Shell.screen !== screen) return@launch
+                instances.couldNotStart(role.origin)
+                start(Role.Picker)
+                if (user != null) couldNotOpen(role.origin, IOException(screen.getString(R.string.widget_data_left)))
+                return@launch
+            }
             if (start != starts || this@Shell.screen !== screen) return@launch
             val choice = (if (builtIn) null else packages?.choose(role.origin)) ?: PlatformUiChoice.BuiltIn
             if (start == starts && this@Shell.screen === screen) {
@@ -347,6 +368,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             }
         }
     }
+
+    private fun signedInUser(origin: String): String? = instances.session(origin)?.second?.id
 
     private fun stopEngine(keepSignIn: Boolean = false) {
         schedule?.stop()
@@ -474,10 +497,18 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         engine?.host?.signInEnded(attemptId, outcome)
     }
 
-    override suspend fun willSignOut(origin: String, token: String) {
-        // While the session still works: the instance drops this device's registration.
-        push?.signedOut(origin, token)
+    override suspend fun willSignOut(origin: String, token: String?) {
         opens.drop(origin)
+        // While the session still works: the instance drops this device's registration.
+        if (token == null) return
+        try {
+            push?.signedOut(origin, token)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.e(TAG, "could not drop this device's push registration", error)
+            throw error
+        }
     }
 
     override fun expired(origin: String) {
@@ -549,13 +580,11 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     private fun couldNotOpen(origin: String, error: Exception) {
         val name = InstanceOrigin.displayName(origin)
         // After the picker's own start, on a later turn.
-        main.post {
-            val screen = screen ?: return@post
+        alert { screen ->
             AlertDialog.Builder(screen)
                 .setTitle(screen.getString(R.string.could_not_open_title, name))
                 .setMessage(screen.getString(R.string.could_not_open_message, error.message ?: error.toString()))
                 .setPositiveButton(android.R.string.ok, null)
-                .show()
         }
     }
 
