@@ -151,34 +151,26 @@ struct Running {
     started: bool,
 }
 
-/// The open that waits for an App's start.
-type Waiting = tokio::sync::oneshot::Sender<Result<String, OpenFailure>>;
+/// An open's result, once it has one.
+type Opening = tokio::sync::watch::Receiver<Option<Result<String, OpenFailure>>>;
 
-/// The start under way for an App, listed until it ends or this drops.
-struct Opening {
-    sessions: Arc<AppSessions>,
-    /// `None` once it ended: the App's entry may be a later start's.
-    app_id: Option<String>,
+/// The open under way for an App, which later opens of it share: listed
+/// until this drops.
+struct Shared<'a> {
+    sessions: &'a AppSessions,
+    app_id: &'a str,
 }
 
-impl Opening {
-    /// Takes the App off the list; the open that waits for it now.
-    fn end(&mut self) -> Option<Waiting> {
-        let app_id = self.app_id.take()?;
-        self.sessions.state().opening.remove(&app_id)
-    }
-}
-
-impl Drop for Opening {
+impl Drop for Shared<'_> {
     fn drop(&mut self) {
-        self.end();
+        self.sessions.state().opening.remove(self.app_id);
     }
 }
 
 struct State {
     running: HashMap<String, Running>,
-    /// The Apps being started, by App id, with the last open of each.
-    opening: HashMap<String, Waiting>,
+    /// The Apps being opened, by App id.
+    opening: HashMap<String, Opening>,
     /// The Apps that started, and which of them goes first.
     ledger: RunLedger,
     visible: HashSet<String>,
@@ -299,38 +291,39 @@ impl AppSessions {
             ));
         }
         // Open is idempotent: the App's running session, or the start of
-        // it under way. That start's session goes to the last open alone:
-        // the UI opens an App again only after it gave up the open before
-        // (Cancel), and closes the session an open it gave up answers.
-        let (waiting, result) = tokio::sync::oneshot::channel();
-        let app_id = request.app_id.clone();
-        let starts = {
+        // it under way.
+        let (opened, shared) = tokio::sync::watch::channel(None);
+        let under_way = {
             let mut state = self.state();
-            if let Some(session) = state.session_of(&app_id) {
+            if let Some(session) = state.session_of(&request.app_id) {
                 return Ok(session);
             }
-            state.opening.insert(app_id.clone(), waiting).is_none()
+            let under_way = state.opening.get(&request.app_id).cloned();
+            if under_way.is_none() {
+                state.opening.insert(request.app_id.clone(), shared);
+            }
+            under_way
         };
-        if starts {
-            let mut opening = Opening {
-                sessions: self.clone(),
-                app_id: Some(app_id),
+        if let Some(mut under_way) = under_way {
+            let result = under_way.wait_for(Option::is_some).await;
+            return match result.as_deref() {
+                Ok(Some(result)) => result.clone(),
+                _ => Err(OpenFailure::new(
+                    OpenFailure::PACKAGE_UNAVAILABLE,
+                    "The App did not open.",
+                )),
             };
-            self.runtime.spawn(async move {
-                let result = opening.sessions.start_session(&request).await;
-                // Off the list first: an open that comes now finds the
-                // session, or starts anew.
-                if let Some(waiting) = opening.end() {
-                    let _ = waiting.send(result);
-                }
-            });
         }
-        result.await.unwrap_or_else(|_| {
-            Err(OpenFailure::new(
-                OpenFailure::PACKAGE_UNAVAILABLE,
-                "The App was opened again.",
-            ))
-        })
+        let listed = Shared {
+            sessions: self,
+            app_id: &request.app_id,
+        };
+        let result = self.start_session(&request).await;
+        // Off the list first: an open that comes now finds the session, or
+        // starts anew.
+        drop(listed);
+        let _ = opened.send(Some(result.clone()));
+        result
     }
 
     /// Starts a session of the App `request` names.
@@ -1080,21 +1073,15 @@ mod tests {
         assert!(fx.places(&["notes".into()]).is_empty());
     }
 
-    /// An open of an App that is starting takes that start over: it alone
-    /// answers the session, and the open before it, which the UI gave up,
-    /// answers an error at once, so the UI closes no session of the later
-    /// one. Once a start failed, the next open starts anew.
+    /// An open of an App that is starting waits for that start and answers
+    /// its session; once it failed, the next open starts anew.
     #[test]
-    fn an_open_of_an_app_that_is_starting_takes_the_start_over() {
+    fn an_open_of_an_app_that_is_starting_shares_the_start() {
         let fx = fixture();
         for ends_well in [false, true] {
             let first = fx.open("notes");
             let (session, started) = fx.start();
             let second = fx.open("notes");
-            assert_eq!(
-                answer(&first)["error"]["code"],
-                OpenFailure::PACKAGE_UNAVAILABLE
-            );
             // Long enough for a start of its own to reach the runner.
             assert!(second.recv_timeout(Duration::from_millis(300)).is_err());
             assert!(fx.runner.starts.lock().unwrap().is_empty());
@@ -1103,11 +1090,12 @@ mod tests {
             } else {
                 Err(OpenFailure::new(OpenFailure::UNSUPPORTED_RUNTIME, "no"))
             });
-            let opened = answer(&second);
-            if ends_well {
-                assert_eq!(opened["sessionId"], json!(session));
-            } else {
-                assert_eq!(opened["error"]["code"], OpenFailure::UNSUPPORTED_RUNTIME);
+            for opened in [answer(&first), answer(&second)] {
+                if ends_well {
+                    assert_eq!(opened["sessionId"], json!(session));
+                } else {
+                    assert_eq!(opened["error"]["code"], OpenFailure::UNSUPPORTED_RUNTIME);
+                }
             }
         }
     }
