@@ -177,6 +177,12 @@ class TransportTest {
         assertEndsAtOnce {
             val reading = inBackground { client.downloadPackage("app1", file, SumHasher()) }
             assertEquals("/package", reached.poll(5, TimeUnit.SECONDS))
+            // The server takes the request before it answers: cancel once the download reads the body.
+            val readsBody = System.nanoTime() + 5_000_000_000
+            while (reading.first.stackTrace.none { it.className.endsWith("\$CancelledReads") }) {
+                assertTrue(System.nanoTime() < readsBody, "the download never read the package's body")
+                Thread.sleep(1)
+            }
             download.cancel()
             reading
         }
