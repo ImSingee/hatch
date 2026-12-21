@@ -4,7 +4,7 @@
 use crate::builtin;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
-use hatch_desktop_core::host::EngineStart;
+use hatch_desktop_core::host::{EngineStart, Role};
 use hatch_desktop_core::store::Credentials;
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::Retained;
@@ -12,8 +12,9 @@ use nsh_platform_macos::objc2::runtime::{AnyObject, Sel};
 use nsh_platform_macos::objc2::{MainThreadMarker, MainThreadOnly, sel};
 use nsh_platform_macos::objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDidBecomeActiveNotification,
-    NSBackingStoreType, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSWindow,
-    NSWindowStyleMask, NSWindowWillCloseNotification, NSWorkspace,
+    NSApplicationWillTerminateNotification, NSBackingStoreType, NSEvent, NSEventModifierFlags,
+    NSEventType, NSMenu, NSMenuItem, NSWindow, NSWindowStyleMask, NSWindowWillCloseNotification,
+    NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSBundle, NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize, NSString, NSURL,
@@ -67,6 +68,10 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
                 ..AppOptions::default()
             },
         );
+        // Only a signed-in engine shows App sessions.
+        if matches!(start.role, Role::SignedIn { .. }) {
+            super::macos_apps::register_surface(&view);
+        }
         view.load(bundle.into());
         shown.window.setContentView(Some(&view.view()));
         shown.engine = Some(view);
@@ -280,7 +285,19 @@ pub fn host_profile() -> nsh_package::HostProfile {
     nsh_platform_macos::host_profile()
 }
 
-pub fn run(host: Arc<DesktopHost>) -> ExitCode {
+/// Stops what runs, once, however the app quits: the Apps, the platform
+/// UI's engine, then what the app itself keeps (`ended`).
+fn end(ended: &RefCell<Option<Box<dyn FnOnce()>>>) {
+    let Some(ended) = ended.take() else { return };
+    super::macos_apps::stop_all();
+    let engine = WINDOW.with_borrow_mut(|shown| shown.as_mut().and_then(|s| s.engine.take()));
+    if let Some(engine) = engine {
+        engine.stop();
+    }
+    ended();
+}
+
+pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
     let mtm = MainThreadMarker::new().expect("the app starts on the main thread");
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
@@ -304,6 +321,14 @@ pub fn run(host: Arc<DesktopHost>) -> ExitCode {
     };
     // The window closes: the app quits.
     let closed = RcBlock::new(|_: NonNull<NSNotification>| quit(0));
+    // Quit from the menu, the Dock, or a log-out or shutdown: AppKit exits
+    // the process after this and `app.run()` never returns, so everything
+    // ends here.
+    let ended = Rc::new(RefCell::new(Some(ended)));
+    let terminating = {
+        let ended = ended.clone();
+        RcBlock::new(move |_: NonNull<NSNotification>| end(&ended))
+    };
     // SAFETY: the blocks take the notification and keep only what they own.
     let observers = unsafe {
         [
@@ -318,6 +343,12 @@ pub fn run(host: Arc<DesktopHost>) -> ExitCode {
                 Some(&window),
                 None,
                 &closed,
+            ),
+            center.addObserverForName_object_queue_usingBlock(
+                Some(NSApplicationWillTerminateNotification),
+                None,
+                None,
+                &terminating,
             ),
         ]
     };
@@ -334,11 +365,7 @@ pub fn run(host: Arc<DesktopHost>) -> ExitCode {
         // SAFETY: each was added to this center above.
         unsafe { center.removeObserver(AsRef::<AnyObject>::as_ref(&*observer)) };
     }
-    WINDOW.with_borrow_mut(|shown| {
-        if let Some(engine) = shown.as_mut().and_then(|s| s.engine.take()) {
-            engine.stop();
-        }
-    });
+    end(&ended);
     ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))
 }
 

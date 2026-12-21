@@ -410,15 +410,15 @@ host's side; the UI waits up to two minutes:
   in logs. Errors go in the answer because NSH's `host.call` passes only a
   message, under one fixed code, when a handler throws.
 
-| Code                   | When                                                                                                                                                |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `not_found`            | The instance has no such App for the signed-in user.                                                                                                |
-| `not_deployed`         | The App has no live deployment.                                                                                                                     |
-| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                              |
-| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                    |
-| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                    |
-| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android: 64 MiB). |
-| `too_many`             | The host runs as many App sessions as it allows (the macOS shell runs 12).                                                                          |
+| Code                   | When                                                                                                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_found`            | The instance has no such App for the signed-in user.                                                                                                            |
+| `not_deployed`         | The App has no live deployment.                                                                                                                                 |
+| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                                          |
+| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                                |
+| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                                |
+| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android and desktop: 64 MiB). |
+| `too_many`             | The host runs as many App sessions as it allows (the desktop host runs 12).                                                                                     |
 
 There is no "grant needed" error. Native capability grants are not a
 condition of opening: the host grants NSH what the live deployment
@@ -589,6 +589,38 @@ services). A provider plugged in (`PushProvider` in `shell-core`) makes
 the host list `push` to a signed-in engine, grant and serve its calls,
 drop the device's registration before each sign-out, and send
 `push.opened` through the same kept open as a link.
+
+The desktop host (`clients/desktop`) runs `native` and `web` Apps
+`embedded` on macOS, up to 12 at once, with the same ends: `evicted`,
+`closed` after the background minutes off screen, `signed_out` (also
+when its engine stops for another: the picker, another instance), and
+`closed` for a `web` App whose page lands on the sign-in page or
+`crashed` for one whose page process dies. On Windows it lists no App
+capability yet. A `native` App's package opens in the instance's one NSH
+trust store, verified outside the lock that store's writes take; its
+engine gets a 96 MB JS heap, a channel that answers only the App's
+bridge, and `Storage` and NSH's caches of the signed-in account's own
+(`apps/data/<instance>/accounts/<account>/<App id>` and `.cache` beside
+them, the account named by its user id's SHA-256). A `web` App gets a `WKWebView` with a store
+nothing keeps (`nonPersistentDataStore`), signs in with a handoff of its
+own (it POSTs the ticket) and loads the App's page with
+`platform=macos`. A runner that ends before its start finished never
+becomes a session: the open answers `package_unavailable`, as it does when
+a start has not finished within 60 seconds (a web App's page that never
+reached the App), and what the runner made is stopped. A session
+shows in the `HatchAppSurface` the UI attached it to last; a surface that
+goes away only takes its view out of the window, and a session counts as
+on screen while a surface shows it that the person can see (a window on
+screen, not minimized or covered whole, no hidden view above it; checked
+as surfaces change and every second). Signing out keeps the order of
+"Signing out" below, and moves the Apps' data aside only once their
+engines stopped (a stopping NSH engine writes its storage back): when they
+have not within 10 seconds, the data stays for the next launch to move; the list
+says the instance is signed out before the Apps' data moves aside, so an app stopped on the way comes back signed
+out, and its launch moves aside and deletes what Apps saved for every
+instance signed out (one whose session expired keeps it for the next
+sign-in). Removing an instance deletes its Apps' data, packages and
+caches.
 
 ##### Desk widgets (1.2, capability `widgets`)
 
@@ -955,10 +987,13 @@ step comes back either signed in with what its Apps saved intact, or
 signed out with leftovers that launch deletes: never signed in with them
 moved aside. The iOS and Android hosts save that a sign-out began before
 step 3, and their launch ends that sign-out; when they cannot save that,
-they move nothing aside.
+they move nothing aside. The desktop host's instance list says signed out
+before step 3, and its launch moves aside and deletes what Apps saved for
+every instance signed out.
 What step 3 did not move (its rename failed, or the host could not save
 the sign-out's start) stays under that account, where only its next sign-in opens
-it, until a later sign-out moves it. A failure in the App clean-up never
+it, until a later sign-out moves it (on the desktop, until the next
+launch). A failure in the App clean-up never
 skips the revoke or the forget. The UI shows the signed-out screen on `session.changed`, not
 on the answer. A step the instance cannot take (offline) does not stop
 the host: it still forgets the token. `{ signedOut: false }` means the
@@ -1771,7 +1806,7 @@ applied, as it does for App packages. An App's open applies the instance's
 trust material to the same store: when it applies a newer revocation list
 or drops a root, the host checks the running package at once, or once
 more after a check under way, which may have read the trust before. The
-iOS host also checks it against the store on the device at once, so a
+iOS and desktop hosts also check it against the store on the device at once, so a
 revocation the App's open applied stops the package even when the
 instance does not answer the check that follows; a package it can no
 longer check there (its file was purged) stops too, as in a refresh.
@@ -1963,8 +1998,9 @@ Not in this slice:
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
   all but camera capture, the Android host (`clients/android`) all but
   push (1.3) and camera capture so far, and the desktop host
-  (`clients/desktop`) the picker, sign-in and the instance's package (the
-  Expo and Tauri apps will not host the platform UI);
+  (`clients/desktop`) the picker, sign-in, the instance's package and App
+  sessions on macOS (the Expo and Tauri apps will not host the platform
+  UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose
   release key is revoked keeps running until it closes (the next open

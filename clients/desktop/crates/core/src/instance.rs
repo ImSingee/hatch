@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use url::Url;
 
+use crate::apps::OpenFailure;
 use crate::origin::is_loopback;
 use crate::trust::RuntimeTrust;
 use crate::ui_package::PackageInfo;
@@ -27,6 +28,9 @@ const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// The longest answer read from a call that expects a small JSON body.
 const MAX_SMALL_BODY: usize = 1024 * 1024;
+/// The longest answer read from a unary call: one App's description alone
+/// can pass 1 MiB (every host takes this much).
+const MAX_ANSWER: usize = 32 * 1024 * 1024;
 /// A platform UI package download ends here.
 const PACKAGE_TIMEOUT: Duration = Duration::from_secs(120);
 /// The largest package accepted (the platform's are a few MB).
@@ -484,8 +488,8 @@ impl Instances {
         }
     }
 
-    /// The user's theme for native clients (`/api/theme/native`): what the
-    /// host sends as `hatch.theme`.
+    /// The user's theme as NSH draws it, which the host sends as
+    /// `hatch.theme`: the `theme` of the instance's `/api/theme/native`.
     pub async fn native_theme(&self, origin: &str, token: &str) -> Result<Value, StatusError> {
         let response = self
             .client(origin)
@@ -501,10 +505,93 @@ impl Instances {
         if !(200..300).contains(&status) {
             return Err(StatusError::Unavailable);
         }
-        match small_json(response).await {
-            value @ Value::Object(_) => Ok(value),
+        match small_json(response).await.get_mut("theme").map(Value::take) {
+            Some(theme) if theme["cssVars"]["light"].is_object() => Ok(theme),
             _ => Err(StatusError::Unavailable),
         }
+    }
+
+    // ---- Apps ----
+
+    /// The client that reaches `origin` ([`Self::client`]): for requests an
+    /// App's bridge makes on the App's behalf.
+    pub fn http(&self, origin: &str) -> &reqwest::Client {
+        self.client(origin)
+    }
+
+    /// A unary Connect call with `token`: its answer, or the instance's
+    /// error.
+    pub async fn unary(
+        &self,
+        origin: &str,
+        token: &str,
+        method: &str,
+        body: &Value,
+    ) -> Result<Value, RpcError> {
+        let response = self
+            .connect(origin, method, Some(token))
+            .body(body.to_string())
+            .send()
+            .await
+            .map_err(|e| RpcError::unavailable(e.to_string()))?;
+        let status = response.status().as_u16();
+        if (200..300).contains(&status) {
+            // An answer that broke off or is not JSON says nothing about
+            // what was asked: never read as an empty one.
+            return body_up_to(response, MAX_ANSWER)
+                .await
+                .ok()
+                .and_then(|body| serde_json::from_slice(&body).ok())
+                .ok_or_else(|| RpcError::unavailable("the instance's answer could not be read"));
+        }
+        Err(RpcError::of(&small_json(response).await, status))
+    }
+
+    /// The live package of App `id` (`AppService.GetAppPackage`): its
+    /// description and its bytes, whole.
+    pub async fn app_package(
+        &self,
+        origin: &str,
+        token: &str,
+        id: &str,
+    ) -> Result<(crate::apps::AppPackageInfo, Vec<u8>), OpenFailure> {
+        let response = self
+            .client(origin)
+            .post(rpc_url(origin, "AppService/GetAppPackage"))
+            .header("content-type", "application/connect+json")
+            .header("connect-protocol-version", "1")
+            .bearer_auth(token)
+            .timeout(PACKAGE_TIMEOUT)
+            .body(connect_envelope(&json!({ "id": id })))
+            .send()
+            .await
+            .map_err(|e| PackageError::Transient(e.to_string()))?;
+        let status = response.status().as_u16();
+        let body = body_up_to(response, MAX_PACKAGE_STREAM)
+            .await
+            .map_err(|e| match e {
+                Body::TooLarge => PackageError::TooLarge(None),
+                Body::Failed(why) => PackageError::Transient(why),
+            })?;
+        if !(200..300).contains(&status) {
+            let error = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            return Err(RpcError::of(&error, status).into());
+        }
+        let messages = read_connect_stream(&body).map_err(|error| RpcError::of(&error, status))?;
+        let mut parts = messages.into_iter();
+        let info = parts
+            .next()
+            .and_then(|first| {
+                first
+                    .get("package")
+                    .and_then(crate::apps::AppPackageInfo::read)
+            })
+            .ok_or_else(|| {
+                PackageError::Transient("the package stream had no description".into())
+            })?;
+        let bytes = whole_package(parts, info.size, &info.sha256)
+            .map_err(|why| package_refusal(why, &info.sha256))?;
+        Ok((info, bytes))
     }
 }
 
@@ -546,7 +633,8 @@ pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, Value> {
     Ok(messages)
 }
 
-/// Why an instance gave no platform UI package.
+/// Why an instance gave no platform UI package, or no App's (never
+/// [`PackageError::Definite`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackageError {
     /// It has none for hosts (`PLATFORM_UI_UNAVAILABLE`), or it is older
@@ -568,6 +656,46 @@ impl std::fmt::Display for PackageError {
             PackageError::Definite(why) | PackageError::Transient(why) => f.write_str(why),
             PackageError::TooLarge(_) => f.write_str("the package is too large"),
         }
+    }
+}
+
+/// A Connect call's failure: its code, and its message for logs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RpcError {
+    pub code: String,
+    pub message: String,
+}
+
+impl RpcError {
+    /// No answer, or one that is not Connect's.
+    pub fn unavailable(message: impl Into<String>) -> Self {
+        Self {
+            code: "unavailable".into(),
+            message: message.into(),
+        }
+    }
+
+    /// The instance's error `{ code, message }` (inside `error` in a
+    /// stream's end), or the code of the HTTP status.
+    fn of(error: &Value, status: u16) -> Self {
+        let error = error.get("error").unwrap_or(error);
+        let code = error
+            .get("code")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| crate::apps::bridge::code_for_status(status).to_owned());
+        let message = error
+            .get("message")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("HTTP {status}"));
+        Self { code, message }
+    }
+}
+
+impl std::fmt::Display for RpcError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
     }
 }
 
@@ -601,49 +729,84 @@ fn package_error(error: &Value, status: u16) -> PackageError {
 /// description's size and SHA-256: a cut or mixed-up download never reaches
 /// the trust store as a package.
 fn assemble_package(messages: Vec<Value>) -> Result<(PackageInfo, Vec<u8>), PackageError> {
-    use base64::Engine as _;
     let broken = |why: &str| PackageError::Transient(why.to_owned());
     let mut parts = messages.into_iter();
     let info = parts
         .next()
         .and_then(|first| first.get("package").and_then(PackageInfo::from_json))
         .ok_or_else(|| broken("the package stream had no description"))?;
-    let too_large = || PackageError::TooLarge(Some(info.sha256.clone()));
-    if info.size > MAX_PACKAGE as u64 {
-        return Err(too_large());
+    let bytes = whole_package(parts, info.size, &info.sha256)
+        .map_err(|why| package_refusal(why, &info.sha256))?;
+    Ok((info, bytes))
+}
+
+/// Why [`whole_package`] refuses a package larger than [`MAX_PACKAGE`].
+const TOO_LARGE: &str = "the package is too large";
+
+/// Why [`whole_package`] refused the package of digest `sha256`.
+fn package_refusal(why: &str, sha256: &str) -> PackageError {
+    if why == TOO_LARGE {
+        PackageError::TooLarge(Some(sha256.to_owned()))
+    } else {
+        PackageError::Transient(why.to_owned())
     }
-    let mut bytes = Vec::with_capacity(info.size as usize);
+}
+
+/// A package's bytes from its stream's base64 chunks, checked against the
+/// size and SHA-256 its description gave.
+fn whole_package(
+    parts: impl Iterator<Item = Value>,
+    size: u64,
+    sha256: &str,
+) -> Result<Vec<u8>, &'static str> {
+    use base64::Engine as _;
+    if size > MAX_PACKAGE as u64 {
+        return Err(TOO_LARGE);
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
     for part in parts {
         let chunk = part
             .get("chunk")
             .and_then(Value::as_str)
-            .ok_or_else(|| broken("the package stream sent something else"))?;
+            .ok_or("the package stream sent something else")?;
         let decoded = base64::engine::general_purpose::STANDARD
             .decode(chunk)
-            .map_err(|_| broken("a package chunk is not base64"))?;
+            .map_err(|_| "a package chunk is not base64")?;
         bytes.extend_from_slice(&decoded);
         if bytes.len() > MAX_PACKAGE {
-            return Err(too_large());
+            return Err(TOO_LARGE);
         }
     }
     let digest: String = sha2::Sha256::digest(&bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    if bytes.len() as u64 != info.size || digest != info.sha256 {
-        return Err(broken("the package did not arrive whole"));
+    if bytes.len() as u64 != size || digest != sha256 {
+        return Err("the package did not arrive whole");
     }
-    Ok((info, bytes))
+    Ok(bytes)
 }
 
 /// Why a body was not read.
-enum Body {
+pub(crate) enum Body {
     TooLarge,
     Failed(String),
 }
 
+impl std::fmt::Display for Body {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Body::TooLarge => f.write_str("the answer is too large"),
+            Body::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
 /// A body of at most `max` bytes.
-async fn body_up_to(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, Body> {
+pub(crate) async fn body_up_to(
+    mut response: reqwest::Response,
+    max: usize,
+) -> Result<Vec<u8>, Body> {
     if response
         .content_length()
         .is_some_and(|length| length > max as u64)

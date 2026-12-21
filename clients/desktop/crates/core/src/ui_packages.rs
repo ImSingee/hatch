@@ -89,6 +89,7 @@ pub struct PlatformUiPackages {
     /// One file operation at a time (a choice, a check, a staged package),
     /// and what they share.
     lock: Mutex<Shared>,
+    trust_changed: tokio::sync::Notify,
 }
 
 /// What the cache keeps in memory, under its lock.
@@ -96,6 +97,9 @@ pub struct PlatformUiPackages {
 struct Shared {
     /// Each instance's material as this run last applied it.
     applied: HashMap<String, Applied>,
+    /// Instances whose material [`PlatformUiPackages::apply`] changed since
+    /// a refresh last checked the running package against it.
+    unchecked: HashSet<String>,
     /// Instances removed this run: nothing is written for them again.
     removed: HashSet<String>,
     /// The staging file and asset directory of each download being
@@ -172,6 +176,7 @@ impl PlatformUiPackages {
             host_build: host_build(host_version, host_parts),
             budget,
             lock: Mutex::new(Shared::default()),
+            trust_changed: tokio::sync::Notify::new(),
         }
     }
 
@@ -201,17 +206,65 @@ impl PlatformUiPackages {
         self.directory(key).join("refused.json")
     }
 
-    /// The instance's trust store, shared with its Apps, with the material
-    /// this run applied.
-    pub fn trust(&self, key: &str) -> InstanceTrust {
-        self.trust_in(&self.lock(), key)
-    }
-
     fn trust_in(&self, shared: &Shared, key: &str) -> InstanceTrust {
         InstanceTrust::with_applied(
             self.trust.join(if is_key(key) { key } else { "invalid" }),
             shared.applied.get(key).cloned(),
         )
+    }
+
+    /// The instance's trust store, shared with its Apps, with the material
+    /// this run applied, to verify an App's package
+    /// with outside the lock (as [`Self::stage`] does); `None` once the
+    /// instance is removed.
+    pub fn trust(&self, key: &str) -> Option<InstanceTrust> {
+        let shared = self.lock();
+        (!shared.removed.contains(key)).then(|| self.trust_in(&shared, key))
+    }
+
+    /// Records the build of an App's package [`Self::trust`]'s store
+    /// verified, one write at a time with this cache's: refused once the
+    /// instance is removed, so nothing is written for it again.
+    pub fn accept(&self, key: &str, loaded: &nsh_engine::LoadedPackage) -> Result<(), String> {
+        let shared = self.lock();
+        if shared.removed.contains(key) {
+            return Err("the instance was removed".into());
+        }
+        self.trust_in(&shared, key).accept(loaded)
+    }
+
+    /// Applies the instance's trust material as a refresh does: it holds
+    /// for the rest of the run even when it cannot be saved. Material that
+    /// differs from what this run applied before (a newer list, a dropped
+    /// root) wakes [`Self::trust_changed`]'s waiter, so the running package
+    /// is checked against it.
+    pub fn apply(&self, key: &str, material: &RuntimeTrust) -> Result<(), String> {
+        let mut shared = self.lock();
+        if shared.removed.contains(key) {
+            return Err("the instance was removed".into());
+        }
+        let applied = Applied::read(material)?;
+        let changed = shared
+            .applied
+            .get(key)
+            .is_none_or(|before| !before.same_as(&applied));
+        shared.applied.insert(key.to_owned(), applied.clone());
+        if changed {
+            shared.unchecked.insert(key.to_owned());
+            // A permit: a check under way when it changed runs once more.
+            self.trust_changed.notify_one();
+        }
+        self.trust_in(&shared, key).save(&applied)
+    }
+
+    /// Wakes once after [`Self::apply`] changed an instance's material.
+    pub fn trust_changed(&self) -> &tokio::sync::Notify {
+        &self.trust_changed
+    }
+
+    /// What this host offers a package (its runtime and parts).
+    pub fn profile(&self) -> &nsh_package::HostProfile {
+        &self.profile
     }
 
     // ---- the cache ----
@@ -381,6 +434,22 @@ impl PlatformUiPackages {
         None
     }
 
+    /// Whether the package `running` stops: refused against the material
+    /// applied, or it cannot be checked (its file is gone or damaged, the
+    /// store failed), which counts as revoked. One that cannot be checked
+    /// is dropped from the cache.
+    fn stops(&self, shared: &Shared, key: &str, running: &PackageInfo) -> bool {
+        let verdict = self.check(shared, key, running, false);
+        if verdict.is_none()
+            && self
+                .cached(key)
+                .is_some_and(|cached| cached.sha256 == running.sha256)
+        {
+            self.drop_cached(key);
+        }
+        verdict != Some(true)
+    }
+
     /// Whether the store and checks 3 to 5 still take the package of
     /// `info`; `None` when its file is gone or damaged, or the store could
     /// not be asked.
@@ -474,6 +543,19 @@ impl PlatformUiPackages {
         source: &impl Source,
         running: Option<&PackageInfo>,
     ) -> Result<Refreshed, String> {
+        // Material an App's open applied since the last check holds before
+        // the instance answers anything: a revocation it brought stops the
+        // package that runs, offline too.
+        {
+            let mut shared = self.lock();
+            if shared.unchecked.remove(key)
+                && !shared.removed.contains(key)
+                && let Some(running) = running
+                && self.stops(&shared, key, running)
+            {
+                return Ok(Refreshed::Revoked);
+            }
+        }
         // The description first: the instance creates its signing keys on
         // the first package request.
         let mut described = None;
@@ -525,20 +607,12 @@ impl PlatformUiPackages {
                 shared.applied.insert(key.to_owned(), applied.clone());
                 self.trust_in(&shared, key).save(&applied)
             });
+            shared.unchecked.remove(key);
             // Revocations, checked without the builds accepted since: a
             // newer build accepted after this one started does not stop it.
             // A package that runs and cannot be checked (its file is gone
             // or damaged, the store failed) counts as revoked.
-            let verdict = running.map(|running| self.check(&shared, key, running, false));
-            let revoked = verdict.is_some_and(|verdict| verdict != Some(true));
-            if verdict == Some(None)
-                && let Some(running) = running
-                && self
-                    .cached(key)
-                    .is_some_and(|cached| cached.sha256 == running.sha256)
-            {
-                self.drop_cached(key);
-            }
+            let revoked = running.is_some_and(|running| self.stops(&shared, key, running));
             let mut cached_refused = false;
             if let Some(cached) = self.cached(key) {
                 let passes = if Some(&cached.sha256) == running.map(|r| &r.sha256) {

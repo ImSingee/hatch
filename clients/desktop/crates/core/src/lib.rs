@@ -3,6 +3,7 @@
 //! (`docs/platform-ui-host.md`). The platform layers (AppKit, Win32) live in
 //! the `hatch-desktop` crate and start the engines this core decides on.
 
+pub mod apps;
 pub mod chunks;
 pub mod contract;
 pub mod host;

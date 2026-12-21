@@ -127,7 +127,17 @@ no host and shows no web view, and a signed-in engine reaches only its
 instance's host, scheme and port (one `network.http` rule, no
 WebSocket). A loopback instance is reached directly, never through a
 system proxy; others through the proxy the system names, trusting the
-system's certificate roots. Not yet: Apps and their engines,
-the Desk's widgets, the menu's sections and shortcuts, `hatch://` links,
+system's certificate roots.
+
+On macOS a signed-in engine opens Apps (`apps.open`, `apps.attach`,
+`apps.close`): a `native` App in an NSH engine of its own, its package
+verified in the instance's trust store and cached under `apps/packages/`,
+its storage and NSH's caches under `apps/data/<instance>/accounts/<account>/`; a `web` App
+in a `WKWebView` whose store nothing keeps, signed in with a handoff of
+its own. Up to 12 run at once. Signing out ends them and moves what they
+saved aside before the session is revoked, then deletes it; a launch
+deletes what a stopped sign-out left. Windows lists no App capability yet.
+
+Not yet: App widgets, the Desk's widgets, the menu's sections and shortcuts, `hatch://` links,
 notifications, downloads, updates and announcements, and a release package
 (`scripts/bundle-macos.sh` builds a development app).

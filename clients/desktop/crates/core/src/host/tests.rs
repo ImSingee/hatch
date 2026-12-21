@@ -107,6 +107,16 @@ fn fixture() -> Fixture {
     fixture_with(|_| {})
 }
 
+/// What `/api/theme/native` answers: the theme beside what else the instance
+/// says about it.
+fn theme(primary: &str) -> Value {
+    json!({
+        "appearance": "light",
+        "key": "k1",
+        "theme": { "cssVars": { "light": { "primary": primary } } },
+    })
+}
+
 fn user(id: &str) -> User {
     User {
         id: id.into(),
@@ -193,6 +203,14 @@ fn hello_names_what_each_engine_may_ask() {
         caps.as_array()
             .unwrap()
             .contains(&json!("instances.choose"))
+    );
+    // A shell that runs no App (Windows for now) lists no App call.
+    assert!(
+        !caps
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|cap| cap.as_str().unwrap().starts_with("apps."))
     );
 }
 
@@ -1273,7 +1291,6 @@ fn a_sign_out_nothing_held_is_reported_and_undone() {
 #[test]
 fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
     let stub = StubInstance::start();
-    let theme = |primary: &str| json!({ "cssVars": { "light": { "primary": primary } } });
     let gate = Gate::new();
     stub.route(
         "GET /api/theme/native",
@@ -1315,11 +1332,7 @@ fn a_theme_read_with_a_session_that_ended_is_dropped() {
     let gate = Gate::new();
     stub.route(
         "GET /api/theme/native",
-        Answer::json(
-            200,
-            json!({ "cssVars": { "light": { "primary": "#000001" } } }),
-        )
-        .gated(&gate),
+        Answer::json(200, theme("#000001")).gated(&gate),
     );
     let origin = stub.origin();
     let fx = fixture_with(signed_in(&origin, "t1"));
@@ -1403,13 +1416,7 @@ fn url_open_takes_only_links_a_chat_may_open() {
 #[test]
 fn the_theme_is_the_signed_in_instances() {
     let stub = StubInstance::start();
-    stub.route(
-        "GET /api/theme/native",
-        Answer::json(
-            200,
-            json!({ "cssVars": { "light": { "primary": "#112233" } } }),
-        ),
-    );
+    stub.route("GET /api/theme/native", Answer::json(200, theme("#112233")));
     let fx = fixture_with(signed_in(&stub.origin(), "t1"));
     let engine = fx.engine();
     let answer = fx.call(engine, THEME_GET, Value::Null).unwrap();
@@ -1421,13 +1428,7 @@ fn the_theme_is_the_signed_in_instances() {
         Some("Bearer t1")
     );
 
-    stub.route(
-        "GET /api/theme/native",
-        Answer::json(
-            200,
-            json!({ "cssVars": { "light": { "primary": "#445566" } } }),
-        ),
-    );
+    stub.route("GET /api/theme/native", Answer::json(200, theme("#445566")));
     fx.call(engine, THEME_CHANGED, Value::Null).unwrap();
     fx.wait_until("the theme event", |f| !f.shell.sent(THEME_EVENT).is_empty());
     assert_eq!(
@@ -1435,6 +1436,23 @@ fn the_theme_is_the_signed_in_instances() {
         "#445566"
     );
     let _ = &fx.runtime;
+}
+
+#[test]
+fn an_answer_without_a_theme_is_none() {
+    let stub = StubInstance::start();
+    let fx = fixture_with(signed_in(&stub.origin(), "t1"));
+    for answer in [
+        json!([]),
+        json!("theme"),
+        json!({ "theme": { "cssVars": {} } }),
+    ] {
+        stub.route("GET /api/theme/native", Answer::json(200, answer.clone()));
+        assert!(
+            fx.call(fx.engine(), THEME_GET, Value::Null).is_err(),
+            "{answer}"
+        );
+    }
 }
 
 // ---- the instance's package ----
@@ -1660,6 +1678,601 @@ mod packages {
             .unwrap();
         assert_eq!(answer, json!({ "removed": true }));
         assert!(p.cache.cached(&p.key).is_none());
-        assert!(!p.cache.trust(&p.key).has_roots());
+        assert!(p.cache.trust(&p.key).is_none());
+    }
+}
+
+// ---- App sessions and signing out ----
+
+mod apps {
+    use super::*;
+    use crate::apps::sessions::{NativeStart, Started, WebStart};
+    use crate::apps::{Runtime, data as app_data};
+    use crate::ui_packages::tests::packages;
+
+    /// Runs every App at once, and records what the host asks of it.
+    #[derive(Default)]
+    struct FakeRunner {
+        started: Mutex<Vec<String>>,
+        stopped: Mutex<Vec<String>>,
+        /// Holds `settle` (stops still finishing) when set.
+        hold: std::sync::atomic::AtomicBool,
+        held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    }
+
+    impl Runner for FakeRunner {
+        fn runtimes(&self) -> &[Runtime] {
+            &[Runtime::Native, Runtime::Web]
+        }
+        fn start_native(&self, start: NativeStart, started: Started) {
+            self.started.lock().unwrap().push(start.session);
+            started(Ok(()));
+        }
+        fn start_web(&self, start: WebStart, started: Started) {
+            self.started.lock().unwrap().push(start.session);
+            started(Ok(()));
+        }
+        fn stop(&self, session: &str) {
+            self.stopped.lock().unwrap().push(session.to_owned());
+        }
+        fn attach(&self, _: &str, _: &str, reply: Box<dyn FnOnce(bool) + Send>) {
+            reply(true);
+        }
+        fn send(&self, _: &str, _: &str, _: Value) {}
+        fn settle(&self, done: Box<dyn FnOnce() + Send>) {
+            if self.hold.load(std::sync::atomic::Ordering::SeqCst) {
+                *self.held.lock().unwrap() = Some(done);
+            } else {
+                done();
+            }
+        }
+    }
+
+    struct WithApps {
+        fixture: Fixture,
+        runner: Arc<FakeRunner>,
+        stub: StubInstance,
+        origin: String,
+        storage: String,
+        data: PathBuf,
+        list: PathBuf,
+        /// The store the saved session is in: the fixture's is another.
+        credentials: Arc<dyn Credentials>,
+        _dir: tempfile::TempDir,
+    }
+
+    /// A stub instance serving web App `notes`.
+    fn instance() -> StubInstance {
+        let stub = StubInstance::start();
+        let origin = stub.origin();
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+            Answer::json(
+                200,
+                json!({ "resource": { "view": {
+                    "id": "notes",
+                    "slug": "notes",
+                    "name": "Notes",
+                    "currentDeploymentId": "d1",
+                    "frontend": { "runtime": "web" },
+                } } }),
+            ),
+        );
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AuthService/CreateHandoff",
+            Answer::json(
+                200,
+                json!({
+                    "url": format!("{origin}/api/auth/handoffs/consume"),
+                    "ticket": "ticket-0123456789abcdef",
+                    "completionUrl": format!("{origin}/api/auth/handoffs/complete"),
+                }),
+            ),
+        );
+        stub
+    }
+
+    /// The host signed in to `stub`'s instance as `u1`, running Apps, with
+    /// its list in a directory of its own.
+    fn with_apps(stub: StubInstance, credentials: Arc<dyn Credentials>) -> WithApps {
+        let origin = stub.origin();
+        let dir = tempfile::tempdir().unwrap();
+        let list = dir.path().join("list");
+        std::fs::create_dir(&list).unwrap();
+        let mut saved = InstanceStore::load(Some(list.join("instances.json")), credentials.clone());
+        saved.add(&origin).unwrap();
+        saved.set_session(&origin, "t1", user("u1")).unwrap();
+        saved.use_instance(&origin).unwrap();
+        let storage = saved.storage(&origin).unwrap();
+        let (fixture, runner) = launch(saved, dir.path());
+        WithApps {
+            fixture,
+            runner,
+            stub,
+            origin,
+            storage,
+            data: dir.path().join("apps/data"),
+            list,
+            credentials,
+            _dir: dir,
+        }
+    }
+
+    fn launch(saved: InstanceStore, root: &std::path::Path) -> (Fixture, Arc<FakeRunner>) {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let shell = FakeShell::default();
+        let host = Host::new(
+            shell.clone(),
+            Instances::new("HatchDesktopTest/0"),
+            runtime.handle().clone(),
+            saved,
+            HostInfo {
+                name: "Hatch".into(),
+                version: "0.0.0".into(),
+                platform: "macos".into(),
+            },
+            Some(UiPackages {
+                cache: Arc::new(packages(root)),
+                start_timeout: START_TIMEOUT,
+            }),
+        );
+        let runner = Arc::new(FakeRunner::default());
+        host.serve_apps(HostApps {
+            runner: runner.clone(),
+            data: root.join("apps/data"),
+            packages: root.join("apps/packages"),
+        });
+        host.launch();
+        let fixture = Fixture {
+            host,
+            shell,
+            credentials: Arc::new(MemoryCredentials::default()),
+            runtime,
+        };
+        (fixture, runner)
+    }
+
+    fn open(f: &Fixture, engine: EngineId) -> Value {
+        f.call(
+            engine,
+            APPS_OPEN,
+            json!({ "appId": "notes", "slug": "notes", "runtime": "web", "surface": "app", "route": "" }),
+        )
+        .unwrap()
+    }
+
+    /// What Apps saved for `user` on the instance.
+    fn saved_file(w: &WithApps, user: &str) -> PathBuf {
+        app_data::account_dir(&w.data, &w.storage, user).join("notes/saved")
+    }
+
+    fn save(path: &std::path::Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"saved").unwrap();
+    }
+
+    fn forgotten(w: &WithApps) -> Vec<String> {
+        std::fs::read_dir(w.data.join(&w.storage))
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .filter(|name| name.starts_with("accounts-forgotten-"))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn an_app_opens_in_the_signed_in_engine_and_ends_with_it() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        let hello = f.call(engine, HELLO, json!({})).unwrap();
+        let caps = hello["capabilities"].as_array().unwrap().clone();
+        for cap in ["apps.open", "apps.attach", "apps.close"] {
+            assert!(caps.contains(&json!(cap)), "{cap}");
+        }
+        let opened = open(f, engine);
+        let session = opened["sessionId"].as_str().expect("a session").to_owned();
+        assert_eq!(opened["presentation"], "embedded");
+        // Open is idempotent.
+        assert_eq!(open(f, engine)["sessionId"], session.as_str());
+        let attached = f
+            .call(
+                engine,
+                APPS_ATTACH,
+                json!({ "sessionId": session, "viewId": "v1" }),
+            )
+            .unwrap();
+        assert_eq!(attached, json!({ "attached": true }));
+
+        // Another engine takes the window: the App ends with the one that
+        // opened it.
+        f.call(engine, INSTANCES_CHOOSE, Value::Null).unwrap();
+        assert_eq!(*w.runner.stopped.lock().unwrap(), vec![session.clone()]);
+        assert_eq!(
+            f.shell.sent(APPS_CLOSED),
+            vec![(
+                engine,
+                json!({ "sessionId": session, "reason": "signed_out" })
+            )]
+        );
+        let picker = f.engine();
+        let attached = f
+            .call(
+                picker,
+                APPS_ATTACH,
+                json!({ "sessionId": session, "viewId": "v1" }),
+            )
+            .unwrap_err();
+        assert!(attached.contains("not handled"), "{attached}");
+    }
+
+    /// The order of "Signing out": blocked at once, the Apps ended, what
+    /// they saved (every account's) moved aside before the instance is
+    /// asked to revoke, and deleted after the answer.
+    #[test]
+    fn signing_out_blocks_ends_the_apps_and_moves_their_data_aside_first() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        let session = open(f, engine)["sessionId"].as_str().unwrap().to_owned();
+        let (mine, theirs) = (saved_file(&w, "u1"), saved_file(&w, "u2"));
+        save(&mine);
+        save(&theirs);
+        // NSH's caches for the account's Apps are in its directory, so the
+        // one rename takes what they fetched with its session too.
+        let cache = f.host.apps_of(engine).unwrap().account().cache.clone();
+        assert!(cache.starts_with(app_data::account_dir(&w.data, &w.storage, "u1")));
+        let cached = cache.join("fetched");
+        save(&cached);
+        let gate = Gate::new();
+        w.stub.route(
+            "POST /api/auth/sign-out",
+            Answer::json(200, json!({})).gated(&gate),
+        );
+        let (tx, rx) = mpsc::channel();
+        f.host.call(
+            engine,
+            SESSION_SIGN_OUT,
+            Value::Null,
+            Box::new(move |answer| {
+                let _ = tx.send(answer);
+            }),
+        );
+        gate.wait_reached();
+        // While the instance takes its time: the Apps ended, their data is
+        // aside, and the session reaches no one.
+        assert_eq!(*w.runner.stopped.lock().unwrap(), vec![session.clone()]);
+        assert_eq!(
+            f.shell.sent(APPS_CLOSED),
+            vec![(
+                engine,
+                json!({ "sessionId": session, "reason": "signed_out" })
+            )]
+        );
+        assert!(!mine.exists() && !theirs.exists() && !cached.exists());
+        assert_eq!(forgotten(&w).len(), 1);
+        assert_eq!(
+            f.call(engine, SESSION_GET, Value::Null).unwrap(),
+            Value::Null
+        );
+        assert_eq!(
+            open(f, engine)["error"]["code"],
+            OpenFailure::PACKAGE_UNAVAILABLE
+        );
+        assert!(f.shell.sent(SESSION_CHANGED).is_empty());
+        // A screen rebuilt meanwhile (a refresh that found the package
+        // revoked) starts the picker, which cannot go back to the instance.
+        sign_in_routes(&w.stub, 1);
+        assert!(f.host.start_from(
+            Some(engine),
+            Role::SignedIn {
+                origin: w.origin.clone()
+            }
+        ));
+        assert_eq!(f.shell.last_start().role, Role::Picker);
+        let picker = f.engine();
+        let select = f
+            .call(picker, INSTANCES_SELECT, json!({ "origin": w.origin }))
+            .unwrap();
+        assert_eq!(select["error"]["code"], "signed_out");
+        let begin = f
+            .call(picker, SIGN_IN_BEGIN, json!({ "origin": w.origin }))
+            .unwrap();
+        assert_eq!(begin["error"]["code"], "refused");
+        assert!(w.stub.last("POST /api/auth/device/code").is_none());
+
+        gate.open();
+        let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
+        assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
+        assert_eq!(f.shell.sent(SESSION_CHANGED), vec![(engine, Value::Null)]);
+        assert_eq!(f.engine(), picker);
+        f.wait_until("what moved aside is deleted", |_| forgotten(&w).is_empty());
+        // Signed out on the next run too.
+        let mut next =
+            InstanceStore::load(Some(w.list.join("instances.json")), w.credentials.clone());
+        assert!(next.session(&w.origin).is_none());
+    }
+
+    /// Signs out with the engines still stopping: the sign-out waits on
+    /// them, the session not forgotten yet. What it answers, and what lets
+    /// it go on.
+    #[allow(clippy::type_complexity)]
+    fn sign_out_waiting(
+        w: &WithApps,
+        engine: EngineId,
+    ) -> (
+        mpsc::Receiver<Result<Value, String>>,
+        Box<dyn FnOnce() + Send>,
+    ) {
+        w.runner
+            .hold
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel();
+        w.fixture.host.call(
+            engine,
+            SESSION_SIGN_OUT,
+            Value::Null,
+            Box::new(move |answer| {
+                let _ = tx.send(answer);
+            }),
+        );
+        w.fixture.wait_until("the runner is asked to settle", |_| {
+            w.runner.held.lock().unwrap().is_some()
+        });
+        let done = w.runner.held.lock().unwrap().take().unwrap();
+        (rx, done)
+    }
+
+    /// The session is still in the store while the engines stop, and
+    /// reaches no one: not the UI, not an App, not another engine.
+    #[test]
+    fn the_session_reaches_no_one_while_the_engines_stop() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        assert!(open(f, engine)["sessionId"].is_string());
+        let (answer, stopped) = sign_out_waiting(&w, engine);
+        assert!(f.host.state().store.session(&w.origin).is_some());
+
+        assert_eq!(
+            f.call(engine, SESSION_GET, Value::Null).unwrap(),
+            Value::Null
+        );
+        assert_eq!(open(f, engine), OpenFailure::signed_out().answer());
+        assert_eq!(w.runner.started.lock().unwrap().len(), 1);
+        f.call(engine, INSTANCES_CHOOSE, Value::Null).unwrap();
+        let select = f
+            .call(f.engine(), INSTANCES_SELECT, json!({ "origin": w.origin }))
+            .unwrap();
+        assert_eq!(select["error"]["code"], "signed_out");
+        assert_eq!(f.shell.last_start().role, Role::Picker);
+
+        assert!(answer.try_recv().is_err(), "still waiting");
+        stopped();
+        let answer = answer
+            .recv_timeout(Duration::from_secs(20))
+            .expect("an answer");
+        assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
+    }
+
+    /// A finished sign-out blocks nothing any more: the same instance can
+    /// be signed in to again, and its Apps open.
+    #[test]
+    fn an_instance_signed_out_of_can_be_signed_in_to_again() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        sign_in_routes(&w.stub, 1);
+        let answer = f.call(f.engine(), SESSION_SIGN_OUT, Value::Null).unwrap();
+        assert_eq!(answer, json!({ "signedOut": true }));
+        f.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+
+        let begun = f
+            .call(f.engine(), SIGN_IN_BEGIN, json!({ "origin": w.origin }))
+            .unwrap();
+        assert!(begun["attemptId"].is_string(), "{begun}");
+        f.wait_until("the signed-in engine", |f| {
+            matches!(f.shell.last_start().role, Role::SignedIn { .. })
+        });
+        let engine = f.engine();
+        assert_eq!(
+            f.call(engine, SESSION_GET, Value::Null).unwrap()["token"],
+            "new-token"
+        );
+        assert!(open(f, engine)["sessionId"].is_string());
+    }
+
+    /// The instance refuses the session to an App: it ends for the whole
+    /// app, as when the UI reports it.
+    #[test]
+    fn a_session_refused_to_an_app_ends_for_the_instance() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        w.stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+            Answer::json(401, json!({ "code": "unauthenticated" })),
+        );
+        assert!(open(f, engine)["error"].is_object());
+        f.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+        assert_eq!(f.shell.sent(SESSION_CHANGED), vec![(engine, Value::Null)]);
+        let list = f.call(f.engine(), INSTANCES_LIST, Value::Null).unwrap();
+        assert_eq!(list["instances"][0]["expired"], true);
+        assert!(f.host.state().store.session(&w.origin).is_none());
+    }
+
+    /// An instance removed takes what its Apps saved and their packages
+    /// with it, and leaves another instance's.
+    #[test]
+    fn removing_an_instance_deletes_its_apps_data_and_packages() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        w.stub
+            .route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+        let packages = w.data.with_file_name("packages");
+        let of = |storage: &str| {
+            [
+                app_data::account_dir(&w.data, storage, "u1").join("notes/saved"),
+                packages.join(storage).join("notes/package"),
+            ]
+        };
+        let (mine, others) = (of(&w.storage), of("another-instance"));
+        for file in mine.iter().chain(&others) {
+            save(file);
+        }
+        f.call(f.engine(), INSTANCES_CHOOSE, Value::Null).unwrap();
+        let answer = f
+            .call(f.engine(), INSTANCES_REMOVE, json!({ "origin": w.origin }))
+            .unwrap();
+        assert_eq!(answer, json!({ "removed": true }));
+        f.wait_until("its Apps' data and packages are deleted", |_| {
+            !w.data.join(&w.storage).exists() && !packages.join(&w.storage).exists()
+        });
+        assert!(others.iter().all(|file| file.exists()));
+    }
+
+    /// A stopping engine writes back what it saved as it goes: the sign-out
+    /// moves the data aside only once every engine stopped, so nothing
+    /// puts the account's directory back after the rename.
+    #[test]
+    fn signing_out_moves_the_data_aside_only_once_the_engines_stopped() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        open(f, engine)["sessionId"].as_str().unwrap();
+        let saved = saved_file(&w, "u1");
+        save(&saved);
+        let (rx, done) = sign_out_waiting(&w, engine);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(saved.exists() && forgotten(&w).is_empty());
+        // The engine writes back as it stops, then has stopped.
+        save(&saved);
+        done();
+        let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
+        assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
+        f.wait_until("what moved aside is deleted", |_| forgotten(&w).is_empty());
+        assert!(!saved.exists());
+    }
+
+    /// Engines that do not stop in time may still write: the sign-out
+    /// leaves their data where it is, signed out, for the next launch to
+    /// move aside.
+    #[test]
+    fn engines_that_do_not_stop_in_time_leave_the_data_to_the_next_launch() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        open(f, engine)["sessionId"].as_str().unwrap();
+        let saved = saved_file(&w, "u1");
+        save(&saved);
+        f.host
+            .state()
+            .apps
+            .as_ref()
+            .unwrap()
+            .1
+            .set_settle_deadline(Duration::from_millis(200));
+        w.runner
+            .hold
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel();
+        f.host.call(
+            engine,
+            SESSION_SIGN_OUT,
+            Value::Null,
+            Box::new(move |answer| {
+                let _ = tx.send(answer);
+            }),
+        );
+        let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
+        assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
+        assert!(saved.exists() && forgotten(&w).is_empty());
+        let next = InstanceStore::load(Some(w.list.join("instances.json")), w.credentials.clone());
+        assert_eq!(next.signed_out_storages(), vec![w.storage.clone()]);
+    }
+
+    /// An app that stopped after its list said signed out, before or after
+    /// the data moved aside: its launch moves aside and deletes what is
+    /// left, and keeps what an expired session's or a signed-in one's Apps
+    /// saved.
+    #[test]
+    fn a_launch_clears_what_a_stopped_sign_out_left() {
+        let credentials = Arc::new(MemoryCredentials::default());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("instances.json");
+        let mut saved = InstanceStore::load(Some(path.clone()), credentials.clone());
+        let origins = [
+            "https://out.example.com",
+            "https://expired.example.com",
+            "https://in.example.com",
+        ];
+        for origin in origins {
+            saved.add(origin).unwrap();
+            saved.set_session(origin, "t1", user("u1")).unwrap();
+        }
+        saved.forget(origins[0]);
+        assert!(saved.expire(origins[1], "t1"));
+        let storage: Vec<String> = origins.iter().map(|o| saved.storage(o).unwrap()).collect();
+        let data = dir.path().join("apps/data");
+        let files: Vec<PathBuf> = storage
+            .iter()
+            .map(|s| app_data::account_dir(&data, s, "u1").join("notes/saved"))
+            .collect();
+        for file in &files {
+            save(file);
+        }
+        // A sign-out that moved the data aside and stopped before deleting
+        // it; the instance was signed in to again since.
+        let leftover = data.join(&storage[2]).join("accounts-forgotten-0011");
+        std::fs::create_dir_all(&leftover).unwrap();
+        drop(saved);
+
+        let (f, _runner) = launch(InstanceStore::open(Some(path), credentials), dir.path());
+        assert!(
+            !files[0].exists(),
+            "the signed-out instance's Apps keep nothing"
+        );
+        assert!(files[1].exists() && files[2].exists());
+        f.wait_until("the leftovers are deleted", |_| {
+            !leftover.exists()
+                && std::fs::read_dir(data.join(&storage[0]))
+                    .unwrap()
+                    .flatten()
+                    .next()
+                    .is_none()
+        });
+    }
+
+    /// A sign-out nothing let go of is put back with what its Apps saved:
+    /// never signed in with it moved aside.
+    #[test]
+    fn a_sign_out_put_back_keeps_what_the_apps_saved() {
+        let closed = instance();
+        let credentials: Arc<dyn Credentials> = Arc::new(UndeletableCredentials::default());
+        let w = with_apps(closed, credentials);
+        let f = &w.fixture;
+        let engine = f.engine();
+        let mine = saved_file(&w, "u1");
+        save(&mine);
+        w.stub
+            .route("POST /api/auth/sign-out", Answer::json(503, json!({})));
+        let lock = ListLock::new(&w.list);
+        let answer = f.call(engine, SESSION_SIGN_OUT, Value::Null).unwrap();
+        drop(lock);
+        assert_eq!(answer["error"]["code"], "not_signed_out");
+        assert!(mine.exists());
+        assert!(forgotten(&w).is_empty());
+        assert_eq!(
+            f.call(engine, SESSION_GET, Value::Null).unwrap()["token"],
+            "t1"
+        );
+        // No longer blocked: Apps open again.
+        assert!(open(f, engine)["sessionId"].is_string());
     }
 }

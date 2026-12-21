@@ -71,6 +71,8 @@ const ROOTS_FILE: &str = "roots.json";
 pub struct Applied {
     roots: Vec<PublicKey>,
     revocations: Option<Revocations>,
+    /// The list as signed, to tell a newer one.
+    signed: Option<String>,
 }
 
 impl Applied {
@@ -91,7 +93,25 @@ impl Applied {
             Some(list) => Some(Revocations::from_json(&list.signed).map_err(|e| e.to_string())?),
             None => None,
         };
-        Ok(Self { roots, revocations })
+        Ok(Self {
+            roots,
+            revocations,
+            signed: material
+                .revocations
+                .as_ref()
+                .map(|list| list.signed.clone()),
+        })
+    }
+
+    /// Whether packages verify against `self` as against `other`: the same
+    /// roots and the same list.
+    pub fn same_as(&self, other: &Self) -> bool {
+        let keys = |applied: &Self| {
+            let mut keys: Vec<String> = applied.roots.iter().map(PublicKey::to_base64).collect();
+            keys.sort();
+            keys
+        };
+        self.signed == other.signed && keys(self) == keys(other)
     }
 }
 

@@ -2,8 +2,10 @@
 //! module offers the same functions:
 //!
 //! - `NAME`: the platform `hello` names.
-//! - `run(host)`: makes the window, starts the first engine once it shows
-//!   ([`spawn_launch`]) and runs the UI thread until the app quits.
+//! - `run(host, ended)`: makes the window, starts the first engine once it
+//!   shows ([`spawn_launch`]) and runs the UI thread until the app quits.
+//!   Then stops every engine and calls `ended`, once. macOS may end the
+//!   process there, so `run` need not return.
 //! - `on_main(f)`: runs `f` on the UI thread, from any thread.
 //! - `show_engine(start, channel, storage)`: on the UI thread, stops the
 //!   engine the window shows and shows a new one.
@@ -14,11 +16,17 @@
 //! - `credentials(service)`: the system's credential store.
 //! - `quit(code)`: ends the run loop; `run` returns `code`.
 //! - `fatal(message)`: tells the person the app cannot start.
+//! - `apps_runner(host)`: what runs App sessions, where the platform shows
+//!   them (`None`: the host lists no App capability).
 
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::*;
+#[cfg(target_os = "macos")]
+mod macos_apps;
+#[cfg(target_os = "macos")]
+pub use macos_apps::apps_runner;
 
 #[cfg(windows)]
 mod win;

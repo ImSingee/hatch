@@ -690,3 +690,61 @@ fn a_download_that_turns_out_too_large_is_refused() {
         assert_eq!(packages.refused(KEY), vec!["d".repeat(64)], "{streamed:?}");
     }
 }
+
+/// Trust material an App's open applies wakes the running package's check
+/// when it changed (a newer revocation list), and not when it is the same.
+#[test]
+fn new_trust_material_wakes_the_running_check_and_the_same_does_not() {
+    let root = tempfile::tempdir().unwrap();
+    let packages = packages(root.path());
+    let keys = Keys::new();
+    let woken = |packages: &PlatformUiPackages| {
+        block_on(async {
+            tokio::time::timeout(
+                Duration::from_millis(50),
+                packages.trust_changed().notified(),
+            )
+            .await
+            .is_ok()
+        })
+    };
+    packages.apply(KEY, &keys.trust(None)).unwrap();
+    assert!(woken(&packages));
+    packages.apply(KEY, &keys.trust(None)).unwrap();
+    assert!(!woken(&packages));
+    packages
+        .apply(KEY, &keys.trust(Some(keys.revoke(1, &["00"]))))
+        .unwrap();
+    assert!(woken(&packages));
+}
+
+/// A source that answers nothing: the instance is out of reach.
+struct Offline;
+
+impl Source for Offline {
+    async fn describe(&self) -> Result<PackageInfo, PackageError> {
+        Err(PackageError::Transient("offline".into()))
+    }
+    async fn download(&self) -> Result<(PackageInfo, Vec<u8>), PackageError> {
+        Err(PackageError::Transient("offline".into()))
+    }
+    async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
+        Err("offline".into())
+    }
+}
+
+/// A revocation an App's open applied stops the running package even when
+/// the instance answers nothing after it; without new material, a check
+/// that reaches nothing changes nothing.
+#[test]
+fn a_revocation_an_app_brought_stops_the_running_package_offline() {
+    let root = tempfile::tempdir().unwrap();
+    let (packages, source, running) = staged_and_running(root.path());
+    let check = || block_on(packages.refresh(KEY, &Offline, Some(&running.info)));
+    assert!(check().is_err());
+    source.revoke(&running.info.sha256);
+    let material = block_on(source.runtime_trust()).unwrap();
+    packages.apply(KEY, &material).unwrap();
+    assert_eq!(check(), Ok(Refreshed::Revoked));
+    assert!(packages.choose(KEY).is_none());
+}

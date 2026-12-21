@@ -75,6 +75,14 @@ fn main_hwnd() -> Option<HWND> {
     }
 }
 
+/// App sessions are not shown on Windows yet: the host lists no App
+/// capability here.
+pub fn apps_runner(
+    _host: &Arc<DesktopHost>,
+) -> Option<Arc<dyn hatch_desktop_core::apps::sessions::Runner>> {
+    None
+}
+
 pub fn on_main(f: Work) {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(f);
     if let Some(hwnd) = main_hwnd() {
@@ -497,7 +505,13 @@ pub fn host_profile() -> nsh_package::HostProfile {
     nsh_platform_windows::host_profile()
 }
 
-pub fn run(host: Arc<DesktopHost>) -> ExitCode {
+pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
+    let code = run_window(host);
+    ended();
+    code
+}
+
+fn run_window(host: Arc<DesktopHost>) -> ExitCode {
     // What `run_app` does for its process and an embedding host does itself.
     // SAFETY: process setup on the UI thread, before any window.
     unsafe {

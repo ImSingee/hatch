@@ -166,6 +166,15 @@ impl Paths {
         self.root.join("trust")
     }
 
+    /// What Apps save, one directory per saved instance's storage name
+    /// ([`hatch_desktop_core::apps::data`]).
+    pub fn app_data_root(&self) -> PathBuf {
+        self.root.join("apps").join("data")
+    }
+    /// The instances' App packages, one directory per storage name.
+    pub fn app_packages_root(&self) -> PathBuf {
+        self.root.join("apps").join("packages")
+    }
     fn instances_storage(&self) -> PathBuf {
         self.root.join("ui").join("instances")
     }
@@ -201,6 +210,8 @@ impl Paths {
             self.instances_storage(),
             self.packages_root(),
             self.trust_root(),
+            self.app_data_root(),
+            self.app_packages_root(),
         ] {
             hatch_desktop_core::ui_packages::sweep(&root, &keep);
         }

@@ -491,6 +491,18 @@ impl InstanceStore {
         self.saved.instances.iter().map(|e| e.id.clone()).collect()
     }
 
+    /// The [`Self::storage`] of every saved instance that is signed out,
+    /// not signed in and not expired: what its Apps saved went with the
+    /// sign-out (a session that expired keeps it for the next sign-in).
+    pub fn signed_out_storages(&self) -> Vec<String> {
+        self.saved
+            .instances
+            .iter()
+            .filter(|e| !e.signed_in && !e.expired)
+            .map(|e| e.id.clone())
+            .collect()
+    }
+
     fn write(&self, saved: &Saved) -> Result<(), String> {
         let Some(path) = &self.path else {
             return Ok(());
