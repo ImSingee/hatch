@@ -210,7 +210,7 @@ fn a_package_that_fails_a_check_is_neither_cached_nor_downloaded_again() {
 
     // Another version of the app checks it afresh.
     let next = PlatformUiPackages {
-        host_version: "1.0.1".into(),
+        host_build: "1.0.0+another-build".into(),
         ..packages
     };
     block_on(next.refresh(KEY, &source, None)).unwrap();
@@ -295,4 +295,254 @@ fn removing_an_instance_forgets_its_packages_and_trust() {
     assert!(packages.choose(KEY).is_none());
     // Another entry's stays.
     assert!(packages.choose("entry-2").is_some());
+}
+
+fn staged_and_running(root: &Path) -> (PlatformUiPackages, FakeSource, Arc<ChosenPackage>) {
+    let packages = packages(root);
+    let source = FakeSource::new();
+    source.serve(1, json!({}));
+    assert_eq!(
+        block_on(packages.refresh(KEY, &source, None)),
+        Ok(Refreshed::Staged)
+    );
+    let running = packages.choose(KEY).unwrap();
+    (packages, source, running)
+}
+
+/// A package that runs and can no longer be checked (its file gone or
+/// damaged) is stopped, as a revoked one is: a revocation must never pass
+/// unseen because the file it is checked against is missing.
+#[test]
+fn a_running_package_that_cannot_be_checked_counts_as_revoked() {
+    for damage in ["gone", "flipped"] {
+        let root = tempfile::tempdir().unwrap();
+        let (packages, source, running) = staged_and_running(root.path());
+        let file = packages.file(KEY, &running.info.sha256);
+        if damage == "gone" {
+            std::fs::remove_file(&file).unwrap();
+        } else {
+            let mut bytes = std::fs::read(&file).unwrap();
+            let middle = bytes.len() / 2;
+            bytes[middle] ^= 0xff;
+            std::fs::write(&file, bytes).unwrap();
+        }
+        source.revoke(&running.info.sha256);
+        assert_eq!(
+            block_on(packages.refresh(KEY, &source, Some(&running.info))),
+            Ok(Refreshed::Revoked),
+            "{damage}"
+        );
+        assert!(packages.choose(KEY).is_none(), "{damage}");
+    }
+}
+
+/// A revocation the store could not save still stops the package that
+/// runs, and no start runs it while the app runs.
+#[test]
+fn a_revocation_that_was_not_saved_still_stops_the_running_package() {
+    let root = tempfile::tempdir().unwrap();
+    let (packages, source, running) = staged_and_running(root.path());
+    // NSH saves `nsh-trust.json.tmp`, then renames it: a directory there
+    // fails the save while the store still opens.
+    std::fs::create_dir_all(
+        root.path()
+            .join("trust")
+            .join(KEY)
+            .join("nsh-trust.json.tmp/x"),
+    )
+    .unwrap();
+    source.revoke(&running.info.sha256);
+    assert_eq!(
+        block_on(packages.refresh(KEY, &source, Some(&running.info))),
+        Ok(Refreshed::Revoked)
+    );
+    assert!(packages.choose(KEY).is_none());
+    // Nothing that runs: the failure to save is reported, to ask again.
+    assert!(block_on(packages.refresh(KEY, &source, None)).is_err());
+}
+
+/// Keeps the instance's saved roots readable while saving them fails: on
+/// Unix the directory is read-only; on Windows the file is held open with
+/// read sharing only, so it cannot be replaced.
+struct RootsLock {
+    #[cfg(unix)]
+    dir: PathBuf,
+    #[cfg(windows)]
+    _roots: std::fs::File,
+}
+
+impl RootsLock {
+    fn new(dir: &Path) -> Self {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+            Self {
+                dir: dir.to_owned(),
+            }
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let roots = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1) // FILE_SHARE_READ
+                .open(dir.join("roots.json"))
+                .unwrap();
+            Self { _roots: roots }
+        }
+    }
+}
+
+impl Drop for RootsLock {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+}
+
+/// A root the instance dropped stays dropped while the app runs, though
+/// the roots could not be saved and the old ones still read.
+#[test]
+fn a_dropped_root_stays_dropped_when_the_roots_cannot_be_saved() {
+    let root = tempfile::tempdir().unwrap();
+    let (packages, source, running) = staged_and_running(root.path());
+    let lock = RootsLock::new(&root.path().join("trust").join(KEY));
+    let rotated = Rotated {
+        inner: &source,
+        trust: Keys::new().trust(None),
+    };
+    let got = block_on(packages.refresh(KEY, &rotated, Some(&running.info)));
+    let next = packages.choose(KEY);
+    drop(lock);
+    assert_eq!(got, Ok(Refreshed::Revoked));
+    assert!(next.is_none());
+}
+
+struct Rotated<'a> {
+    inner: &'a FakeSource,
+    trust: RuntimeTrust,
+}
+
+impl Source for Rotated<'_> {
+    async fn describe(&self) -> Result<PackageInfo, PackageError> {
+        self.inner.describe().await
+    }
+    async fn download(&self) -> Result<(PackageInfo, Vec<u8>), PackageError> {
+        self.inner.download().await
+    }
+    async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
+        Ok(self.trust.clone())
+    }
+}
+
+/// A source whose description and download answer differently.
+struct Split<'a> {
+    inner: &'a FakeSource,
+    described: PackageInfo,
+    download: Result<(PackageInfo, Vec<u8>), PackageError>,
+}
+
+impl Source for Split<'_> {
+    async fn describe(&self) -> Result<PackageInfo, PackageError> {
+        Ok(self.described.clone())
+    }
+    async fn download(&self) -> Result<(PackageInfo, Vec<u8>), PackageError> {
+        *self.inner.downloads.lock().unwrap() += 1;
+        self.download.clone()
+    }
+    async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
+        self.inner.runtime_trust().await
+    }
+}
+
+/// A package larger than the host takes is never downloaded: the
+/// description says so, and asking again changes nothing.
+#[test]
+fn a_package_too_large_is_never_downloaded() {
+    let root = tempfile::tempdir().unwrap();
+    let packages = packages(root.path());
+    let source = FakeSource::new();
+    let mut info = source.serve(1, json!({}));
+    info.size = MAX_PACKAGE as u64 + 1;
+    info.sha256 = "c".repeat(64);
+    let split = Split {
+        inner: &source,
+        described: info,
+        download: Err(PackageError::Transient("the answer is too large".into())),
+    };
+    for _ in 0..3 {
+        assert_eq!(
+            block_on(packages.refresh(KEY, &split, None)),
+            Ok(Refreshed::Dropped)
+        );
+    }
+    assert_eq!(source.downloads(), 0);
+}
+
+#[test]
+fn a_definite_download_error_drops_the_cache() {
+    let root = tempfile::tempdir().unwrap();
+    let packages = packages(root.path());
+    let source = FakeSource::new();
+    let info = source.serve(1, json!({}));
+    let split = Split {
+        inner: &source,
+        described: info,
+        download: Err(PackageError::Definite("PLATFORM_UI_UNAVAILABLE".into())),
+    };
+    assert_eq!(
+        block_on(packages.refresh(KEY, &split, None)),
+        Ok(Refreshed::Dropped)
+    );
+}
+
+/// A store whose state file is damaged starts again rather than keeping
+/// the instance's package off for good.
+#[test]
+fn a_damaged_trust_store_starts_again() {
+    let root = tempfile::tempdir().unwrap();
+    let (packages, source, _) = staged_and_running(root.path());
+    std::fs::write(
+        root.path().join("trust").join(KEY).join("nsh-trust.json"),
+        b"{ not json",
+    )
+    .unwrap();
+    // Until the material is applied again, nothing verifies: the built-in
+    // copy starts.
+    assert!(packages.choose(KEY).is_none());
+    source.serve(2, json!({}));
+    assert_eq!(
+        block_on(packages.refresh(KEY, &source, None)),
+        Ok(Refreshed::Staged)
+    );
+    assert_eq!(packages.choose(KEY).unwrap().loaded.app.build, 2);
+}
+
+/// Once the instance is removed, a refresh under way writes nothing back.
+#[test]
+fn a_removed_instance_gets_nothing_written_again() {
+    let root = tempfile::tempdir().unwrap();
+    let packages = packages(root.path());
+    let source = FakeSource::new();
+    source.serve(1, json!({}));
+    packages.remove(KEY);
+    assert!(block_on(packages.refresh(KEY, &source, None)).is_err());
+    assert!(!root.path().join("platform-ui").join(KEY).exists());
+    assert!(!root.path().join("trust").join(KEY).exists());
+    assert!(packages.choose(KEY).is_none());
+}
+
+/// Builds of one version are told apart: what one refused, the next
+/// checks afresh.
+#[test]
+fn builds_of_one_version_are_told_apart() {
+    assert_ne!(
+        host_build("0.1.0", &[b"one copy"]),
+        host_build("0.1.0", &[b"another copy"])
+    );
+    assert!(host_build("0.1.0", &[b"one copy"]).starts_with("0.1.0+"));
 }

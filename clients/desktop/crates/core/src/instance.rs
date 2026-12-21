@@ -29,8 +29,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_SMALL_BODY: usize = 1024 * 1024;
 /// A platform UI package download ends here.
 const PACKAGE_TIMEOUT: Duration = Duration::from_secs(120);
-/// The largest platform UI package accepted (the platform's are a few MB).
-const MAX_PACKAGE: usize = 64 * 1024 * 1024;
+/// The largest package accepted (the platform's are a few MB).
+pub const MAX_PACKAGE: usize = 64 * 1024 * 1024;
 /// Its stream: the bytes in base64, and the frames around them.
 const MAX_PACKAGE_STREAM: usize = MAX_PACKAGE / 3 * 4 + 1024 * 1024;
 /// A device login waits at most this long, whatever the instance says.
@@ -548,8 +548,8 @@ pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, Value> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackageError {
     /// It has none for hosts (`PLATFORM_UI_UNAVAILABLE`), or it is older
-    /// than the method (`unimplemented`): this holds until the instance
-    /// changes.
+    /// than the method (`unimplemented`, `not_found`): this holds until the
+    /// instance changes.
     Definite(String),
     /// Asking again may succeed: no answer, a broken stream,
     /// `PLATFORM_UI_CHANGED`, any other error.
@@ -579,7 +579,13 @@ fn package_error(error: &Value, status: u16) -> PackageError {
         .into_iter()
         .flatten()
         .find_map(|detail| detail.pointer("/debug/code").and_then(Value::as_str));
-    if code == "unimplemented" || public == Some("PLATFORM_UI_UNAVAILABLE") {
+    // An instance older than the method answers `unimplemented`, or, before
+    // the method's route existed, `not_found` (HTTP 404).
+    if code == "unimplemented"
+        || code == "not_found"
+        || status == 404
+        || public == Some("PLATFORM_UI_UNAVAILABLE")
+    {
         PackageError::Definite(code)
     } else {
         PackageError::Transient(public.map(str::to_owned).unwrap_or(code))
@@ -650,6 +656,11 @@ fn read_poll(status: u16, body: &Value) -> Poll {
     }
     if status == 429 {
         return Poll::SlowDown;
+    }
+    // A proxy that wants credentials, a request that timed out, or one
+    // sent too early: asking again may get through (as iOS asks).
+    if matches!(status, 407 | 408 | 425) {
+        return Poll::Unavailable;
     }
     if (200..300).contains(&status)
         && let Some(token) = body.get("access_token").and_then(Value::as_str)
@@ -905,6 +916,10 @@ mod tests {
         );
         assert_eq!(read_poll(502, &json!({})), Poll::Unavailable);
         assert_eq!(read_poll(200, &Value::Null), Poll::Unavailable);
+        // A proxy, a timeout or an early request is asked again too.
+        for status in [407, 408, 425] {
+            assert_eq!(read_poll(status, &json!({})), Poll::Unavailable);
+        }
         // A refusal in a body it cannot read (a 404 page): no grant answer
         // will come.
         assert_eq!(read_poll(404, &Value::Null), Poll::Failed);
@@ -1090,6 +1105,12 @@ mod tests {
                 Reply::json(404, json!({ "code": "unimplemented", "message": "no" })),
                 true,
             ),
+            // An instance from before the method's route (#390).
+            (
+                Reply::json(404, json!({ "code": "not_found", "message": "no" })),
+                true,
+            ),
+            (Reply::bytes(404, "text/html", b"<html>".to_vec()), true),
             (
                 stream(&[], refusal("aborted", "PLATFORM_UI_CHANGED")),
                 false,

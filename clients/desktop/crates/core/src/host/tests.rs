@@ -3,6 +3,7 @@
 //! revoked sessions, and the switches between engines.
 
 use super::*;
+use crate::store::tests::ListLock;
 use crate::store::{Credentials, MemoryCredentials};
 use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
@@ -1128,10 +1129,8 @@ fn an_instance_being_removed_cannot_be_selected_or_signed_in_to() {
     assert_eq!(answer.unwrap(), json!({ "removed": true }));
 }
 
-#[cfg(unix)]
 #[test]
 fn an_instance_the_list_cannot_drop_keeps_its_storage() {
-    use std::os::unix::fs::PermissionsExt;
     let stub = StubInstance::start();
     stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
     let origin = stub.origin();
@@ -1145,9 +1144,9 @@ fn an_instance_the_list_cannot_drop_keeps_its_storage() {
     let storage = fx.host.state().store.storage(&origin).unwrap();
     fx.host.start(Role::Picker);
     let engine = fx.engine();
-    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let lock = ListLock::new(&list);
     let refused = fx.call(engine, INSTANCES_REMOVE, json!({ "origin": origin }));
-    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(lock);
     assert!(refused.is_err());
     // Still saved and signed in, its storage untouched, so removing it can
     // be tried again.
@@ -1164,11 +1163,9 @@ fn an_instance_the_list_cannot_drop_keeps_its_storage() {
 }
 
 /// Credentials whose delete fails: a credential store that is locked.
-#[cfg(unix)]
 #[derive(Default)]
 struct UndeletableCredentials(MemoryCredentials);
 
-#[cfg(unix)]
 impl Credentials for UndeletableCredentials {
     fn get(&self, origin: &str) -> Result<Option<String>, String> {
         self.0.get(origin)
@@ -1181,10 +1178,8 @@ impl Credentials for UndeletableCredentials {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_sign_out_nothing_held_is_reported_and_undone() {
-    use std::os::unix::fs::PermissionsExt;
     let closed = StubInstance::start();
     let origin = closed.origin();
     drop(closed);
@@ -1200,9 +1195,9 @@ fn a_sign_out_nothing_held_is_reported_and_undone() {
     let engine = fx.engine();
     // The list cannot be written, the credential not deleted, and the
     // instance does not answer.
-    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let lock = ListLock::new(&list);
     let answer = fx.call(engine, SESSION_SIGN_OUT, Value::Null).unwrap();
-    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(lock);
     assert_eq!(answer["error"]["code"], "not_signed_out");
     assert!(fx.shell.sent(SESSION_CHANGED).is_empty());
     assert_eq!(fx.engine(), engine);

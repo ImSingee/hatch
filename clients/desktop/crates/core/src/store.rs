@@ -921,7 +921,7 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn user(id: &str) -> User {
@@ -987,7 +987,7 @@ mod tests {
     /// Makes every write of the list in `dir` fail while it lives: on Unix
     /// the directory is read-only; on Windows the list is held open with no
     /// sharing, so it cannot be replaced.
-    struct ListLock {
+    pub(crate) struct ListLock {
         #[cfg(unix)]
         dir: PathBuf,
         #[cfg(windows)]
@@ -995,7 +995,7 @@ mod tests {
     }
 
     impl ListLock {
-        fn new(dir: &Path) -> Self {
+        pub(crate) fn new(dir: &Path) -> Self {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;

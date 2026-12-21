@@ -930,11 +930,11 @@ stops polling; it waits at most 30 minutes whatever `expiresAt` says.
 
 The host polls `POST /api/auth/device/token` at the grant's interval (5
 seconds when it names none, 5 more after each `slow_down` or HTTP 429).
-Only the grant's own answers end the sign-in: no answer, a 5xx or a body
-it cannot read is asked again at the next interval, except that the
-desktop host ends it as `failed` on any other 4xx (a missing endpoint's
-404 page will not change). One sign-in runs at a time: `signIn.begin`
-cancels the one before.
+Only the grant's own answers end the sign-in: no answer, a 5xx, HTTP 407,
+408 or 425, or a body it cannot read is asked again at the next interval,
+except that the desktop host ends it as `failed` on any other 4xx (a
+missing endpoint's 404 page will not change). One sign-in runs at a time:
+`signIn.begin` cancels the one before.
 
 The UI checks `verificationUrl` itself and opens only that page, in the
 browser (`url.open` with `browser`), at once and again on request, and
@@ -1426,8 +1426,14 @@ it does not download it again while the instance serves it. A revocation
 of the running package stops its engine before any download: the engine
 that replaces it runs the built-in copy and fetches the package the
 instance re-signed, which runs from the next start. A failed download is
-retried on the schedule of a failed trust fetch. The desktop host
-(`clients/desktop`) does the same. NSH 0.10.1's views report an engine
+retried on the schedule of a failed trust fetch. A running package that
+cannot be checked (its file is gone or damaged, or the store cannot be
+read) counts as revoked, and the trust material applied in a run counts
+for the rest of that run even when it cannot be saved: a revocation or a
+dropped root that failed to save still stops the package and keeps it from
+the next start. The refused digests are kept per build of the app (its
+version and a digest of its built-in copy), so a new build checks them
+afresh. The desktop host (`clients/desktop`) does the same. NSH 0.10.1's views report an engine
 that failed to start only in their development build, so the desktop host
 knows the instance's package did not start only by its missing `hello`:
 one that does not call `hello` with a contract major the host serves
@@ -1507,7 +1513,8 @@ instance's API. Only the host contract decides whether it can run.
 
 | What happened                                                                                                   | Run                                                       | The cached package      |
 | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------- |
-| `PLATFORM_UI_UNAVAILABLE`, or `unimplemented` (an instance older than the method)                               | the built-in copy                                         | drop it for this origin |
+| `PLATFORM_UI_UNAVAILABLE`, or `unimplemented` or `not_found` (an instance older than the method)                | the built-in copy                                         | drop it for this origin |
+| A description whose `size` is over 64 MiB (not downloaded)                                                      | the built-in copy                                         | drop it for this origin |
 | The instance unreachable, a timeout, a broken stream, `PLATFORM_UI_CHANGED` or another retryable error          | the cached package if it passes the checks, else built-in | keep it                 |
 | A check failed (bytes, signature, identity, host contract, capabilities), or the UI refused the host at `hello` | the cached package if it still passes, else built-in      | drop it if it fails too |
 | The engine failed to start the instance's package                                                               | the built-in copy                                         | drop it                 |
@@ -1625,7 +1632,7 @@ trims and lower-cases host patterns and sockets, upper-cases methods and
 reads one string as a list of one.
 
 `packages/hatch-platform-ui/grant-vectors.json` holds the keys NSH reads
-and the vectors all three readers run. `packages/hatch-nshpkg`'s
+and the vectors all four readers run (TypeScript, Swift, Kotlin, Rust). `packages/hatch-nshpkg`'s
 `tests/platform_ui_grant.rs` checks every capability vector against
 NSH 0.10.1 itself: a vector check 5 covers must allow nothing beyond its
 grant through NSH's own permission checks, one it refuses as wider must
@@ -1634,7 +1641,7 @@ file's. It also reads every header vector with `serde_json`, as NSH
 does, and requires exactly the `unreadable` ones to fail. The test pins
 `nsh-core` on its own and requires its version to equal `nsh-package`'s
 and the platform's `NSH_VERSION`, so moving the platform to another NSH
-release fails that test until this table, the three readers and the
+release fails that test until this table, the four readers and the
 vectors are checked against the new `access.rs`.
 
 ### What the platform UI may do

@@ -399,7 +399,8 @@ impl<S: Shell> Host<S> {
 
     /// Checks the instance's package and trust while `engine` runs: at once,
     /// again [`FIRST_RETRY`] after a check that failed and then at most
-    /// [`LONGEST_RETRY`] apart, and at once when nudged ([`Self::foreground`]).
+    /// [`LONGEST_RETRY`] apart, and at once when nudged ([`Self::foreground`],
+    /// [`Self::network_changed`]).
     /// A newer package runs from the next start; a revocation of the
     /// package that runs restarts the engine at once.
     async fn check_packages(
@@ -607,7 +608,13 @@ impl<S: Shell> Host<S> {
             (INSTANCES_LIST, _) => reply(Ok(self.list())),
             (INSTANCES_ADD, _) => self.add(data, reply),
             (INSTANCES_REMOVE, _) => self.remove(data, reply),
-            (INSTANCES_SELECT, _) => reply(Ok(self.select(engine, &data))),
+            (INSTANCES_SELECT, _) => {
+                // The session is read off the engine's thread: the read may
+                // wait on the user (a keychain prompt).
+                let host = self.clone();
+                self.runtime
+                    .spawn_blocking(move || reply(Ok(host.select(engine, &data))));
+            }
             (SIGN_IN_BEGIN, _) => self.begin_sign_in(engine, data, reply),
             (SIGN_IN_CANCEL, _) => {
                 reply(Ok(Value::Null));
@@ -693,6 +700,15 @@ impl<S: Shell> Host<S> {
         // unless the user went elsewhere meanwhile.
         self.shell.send(engine, SESSION_CHANGED, Value::Null);
         self.start_from(Some(engine), Role::Picker);
+    }
+
+    /// The network came back: the package and trust checks run at once
+    /// rather than at their next retry, so a revocation applies as soon as
+    /// the instance can be reached ("Revocation"). Any thread.
+    pub fn network_changed(&self) {
+        if let Some(checks) = &self.state().checks {
+            checks.nudge.notify_one();
+        }
     }
 
     /// Checks the signed-in session when the app comes back to the

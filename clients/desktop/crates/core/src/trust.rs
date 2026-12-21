@@ -64,41 +64,18 @@ impl std::fmt::Display for Unverified {
 const STATE_FILE: &str = "nsh-trust.json";
 const ROOTS_FILE: &str = "roots.json";
 
-/// An instance's trust store, kept in a directory of its own. Callers keep
-/// to one operation at a time.
+/// The instance's material as this run last applied it: what packages
+/// verify against from then on, whether or not it could be saved. A list
+/// or a dropped root that failed to save still counts until the app quits.
 #[derive(Debug, Clone)]
-pub struct InstanceTrust {
-    dir: PathBuf,
+pub struct Applied {
+    roots: Vec<PublicKey>,
+    revocations: Option<Revocations>,
 }
 
-impl InstanceTrust {
-    pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
-    }
-
-    fn roots_file(&self) -> PathBuf {
-        self.dir.join(ROOTS_FILE)
-    }
-
-    /// The roots of the last material applied.
-    fn saved_roots(&self) -> Vec<PublicKey> {
-        let Ok(text) = std::fs::read_to_string(self.roots_file()) else {
-            return vec![];
-        };
-        let keys: Vec<String> = serde_json::from_str(&text).unwrap_or_default();
-        keys.iter()
-            .filter_map(|key| PublicKey::from_base64(key).ok())
-            .collect()
-    }
-
-    /// Whether material was applied: a package can be verified.
-    pub fn has_roots(&self) -> bool {
-        !self.saved_roots().is_empty()
-    }
-
-    /// Brings the store up to the instance's material: its roots, and its
-    /// revocation list when it is newer than the one applied.
-    pub fn apply(&self, material: &RuntimeTrust) -> Result<(), String> {
+impl Applied {
+    /// Reads `material`: its roots, each matching its id, and its list.
+    pub fn read(material: &RuntimeTrust) -> Result<Self, String> {
         if !material.initialized || material.roots.is_empty() {
             return Err("the instance has not created its signing keys yet".into());
         }
@@ -110,57 +87,144 @@ impl InstanceTrust {
             }
             roots.push(key);
         }
-        let mut store = TrustStore::open(&self.dir).map_err(|e| e.to_string())?;
-        for root in &roots {
+        let revocations = match &material.revocations {
+            Some(list) => Some(Revocations::from_json(&list.signed).map_err(|e| e.to_string())?),
+            None => None,
+        };
+        Ok(Self { roots, revocations })
+    }
+}
+
+/// An instance's trust store, kept in a directory of its own, with the
+/// material this run applied to it. Callers keep to one write at a time.
+#[derive(Debug, Clone)]
+pub struct InstanceTrust {
+    dir: PathBuf,
+    applied: Option<Applied>,
+}
+
+impl InstanceTrust {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self {
+            dir: dir.into(),
+            applied: None,
+        }
+    }
+
+    /// The store, verifying against `applied` rather than what was saved.
+    pub fn with_applied(dir: impl Into<PathBuf>, applied: Option<Applied>) -> Self {
+        Self {
+            dir: dir.into(),
+            applied,
+        }
+    }
+
+    fn roots_file(&self) -> PathBuf {
+        self.dir.join(ROOTS_FILE)
+    }
+
+    /// The roots packages verify against: those applied this run, else
+    /// those of the last material saved.
+    fn roots(&self) -> Vec<PublicKey> {
+        if let Some(applied) = &self.applied {
+            return applied.roots.clone();
+        }
+        let Ok(text) = std::fs::read_to_string(self.roots_file()) else {
+            return vec![];
+        };
+        let keys: Vec<String> = serde_json::from_str(&text).unwrap_or_default();
+        keys.iter()
+            .filter_map(|key| PublicKey::from_base64(key).ok())
+            .collect()
+    }
+
+    /// Whether material was applied: a package can be verified.
+    pub fn has_roots(&self) -> bool {
+        !self.roots().is_empty()
+    }
+
+    /// Brings the saved store up to the instance's material: its roots,
+    /// and its revocation list when it is newer than the one saved.
+    pub fn apply(&self, material: &RuntimeTrust) -> Result<(), String> {
+        self.save(&Applied::read(material)?)
+    }
+
+    /// Saves `applied`: the list when newer, then the roots.
+    pub fn save(&self, applied: &Applied) -> Result<(), String> {
+        let mut store = self.open_saved()?;
+        for root in &applied.roots {
             store.add_root(*root);
         }
-        if let Some(revocations) = &material.revocations {
-            let list = Revocations::from_json(&revocations.signed).map_err(|e| e.to_string())?;
-            match store.update_revocations(list) {
+        if let Some(list) = &applied.revocations {
+            match store.update_revocations(list.clone()) {
                 Ok(_) | Err(nsh_package::Error::StaleRevocations { .. }) => {}
                 Err(error) => return Err(error.to_string()),
             }
         }
-        let keys: Vec<String> = roots.iter().map(PublicKey::to_base64).collect();
+        let keys: Vec<String> = applied.roots.iter().map(PublicKey::to_base64).collect();
         write_whole(
             &self.roots_file(),
             &serde_json::to_vec(&keys).expect("JSON"),
         )
     }
 
-    /// The store with its saved roots. Without `accepted_builds` it is a
-    /// copy that keeps the revocations but not the builds accepted, so a
-    /// package that runs is not refused because a newer build was accepted
-    /// after it started; the copy is thrown away with `_copy`.
-    fn store(
-        &self,
-        accepted_builds: bool,
-    ) -> Result<(TrustStore, Option<tempfile::TempDir>), Unverified> {
-        let roots = self.saved_roots();
+    /// The saved store. One whose state cannot be read as a store (a
+    /// damaged file) starts again empty, as the other hosts do: the
+    /// instance's material is applied to it again. A file that cannot be
+    /// read at all fails.
+    fn open_saved(&self) -> Result<TrustStore, String> {
+        match TrustStore::open(&self.dir) {
+            Ok(store) => Ok(store),
+            Err(error) => {
+                let state = self.dir.join(STATE_FILE);
+                std::fs::read(&state).map_err(|_| error.to_string())?;
+                log::warn!(
+                    "hatch: the trust store {} is unreadable ({error}); it starts again",
+                    self.dir.display()
+                );
+                std::fs::remove_file(&state).map_err(|e| e.to_string())?;
+                TrustStore::open(&self.dir).map_err(|e| e.to_string())
+            }
+        }
+    }
+
+    /// A copy of the store to verify in, which no check writes to: its
+    /// roots ([`Self::roots`]), the saved revocations and the list applied
+    /// this run, and the builds accepted unless `accepted_builds` is false
+    /// (so a package that runs is not refused because a newer build was
+    /// accepted after it started). The copy goes with the directory.
+    fn store(&self, accepted_builds: bool) -> Result<(TrustStore, tempfile::TempDir), Unverified> {
+        let roots = self.roots();
         if roots.is_empty() {
             return Err(Unverified::NoRoots);
         }
         let failed = |e: &dyn std::fmt::Display| Unverified::Failed(e.to_string());
-        let (mut store, copy) = if accepted_builds {
-            (TrustStore::open(&self.dir).map_err(|e| failed(&e))?, None)
-        } else {
-            let copy = tempfile::tempdir().map_err(|e| failed(&e))?;
-            if let Ok(saved) = std::fs::read(self.dir.join(STATE_FILE)) {
-                let mut state: serde_json::Value =
-                    serde_json::from_slice(&saved).map_err(|e| failed(&e))?;
-                if let Some(object) = state.as_object_mut() {
-                    object.insert("builds".into(), serde_json::json!({}));
+        let copy = tempfile::tempdir().map_err(|e| failed(&e))?;
+        match std::fs::read(self.dir.join(STATE_FILE)) {
+            Ok(saved) => match serde_json::from_slice::<serde_json::Value>(&saved) {
+                Ok(mut state) => {
+                    if !accepted_builds && let Some(object) = state.as_object_mut() {
+                        object.insert("builds".into(), serde_json::json!({}));
+                    }
+                    std::fs::write(copy.path().join(STATE_FILE), state.to_string())
+                        .map_err(|e| failed(&e))?;
                 }
-                std::fs::write(copy.path().join(STATE_FILE), state.to_string())
-                    .map_err(|e| failed(&e))?;
-            }
-            (
-                TrustStore::open(copy.path()).map_err(|e| failed(&e))?,
-                Some(copy),
-            )
-        };
+                // What it revokes is unknown: nothing verifies until the
+                // instance's material is applied again, which starts the
+                // store again (`open_saved`).
+                Err(e) => return Err(failed(&e)),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            // What it holds is unknown: nothing verifies.
+            Err(e) => return Err(failed(&e)),
+        }
+        let mut store = TrustStore::open(copy.path()).map_err(|e| failed(&e))?;
         for root in roots {
             store.add_root(root);
+        }
+        if let Some(list) = self.applied.as_ref().and_then(|a| a.revocations.clone()) {
+            // Older than the saved one: the saved one stays.
+            let _ = store.update_revocations(list);
         }
         Ok((store, copy))
     }
@@ -197,7 +261,13 @@ impl InstanceTrust {
     /// Records the build of a package [`InstanceTrust::verify`] passed:
     /// older builds of it are refused from now on.
     pub fn accept(&self, package: &nsh_engine::LoadedPackage) -> Result<(), String> {
-        let (mut store, _) = self.store(true).map_err(|e| e.to_string())?;
+        let mut store = self.open_saved()?;
+        for root in self.roots() {
+            store.add_root(root);
+        }
+        if let Some(list) = self.applied.as_ref().and_then(|a| a.revocations.clone()) {
+            let _ = store.update_revocations(list);
+        }
         nsh_engine::accept_package(&mut store, package)
     }
 

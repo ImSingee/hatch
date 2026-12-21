@@ -523,6 +523,7 @@ pub fn run(host: Arc<DesktopHost>) -> ExitCode {
         engine: None,
     }));
     MAIN.store(hwnd.0 as isize, Ordering::SeqCst);
+    watch_network(host.clone());
     // SAFETY: plain calls and the message loop on the UI thread.
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
@@ -537,4 +538,52 @@ pub fn run(host: Arc<DesktopHost>) -> ExitCode {
         }
     }
     ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))
+}
+
+/// Nudges the package and trust checks when the network comes back (the
+/// IP Helper's connectivity hints). The registration lives as long as the
+/// app.
+fn watch_network(host: Arc<DesktopHost>) {
+    use windows::Win32::Foundation::{HANDLE, NO_ERROR};
+    use windows::Win32::NetworkManagement::IpHelper::NotifyNetworkConnectivityHintChange;
+    use windows::Win32::Networking::WinSock::{
+        NL_NETWORK_CONNECTIVITY_HINT, NetworkConnectivityLevelHintInternetAccess,
+        NetworkConnectivityLevelHintLocalAccess,
+    };
+
+    struct Watch {
+        host: Arc<DesktopHost>,
+        /// Whether the last hint reached the network.
+        up: std::sync::atomic::AtomicBool,
+    }
+
+    unsafe extern "system" fn changed(context: *const c_void, hint: NL_NETWORK_CONNECTIVITY_HINT) {
+        // SAFETY: the `Watch` registered below, never freed.
+        let watch = unsafe { &*context.cast::<Watch>() };
+        let up = hint.ConnectivityLevel == NetworkConnectivityLevelHintInternetAccess
+            || hint.ConnectivityLevel == NetworkConnectivityLevelHintLocalAccess;
+        if up && !watch.up.swap(up, Ordering::Relaxed) {
+            watch.host.network_changed();
+        } else {
+            watch.up.store(up, Ordering::Relaxed);
+        }
+    }
+
+    let watch: &'static Watch = Box::leak(Box::new(Watch {
+        host,
+        up: std::sync::atomic::AtomicBool::new(true),
+    }));
+    let mut handle = HANDLE::default();
+    // SAFETY: the context outlives the registration (it is never freed).
+    let result = unsafe {
+        NotifyNetworkConnectivityHintChange(
+            Some(changed),
+            Some(std::ptr::from_ref(watch).cast()),
+            false,
+            &mut handle,
+        )
+    };
+    if result != NO_ERROR {
+        log::warn!("hatch: network changes are not watched: {result:?}");
+    }
 }
