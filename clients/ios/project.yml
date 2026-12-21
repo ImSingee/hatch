@@ -101,11 +101,35 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.NotificationService
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.next.dev.NotificationService
+  # Tests that need the app itself: they run inside it, on the engine it
+  # links. The rest is tested in HatchShellCore, without a Simulator.
+  HatchTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - AppTests
+      # Signed with keys scripts/build.sh makes for them.
+      - path: build/TestFixtures
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: Hatch
+      - package: HatchShellCore
+        link: false
+      - package: HatchAppRuntime
+        link: false
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.next.tests
 schemes:
   Hatch:
     build:
       targets:
         Hatch: all
+        HatchTests: [test]
+    test:
+      targets: [HatchTests]
     run:
       config: Debug
     archive:

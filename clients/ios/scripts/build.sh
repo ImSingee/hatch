@@ -4,6 +4,7 @@
 #   clients/ios/scripts/build.sh prepare   # SDK, built-in platform UI, Hatch.xcodeproj
 #   clients/ios/scripts/build.sh           # prepare, then build for the Simulator
 #   clients/ios/scripts/build.sh build     # build for the Simulator after a prepare
+#   clients/ios/scripts/build.sh test      # run the app's own tests after a prepare
 #
 # HATCH_IOS_CONFIGURATION picks Debug (the default) or Release.
 #
@@ -16,12 +17,12 @@ set -eu
 ios="$(cd "$(dirname "$0")/.." && pwd)"
 repo="$(cd "$ios/../.." && pwd)"
 native="$repo/mobile/native"
-case "${1:-}" in "" | prepare | build) ;; *) echo "usage: $0 [prepare|build]" >&2; exit 2 ;; esac
+case "${1:-}" in "" | prepare | build | test) ;; *) echo "usage: $0 [prepare|build|test]" >&2; exit 2 ;; esac
 case "${HATCH_IOS_CONFIGURATION:-Debug}" in Debug | Release) ;; *)
   echo "HATCH_IOS_CONFIGURATION must be Debug or Release" >&2; exit 2 ;;
 esac
 
-if [ "${1:-}" != build ]; then
+if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
   node "$native/scripts/fetch-nsh-sdk.mjs" ios
   node "$native/scripts/fetch-nsh-sdk.mjs" cli
   nsh="$native/cli/nsh/bin/nsh"
@@ -44,20 +45,48 @@ if [ "${1:-}" != build ]; then
     cat "$native/cli/nsh/LICENSE-APACHE"
   } > "$ios/build/Notices/nativeshell.txt"
 
+  # The tests' App package (mobile/native/fixtures/parts-probe), signed
+  # under a root of its own that nothing but the test trusts.
+  fixtures="$ios/build/TestFixtures"
+  work="$ios/build/test-fixtures-work"
+  rm -rf "$fixtures" "$work"
+  mkdir -p "$fixtures" "$work"
+  cp -R "$native/fixtures/parts-probe" "$work/"
+  "$nsh" keygen "$work/root" > /dev/null
+  "$nsh" keygen "$work/release" > /dev/null
+  "$nsh" certify --root "$work/root.secret" --key "$work/release.pub" \
+    --apps 'dev.hatch.test.*' --days 365 --out "$work/release.cert" > /dev/null
+  (cd "$work/parts-probe" && "$nsh" publish --key "$work/release.secret" --cert "$work/release.cert" \
+    --source-map none --out "$fixtures/parts-probe.nshpkg" .)
+  cp "$work/root.pub" "$fixtures/"
+  rm -rf "$work"
+
   (cd "$ios" && xcodegen generate --quiet)
 fi
 [ "${1:-}" = prepare ] && exit 0
 
-# Any Simulator, or the one HATCH_IOS_SIMULATOR names (by name or UDID).
-case "${HATCH_IOS_SIMULATOR:-}" in
+# Any Simulator, or the one HATCH_IOS_SIMULATOR names (by name or UDID); a
+# test needs one to run on: the first available iPhone by default.
+simulator="${HATCH_IOS_SIMULATOR:-}"
+if [ "${1:-}" = test ] && [ -z "$simulator" ]; then
+  simulator="$(xcrun simctl list devices available |
+    sed -n 's/^ *iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p' | head -n 1)"
+  [ -n "$simulator" ] || { echo "No iPhone Simulator to test on; name one in HATCH_IOS_SIMULATOR." >&2; exit 1; }
+fi
+case "$simulator" in
   "") destination="generic/platform=iOS Simulator" ;;
-  *-*-*-*-*) destination="platform=iOS Simulator,id=$HATCH_IOS_SIMULATOR" ;;
-  *) destination="platform=iOS Simulator,name=$HATCH_IOS_SIMULATOR" ;;
+  *-*-*-*-*) destination="platform=iOS Simulator,id=$simulator" ;;
+  *) destination="platform=iOS Simulator,name=$simulator" ;;
 esac
 cd "$ios"
 # The NSH SDK has an arm64 Simulator slice only. Signed to run locally:
 # without a signature the app has no Keychain.
 configuration="${HATCH_IOS_CONFIGURATION:-Debug}"
-xcodebuild build -project Hatch.xcodeproj -scheme Hatch -configuration "$configuration" -destination "$destination" \
-  -derivedDataPath "$ios/build/DerivedData" ARCHS=arm64 CODE_SIGN_IDENTITY=- -quiet
+action=build
+[ "${1:-}" = test ] && action=test
+# The tests read the app's own types, in Release too.
+xcodebuild "$action" -project Hatch.xcodeproj -scheme Hatch -configuration "$configuration" -destination "$destination" \
+  -derivedDataPath "$ios/build/DerivedData" ARCHS=arm64 CODE_SIGN_IDENTITY=- \
+  $([ "$action" = test ] && echo ENABLE_TESTABILITY=YES) -quiet
+[ "$action" = test ] && exit 0
 echo "Built $ios/build/DerivedData/Build/Products/$configuration-iphonesimulator/Hatch.app"

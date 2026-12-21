@@ -1,8 +1,9 @@
 name: iOS Client
 
 # Tests the iOS client's host logic (clients/ios/HatchShellCore) and the App
-# runtime core it shares (mobile/native/ios/HatchAppCore), and builds
-# the app (clients/ios) for the Simulator in Debug and Release, each time a
+# runtime core it shares (mobile/native/ios/HatchAppCore), runs the app's
+# own tests in the Simulator (clients/ios/AppTests, a Debug build) and
+# builds the app (clients/ios) for it in Release, each time a
 # change lands on master and on a pull request that changes the client, the
 # phone runtime it links (mobile/native), the platform UI it ships
 # (packages/hatch-platform-ui and the SDK code it builds from), the
@@ -103,8 +104,9 @@ jobs:
         working-directory: mobile/native/ios/HatchAppCore
         run: swift test
 
-      - name: Build for the Simulator (Debug)
-        run: clients/ios/scripts/build.sh build
+      # Builds the app in Debug and runs its own tests inside it.
+      - name: Test the app in the Simulator (Debug)
+        run: clients/ios/scripts/build.sh test
 
       - name: Build for the Simulator (Release)
         run: clients/ios/scripts/build.sh build
