@@ -23,6 +23,10 @@ pub const INSTANCES_SELECT: &str = "hatch.host.instances.select";
 pub const SIGN_IN_BEGIN: &str = "hatch.host.signIn.begin";
 pub const SIGN_IN_CANCEL: &str = "hatch.host.signIn.cancel";
 pub const SIGN_IN_ENDED: &str = "hatch.host.signIn.ended";
+pub const APPS_OPEN: &str = "hatch.host.apps.open";
+pub const APPS_ATTACH: &str = "hatch.host.apps.attach";
+pub const APPS_CLOSE: &str = "hatch.host.apps.close";
+pub const APPS_CLOSED: &str = "hatch.host.apps.closed";
 
 /// `@hatch/ui`'s own calls (not versioned), which every engine may make.
 pub const THEME_GET: &str = "hatch.theme.get";
@@ -60,8 +64,10 @@ pub const PICKER_HANDLED: [&str; 13] = [
     SIGN_IN_CANCEL,
 ];
 
-/// The calls the host answers for a signed-in engine, as above.
-pub const SIGNED_IN_HANDLED: [&str; 12] = [
+/// The calls the host answers for a signed-in engine, as above. The App
+/// calls are refused where the host runs no Apps (it lists them in `hello`
+/// only where it does).
+pub const SIGNED_IN_HANDLED: [&str; 15] = [
     HELLO,
     SESSION_GET,
     SESSION_EXPIRED,
@@ -74,6 +80,9 @@ pub const SIGNED_IN_HANDLED: [&str; 12] = [
     THEME_CHANGED,
     LANGUAGE_CHANGED,
     INSTANCES_CHOOSE,
+    APPS_OPEN,
+    APPS_ATTACH,
+    APPS_CLOSE,
 ];
 
 /// The optional capabilities (`hello`'s `capabilities`) of the picker engine.
@@ -87,6 +96,9 @@ pub const SIGNED_IN_CAPABILITIES: [&str; 5] = [
     "language",
     "instances.choose",
 ];
+
+/// The capabilities a signed-in engine gets where the host runs Apps.
+pub const APPS_CAPABILITIES: [&str; 3] = ["apps.open", "apps.attach", "apps.close"];
 
 /// Schemes `url.open` opens: those the UI asks for (`app/core/links.ts`).
 pub const OPENABLE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "tel"];

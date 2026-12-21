@@ -89,6 +89,7 @@ pub struct PlatformUiPackages {
     /// One file operation at a time (a choice, a check, a staged package),
     /// and what they share.
     lock: Mutex<Shared>,
+    trust_changed: tokio::sync::Notify,
 }
 
 /// What the cache keeps in memory, under its lock.
@@ -172,6 +173,7 @@ impl PlatformUiPackages {
             host_build: host_build(host_version, host_parts),
             budget,
             lock: Mutex::new(Shared::default()),
+            trust_changed: tokio::sync::Notify::new(),
         }
     }
 
@@ -201,12 +203,6 @@ impl PlatformUiPackages {
         self.directory(key).join("refused.json")
     }
 
-    /// The instance's trust store, shared with its Apps, with the material
-    /// this run applied.
-    pub fn trust(&self, key: &str) -> InstanceTrust {
-        self.trust_in(&self.lock(), key)
-    }
-
     fn trust_in(&self, shared: &Shared, key: &str) -> InstanceTrust {
         InstanceTrust::with_applied(
             self.trust.join(if is_key(key) { key } else { "invalid" }),
@@ -214,28 +210,52 @@ impl PlatformUiPackages {
         )
     }
 
-    /// Runs `f` with the instance's trust store, one operation at a time
-    /// with this cache's: its Apps' packages are verified and accepted in
-    /// the same store. `None` once the instance is removed: nothing is
-    /// written for it again.
-    pub fn with_trust<R>(&self, key: &str, f: impl FnOnce(&InstanceTrust) -> R) -> Option<R> {
+    /// The instance's trust store, shared with its Apps, with the material
+    /// this run applied, to verify an App's package
+    /// with outside the lock (as [`Self::stage`] does); `None` once the
+    /// instance is removed.
+    pub fn trust(&self, key: &str) -> Option<InstanceTrust> {
+        let shared = self.lock();
+        (!shared.removed.contains(key)).then(|| self.trust_in(&shared, key))
+    }
+
+    /// Records the build of an App's package [`Self::trust`]'s store
+    /// verified, one write at a time with this cache's: refused once the
+    /// instance is removed, so nothing is written for it again.
+    pub fn accept(&self, key: &str, loaded: &nsh_engine::LoadedPackage) -> Result<(), String> {
         let shared = self.lock();
         if shared.removed.contains(key) {
-            return None;
+            return Err("the instance was removed".into());
         }
-        Some(f(&self.trust_in(&shared, key)))
+        self.trust_in(&shared, key).accept(loaded)
     }
 
     /// Applies the instance's trust material as a refresh does: it holds
-    /// for the rest of the run even when it cannot be saved.
+    /// for the rest of the run even when it cannot be saved. Material that
+    /// differs from what this run applied before (a newer list, a dropped
+    /// root) wakes [`Self::trust_changed`]'s waiter, so the running package
+    /// is checked against it.
     pub fn apply(&self, key: &str, material: &RuntimeTrust) -> Result<(), String> {
         let mut shared = self.lock();
         if shared.removed.contains(key) {
             return Err("the instance was removed".into());
         }
         let applied = Applied::read(material)?;
+        let changed = shared
+            .applied
+            .get(key)
+            .is_none_or(|before| !before.same_as(&applied));
         shared.applied.insert(key.to_owned(), applied.clone());
+        if changed {
+            // A permit: a check under way when it changed runs once more.
+            self.trust_changed.notify_one();
+        }
         self.trust_in(&shared, key).save(&applied)
+    }
+
+    /// Wakes once after [`Self::apply`] changed an instance's material.
+    pub fn trust_changed(&self) -> &tokio::sync::Notify {
+        &self.trust_changed
     }
 
     /// What this host offers a package (its runtime and parts).

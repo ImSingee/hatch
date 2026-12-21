@@ -1,6 +1,6 @@
 //! The signed packages of one instance's native Apps, as iOS keeps them
 //! (`AppPackages.swift`): verified in the instance's one trust store (the
-//! one its platform UI's packages use, [`PlatformUiPackages::with_trust`])
+//! one its platform UI's packages use, [`PlatformUiPackages::trust`])
 //! after its trust material was applied, and cached by App and build under
 //! `<root>/<App id>/<build>.nshpkg`. Only the live build of an App is kept.
 
@@ -169,21 +169,25 @@ impl AppPackages {
         bytes: &[u8],
         expected: &str,
     ) -> Result<nsh_engine::LoadedPackage, Unverified> {
-        let profile = self.ui.profile().clone();
-        let verified = self.ui.with_trust(&self.key, |trust| {
-            let loaded = trust.verify(bytes, &dir.join("assets"), &profile, true)?;
-            // A package signed for another App (or the platform UI) would
-            // run with this App's scope.
-            if loaded.app.id != expected {
-                return Err(Unverified::Refused(format!(
-                    "package signed for `{}`, not `{expected}`",
-                    loaded.app.id
-                )));
-            }
-            trust.accept(&loaded).map_err(Unverified::Failed)?;
-            Ok(loaded)
-        });
-        verified.unwrap_or_else(|| Err(Unverified::Failed("the instance was removed".into())))
+        // Verified outside the cache's lock (a package may be large); only
+        // the build's record is written under it.
+        let trust = self
+            .ui
+            .trust(&self.key)
+            .ok_or_else(|| Unverified::Failed("the instance was removed".into()))?;
+        let loaded = trust.verify(bytes, &dir.join("assets"), self.ui.profile(), true)?;
+        // A package signed for another App (or the platform UI) would run
+        // with this App's scope.
+        if loaded.app.id != expected {
+            return Err(Unverified::Refused(format!(
+                "package signed for `{}`, not `{expected}`",
+                loaded.app.id
+            )));
+        }
+        self.ui
+            .accept(&self.key, &loaded)
+            .map_err(Unverified::Failed)?;
+        Ok(loaded)
     }
 }
 

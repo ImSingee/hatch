@@ -9,6 +9,8 @@
 //! engine gets the session of its own instance alone ("One instance per
 //! engine").
 
+use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Runner};
+use crate::apps::{OpenFailure, OpenRequest, data as app_data, packages::AppPackages};
 use crate::contract::*;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
 use crate::origin::instance_origin;
@@ -16,8 +18,10 @@ use crate::store::{InstanceStore, Session};
 use crate::ui_package::PackageInfo;
 use crate::ui_packages::{ChosenPackage, InstanceSource, PlatformUiPackages, Refreshed};
 use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Notify;
 
@@ -87,6 +91,19 @@ pub struct UiPackages {
     pub cache: Arc<PlatformUiPackages>,
     /// [`START_TIMEOUT`], shorter in tests.
     pub start_timeout: Duration,
+}
+
+/// What the host runs Apps with (contract 1.1), where the platform runs
+/// them; without it `hello` lists no App capability and every App call is
+/// refused.
+pub struct HostApps {
+    pub runner: Arc<dyn Runner>,
+    /// What Apps save ([`app_data`]): `<instance storage>/accounts/...`.
+    pub data: PathBuf,
+    /// The instances' App packages: `<instance storage>/<App id>/` each.
+    pub packages: PathBuf,
+    /// The App engines' caches: `<instance storage>/` each.
+    pub cache: PathBuf,
 }
 
 /// How the host names itself in `hello`.
@@ -170,6 +187,12 @@ struct State {
     watch: Option<EngineId>,
     /// The checks of the signed-in engine's package and trust.
     checks: Option<Arc<Checks>>,
+    /// The App sessions of the signed-in engine, once it opened one.
+    apps: Option<(EngineId, Arc<AppSessions>)>,
+    /// The instance a sign-out is under way for: until it forgot the
+    /// token, no engine gets the session, and no sign-in to it and no App
+    /// open begins ("Signing out").
+    signing_out: Option<String>,
 }
 
 pub struct Host<S: Shell> {
@@ -178,6 +201,7 @@ pub struct Host<S: Shell> {
     runtime: tokio::runtime::Handle,
     info: HostInfo,
     packages: Option<UiPackages>,
+    apps: OnceLock<HostApps>,
     state: Mutex<State>,
 }
 
@@ -235,6 +259,7 @@ impl<S: Shell> Host<S> {
             runtime,
             info,
             packages,
+            apps: OnceLock::new(),
             state: Mutex::new(State {
                 store,
                 engine: None,
@@ -250,8 +275,19 @@ impl<S: Shell> Host<S> {
                 running: None,
                 watch: None,
                 checks: None,
+                apps: None,
+                signing_out: None,
             }),
         })
+    }
+
+    /// Runs Apps with `apps` from now on: set once, before [`Self::launch`]
+    /// (the platform's runner may need the host first). Only with the
+    /// instances' packages, whose trust stores the Apps' packages share.
+    pub fn serve_apps(&self, apps: HostApps) {
+        if self.packages.is_some() {
+            let _ = self.apps.set(apps);
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -292,6 +328,18 @@ impl<S: Shell> Host<S> {
         let role = {
             let mut state = self.state();
             state.store.finish_startup(started);
+            if let Some(apps) = self.apps.get() {
+                // A sign-out that stopped before it moved the Apps' data
+                // aside: the list says signed out, so it goes now.
+                for storage in state.store.signed_out_storages() {
+                    if let Err(why) = app_data::move_aside(&apps.data, &storage) {
+                        log::warn!("hatch: {why}");
+                    }
+                }
+                let data = apps.data.clone();
+                self.runtime
+                    .spawn_blocking(move || app_data::delete_forgotten(&data));
+            }
             // Only what the read found: asking again here would wait on
             // the user under the lock.
             match state.store.current().map(str::to_owned) {
@@ -355,6 +403,10 @@ impl<S: Shell> Host<S> {
             };
             if let Some(checks) = state.checks.take() {
                 checks.cancel.cancel();
+            }
+            // Every App session ends with the engine that opened them.
+            if let Some((_, sessions)) = state.apps.take() {
+                sessions.end_all(Ended::SignedOut);
             }
             state.running = package.as_ref().map(|chosen| chosen.info.clone());
             state.watch = package.is_some().then_some(id);
@@ -427,10 +479,19 @@ impl<S: Shell> Host<S> {
                 delay = (delay * 2).min(LONGEST_RETRY);
                 Some(wait)
             };
+            let trust_changed = self.packages.as_ref().map(|p| p.cache.trust_changed());
             tokio::select! {
                 biased;
                 _ = checks.cancel.cancelled() => return,
                 _ = checks.nudge.notified() => {}
+                // An App's open applied newer material: the running
+                // package is checked against it.
+                _ = async {
+                    match trust_changed {
+                        Some(changed) => changed.notified().await,
+                        None => std::future::pending().await,
+                    }
+                } => {}
                 _ = async {
                     match wait {
                         Some(wait) => tokio::time::sleep(wait).await,
@@ -454,6 +515,9 @@ impl<S: Shell> Host<S> {
         let (token, running) = {
             let mut state = self.state();
             if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
+                return true;
+            }
+            if state.signing_out.as_deref() == Some(origin) {
                 return true;
             }
             let Some(session) = state.store.session(origin) else {
@@ -615,6 +679,17 @@ impl<S: Shell> Host<S> {
                 self.runtime
                     .spawn_blocking(move || reply(Ok(host.select(engine, &data))));
             }
+            (APPS_OPEN, Role::SignedIn { origin }) => self.apps_open(engine, origin, &data, reply),
+            (APPS_ATTACH, Role::SignedIn { .. }) => self.apps_attach(engine, &data, reply),
+            (APPS_CLOSE, Role::SignedIn { .. }) => {
+                if let (Some(sessions), Some(session)) = (
+                    self.apps_of(engine),
+                    data.get("sessionId").and_then(Value::as_str),
+                ) {
+                    sessions.close(session);
+                }
+                reply(Ok(Value::Null));
+            }
             (SIGN_IN_BEGIN, _) => self.begin_sign_in(engine, data, reply),
             (SIGN_IN_CANCEL, _) => {
                 reply(Ok(Value::Null));
@@ -627,10 +702,13 @@ impl<S: Shell> Host<S> {
     }
 
     fn hello(&self, role: &Role) -> Value {
-        let capabilities: &[&str] = match role {
-            Role::Picker => &PICKER_CAPABILITIES,
-            Role::SignedIn { .. } => &SIGNED_IN_CAPABILITIES,
+        let mut capabilities: Vec<&str> = match role {
+            Role::Picker => PICKER_CAPABILITIES.to_vec(),
+            Role::SignedIn { .. } => SIGNED_IN_CAPABILITIES.to_vec(),
         };
+        if matches!(role, Role::SignedIn { .. }) && self.apps.get().is_some() {
+            capabilities.extend(APPS_CAPABILITIES);
+        }
         json!({
             "contract": { "min": CONTRACT_MIN, "max": CONTRACT_MAX },
             "host": {
@@ -646,7 +724,13 @@ impl<S: Shell> Host<S> {
     fn session_of(&self, role: &Role) -> Option<Session> {
         match role {
             Role::Picker => None,
-            Role::SignedIn { origin } => self.state().store.session(origin),
+            Role::SignedIn { origin } => {
+                let mut state = self.state();
+                if state.signing_out.as_ref() == Some(origin) {
+                    return None;
+                }
+                state.store.session(origin)
+            }
         }
     }
 
@@ -757,47 +841,241 @@ impl<S: Shell> Host<S> {
         }))
     }
 
+    /// `session.signOut`, in the order of "Signing out": blocks at once,
+    /// ends the engine's App sessions, moves what Apps saved for the
+    /// instance aside, revokes and forgets the session, answers, and then
+    /// deletes what it moved aside.
     fn sign_out(self: &Arc<Self>, engine: EngineId, origin: String, reply: Reply) {
-        // The token is forgotten here, before any request: while the
-        // instance takes its time, the picker cannot start an engine with it.
-        let (token, forgotten) = {
+        // 1. Blocks at once: no engine gets the session, and no sign-in to
+        // the instance and no App open begins, until the token is
+        // forgotten.
+        let sessions = {
             let mut state = self.state();
-            let token = state.store.session(&origin).map(|s| s.token);
-            (token, state.store.forget(&origin))
+            if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
+                drop(state);
+                reply(Err("this engine has stopped".into()));
+                return;
+            }
+            if state.signing_out.is_some() {
+                drop(state);
+                reply(Ok(error("not_signed_out", "Hatch is signing out already.")));
+                return;
+            }
+            state.signing_out = Some(origin.clone());
+            state.apps.take().map(|(_, sessions)| sessions)
         };
+        // 2. Every App session of the engine ends (`signed_out`).
+        if let Some(sessions) = sessions {
+            sessions.end_all(Ended::SignedOut);
+        }
         let host = self.clone();
         self.runtime.spawn(async move {
-            // 1. This device's push registration (none yet: contract 1.3).
-            // 2. The session on the instance; offline, it is forgotten anyway.
-            let revoked = match &token {
+            // The list says signed out before anything moves aside: an app
+            // that stops from here comes back signed out, and its launch
+            // moves aside what is left ([`Self::launch`]), so it is never
+            // signed in with its Apps' data gone.
+            let (token, forgotten, storage) = {
+                let mut state = host.state();
+                let token = state.store.session(&origin).map(|s| s.token);
+                let storage = state.store.storage(&origin);
+                (token, state.store.forget(&origin), storage)
+            };
+            let revoke = async |token: &Option<String>| match token {
                 Some(token) => host.instances.revoke(&origin, token, REVOKE_DEADLINE).await,
                 None => true,
+            };
+            // Neither the list nor the credential store let go of the
+            // session: only the instance's revocation ends it. Without it,
+            // the session is put back with what its Apps saved, and the UI
+            // says it could not sign out.
+            let revoked_first = if forgotten.held {
+                None
+            } else {
+                let revoked = revoke(&token).await;
+                if !revoked {
+                    log::warn!("hatch: {origin} did not revoke the session");
+                    let mut state = host.state();
+                    state.store.restore(forgotten);
+                    state.signing_out = None;
+                    drop(state);
+                    reply(Ok(error(
+                        "not_signed_out",
+                        "Hatch could not forget the session on this device, and the instance did not answer.",
+                    )));
+                    return;
+                }
+                Some(revoked)
+            };
+            // 3. What Apps saved for the instance (every account's) moves
+            // aside in one rename. A failure here never skips the rest.
+            let aside = match (host.apps.get(), &storage) {
+                (Some(apps), Some(storage)) => match app_data::move_aside(&apps.data, storage) {
+                    Ok(aside) => aside,
+                    Err(why) => {
+                        log::warn!("hatch: {why}; the next launch moves it");
+                        None
+                    }
+                },
+                _ => None,
+            };
+            // 4. This device's push registration (none yet: contract 1.3),
+            // then the session on the instance; offline, it is forgotten
+            // anyway.
+            let revoked = match revoked_first {
+                Some(revoked) => revoked,
+                None => revoke(&token).await,
             };
             if !revoked {
                 log::warn!("hatch: {origin} did not revoke the session");
             }
-            // Neither the instance nor this device let go of the session:
-            // the next run would find it again. It is put back, and the UI
-            // says it could not sign out.
-            if !revoked && !forgotten.held {
-                host.state().store.restore(forgotten);
-                reply(Ok(error(
-                    "not_signed_out",
-                    "Hatch could not forget the session on this device, and the instance did not answer.",
-                )));
-                return;
+            {
+                let mut state = host.state();
+                if state.signing_out.as_ref() == Some(&origin) {
+                    state.signing_out = None;
+                }
             }
-            // 3. The engine's App sessions (contract 1.1, none yet).
-            // 4. The UI hears it is signed out.
             host.shell.send(engine, SESSION_CHANGED, Value::Null);
             reply(Ok(json!({ "signedOut": true })));
             host.start_from(Some(engine), Role::Picker);
+            // 5. What moved aside goes in the background (each launch
+            // deletes what is left).
+            if let Some(aside) = aside {
+                host.runtime
+                    .spawn_blocking(move || app_data::delete(&aside));
+            }
         });
+    }
+
+    // ---- App sessions ----
+
+    /// `apps.open`: the engine's sessions open the App, and are made on
+    /// its first open.
+    fn apps_open(self: &Arc<Self>, engine: EngineId, origin: &str, data: &Value, reply: Reply) {
+        let Some(apps) = self.apps.get() else {
+            reply(Err(format!("{APPS_OPEN} is not handled here")));
+            return;
+        };
+        let Some(request) = OpenRequest::read(data) else {
+            reply(Ok(OpenFailure::new(
+                OpenFailure::NOT_FOUND,
+                "Not an App this host opens.",
+            )
+            .answer()));
+            return;
+        };
+        let sessions = {
+            let mut state = self.state();
+            self.sessions_for(&mut state, apps, engine, origin)
+        };
+        let Some(sessions) = sessions else {
+            reply(Ok(OpenFailure::signed_out().answer()));
+            return;
+        };
+        self.runtime.spawn(async move {
+            reply(Ok(sessions.open(request).await));
+        });
+    }
+
+    /// The App sessions of `engine`, made if it has none: while it runs
+    /// signed in to `origin`, with no sign-out under way.
+    fn sessions_for(
+        self: &Arc<Self>,
+        state: &mut State,
+        apps: &HostApps,
+        engine: EngineId,
+        origin: &str,
+    ) -> Option<Arc<AppSessions>> {
+        if state.engine.as_ref().map(|(id, _)| *id) != Some(engine)
+            || state.signing_out.as_deref() == Some(origin)
+        {
+            return None;
+        }
+        if let Some((id, sessions)) = &state.apps
+            && *id == engine
+        {
+            return Some(sessions.clone());
+        }
+        let session = state.store.session(origin)?;
+        let storage = state.store.storage(origin)?;
+        let cache = self.packages.as_ref()?.cache.clone();
+        let account = Account {
+            origin: origin.to_owned(),
+            token: session.token.clone(),
+            storage: app_data::account_dir(&apps.data, &storage, &session.user.id),
+            cache: apps.cache.join(&storage),
+            platform: self.info.platform.clone(),
+        };
+        let events = Arc::new(EngineEvents {
+            host: Arc::downgrade(self),
+            engine,
+            origin: origin.to_owned(),
+            token: session.token,
+        });
+        let sessions = AppSessions::new(
+            account,
+            self.instances.clone(),
+            self.runtime.clone(),
+            Arc::new(AppPackages::new(
+                apps.packages.join(&storage),
+                &storage,
+                cache,
+            )),
+            apps.runner.clone(),
+            events,
+        );
+        state.apps = Some((engine, sessions.clone()));
+        Some(sessions)
+    }
+
+    /// The App sessions of `engine`, if it opened any.
+    fn apps_of(&self, engine: EngineId) -> Option<Arc<AppSessions>> {
+        self.state()
+            .apps
+            .as_ref()
+            .filter(|(id, _)| *id == engine)
+            .map(|(_, sessions)| sessions.clone())
+    }
+
+    fn apps_attach(&self, engine: EngineId, data: &Value, reply: Reply) {
+        let field = |name: &str| data.get(name).and_then(Value::as_str);
+        let (Some(sessions), Some(session), Some(view)) =
+            (self.apps_of(engine), field("sessionId"), field("viewId"))
+        else {
+            reply(Ok(json!({ "attached": false })));
+            return;
+        };
+        sessions.attach(
+            session,
+            view,
+            Box::new(move |attached| reply(Ok(json!({ "attached": attached })))),
+        );
+    }
+
+    /// The App sessions on screen now, as the platform sees them. Any
+    /// thread.
+    pub fn apps_visible(&self, visible: &HashSet<String>) {
+        let apps = self.state().apps.clone();
+        if let Some((_, sessions)) = apps {
+            sessions.set_visible(visible);
+        }
     }
 
     // ---- the theme ----
 
     fn theme_get(self: &Arc<Self>, origin: String, reply: Reply) {
+        // The envelope of `docs/app-native-runtime.md` ("Host bridge").
+        self.theme_of(
+            origin,
+            Box::new(move |theme| match theme {
+                Some(theme) => reply(Ok(json!({ "ok": true, "theme": theme }))),
+                None => reply(Err("the theme is not available".into())),
+            }),
+        );
+    }
+
+    /// The user's theme on `origin`: the one read for its session, else
+    /// read now.
+    fn theme_of(self: &Arc<Self>, origin: String, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
         let cached = {
             let mut state = self.state();
             let token = state.store.session(&origin).map(|session| session.token);
@@ -807,17 +1085,13 @@ impl<S: Shell> Host<S> {
                 .filter(|(o, t, _)| *o == origin && Some(t) == token.as_ref())
                 .map(|(_, _, theme)| theme.clone())
         };
-        // The envelope of `docs/app-native-runtime.md` ("Host bridge").
         if let Some(theme) = cached {
-            reply(Ok(json!({ "ok": true, "theme": theme })));
+            reply(Some(theme));
             return;
         }
         let host = self.clone();
         self.runtime.spawn(async move {
-            match host.read_theme(&origin, None).await {
-                Some(theme) => reply(Ok(json!({ "ok": true, "theme": theme }))),
-                None => reply(Err("the theme is not available".into())),
-            }
+            reply(host.read_theme(&origin, None).await);
         });
     }
 
@@ -856,6 +1130,12 @@ impl<S: Shell> Host<S> {
                 // Under the lock, so a later read cannot be sent first.
                 self.shell
                     .send(engine, THEME_EVENT, json!({ "theme": theme.clone() }));
+                // So do the engine's App sessions.
+                if let Some((id, sessions)) = &state.apps
+                    && *id == engine
+                {
+                    sessions.theme_changed(&theme);
+                }
             }
         }
         Some(theme)
@@ -942,6 +1222,17 @@ impl<S: Shell> Host<S> {
             if let Some(packages) = &self.packages {
                 packages.cache.remove(&storage);
             }
+            // What its Apps saved, their packages and their caches; what
+            // stays is deleted at the next start, named by no entry.
+            if let Some(apps) = self.apps.get() {
+                let dirs =
+                    [&apps.data, &apps.packages, &apps.cache].map(|root| root.join(&storage));
+                self.runtime.spawn_blocking(move || {
+                    for dir in dirs {
+                        app_data::delete(&dir);
+                    }
+                });
+            }
         }
         let host = self.clone();
         self.runtime.spawn(async move {
@@ -980,6 +1271,9 @@ impl<S: Shell> Host<S> {
         if !state.store.contains(&origin) {
             return error("not_found", "Not saved.");
         }
+        if state.signing_out.as_ref() == Some(&origin) {
+            return error("signed_out", "Sign in first.");
+        }
         // Only what the read found: asking again would wait under the lock.
         if !state.store.has_read_session(&origin) {
             return error("signed_out", "Sign in first.");
@@ -1011,6 +1305,14 @@ impl<S: Shell> Host<S> {
             if !state.store.contains(&origin) {
                 drop(state);
                 reply(Ok(error("not_found", "Not saved.")));
+                return;
+            }
+            if state.signing_out.as_ref() == Some(&origin) {
+                drop(state);
+                reply(Ok(error(
+                    "refused",
+                    "Hatch is still signing out of the instance.",
+                )));
                 return;
             }
             // One sign-in at a time: a new one gives up the one before.
@@ -1271,6 +1573,42 @@ fn session_json(session: &Session) -> Value {
         "token": session.token,
         "user": session.user.to_json(),
     })
+}
+
+/// What an engine's App sessions tell it, and ask of it.
+struct EngineEvents<S: Shell> {
+    host: Weak<Host<S>>,
+    engine: EngineId,
+    origin: String,
+    /// The session the Apps run with.
+    token: String,
+}
+
+impl<S: Shell> AccountEvents for EngineEvents<S> {
+    fn closed(&self, session: &str, reason: Ended) {
+        if let Some(host) = self.host.upgrade() {
+            host.shell.send(
+                self.engine,
+                APPS_CLOSED,
+                json!({ "sessionId": session, "reason": reason.as_str() }),
+            );
+        }
+    }
+
+    fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
+        match self.host.upgrade() {
+            Some(host) => host.theme_of(self.origin.clone(), reply),
+            None => reply(None),
+        }
+    }
+
+    /// An App's call was refused with 401: the session ended, as when the
+    /// UI reports it.
+    fn unauthorized(&self) {
+        if let Some(host) = self.host.upgrade() {
+            host.expire(self.engine, &self.origin, &self.token);
+        }
+    }
 }
 
 #[cfg(test)]

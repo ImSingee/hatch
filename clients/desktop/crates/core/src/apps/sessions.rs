@@ -644,3 +644,125 @@ impl BridgeShell for SessionShell {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_server::{Reply as Answer, StubInstance};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// Holds every start until the test ends it.
+    #[derive(Default)]
+    struct HeldRunner {
+        starts: Mutex<Vec<(String, Started)>>,
+        stopped: Mutex<Vec<String>>,
+    }
+
+    impl Runner for HeldRunner {
+        fn runtimes(&self) -> &[Runtime] {
+            &[Runtime::Web]
+        }
+        fn start_native(&self, _: NativeStart, _: Started) {
+            unreachable!("a web App")
+        }
+        fn start_web(&self, start: WebStart, started: Started) {
+            self.starts.lock().unwrap().push((start.session, started));
+        }
+        fn stop(&self, session: &str) {
+            self.stopped.lock().unwrap().push(session.to_owned());
+        }
+        fn attach(&self, _: &str, _: &str, reply: Box<dyn FnOnce(bool) + Send>) {
+            reply(true);
+        }
+        fn send(&self, _: &str, _: &str, _: Value) {}
+    }
+
+    #[derive(Default)]
+    struct Events(Mutex<Vec<(String, Ended)>>);
+
+    impl AccountEvents for Events {
+        fn closed(&self, session: &str, reason: Ended) {
+            self.0.lock().unwrap().push((session.to_owned(), reason));
+        }
+        fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
+            reply(None);
+        }
+        fn unauthorized(&self) {}
+    }
+
+    /// A start that ends after the engine signed out never becomes a
+    /// session: it is stopped, and the open answers as signed out.
+    #[test]
+    fn a_start_that_ends_after_the_sign_out_is_stopped() {
+        let stub = StubInstance::start();
+        let origin = stub.origin();
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+            Answer::json(
+                200,
+                json!({ "resource": { "view": {
+                    "id": "notes", "slug": "notes", "name": "Notes",
+                    "currentDeploymentId": "d1", "frontend": { "runtime": "web" },
+                } } }),
+            ),
+        );
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AuthService/CreateHandoff",
+            Answer::json(
+                200,
+                json!({
+                    "url": format!("{origin}/api/auth/handoffs/consume"),
+                    "ticket": "ticket-0123456789abcdef",
+                    "completionUrl": format!("{origin}/api/auth/handoffs/complete"),
+                }),
+            ),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let ui = Arc::new(crate::ui_packages::tests::packages(dir.path()));
+        let (runner, events) = (Arc::new(HeldRunner::default()), Arc::new(Events::default()));
+        let sessions = AppSessions::new(
+            Account {
+                origin: origin.clone(),
+                token: "t1".into(),
+                storage: dir.path().join("data"),
+                cache: dir.path().join("cache"),
+                platform: "macos".into(),
+            },
+            Instances::new("HatchDesktopTest/0"),
+            runtime.handle().clone(),
+            Arc::new(AppPackages::new(dir.path().join("packages"), "entry", ui)),
+            runner.clone(),
+            events.clone(),
+        );
+        let request = OpenRequest::read(&json!({ "appId": "notes", "surface": "app" })).unwrap();
+        let (tx, rx) = mpsc::channel();
+        {
+            let sessions = sessions.clone();
+            runtime.spawn(async move {
+                let _ = tx.send(sessions.open(request).await);
+            });
+        }
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while runner.starts.lock().unwrap().is_empty() {
+            assert!(Instant::now() < deadline, "the App did not start");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        sessions.end_all(Ended::SignedOut);
+        let (session, started) = runner.starts.lock().unwrap().pop().unwrap();
+        started(Ok(()));
+        let answer = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(answer["error"]["code"], OpenFailure::PACKAGE_UNAVAILABLE);
+        assert!(runner.stopped.lock().unwrap().contains(&session));
+        assert!(sessions.sessions().is_empty());
+        // No App opens once signed out.
+        let again = OpenRequest::read(&json!({ "appId": "notes" })).unwrap();
+        let answer = runtime.block_on(sessions.open(again));
+        assert_eq!(answer["error"]["code"], OpenFailure::PACKAGE_UNAVAILABLE);
+    }
+}
