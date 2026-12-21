@@ -133,6 +133,9 @@ data class EngineSetup(
         /** The JS heap of one engine, as on the web Desk. */
         const val HEAP_MEGABYTES = 96
 
+        /** The JS heap of one widget's engine: a Desk runs up to 12 of them. */
+        const val WIDGET_HEAP_MEGABYTES = 32
+
         fun of(
             platform: String,
             route: String,
@@ -143,14 +146,50 @@ data class EngineSetup(
             cacheRoot: File,
             /** The native capabilities the App holds, from the description its package came with. */
             grants: NativeGrants,
-        ) =
-            EngineSetup(
-                heapMegabytes = HEAP_MEGABYTES,
-                grant = HostCalls.grant(grants),
-                params = mapOf("platform" to platform, "route" to route, "packageBuild" to packageBuild),
-                storageDirectory = File(accountDirectory, "storage/$appId"),
+            /** Set for one of the App's Desk widgets. */
+            widget: WidgetSurface? = null,
+        ): EngineSetup {
+            val params = mapOf("platform" to platform, "route" to route, "packageBuild" to packageBuild)
+            return EngineSetup(
+                heapMegabytes = if (widget == null) HEAP_MEGABYTES else WIDGET_HEAP_MEGABYTES,
+                grant = HostCalls.grant(grants, widget = widget != null),
+                params =
+                    if (widget == null) params
+                    else params + mapOf("surface" to "widget:${widget.widgetId}", "units" to mapOf("w" to widget.width, "h" to widget.height)),
+                // NSH keeps `Storage` in memory and writes it back whole, so two
+                // engines never share one directory: each placement keeps its own.
+                storageDirectory =
+                    if (widget == null) File(accountDirectory, "storage/$appId")
+                    else File(accountDirectory, "widget-storage/$appId/${widget.placementId}"),
                 cacheDirectory = File(cacheRoot, "nsh"),
             )
+        }
+    }
+}
+
+/**
+ * One of an App's Desk widgets, run by an engine of its own
+ * (`host.params.surface` `widget:<id>`, `host.params.units`).
+ */
+class WidgetSurface private constructor(
+    /** The widget's id in the App's manifest. */
+    val widgetId: String,
+    /** The Desk placement: letters, digits, `_` and `-` only, as it names a directory. */
+    val placementId: String,
+    /** Grid units: 1 to 12 columns, 1 to 100 rows. */
+    val width: Int,
+    val height: Int,
+) {
+    companion object {
+        private val NAME = Regex("[A-Za-z0-9_-]{1,128}")
+
+        /** Null for an id or placement that is not a plain name, or units off the grid. */
+        fun of(widgetId: String, placementId: String, width: Int, height: Int): WidgetSurface? =
+            if (isName(widgetId) && isName(placementId) && width in 1..12 && height in 1..100) {
+                WidgetSurface(widgetId, placementId, width, height)
+            } else null
+
+        fun isName(value: String): Boolean = NAME.matches(value)
     }
 }
 

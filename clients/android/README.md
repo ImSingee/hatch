@@ -6,6 +6,13 @@ The native Android client: a Kotlin host that runs the platform UI
 keeps working until this client covers everything it does. It has no push
 notifications yet: the push channel (Firebase Cloud Messaging needs Google
 Play services) is still undecided, so `hello` lists no `push` capability.
+A channel plugs in as a `PushProvider` (`shell-core/.../Push.kt`) that
+`Shell` returns from `ShellServices.push`; the host then lists, grants and
+serves push on its own.
+
+It opens `hatch:` links (`hatch-next-dev:` in a Debug build, so it never
+takes the Expo app's), for example
+`adb shell am start -a android.intent.action.VIEW -d 'hatch-next-dev://agent'`.
 
 Release builds use the Expo app's application id `app.hatch.mobile`; sessions
 are not carried over, and the user signs in once after updating. Android

@@ -132,6 +132,8 @@ class WebAppRunner(
     private val page: String,
     private val end: (String) -> Unit,
     private val openOutside: (String) -> Unit,
+    /** Opens a `hatch:` link in the app. */
+    private val openLink: (String) -> Unit,
 ) : ShownRunner {
     private val profile = WebProfiles.create(File(activity.applicationInfo.dataDir))
     private val webView = WebView(activity)
@@ -243,6 +245,10 @@ class WebAppRunner(
                 openOutside(decision.url)
                 false
             }
+            is Decision.Link -> {
+                openLink(decision.url)
+                false
+            }
         }
 
     /**
@@ -323,7 +329,7 @@ class WebAppRunner(
     private fun landed(url: String) {
         if (stopped || !policy.signedIn) return
         when (policy.decideLanded(url)) {
-            Decision.Load, is Decision.External -> Unit
+            Decision.Load, is Decision.External, is Decision.Link -> Unit
             Decision.Expired -> ended(AppSessions.Reason.CLOSED)
             Decision.Block -> {
                 webView.stopLoading()

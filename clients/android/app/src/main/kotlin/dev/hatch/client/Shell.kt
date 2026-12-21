@@ -21,14 +21,18 @@ import dev.hatch.app.core.UrlConnectionTransport
 import dev.hatch.shell.AppPackages
 import dev.hatch.shell.BlockingHttp
 import dev.hatch.shell.CallScope
+import dev.hatch.shell.HatchLinks
 import dev.hatch.shell.HostCall
 import dev.hatch.shell.HostContract
+import dev.hatch.shell.HostOpen
 import dev.hatch.shell.InstanceClient
 import dev.hatch.shell.InstanceHost
 import dev.hatch.shell.InstanceHostDelegate
 import dev.hatch.shell.InstanceOrigin
 import dev.hatch.shell.InstancePackageSource
 import dev.hatch.shell.InstanceTrust
+import dev.hatch.shell.OpenPlan
+import dev.hatch.shell.PendingOpens
 import dev.hatch.shell.PlatformUiChoice
 import dev.hatch.shell.PlatformUiPackages
 import dev.hatch.shell.PlatformUiRefresh
@@ -85,6 +89,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** Counts starts: a start that waits (for a permission) runs only if no newer one began meanwhile. */
     private var starts = 0
+
+    /** The link (or opened push) waiting for a signed-in engine to listen. */
+    private val opens = PendingOpens(android.os.SystemClock::elapsedRealtime)
 
     /** Each instance's one trust store, shared by everything started for it. */
     private val trusts = mutableMapOf<String, InstanceTrust>()
@@ -182,6 +189,104 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         stopEngine(keepSignIn = true)
         localNetwork.detach(activity)
         screen = null
+    }
+
+    // Links
+
+    /**
+     * The instance the app shows: the one asked for last (its engine may
+     * still be starting), or before the first start the one it starts with.
+     */
+    private val shownInstance: String?
+        get() = ((pending ?: role ?: instances.launchRole) as? Role.SignedIn)?.origin
+
+    /**
+     * Opens a `hatch:` link the system or a web App handed the app (this
+     * build's own scheme in a development build). False for any other
+     * address; a malformed link opens nothing.
+     */
+    fun openUrl(url: String): Boolean {
+        var text = url
+        val scheme = BuildConfig.URL_SCHEME
+        if (scheme != "hatch" && text.startsWith("$scheme:", ignoreCase = true)) text = "hatch:" + text.substring(scheme.length + 1)
+        if (!HatchLinks.isLink(text)) return false
+        val link = HatchLinks.parse(text, allowLoopbackHttp = BuildConfig.DEBUG)
+        if (link == null) {
+            Log.i(TAG, "ignored a link this app cannot open")
+            return true
+        }
+        open(HostOpen.Link(link.path), link.instance, trusted = false)
+        return true
+    }
+
+    /**
+     * Sends [open] to the engine of the instance it names (null: the one
+     * shown), once that engine listens ([OpenPlan]): after the user agreed
+     * to leave the instance shown, unless [trusted].
+     */
+    fun open(open: HostOpen, instance: String?, trusted: Boolean) {
+        when (val plan = OpenPlan.of(instance, trusted, shownInstance) { instances.session(it) != null }) {
+            is OpenPlan.Deliver -> {
+                opens.put(open, plan.origin)
+                deliverOpen()
+            }
+            OpenPlan.Hold -> {
+                opens.put(open, null)
+                deliverOpen()
+            }
+            is OpenPlan.SwitchTo -> {
+                if (!plan.confirm) return switchTo(plan.origin, open)
+                val name = InstanceOrigin.displayName(plan.origin)
+                alert { screen ->
+                    AlertDialog.Builder(screen)
+                        .setTitle(screen.getString(R.string.open_on_title, name))
+                        .setMessage(screen.getString(if (open is HostOpen.Push) R.string.open_on_push else R.string.open_on_link))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.open_on_confirm) { _, _ -> switchTo(plan.origin, open) }
+                }
+            }
+            is OpenPlan.Unavailable -> {
+                val name = InstanceOrigin.displayName(plan.origin)
+                alert { screen ->
+                    AlertDialog.Builder(screen)
+                        .setTitle(screen.getString(R.string.not_signed_in_title, name))
+                        .setMessage(R.string.not_signed_in_message)
+                        .setPositiveButton(android.R.string.ok, null)
+                }
+            }
+        }
+    }
+
+    private fun switchTo(origin: String, open: HostOpen) {
+        opens.put(open, origin)
+        if (shownInstance == origin) return deliverOpen()
+        // Signed out meanwhile: the open waits, and goes with the session.
+        if (instances.select(origin)["selected"] != true) opens.drop(origin)
+    }
+
+    /** An engine said `hello`: the open waiting for its instance goes to it. */
+    fun listening(engine: PlatformEngine) {
+        if (this.engine === engine) deliverOpen()
+    }
+
+    /** Hands the waiting open to the running engine if it is the one it waits for and it listens. */
+    private fun deliverOpen() {
+        // An engine about to be replaced never takes it: the next one does.
+        if (pending != null) return
+        val engine = engine?.takeIf { it.listening } ?: return
+        val origin = (engine.role as? Role.SignedIn)?.origin ?: return
+        val open = opens.take(origin) ?: return
+        // An engine not given the capability does not listen for the event.
+        if (open.capability !in engine.host.implemented) return
+        engine.send(open.event.wire, open.data)
+    }
+
+    /** Shows a dialog on the screen, once there is one. */
+    private fun alert(build: (ShellActivity) -> AlertDialog.Builder) {
+        main.post {
+            val screen = screen ?: return@post
+            if (!screen.isFinishing) build(screen).show()
+        }
     }
 
     /** The system's back: the platform UI's own first (a dialog, a page), else the app goes to the background. */
@@ -366,7 +471,13 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override suspend fun willSignOut(origin: String, token: String) {
-        // Android has no push yet; a push provider drops this device's registration here.
+        // While the session still works: the instance drops this device's registration.
+        push?.signedOut(origin, token)
+        opens.drop(origin)
+    }
+
+    override fun expired(origin: String) {
+        opens.drop(origin)
     }
 
     override suspend fun removed(origin: String) {

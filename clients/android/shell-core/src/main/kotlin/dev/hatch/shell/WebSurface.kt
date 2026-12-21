@@ -42,9 +42,9 @@ class WebHandoff private constructor(val consumeUrl: String, val completionUrl: 
 /**
  * What a web App's view does with a navigation: a port of the Mobile app's
  * rules (`mobile/src/core/surface-navigation.ts`), as the iOS client has
- * them (`clients/ios/HatchShellCore`, `WebSurface`), for a view that opens
- * no Hatch page itself, so the instance's pages outside the App and `hatch:`
- * links stay put. Addresses are read by hand, as the instance resolves them,
+ * them (`clients/ios/HatchShellCore`, `WebSurface`). A `hatch:` link the
+ * page follows opens in the app, never through the system and back; the
+ * instance's pages outside the App stay put. Addresses are read by hand, as the instance resolves them,
  * and anything unreadable is refused.
  */
 class WebSurface(
@@ -64,6 +64,9 @@ class WebSurface(
 
         /** Only this address goes to the system, which opens the browser or the app that owns its scheme. */
         data class External(val url: String) : Decision()
+
+        /** A `hatch:` link to a page the platform UI shows, which the app opens itself. */
+        data class Link(val url: String) : Decision()
     }
 
     enum class NavigationType {
@@ -138,8 +141,12 @@ class WebSurface(
     }
 
     private fun leave(value: String): Decision {
-        if (!signedIn || value.startsWith("hatch:", ignoreCase = true)) return Decision.Block
-        return externalUrl(value)?.let { Decision.External(it) } ?: Decision.Block
+        if (!signedIn) return Decision.Block
+        val url = externalUrl(value) ?: return Decision.Block
+        if (!HatchLinks.isLink(url)) return Decision.External(url)
+        // A page the app has no screen for stays where it is: the system browser has no session there.
+        val link = HatchLinks.parse(url, allowLoopbackHttp = origin.startsWith("http://")) ?: return Decision.Block
+        return if (HatchLinks.hasScreen(link.path)) Decision.Link(url) else Decision.Block
     }
 
     /**

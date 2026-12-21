@@ -110,12 +110,23 @@ class WebSurfaceTest {
         assertEquals(Decision.Load, app.decideLanded("https://elsewhere.example/"))
     }
 
+    /** A `hatch:` link the page follows opens in the app (`link.open`), never through the system and back. */
     @Test
-    fun opensNoHatchLink() {
+    fun opensHatchLinksInTheApp() {
         val app = surface()
         for (link in listOf("hatch://app/reading?instance=other.example#/books", "HATCH://agent/s1")) {
-            assertEquals(Decision.Block, app.decideNewWindow(link))
-            assertEquals(Decision.Block, app.decideLoad(link, true, NavigationType.Click))
+            assertEquals(Decision.Link(link), app.decideNewWindow(link))
+            assertEquals(Decision.Link(link), app.decideLoad(link, true, NavigationType.Click))
+            assertEquals(Decision.Block, surface(signedIn = false).decideLoad(link, true, NavigationType.Click))
+            // Not while the page loads, as for any address leaving the view.
+            assertEquals(Decision.Block, surface(ready = false).decideLoad(link, true, NavigationType.Other))
+        }
+        // Never one that carries the sign-in ticket, nor one to a page the
+        // app has no screen for, which the system browser could not show.
+        assertEquals(Decision.Block, app.decideNewWindow("hatch://agent/$ticket"))
+        for (link in listOf("hatch://settings", "hatch://app/reading/other?instance=other.example", "hatch://api/rpc")) {
+            assertEquals(Decision.Block, app.decideNewWindow(link), link)
+            assertEquals(Decision.Block, app.decideLoad(link, true, NavigationType.Click), link)
         }
     }
 

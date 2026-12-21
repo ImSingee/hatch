@@ -45,6 +45,9 @@ interface InstanceHostDelegate {
     /** Before a session is revoked by a sign-out or a removal: drop the device's push registration there. */
     suspend fun willSignOut(origin: String, token: String)
 
+    /** The instance refused the session: what waited for it (a link) goes with it. */
+    fun expired(origin: String) {}
+
     /**
      * The instance is being forgotten: its session is gone, and it leaves the
      * list once this returns. Delete what the app keeps for it (its platform
@@ -260,6 +263,7 @@ class InstanceHost(
         storage.setToken(null, origin)
         entry.expired = true
         persist()
+        delegate?.expired(origin)
         return true
     }
 

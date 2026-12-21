@@ -188,6 +188,26 @@ describe('Web widget handoff', () => {
     expect(handoffCompleted(`${ORIGIN}/login`, handoff)).toBe(false);
   });
 
+  // Android's WebView folds a navigation begun while the page still loads
+  // into that load and reports no load for the completion page, so the
+  // widget never left the handoff (seen on the Android client).
+  it('posts the ticket only once the handoff page has loaded', () => {
+    const page = handoffPage(readHandoff(answer, ORIGIN));
+    const script = /<script>([\s\S]*)<\/script>/.exec(page)?.[1];
+    expect(script).toBeDefined();
+    const listeners: Record<string, (() => void)[]> = {};
+    let submitted = 0;
+    new Function('addEventListener', 'document', script ?? '')(
+      (type: string, listener: () => void) => {
+        (listeners[type] ??= []).push(listener);
+      },
+      { forms: [{ submit: () => (submitted += 1) }] },
+    );
+    expect(submitted).toBe(0);
+    for (const listener of listeners.load ?? []) listener();
+    expect(submitted).toBe(1);
+  });
+
   it('refuses a handoff that would leave the instance or hide markup', () => {
     for (const bad of [
       {

@@ -1,5 +1,5 @@
 {
-  "description": "hatch: links as parseHatchLink reads them (packages/hatch-platform-api/deep-link.ts): the instance the link names (null: the one shown), hatchLinkPath, the path a host sends with link.open, and whether the platform UI has a screen for that path (linkTarget in packages/hatch-platform-ui/app/core/links.ts), which a link from a web App needs; null for a link that opens nothing. The TypeScript and Swift hosts read the same vectors.",
+  "description": "hatch: links as parseHatchLink reads them (packages/hatch-platform-api/deep-link.ts): the instance the link names (null: the one shown), hatchLinkPath, the path a host sends with link.open, and whether the platform UI has a screen for that path (linkTarget in packages/hatch-platform-ui/app/core/links.ts), which a link from a web App needs; null for a link that opens nothing. The TypeScript, Swift and Kotlin hosts read the same vectors.",
   "vectors": [
     {
       "input": "hatch://agent/c1",

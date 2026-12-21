@@ -30,6 +30,10 @@ interface ShellServices {
      * Apps saved on this device goes, before the session is forgotten.
      */
     suspend fun appsSignedOut(origin: String)
+
+    /** The push channel, if this build has one ([PushProvider]); without it `push` is not listed. */
+    val push: PushProvider?
+        get() = null
 }
 
 /**
@@ -69,8 +73,11 @@ class PlatformEngineHost(
      */
     var apps: AppSessions? = null
 
+    /** The optional capabilities this engine's host implements: push only with a provider. */
+    val implemented: Set<Capability> = implemented(push = services.push != null)
+
     /** The calls the engine may make: the app registers handlers for these only, and its grant names no other ([PlatformGrant]). */
-    val handled: List<HostCall> = handled(role)
+    val handled: List<HostCall> = handled(role, implemented)
 
     private val origin: String? = (role as? Role.SignedIn)?.origin
 
@@ -122,7 +129,7 @@ class PlatformEngineHost(
             HostCall.Hello -> {
                 val major = ((input["contract"] as? Map<*, *>)?.get("major") as? Number)?.toInt()
                 events.helloReceived(major)
-                HostContract.hello(role, IMPLEMENTED, "Hatch", hostVersion)
+                HostContract.hello(role, implemented, "Hatch", hostVersion)
             }
             HostCall.SessionGet -> origin?.let { instances.sessionAnswer(it) }
             HostCall.SessionExpired -> {
@@ -174,13 +181,34 @@ class PlatformEngineHost(
                 apps?.close(text(input, "sessionId"))
                 null
             }
-            HostCall.WidgetsUnits,
-            HostCall.WidgetsRefresh,
-            HostCall.CameraCapture,
-            HostCall.PushGet,
-            HostCall.PushSet,
-            HostCall.PushOpenSettings -> throw Refusal("${call.wire} is not handled here.")
+            HostCall.WidgetsUnits -> {
+                val units = WidgetUnits.read(input["units"]) ?: throw Refusal("widgets.units needs { sessionId, units }.")
+                apps?.widgetUnits(text(input, "sessionId"), units)
+                null
+            }
+            HostCall.WidgetsRefresh -> {
+                val requestId = text(input, "requestId")
+                apps?.widgetRefresh(text(input, "sessionId"), requestId)
+                null
+            }
+            HostCall.PushGet -> push().state(signedIn()).json
+            HostCall.PushSet -> {
+                val enabled = input["enabled"] as? Boolean ?: throw Refusal("push.set needs { enabled }.")
+                push().set(signedIn(), enabled).json
+            }
+            HostCall.PushOpenSettings -> mapOf("opened" to push().openSettings())
+            HostCall.CameraCapture -> throw Refusal("${call.wire} is not handled here.")
         }
+    }
+
+    private fun push(): PushProvider = services.push ?: throw Refusal("Push is not available in this app.")
+
+    private fun signedIn(): String = origin ?: throw Refusal("No session.")
+
+    /** The provider's state for this engine's instance changed: `push.changed`, to an engine that was given `push`. */
+    fun pushChanged(state: PushState) {
+        if (!running || origin == null || Capability.Push.wire !in HostContract.capabilities(role, implemented)) return
+        events.send(HostEvent.PushChanged.wire, state.json)
     }
 
     private fun text(input: Map<*, *>, key: String): String {
@@ -287,29 +315,26 @@ class PlatformEngineHost(
                 Capability.AppsOpen,
                 Capability.AppsAttach,
                 Capability.AppsClose,
+                Capability.Widgets,
                 Capability.SessionSignOut,
                 Capability.Theme,
                 Capability.Language,
                 Capability.Licenses,
                 Capability.Instances,
                 Capability.InstancesChoose,
+                Capability.Links,
             )
 
+        /** The optional capabilities, with `push` when a provider is plugged in. */
+        fun implemented(push: Boolean): Set<Capability> = if (push) IMPLEMENTED + Capability.Push else IMPLEMENTED
+
         /** Calls this host does not serve yet: no engine gets them, whatever its role, and `hello` lists no capability for them. */
-        val NOT_SERVED: Set<HostCall> =
-            setOf(
-                HostCall.WidgetsUnits,
-                HostCall.WidgetsRefresh,
-                HostCall.CameraCapture,
-                HostCall.PushGet,
-                HostCall.PushSet,
-                HostCall.PushOpenSettings,
-            )
+        val NOT_SERVED: Set<HostCall> = setOf(HostCall.CameraCapture)
 
         private val OPENABLE = setOf("https", "http", "mailto", "tel")
 
-        /** The calls an engine of [role] may make. */
-        fun handled(role: Role): List<HostCall> =
-            HostCall.entries.filter { it !in NOT_SERVED && HostContract.allows(it, role, IMPLEMENTED) }
+        /** The calls an engine of [role] may make, given what its host [implemented]. */
+        fun handled(role: Role, implemented: Set<Capability> = IMPLEMENTED): List<HostCall> =
+            HostCall.entries.filter { it !in NOT_SERVED && HostContract.allows(it, role, implemented) }
     }
 }

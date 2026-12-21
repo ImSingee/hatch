@@ -548,8 +548,25 @@ follows the page's own CSP. `alert`, `confirm` and `prompt` show only
 while the view is on screen and on the App's own page, and are answered
 as cancelled otherwise; one on show is answered as cancelled when the
 App leaves the screen. A page's permission and location requests are
-denied. It answers an `apps.open` for a widget surface with
-`unsupported_runtime` until it serves contract 1.2.
+denied. A `hatch:` link the page follows (in place or to a new window)
+opens in the app when the platform UI has a screen for it, as on iOS, and
+nothing otherwise; the system never gets it.
+It runs `native` widgets as the iOS host does: an engine of their own each,
+with a 32 MB heap, a `Storage` per placement, up to 12 at once apart from
+the Apps' limit (`too_many` past them, counting widgets still starting),
+never evicted and never ended by the background minutes; `widgets.started`
+when a widget first reads the theme; `apps.navigate` for a `native`
+App's `hatch.nav.open`; `unsupported_runtime` for a `web` App's widget
+surface. It lists `links` (the `hatch:` scheme, `hatch-next-dev:` in a
+development build, and a web App's `hatch:` links) to a signed-in engine,
+with the iOS host's rules for another instance, one without a session
+and the one open kept for up to 5 minutes; a link that relaunches the
+app from recent apps opens nothing again. It lists no `push`: the
+channel is undecided (Firebase Cloud Messaging needs Google Play
+services). A provider plugged in (`PushProvider` in `shell-core`) makes
+the host list `push` to a signed-in engine, grant and serve its calls,
+drop the device's registration before each sign-out, and send
+`push.opened` through the same kept open as a link.
 
 ##### Desk widgets (1.2, capability `widgets`)
 
@@ -618,7 +635,9 @@ and a notification's link to an App open the same way.
 (`AuthService.CreateHandoff`): the view loads a page on the instance's
 origin that POSTs the ticket in a form (never in an address, with a
 `same-origin` referrer, as WebKit sends `Origin: null` under
-`no-referrer`), waits for the completion page, then loads the instance's
+`no-referrer`) once that page has loaded (Android's WebView reports no
+load for a page whose navigation began while the one before it was
+loading), waits for the completion page, then loads the instance's
 page of that one widget, `/mobile/widget/<dashboard>/<placement>#w=<w>&h=<h>`,
 which runs the widget's script as the Web Desk does. The view is
 `incognito` and kept from the handoff to the page, so the cookie stays in
@@ -1721,12 +1740,11 @@ Not in this slice:
 - contracts 1.2 to 1.6 in the desktop and Android hosts: the dev
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
   all but camera capture, the Android host (`clients/android`) all but
-  widgets (1.2), push (1.3), links (1.6) and camera capture so far, and the desktop host
+  push (1.3) and camera capture so far, and the desktop host
   (`clients/desktop`) the picker and sign-in (the Expo and Tauri apps will
   not host the platform UI);
 - choosing or downloading files in a web App on Android: its web view
   opens no file chooser and starts no download;
-- web widgets in Android's web view (checked in iOS's and macOS's);
 - managing an App (deployments, grants, data: its details link to the
   web), and reloading a running App;
 - the account itself (name, picture, password, passkeys, API keys,

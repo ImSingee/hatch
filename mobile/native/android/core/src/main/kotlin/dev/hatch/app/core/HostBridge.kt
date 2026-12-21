@@ -29,9 +29,18 @@ object HostCalls {
             "hatch.native.supports",
         )
 
-    /** The capabilities document NSH reads (`setGrantedCapabilities`) for an App holding `grants`. */
-    fun grant(grants: NativeGrants): String =
-        "{\"host\":[" + (names + grants.hostPatterns).joinToString(",") { "\"$it\"" } + "]}"
+    /**
+     * What a widget engine posts to its host (`NATIVE_WIDGET_HOST_CALLS` in
+     * `src/app-native-config.ts`): granted to widget engines only.
+     */
+    val widgetNames: List<String> = listOf("hatch.widget.refreshable", "hatch.widget.refreshed")
+
+    /**
+     * The capabilities document NSH reads (`setGrantedCapabilities`) for an
+     * App holding `grants`, with the widget calls when it runs a widget.
+     */
+    fun grant(grants: NativeGrants, widget: Boolean = false): String =
+        "{\"host\":[" + (names + (if (widget) widgetNames else emptyList()) + grants.hostPatterns).joinToString(",") { "\"$it\"" } + "]}"
 }
 
 /** Events a shell sends to a running App (`host.on` in the App). */
@@ -40,6 +49,12 @@ object HostEvents {
     const val NAV = "hatch.nav"
     const val VISIBILITY = "hatch.visibility"
     const val UPDATE = "hatch.update"
+
+    /** A widget engine's card spans other grid units (`{ w, h }`). */
+    const val WIDGET_UNITS = "hatch.widget.units"
+
+    /** The user refreshed a widget (`{ requestId }`). */
+    const val WIDGET_REFRESH = "hatch.widget.refresh"
 }
 
 /**

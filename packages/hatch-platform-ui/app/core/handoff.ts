@@ -59,11 +59,13 @@ const escapeHtml = (value: string) =>
   );
 
 /** The page a web view loads (on the instance's origin) to post the
- * ticket: a form that submits itself. Its referrer policy is
- * `same-origin`: with `no-referrer` the POST carries `Origin: null`, which
- * the instance refuses (`Wrong instance origin`), as WebKit does it. */
+ * ticket: a form that submits itself once the page has loaded (Android's
+ * WebView folds a navigation begun during a load into it and never reports
+ * the completion page's load). Its referrer policy is `same-origin`: with
+ * `no-referrer` the POST carries `Origin: null`, which the instance refuses
+ * (`Wrong instance origin`), as WebKit does it. */
 export function handoffPage(handoff: Handoff): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="same-origin"></head><body><form method="post" action="${escapeHtml(handoff.url)}" enctype="application/x-www-form-urlencoded"><input type="hidden" name="ticket" value="${escapeHtml(handoff.ticket)}"></form><script>document.forms[0].submit()</script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="same-origin"></head><body><form method="post" action="${escapeHtml(handoff.url)}" enctype="application/x-www-form-urlencoded"><input type="hidden" name="ticket" value="${escapeHtml(handoff.ticket)}"></form><script>addEventListener('load',function(){document.forms[0].submit()})</script></body></html>`;
 }
 
 /** Whether the view has reached the completion page: it is signed in. */

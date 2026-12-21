@@ -1,5 +1,6 @@
 package dev.hatch.client
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -54,6 +55,19 @@ class ShellActivity : ComponentActivity() {
             },
         )
         shell.attach(this)
+        // A link that launched the app; not again when the system rebuilds the screen.
+        if (savedInstanceState == null) intent?.let(::openLink)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openLink(intent)
+    }
+
+    private fun openLink(intent: Intent) {
+        // Reopened from recent apps, the intent is the one that first launched it: its link opened then.
+        if (intent.action != Intent.ACTION_VIEW || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        intent.dataString?.let(shell::openUrl)
     }
 
     override fun onDestroy() {

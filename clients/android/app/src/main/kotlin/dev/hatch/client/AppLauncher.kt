@@ -7,9 +7,11 @@ import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.HttpTransport
 import dev.hatch.app.core.Json
 import dev.hatch.app.core.PlatformException
+import dev.hatch.app.core.WidgetSurface
 import dev.hatch.shell.AppOpenFailure
 import dev.hatch.shell.AppOpenRequest
 import dev.hatch.shell.AppPackages
+import dev.hatch.shell.AppSessionEvents
 import dev.hatch.shell.AppSessionLauncher
 import dev.hatch.shell.AppSessionRunner
 import dev.hatch.shell.AppSessions
@@ -41,6 +43,8 @@ class AppLauncher(
     private val cacheRoot: File,
     /** The instance refused the session's token. */
     private val unauthorized: () -> Unit,
+    /** Opens a `hatch:` link in the app. */
+    private val openLink: (String) -> Unit,
 ) : AppSessionLauncher {
     private val source = InstanceAppSource(origin, token, transport, network)
 
@@ -50,16 +54,16 @@ class AppLauncher(
     /** The user's background minutes (`GetDeskPreferences`), null without an answer. */
     suspend fun backgroundMinutes(): Int? = source.backgroundMinutes()
 
-    override suspend fun launch(request: AppOpenRequest, end: (String) -> Unit): AppSessionRunner =
+    override suspend fun launch(request: AppOpenRequest, events: AppSessionEvents): AppSessionRunner =
         try {
-            start(request, end)
+            start(request, events)
         } catch (failure: AppOpenFailure) {
             // The platform UI shows the code; the words (NSH's own, for a refused package) are kept for diagnosis.
             Log.i(TAG, "App ${request.appId} did not open: ${failure.code}: ${failure.message}")
             throw failure
         }
 
-    private suspend fun start(request: AppOpenRequest, end: (String) -> Unit): AppSessionRunner {
+    private suspend fun start(request: AppOpenRequest, events: AppSessionEvents): AppSessionRunner {
         val app =
             try {
                 source.describe(request.appId)
@@ -73,13 +77,21 @@ class AppLauncher(
         // Everything below (cache paths, the App's scope) is keyed on the id
         // the platform UI asked for: a description of another App ends the start.
         if (app.appId != request.appId) throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "The instance described another App.")
-        return when (AppOpenFailure.runtime(app)) {
-            "native" -> native(request.appId, app, request.route)
-            else -> web(app, request.route, end)
+        val runtime = AppOpenFailure.runtime(app)
+        request.widget?.let { widget ->
+            // The platform UI shows a web App's widgets itself: the host runs native ones only.
+            val surface =
+                WidgetSurface.of(widget.widgetId, widget.instanceId, widget.units.w, widget.units.h)?.takeIf { runtime == "native" }
+                    ?: throw AppOpenFailure(AppOpenFailure.UNSUPPORTED_RUNTIME, "The platform UI shows a web App's widget itself.")
+            return native(request.appId, app, "", surface, events)
+        }
+        return when (runtime) {
+            "native" -> native(request.appId, app, request.route, null, events)
+            else -> web(app, request.route, events.end)
         }
     }
 
-    private suspend fun native(appId: String, app: AppDescription, route: String): AppSessionRunner {
+    private suspend fun native(appId: String, app: AppDescription, route: String, widget: WidgetSurface?, events: AppSessionEvents): AppSessionRunner {
         val opened = packages.open(appId, app, source)
         val pkg = opened.pkg.handle as? NshPackage
         if (pkg == null) {
@@ -98,9 +110,11 @@ class AppLauncher(
                 unauthorized = unauthorized,
                 // Off the main thread, on the bridge's own call.
                 describe = { runCatching { runBlocking { source.describe(appId) } }.getOrNull() },
+                navigate = events.navigate,
+                report = events.widget,
             )
         return try {
-            NativeAppRunner(activity, pkg, opened.app, route, origin, token, transport, accountDirectory, cacheRoot, shell)
+            NativeAppRunner(activity, pkg, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell)
         } catch (failure: AppOpenFailure) {
             pkg.close()
             throw failure
@@ -135,7 +149,7 @@ class AppLauncher(
                 answer["completionUrl"] as? String ?: "",
             ) ?: throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The sign-in handoff is invalid or expired.")
         currentCoroutineContext().ensureActive()
-        val runner = WebAppRunner(activity, origin, handoff, target, page, end) { WebAppRunner.openOutside(activity, it) }
+        val runner = WebAppRunner(activity, origin, handoff, target, page, end, { WebAppRunner.openOutside(activity, it) }, openLink)
         try {
             runner.start()
         } catch (error: Throwable) {
