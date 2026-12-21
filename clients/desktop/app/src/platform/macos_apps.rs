@@ -286,6 +286,10 @@ pub fn register_surface(view: &AppView) {
             let mtm = MainThreadMarker::new().expect("components are made on the main thread");
             let container = NSView::initWithFrame(NSView::alloc(mtm), NSRect::ZERO);
             container.setWantsLayer(true);
+            // An App draws in its surface only: an NSView clips nothing
+            // unless told to, and what a widget's card is too small for
+            // would show over the UI.
+            container.setClipsToBounds(true);
             Box::new(Surface {
                 container,
                 view_id: None,
