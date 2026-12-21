@@ -31,10 +31,21 @@ object AppStorage {
         if (accounts.exists() && !accounts.renameTo(File(instanceDirectory, "$FORGOTTEN${UUID.randomUUID()}"))) {
             accounts.deleteRecursively()
         }
-        // A directory it cannot list may still hold what it moved away.
+        return deleteForgotten(instanceDirectory) && !accounts.exists()
+    }
+
+    /**
+     * Deletes what sign-outs moved aside and could not delete, or the app
+     * stopped before deleting: no account opens it, and a launch calls this
+     * so it does not wait for the next sign-out. False when some is left.
+     */
+    @Synchronized
+    fun deleteForgotten(instanceDirectory: File): Boolean {
+        if (!instanceDirectory.exists()) return true
+        // A directory it cannot list may still hold what was moved away.
         val forgotten = instanceDirectory.listFiles { file -> file.name.startsWith(FORGOTTEN) } ?: return false
         forgotten.forEach { it.deleteRecursively() }
         val left = instanceDirectory.listFiles { file -> file.name.startsWith(FORGOTTEN) } ?: return false
-        return !accounts.exists() && left.isEmpty()
+        return left.isEmpty()
     }
 }

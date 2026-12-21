@@ -23,6 +23,22 @@ class AppStorageTest {
         assertNotEquals(first.canonicalPath, File(AppStorage.accountDirectory(instance, "account-b"), "storage/app-1").canonicalPath)
     }
 
+    /**
+     * What a sign-out moved aside but could not delete (or the app stopped
+     * before it did) goes at a later launch, while the signed-in accounts'
+     * storage stays.
+     */
+    @Test
+    fun whatASignOutMovedAsideGoesLaterAndNothingElse() {
+        val moved = File(instance, "accounts-forgotten-left").apply { mkdirs() }
+        File(moved, "draft").writeText("an unsent form")
+        val kept = save("account-b")
+        assertEquals(true, AppStorage.deleteForgotten(instance))
+        assertEquals(false, moved.exists())
+        assertEquals(true, File(kept, "draft").exists())
+        assertEquals(true, AppStorage.deleteForgotten(File(instance, "missing")))
+    }
+
     @Test
     fun aDeletionThatFailedLeavesNothingTheNextAccountOpens() {
         // Permissions are how the deletion is made to fail; root ignores them.

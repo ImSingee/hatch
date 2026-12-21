@@ -155,6 +155,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             WebProfiles.sweep(File(app.applicationInfo.dataDir))
             false
         }
+        // What a sign-out moved aside and did not delete (it failed, or the app stopped first).
+        scope.launch(Dispatchers.IO) {
+            for (instance in File(app.filesDir, "apps").listFiles(File::isDirectory).orEmpty()) {
+                if (!AppStorage.deleteForgotten(instance)) Log.e(TAG, "some of what the Apps saved for a signed-out account is still on the device")
+            }
+        }
     }
 
     // Screens
@@ -406,7 +412,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     override suspend fun appsSignedOut(origin: String) {
         val forgotten = withContext(Dispatchers.IO) { AppStorage.forget(BuiltInPlatformUi.apps(app, origin)) }
-        // What was moved aside and is left goes with the next sign-out or the instance's removal.
+        // What was moved aside and is left goes at the next launch; what could not even be moved stays
+        // where only that account's next sign-in opens it, until the next sign-out or the instance's removal.
         if (!forgotten) Log.e(TAG, "some of what the Apps saved for an instance is still on the device")
     }
 

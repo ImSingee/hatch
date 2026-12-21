@@ -122,15 +122,20 @@ class AppPackages(
         val expected = nshAppId(appId)
         val cached = app.packageBuild?.let { File(packages, "$it.nshpkg") }?.takeIf { withContext(io) { it.isFile } }
 
+        // A package signed for another App (or the platform UI) would run with this App's scope.
+        fun signedFor(opened: OpenedPackage) {
+            if (opened.id == expected) return
+            opened.close()
+            throw PackageRefusedException("package signed for `${opened.id}`, not `$expected`")
+        }
+
         suspend fun open(file: File): OpenedPackage {
             ensure()
-            val opened = trust.open(file)
-            // A package signed for another App (or the platform UI) would run with this App's scope.
-            if (opened.id != expected) {
-                opened.close()
-                throw PackageRefusedException("package signed for `${opened.id}`, not `$expected`")
-            }
-            return opened
+            // Read in a copy of the store first: the store records the build of
+            // what it opens, and another identity's build must not land there.
+            trust.probe(file).also(::signedFor).close()
+            ensure()
+            return trust.open(file).also(::signedFor)
         }
 
         // A cached package the store refuses now (its key was revoked, a

@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -460,6 +461,33 @@ class InstanceHostTest {
     }
 
     /** Holds the revocation of [token] until the returned gate opens. */
+    /**
+     * A sign-in begun while a sign-out deletes what the Apps kept waits for
+     * the sign-out: no App of the new session writes before the data went,
+     * and no engine gets the old session meanwhile.
+     */
+    @Test
+    fun aSignInBegunWhileASignOutCleansUpWaitsForIt() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val cleanup = CompletableDeferred<Unit>()
+        val signingOut = async { host.signOut(origin) { cleanup.await() } }
+        runCurrent()
+        assertNull(host.session(origin), "an engine could start with the session signed out of")
+        assertEquals(Role.Picker, host.launchRole)
+        val begun = async { host.beginSignIn(origin) }
+        runCurrent()
+        assertFalse(begun.isCompleted, "a sign-in began while the Apps' data went")
+        cleanup.complete(Unit)
+        signingOut.await()
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        assertNull(begun.await().errorCode())
+        host.settled()
+        assertEquals("token-2", storage.tokens[origin])
+    }
+
     private fun holdRevoking(token: String): CompletableDeferred<Unit> {
         val gate = CompletableDeferred<Unit>()
         http.hold = { if (path(it) == "/api/auth/sign-out" && it.headers["authorization"] == "Bearer $token") gate.await() }

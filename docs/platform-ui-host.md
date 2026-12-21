@@ -508,7 +508,11 @@ before its start finished never becomes a session: the open answers
 `package_unavailable`. Signing out ends the sessions and deletes what
 every account's Apps saved for the instance on the device (as the iOS
 host and the Mobile app do), before the session is forgotten: an app
-stopped on the way leaves the account signed in, never its data. From the
+stopped on the way leaves the account signed in, never its data. A
+deletion that fails does not stop the sign-out. What it moved aside,
+where no account opens it, goes at the next launch. What it could not
+even move stays under that account's key, which only the same account's
+next sign-in opens, until the next sign-out or the instance's removal. From the
 start of a sign-out no engine gets the session, so a screen rebuilt
 meanwhile shows the picker rather than Apps the sign-out would miss. A
 removal that cannot delete all of the instance's files is refused, and

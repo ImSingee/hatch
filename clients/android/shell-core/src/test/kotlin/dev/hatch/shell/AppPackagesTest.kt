@@ -123,6 +123,21 @@ class AppPackagesTest {
         packages.open()
     }
 
+    /**
+     * A package signed for another identity is refused before the instance's
+     * store sees it: the store records the builds it opens, and a higher
+     * build recorded for the platform UI (or another App) would refuse its
+     * own, lower, build later.
+     */
+    @Test
+    fun aPackageSignedForAnotherIdentityLeavesNoBuildInTheStore() = runTest {
+        val (packages, _) = packages()
+        source.pkg = source.pkg.copy(id = "dev.hatch.app.platform-ui", build = 99)
+        assertEquals("untrusted_package", code { packages.open() })
+        val saved = File(root, "instance/trust/nsh-trust.json").takeIf { it.exists() }?.readText().orEmpty()
+        assertFalse("dev.hatch.app.platform-ui" in saved, saved)
+    }
+
     @Test
     fun namesTheNshAppIdAsTheInstanceSigns() {
         assertEquals("dev.hatch.app.habitx2dtracker", AppPackages.nshAppId("habit-tracker"))
