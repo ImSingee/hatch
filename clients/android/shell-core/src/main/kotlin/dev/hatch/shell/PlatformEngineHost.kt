@@ -207,10 +207,11 @@ class PlatformEngineHost(
      */
     private suspend fun signOut(): Map<String, Any?> {
         val origin = origin ?: return mapOf("signedOut" to false)
-        // Ended already if the engine stopped meanwhile.
-        apps?.endAll(AppSessions.Reason.SIGNED_OUT)
-        services.appsSignedOut(origin)
-        instances.signOut(origin)
+        instances.signOut(origin) {
+            // Ended already if the engine stopped meanwhile.
+            apps?.endAll(AppSessions.Reason.SIGNED_OUT)
+            services.appsSignedOut(origin)
+        }
         if (!running) return mapOf("signedOut" to true)
         events.send(HostEvent.SessionChanged.wire, null)
         instances.delegate?.startEngine(Role.Picker)

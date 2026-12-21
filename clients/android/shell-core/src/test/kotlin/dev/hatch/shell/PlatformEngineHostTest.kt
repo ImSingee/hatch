@@ -219,10 +219,17 @@ class PlatformEngineHostTest {
         val sessionId = assertNotNull(opened["sessionId"] as? String)
         assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.AppsOpen, mapOf("slug" to "notes")) }
         assertEquals(mapOf("attached" to false), engine.answer(HostCall.AppsAttach, mapOf("sessionId" to "other", "viewId" to "v1")))
-        var whenForgotten: Pair<Boolean, Boolean>? = null
-        services.onAppsSignedOut = { whenForgotten = launcher.runners.single().stopped to (instances.session(origin) != null) }
+        var whenForgotten: Triple<Boolean, Boolean, Role>? = null
+        services.onAppsSignedOut = {
+            whenForgotten = Triple(launcher.runners.single().stopped, storage.tokens[origin] != null, instances.launchRole)
+        }
         engine.obj(HostCall.SessionSignOut)
-        assertEquals(true to true, whenForgotten, "(sessions ended, still signed in) when the Apps' data went")
+        // The session is kept until the data went, but no engine starts with it meanwhile (a screen rebuilt gets the picker).
+        assertEquals(
+            Triple(true, true, Role.Picker),
+            whenForgotten,
+            "(sessions ended, session kept, engine a new screen starts) when the Apps' data went",
+        )
         assertEquals(listOf(sessionId to "signed_out"), closed)
         assertTrue(launcher.runners.single().stopped)
         assertEquals(listOf(origin), services.appsSignedOut)

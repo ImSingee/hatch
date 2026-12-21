@@ -201,6 +201,22 @@ class AppPackagesTest {
         assertEquals(2, changes)
     }
 
+    /** Trust the store took before keeping it failed is reported too: the platform UI is checked against it. */
+    @Test
+    fun trustThatChangedBeforeKeepingItFailedIsReported() = runTest {
+        var changes = 0
+        val (packages, _) = packages { changes += 1 }
+        packages.open()
+        source.trust.revoke("another")
+        // The roots cannot be kept: a directory stands where their file goes.
+        val roots = File(root, "instance/trust/roots.json")
+        roots.delete()
+        roots.mkdirs()
+        File(roots, "in-the-way").writeText("x")
+        assertEquals("package_unavailable", code { packages.open() })
+        assertEquals(1, changes)
+    }
+
     @Test
     fun removingTheInstanceWaitsForALoadAndKeepsNothing() = runTest {
         val (packages, _) = packages()

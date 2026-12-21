@@ -108,7 +108,15 @@ class AppPackages(
         // A newer revocation list applies before any package opens.
         val material = source.runtimeTrust()
         ensure()
-        if (trust.apply(material)) trustChanged()
+        val changed =
+            try {
+                trust.apply(material)
+            } catch (error: Exception) {
+                // It may have taken the list before it failed to keep it: the platform UI is checked anyway.
+                trustChanged()
+                throw error
+            }
+        if (changed) trustChanged()
         ensure()
         val packages = File(directory, appId)
         val expected = nshAppId(appId)

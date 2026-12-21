@@ -93,12 +93,16 @@ class BlockingHttpTest {
                     ended.set(true)
                 }
             }
-        assertTrue(started.await(5, TimeUnit.SECONDS))
-        call.cancel()
-        assertTrue(cutOff.await(5, TimeUnit.SECONDS), "the request was not cut off")
-        delay(200)
-        assertFalse(call.isCompleted, "the caller returned while its work still ran")
-        release.countDown()
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            call.cancel()
+            assertTrue(cutOff.await(5, TimeUnit.SECONDS), "the request was not cut off")
+            delay(200)
+            assertFalse(call.isCompleted, "the caller returned while its work still ran")
+        } finally {
+            // A failed check above still lets the work, and with it the caller, end.
+            release.countDown()
+        }
         withTimeout(5_000) { call.join() }
         assertTrue(ended.get())
         assertTrue(call.isCancelled)
