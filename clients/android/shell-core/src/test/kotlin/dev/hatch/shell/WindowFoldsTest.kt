@@ -32,6 +32,21 @@ class WindowFoldsTest {
         assertEquals(1, ((Json.parse(Json.stringify(WindowFolds.payload(listOf(flat)))) as Map<*, *>)["folds"] as List<*>).size)
     }
 
+    /**
+     * A `FoldingFeature`'s bounds are in the window's pixels: less the
+     * engine view's place in the window, over the density, they are in the
+     * view's dp. A Pixel Fold open flat: 2208 px wide at 2.625, the fold at 1104.
+     */
+    @Test
+    fun readsAWindowsFoldInTheViewsDp() {
+        val fold = WindowFolds.inView(left = 1104, top = 0, right = 1104, bottom = 1840, viewX = 0, viewY = 0, density = 2.625, vertical = true, halfOpened = false, occludes = false)
+        assertEquals(WindowFolds.Region(1104 / 2.625, 0.0, 0.0, 1840 / 2.625, vertical = true, halfOpened = false, occludes = false), fold)
+        assertEquals(mapOf("x" to 420.5, "y" to 0.0, "width" to 0.0, "height" to 701.0), folds(WindowFolds.payload(listOf(fold))).single()["bounds"])
+        // A view below a bar and right of a side panel sees the fold that much further up and left.
+        val moved = WindowFolds.inView(left = 1300, top = 0, right = 1340, bottom = 1840, viewX = 200, viewY = 105, density = 2.0, vertical = true, halfOpened = true, occludes = true)
+        assertEquals(WindowFolds.Region(550.0, -52.5, 20.0, 920.0, vertical = true, halfOpened = true, occludes = true), moved)
+    }
+
     @Test
     fun reportsNoFoldsWhereTheDisplayDoesNotFold() {
         assertEquals(emptyList(), folds(WindowFolds.payload(emptyList())))
@@ -88,14 +103,5 @@ class WindowFoldsTest {
         assertNull(reporter.hello(contractMinor = null))
         assertNull(reporter.read(listOf(flat)))
         assertNull(reporter.read(emptyList()))
-    }
-
-    @Test
-    fun theUiOfANewEngineWaitsForItsOwnHello() {
-        val reporter = WindowFolds.Reporter()
-        assertNotNull(reporter.hello(contractMinor = 7))
-        reporter.engineStopped()
-        assertNull(reporter.read(listOf(flat)))
-        assertEquals(1, folds(reporter.hello(contractMinor = 7)).size)
     }
 }

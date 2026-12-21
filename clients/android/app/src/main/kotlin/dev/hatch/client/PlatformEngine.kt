@@ -280,11 +280,14 @@ class PlatformEngine(private val activity: Activity, role: Role, private val she
         host.foldsRead(
             foldingFeatures.map { feature ->
                 val bounds = feature.bounds
-                WindowFolds.Region(
-                    x = (bounds.left - at[0]) / density,
-                    y = (bounds.top - at[1]) / density,
-                    width = bounds.width() / density,
-                    height = bounds.height() / density,
+                WindowFolds.inView(
+                    bounds.left,
+                    bounds.top,
+                    bounds.right,
+                    bounds.bottom,
+                    viewX = at[0],
+                    viewY = at[1],
+                    density = density,
                     vertical = feature.orientation == FoldingFeature.Orientation.VERTICAL,
                     halfOpened = feature.state == FoldingFeature.State.HALF_OPENED,
                     occludes = feature.occlusionType == FoldingFeature.OcclusionType.FULL,

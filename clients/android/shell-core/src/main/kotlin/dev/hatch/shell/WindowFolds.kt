@@ -29,6 +29,34 @@ object WindowFolds {
         val occludes: Boolean,
     )
 
+    /**
+     * A fold the window reports (a `FoldingFeature`: its bounds [left],
+     * [top], [right], [bottom] in the window's pixels) in the engine view's
+     * dp, the units NSH lays out in: less the view's place in the window
+     * ([viewX], [viewY], `getLocationInWindow`), over the display's [density].
+     */
+    fun inView(
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        viewX: Int,
+        viewY: Int,
+        density: Double,
+        vertical: Boolean,
+        halfOpened: Boolean,
+        occludes: Boolean,
+    ): Region =
+        Region(
+            x = (left - viewX) / density,
+            y = (top - viewY) / density,
+            width = (right - left) / density,
+            height = (bottom - top) / density,
+            vertical = vertical,
+            halfOpened = halfOpened,
+            occludes = occludes,
+        )
+
     /** The most folds a payload carries, as the UI reads them (`MAX_FOLDS`). */
     const val MAX_FOLDS = 8
 
@@ -72,7 +100,8 @@ object WindowFolds {
             listOf(region.width, region.height).all { it.isFinite() && it >= 0 && it <= MAX_POINTS }
 
     /**
-     * What the host tells the running engine about folds. The app reads the
+     * What the host tells one engine about folds (each engine's host has its
+     * own, so a new engine hears nothing before its own `hello`). The app reads the
      * window's layout whenever it changes and the view moves; the engine
      * hears only a change of the folds, and only once its UI said `hello`
      * for a minor that reads them. At that `hello` it gets the folds as they
@@ -102,11 +131,6 @@ object WindowFolds {
             // What it is told before the first read: no folds, which a read of none then does not repeat.
             val told = folds ?: emptyList<Region>().also { folds = it }
             return payloadOf(told)
-        }
-
-        /** The engine stopped: the next one hears nothing until its own `hello`. */
-        fun engineStopped() {
-            listening = false
         }
     }
 }
