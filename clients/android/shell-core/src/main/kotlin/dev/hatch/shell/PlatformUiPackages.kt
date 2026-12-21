@@ -9,6 +9,7 @@ import dev.hatch.app.core.PlatformUiPackageInfo
 import dev.hatch.app.core.RuntimeTrust
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.Collections
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
@@ -116,6 +117,32 @@ class PlatformUiPackages(
         return info.takeIf { file(origin, it.sha256).exists() }
     }
 
+    /**
+     * Whether [pkg] still holds the package [info] describes. One damaged on
+     * disk is deleted, not refused (the instance's package is fine): with
+     * its file gone it is not the cached package, and the next check
+     * downloads it again. A file that cannot be read counts as intact here;
+     * opening it says more.
+     */
+    private fun intact(pkg: File, info: PlatformUiPackageInfo): Boolean {
+        val digest = MessageDigest.getInstance("SHA-256")
+        try {
+            pkg.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+        } catch (unreadable: IOException) {
+            return true
+        }
+        if (digest.digest().joinToString("") { "%02x".format(it) } == info.sha256) return true
+        pkg.delete()
+        return false
+    }
+
     /** Drops the cached package: the next start runs the built-in copy. A package an engine runs keeps its file until the next start. */
     private fun drop(origin: String) {
         currentFile(origin).delete()
@@ -126,7 +153,9 @@ class PlatformUiPackages(
      * dropped, and not downloaded again while the instance serves it and this
      * build of the app runs.
      */
-    fun refuse(origin: String, sha256: String) {
+    suspend fun refuse(origin: String, sha256: String) = withContext(io) { refuseNow(origin, sha256) }
+
+    private fun refuseNow(origin: String, sha256: String) {
         if (cached(origin)?.sha256 == sha256) drop(origin)
         val digests = refused(origin)
         if (sha256 in digests) return
@@ -168,6 +197,7 @@ class PlatformUiPackages(
     suspend fun choose(origin: String): PlatformUiChoice {
         val info = withContext(io) { prune(origin); cached(origin) } ?: return PlatformUiChoice.BuiltIn
         val pkg = file(origin, info.sha256)
+        if (!withContext(io) { intact(pkg, info) }) return PlatformUiChoice.BuiltIn
         try {
             val opened = trust(origin).open(pkg)
             val passes =
@@ -179,9 +209,9 @@ class PlatformUiPackages(
                 }
             if (passes == true) return PlatformUiChoice.Instance(opened, info)
             opened.close()
-            if (passes == false) withContext(io) { refuse(origin, info.sha256) }
+            if (passes == false) withContext(io) { refuseNow(origin, info.sha256) }
         } catch (refused: PackageRefusedException) {
-            withContext(io) { refuse(origin, info.sha256) }
+            withContext(io) { refuseNow(origin, info.sha256) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (undecided: Exception) {
@@ -190,11 +220,17 @@ class PlatformUiPackages(
         return PlatformUiChoice.BuiltIn
     }
 
-    /** Removes every package file but the cached one and those a refresh is staging. */
+    /**
+     * Removes every package file but the cached one and those a refresh is
+     * staging. Each file is checked against [staging] first and the cached
+     * package read afresh after: a refresh names its package in
+     * `current.json` before it leaves [staging], so one it just made the
+     * cached package is never taken.
+     */
     internal fun prune(origin: String) {
-        val keep = cached(origin)?.let { "${it.sha256}.nshpkg" }
         for (file in directory(origin).listFiles().orEmpty()) {
-            if (file.extension == "nshpkg" && file.name != keep && file.path !in staging) file.delete()
+            if (file.extension != "nshpkg" || file.path in staging) continue
+            if (file.name != cached(origin)?.let { "${it.sha256}.nshpkg" }) file.delete()
         }
     }
 
@@ -227,12 +263,13 @@ class PlatformUiPackages(
             val work = async { refreshing(origin, source, running, generation) }
             val jobs = underway.getOrPut(origin) { mutableSetOf() }
             jobs += work
-            try {
-                work.await()
-            } finally {
+            // Under way until it really ended, not when its caller gave up:
+            // accepting a build goes on, and a removal must wait for it.
+            work.invokeOnCompletion {
                 jobs -= work
                 if (jobs.isEmpty()) underway.remove(origin, jobs)
             }
+            work.await()
         }
 
     private suspend fun refreshing(
@@ -247,6 +284,10 @@ class PlatformUiPackages(
         // being applied: the package that runs is checked for revocations
         // first, and the failure reported after.
         var describeFailure: Exception? = null
+        // The instance serves no package, and none runs: its trust material
+        // is still applied (App packages share the store), but a failure to
+        // get or apply it does not turn the answer into one to ask again.
+        var droppedIdle = false
         try {
             described = within { source.describe() }
         } catch (error: PlatformException) {
@@ -258,7 +299,7 @@ class PlatformUiPackages(
                 // the trust material below.
                 ensure(origin, generation)
                 withContext(io) { drop(origin) }
-                if (running == null) return PlatformUiRefresh.Dropped
+                droppedIdle = running == null
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -266,7 +307,9 @@ class PlatformUiPackages(
             describeFailure = error
         }
         ensure(origin, generation)
-        val material = within { source.runtimeTrust() }
+        val material =
+            if (droppedIdle) attempt { within { source.runtimeTrust() } } ?: return PlatformUiRefresh.Dropped
+            else within { source.runtimeTrust() }
         ensure(origin, generation)
         // The store may have taken a revocation list before keeping it
         // failed: the package that runs is checked against what the store
@@ -297,7 +340,7 @@ class PlatformUiPackages(
             val passes = if (cached.sha256 == running?.sha256) verdict != false else attempt { check(origin, cached, revocations = material.revocations) } != false
             ensure(origin, generation)
             if (!passes) {
-                withContext(io) { refuse(origin, cached.sha256) }
+                withContext(io) { refuseNow(origin, cached.sha256) }
                 cachedRefused = true
             }
         }
@@ -309,6 +352,7 @@ class PlatformUiPackages(
             if (verdict == null) withContext(io) { if (cached(origin)?.sha256 == running?.sha256) drop(origin) }
             return PlatformUiRefresh.Revoked
         }
+        if (droppedIdle) return PlatformUiRefresh.Dropped
         applyFailure?.let { throw it }
         describeFailure?.let { throw it }
         var serves = described ?: return PlatformUiRefresh.Dropped
@@ -321,7 +365,7 @@ class PlatformUiPackages(
         if (known) return PlatformUiRefresh.Current
         // Too large to download: refused like a package that failed a check.
         if (serves.size > MAX_SIZE) {
-            withContext(io) { refuse(origin, serves.sha256) }
+            withContext(io) { refuseNow(origin, serves.sha256) }
             return PlatformUiRefresh.Current
         }
         return when (stage(origin, source, generation)) {
@@ -339,7 +383,7 @@ class PlatformUiPackages(
         revocations: String? = null,
     ): Boolean? {
         val pkg = file(origin, info.sha256)
-        if (!withContext(io) { pkg.exists() }) return null
+        if (!withContext(io) { pkg.exists() && intact(pkg, info) }) return null
         val opened =
             try {
                 trust(origin).probe(pkg, acceptedBuilds, revocations)
@@ -378,7 +422,7 @@ class PlatformUiPackages(
             ensure(origin, generation)
             if (!isDigest(info.sha256)) return Staged.Refused
             if (bytes.size > MAX_SIZE) {
-                withContext(io) { refuse(origin, info.sha256) }
+                withContext(io) { refuseNow(origin, info.sha256) }
                 return Staged.Refused
             }
             withContext(io) {
@@ -391,13 +435,13 @@ class PlatformUiPackages(
                     trust.probe(stagingFile)
                 } catch (refused: PackageRefusedException) {
                     ensure(origin, generation)
-                    withContext(io) { refuse(origin, info.sha256) }
+                    withContext(io) { refuseNow(origin, info.sha256) }
                     return Staged.Refused
                 }
             val passes = opened.use { passes(it, info, bytes) }
             ensure(origin, generation)
             if (!passes) {
-                withContext(io) { refuse(origin, info.sha256) }
+                withContext(io) { refuseNow(origin, info.sha256) }
                 return Staged.Refused
             }
             val target = file(origin, info.sha256)
@@ -481,7 +525,7 @@ class PlatformUiPackages(
             }
         }
 
-        private fun PlatformUiPackageInfo.toMap(): Map<String, Any> =
+        internal fun PlatformUiPackageInfo.toMap(): Map<String, Any> =
             mapOf(
                 "nshAppId" to nshAppId,
                 "version" to version,

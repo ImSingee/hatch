@@ -24,6 +24,12 @@ interface ShellServices {
 
     /** The user's language as the instance stores it, null to follow the device. */
     fun languageChanged(language: String?)
+
+    /**
+     * The App sessions of [origin] ended and its account signs out: what its
+     * Apps saved on this device goes, before the session is forgotten.
+     */
+    suspend fun appsSignedOut(origin: String)
 }
 
 /**
@@ -55,6 +61,14 @@ class PlatformEngineHost(
     private var themeRead: Job? = null
     private var themeReads = 0
 
+    /**
+     * The App sessions of a signed-in engine, which it opens with
+     * `apps.open`; every one ends when the engine stops. Null for the picker,
+     * and for an engine whose sessions are not set up (yet): its `apps.open`
+     * answers that no App runs here.
+     */
+    var apps: AppSessions? = null
+
     /** The calls the engine may make: the app registers handlers for these only, and its grant names no other ([PlatformGrant]). */
     val handled: List<HostCall> = handled(role)
 
@@ -69,6 +83,7 @@ class PlatformEngineHost(
     fun stop(keepSignIn: Boolean = false) {
         running = false
         themeRead?.cancel()
+        apps?.endAll(AppSessions.Reason.SIGNED_OUT)
         if (role == Role.Picker && !keepSignIn) instances.cancelSignIn()
     }
 
@@ -146,9 +161,19 @@ class PlatformEngineHost(
             HostCall.NavSetTitle, HostCall.NavSetRoute -> mapOf("ok" to true)
             // The flat envelope every App host call answers with (`docs/app-native-runtime.md`).
             HostCall.NavOpen -> mapOf("ok" to false, "code" to "unimplemented", "message" to "The platform UI opens Apps itself.")
-            HostCall.AppsOpen,
-            HostCall.AppsAttach,
-            HostCall.AppsClose,
+            HostCall.AppsOpen -> {
+                val request = AppOpenRequest.read(input) ?: throw Refusal("apps.open needs an App id.")
+                apps?.open(request) ?: AppSessions.answer(AppOpenFailure.signedOut("No App runs here."))
+            }
+            HostCall.AppsAttach -> {
+                val sessionId = text(input, "sessionId")
+                val viewId = text(input, "viewId")
+                mapOf("attached" to (apps?.attach(sessionId, viewId) ?: false))
+            }
+            HostCall.AppsClose -> {
+                apps?.close(text(input, "sessionId"))
+                null
+            }
             HostCall.WidgetsUnits,
             HostCall.WidgetsRefresh,
             HostCall.CameraCapture,
@@ -173,13 +198,20 @@ class PlatformEngineHost(
     }
 
     /**
-     * `session.signOut`: the push registration, the session on the instance,
-     * the App sessions (none run yet), then `session.changed` with null; the
-     * picker starts once the UI has the answer.
+     * `session.signOut`: the App sessions (each with `apps.closed`
+     * `signed_out`) and what their Apps saved on the device, then the push
+     * registration and the session on the instance, then `session.changed`
+     * with null; the picker starts once the UI has the answer. Nothing the
+     * Apps saved outlives the session: the app stopping on the way leaves
+     * the account signed in.
      */
     private suspend fun signOut(): Map<String, Any?> {
         val origin = origin ?: return mapOf("signedOut" to false)
-        instances.signOut(origin)
+        instances.signOut(origin) {
+            // Ended already if the engine stopped meanwhile.
+            apps?.endAll(AppSessions.Reason.SIGNED_OUT)
+            services.appsSignedOut(origin)
+        }
         if (!running) return mapOf("signedOut" to true)
         events.send(HostEvent.SessionChanged.wire, null)
         instances.delegate?.startEngine(Role.Picker)
@@ -212,6 +244,7 @@ class PlatformEngineHost(
                 if (!running || read != themeReads || fetched == null) return@launch
                 theme = fetched
                 events.send(HostEvent.Theme.wire, mapOf("theme" to fetched))
+                apps?.setTheme(fetched)
             }
     }
 
@@ -251,6 +284,9 @@ class PlatformEngineHost(
         val IMPLEMENTED: Set<Capability> =
             setOf(
                 Capability.UrlOpen,
+                Capability.AppsOpen,
+                Capability.AppsAttach,
+                Capability.AppsClose,
                 Capability.SessionSignOut,
                 Capability.Theme,
                 Capability.Language,
@@ -262,9 +298,6 @@ class PlatformEngineHost(
         /** Calls this host does not serve yet: no engine gets them, whatever its role, and `hello` lists no capability for them. */
         val NOT_SERVED: Set<HostCall> =
             setOf(
-                HostCall.AppsOpen,
-                HostCall.AppsAttach,
-                HostCall.AppsClose,
                 HostCall.WidgetsUnits,
                 HostCall.WidgetsRefresh,
                 HostCall.CameraCapture,

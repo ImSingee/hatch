@@ -7,10 +7,13 @@ import dev.hatch.app.core.HttpTransport
 import java.net.SocketTimeoutException
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ThreadContextElement
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.CoroutineContext
 
@@ -49,6 +52,30 @@ suspend fun <T> blocking(executor: Executor, timeoutMillis: Long, call: (HttpCan
             }
         }
     } ?: throw SocketTimeoutException("No answer within $timeoutMillis ms.")
+
+/**
+ * Runs [call], which blocks and writes files once its answer came (a
+ * package download), on [executor]. Like [blocking], cancelling the
+ * coroutine or [timeoutMillis] passing cuts off the requests [call] makes;
+ * unlike it, the coroutine returns only once [call] itself ended, so
+ * nothing it writes comes after its caller gave up (and, say, deleted the
+ * directory it writes in).
+ */
+suspend fun <T> blockingToEnd(executor: Executor, timeoutMillis: Long, call: (HttpCancellation) -> T): T {
+    val cancellation = HttpCancellation()
+    val done = CompletableDeferred<Result<T>>()
+    executor.execute { done.complete(runCatching { call(cancellation) }) }
+    val answer =
+        try {
+            withTimeoutOrNull(timeoutMillis) { done.await() }
+        } finally {
+            if (!done.isCompleted) {
+                cancellation.cancel()
+                withContext(NonCancellable) { done.join() }
+            }
+        }
+    return (answer ?: throw SocketTimeoutException("No answer within $timeoutMillis ms.")).getOrThrow()
+}
 
 /** Time for the sign-in's polling, replaceable in tests. Milliseconds since the epoch. */
 interface HostClock {

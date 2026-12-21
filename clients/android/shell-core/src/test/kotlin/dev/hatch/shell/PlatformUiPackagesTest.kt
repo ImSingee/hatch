@@ -10,8 +10,10 @@ import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.PlatformUiPackageInfo
 import dev.hatch.app.core.RuntimeTrust
 import dev.hatch.app.core.StrictJson
+import dev.hatch.shell.PlatformUiPackages.Companion.toMap
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -26,6 +28,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
@@ -74,9 +79,10 @@ class PlatformUiPackagesTest {
         hostBuild: String = "1",
         /** The test's own dispatcher, or another one: work that switches to it comes back through a dispatch. */
         io: CoroutineDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
+        directory: (String) -> File = ::cacheDirectory,
     ): PlatformUiPackages {
         return PlatformUiPackages(
-            directory = ::cacheDirectory,
+            directory = directory,
             trust = { origin ->
                 trusts.getOrPut(origin) {
                     InstanceTrust(
@@ -146,6 +152,23 @@ class PlatformUiPackagesTest {
             assertNull(packages.starts())
             source.describeError = null
         }
+    }
+
+    /**
+     * An instance that serves no package still has its trust material
+     * applied (App packages share the store), and one whose material fails
+     * too is still dropped, not asked again and again.
+     */
+    @Test
+    fun anInstanceWithoutAPackageStillGivesItsRevocations() = runTest {
+        val packages = packages()
+        source.describeError = UNAVAILABLE
+        source.revoke("k1")
+        assertEquals(PlatformUiRefresh.Dropped, packages.refresh(ORIGIN, source, running = null))
+        val saved = Json.parse(File(trustStore(ORIGIN), "nsh-trust.json").readText()) as Map<*, *>
+        assertEquals(listOf("k1"), (saved["revocations"] as Map<*, *>)["keys"])
+        source.trustError = PlatformException("failed_precondition", message = "no keys yet")
+        assertEquals(PlatformUiRefresh.Dropped, packages.refresh(ORIGIN, source, running = null))
     }
 
     @Test
@@ -410,6 +433,71 @@ class PlatformUiPackagesTest {
         assertEquals(FakePackage(build = 2).started, packages.starts())
     }
 
+    /**
+     * An instance removed while a refresh it gave up still accepts a build
+     * (which is not given up half way) loses its files only once that ended:
+     * nothing is written back after the removal.
+     */
+    @Test
+    fun anInstanceRemovedWhileAGivenUpRefreshAcceptsABuildKeepsNoFile() = runTest {
+        val packages = packages(io = StandardTestDispatcher(testScheduler, "io"))
+        source.serve(FakePackage(build = 1))
+        val refresh = async { packages.refresh(ORIGIN, source, running = null) }
+        var removing: Job? = null
+        onOpen = { directory ->
+            if (directory == trustStore(ORIGIN)) {
+                refresh.cancel()
+                removing = launch { packages.remove(ORIGIN) }
+            }
+        }
+        runCurrent()
+        onOpen = null
+        advanceUntilIdle()
+        assertTrue(removing!!.isCompleted)
+        assertFalse(cacheDirectory(ORIGIN).exists(), "${cacheDirectory(ORIGIN).list()?.toList()}")
+    }
+
+    /**
+     * A cached package damaged on disk is not refused (the instance's
+     * package is fine): it is not run, and the next check downloads it again.
+     */
+    @Test
+    fun aPackageDamagedOnDiskIsDownloadedAgainNotRefused() = runTest {
+        val packages = packages()
+        source.serve(FakePackage(build = 1))
+        packages.refresh(ORIGIN, source, running = null)
+        val file = File(cacheDirectory(ORIGIN), "${FakePackage(build = 1).info.sha256}.nshpkg")
+        file.writeBytes("XXXX".toByteArray() + file.readBytes().drop(4))
+        assertNull(packages.starts())
+        assertEquals(PlatformUiRefresh.Staged, packages.refresh(ORIGIN, source, running = null))
+        assertEquals(FakePackage(build = 1).started, packages.starts())
+    }
+
+    /** A refresh that makes a package current while a start prunes the cache keeps it: prune reads the cached package per file. */
+    @Test
+    fun aPackageMadeCurrentWhileTheCacheIsPrunedIsKept() = runTest {
+        source.serve(FakePackage(build = 1))
+        packages().refresh(ORIGIN, source, running = null)
+        val newer = FakePackage(build = 2)
+        val kept = File(cacheDirectory(ORIGIN), "${newer.info.sha256}.nshpkg")
+        // The refresh writes the package and names it, and leaves staging,
+        // after the prune began and before it lists the files.
+        val racing =
+            packages(
+                directory = { origin ->
+                    object : File(cacheDirectory(origin).path) {
+                        override fun listFiles(): Array<File>? {
+                            kept.writeBytes(newer.bytes)
+                            File(this, "current.json").writeText(Json.stringify(newer.info.toMap()))
+                            return super.listFiles()
+                        }
+                    }
+                }
+            )
+        racing.prune(ORIGIN)
+        assertTrue(kept.exists())
+    }
+
     @Test
     fun aPackageWhoseFileWasDeletedIsDownloadedAgain() = runTest {
         val packages = packages()
@@ -612,13 +700,8 @@ data class FakePackage(
 
     val info: PlatformUiPackageInfo
         get() {
-            // A digest of the bytes (FNV-1a, four lanes): every variant differs.
-            val digest =
-                (0 until 4).joinToString("") { lane ->
-                    var hash = -0x340d631b7bdddcdbL + lane
-                    for (byte in bytes) hash = (hash xor (byte.toLong() and 0xff)) * 0x100000001b3L
-                    "%016x".format(hash)
-                }
+            // The bytes' SHA-256, as the instance describes them.
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             return PlatformUiPackageInfo(
                 nshAppId = PlatformUiPackageInfo.NSH_APP_ID,
                 version = version,
@@ -703,6 +786,7 @@ class FakeSource : PlatformUiSource {
     private val revokedKeys = mutableListOf<String>()
     private var sequence = 0
     var describeError: Exception? = null
+    var trustError: Exception? = null
     var downloadError: Exception? = null
 
     /** Holds the download until the test completes it. */
@@ -750,6 +834,7 @@ class FakeSource : PlatformUiSource {
     override suspend fun runtimeTrust(): RuntimeTrust {
         calls += "trust"
         reach()
+        trustError?.let { throw it }
         val list = if (sequence == 0) null else Json.stringify(mapOf("sequence" to sequence, "keys" to revokedKeys))
         return RuntimeTrust(initialized = true, roots = roots, revocations = list, revocationSequence = sequence)
     }

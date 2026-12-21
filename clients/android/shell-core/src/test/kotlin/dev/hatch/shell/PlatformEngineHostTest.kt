@@ -48,6 +48,14 @@ class PlatformEngineHostTest {
         override fun languageChanged(language: String?) {
             languages.add(language)
         }
+
+        val appsSignedOut = mutableListOf<String>()
+        var onAppsSignedOut: () -> Unit = {}
+
+        override suspend fun appsSignedOut(origin: String) {
+            onAppsSignedOut()
+            appsSignedOut.add(origin)
+        }
     }
 
     private val origin = PlayedInstance.ORIGIN
@@ -144,7 +152,7 @@ class PlatformEngineHostTest {
         assertFailsWith<PlatformEngineHost.Refusal> { signedIn.answer(HostCall.InstancesList, null) }
         assertEquals(listOf("url.open", "language", "licenses", "instances"), picker.obj(HostCall.Hello)["capabilities"])
         assertEquals(
-            listOf("url.open", "session.signOut", "theme", "language", "licenses", "instances.choose"),
+            listOf("url.open", "apps.open", "apps.attach", "apps.close", "session.signOut", "theme", "language", "licenses", "instances.choose"),
             signedIn.obj(HostCall.Hello)["capabilities"],
         )
         assertEquals("android", picker.obj(HostCall.Hello)["host"].obj()["platform"])
@@ -191,6 +199,40 @@ class PlatformEngineHostTest {
         val listed = (instances.list()["instances"] as List<*>).first().obj()
         assertEquals(origin, listed["origin"])
         assertNull(listed["user"])
+    }
+
+    /**
+     * App sessions end with the account, and what the Apps kept on the
+     * device goes before the session is forgotten: an app stopped on the
+     * way leaves the account signed in, never its Apps' data behind.
+     */
+    @Test
+    fun signingOutEndsTheAppSessionsAndForgetsWhatTheAppsKept() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        // An engine whose sessions are not set up runs no App, and says so with a contract code.
+        assertEquals("package_unavailable", (engine.obj(HostCall.AppsOpen, mapOf("appId" to "a1", "slug" to "notes", "name" to "Notes", "runtime" to "native"))["error"] as Map<*, *>)["code"])
+        val launcher = AppSessionsTest.Launcher()
+        val closed = mutableListOf<Pair<String, String>>()
+        engine.apps = AppSessions(launcher, 3, backgroundScope, { id, reason -> closed += id to reason }, now = { 0L })
+        val opened = engine.obj(HostCall.AppsOpen, mapOf("appId" to "a1", "slug" to "notes", "name" to "Notes", "runtime" to "native"))
+        val sessionId = assertNotNull(opened["sessionId"] as? String)
+        assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.AppsOpen, mapOf("slug" to "notes")) }
+        assertEquals(mapOf("attached" to false), engine.answer(HostCall.AppsAttach, mapOf("sessionId" to "other", "viewId" to "v1")))
+        var whenForgotten: Triple<Boolean, Boolean, Role>? = null
+        services.onAppsSignedOut = {
+            whenForgotten = Triple(launcher.runners.single().stopped, storage.tokens[origin] != null, instances.launchRole)
+        }
+        engine.obj(HostCall.SessionSignOut)
+        // The session is kept until the data went, but no engine starts with it meanwhile (a screen rebuilt gets the picker).
+        assertEquals(
+            Triple(true, true, Role.Picker),
+            whenForgotten,
+            "(sessions ended, session kept, engine a new screen starts) when the Apps' data went",
+        )
+        assertEquals(listOf(sessionId to "signed_out"), closed)
+        assertTrue(launcher.runners.single().stopped)
+        assertEquals(listOf(origin), services.appsSignedOut)
     }
 
     @Test
@@ -366,7 +408,8 @@ class PlatformEngineHostTest {
         val calls = signedIn["host"] as List<*>
         assertFalse(calls.any { call -> HostCall.entries.first { it.wire == call }.pickerOnly })
         assertTrue("hatch.host.instances.choose" in calls)
-        assertFalse("hatch.host.apps.open" in calls)
+        assertTrue("hatch.host.apps.open" in calls)
+        assertFalse("hatch.host.widgets.units" in calls)
         // Everything else is the built-in grant as it is.
         for (key in original.keys - setOf("network", "webview", "host")) {
             assertEquals(Json.stringify(original[key]), Json.stringify(signedIn[key]), key)

@@ -4,6 +4,7 @@ import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -14,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -459,6 +461,33 @@ class InstanceHostTest {
     }
 
     /** Holds the revocation of [token] until the returned gate opens. */
+    /**
+     * A sign-in begun while a sign-out deletes what the Apps kept waits for
+     * the sign-out: no App of the new session writes before the data went,
+     * and no engine gets the old session meanwhile.
+     */
+    @Test
+    fun aSignInBegunWhileASignOutCleansUpWaitsForIt() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val cleanup = CompletableDeferred<Unit>()
+        val signingOut = async { host.signOut(origin) { cleanup.await() } }
+        runCurrent()
+        assertNull(host.session(origin), "an engine could start with the session signed out of")
+        assertEquals(Role.Picker, host.launchRole)
+        val begun = async { host.beginSignIn(origin) }
+        runCurrent()
+        assertFalse(begun.isCompleted, "a sign-in began while the Apps' data went")
+        cleanup.complete(Unit)
+        signingOut.await()
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        assertNull(begun.await().errorCode())
+        host.settled()
+        assertEquals("token-2", storage.tokens[origin])
+    }
+
     private fun holdRevoking(token: String): CompletableDeferred<Unit> {
         val gate = CompletableDeferred<Unit>()
         http.hold = { if (path(it) == "/api/auth/sign-out" && it.headers["authorization"] == "Bearer $token") gate.await() }
@@ -553,6 +582,24 @@ class InstanceHostTest {
         host.settled()
         assertEquals("token-2", storage.tokens[origin])
         assertEquals(listOf("token-1"), instance.revoked)
+    }
+
+    /** Files the device could not delete keep the instance listed, signed out, so removing it again finishes the job. */
+    @Test
+    fun anInstanceWhoseFilesStayIsKeptToBeRemovedAgain() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        delegate.onRemoved = { throw java.io.IOException("Some of the instance's files are still on the device.") }
+        assertFailsWith<PlatformEngineHost.Refusal> { host.remove(origin) }
+        val entry = listed(host).single()
+        assertEquals(origin, entry["origin"])
+        assertNull(entry["user"])
+        assertNull(storage.tokens[origin])
+        delegate.onRemoved = {}
+        assertEquals(true, host.remove(origin)["removed"])
+        assertEquals(0, listed(host).size)
     }
 
     /** An instance added again while it is removed is saved afresh once the removal ended, its files kept. */

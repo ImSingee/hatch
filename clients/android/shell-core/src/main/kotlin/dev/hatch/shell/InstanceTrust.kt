@@ -87,27 +87,31 @@ class InstanceTrust(
 
     /**
      * Brings the store up to the instance's material: its roots, and its
-     * revocation list when it is newer than the one applied.
+     * revocation list when it is newer than the one applied. True when the
+     * store now refuses more than it did: a newer list, or a root dropped.
      */
-    suspend fun apply(material: RuntimeTrust) =
+    suspend fun apply(material: RuntimeTrust): Boolean =
         turn {
             // NSH keeps every root a store was given until it closes: a root
             // the instance dropped goes with a store opened afresh.
-            if (!material.roots.containsAll(roots())) replace(null)
+            val dropped = !material.roots.containsAll(roots())
+            if (dropped) replace(null)
             // From here on these are the roots, kept or not: a root the
             // instance dropped is not trusted again from the file.
             if (material.initialized) appliedRoots = material.roots
-            TrustRefresh(File(stateDirectory, "revocations-sequence"), stateFile)
-                .refresh(
-                    current(),
-                    material,
-                    reopen = { makeStore(stateDirectory).also { replace(it) } },
-                    fresh = { ThrowawayStore(scratch, makeStore) },
-                )
+            val revoked =
+                TrustRefresh(File(stateDirectory, "revocations-sequence"), stateFile)
+                    .refresh(
+                        current(),
+                        material,
+                        reopen = { makeStore(stateDirectory).also { replace(it) } },
+                        fresh = { ThrowawayStore(scratch, makeStore) },
+                    )
             stateDirectory.mkdirs()
             val partial = File(stateDirectory, "roots.json.partial")
             partial.writeText(Json.stringify(material.roots))
             check(partial.renameTo(rootsFile)) { "Could not keep the instance's roots." }
+            dropped || revoked
         }
 
     /**

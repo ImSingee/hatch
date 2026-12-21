@@ -1,0 +1,336 @@
+package dev.hatch.shell
+
+import java.net.URI
+import java.time.Instant
+import java.time.OffsetDateTime
+
+/**
+ * A sign-in handoff for one web view (`AuthService.CreateHandoff`): the view
+ * POSTs [ticket] to [consumeUrl] and is signed in once the exact
+ * [completionUrl] loads. Both are fixed endpoints of the instance.
+ */
+class WebHandoff private constructor(val consumeUrl: String, val completionUrl: String, val ticket: String) {
+    /** The body of the POST: the ticket in a form, never in an address (it holds only `[A-Za-z0-9_-]`). */
+    val body: ByteArray
+        get() = "ticket=$ticket".toByteArray()
+
+    companion object {
+        const val CONSUME_PATH = "/api/auth/handoffs/consume"
+        const val COMPLETION_PATH = "/api/auth/handoffs/complete"
+
+        /**
+         * Null unless both addresses are exactly the instance's endpoints,
+         * the ticket is plain and the handoff has not expired.
+         */
+        fun of(
+            origin: String,
+            url: String,
+            ticket: String,
+            expiresAt: String,
+            completionUrl: String,
+            now: Instant = Instant.now(),
+        ): WebHandoff? {
+            if (url != origin + CONSUME_PATH || completionUrl != origin + COMPLETION_PATH) return null
+            if (ticket.length !in 20..512 || !ticket.all { it.isAsciiLetterOrDigit() || it == '-' || it == '_' }) return null
+            val expires = runCatching { OffsetDateTime.parse(expiresAt).toInstant() }.getOrNull() ?: return null
+            if (!expires.isAfter(now)) return null
+            return WebHandoff(url, completionUrl, ticket)
+        }
+    }
+}
+
+/**
+ * What a web App's view does with a navigation: a port of the Mobile app's
+ * rules (`mobile/src/core/surface-navigation.ts`), as the iOS client has
+ * them (`clients/ios/HatchShellCore`, `WebSurface`), for a view that opens
+ * no Hatch page itself, so the instance's pages outside the App and `hatch:`
+ * links stay put. Addresses are read by hand, as the instance resolves them,
+ * and anything unreadable is refused.
+ */
+class WebSurface(
+    val origin: String,
+    /** The path the view shows; a trailing slash covers everything below. */
+    val target: String,
+    val ticket: String,
+    val completionUrl: String,
+) {
+    sealed class Decision {
+        data object Load : Decision()
+
+        data object Block : Decision()
+
+        /** The view's browser session ended. */
+        data object Expired : Decision()
+
+        /** Only this address goes to the system, which opens the browser or the app that owns its scheme. */
+        data class External(val url: String) : Decision()
+    }
+
+    enum class NavigationType {
+        Click,
+        FormSubmit,
+        BackForward,
+        Reload,
+        FormResubmit,
+        Other,
+    }
+
+    /** The exact completion page loaded: the session cookie is stored. Read off the main thread too. */
+    @Volatile var signedIn = false
+
+    /** The App's page finished loading. */
+    @Volatile var ready = false
+
+    // Decisions
+
+    /** A load inside the view. [isTopFrame] false for a subframe; [type] what started it. */
+    fun decideLoad(value: String, isTopFrame: Boolean, type: NavigationType): Decision {
+        if (value == "about:blank") return if (!isTopFrame || !signedIn) Decision.Load else Decision.Block
+        // Widgets mount in sandboxed srcdoc frames; an opaque document never replaces the signed-in page.
+        if (value == "about:srcdoc") return if (!isTopFrame) Decision.Load else Decision.Block
+        val own = ownPath(value)
+        if (!isTopFrame) {
+            if (own != null) return Decision.Load
+            // A link followed inside an embedded frame leaves the app; frames that load on their own stay blocked.
+            return if (type == NavigationType.Click) leave(value) else Decision.Block
+        }
+        if (!signedIn) {
+            return if (own == WebHandoff.CONSUME_PATH || (own != null && value == completionUrl)) Decision.Load else Decision.Block
+        }
+        // Followed links leave the view. Script navigation counts only once
+        // the page is showing, so a page cannot send the person away while it loads.
+        val followed = type == NavigationType.Click || (type == NavigationType.Other && ready)
+        if (own != null) {
+            if (inTarget(own)) return Decision.Load
+            if (own == "/login") return Decision.Expired
+            return Decision.Block
+        }
+        return if (followed) leave(value) else Decision.Block
+    }
+
+    /** A new window (`target="_blank"`, `window.open` on a tap) always opens outside the app, even the App's own pages. */
+    fun decideNewWindow(value: String): Decision = leave(value)
+
+    /**
+     * The view landed on [value] without a load request (the page's own
+     * routing): whether it is still the App's page, and the sign-in page when
+     * its session ended.
+     */
+    fun decideLanded(value: String): Decision {
+        if (!signedIn || value == completionUrl) return Decision.Load
+        val own = ownPath(value) ?: return Decision.Load
+        if (inTarget(own)) return Decision.Load
+        return if (own == "/login") Decision.Expired else Decision.Block
+    }
+
+    fun inTarget(path: String): Boolean = path == target || (target.endsWith("/") && path.startsWith(target))
+
+    /**
+     * The path of [value] when it is on this instance and carries no
+     * credentials, as the instance resolves it (ASCII escapes decoded, dot
+     * segments resolved; a trailing slash kept). A path that still hides an
+     * escape is "", which is no page.
+     */
+    fun ownPath(value: String): String? {
+        val parsed = parse(value) ?: return null
+        if (parsed.origin != origin || parsed.credentials) return null
+        return parsed.path
+    }
+
+    private fun leave(value: String): Decision {
+        if (!signedIn || value.startsWith("hatch:", ignoreCase = true)) return Decision.Block
+        return externalUrl(value)?.let { Decision.External(it) } ?: Decision.Block
+    }
+
+    /**
+     * The only thing that leaves the app is an address for the system to
+     * open. It never carries the handoff ticket, however encoded; a web
+     * address also carries no credentials and is never a handoff page of the
+     * instance's machine, on either web scheme and any port.
+     */
+    fun externalUrl(value: String): String? {
+        val uri = runCatching { URI(value) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme in DOCUMENT_SCHEMES) return null
+        val web = scheme == "https" || scheme == "http"
+        if (web && (uri.rawUserInfo != null || authority(value)?.credentials != false)) return null
+        val text = decodeAscii(value) ?: return null
+        if (web) {
+            val host = hostIdentity(value)
+            if (host != null && host == hostIdentity(origin)) {
+                val path = decodeAscii(rawPath(value)) ?: return null
+                val normalized = normalizePath(path).lowercase()
+                if (normalized == HANDOFF_PREFIX.dropLast(1) || normalized.startsWith(HANDOFF_PREFIX)) return null
+            }
+        }
+        if (ticket.isNotEmpty() && text.contains(ticket)) return null
+        return value
+    }
+
+    // Addresses
+
+    private class Parsed(val origin: String?, val path: String, val credentials: Boolean)
+
+    private class Authority(val hostAndPort: String, val credentials: Boolean)
+
+    companion object {
+        private const val HANDOFF_PREFIX = "/api/auth/handoffs/"
+        private val DOCUMENT_SCHEMES = setOf("about", "blob", "data", "file", "javascript")
+
+        /**
+         * The address of the web App [slug]'s page at [route] (its fragment
+         * without the `#` that starts it; the route may itself start with
+         * `#`), with the platform the App's web player passes on. Written as
+         * the web Desk writes it (`#${route}`) and parsed by the page's own
+         * browser (`location.replace`). Null for a slug that is not a plain one.
+         */
+        fun appPage(origin: String, slug: String, route: String): Pair<String, String>? {
+            if (slug.length !in 1..191 || !slug.all { it.isAsciiLetterOrDigit() || it == '-' || it == '_' }) return null
+            val target = "/app/$slug/embed/"
+            return target to "$origin$target?platform=android" + (if (route.isEmpty()) "" else "#$route")
+        }
+
+        private fun parse(value: String): Parsed? {
+            val schemeEnd = value.indexOf("://")
+            if (schemeEnd < 0) return null
+            val scheme = value.substring(0, schemeEnd).lowercase()
+            if (scheme != "https" && scheme != "http") return null
+            // A character no address holds as written: the view would read it otherwise.
+            if (value.any { it <= ' ' || it.code == 0x7f }) return null
+            val authority = authority(value) ?: return null
+            val origin = InstanceOrigin.normalize("$scheme://${authority.hostAndPort}")
+            val raw = rawPath(value)
+            var path = ""
+            decodeAscii(raw.ifEmpty { "/" })?.let { decoded ->
+                path = normalizePath(decoded)
+                if (path != "/" && (decoded.endsWith("/") || decoded.endsWith("\\"))) path += "/"
+            }
+            return Parsed(origin, path, authority.credentials)
+        }
+
+        /** `host[:port]` of a web address as written, and whether it names a user. */
+        private fun authority(value: String): Authority? {
+            val start = value.indexOf("://")
+            if (start < 0) return null
+            val rest = value.substring(start + 3)
+            val end = rest.indexOfFirst { it in "/?#\\" }.let { if (it < 0) rest.length else it }
+            var authority = rest.substring(0, end)
+            var credentials = false
+            val at = authority.lastIndexOf('@')
+            if (at >= 0) {
+                credentials = true
+                authority = authority.substring(at + 1)
+            }
+            return if (authority.isEmpty()) null else Authority(authority, credentials)
+        }
+
+        /** The path of a web address as written: after its authority, before its query or fragment. */
+        private fun rawPath(value: String): String {
+            val start = value.indexOf("://")
+            if (start < 0) return ""
+            val rest = value.substring(start + 3)
+            val authorityEnd = rest.indexOfFirst { it in "/?#\\" }
+            if (authorityEnd < 0) return ""
+            val after = rest.substring(authorityEnd)
+            val end = after.indexOfFirst { it == '?' || it == '#' }.let { if (it < 0) after.length else it }
+            return after.substring(0, end)
+        }
+
+        /**
+         * The machine a web address names, whatever the scheme and port: as
+         * the URL standard writes its host, without trailing dots, and an
+         * IPv4-mapped IPv6 address as its IPv4 one.
+         */
+        internal fun hostIdentity(value: String): String? {
+            var host = authority(value)?.hostAndPort ?: return null
+            if (host.startsWith("[")) {
+                val close = host.indexOf(']')
+                if (close >= 0) host = host.substring(0, close + 1)
+            } else {
+                val colon = host.lastIndexOf(':')
+                if (colon >= 0) host = host.substring(0, colon)
+            }
+            host = host.trimEnd('.')
+            val written = InstanceOrigin.normalize("https://$host")?.let { InstanceOrigin.parts(it)?.host } ?: host.lowercase()
+            val mapped = "[::ffff:"
+            if (written.startsWith(mapped) && written.endsWith("]")) {
+                val parts = written.substring(mapped.length, written.length - 1).split(":")
+                if (parts.size == 2) {
+                    val high = parts[0].toIntOrNull(16)
+                    val low = parts[1].toIntOrNull(16)
+                    if (high != null && low != null && high in 0..0xffff && low in 0..0xffff) {
+                        return listOf(high shr 8, high and 255, low shr 8, low and 255).joinToString(".")
+                    }
+                }
+            }
+            return written
+        }
+
+        /** [value] with ASCII escapes decoded, four levels deep; null when one is still left (it hides something). */
+        internal fun decodeAscii(value: String): String? {
+            var text = value
+            repeat(4) {
+                val decoded = decodeOnce(text)
+                if (decoded == text) return text
+                text = decoded
+            }
+            return if (hasAsciiEscape(text)) null else text
+        }
+
+        private fun decodeOnce(text: String): String {
+            val out = StringBuilder()
+            var index = 0
+            while (index < text.length) {
+                val char = text[index]
+                if (char == '%' && index + 2 < text.length) {
+                    val high = hex(text[index + 1])
+                    val low = hex(text[index + 2])
+                    if (high != null && high < 8 && low != null) {
+                        out.append((high * 16 + low).toChar())
+                        index += 3
+                        continue
+                    }
+                }
+                out.append(char)
+                index += 1
+            }
+            return out.toString()
+        }
+
+        private fun hasAsciiEscape(text: String): Boolean {
+            for (index in 0 until text.length - 2) {
+                if (text[index] != '%') continue
+                val high = hex(text[index + 1])
+                if (high != null && high < 8 && hex(text[index + 2]) != null) return true
+            }
+            return false
+        }
+
+        private fun hex(char: Char): Int? =
+            when (char) {
+                in '0'..'9' -> char - '0'
+                in 'a'..'f' -> char - 'a' + 10
+                in 'A'..'F' -> char - 'A' + 10
+                else -> null
+            }
+
+        /**
+         * A decoded path as a web address resolves it: backslashes as
+         * slashes, dot segments resolved, and empty segments dropped (the
+         * instance's routes match them).
+         */
+        internal fun normalizePath(path: String): String {
+            val segments = ArrayDeque<String>()
+            for (segment in path.replace('\\', '/').split('/')) {
+                when (segment) {
+                    "", "." -> Unit
+                    ".." -> segments.removeLastOrNull()
+                    else -> segments.addLast(segment)
+                }
+            }
+            return "/" + segments.joinToString("/")
+        }
+    }
+}
+
+private fun Char.isAsciiLetterOrDigit() = this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9'

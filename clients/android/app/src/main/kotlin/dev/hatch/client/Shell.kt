@@ -11,11 +11,14 @@ import android.os.Looper
 import android.util.Log
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.shell.AppPackages
 import dev.hatch.shell.BlockingHttp
 import dev.hatch.shell.CallScope
 import dev.hatch.shell.HostCall
@@ -34,6 +37,7 @@ import dev.hatch.shell.Role
 import dev.hatch.shell.ShellServices
 import dev.hatch.shell.SystemClock
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -53,8 +57,10 @@ import kotlinx.coroutines.withContext
  */
 class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServices {
     val scope = MainScope()
-    private val transport = UrlConnectionTransport()
-    private val network = Dispatchers.IO.asExecutor()
+    val transport = UrlConnectionTransport()
+
+    /** Where requests block: the instance's, and the Apps' host calls. */
+    val network = Dispatchers.IO.asExecutor()
     val client = InstanceClient(BlockingHttp(transport, network))
     val instances =
         InstanceHost(
@@ -83,6 +89,13 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /** Each instance's one trust store, shared by everything started for it. */
     private val trusts = mutableMapOf<String, InstanceTrust>()
 
+    /** Each instance's native App packages, in its one trust store. */
+    private val appPackages = mutableMapOf<String, AppPackages>()
+
+    /** Whether the app is in the foreground: a hidden App's background time runs only while it is not. */
+    val inForeground: Boolean
+        get() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
     /** The instances' own platform UI packages; null when the built-in grant is unreadable (then only the built-in copy runs). */
     private val packages: PlatformUiPackages? =
         runCatching { PlatformUiGrant.read(StrictJson.read(BuiltInPlatformUi.grant(app)!!)) }
@@ -101,12 +114,18 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /** When the running engine checks its instance's package and trust material. */
     private var schedule: RefreshSchedule? = null
 
-    /** Whether the device was online at the last change: a check runs when it comes back. */
-    private var online = true
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+
+    /**
+     * Whether the device was online at the last change: a check runs when it
+     * comes back. Read at launch, so a launch offline checks once a network
+     * arrives (the callback reports one that is there at once).
+     */
+    private var online = connectivity?.activeNetwork != null
 
     init {
         instances.delegate = this
-        app.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+        connectivity?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     main.post { networkChanged(true) }
@@ -125,8 +144,23 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 override fun onStart(owner: LifecycleOwner) {
                     if (launched) enteredForeground() else launched = true
                 }
+
+                override fun onStop(owner: LifecycleOwner) {
+                    engine?.appActive(false)
+                }
             }
         )
+        // What web Apps of an earlier launch left, once the first screen is up (WebView starts on this thread).
+        Looper.myQueue().addIdleHandler {
+            WebProfiles.sweep(File(app.applicationInfo.dataDir))
+            false
+        }
+        // What a sign-out moved aside and did not delete (it failed, or the app stopped first).
+        scope.launch(Dispatchers.IO) {
+            for (instance in File(app.filesDir, "apps").listFiles(File::isDirectory).orEmpty()) {
+                if (!AppStorage.deleteForgotten(instance)) Log.e(TAG, "some of what the Apps saved for a signed-out account is still on the device")
+            }
+        }
     }
 
     // Screens
@@ -154,6 +188,21 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     fun back(): Boolean = engine?.view?.handleBack() == true
 
     // Engines
+
+    /** The instance's native App packages. */
+    fun appPackages(origin: String): AppPackages =
+        appPackages.getOrPut(origin) {
+            AppPackages(File(BuiltInPlatformUi.apps(app, origin), "packages"), trust(origin)) {
+                // An App's open revoked more in the store the platform UI runs from: that UI is checked now.
+                if ((engine?.role as? Role.SignedIn)?.origin == origin) schedule?.recheck()
+            }
+        }
+
+    /** An App's call was refused the session's [token]: the session ended, and the picker starts. */
+    fun appsUnauthorized(origin: String, token: String) {
+        if ((engine?.role as? Role.SignedIn)?.origin != origin) return
+        if (instances.expire(origin, token)) startEngine(Role.Picker)
+    }
 
     /** The instance's one trust store. */
     private fun trust(origin: String): InstanceTrust =
@@ -230,9 +279,13 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         val role = engine.role as? Role.SignedIn ?: return
         val running = engine.running ?: return
         if (this.engine !== engine) return
-        packages?.refuse(role.origin, running.sha256)
-        // The built-in copy, not another package staged meanwhile: that one runs from the next start.
-        start(role, builtIn = true)
+        scope.launch {
+            // Refused before the restart, off the main thread.
+            packages?.refuse(role.origin, running.sha256)
+            if (this@Shell.engine !== engine) return@launch
+            // The built-in copy, not another package staged meanwhile: that one runs from the next start.
+            start(role, builtIn = true)
+        }
     }
 
     /**
@@ -276,6 +329,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /** The app is back in front: the session may have ended meanwhile, and the theme may have changed. */
     private fun enteredForeground() {
         schedule?.now()
+        engine?.appActive(true)
         val host = engine?.host ?: return
         host.refreshTheme()
         scope.launch { host.checkSession() }
@@ -316,11 +370,15 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override suspend fun removed(origin: String) {
-        // A check under way is given up first, so nothing writes the files back.
+        // A check or App load under way is given up first, so nothing writes the files back.
         packages?.remove(origin)
+        appPackages.remove(origin)?.remove()
         trusts.remove(origin)?.remove()
+        // The instance stays listed, to be removed again, while any of its files are left.
         withContext(Dispatchers.IO) {
-            for (directory in BuiltInPlatformUi.directories(app, origin)) directory.deleteRecursively()
+            for (directory in BuiltInPlatformUi.directories(app, origin)) {
+                if (!directory.deleteRecursively()) throw IOException("Some of the instance's files are still on the device.")
+            }
         }
     }
 
@@ -350,6 +408,13 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     override fun languageChanged(language: String?) {
         // The host has no screens of its own to translate yet.
+    }
+
+    override suspend fun appsSignedOut(origin: String) {
+        val forgotten = withContext(Dispatchers.IO) { AppStorage.forget(BuiltInPlatformUi.apps(app, origin)) }
+        // What was moved aside and is left goes at the next launch; what could not even be moved stays
+        // where only that account's next sign-in opens it, until the next sign-out or the instance's removal.
+        if (!forgotten) Log.e(TAG, "some of what the Apps saved for an instance is still on the device")
     }
 
     /** Tells the user, over the picker, why the instance did not open. */
