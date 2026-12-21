@@ -520,6 +520,30 @@ class InstanceHostTest {
     }
 
     /**
+     * A sign-out whose start cannot be saved moves nothing aside: an app
+     * stopped before the forget would come back signed in without it.
+     */
+    @Test
+    fun aSignOutWhoseStartCannotBeSavedMovesNothingAside() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        storage.refusesRecords = true
+        var moveAside: Boolean? = null
+        host.signOut(origin) { moveAside = it }
+        assertEquals(false, moveAside)
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertNull(host.session(origin))
+        storage.refusesRecords = false
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        signIn(host)
+        var moved: Boolean? = null
+        host.signOut(origin) { moved = it }
+        assertEquals(true, moved)
+    }
+
+    /**
      * A sign-out that ended without finishing (its scope stopped, its
      * clean-up failed) leaves the instance signed out; signing in again
      * brings a session that works now and at the next launch.

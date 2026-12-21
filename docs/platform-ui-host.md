@@ -516,7 +516,8 @@ before its start finished never becomes a session: the open answers
 for every account's App data on the instance (as the iOS host and the
 Mobile app keep it), so a screen rebuilt meanwhile shows the picker
 rather than Apps the sign-out would miss. Like the iOS host, it saves
-that a sign-out began before step 3, and its launch ends that sign-out. A
+that a sign-out began before step 3 (moving nothing aside when it
+cannot), and its launch ends that sign-out. A
 removal that cannot delete all of the instance's files is refused, and
 the instance stays listed, signed out, to be removed again. A `native`
 App's host calls run on bounded executors of its session's own, sized as
@@ -900,9 +901,13 @@ then answers, and (5) deletes what it moved aside in the background; each
 launch deletes any `accounts-forgotten-*` left. An app that stops at any
 step comes back either signed in with what its Apps saved intact, or
 signed out with leftovers that launch deletes: never signed in with them
-moved aside (the iOS host saves that a sign-out began before step 3, and
-its launch ends that sign-out). A failure in the App clean-up never skips
-the revoke or the forget. The UI shows the signed-out screen on `session.changed`, not
+moved aside. The iOS and Android hosts save that a sign-out began before
+step 3, and their launch ends that sign-out; when they cannot save that,
+they move nothing aside.
+What step 3 did not move (its rename failed, or the host could not save
+the sign-out's start) stays under that account, where only its next sign-in opens
+it, until a later sign-out moves it. A failure in the App clean-up never
+skips the revoke or the forget. The UI shows the signed-out screen on `session.changed`, not
 on the answer. A step the instance cannot take (offline) does not stop
 the host: it still forgets the token. `{ signedOut: false }` means the
 host did not sign out (the user cancelled a prompt of its own, say); the

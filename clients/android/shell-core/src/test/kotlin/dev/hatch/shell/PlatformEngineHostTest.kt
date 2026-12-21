@@ -305,6 +305,20 @@ class PlatformEngineHostTest {
         assertEquals(listOf<Role>(Role.Picker), delegate.started)
     }
 
+    /** The start of a sign-out could not be saved: its Apps still end, but what they kept is not moved aside. */
+    @Test
+    fun aSignOutWhoseStartCannotBeSavedLeavesTheAppDataInPlace() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        var moved = false
+        services.onAppsSignedOut = { moved = true }
+        storage.refusesRecords = true
+        assertEquals(true, engine.obj(HostCall.SessionSignOut)["signedOut"])
+        assertFalse(moved, "App data moved aside with no saved start")
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertNull(storage.tokens[origin])
+    }
+
     /** A widget's size and refresh reach its session; a size that is no whole number of units is refused. */
     @Test
     fun widgetPostsReachTheirSessionAndBadUnitsAreRefused() = runTest {

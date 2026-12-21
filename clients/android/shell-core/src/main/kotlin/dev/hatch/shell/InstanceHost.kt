@@ -284,17 +284,19 @@ class InstanceHost(
      * rebuilt meanwhile starts the picker, not an engine whose Apps the
      * sign-out would miss. The start is saved before [first], so an app that
      * stops on the way comes back signed out, and its launch ends the
-     * sign-out: never signed in with what the Apps saved moved aside.
+     * sign-out: never signed in with what the Apps saved moved aside. Where
+     * the start could not be saved, [first] is told to move nothing aside.
      */
-    suspend fun signOut(origin: String, first: suspend () -> Unit = {}): Unit =
+    suspend fun signOut(origin: String, first: suspend (moveAside: Boolean) -> Unit = {}): Unit =
         leave(origin) {
             signingOutOf.add(origin)
-            index(origin)?.let { instances[it] }?.let { entry ->
-                entry.signingOut = true
-                persist()
-            }
+            val marked =
+                index(origin)?.let { instances[it] }?.let { entry ->
+                    entry.signingOut = true
+                    persist()
+                } ?: false
             try {
-                first()
+                first(marked)
                 signingOut(origin)
             } finally {
                 signingOutOf.remove(origin)

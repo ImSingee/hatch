@@ -242,9 +242,12 @@ class PlatformEngineHost(
      */
     private suspend fun signOut(): Map<String, Any?> {
         val origin = origin ?: return mapOf("signedOut" to false)
-        instances.signOut(origin) {
+        instances.signOut(origin) { moveAside ->
             // Ended already if the engine stopped meanwhile.
             apps?.endAll(AppSessions.Reason.SIGNED_OUT)
+            // The start of the sign-out could not be saved: what the Apps kept stays under the
+            // account (an app stopped before the forget comes back signed in, with it).
+            if (!moveAside) return@signOut
             // A failure here never keeps the session: what is left stays where
             // only that account's next sign-in opens it, or goes at the next launch.
             try {
