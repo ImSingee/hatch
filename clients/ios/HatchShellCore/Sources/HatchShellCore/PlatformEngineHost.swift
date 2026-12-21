@@ -186,7 +186,11 @@ public final class PlatformEngineHost {
             return ["ok": false, "code": "unimplemented", "message": "The platform UI opens Apps itself."]
                 as [String: Any]
         case .appsOpen:
-            guard let request = AppOpenRequest.read(input) else { throw Refusal(message: "apps.open needs an App id.") }
+            // An open the host cannot read names no App it has: answered
+            // as one, as the UI handles every open's answer.
+            guard let request = AppOpenRequest.read(input) else {
+                return AppSessions.answer(AppOpenFailure(AppOpenFailure.notFound, "apps.open needs an App id."))
+            }
             guard let apps else {
                 return AppSessions.answer(AppOpenFailure.signedOut("No App runs here."))
             }

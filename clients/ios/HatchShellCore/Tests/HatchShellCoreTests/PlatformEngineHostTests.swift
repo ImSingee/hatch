@@ -270,6 +270,19 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(launcher.launched.map(\.appId), ["a1"])
     }
 
+    /// An open the host cannot read is answered `not_found`, not refused:
+    /// the UI handles every open's answer the same way.
+    func testAMalformedOpenAnswersNotFound() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        let launcher = AppSessionsTests.Launcher()
+        engine.apps = AppSessions(launcher: launcher, limit: 3) { _, _ in }
+        for input in [[:], ["appId": ""], ["appId": 7]] as [[String: Any]] {
+            let answer = try await object(engine, .appsOpen, input)
+            XCTAssertEqual((answer["error"] as? [String: Any])?["code"] as? String, "not_found", "\(input)")
+        }
+        XCTAssertTrue(launcher.launched.isEmpty)
+    }
+
     func testAnEngineHasItsAnswerBeforeItIsReplaced() async throws {
         let engine = engine(.signedIn(origin: origin))
         await engine.reply(

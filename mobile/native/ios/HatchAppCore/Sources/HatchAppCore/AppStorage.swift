@@ -36,16 +36,36 @@ public enum AppStorage {
         return !left
     }
 
-    /// Deletes what a sign-out moved aside but could not delete (the app
-    /// stopped, or the deletion failed), and nothing else: at launch, before
-    /// any App opens.
-    public static func deleteForgotten(_ instanceDirectory: URL) {
+    /// Moves what Apps saved for the instance, every account's, out of any
+    /// account's reach in one rename, without deleting it: a sign-out does
+    /// this while the UI waits, and `deleteForgotten` deletes it later.
+    /// False when it could not be moved (it stays where only that account's
+    /// next sign-in opens it).
+    @discardableResult
+    public static func moveAside(_ instanceDirectory: URL) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let files = FileManager.default
-        guard let names = try? files.contentsOfDirectory(atPath: instanceDirectory.path) else { return }
+        let all = instanceDirectory.appendingPathComponent(accounts)
+        guard files.fileExists(atPath: all.path) else { return true }
+        let forgotten = instanceDirectory.appendingPathComponent("\(forgottenPrefix)\(UUID().uuidString)")
+        return (try? files.moveItem(at: all, to: forgotten)) != nil
+    }
+
+    /// Deletes what sign-outs moved aside (after the sign-out, or at the
+    /// next launch when the app stopped first or the deletion failed), and
+    /// nothing else. False when some of it is left.
+    @discardableResult
+    public static func deleteForgotten(_ instanceDirectory: URL) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let files = FileManager.default
+        guard files.fileExists(atPath: instanceDirectory.path) else { return true }
+        guard let names = try? files.contentsOfDirectory(atPath: instanceDirectory.path) else { return false }
+        var left = false
         for name in names where name.hasPrefix(forgottenPrefix) {
-            try? files.removeItem(at: instanceDirectory.appendingPathComponent(name))
+            if (try? files.removeItem(at: instanceDirectory.appendingPathComponent(name))) == nil { left = true }
         }
+        return !left
     }
 }

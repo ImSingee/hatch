@@ -12,7 +12,7 @@ import UIKit
 /// and starts the right one ("One instance per engine").
 @MainActor
 final class ShellController: UIViewController, InstanceHostDelegate, ShellServices, PushOpening {
-    private static let log = Logger(subsystem: "app.hatch.mobile", category: "shell")
+    nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "shell")
     private static let foldLog = Logger(subsystem: "app.hatch.mobile", category: "window")
 
     private let transport = URLSessionTransport()
@@ -76,12 +76,25 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         instances.delegate = self
         // Before anything opens an instance's files.
         directories.migrate(instances.origins)
-        // What a sign-out moved aside and could not delete (the app stopped
-        // midway): only those, so it runs beside the first screen.
-        let instancesRoot = directories.instancesRoot
+        // What a sign-out moved aside and did not delete (the app stopped
+        // first, or the deletion failed): only those, so it runs beside the
+        // first screen.
+        let directories = directories
         Task.detached(priority: .utility) {
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: instancesRoot.path)) ?? []
-            for name in names { AppStorage.deleteForgotten(instancesRoot.appendingPathComponent(name)) }
+            let files = FileManager.default
+            let instances = (try? files.contentsOfDirectory(atPath: directories.instancesRoot.path)) ?? []
+            for name in instances { AppStorage.deleteForgotten(directories.instancesRoot.appendingPathComponent(name)) }
+            let apps = directories.caches.appendingPathComponent("Apps", isDirectory: true)
+            for name in (try? files.contentsOfDirectory(atPath: apps.path)) ?? [] {
+                Self.deleteForgottenCaches(apps.appendingPathComponent(name, isDirectory: true))
+            }
+        }
+        // A sign-out the app stopped in: its instance has no session (the
+        // picker shows it signed out), and it ends now.
+        for origin in instances.interruptedSignOuts {
+            Task { [weak self] in
+                await self?.instances.signOut(origin: origin) { self?.appsSignedOut(origin) }
+            }
         }
         if let grant = BuiltInPlatformUI.grant.flatMap({ try? StrictJSON.read($0) }),
             let hostGrant = try? PlatformUiGrant(reading: grant)
@@ -537,6 +550,17 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         PushController.shared.removeDelivered(for: origin)
     }
 
+    func instanceHost(signedOut origin: String) {
+        let instance = directories.instance(origin)
+        let apps = directories.apps(origin)
+        Task.detached(priority: .utility) {
+            if !AppStorage.deleteForgotten(instance) {
+                Self.log.error("some of what Apps saved for a signed-out account is left until the next launch")
+            }
+            Self.deleteForgottenCaches(apps)
+        }
+    }
+
     func instanceHost(expired origin: String) {
         pushStates[origin] = nil
         opens.drop(for: origin)
@@ -601,15 +625,34 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         return true
     }
 
+    /// Moves what every account's Apps saved for the instance, and NSH's
+    /// caches for them, out of reach in a rename each: the UI waits for the
+    /// sign-out, so the deletion comes after it (`instanceHost(signedOut:)`).
     func appsSignedOut(_ origin: String) {
         // Each account has its own storage, so another account never finds
         // it even if this fails.
-        if !AppStorage.forget(directories.instance(origin)) {
-            Self.log.error("could not delete what Apps saved for a signed-out account")
+        if !AppStorage.moveAside(directories.instance(origin)) {
+            Self.log.error("could not move aside what Apps saved for a signed-out account")
         }
-        // And what NSH cached for every account's Apps there.
-        try? FileManager.default.removeItem(
-            at: directories.apps(origin).appendingPathComponent("engine", isDirectory: true))
+        let engine = directories.apps(origin).appendingPathComponent("engine", isDirectory: true)
+        if FileManager.default.fileExists(atPath: engine.path) {
+            let aside = directories.apps(origin).appendingPathComponent(
+                "\(Self.forgottenCaches)\(UUID().uuidString)", isDirectory: true)
+            if (try? FileManager.default.moveItem(at: engine, to: aside)) == nil {
+                try? FileManager.default.removeItem(at: engine)
+            }
+        }
+    }
+
+    nonisolated private static let forgottenCaches = "engine-forgotten-"
+
+    /// Deletes the App caches sign-outs moved aside in `appsDirectory`.
+    nonisolated private static func deleteForgottenCaches(_ appsDirectory: URL) {
+        let files = FileManager.default
+        for name in (try? files.contentsOfDirectory(atPath: appsDirectory.path)) ?? []
+        where name.hasPrefix(forgottenCaches) {
+            try? files.removeItem(at: appsDirectory.appendingPathComponent(name))
+        }
     }
 
     func languageChanged(_ language: String?) {

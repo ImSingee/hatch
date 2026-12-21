@@ -103,6 +103,8 @@ final class RecordingDelegate: InstanceHostDelegate {
         signOutTokens.append(token)
         try? await signingOut?.wait()
     }
+    var signOutsEnded: [String] = []
+    func instanceHost(signedOut origin: String) { signOutsEnded.append(origin) }
     var expired: [String] = []
     func instanceHost(expired origin: String) { expired.append(origin) }
     func instanceHost(replaced origin: String) { log.append("replaced \(origin)") }

@@ -37,6 +37,9 @@ public protocol InstanceHostDelegate: AnyObject {
     /// `token` is nil when the stored session could not be read: the push
     /// key goes all the same.
     func instanceHost(willSignOut origin: String, token: String?) async
+    /// A sign-out ended: what it moved aside can be deleted, in the
+    /// background.
+    func instanceHost(signedOut origin: String)
     /// The instance refused the session: its push key goes, as the device
     /// registration went with the session.
     func instanceHost(expired origin: String)
@@ -64,6 +67,9 @@ public final class InstanceHost {
         var origin: String
         var user: HostUser?
         var expired: Bool
+        /// A sign-out began and has not ended: the instance has no session
+        /// until one ends, at the latest at the next launch.
+        var signingOut: Bool?
     }
 
     struct Saved: Codable, Equatable {
@@ -162,7 +168,8 @@ public final class InstanceHost {
 
     /// The instance's session: its token and user, while it has one.
     public func session(for origin: String) -> (token: String, user: HostUser)? {
-        guard signOuts[origin] == nil, let at = index(origin), !saved.instances[at].expired, let user = saved.instances[at].user,
+        guard signOuts[origin] == nil, let at = index(origin), !saved.instances[at].expired,
+            saved.instances[at].signingOut != true, let user = saved.instances[at].user,
             let token = storage.token(for: origin), SessionToken.isValid(token)
         else { return nil }
         return (token, user)
@@ -194,12 +201,20 @@ public final class InstanceHost {
         return true
     }
 
+    /// Instances whose sign-out the app stopped in: the launch ends them.
+    public var interruptedSignOuts: [String] {
+        saved.instances.filter { $0.signingOut == true }.map(\.origin)
+    }
+
     /// Signs out of `origin` as `session.signOut` does: `cleanUp` (the App
-    /// sessions end and what Apps saved is deleted), the push registration,
-    /// then the session on the instance (offline, it forgets the session
-    /// anyway). The instance stays saved, signed out. From its start until
-    /// it returns, no engine gets the session (a screen rebuilt meanwhile
-    /// starts the picker) and a sign-in to the instance waits.
+    /// sessions end and what Apps saved is moved aside), the push
+    /// registration, then the session on the instance (offline, it forgets
+    /// the session anyway). The instance stays saved, signed out. From its
+    /// start until it returns, no engine gets the session (a screen rebuilt
+    /// meanwhile starts the picker) and a sign-in to the instance waits.
+    /// The start is saved before anything is cleaned up, so an app that
+    /// stops on the way comes back signed out, and its launch ends the
+    /// sign-out: never signed in with what the Apps saved moved aside.
     public func signOut(origin: String, cleanUp: @escaping @MainActor () async -> Void = {}) async {
         let previous = signOuts[origin]
         let signOut = Task { [weak self] in
@@ -214,6 +229,10 @@ public final class InstanceHost {
     private func signingOut(_ origin: String, cleanUp: @MainActor () async -> Void) async {
         // A sign-in to it under way would land after the sign-out.
         if let attempt, attempt.origin == origin { cancelSignIn(attempt.id) }
+        if let at = index(origin) {
+            saved.instances[at].signingOut = true
+            persist()
+        }
         await cleanUp()
         // A session that cannot be read (the Keychain failed) is not revoked,
         // but this device forgets it all the same.
@@ -229,14 +248,16 @@ public final class InstanceHost {
         if let at = index(origin) {
             saved.instances[at].user = nil
             saved.instances[at].expired = false
+            saved.instances[at].signingOut = nil
             persist()
         }
+        delegate?.instanceHost(signedOut: origin)
     }
 
     // MARK: - The picker's calls
 
     private func shown(_ entry: Entry) -> [String: Any] {
-        let signedIn = storage.token(for: entry.origin) != nil && !entry.expired
+        let signedIn = storage.token(for: entry.origin) != nil && !entry.expired && entry.signingOut != true
         return [
             "origin": entry.origin,
             "user": signedIn ? (entry.user?.json ?? NSNull()) : NSNull(),

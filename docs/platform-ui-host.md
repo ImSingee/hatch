@@ -480,8 +480,8 @@ per view, gone with the view, so a stopped or crashed session leaves
 nothing on disk for the next), signed in with a handoff of its own and
 kept on the App's page. A runner that ends before its open finished (a
 page that crashed as it loaded) never becomes a session: the open answers
-`package_unavailable`. What a sign-out moved aside and could not delete
-(the app stopped midway) goes at the next launch. It runs 3 sessions on a phone and 6 on a tablet: an
+`package_unavailable`. What a sign-out moves aside goes in the background
+after it, or at the next launch if the app stopped first. It runs 3 sessions on a phone and 6 on a tablet: an
 open past that ends the one shown least recently (`evicted`). A session
 off screen, or with the app in the background, for the user's background
 minutes ends with `closed`, as does a `web` App whose page lands on the
@@ -893,19 +893,26 @@ is not `null` wins over `signedOut`. The host owns the session, so the UI
 never calls the instance's sign-out itself. Me offers Sign out with this
 capability, once the user confirms. A host that signs out:
 
-1. ends every App and widget session it runs for this engine, sending
-   `apps.closed` with `signed_out` for each, and deletes what Apps saved
-   on this device for the instance (every account's);
-2. drops this device's push registration (`UnregisterDevice`), as the
-   Mobile app does;
-3. revokes the session on the instance (`POST /api/auth/sign-out` with
-   the token);
-4. forgets the token and sends `session.changed` with `null`;
+1. blocks at once: from here until the token is forgotten it gives no
+   engine the session, and no sign-in to the instance or App open
+   begins (a screen rebuilt meanwhile starts the picker);
+2. ends every App and widget session it runs for this engine, sending
+   `apps.closed` with `signed_out` for each;
+3. moves what Apps saved on this device for the instance (every
+   account's) aside in one rename, into `accounts-forgotten-*`, without
+   deleting it: the UI waits only 30 seconds;
+4. drops this device's push registration (`UnregisterDevice`), as the
+   Mobile app does, revokes the session on the instance
+   (`POST /api/auth/sign-out` with the token), forgets the token and
+   sends `session.changed` with `null`;
 
-then answers. From step 1 until the token is forgotten, the host gives no
-engine the session and begins no sign-in to that instance: a screen
-rebuilt meanwhile starts the picker, so no App opens, or saves, between
-the deletion and the end of the sign-out. The UI shows the signed-out screen on `session.changed`, not
+then answers, and (5) deletes what it moved aside in the background; each
+launch deletes any `accounts-forgotten-*` left. An app that stops at any
+step comes back either signed in with what its Apps saved intact, or
+signed out with leftovers that launch deletes: never signed in with them
+moved aside (the iOS host saves that a sign-out began before step 3, and
+its launch ends that sign-out). A failure in the App clean-up never skips
+the revoke or the forget. The UI shows the signed-out screen on `session.changed`, not
 on the answer. A step the instance cannot take (offline) does not stop
 the host: it still forgets the token. `{ signedOut: false }` means the
 host did not sign out (the user cancelled a prompt of its own, say); the
@@ -1042,8 +1049,8 @@ as it is, unchecked. Answer
 
 `hatch.host.instances.remove` (capability `instances`). Request
 `{ origin: string }`. With a session there, the host first signs out as
-`session.signOut` does (steps 2 and 3: the push registration, then the
-session on the instance; offline, it forgets the session anyway). It
+`session.signOut` does (step 4: the push registration, then the session
+on the instance; offline, it forgets the session anyway). It
 cancels a sign-in under way to that instance, forgets the instance with
 its session, its cached platform UI package and the platform UI's storage
 for that origin, and answers `{ removed: boolean }` (`false`: it was not
@@ -1882,6 +1889,10 @@ Not in this slice:
   widgets (1.2), push (1.3), links (1.6) and camera capture so far, and the desktop host
   (`clients/desktop`) the picker and sign-in (the Expo and Tauri apps will
   not host the platform UI);
+- in the iOS and Android hosts, a native App's host calls under way
+  finish after its session closes, and a running native App whose
+  release key is revoked keeps running until it closes (the next open
+  refuses its package);
 - choosing or downloading files in a web App on Android: its web view
   opens no file chooser and starts no download;
 - web widgets in Android's web view (checked in iOS's and macOS's);

@@ -358,6 +358,41 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertNil(host.session(for: Self.origin))
     }
 
+    /// The start of a sign-out is saved before anything is cleaned up: an
+    /// app stopped on the way comes back with the instance signed out, never
+    /// signed in with its Apps' data moved aside, and its launch ends the
+    /// sign-out.
+    func testASignOutTheAppStoppedInEndsAtTheNextLaunch() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        XCTAssertEqual(host.launchRole, .signedIn(origin: Self.origin))
+        // Stopped after the clean-up, at its push step.
+        let gate = Gate()
+        delegate.signingOut = gate
+        var cleaned = false
+        let stopped = Task { await host.signOut(origin: Self.origin) { cleaned = true } }
+        await gate.waiting()
+        XCTAssertTrue(cleaned)
+        // The next launch reads what was saved.
+        delegate.signingOut = nil
+        let relaunched = self.host()
+        XCTAssertEqual(relaunched.interruptedSignOuts, [Self.origin])
+        XCTAssertNil(relaunched.session(for: Self.origin))
+        XCTAssertEqual(relaunched.launchRole, .picker)
+        let listed = (relaunched.list()["instances"] as! [[String: Any]])[0]
+        XCTAssertTrue(listed["user"] is NSNull)
+        await relaunched.signOut(origin: Self.origin)
+        XCTAssertEqual(relaunched.interruptedSignOuts, [])
+        XCTAssertEqual(instance.revoked, ["token-1"])
+        XCTAssertNil(storage.tokens[Self.origin])
+        XCTAssertEqual(delegate.signOutsEnded, [Self.origin])
+        XCTAssertEqual(self.host().interruptedSignOuts, [])
+        gate.open()
+        await stopped.value
+    }
+
     func testASignOutWhoseSessionCannotBeReadStillForgetsIt() async throws {
         let host = host()
         _ = await host.add(Self.origin)
