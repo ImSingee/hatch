@@ -6,6 +6,7 @@
  * Also: the instance origin and the links a chat may open, as NSH's own
  * `URL` writes them (the runtime the UI ships on, not Node's).
  */
+import type { ReservedRegion } from 'nsh';
 import { expect, open, test } from 'nsh/test';
 import type { App, OpenOptions, StubRequest, StubResponse } from 'nsh/test';
 import { openableLink } from './core/links';
@@ -869,13 +870,18 @@ test('gives the controls of an iPad window the corner, not a column', async () =
     kind: 'occlusion',
     bounds: { origin: { x: 0, y: 0 }, size: { width: 834, height: 32 } },
   } as const;
-  const windowed = (width: number) =>
+  // On an iPad held sideways NSH reports that bar as if held upright.
+  const statusBarSideways = {
+    kind: 'occlusion',
+    bounds: { origin: { x: 0, y: 0 }, size: { width: 32, height: 834 } },
+  } as const;
+  const windowed = (width: number, bar = statusBar as ReservedRegion) =>
     open('./main.tsx', {
       platform: 'ios',
       width,
       height: 950,
       safeArea: { top: 10, bottom: 10, left: 66 },
-      reservedRegions: [statusBar, controls],
+      reservedRegions: [bar, controls],
       network: network(),
       host: host([]),
     });
@@ -888,6 +894,10 @@ test('gives the controls of an iPad window the corner, not a column', async () =
   await wide.waitFor('text:Harvest log');
   // The page beside the sidebar is nowhere near the controls.
   expect(wide.layout('label:Search Apps')!.x).toBeLessThan(240 + 66);
+
+  const sideways = await windowed(900, statusBarSideways);
+  await sideways.waitFor('label:Apps');
+  expect(sideways.layout('label:Apps')!.x).toBeLessThan(21);
 
   // Narrow: the page's bar makes room and its title goes below, at the
   // page's own margin; the tab bar has the whole width.

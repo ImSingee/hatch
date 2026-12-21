@@ -20,18 +20,20 @@ const BAR = 44;
 function controlsBottom(): number | null {
   const { top, left } = safeArea();
   if (left <= 0) return null;
-  let bottom: number | null = null;
+  // Of the regions inside the inset, the one that reaches furthest in is
+  // what the inset clears: the controls, or something down the side. The
+  // status bar is no guide: across the display it is not inside, and on an
+  // iPad held sideways NSH reports it down the left edge.
+  let reach = 0;
+  let bottom = 0;
   for (const { kind, bounds } of reservedRegions()) {
-    // The controls are inside the inset they cause; the status bar, across
-    // the display, is not.
     if (kind !== 'occlusion') continue;
-    if (bounds.origin.x + bounds.size.width > left) continue;
-    const end = bounds.origin.y + bounds.size.height;
-    // Something down the side: the whole inset stays clear.
-    if (end > top + BAR) return null;
-    bottom = Math.max(bottom ?? end, end);
+    const right = bounds.origin.x + bounds.size.width;
+    if (right > left || right <= reach) continue;
+    reach = right;
+    bottom = bounds.origin.y + bounds.size.height;
   }
-  return bottom;
+  return reach > 0 && bottom <= top + BAR ? bottom : null;
 }
 
 /** The surface's side insets that run its whole height (reactive): the safe
