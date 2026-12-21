@@ -162,6 +162,10 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             scope.launch { WebProfiles.ready(app) }
             false
         }
+        // A sign-out the app stopped in: the instance shows signed out until this ends it.
+        for (origin in instances.interruptedSignOuts) {
+            scope.launch { instances.signOut(origin) { appsSignedOut(origin) } }
+        }
         // What a sign-out moved aside and did not delete (it failed, or the app stopped first).
         scope.launch(Dispatchers.IO) {
             for (instance in File(app.filesDir, "apps").listFiles(File::isDirectory).orEmpty()) {

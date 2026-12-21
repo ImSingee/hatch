@@ -488,6 +488,37 @@ class InstanceHostTest {
         assertEquals("token-2", storage.tokens[origin])
     }
 
+    /**
+     * An app that stops after the sign-out began moving the Apps' data aside
+     * comes back signed out, never signed in with that data gone: the start
+     * is saved first, and the launch ends the sign-out.
+     */
+    @Test
+    fun aSignOutTheAppStoppedInComesBackSignedOutAndEndsAtLaunch() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        // The app stops while the Apps' data is being moved aside.
+        val signingOut = launch { host.signOut(origin) { CompletableDeferred<Unit>().await() } }
+        runCurrent()
+        signingOut.cancel()
+
+        val launched = host()
+        assertNull(launched.session(origin))
+        assertEquals(Role.Picker, launched.launchRole)
+        assertNull(listed(launched).single()["user"])
+        assertEquals(listOf(origin), launched.interruptedSignOuts)
+        assertEquals(emptyList<String>(), instance.revoked)
+
+        var cleanedUp = false
+        launched.signOut(origin) { cleanedUp = true }
+        assertTrue(cleanedUp)
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertNull(storage.tokens[origin])
+        assertEquals(emptyList<String>(), host().interruptedSignOuts)
+    }
+
     private fun holdRevoking(token: String): CompletableDeferred<Unit> {
         val gate = CompletableDeferred<Unit>()
         http.hold = { if (path(it) == "/api/auth/sign-out" && it.headers["authorization"] == "Bearer $token") gate.await() }

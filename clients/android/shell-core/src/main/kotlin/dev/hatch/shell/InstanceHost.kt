@@ -73,7 +73,8 @@ class InstanceHost(
     /** Plain `http://` on loopback (development builds only). */
     private val allowLoopbackHttp: Boolean,
 ) {
-    private class Entry(val origin: String, var user: HostUser?, var expired: Boolean)
+    /** [signingOut]: a sign-out of it began and did not end (the app stopped): it has no session, and the launch ends it. */
+    private class Entry(val origin: String, var user: HostUser?, var expired: Boolean, var signingOut: Boolean = false)
 
     private class Attempt(val id: String, val origin: String)
 
@@ -175,7 +176,7 @@ class InstanceHost(
             }
             // Another entry for a saved instance names the same session and directories: it goes.
             if (index(origin) != null) continue
-            instances.add(Entry(origin, user(entry["user"]), entry["expired"] == true))
+            instances.add(Entry(origin, user(entry["user"]), entry["expired"] == true, entry["signingOut"] == true))
         }
         unread = kept
         current = (saved["current"] as? String)?.takeIf { index(it) != null }
@@ -196,7 +197,10 @@ class InstanceHost(
             mapOf(
                 "version" to VERSION,
                 "instances" to
-                    instances.map { mapOf("origin" to it.origin, "user" to it.user?.json, "expired" to it.expired) } + unread,
+                    instances.map { entry ->
+                        val saved = mapOf("origin" to entry.origin, "user" to entry.user?.json, "expired" to entry.expired)
+                        if (entry.signingOut) saved + ("signingOut" to true) else saved
+                    } + unread,
                 "current" to current,
             )
         return storage.saveRecords(Json.stringify(saved).toByteArray())
@@ -236,7 +240,7 @@ class InstanceHost(
     fun session(origin: String): Pair<String, HostUser>? {
         if (origin in signingOutOf) return null
         val entry = index(origin)?.let { instances[it] } ?: return null
-        if (entry.expired) return null
+        if (entry.expired || entry.signingOut) return null
         val user = entry.user ?: return null
         val token = storage.token(origin)?.takeIf { SessionToken.isValid(it) } ?: return null
         return token to user
@@ -267,17 +271,28 @@ class InstanceHost(
         return true
     }
 
+    /** Instances whose sign-out the app stopped in: the launch ends them. */
+    val interruptedSignOuts: List<String>
+        get() = instances.filter { it.signingOut }.map { it.origin }
+
     /**
-     * Signs out of [origin] as `session.signOut` does: [first] (what the
-     * session's Apps kept goes), then the push registration, then the
-     * session on the instance (offline, it forgets the session anyway). The
-     * instance stays saved, signed out. From the start no engine gets the
-     * session ([session] answers null), so a screen rebuilt meanwhile starts
-     * the picker, not an engine whose Apps the sign-out would miss.
+     * Signs out of [origin] as `session.signOut` does: [first] (the App
+     * sessions end and what their Apps saved is moved aside), then the push
+     * registration, then the session on the instance (offline, it forgets
+     * the session anyway). The instance stays saved, signed out. From the
+     * start no engine gets the session ([session] answers null), so a screen
+     * rebuilt meanwhile starts the picker, not an engine whose Apps the
+     * sign-out would miss. The start is saved before [first], so an app that
+     * stops on the way comes back signed out, and its launch ends the
+     * sign-out: never signed in with what the Apps saved moved aside.
      */
     suspend fun signOut(origin: String, first: suspend () -> Unit = {}): Unit =
         leave(origin) {
             signingOutOf.add(origin)
+            index(origin)?.let { instances[it] }?.let { entry ->
+                entry.signingOut = true
+                persist()
+            }
             try {
                 first()
                 signingOut(origin)
@@ -304,13 +319,14 @@ class InstanceHost(
         val entry = index(origin)?.let { instances[it] } ?: return
         entry.user = null
         entry.expired = false
+        entry.signingOut = false
         persist()
     }
 
     // The picker's calls
 
     private fun shown(entry: Entry): Map<String, Any?> {
-        val signedIn = storage.token(entry.origin) != null && !entry.expired
+        val signedIn = storage.token(entry.origin) != null && !entry.expired && !entry.signingOut
         return mapOf("origin" to entry.origin, "user" to if (signedIn) entry.user?.json else null, "expired" to entry.expired)
     }
 
