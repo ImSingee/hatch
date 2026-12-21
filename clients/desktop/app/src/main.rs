@@ -20,7 +20,7 @@ mod paths;
 mod platform;
 mod shell;
 
-use hatch_desktop_core::host::{Host, HostInfo, START_TIMEOUT, UiPackages};
+use hatch_desktop_core::host::{Host, HostApps, HostInfo, START_TIMEOUT, UiPackages};
 use hatch_desktop_core::instance::Instances;
 use hatch_desktop_core::store::{Credentials, InstanceStore, MemoryCredentials};
 use hatch_desktop_core::ui_packages::PlatformUiPackages;
@@ -119,6 +119,11 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         Duration::from_secs(5),
     );
     let root = paths.root().to_owned();
+    let (app_data, app_packages, app_cache) = (
+        paths.app_data_root(),
+        paths.app_packages_root(),
+        paths.app_cache_root(),
+    );
     let host = Host::new(
         DesktopShell::new(paths, smoke.clone()),
         instances,
@@ -131,6 +136,14 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         }),
     );
     DesktopShell::bind(&host);
+    if let Some(runner) = platform::apps_runner(&host) {
+        host.serve_apps(HostApps {
+            runner,
+            data: app_data,
+            packages: app_packages,
+            cache: app_cache,
+        });
+    }
     let mut code = platform::run(host);
     // Tasks still under way may write the list: they end before the lock
     // goes, and the lock before its directory (Windows removes no open file).

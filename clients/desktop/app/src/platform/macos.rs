@@ -4,7 +4,7 @@
 use crate::builtin;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
-use hatch_desktop_core::host::EngineStart;
+use hatch_desktop_core::host::{EngineStart, Role};
 use hatch_desktop_core::store::Credentials;
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::Retained;
@@ -67,6 +67,10 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
                 ..AppOptions::default()
             },
         );
+        // Only a signed-in engine shows App sessions.
+        if matches!(start.role, Role::SignedIn { .. }) {
+            super::macos_apps::register_surface(&view);
+        }
         view.load(bundle.into());
         shown.window.setContentView(Some(&view.view()));
         shown.engine = Some(view);

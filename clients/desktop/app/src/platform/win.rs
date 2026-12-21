@@ -75,6 +75,14 @@ fn main_hwnd() -> Option<HWND> {
     }
 }
 
+/// App sessions are not shown on Windows yet: the host lists no App
+/// capability here.
+pub fn apps_runner(
+    _host: &Arc<DesktopHost>,
+) -> Option<Arc<dyn hatch_desktop_core::apps::sessions::Runner>> {
+    None
+}
+
 pub fn on_main(f: Work) {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(f);
     if let Some(hwnd) = main_hwnd() {

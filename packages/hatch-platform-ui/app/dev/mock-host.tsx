@@ -402,9 +402,11 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
     async signOut() {
       const now = session;
       if (!now) return { signedOut: true };
-      // In a host's order: this device's push first (the harness has no
+      // In a host's order: every session first (the harness keeps no App
+      // data to delete), then this device's push (the harness has no
       // registration of its own, so turning push off stands for it), then
-      // the token on the instance, then every session, then the sign-in.
+      // the token on the instance, then the sign-in.
+      closeEverySession();
       push = { enabled: false, permission: push.permission };
       for (const listener of pushListeners) listener(push);
       // Revokes the token, as a host does before it forgets it, within
@@ -412,7 +414,6 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
       // session anyway, as a host does offline.
       if (!(await revokeSession(now.origin, now.token, REVOKE_DEADLINE_MS)))
         console.warn('platform-ui dev: the instance did not revoke the token');
-      closeEverySession();
       session = null;
       harness.forget(now.origin);
       for (const listener of listeners) listener(null);

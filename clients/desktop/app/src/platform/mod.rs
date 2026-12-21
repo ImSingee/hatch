@@ -14,11 +14,17 @@
 //! - `credentials(service)`: the system's credential store.
 //! - `quit(code)`: ends the run loop; `run` returns `code`.
 //! - `fatal(message)`: tells the person the app cannot start.
+//! - `apps_runner(host)`: what runs App sessions, where the platform shows
+//!   them (`None`: the host lists no App capability).
 
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::*;
+#[cfg(target_os = "macos")]
+mod macos_apps;
+#[cfg(target_os = "macos")]
+pub use macos_apps::apps_runner;
 
 #[cfg(windows)]
 mod win;

@@ -1051,6 +1051,15 @@ impl<S: Shell> Host<S> {
         );
     }
 
+    /// The platform ended App session `session` itself (its page crashed,
+    /// a web App landed on the sign-in page): the UI hears why. Any thread.
+    pub fn app_ended(&self, session: &str, reason: Ended) {
+        let apps = self.state().apps.clone();
+        if let Some((_, sessions)) = apps {
+            sessions.end(session, reason);
+        }
+    }
+
     /// The App sessions on screen now, as the platform sees them. Any
     /// thread.
     pub fn apps_visible(&self, visible: &HashSet<String>) {

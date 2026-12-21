@@ -1,0 +1,607 @@
+//! App sessions on macOS (`apps.open`, `apps.attach`): a `native` App runs
+//! in an NSH view of its own, a `web` App in a `WKWebView` with a store
+//! nothing keeps. Each session's view lives here, on the main thread, and
+//! is shown in the `HatchAppSurface` component of the view id the platform
+//! UI attaches it to; a component that goes away only takes the view out
+//! of the window, and the session keeps running.
+
+use crate::shell::DesktopHost;
+use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
+use hatch_desktop_core::apps::catalog::HOST_CALLS;
+use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
+use hatch_desktop_core::apps::web::{Decision, NavigationType, WebSurface};
+use hatch_desktop_core::apps::{OpenFailure, Runtime};
+use nsh_engine::HostChannel;
+use nsh_platform_macos::objc2::rc::{Allocated, Retained};
+use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol};
+use nsh_platform_macos::objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+};
+use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
+use nsh_platform_macos::objc2_foundation::{NSData, NSRect, NSString, NSURL};
+use nsh_platform_macos::{
+    AppOptions, AppView, CacheLocation, CacheOptions, ComponentContext, FocusDirection, Limits,
+    NativeComponent,
+};
+use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::{Arc, Weak};
+
+// WebKit, for the web Apps' views (NSH loads it only for its own).
+#[link(name = "WebKit", kind = "framework")]
+unsafe extern "C" {}
+
+/// The runner the host's App sessions use on this machine.
+pub fn apps_runner(host: &Arc<DesktopHost>) -> Option<Arc<dyn Runner>> {
+    Some(Arc::new(MacRunner {
+        host: Arc::downgrade(host),
+    }))
+}
+
+struct MacRunner {
+    host: Weak<DesktopHost>,
+}
+
+/// A session's view.
+enum Shown {
+    Native {
+        view: Rc<AppView>,
+        channel: HostChannel,
+    },
+    Web {
+        web: Retained<AnyObject>,
+        _delegate: Retained<WebDelegate>,
+    },
+}
+
+impl Shown {
+    fn view(&self) -> Retained<NSView> {
+        match self {
+            Shown::Native { view, .. } => view.view(),
+            // SAFETY: a WKWebView is an NSView.
+            Shown::Web { web, .. } => unsafe { Retained::cast_unchecked(web.clone()) },
+        }
+    }
+
+    fn stop(&self) {
+        let view = self.view();
+        view.removeFromSuperview();
+        match self {
+            Shown::Native { view, .. } => view.stop(),
+            Shown::Web { web, .. } => {
+                // SAFETY: WebKit's documented API; the delegate goes with
+                // the session.
+                unsafe {
+                    let _: () = msg_send![&**web, stopLoading];
+                    let _: () =
+                        msg_send![&**web, setNavigationDelegate: std::ptr::null::<AnyObject>()];
+                    let _: () = msg_send![&**web, setUIDelegate: std::ptr::null::<AnyObject>()];
+                }
+            }
+        }
+    }
+}
+
+/// What the main thread keeps: the sessions' views, the surfaces the
+/// platform UI shows, and which session each surface shows.
+#[derive(Default)]
+struct Apps {
+    host: Option<Weak<DesktopHost>>,
+    sessions: HashMap<String, Shown>,
+    /// Each mounted `HatchAppSurface`'s container, by view id.
+    surfaces: HashMap<String, Retained<NSView>>,
+    /// The session each view id shows, or is to show once its surface
+    /// mounts.
+    shows: HashMap<String, String>,
+}
+
+thread_local! {
+    static APPS: RefCell<Apps> = RefCell::default();
+}
+
+fn on_main(f: impl FnOnce(MainThreadMarker) + Send + 'static) {
+    super::on_main(Box::new(move || {
+        f(MainThreadMarker::new().expect("the main thread"))
+    }));
+}
+
+impl Runner for MacRunner {
+    fn runtimes(&self) -> &[Runtime] {
+        &[Runtime::Native, Runtime::Web]
+    }
+
+    fn start_native(&self, start: NativeStart, started: Started) {
+        let host = self.host.clone();
+        on_main(move |mtm| {
+            APPS.with_borrow_mut(|apps| apps.host = Some(host));
+            let session = start.session.clone();
+            match native(mtm, start) {
+                Ok(shown) => {
+                    APPS.with_borrow_mut(|apps| apps.sessions.insert(session, shown));
+                    started(Ok(()));
+                }
+                Err(why) => started(Err(OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, why))),
+            }
+        });
+    }
+
+    fn start_web(&self, start: WebStart, started: Started) {
+        let host = self.host.clone();
+        on_main(move |mtm| {
+            APPS.with_borrow_mut(|apps| apps.host = Some(host));
+            let session = start.session.clone();
+            let shown = web(mtm, start, started);
+            APPS.with_borrow_mut(|apps| apps.sessions.insert(session, shown));
+        });
+    }
+
+    fn stop(&self, session: &str) {
+        let session = session.to_owned();
+        on_main(move |_| {
+            let shown = APPS.with_borrow_mut(|apps| {
+                apps.shows.retain(|_, s| *s != session);
+                apps.sessions.remove(&session)
+            });
+            if let Some(shown) = shown {
+                shown.stop();
+            }
+            report_visible();
+        });
+    }
+
+    fn attach(&self, session: &str, view_id: &str, reply: Box<dyn FnOnce(bool) + Send>) {
+        let (session, view_id) = (session.to_owned(), view_id.to_owned());
+        on_main(move |_| {
+            let runs = APPS.with_borrow_mut(|apps| {
+                if !apps.sessions.contains_key(&session) {
+                    return false;
+                }
+                // A session shows in one view: the one attached last.
+                apps.shows.retain(|_, s| *s != session);
+                apps.shows.insert(view_id.clone(), session.clone());
+                true
+            });
+            if runs {
+                mount(&view_id);
+            }
+            reply(runs);
+        });
+    }
+
+    fn send(&self, session: &str, name: &str, data: Value) {
+        let (session, name) = (session.to_owned(), name.to_owned());
+        on_main(move |_| {
+            APPS.with_borrow(|apps| {
+                if let Some(Shown::Native { channel, .. }) = apps.sessions.get(&session)
+                    && let Err(why) = channel.send(name.clone(), data)
+                {
+                    log::warn!("hatch: {name} did not reach App session {session}: {why}");
+                }
+            });
+        });
+    }
+}
+
+/// Starts a native App: its package's bundle under the grant of its
+/// catalog, its own storage and caches, and a channel that answers only
+/// its bridge's calls.
+fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
+    let channel = HostChannel::new();
+    channel.set_params(start.params);
+    for name in HOST_CALLS {
+        let bridge = start.bridge.clone();
+        channel.handle(name, move |call| {
+            let name = call.name().to_owned();
+            let data = call.data().clone();
+            bridge.call(&name, &data, Box::new(move |answer| call.resolve(answer)));
+        });
+    }
+    let mut bundle = start
+        .loaded
+        .bundle
+        .clone()
+        .with_app_id(Some(&start.nsh_app_id));
+    let granted = nsh_core::access::Capabilities::from_json(&start.grant)
+        .map_err(|e| format!("the App's grant does not read: {e}"))?;
+    bundle.policy.granted = Some(granted);
+    let view = AppView::new(
+        mtm,
+        AppOptions {
+            app_id: start.nsh_app_id,
+            title: start.name,
+            data_dir: Some(start.storage),
+            cache: CacheOptions::at(CacheLocation::Dir(start.cache)),
+            limits: Limits {
+                memory_bytes: start.heap_bytes,
+                ..Limits::default()
+            },
+            asset_base: Some(nsh_core::image::loader::AssetBase::Directory(
+                start.loaded.assets,
+            )),
+            host: channel.clone(),
+            ..AppOptions::default()
+        },
+    );
+    view.load(bundle.into());
+    Ok(Shown::Native { view, channel })
+}
+
+// ---- the surfaces ----
+
+/// The component the signed-in platform UI shows App sessions in.
+pub fn register_surface(view: &AppView) {
+    view.register_component(
+        APP_SURFACE_COMPONENT,
+        Rc::new(|ctx| {
+            let mtm = MainThreadMarker::new().expect("components are made on the main thread");
+            let container = NSView::initWithFrame(NSView::alloc(mtm), NSRect::ZERO);
+            container.setWantsLayer(true);
+            Box::new(Surface {
+                container,
+                view_id: None,
+                _ctx: ctx,
+            }) as Box<dyn NativeComponent>
+        }),
+    );
+}
+
+struct Surface {
+    container: Retained<NSView>,
+    view_id: Option<String>,
+    _ctx: ComponentContext,
+}
+
+impl Surface {
+    fn unmount(&mut self) {
+        if let Some(id) = self.view_id.take() {
+            APPS.with_borrow_mut(|apps| {
+                if apps.surfaces.get(&id).is_some_and(|c| *c == self.container) {
+                    apps.surfaces.remove(&id);
+                }
+            });
+            // The session keeps running; only its view leaves the window.
+            for subview in self.container.subviews().iter() {
+                subview.removeFromSuperview();
+            }
+            report_visible();
+        }
+    }
+}
+
+impl NativeComponent for Surface {
+    fn view(&self) -> Retained<NSView> {
+        self.container.clone()
+    }
+
+    fn set_prop(&mut self, name: &str, value: Option<&Value>) {
+        if name != "viewId" {
+            return;
+        }
+        self.unmount();
+        let Some(id) = value.and_then(Value::as_str) else {
+            return;
+        };
+        APPS.with_borrow_mut(|apps| apps.surfaces.insert(id.to_owned(), self.container.clone()));
+        self.view_id = Some(id.to_owned());
+        mount(id);
+    }
+
+    /// Tab or a click landed on the surface: the App's view takes the
+    /// keyboard.
+    fn focus(&mut self, _direction: FocusDirection) -> bool {
+        let subviews = self.container.subviews();
+        let (Some(view), Some(window)) = (subviews.firstObject(), self.container.window()) else {
+            return false;
+        };
+        window.makeFirstResponder(Some(&view))
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        self.unmount();
+    }
+}
+
+/// Shows in view `id`'s surface the session attached to it, once both are
+/// there.
+fn mount(id: &str) {
+    let found = APPS.with_borrow(|apps| {
+        let container = apps.surfaces.get(id)?.clone();
+        let session = apps.shows.get(id)?;
+        Some((container, apps.sessions.get(session)?.view()))
+    });
+    let Some((container, view)) = found else {
+        return;
+    };
+    // SAFETY: AppKit's superview, read on the main thread.
+    let parent = unsafe { view.superview() };
+    if parent.is_some_and(|parent| parent == container) {
+        return;
+    }
+    view.removeFromSuperview();
+    for subview in container.subviews().iter() {
+        subview.removeFromSuperview();
+    }
+    view.setFrame(container.bounds());
+    view.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    container.addSubview(&view);
+    report_visible();
+}
+
+/// Tells the host which sessions are on screen: those shown in a surface.
+fn report_visible() {
+    let (host, visible) = APPS.with_borrow(|apps| {
+        let visible: HashSet<String> = apps
+            .shows
+            .iter()
+            .filter(|(id, _)| apps.surfaces.contains_key(*id))
+            .map(|(_, session)| session.clone())
+            .filter(|session| apps.sessions.contains_key(session))
+            .collect();
+        (apps.host.clone(), visible)
+    });
+    if let Some(host) = host.and_then(|host| host.upgrade()) {
+        host.apps_visible(&visible);
+    }
+}
+
+/// The platform ends a session itself: the host tells the UI why.
+fn ended(session: &str, reason: Ended) {
+    let host = APPS.with_borrow(|apps| apps.host.clone());
+    if let Some(host) = host.and_then(|host| host.upgrade()) {
+        let session = session.to_owned();
+        // Off the main thread: the host stops the session, which comes
+        // back here.
+        std::thread::spawn(move || host.app_ended(&session, reason));
+    }
+}
+
+// ---- web Apps ----
+
+struct WebIvars {
+    session: String,
+    surface: RefCell<WebSurface>,
+    page: String,
+    started: RefCell<Option<Started>>,
+}
+
+define_class!(
+    /// A web App's navigation and UI delegate: what its view loads, and
+    /// when its session started or ended.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = WebIvars]
+    #[name = "HatchWebAppDelegate"]
+    struct WebDelegate;
+
+    unsafe impl NSObjectProtocol for WebDelegate {}
+
+    impl WebDelegate {
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn decide_policy(
+            &self,
+            _web: &AnyObject,
+            action: &AnyObject,
+            decide: &block2::Block<dyn Fn(isize)>,
+        ) {
+            // SAFETY: WebKit's documented WKNavigationAction.
+            let (top, url, kind) = unsafe {
+                let frame: Option<Retained<AnyObject>> = msg_send![action, targetFrame];
+                let top = frame.is_none_or(|f| msg_send![&*f, isMainFrame]);
+                let kind: isize = msg_send![action, navigationType];
+                let request: Retained<AnyObject> = msg_send![action, request];
+                let url: Option<Retained<NSURL>> = msg_send![&request, URL];
+                (top, absolute(url), kind)
+            };
+            let kind = match kind {
+                0 => NavigationType::Click,
+                1 => NavigationType::FormSubmit,
+                2 => NavigationType::BackForward,
+                3 => NavigationType::Reload,
+                4 => NavigationType::FormResubmit,
+                _ => NavigationType::Other,
+            };
+            let decision = self.ivars().surface.borrow().decide_load(&url, top, kind);
+            // WKNavigationActionPolicyCancel = 0, Allow = 1.
+            decide.call((self.act(decision) as isize,));
+        }
+
+        /// A new window (`target="_blank"`, `window.open`) opens outside
+        /// the app, or nowhere.
+        #[unsafe(method(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+        fn new_window(
+            &self,
+            _web: &AnyObject,
+            _configuration: &AnyObject,
+            action: &AnyObject,
+            _features: &AnyObject,
+        ) -> *mut AnyObject {
+            // SAFETY: WebKit's documented WKNavigationAction.
+            let url = unsafe {
+                let request: Retained<AnyObject> = msg_send![action, request];
+                let url: Option<Retained<NSURL>> = msg_send![&request, URL];
+                absolute(url)
+            };
+            let decision = self.ivars().surface.borrow().decide_new_window(&url);
+            self.act(decision);
+            std::ptr::null_mut()
+        }
+
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn did_finish(&self, web: &AnyObject, _navigation: Option<&AnyObject>) {
+            // SAFETY: WKWebView's documented URL.
+            let url = absolute(unsafe { msg_send![web, URL] });
+            let ivars = self.ivars();
+            let signing_in = {
+                let mut surface = ivars.surface.borrow_mut();
+                if !surface.signed_in {
+                    // The exact completion page: the session cookie is in
+                    // the view's store, and the App's page loads.
+                    if url == surface.completion_url {
+                        surface.signed_in = true;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            };
+            if signing_in {
+                load(web, &ivars.page, None);
+                return;
+            }
+            let decision = ivars.surface.borrow().decide_landed(&url);
+            if decision != Decision::Load {
+                self.act(decision);
+                return;
+            }
+            let ready = {
+                let mut surface = ivars.surface.borrow_mut();
+                let ready = surface.signed_in && !surface.ready;
+                surface.ready |= surface.signed_in;
+                ready
+            };
+            if ready && let Some(started) = ivars.started.borrow_mut().take() {
+                started(Ok(()));
+            }
+        }
+
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn did_fail_provisional(&self, _web: &AnyObject, _navigation: Option<&AnyObject>, _error: &AnyObject) {
+            self.failed("the page did not load");
+        }
+
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn did_fail(&self, _web: &AnyObject, _navigation: Option<&AnyObject>, _error: &AnyObject) {
+            self.failed("the page did not load");
+        }
+
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn process_terminated(&self, _web: &AnyObject) {
+            if !self.failed("the page crashed as it loaded") {
+                ended(&self.ivars().session, Ended::Crashed);
+            }
+        }
+    }
+);
+
+impl WebDelegate {
+    fn new(
+        mtm: MainThreadMarker,
+        session: String,
+        surface: WebSurface,
+        page: String,
+        started: Started,
+    ) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(WebIvars {
+            session,
+            surface: RefCell::new(surface),
+            page,
+            started: RefCell::new(Some(started)),
+        });
+        // SAFETY: NSObject's designated initializer.
+        unsafe { msg_send![super(this), init] }
+    }
+
+    /// Does what `decision` says beyond loading; whether the view loads.
+    fn act(&self, decision: Decision) -> bool {
+        match decision {
+            Decision::Load => true,
+            Decision::Block => false,
+            Decision::External(url) => {
+                super::open_url(&url);
+                false
+            }
+            Decision::Expired => {
+                // The page went to sign-in: the view's browser session
+                // ended, and so does the App's.
+                ended(&self.ivars().session, Ended::Closed);
+                false
+            }
+        }
+    }
+
+    /// A load failed: before the App's page showed, the open fails;
+    /// whether it was still opening.
+    fn failed(&self, why: &str) -> bool {
+        let Some(started) = self.ivars().started.borrow_mut().take() else {
+            return false;
+        };
+        started(Err(OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, why)));
+        true
+    }
+}
+
+fn class(name: &std::ffi::CStr) -> Option<&'static AnyClass> {
+    AnyClass::get(name)
+}
+
+fn absolute(url: Option<Retained<NSURL>>) -> String {
+    url.and_then(|u| u.absoluteString())
+        .map(|s| s.to_string())
+        .unwrap_or_default()
+}
+
+/// Loads `address` in `web`: a POST of `form` when given (the handoff's
+/// ticket goes in the body, never in an address).
+fn load(web: &AnyObject, address: &str, form: Option<&str>) {
+    let (Some(url), Some(requests)) = (
+        NSURL::URLWithString(&NSString::from_str(address)),
+        class(c"NSMutableURLRequest"),
+    ) else {
+        return;
+    };
+    // SAFETY: Foundation's and WebKit's documented API.
+    unsafe {
+        let request: Retained<AnyObject> = msg_send![requests, requestWithURL: &*url];
+        if let Some(form) = form {
+            let _: () = msg_send![&request, setHTTPMethod: &*NSString::from_str("POST")];
+            let _: () = msg_send![
+                &request,
+                setValue: &*NSString::from_str("application/x-www-form-urlencoded"),
+                forHTTPHeaderField: &*NSString::from_str("Content-Type")
+            ];
+            let body = NSData::with_bytes(form.as_bytes());
+            let _: () = msg_send![&request, setHTTPBody: &*body];
+        }
+        let _: Option<Retained<AnyObject>> = msg_send![web, loadRequest: &*request];
+    }
+}
+
+/// Starts a web App: a view with a store nothing keeps (in memory, gone
+/// with the view), signed in with the session's handoff, then on the
+/// App's page. `started` hears when the page showed or failed.
+fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
+    let surface = WebSurface::new(&start.origin, &start.target, &start.handoff);
+    let delegate = WebDelegate::new(mtm, start.session, surface, start.page, started);
+    // SAFETY: WebKit's documented API, sent dynamically (WebKit is linked
+    // above, so its classes are there); a WKWebView is an NSView.
+    let web = unsafe {
+        let class = |name| class(name).expect("WebKit is linked");
+        let config: Retained<AnyObject> = msg_send![class(c"WKWebViewConfiguration"), new];
+        let store: Retained<AnyObject> =
+            msg_send![class(c"WKWebsiteDataStore"), nonPersistentDataStore];
+        let _: () = msg_send![&config, setWebsiteDataStore: &*store];
+        let alloc: Allocated<AnyObject> = msg_send![class(c"WKWebView"), alloc];
+        let web: Retained<AnyObject> =
+            msg_send![alloc, initWithFrame: NSRect::ZERO, configuration: &*config];
+        let _: () = msg_send![&web, setNavigationDelegate: &*delegate];
+        let _: () = msg_send![&web, setUIDelegate: &*delegate];
+        web
+    };
+    load(
+        &web,
+        &start.handoff.consume_url,
+        Some(&start.handoff.body()),
+    );
+    Shown::Web {
+        web,
+        _delegate: delegate,
+    }
+}

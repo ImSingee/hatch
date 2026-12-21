@@ -418,7 +418,7 @@ host's side; the UI waits up to two minutes:
 | `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                       |
 | `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                       |
 | `incompatible_package` | The package needs a newer host (NSH release, App compatibility version) or is older than it runs.      |
-| `too_many`             | The host runs as many App sessions as it allows (the macOS shell runs 12).                             |
+| `too_many`             | The host runs as many App sessions as it allows (the desktop host runs 12).                            |
 
 There is no "grant needed" error. Native capability grants are not a
 condition of opening: the host grants NSH what the live deployment
@@ -557,6 +557,32 @@ as cancelled otherwise; one on show is answered as cancelled when the
 App leaves the screen. A page's permission and location requests are
 denied. It answers an `apps.open` for a widget surface with
 `unsupported_runtime` until it serves contract 1.2.
+
+The desktop host (`clients/desktop`) runs `native` and `web` Apps
+`embedded` on macOS, up to 12 at once, with the same ends: `evicted`,
+`closed` after the background minutes off screen, `signed_out` (also
+when its engine stops for another: the picker, another instance), and
+`closed` for a `web` App whose page lands on the sign-in page or
+`crashed` for one whose page process dies. On Windows it lists no App
+capability yet. A `native` App's package opens in the instance's one NSH
+trust store, verified outside the lock that store's writes take; its
+engine gets a 96 MB JS heap, a channel that answers only the App's
+bridge, and storage of the signed-in account's own
+(`apps/data/<instance>/accounts/<account>/<App id>`, the account named by
+its user id's SHA-256). A `web` App gets a `WKWebView` with a store
+nothing keeps (`nonPersistentDataStore`), signs in with a handoff of its
+own (it POSTs the ticket) and loads the App's page with
+`platform=macos`. A runner that ends before its start finished never
+becomes a session: the open answers `package_unavailable`. A session
+shows in the `HatchAppSurface` the UI attached it to last; a surface that
+goes away only takes its view out of the window, and a session counts as
+on screen while a surface shows it. Signing out keeps the order of
+"Signing out" below; the list says the instance is signed out before the
+Apps' data moves aside, so an app stopped on the way comes back signed
+out, and its launch moves aside and deletes what Apps saved for every
+instance signed out (one whose session expired keeps it for the next
+sign-in). Removing an instance deletes its Apps' data, packages and
+caches.
 
 ##### Desk widgets (1.2, capability `widgets`)
 
@@ -864,15 +890,26 @@ is not `null` wins over `signedOut`. The host owns the session, so the UI
 never calls the instance's sign-out itself. Me offers Sign out with this
 capability, once the user confirms. A host that signs out:
 
-1. drops this device's push registration (`UnregisterDevice`), as the
-   Mobile app does;
-2. revokes the session on the instance (`POST /api/auth/sign-out` with
-   the token);
-3. ends every App and widget session it runs for this engine, sending
+1. blocks at once: from here until the token is forgotten it gives no
+   engine the session, and no sign-in to the instance or App open
+   begins (a screen rebuilt meanwhile starts the picker);
+2. ends every App and widget session it runs for this engine, sending
    `apps.closed` with `signed_out` for each;
-4. forgets the token and sends `session.changed` with `null`;
+3. moves what Apps saved on this device for the instance (every
+   account's) aside in one rename, into `accounts-forgotten-*`, without
+   deleting it: the UI waits only 30 seconds;
+4. drops this device's push registration (`UnregisterDevice`), as the
+   Mobile app does, revokes the session on the instance
+   (`POST /api/auth/sign-out` with the token), forgets the token and
+   sends `session.changed` with `null`;
 
-then answers. The UI shows the signed-out screen on `session.changed`, not
+then answers, and (5) deletes what it moved aside in the background; each
+launch deletes any `accounts-forgotten-*` left. An app that stops at any
+step comes back either signed in with what its Apps saved intact, or
+signed out with leftovers that launch deletes: never signed in with them
+moved aside (the iOS host saves that a sign-out began before step 3, and
+its launch ends that sign-out). A failure in the App clean-up never skips
+the revoke or the forget. The UI shows the signed-out screen on `session.changed`, not
 on the answer. A step the instance cannot take (offline) does not stop
 the host: it still forgets the token. `{ signedOut: false }` means the
 host did not sign out (the user cancelled a prompt of its own, say); the
@@ -919,9 +956,9 @@ what it bundles: the engine, the platform UI and their dependencies. Me
 offers the row only with the capability.
 
 The mock host (`app/dev/mock-host.tsx`) plays all four. Its sign-out
-follows the order above: it turns push off (it has no device registration
-of its own), revokes the dev token on the instance, ends its App and
-widget sessions with `signed_out`, sends `session.changed` with `null`
+follows the order above: it ends its App and widget sessions with
+`signed_out`, turns push off (it has no device registration of its own),
+revokes the dev token on the instance, sends `session.changed` with `null`
 and then starts the picker. It draws the user's
 theme from `/api/theme/native` at start and after `theme.changed`, and
 logs the language and the licenses it would show.
@@ -1009,8 +1046,8 @@ as it is, unchecked. Answer
 
 `hatch.host.instances.remove` (capability `instances`). Request
 `{ origin: string }`. With a session there, the host first signs out as
-`session.signOut` does (steps 1 and 2: the push registration, then the
-session on the instance; offline, it forgets the session anyway). It
+`session.signOut` does (step 4: the push registration, then the session
+on the instance; offline, it forgets the session anyway). It
 cancels a sign-in under way to that instance, forgets the instance with
 its session, its cached platform UI package and the platform UI's storage
 for that origin, and answers `{ removed: boolean }` (`false`: it was not
@@ -1662,7 +1699,10 @@ runs, 5 seconds after the failure and then at most a minute apart, and at
 once when the host sees the network come back or the app return to the
 foreground. So once the instance is reachable again, a revoked package runs
 at most about a minute more. Until then, the host runs on the last list it
-applied, as it does for App packages.
+applied, as it does for App packages. An App's open applies the instance's
+trust material to the same store: when it applies a newer revocation list
+or drops a root, the host checks the running package at once, or once
+more after a check under way, which may have read the trust before.
 
 **The instance's copy wins** whenever it passes the checks, even when it is
 older than the host's built-in copy: it is the UI that matches the
@@ -1851,9 +1891,9 @@ Not in this slice:
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
   all but camera capture, the Android host (`clients/android`) all but
   widgets (1.2), push (1.3), links (1.6) and camera capture so far, and
-  the desktop host (`clients/desktop`) the picker, sign-in and the
-  instance's package (the Expo and Tauri apps will not host the platform
-  UI);
+  the desktop host (`clients/desktop`) the picker, sign-in, the
+  instance's package and App sessions on macOS (the Expo and Tauri apps
+  will not host the platform UI);
 - choosing or downloading files in a web App on Android: its web view
   opens no file chooser and starts no download;
 - web widgets in Android's web view (checked in iOS's and macOS's);
