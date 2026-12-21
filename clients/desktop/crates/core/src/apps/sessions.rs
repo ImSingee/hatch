@@ -456,7 +456,7 @@ impl AppSessions {
     /// is under way and the runner finished every stop, so the engines
     /// wrote back what they saved and nothing writes to their storage any
     /// more. A sign-out moves the storage aside only then: `false` when
-    /// the runner did not finish within [`SETTLE_DEADLINE`], and an engine
+    /// the runner did not say so within [`SETTLE_DEADLINE`], and an engine
     /// may still write.
     pub async fn settled(&self) -> bool {
         loop {
@@ -474,11 +474,13 @@ impl AppSessions {
         }));
         let deadline =
             std::time::Duration::from_millis(self.settle_deadline.load(Ordering::SeqCst));
-        if tokio::time::timeout(deadline, rx).await.is_err() {
-            log::warn!("hatch: the App engines did not stop in time");
-            return false;
+        // A callback the runner dropped without calling says nothing about
+        // its engines.
+        let stopped = matches!(tokio::time::timeout(deadline, rx).await, Ok(Ok(())));
+        if !stopped {
+            log::warn!("hatch: the App engines were not seen to stop");
         }
-        true
+        stopped
     }
 
     #[cfg(test)]
@@ -774,9 +776,15 @@ mod tests {
     struct HeldRunner {
         starts: Mutex<Vec<(String, Started)>>,
         stopped: Mutex<Vec<String>>,
+        drops_settle: AtomicBool,
     }
 
     impl Runner for HeldRunner {
+        fn settle(&self, done: Box<dyn FnOnce() + Send>) {
+            if !self.drops_settle.load(Ordering::SeqCst) {
+                done();
+            }
+        }
         fn runtimes(&self) -> &[Runtime] {
             &[Runtime::Web]
         }
@@ -878,6 +886,15 @@ mod tests {
             stub,
             _dir: dir,
         }
+    }
+
+    /// A runner that drops the callback has not said its engines stopped.
+    #[test]
+    fn a_dropped_settle_callback_is_not_a_stop() {
+        let fx = fixture();
+        assert!(fx.runtime.block_on(fx.sessions.settled()));
+        fx.runner.drops_settle.store(true, Ordering::SeqCst);
+        assert!(!fx.runtime.block_on(fx.sessions.settled()));
     }
 
     /// An open the instance answers with 401 tells the host the session
