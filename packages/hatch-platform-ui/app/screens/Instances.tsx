@@ -84,6 +84,11 @@ function noteText(note: Note, label: string): { title: string; body: string } {
         title: t('instances.refusedTitle'),
         body: t('instances.refusedBody', { instance: label }),
       };
+    case 'other_origin':
+      return {
+        title: t('instances.otherOriginTitle'),
+        body: t('instances.otherOriginBody', { instance: label }),
+      };
     default:
       return {
         title: t('instances.failedTitle'),

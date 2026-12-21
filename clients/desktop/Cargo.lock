@@ -1572,8 +1572,11 @@ dependencies = [
 name = "hatch-desktop-core"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "getrandom 0.3.4",
  "log",
+ "nsh-engine",
+ "nsh-package",
  "reqwest",
  "serde",
  "serde_json",
