@@ -5,6 +5,7 @@ import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.RunLedger
+import dev.hatch.app.core.WidgetSurface
 import java.lang.ref.WeakReference
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -17,6 +18,45 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+
+/** A widget's footprint on the Desk grid: up to 12 columns and 100 rows. */
+class WidgetUnits private constructor(val w: Int, val h: Int) {
+    val json: Map<String, Any?>
+        get() = mapOf("w" to w, "h" to h)
+
+    override fun equals(other: Any?) = other is WidgetUnits && other.w == w && other.h == h
+
+    override fun hashCode() = w * 101 + h
+
+    override fun toString() = "${w}x$h"
+
+    companion object {
+        fun of(w: Int, h: Int): WidgetUnits? = if (w in 1..12 && h in 1..100) WidgetUnits(w, h) else null
+
+        /** Units as the UI sends them: whole numbers only. */
+        fun read(value: Any?): WidgetUnits? {
+            val units = value as? Map<*, *> ?: return null
+            return of(whole(units["w"]) ?: return null, whole(units["h"]) ?: return null)
+        }
+
+        private fun whole(value: Any?): Int? {
+            val number = (value as? Number)?.toDouble() ?: return null
+            return if (number == Math.floor(number) && number in -1e9..1e9) number.toInt() else null
+        }
+    }
+}
+
+/**
+ * `apps.open`'s `widget` (1.2): the Desk placement a `widget:<id>` surface
+ * shows, and its units at the open.
+ */
+data class WidgetOpen(
+    /** The widget's id in the App's manifest. */
+    val widgetId: String,
+    /** The placement: a widget placed twice runs twice. Letters, digits, `_` and `-` only, so it may name a directory. */
+    val instanceId: String,
+    val units: WidgetUnits,
+)
 
 /**
  * What the platform UI asks `apps.open` for (`docs/platform-ui-host.md`,
@@ -31,6 +71,8 @@ data class AppOpenRequest(
     val runtime: String? = null,
     val surface: String = "app",
     val route: String = "",
+    /** With a `widget:<id>` surface only. */
+    val widget: WidgetOpen? = null,
 ) {
     companion object {
         /** Null for a request the UI could not have sent. */
@@ -56,8 +98,20 @@ data class AppOpenRequest(
                 )
             if (values.any { it === unread }) return null
             val (slug, name, runtime, surface, route) = values.map { it as String? }
-            return AppOpenRequest(appId, slug, name, runtime, surface ?: "app", route ?: "")
+            val shown = surface ?: "app"
+            var widget: WidgetOpen? = null
+            if (shown.startsWith(WIDGET)) {
+                // A widget surface names a valid widget and comes with its placement and units.
+                val widgetId = shown.removePrefix(WIDGET)
+                val open = input["widget"] as? Map<*, *> ?: return null
+                val instanceId = open["instanceId"] as? String ?: return null
+                if (!WidgetSurface.isName(widgetId) || !WidgetSurface.isName(instanceId)) return null
+                widget = WidgetOpen(widgetId, instanceId, WidgetUnits.read(open["units"]) ?: return null)
+            }
+            return AppOpenRequest(appId, slug, name, runtime, shown, route ?: "", widget)
         }
+
+        private const val WIDGET = "widget:"
     }
 }
 
@@ -72,6 +126,7 @@ class AppOpenFailure(val code: String, message: String) : Exception(message) {
         const val PACKAGE_UNAVAILABLE = "package_unavailable"
         const val UNTRUSTED_PACKAGE = "untrusted_package"
         const val INCOMPATIBLE_PACKAGE = "incompatible_package"
+        const val TOO_MANY = "too_many"
 
         /**
          * Why no App opens once the user signed out (or the engine stops):
@@ -136,17 +191,44 @@ interface AppSessionRunner {
 
     /** Shown in a surface that is in a window, and not hidden, now. */
     val isOnScreen: Boolean
+
+    /** A widget session's card spans other units now (`hatch.widget.units`). */
+    fun widgetUnits(units: WidgetUnits) {}
+
+    /** The user refreshed a widget session (`hatch.widget.refresh`). */
+    fun widgetRefresh(requestId: String) {}
 }
+
+/** What a widget engine said, for the `widgets.*` events (1.2). */
+sealed class WidgetReport {
+    /** Its entry module ran. */
+    data object Started : WidgetReport()
+
+    /** `hatch.widget.refreshable`. */
+    data class Refreshable(val supported: Boolean) : WidgetReport()
+
+    /** `hatch.widget.refreshed`. */
+    data class Refreshed(val requestId: String, val ok: Boolean) : WidgetReport()
+}
+
+/** What a running session tells the host, bound to its session; on the host's thread. */
+class AppSessionEvents(
+    /**
+     * Ends the session from the runner's side (it crashed, its sign-in
+     * lapsed) with an `apps.closed` reason. One that comes before the launch
+     * answers makes the open fail.
+     */
+    val end: (String) -> Unit,
+    /** A widget session's reports. */
+    val widget: (WidgetReport) -> Unit = {},
+    /** The App asked to open an App (`hatch.nav.open`): `apps.navigate`. */
+    val navigate: (slug: String, route: String) -> Unit = { _, _ -> },
+)
 
 /** Starts the runners of App sessions. */
 interface AppSessionLauncher {
-    /**
-     * Starts [request]'s App and answers once it runs, or throws
-     * [AppOpenFailure]. [end] ends the session from the runner's side (it
-     * crashed, its sign-in lapsed) with an `apps.closed` reason; before the
-     * launch answers it does nothing, so a launch that fails throws.
-     */
-    suspend fun launch(request: AppOpenRequest, end: (String) -> Unit): AppSessionRunner
+    /** Starts [request]'s App (or one of its widgets) and answers once it runs, or throws [AppOpenFailure]. */
+    suspend fun launch(request: AppOpenRequest, events: AppSessionEvents): AppSessionRunner
 }
 
 /** A `HatchAppSurface` the platform UI rendered, by its `viewId`. */
@@ -161,7 +243,11 @@ interface AppSurfaceSlot {
  * sessions' ends (`apps.closed`). The Desk's rules decide how many run
  * ([RunLedger]): at the limit the session shown least recently ends
  * (`evicted`), and one off screen ends (`closed`) once it waited the user's
- * background minutes. A session outlives the surfaces that show it.
+ * background minutes. Desk widgets (1.2) run as sessions of their own, one
+ * per placement, counted apart: the UI runs them only while the Desk shows,
+ * so they never evict an App, never wait out the background minutes and end
+ * only when the UI closes them, past [WIDGET_LIMIT] or at sign-out. A
+ * session outlives the surfaces that show it.
  *
  * Runs on [scope]'s single thread, as the engine's host does. A start does
  * not rely on the engine still being there when it finishes: the engine
@@ -173,6 +259,8 @@ class AppSessions(
     private val scope: CoroutineScope,
     /** Sends `apps.closed` (session id, reason). */
     private val closed: (String, String) -> Unit,
+    /** Sends the sessions' other events (`widgets.*`, `apps.navigate`). */
+    private val send: (String, Map<String, Any?>) -> Unit,
     /** The clock of the background time, in milliseconds; it keeps counting while the device sleeps. */
     private val now: () -> Long,
 ) {
@@ -183,7 +271,7 @@ class AppSessions(
         const val SIGNED_OUT = "signed_out"
     }
 
-    private class Session(val id: String, val key: String, val runner: AppSessionRunner)
+    private class Session(val id: String, val key: String, val runner: AppSessionRunner, val widget: Boolean)
 
     private class Waiter(val sessionId: String, val answer: CompletableDeferred<Boolean>)
 
@@ -191,6 +279,12 @@ class AppSessions(
     private val sessions = mutableMapOf<String, Session>()
     private val byKey = mutableMapOf<String, String>()
     private val opening = mutableMapOf<String, Deferred<Map<String, Any?>>>()
+
+    /** Widget opens admitted and still starting. */
+    private var openingWidgets = 0
+
+    /** The ids of sessions still starting: a widget's report may come before its open answers. */
+    private val starting = mutableSetOf<String>()
     private val slots = mutableMapOf<String, WeakReference<AppSurfaceSlot>>()
 
     /** `apps.attach` calls whose surface has no `viewId` yet. */
@@ -220,15 +314,38 @@ class AppSessions(
      */
     suspend fun open(request: AppOpenRequest): Map<String, Any?> {
         if (stopped) return answer(AppOpenFailure.signedOut("Signed out."))
-        // Desk widgets (1.2) run from a later version of this app.
-        if (request.surface != "app") {
-            return answer(AppOpenFailure(AppOpenFailure.UNSUPPORTED_RUNTIME, "This app shows no widgets yet."))
-        }
-        val key = "${request.appId}\n${request.surface}"
+        val key =
+            when {
+                request.widget != null -> "${request.appId}\n${request.surface}\n${request.widget.instanceId}"
+                request.surface == "app" -> "${request.appId}\napp"
+                else -> return answer(AppOpenFailure(AppOpenFailure.UNSUPPORTED_RUNTIME, "This app shows no ${request.surface} surface."))
+            }
         byKey[key]?.let { return embedded(it) }
         val started =
             opening[key]
-                ?: scope.async { start(request, UUID.randomUUID().toString().lowercase(), key) }.also { opening[key] = it }
+                ?: run {
+                    // Widgets are admitted as they are asked for: a Desk that
+                    // opens more than the limit at once gets `too_many` for the extra ones.
+                    if (request.widget != null) {
+                        if (sessions.values.count { it.widget } + openingWidgets >= WIDGET_LIMIT) {
+                            return answer(AppOpenFailure(AppOpenFailure.TOO_MANY, "Too many widgets run at once."))
+                        }
+                        openingWidgets += 1
+                    }
+                    val id = UUID.randomUUID().toString().lowercase()
+                    scope
+                        .async {
+                            starting += id
+                            try {
+                                start(request, id, key)
+                            } finally {
+                                // Once it runs (counted as a session) or failed, in one turn.
+                                starting -= id
+                                if (request.widget != null) openingWidgets -= 1
+                            }
+                        }
+                        .also { opening[key] = it }
+                }
         return try {
             started.await()
         } catch (cancelled: CancellationException) {
@@ -245,9 +362,17 @@ class AppSessions(
         // A runner may end before its start returns (its page crashed as it
         // loaded): it never becomes a session, as if it had not started.
         var endedEarly = false
+        val events =
+            AppSessionEvents(
+                end = { reason -> if (id in sessions) end(id, reason) else endedEarly = true },
+                widget = { report -> report(id, report) },
+                navigate = { slug, route ->
+                    if (!stopped && id in sessions) send(HostEvent.AppsNavigate.wire, mapOf("sessionId" to id, "slug" to slug, "route" to route))
+                },
+            )
         val runner =
             try {
-                launcher.launch(request) { reason -> if (id in sessions) end(id, reason) else endedEarly = true }
+                launcher.launch(request, events)
             } catch (failure: AppOpenFailure) {
                 return if (stopped) answer(AppOpenFailure.signedOut("Signed out.")) else answer(failure)
             } catch (cancelled: CancellationException) {
@@ -265,10 +390,13 @@ class AppSessions(
             runner.stop()
             return answer(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The App ended while it opened."))
         }
-        sessions[id] = Session(id, key, runner)
+        val widget = request.widget != null
+        sessions[id] = Session(id, key, runner, widget)
         byKey[key] = id
-        for (victim in ledger.start(key, request.route, now())) {
-            byKey[victim]?.let { end(it, Reason.EVICTED) }
+        if (!widget) {
+            for (victim in ledger.start(key, request.route, now())) {
+                byKey[victim]?.let { end(it, Reason.EVICTED) }
+            }
         }
         theme?.let(runner::theme)
         runner.visibilityChanged(false)
@@ -296,6 +424,31 @@ class AppSessions(
     /** `apps.close`: ends the session; one that ended changes nothing. The UI asked, so no `apps.closed` goes back. */
     fun close(sessionId: String) {
         end(sessionId, null)
+    }
+
+    /** `widgets.units`: a running widget session's card spans [units] now. */
+    fun widgetUnits(sessionId: String, units: WidgetUnits) {
+        sessions[sessionId]?.takeIf { it.widget }?.runner?.widgetUnits(units)
+    }
+
+    /** `widgets.refresh`: the user refreshed a running widget session. */
+    fun widgetRefresh(sessionId: String, requestId: String) {
+        sessions[sessionId]?.takeIf { it.widget }?.runner?.widgetRefresh(requestId)
+    }
+
+    /**
+     * A widget's report, as its `widgets.*` event. One that comes before the
+     * open's answer still goes (the UI keeps it until the answer); one from a
+     * session that ended does not.
+     */
+    private fun report(sessionId: String, report: WidgetReport) {
+        if (stopped || (sessionId !in sessions && sessionId !in starting)) return
+        when (report) {
+            WidgetReport.Started -> send(HostEvent.WidgetsStarted.wire, mapOf("sessionId" to sessionId))
+            is WidgetReport.Refreshable -> send(HostEvent.WidgetsRefreshable.wire, mapOf("sessionId" to sessionId, "supported" to report.supported))
+            is WidgetReport.Refreshed ->
+                send(HostEvent.WidgetsRefreshed.wire, mapOf("sessionId" to sessionId, "requestId" to report.requestId, "ok" to report.ok))
+        }
     }
 
     // Surfaces
@@ -333,7 +486,7 @@ class AppSessions(
         val session = sessions.remove(sessionId) ?: return false
         byKey.remove(session.key)
         visible = visible - sessionId
-        ledger.stop(session.key)
+        if (!session.widget) ledger.stop(session.key)
         session.runner.stop()
         answerWaiting(sessionId)
         if (reason != null) closed(sessionId, reason)
@@ -411,7 +564,7 @@ class AppSessions(
             if ((session.id in shown) != (session.id in visible)) session.runner.visibilityChanged(session.id in shown)
         }
         visible = shown
-        ledger.setVisible(shown.mapNotNull { sessions[it]?.key }.toSet(), at)
+        ledger.setVisible(shown.mapNotNull { id -> sessions[id]?.takeUnless { it.widget }?.key }.toSet(), at)
         if (!returning) endOverdue(at)
         if (stopped) return
         val nextDue = ledger.stopWaiting(at).second
@@ -434,6 +587,9 @@ class AppSessions(
     }
 
     companion object {
+        /** The most widget sessions that run at once. */
+        const val WIDGET_LIMIT = 12
+
         /** How often what is on screen is read while a session runs. */
         const val POLL_MILLIS = 30_000L
 

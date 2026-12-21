@@ -15,6 +15,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 
 /** A native App's package from a played instance, opened in the instance's one trust store. */
@@ -121,6 +123,16 @@ class AppPackagesTest {
         assertTrue(handles.all { it.closed }, "a refused package stays open")
         source.pkg = source.pkg.copy(id = "dev.hatch.app.a1")
         packages.open()
+    }
+
+    /** A new build that is refused deletes only itself: the builds cached before it stay. */
+    @Test
+    fun aRefusedNewBuildKeepsTheCachedOnes() = runTest {
+        val (packages, _) = packages()
+        packages.open()
+        source.pkg = source.pkg.copy(build = 2, id = "dev.hatch.app.a2")
+        assertEquals("untrusted_package", code { packages.open() })
+        assertEquals(listOf("1.nshpkg"), File(root, "apps/a1").list()!!.toList())
     }
 
     /**
@@ -230,6 +242,46 @@ class AppPackagesTest {
         File(roots, "in-the-way").writeText("x")
         assertEquals("package_unavailable", code { packages.open() })
         assertEquals(1, changes)
+    }
+
+    /** A load stopped once its new package opened (an engine stopped, a sign-out) leaves no package open. */
+    @Test
+    fun aLoadStoppedAfterItsPackageOpenedClosesIt() = runTest {
+        val io = coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!
+        var stop: () -> Unit = {}
+        val instance = File(root, "instance")
+        val trust =
+            InstanceTrust(instance, File(root, "scratch"), io) { directory ->
+                FakeStore(directory, handles).also { store ->
+                    store.onOpen = { if (directory.startsWith(instance)) stop() }
+                }
+            }
+        val packages = AppPackages(File(root, "apps"), trust, io) {}
+        val load = async { packages.open() }
+        stop = { load.cancel() }
+        runCurrent()
+        assertTrue(load.isCancelled)
+        assertTrue(handles.isNotEmpty() && handles.none { !it.closed }, "a package stays open")
+    }
+
+    /** The same with the store's work on a dispatcher of its own, as in the app: the way back is not where it stays open. */
+    @Test
+    fun aLoadStoppedAfterItsPackageOpenedOnAnotherDispatcherClosesIt() = runTest {
+        val io = StandardTestDispatcher(testScheduler, "io")
+        var stop: () -> Unit = {}
+        val instance = File(root, "instance")
+        val trust =
+            InstanceTrust(instance, File(root, "scratch"), io) { directory ->
+                FakeStore(directory, handles).also { store ->
+                    store.onOpen = { if (directory.startsWith(instance)) stop() }
+                }
+            }
+        val packages = AppPackages(File(root, "apps"), trust, io) {}
+        val load = async { packages.open() }
+        stop = { load.cancel() }
+        advanceUntilIdle()
+        assertTrue(load.isCancelled)
+        assertTrue(handles.isNotEmpty() && handles.none { !it.closed }, "a package stays open")
     }
 
     @Test

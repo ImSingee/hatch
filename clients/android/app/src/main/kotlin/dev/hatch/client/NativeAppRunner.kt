@@ -15,6 +15,10 @@ import dev.hatch.app.core.EngineSetup
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.HttpTransport
+import dev.hatch.app.core.WidgetSurface
+import dev.hatch.shell.HostContract
+import dev.hatch.shell.WidgetReport
+import dev.hatch.shell.WidgetUnits
 import dev.hatch.shell.hostCallExecutor
 import dev.hatch.shell.AppOpenFailure
 import java.io.File
@@ -32,7 +36,8 @@ fun NshView.apply(setup: EngineSetup) {
 
 /**
  * A native App session: one NSH engine running the App's verified package
- * with the App's grant, its storage and the host bridge (`HostBridge`). The
+ * with the App's grant, its storage and the host bridge (`HostBridge`), or
+ * one of the App's Desk widgets ([widget]) in an engine of its own. The
  * App's host calls run on a bounded executor of the session's own
  * ([hostCallExecutor]), off the main thread; everything else here runs on
  * the main thread.
@@ -42,6 +47,8 @@ class NativeAppRunner(
     pkg: NshPackage,
     app: AppDescription,
     route: String,
+    /** Set for a Desk widget's engine. */
+    private val widget: WidgetSurface?,
     origin: String,
     token: String,
     transport: HttpTransport,
@@ -57,6 +64,10 @@ class NativeAppRunner(
         val unauthorized: () -> Unit,
         /** The App's description now; blocks. */
         val describe: () -> AppDescription?,
+        /** The App asked to open an App (`apps.navigate`); on the main thread. */
+        val navigate: (slug: String, route: String) -> Unit,
+        /** What a widget engine said; on the main thread. */
+        val report: (WidgetReport) -> Unit,
     )
 
     private val engine = NshView(activity)
@@ -83,13 +94,21 @@ class NativeAppRunner(
                 ?: throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "Not an App id.")
         bridge = HostBridge(origin, scope, { this.token }, transport, Bridge())
         try {
-            engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants))
+            engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget))
             val appId = app.appId
             // An error the App did not catch: the engine goes on.
             engine.setErrorListener { message -> Log.e(TAG, "App $appId: $message") }
+            // `@hatch/ui` reads the theme before it draws anything, on every
+            // surface: a widget's first read says its module ran (NSH has no
+            // hook for that), and the UI stops waiting for it.
+            var started = widget == null
             for (name in bridge.hostCalls) {
                 val pool = if (name == "hatch.data.events") polls else calls
                 engine.handle(name) { data, reply ->
+                    if (name == "hatch.theme.get" && !started) {
+                        started = true
+                        report(WidgetReport.Started)
+                    }
                     try {
                         pool.execute {
                             // A call queued before the session ended is not made.
@@ -103,11 +122,33 @@ class NativeAppRunner(
                     }
                 }
             }
+            if (widget != null) handleWidgetPosts()
             engine.runPackage(pkg)
         } catch (error: Exception) {
             engine.destroy()
             throw error
         }
+    }
+
+    /** What a widget posts: whether it refreshes, and a refresh it finished. */
+    private fun handleWidgetPosts() {
+        engine.handle("hatch.widget.refreshable") { data, reply ->
+            reply.resolve(null)
+            val supported = (data as? Map<*, *>)?.get("supported") as? Boolean ?: return@handle
+            report(WidgetReport.Refreshable(supported))
+        }
+        engine.handle("hatch.widget.refreshed") { data, reply ->
+            reply.resolve(null)
+            val input = data as? Map<*, *>
+            val requestId = input?.get("requestId") as? String ?: return@handle
+            val ok = input["ok"] as? Boolean ?: return@handle
+            if (requestId.toByteArray().size in 1..200) report(WidgetReport.Refreshed(requestId, ok))
+        }
+    }
+
+    /** Reports to the host on the main thread, while the session runs. */
+    private fun report(report: WidgetReport) {
+        main.post { if (token != null) shell.report(report) }
     }
 
     /** What the bridge changes outside the App. */
@@ -119,8 +160,13 @@ class NativeAppRunner(
 
         override fun setRoute(route: String) {}
 
-        // Opening another App (`apps.navigate`) comes with contract 1.2.
-        override fun openApp(slug: String, route: String): Boolean = false
+        /** The platform UI opens the App (`apps.navigate`, 1.2). */
+        override fun openApp(slug: String, route: String): Boolean {
+            // A route the platform UI would drop opens nothing: the App hears so, not ok.
+            if (token == null || !HostContract.navigable(route)) return false
+            main.post { if (token != null) shell.navigate(slug, route) }
+            return true
+        }
 
         override fun unauthorized() {
             main.post { if (token != null) shell.unauthorized() }
@@ -154,6 +200,14 @@ class NativeAppRunner(
 
     override val isOnScreen: Boolean
         get() = engine.isOnScreen
+
+    override fun widgetUnits(units: WidgetUnits) {
+        if (token != null && widget != null) engine.send(HostEvents.WIDGET_UNITS, units.json)
+    }
+
+    override fun widgetRefresh(requestId: String) {
+        if (token != null && widget != null) engine.send(HostEvents.WIDGET_REFRESH, mapOf("requestId" to requestId))
+    }
 
     private companion object {
         const val TAG = "HatchApps"

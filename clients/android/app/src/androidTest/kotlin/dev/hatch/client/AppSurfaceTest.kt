@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.hatch.shell.AppOpenRequest
+import dev.hatch.shell.AppSessionEvents
 import dev.hatch.shell.AppSessionLauncher
 import dev.hatch.shell.AppSessionRunner
 import dev.hatch.shell.AppSessions
@@ -37,9 +38,9 @@ class AppSurfaceTest {
             val context = instrumentation.targetContext
             val launcher =
                 object : AppSessionLauncher {
-                    override suspend fun launch(request: AppOpenRequest, end: (String) -> Unit): AppSessionRunner = error("not used")
+                    override suspend fun launch(request: AppOpenRequest, events: AppSessionEvents): AppSessionRunner = error("not used")
                 }
-            val surface = AppSurfaceComponent(context, AppSessions(launcher, 3, scope, { _, _ -> }, now = { 0L }))
+            val surface = AppSurfaceComponent(context, AppSessions(launcher, 3, scope, { _, _ -> }, { _, _ -> }, now = { 0L }))
             val group = surface.view() as ViewGroup
             val a = Shown(View(context))
             val b = Shown(View(context))

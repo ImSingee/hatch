@@ -38,6 +38,7 @@ tasks.named('test') {
     inputs.files(
         repo.resolve('packages/hatch-platform-ui/app/host/contract.ts').toFile(),
         repo.resolve('packages/hatch-platform-ui/origin-vectors.json').toFile(),
+        repo.resolve('packages/hatch-platform-api/deep-link-vectors.json').toFile(),
         platformUi.resolve('capabilities.json').toFile(),
     ).withPropertyName('platformUiContract').withPathSensitivity(PathSensitivity.NAME_ONLY)
 }

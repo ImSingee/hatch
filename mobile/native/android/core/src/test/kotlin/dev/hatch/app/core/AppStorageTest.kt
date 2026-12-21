@@ -39,6 +39,26 @@ class AppStorageTest {
         assertEquals(true, AppStorage.deleteForgotten(File(instance, "missing")))
     }
 
+    /**
+     * A sign-out only moves every account's storage aside, in one rename, and
+     * deletes nothing itself: what was moved goes later, in the background or
+     * at the next launch.
+     */
+    @Test
+    fun aSignOutMovesEveryAccountAsideAndDeletesNothingYet() {
+        val first = save("account-a")
+        save("account-b")
+        assertEquals(true, AppStorage.moveAside(instance))
+        assertEquals(false, first.exists())
+        assertEquals(false, File(instance, "accounts").exists())
+        val moved = instance.listFiles { file -> file.name.startsWith("accounts-forgotten-") }.orEmpty()
+        assertEquals(1, moved.size)
+        assertEquals(2, moved.single().walk().count { it.name == "draft" })
+        assertEquals(true, AppStorage.moveAside(File(instance, "missing")))
+        assertEquals(true, AppStorage.deleteForgotten(instance))
+        assertEquals(false, moved.single().exists())
+    }
+
     @Test
     fun aDeletionThatFailedLeavesNothingTheNextAccountOpens() {
         // Permissions are how the deletion is made to fail; root ignores them.

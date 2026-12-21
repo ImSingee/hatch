@@ -488,6 +488,142 @@ class InstanceHostTest {
         assertEquals("token-2", storage.tokens[origin])
     }
 
+    /**
+     * An app that stops after the sign-out began moving the Apps' data aside
+     * comes back signed out, never signed in with that data gone: the start
+     * is saved first, and the launch ends the sign-out.
+     */
+    @Test
+    fun aSignOutTheAppStoppedInComesBackSignedOutAndEndsAtLaunch() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        // The app stops while the Apps' data is being moved aside.
+        val signingOut = launch { host.signOut(origin) { CompletableDeferred<Unit>().await() } }
+        runCurrent()
+        signingOut.cancel()
+
+        val launched = host()
+        assertNull(launched.session(origin))
+        assertEquals(Role.Picker, launched.launchRole)
+        assertNull(listed(launched).single()["user"])
+        assertEquals(listOf(origin), launched.interruptedSignOuts)
+        assertEquals(emptyList<String>(), instance.revoked)
+
+        var cleanedUp = false
+        launched.signOut(origin) { cleanedUp = true }
+        assertTrue(cleanedUp)
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertNull(storage.tokens[origin])
+        assertEquals(emptyList<String>(), host().interruptedSignOuts)
+    }
+
+    /**
+     * What the app does as a session is signed out of (its push
+     * registration, what waited for the instance) never keeps the session,
+     * and happens even for a session the device cannot read now.
+     */
+    @Test
+    fun aSignOutTellsTheAppAndAFailureThereKeepsNothing() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        delegate.onWillSignOut = { throw java.io.IOException("The push provider failed.") }
+        host.signOut(origin)
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertNull(storage.tokens[origin])
+        assertNull(host.session(origin))
+
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        signIn(host)
+        var told: String? = "not told"
+        delegate.onWillSignOut = { told = it }
+        storage.unreadableTokens = true
+        host.signOut(origin)
+        assertNull(told, "the app was not told of a sign-out whose session it cannot read")
+    }
+
+    /**
+     * A sign-out whose start cannot be saved moves nothing aside: an app
+     * stopped before the forget would come back signed in without it.
+     */
+    @Test
+    fun aSignOutWhoseStartCannotBeSavedMovesNothingAside() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        storage.refusesRecords = true
+        var moveAside: Boolean? = null
+        host.signOut(origin) { moveAside = it }
+        assertEquals(false, moveAside)
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertNull(host.session(origin))
+        storage.refusesRecords = false
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        signIn(host)
+        var moved: Boolean? = null
+        host.signOut(origin) { moved = it }
+        assertEquals(true, moved)
+    }
+
+    /**
+     * A sign-out that ended without finishing (its scope stopped, its
+     * clean-up failed) leaves the instance signed out; signing in again
+     * brings a session that works now and at the next launch.
+     */
+    @Test
+    fun aSignInAfterAStoppedSignOutIsKept() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val signingOut = launch { host.signOut(origin) { CompletableDeferred<Unit>().await() } }
+        runCurrent()
+        signingOut.cancel()
+        runCurrent()
+        assertFailsWith<java.io.IOException> { host.signOut(origin) { throw java.io.IOException("disk") } }
+
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        signIn(host)
+        assertEquals("token-2", host.session(origin)?.first)
+        assertEquals(emptyList<String>(), host.interruptedSignOuts)
+        val launched = host()
+        assertEquals("token-2", launched.session(origin)?.first)
+        assertEquals(emptyList<String>(), launched.interruptedSignOuts)
+    }
+
+    /**
+     * A sign-in under way when a sign-out begins (kept across a screen
+     * rebuilt meanwhile) is given up before the sign-out's start is saved:
+     * its approval, arriving while the Apps' data moves aside, never clears
+     * that mark, so an app that stops then comes back signed out.
+     */
+    @Test
+    fun aSignInApprovedWhileTheAppsDataMovesAsideKeepsTheSignOutsMark() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val polled = CompletableDeferred<Unit>()
+        http.hold = { if (path(it) == "/api/auth/device/token") polled.await() }
+        assertNull(host.beginSignIn(origin).errorCode())
+        runCurrent()
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        val moved = CompletableDeferred<Unit>()
+        val signingOut = launch { host.signOut(origin) { moved.await() } }
+        runCurrent()
+        polled.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(origin), host().interruptedSignOuts, "the approval cleared the sign-out's mark")
+        moved.complete(Unit)
+        signingOut.join()
+        assertNull(host.session(origin))
+        assertTrue("token-2" in instance.revoked, "${instance.revoked}")
+    }
+
     private fun holdRevoking(token: String): CompletableDeferred<Unit> {
         val gate = CompletableDeferred<Unit>()
         http.hold = { if (path(it) == "/api/auth/sign-out" && it.headers["authorization"] == "Bearer $token") gate.await() }

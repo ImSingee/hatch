@@ -173,7 +173,7 @@ class PlatformEngine(private val activity: Activity, role: Role, private val she
         view.setStorageDirectory(storage)
         view.setCacheOptions(NshCacheOptions.builder().location(BuiltInPlatformUi.cache(context, role)).build())
         // Set before the bundle loads: its own capabilities.json never widens it.
-        check(view.setGrantedCapabilities(PlatformGrant.narrowed(grant, role))) { "NSH refused the grant." }
+        check(view.setGrantedCapabilities(PlatformGrant.narrowed(grant, role, host.implemented))) { "NSH refused the grant." }
         for (call in host.handled) {
             view.handle(call.wire) { data, reply ->
                 shell.scope.launch {
@@ -221,6 +221,7 @@ class PlatformEngine(private val activity: Activity, role: Role, private val she
                 AppStorage.accountDirectory(apps, AppStorage.accountKey(user.id)),
                 BuiltInPlatformUi.appsCache(activity, origin),
                 unauthorized = { shell.appsUnauthorized(origin, token) },
+                openLink = { shell.openUrl(it) },
             )
         val limit =
             if (activity.resources.configuration.smallestScreenWidthDp >= 600) RunLedger.TABLET_LIMIT else RunLedger.PHONE_LIMIT
@@ -230,6 +231,7 @@ class PlatformEngine(private val activity: Activity, role: Role, private val she
                 limit,
                 appScope,
                 closed = { id, reason -> send(HostEvent.AppsClosed.wire, mapOf("sessionId" to id, "reason" to reason)) },
+                send = ::send,
                 now = SystemClock::elapsedRealtime,
             )
         launcher.sessions = sessions
@@ -260,7 +262,13 @@ class PlatformEngine(private val activity: Activity, role: Role, private val she
 
     override fun helloReceived(contractMajor: Int?) {
         watch?.hello(contractMajor)
+        listening = true
+        shell.listening(this)
     }
+
+    /** The UI said `hello`: it listens for the host's events (NSH keeps one sent earlier until then). */
+    var listening = false
+        private set
 
     /** Stops the engine and releases its view. [keepSignIn]: the engine goes with its screen, not replaced. */
     fun stop(keepSignIn: Boolean = false) {

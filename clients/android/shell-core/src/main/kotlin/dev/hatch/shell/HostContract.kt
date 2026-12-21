@@ -8,6 +8,12 @@ package dev.hatch.shell
 object HostContract {
     const val MAJOR = 1
 
+    /** The longest route `apps.navigate` carries: the platform UI drops the event with a longer one. */
+    const val APPS_NAVIGATE_MAX_ROUTE = 2048
+
+    /** Whether an App opened with [route] reaches the platform UI (`hatch.nav.open` answers ok only then). */
+    fun navigable(route: String): Boolean = route.length <= APPS_NAVIGATE_MAX_ROUTE
+
     /**
      * The capabilities this host lists to an engine of [role], out of those it
      * implements. The picker gets `instances`, and only the picker; a
