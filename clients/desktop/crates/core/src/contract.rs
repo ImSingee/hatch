@@ -24,9 +24,12 @@ pub const SIGN_IN_BEGIN: &str = "hatch.host.signIn.begin";
 pub const SIGN_IN_CANCEL: &str = "hatch.host.signIn.cancel";
 pub const SIGN_IN_ENDED: &str = "hatch.host.signIn.ended";
 
-/// `@hatch/ui`'s own calls (not versioned).
+/// `@hatch/ui`'s own calls (not versioned), which every engine may make.
 pub const THEME_GET: &str = "hatch.theme.get";
 pub const THEME_EVENT: &str = "hatch.theme";
+pub const NAV_SET_TITLE: &str = "hatch.nav.setTitle";
+pub const NAV_SET_ROUTE: &str = "hatch.nav.setRoute";
+pub const NAV_OPEN: &str = "hatch.nav.open";
 
 /// The calls only the engine the host started as the instance picker gets.
 pub const PICKER_CALLS: [&str; 6] = [
@@ -36,6 +39,41 @@ pub const PICKER_CALLS: [&str; 6] = [
     INSTANCES_SELECT,
     SIGN_IN_BEGIN,
     SIGN_IN_CANCEL,
+];
+
+/// The calls the host answers for the picker engine. Its grant names only
+/// these (`app/src/builtin.rs`), so NSH refuses any other before it reaches
+/// the host, which refuses them too.
+pub const PICKER_HANDLED: [&str; 13] = [
+    HELLO,
+    SESSION_GET,
+    URL_OPEN,
+    THEME_GET,
+    NAV_SET_TITLE,
+    NAV_SET_ROUTE,
+    NAV_OPEN,
+    INSTANCES_LIST,
+    INSTANCES_ADD,
+    INSTANCES_REMOVE,
+    INSTANCES_SELECT,
+    SIGN_IN_BEGIN,
+    SIGN_IN_CANCEL,
+];
+
+/// The calls the host answers for a signed-in engine, as above.
+pub const SIGNED_IN_HANDLED: [&str; 12] = [
+    HELLO,
+    SESSION_GET,
+    SESSION_EXPIRED,
+    SESSION_SIGN_OUT,
+    URL_OPEN,
+    THEME_GET,
+    NAV_SET_TITLE,
+    NAV_SET_ROUTE,
+    NAV_OPEN,
+    THEME_CHANGED,
+    LANGUAGE_CHANGED,
+    INSTANCES_CHOOSE,
 ];
 
 /// The optional capabilities (`hello`'s `capabilities`) of the picker engine.

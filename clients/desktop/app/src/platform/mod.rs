@@ -2,12 +2,14 @@
 //! module offers the same functions:
 //!
 //! - `NAME`: the platform `hello` names.
-//! - `run(host)`: makes the window, starts the first engine and runs the
-//!   UI thread until the app quits.
+//! - `run(host)`: makes the window, starts the first engine once it shows
+//!   ([`spawn_launch`]) and runs the UI thread until the app quits.
 //! - `on_main(f)`: runs `f` on the UI thread, from any thread.
 //! - `show_engine(start, channel, storage)`: on the UI thread, stops the
 //!   engine the window shows and shows a new one.
 //! - `bundle_id()`: the id of the app bundle the binary runs from, if any.
+//! - `development_run()`: whether this is a development run (`cargo run`),
+//!   which never takes the released app's data and credentials.
 //! - `open_url(url)`: hands a URL to the system.
 //! - `credentials(service)`: the system's credential store.
 //! - `quit(code)`: ends the run loop; `run` returns `code`.
@@ -22,3 +24,13 @@ pub use macos::*;
 mod win;
 #[cfg(windows)]
 pub use win::*;
+
+/// Starts the first engine off the UI thread ([`hatch_desktop_core::host::Host::launch`]):
+/// it reads the credential store, which may wait on the user.
+fn spawn_launch(host: &std::sync::Arc<crate::shell::DesktopHost>) {
+    let host = host.clone();
+    std::thread::Builder::new()
+        .name("hatch-launch".into())
+        .spawn(move || host.launch())
+        .expect("the launch thread starts");
+}

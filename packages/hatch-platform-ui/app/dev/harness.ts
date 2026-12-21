@@ -17,6 +17,7 @@ import {
   instanceOrigin,
   readSession,
   signInPage,
+  signInPageElsewhere,
 } from '../host/contract';
 import type {
   HostSession,
@@ -374,13 +375,24 @@ export function createHarness(seed: unknown = null): Harness {
           : signInPage(origin, code.verificationUrl, code.userCode);
       if (typeof code === 'string' || !page) {
         if (attempt?.id === id) attempt = null;
+        if (code === 'unreachable')
+          return {
+            error: { code, message: 'No answer from the instance.' },
+          };
+        if (
+          typeof code !== 'string' &&
+          signInPageElsewhere(origin, code.verificationUrl)
+        )
+          return {
+            error: {
+              code: 'other_origin',
+              message: 'The instance knows itself by another address.',
+            },
+          };
         return {
           error: {
-            code: code === 'unreachable' ? code : 'refused',
-            message:
-              code === 'unreachable'
-                ? 'No answer from the instance.'
-                : 'The instance did not start a sign-in.',
+            code: 'refused',
+            message: 'The instance did not start a sign-in.',
           },
         };
       }

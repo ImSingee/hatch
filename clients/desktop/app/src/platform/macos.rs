@@ -20,6 +20,7 @@ use nsh_platform_macos::objc2_foundation::{
 };
 use nsh_platform_macos::{AppOptions, AppView};
 use std::cell::RefCell;
+use std::ffi::c_void;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::ptr::NonNull;
@@ -54,6 +55,7 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
         if let Some(old) = shown.engine.take() {
             old.stop();
         }
+        let (bundle, assets) = builtin::engine_bundle(&start);
         let view = AppView::new(
             mtm,
             AppOptions {
@@ -61,13 +63,20 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
                 title: "Hatch".into(),
                 data_dir: Some(storage),
                 host: channel,
+                asset_base: assets.map(nsh_core::image::loader::AssetBase::Directory),
                 ..AppOptions::default()
             },
         );
-        view.load(builtin::bundle(&start.role).into());
+        view.load(bundle.into());
         shown.window.setContentView(Some(&view.view()));
         shown.engine = Some(view);
     });
+}
+
+/// A binary outside an app bundle (`cargo run`): the released app is
+/// always bundled.
+pub fn development_run() -> bool {
+    bundle_id().is_none()
 }
 
 /// The id of the app bundle the binary runs from; `None` for a bare binary
@@ -112,14 +121,15 @@ pub fn fatal(message: &str) {
     eprintln!("Hatch cannot start: {message}");
 }
 
-/// The Keychain: one generic password per instance origin under `service`.
+/// The Keychain: one generic password per credential name
+/// ([`hatch_desktop_core::store::credential`]) under `service`.
 struct Keychain {
     service: String,
 }
 
 impl Credentials for Keychain {
-    fn get(&self, origin: &str) -> Result<Option<String>, String> {
-        match security_framework::passwords::get_generic_password(&self.service, origin) {
+    fn get(&self, name: &str) -> Result<Option<String>, String> {
+        match security_framework::passwords::get_generic_password(&self.service, name) {
             Ok(bytes) => String::from_utf8(bytes)
                 .map(Some)
                 .map_err(|_| "the saved session is unreadable".to_owned()),
@@ -128,13 +138,13 @@ impl Credentials for Keychain {
         }
     }
 
-    fn set(&self, origin: &str, token: &str) -> Result<(), String> {
-        security_framework::passwords::set_generic_password(&self.service, origin, token.as_bytes())
+    fn set(&self, name: &str, token: &str) -> Result<(), String> {
+        security_framework::passwords::set_generic_password(&self.service, name, token.as_bytes())
             .map_err(|error| format!("Keychain: {error}"))
     }
 
-    fn delete(&self, origin: &str) -> Result<(), String> {
-        match security_framework::passwords::delete_generic_password(&self.service, origin) {
+    fn delete(&self, name: &str) -> Result<(), String> {
+        match security_framework::passwords::delete_generic_password(&self.service, name) {
             Ok(()) => Ok(()),
             Err(error) if error.code() == NOT_FOUND => Ok(()),
             Err(error) => Err(format!("Keychain: {error}")),
@@ -262,9 +272,16 @@ fn main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     window
 }
 
+/// Sets the UI sets every engine serves (all of `nsh/base`), and names
+/// what they offer: an instance's package that needs more is refused.
+/// Called once, before the host starts.
+pub fn host_profile() -> nsh_package::HostProfile {
+    nsh_platform_macos::set_ui_sets(vec![nsh_base::registry()]);
+    nsh_platform_macos::host_profile()
+}
+
 pub fn run(host: Arc<DesktopHost>) -> ExitCode {
     let mtm = MainThreadMarker::new().expect("the app starts on the main thread");
-    nsh_platform_macos::set_ui_sets(vec![nsh_base::registry()]);
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     let (bar, windows) = menu_bar(mtm);
@@ -276,6 +293,8 @@ pub fn run(host: Arc<DesktopHost>) -> ExitCode {
         window: window.clone(),
         engine: None,
     }));
+
+    watch_network(host.clone());
 
     let center = NSNotificationCenter::defaultCenter();
     // Back in the foreground: check the session ("The session").
@@ -303,10 +322,12 @@ pub fn run(host: Arc<DesktopHost>) -> ExitCode {
         ]
     };
 
-    host.launch();
     window.makeKeyAndOrderFront(None);
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);
+    // The window first: the first engine waits on the Keychain, which may
+    // ask the user.
+    super::spawn_launch(&host);
     app.run();
 
     for observer in observers {
@@ -319,4 +340,48 @@ pub fn run(host: Arc<DesktopHost>) -> ExitCode {
         }
     });
     ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))
+}
+
+/// Nudges the package and trust checks when the network comes back
+/// (Network.framework's path monitor). The monitor lives as long as the app.
+fn watch_network(host: Arc<DesktopHost>) {
+    #[link(name = "Network", kind = "framework")]
+    unsafe extern "C" {
+        fn nw_path_monitor_create() -> *mut c_void;
+        fn nw_path_monitor_set_update_handler(
+            monitor: *mut c_void,
+            handler: &block2::Block<dyn Fn(*mut c_void)>,
+        );
+        fn nw_path_monitor_set_queue(monitor: *mut c_void, queue: *mut c_void);
+        fn nw_path_monitor_start(monitor: *mut c_void);
+        fn nw_path_get_status(path: *mut c_void) -> i32;
+    }
+    const SATISFIED: i32 = 1;
+    // 0: no path seen yet; 1: none; 2: one that reaches the network.
+    let last = AtomicU8::new(0);
+    let handler = RcBlock::new(move |path: *mut c_void| {
+        // SAFETY: the path the monitor hands its handler.
+        let up = unsafe { nw_path_get_status(path) } == SATISFIED;
+        let before = last.swap(if up { 2 } else { 1 }, Ordering::Relaxed);
+        // The first path is the one the app started on.
+        if up && before == 1 {
+            host.network_changed();
+        }
+    });
+    let queue = dispatch2::DispatchQueue::new("app.hatch.desktop.network", None);
+    // SAFETY: a monitor of our own; Network copies the handler and retains
+    // the queue. Neither is released: they serve until the app quits.
+    unsafe {
+        let monitor = nw_path_monitor_create();
+        if monitor.is_null() {
+            return;
+        }
+        nw_path_monitor_set_update_handler(monitor, &handler);
+        nw_path_monitor_set_queue(
+            monitor,
+            dispatch2::DispatchRetained::as_ptr(&queue).as_ptr().cast(),
+        );
+        nw_path_monitor_start(monitor);
+    }
+    std::mem::forget(queue);
 }

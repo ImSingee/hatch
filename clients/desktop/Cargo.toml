@@ -29,6 +29,11 @@ tokio = { version = "1", features = [
   "macros",
 ] }
 getrandom = "0.3"
+# The pinned NSH release (`app/build.rs` checks the built-in copy against it).
+nsh-engine = { version = "=0.10.1", default-features = false, features = [
+  "js-core",
+] }
+nsh-package = "=0.10.1"
 tempfile = "3"
 
 [workspace.lints.rust]

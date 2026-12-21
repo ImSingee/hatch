@@ -54,7 +54,9 @@ function copy(): string {
     fs.cpSync(path.join(PLATFORM_UI_ROOT, entry), path.join(root, entry), {
       recursive: true,
       filter: (source) =>
-        !/(^|[/\\])(\.nsh|tsconfig\.json|instance\.gen\.ts)$/.test(source),
+        !/(^|[/\\])(\.nsh|tsconfig\.json|instance\.gen\.ts|push-opened\.gen\.ts|link-open\.gen\.ts)$/.test(
+          source,
+        ),
     });
   preparePlatformUi(root);
   return root;

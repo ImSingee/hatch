@@ -3,6 +3,7 @@
 //! revoked sessions, and the switches between engines.
 
 use super::*;
+use crate::store::tests::ListLock;
 use crate::store::{Credentials, MemoryCredentials};
 use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
@@ -91,6 +92,7 @@ fn fixture_from(saved: InstanceStore, credentials: Arc<MemoryCredentials>) -> Fi
             version: "0.0.0".into(),
             platform: "test".into(),
         },
+        None,
     );
     host.launch();
     Fixture {
@@ -208,9 +210,20 @@ fn only_the_picker_gets_the_picker_calls() {
     }
     let picker = fixture();
     let engine = picker.engine();
-    for name in [SESSION_SIGN_OUT, INSTANCES_CHOOSE, THEME_GET] {
+    for name in [SESSION_SIGN_OUT, INSTANCES_CHOOSE, SESSION_EXPIRED] {
         assert!(picker.call(engine, name, Value::Null).is_err(), "{name}");
     }
+    // `@hatch/ui`'s own calls are every engine's: the picker has no theme.
+    assert_eq!(
+        picker.call(engine, THEME_GET, Value::Null).unwrap(),
+        json!({ "ok": true, "theme": null })
+    );
+    assert_eq!(
+        picker
+            .call(engine, NAV_SET_TITLE, json!({ "title": "Hatch" }))
+            .unwrap(),
+        json!({ "ok": true })
+    );
 }
 
 #[test]
@@ -561,6 +574,290 @@ fn an_approval_is_checked_against_its_time_after_every_answer() {
     assert_eq!(picker.shell.last_start().role, Role::Picker);
 }
 
+/// The first engine waits on the credential store (the Keychain may ask
+/// the user) without the host's lock, so the window's foreground check
+/// does not wait with it; then the saved session starts.
+/// Credentials whose reads wait until released.
+struct Waiting {
+    inner: MemoryCredentials,
+    entered: Mutex<mpsc::Sender<()>>,
+    release: Mutex<mpsc::Receiver<()>>,
+}
+
+impl Credentials for Waiting {
+    fn get(&self, name: &str) -> Result<Option<String>, String> {
+        let _ = self.entered.lock().unwrap().send(());
+        let _ = self
+            .release
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(20));
+        self.inner.get(name)
+    }
+    fn set(&self, name: &str, token: &str) -> Result<(), String> {
+        self.inner.set(name, token)
+    }
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.inner.delete(name)
+    }
+}
+
+/// Opening an instance this run has not read the session of asks the
+/// credential store without the host's lock, as launching does.
+#[test]
+fn selecting_asks_the_credential_store_without_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("instances.json");
+    let (entered, reads) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let credentials = Arc::new(Waiting {
+        inner: MemoryCredentials::default(),
+        entered: Mutex::new(entered),
+        release: Mutex::new(released),
+    });
+    let (a, b) = ("https://a.example.com", "https://b.example.com");
+    let mut before = InstanceStore::open(Some(list.clone()), credentials.clone());
+    signed_in(b, "t2")(&mut before);
+    signed_in(a, "t1")(&mut before);
+    drop(before);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let shell = FakeShell::default();
+    let host = Host::new(
+        shell.clone(),
+        Instances::new("HatchDesktopTest/0"),
+        runtime.handle().clone(),
+        InstanceStore::open(Some(list), credentials.clone()),
+        HostInfo {
+            name: "Hatch".into(),
+            version: "0.0.0".into(),
+            platform: "test".into(),
+        },
+        None,
+    );
+    host.start(Role::Picker);
+    let picker = shell.last_start().id;
+    let selecting = {
+        let host = host.clone();
+        std::thread::spawn(move || {
+            let (tx, rx) = mpsc::channel();
+            host.call(
+                picker,
+                INSTANCES_SELECT,
+                json!({ "origin": b }),
+                Box::new(move |answer| {
+                    let _ = tx.send(answer);
+                }),
+            );
+            rx.recv_timeout(Duration::from_secs(20)).unwrap()
+        })
+    };
+    reads
+        .recv_timeout(Duration::from_secs(20))
+        .expect("b's session is read");
+    let (done, checked) = mpsc::channel();
+    {
+        let host = host.clone();
+        std::thread::spawn(move || {
+            host.foreground();
+            let _ = done.send(());
+        });
+    }
+    checked
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the foreground check does not wait on the credential store");
+    release.send(()).unwrap();
+    assert_eq!(
+        selecting.join().unwrap().unwrap(),
+        json!({ "selected": true })
+    );
+    assert_eq!(shell.last_start().role, Role::SignedIn { origin: b.into() });
+}
+
+/// A selection whose credential read outlasts its picker (another engine
+/// took the window meanwhile) saves nothing.
+#[test]
+fn a_selection_that_outlasts_its_picker_saves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("instances.json");
+    let (entered, reads) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let credentials = Arc::new(Waiting {
+        inner: MemoryCredentials::default(),
+        entered: Mutex::new(entered),
+        release: Mutex::new(released),
+    });
+    let (a, b) = ("https://a.example.com", "https://b.example.com");
+    let mut before = InstanceStore::open(Some(list.clone()), credentials.clone());
+    signed_in(b, "t2")(&mut before);
+    signed_in(a, "t1")(&mut before);
+    drop(before);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let shell = FakeShell::default();
+    let host = Host::new(
+        shell.clone(),
+        Instances::new("HatchDesktopTest/0"),
+        runtime.handle().clone(),
+        InstanceStore::open(Some(list.clone()), credentials.clone()),
+        HostInfo {
+            name: "Hatch".into(),
+            version: "0.0.0".into(),
+            platform: "test".into(),
+        },
+        None,
+    );
+    host.start(Role::Picker);
+    let picker = shell.last_start().id;
+    let (tx, rx) = mpsc::channel();
+    host.call(
+        picker,
+        INSTANCES_SELECT,
+        json!({ "origin": b }),
+        Box::new(move |answer| {
+            let _ = tx.send(answer);
+        }),
+    );
+    reads
+        .recv_timeout(Duration::from_secs(20))
+        .expect("b's session is read");
+    // Another picker takes the window while the read waits.
+    host.start(Role::Picker);
+    let replacing = shell.last_start().id;
+    release.send(()).unwrap();
+    let answer = rx.recv_timeout(Duration::from_secs(20)).unwrap().unwrap();
+    assert_eq!(answer["error"]["code"], "stopped");
+    assert_eq!(shell.last_start().id, replacing);
+    assert_eq!(host.state().store.current(), Some(a));
+    let next = InstanceStore::open(Some(list), Arc::new(MemoryCredentials::default()));
+    assert_eq!(next.current(), Some(a));
+}
+
+#[test]
+fn launching_asks_the_credential_store_without_the_lock() {
+    let origin = "https://a.example.com";
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("instances.json");
+    let (entered, reads) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let credentials = Arc::new(Waiting {
+        inner: MemoryCredentials::default(),
+        entered: Mutex::new(entered),
+        release: Mutex::new(released),
+    });
+    // A run before saved the session.
+    let mut before = InstanceStore::load(Some(list.clone()), credentials.clone());
+    signed_in(origin, "t1")(&mut before);
+    drop(before);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let shell = FakeShell::default();
+    let host = Host::new(
+        shell.clone(),
+        Instances::new("HatchDesktopTest/0"),
+        runtime.handle().clone(),
+        InstanceStore::open(Some(list), credentials.clone()),
+        HostInfo {
+            name: "Hatch".into(),
+            version: "0.0.0".into(),
+            platform: "test".into(),
+        },
+        None,
+    );
+    let launching = {
+        let host = host.clone();
+        std::thread::spawn(move || host.launch())
+    };
+    reads
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the session is read");
+    let (done, checked) = mpsc::channel();
+    {
+        let host = host.clone();
+        std::thread::spawn(move || {
+            host.foreground();
+            let _ = done.send(());
+        });
+    }
+    checked
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the foreground check does not wait on the credential store");
+    assert!(shell.0.lock().unwrap().starts.is_empty());
+    release.send(()).unwrap();
+    launching.join().unwrap();
+    assert_eq!(
+        shell.last_start().role,
+        Role::SignedIn {
+            origin: origin.into()
+        }
+    );
+}
+
+/// A session the credential store would not give (the user denied the
+/// Keychain's prompt) is asked for once: the picker starts, and the store
+/// is not asked again with the lock held.
+#[test]
+fn launching_asks_the_credential_store_once() {
+    #[derive(Default)]
+    struct Denying {
+        inner: MemoryCredentials,
+        reads: std::sync::atomic::AtomicUsize,
+    }
+    impl Credentials for Denying {
+        fn get(&self, _: &str) -> Result<Option<String>, String> {
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err("the user denied access".into())
+        }
+        fn set(&self, name: &str, token: &str) -> Result<(), String> {
+            self.inner.set(name, token)
+        }
+        fn delete(&self, name: &str) -> Result<(), String> {
+            self.inner.delete(name)
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("instances.json");
+    let credentials = Arc::new(Denying::default());
+    let mut before = InstanceStore::open(Some(list.clone()), credentials.clone());
+    signed_in("https://a.example.com", "t1")(&mut before);
+    drop(before);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let shell = FakeShell::default();
+    let host = Host::new(
+        shell.clone(),
+        Instances::new("HatchDesktopTest/0"),
+        runtime.handle().clone(),
+        InstanceStore::open(Some(list), credentials.clone()),
+        HostInfo {
+            name: "Hatch".into(),
+            version: "0.0.0".into(),
+            platform: "test".into(),
+        },
+        None,
+    );
+    host.launch();
+    assert_eq!(shell.last_start().role, Role::Picker);
+    assert_eq!(
+        credentials.reads.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+}
+
+/// Refused, and told apart from an instance that will not sign in, without
+/// naming the other address: the UI asks for the one the user knows.
 #[test]
 fn a_sign_in_page_elsewhere_is_refused() {
     let stub = StubInstance::start();
@@ -585,7 +882,9 @@ fn a_sign_in_page_elsewhere_is_refused() {
             json!({ "origin": stub.origin() }),
         )
         .unwrap();
-    assert_eq!(answer["error"]["code"], "refused");
+    assert_eq!(answer["error"]["code"], "other_origin");
+    assert!(!answer.to_string().contains("evil"), "{answer}");
+    assert!(picker.shell.0.lock().unwrap().opened.is_empty());
     let unknown = picker
         .call(
             picker.engine(),
@@ -669,9 +968,10 @@ fn signing_out_revokes_forgets_and_shows_the_picker() {
 #[test]
 fn a_session_signing_out_cannot_be_selected_again() {
     let stub = StubInstance::start();
+    let gate = Gate::new();
     stub.route(
         "POST /api/auth/sign-out",
-        Answer::json(200, json!({})).delayed(Duration::from_millis(1500)),
+        Answer::json(200, json!({})).gated(&gate),
     );
     let origin = stub.origin();
     let signed = fixture_with(signed_in(&origin, "t1"));
@@ -685,10 +985,7 @@ fn a_session_signing_out_cannot_be_selected_again() {
             let _ = tx.send(answer);
         }),
     );
-    signed.wait_until("the revocation", |_| {
-        stub.header_of("POST /api/auth/sign-out", "authorization")
-            .is_some()
-    });
+    gate.wait_reached();
     // While the instance takes its time, Switch instance and the same one.
     signed.call(engine, INSTANCES_CHOOSE, Value::Null).unwrap();
     signed.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
@@ -701,8 +998,45 @@ fn a_session_signing_out_cannot_be_selected_again() {
         .unwrap();
     assert_eq!(again["error"]["code"], "signed_out");
     assert_eq!(signed.credentials.get(&origin).unwrap(), None);
+    assert!(rx.try_recv().is_err(), "still revoking");
+    gate.open();
     let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
     assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
+}
+
+/// The switch `instances.select` promises has happened by the time it
+/// answers: no removal from the picker can come between the two and leave
+/// the picker running.
+#[test]
+fn a_selection_switches_before_it_answers() {
+    let origin = "https://a.example.com";
+    let fx = fixture_with(signed_in(origin, "t1"));
+    fx.host.start(Role::Picker);
+    let picker = fx.engine();
+    let (tx, rx) = mpsc::channel();
+    let shell = fx.shell.clone();
+    fx.host.call(
+        picker,
+        INSTANCES_SELECT,
+        json!({ "origin": origin }),
+        Box::new(move |answer| {
+            let _ = tx.send((answer, shell.last_start().role));
+        }),
+    );
+    let (answer, running) = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(answer.unwrap(), json!({ "selected": true }));
+    assert_eq!(
+        running,
+        Role::SignedIn {
+            origin: origin.into()
+        }
+    );
+    // The picker that asked is gone: a removal it sends now is refused.
+    assert!(
+        fx.call(picker, INSTANCES_REMOVE, json!({ "origin": origin }))
+            .is_err()
+    );
+    assert!(fx.host.state().store.contains(origin));
 }
 
 #[test]
@@ -727,10 +1061,12 @@ fn the_foreground_check_ends_only_a_refused_session() {
     );
     let signed = fixture_with(signed_in(&stub.origin(), "t1"));
     let engine = signed.engine();
-    signed.host.foreground();
-    signed.wait_until("the check", |_| !stub.requests().is_empty());
-    std::thread::sleep(Duration::from_millis(200));
+    let check = signed.host.check_session().expect("a check");
+    signed.runtime.block_on(check).unwrap();
+    assert!(!stub.requests().is_empty());
     assert_eq!(signed.engine(), engine, "no answer keeps the session");
+    // Within the gap, the foreground asks nothing.
+    assert!(signed.host.check_session().is_none());
 
     signed.host.state().last_check = None;
     stub.route(
@@ -855,10 +1191,8 @@ fn an_instance_being_removed_cannot_be_selected_or_signed_in_to() {
     assert_eq!(answer.unwrap(), json!({ "removed": true }));
 }
 
-#[cfg(unix)]
 #[test]
 fn an_instance_the_list_cannot_drop_keeps_its_storage() {
-    use std::os::unix::fs::PermissionsExt;
     let stub = StubInstance::start();
     stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
     let origin = stub.origin();
@@ -872,9 +1206,9 @@ fn an_instance_the_list_cannot_drop_keeps_its_storage() {
     let storage = fx.host.state().store.storage(&origin).unwrap();
     fx.host.start(Role::Picker);
     let engine = fx.engine();
-    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let lock = ListLock::new(&list);
     let refused = fx.call(engine, INSTANCES_REMOVE, json!({ "origin": origin }));
-    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(lock);
     assert!(refused.is_err());
     // Still saved and signed in, its storage untouched, so removing it can
     // be tried again.
@@ -891,11 +1225,9 @@ fn an_instance_the_list_cannot_drop_keeps_its_storage() {
 }
 
 /// Credentials whose delete fails: a credential store that is locked.
-#[cfg(unix)]
 #[derive(Default)]
 struct UndeletableCredentials(MemoryCredentials);
 
-#[cfg(unix)]
 impl Credentials for UndeletableCredentials {
     fn get(&self, origin: &str) -> Result<Option<String>, String> {
         self.0.get(origin)
@@ -908,10 +1240,8 @@ impl Credentials for UndeletableCredentials {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_sign_out_nothing_held_is_reported_and_undone() {
-    use std::os::unix::fs::PermissionsExt;
     let closed = StubInstance::start();
     let origin = closed.origin();
     drop(closed);
@@ -927,9 +1257,9 @@ fn a_sign_out_nothing_held_is_reported_and_undone() {
     let engine = fx.engine();
     // The list cannot be written, the credential not deleted, and the
     // instance does not answer.
-    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let lock = ListLock::new(&list);
     let answer = fx.call(engine, SESSION_SIGN_OUT, Value::Null).unwrap();
-    std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(lock);
     assert_eq!(answer["error"]["code"], "not_signed_out");
     assert!(fx.shell.sent(SESSION_CHANGED).is_empty());
     assert_eq!(fx.engine(), engine);
@@ -971,11 +1301,12 @@ fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
         .shell
         .sent(THEME_EVENT)
         .into_iter()
-        .map(|(_, theme)| theme["cssVars"]["light"]["primary"].clone())
+        .map(|(_, sent)| sent["theme"]["cssVars"]["light"]["primary"].clone())
         .collect();
     assert_eq!(sent, vec![json!("#000002")]);
     let kept = fx.call(engine, THEME_GET, Value::Null).unwrap();
-    assert_eq!(kept["cssVars"]["light"]["primary"], "#000002");
+    assert_eq!(kept["ok"], true);
+    assert_eq!(kept["theme"]["cssVars"]["light"]["primary"], "#000002");
 }
 
 #[test]
@@ -1081,8 +1412,9 @@ fn the_theme_is_the_signed_in_instances() {
     );
     let fx = fixture_with(signed_in(&stub.origin(), "t1"));
     let engine = fx.engine();
-    let theme = fx.call(engine, THEME_GET, Value::Null).unwrap();
-    assert_eq!(theme["cssVars"]["light"]["primary"], "#112233");
+    let answer = fx.call(engine, THEME_GET, Value::Null).unwrap();
+    assert_eq!(answer["ok"], true);
+    assert_eq!(answer["theme"]["cssVars"]["light"]["primary"], "#112233");
     assert_eq!(
         stub.header_of("GET /api/theme/native", "authorization")
             .as_deref(),
@@ -1099,8 +1431,235 @@ fn the_theme_is_the_signed_in_instances() {
     fx.call(engine, THEME_CHANGED, Value::Null).unwrap();
     fx.wait_until("the theme event", |f| !f.shell.sent(THEME_EVENT).is_empty());
     assert_eq!(
-        fx.shell.sent(THEME_EVENT)[0].1["cssVars"]["light"]["primary"],
+        fx.shell.sent(THEME_EVENT)[0].1["theme"]["cssVars"]["light"]["primary"],
         "#445566"
     );
     let _ = &fx.runtime;
+}
+
+// ---- the instance's package ----
+
+mod packages {
+    use super::*;
+    use crate::instance::connect_envelope;
+    use crate::ui_package::PackageInfo;
+    use crate::ui_packages::tests::{FakeSource, packages};
+    use crate::ui_packages::{PlatformUiPackages, Refreshed};
+
+    struct Packaged {
+        fixture: Fixture,
+        cache: Arc<PlatformUiPackages>,
+        source: FakeSource,
+        stub: StubInstance,
+        served: PackageInfo,
+        key: String,
+        _dir: tempfile::TempDir,
+    }
+
+    /// A signed-in instance whose package this device cached before the
+    /// host starts.
+    fn packaged(start_timeout: Duration) -> Packaged {
+        let stub = StubInstance::start();
+        let origin = stub.origin();
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut saved = InstanceStore::load(None, credentials.clone());
+        signed_in(&origin, "t1")(&mut saved);
+        let key = saved.storage(&origin).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Arc::new(packages(dir.path()));
+        let source = FakeSource::new();
+        let served = source.serve(1, json!({}));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        assert_eq!(
+            runtime.block_on(cache.refresh(&key, &source, None)),
+            Ok(Refreshed::Staged)
+        );
+        let fixture = fixture_packaged(saved, credentials, cache.clone(), start_timeout);
+        Packaged {
+            fixture,
+            cache,
+            source,
+            stub,
+            served,
+            key,
+            _dir: dir,
+        }
+    }
+
+    fn fixture_packaged(
+        saved: InstanceStore,
+        credentials: Arc<MemoryCredentials>,
+        cache: Arc<PlatformUiPackages>,
+        start_timeout: Duration,
+    ) -> Fixture {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let shell = FakeShell::default();
+        let host = Host::new(
+            shell.clone(),
+            Instances::new("HatchDesktopTest/0"),
+            runtime.handle().clone(),
+            saved,
+            HostInfo {
+                name: "Hatch".into(),
+                version: "0.0.0".into(),
+                platform: "test".into(),
+            },
+            Some(UiPackages {
+                cache,
+                start_timeout,
+            }),
+        );
+        host.launch();
+        Fixture {
+            host,
+            shell,
+            credentials,
+            runtime,
+        }
+    }
+
+    fn starts(fixture: &Fixture) -> Vec<EngineStart> {
+        fixture.shell.0.lock().unwrap().starts.clone()
+    }
+
+    fn running(start: &EngineStart) -> Option<String> {
+        start.package.as_ref().map(|p| p.info.sha256.clone())
+    }
+
+    fn hello(major: u64) -> Value {
+        json!({ "contract": { "major": major, "minor": 1 }, "ui": { "version": "0.1.1" } })
+    }
+
+    #[test]
+    fn a_signed_in_engine_runs_the_cached_package_and_the_picker_never_does() {
+        let p = packaged(START_TIMEOUT);
+        let f = &p.fixture;
+        let first = f.shell.last_start();
+        assert_eq!(running(&first), Some(p.served.sha256.clone()));
+        f.call(first.id, HELLO, hello(1)).unwrap();
+
+        f.call(first.id, INSTANCES_CHOOSE, Value::Null).unwrap();
+        let picker = f.shell.last_start();
+        assert_eq!(
+            (picker.role.clone(), running(&picker)),
+            (Role::Picker, None)
+        );
+        f.call(
+            picker.id,
+            INSTANCES_SELECT,
+            json!({ "origin": p.stub.origin() }),
+        )
+        .unwrap();
+        assert_eq!(
+            running(&f.shell.last_start()),
+            Some(p.served.sha256.clone())
+        );
+        assert_eq!(starts(f).len(), 3);
+    }
+
+    /// A package that refuses the host at `hello`, or never says it, did
+    /// not start: the built-in copy takes over, and no start runs that
+    /// package again.
+    #[test]
+    fn a_package_that_does_not_start_gives_way_to_the_built_in_copy() {
+        let p = packaged(START_TIMEOUT);
+        let f = &p.fixture;
+        let engine = f.engine();
+        let answer = f.call(engine, HELLO, hello(2)).unwrap();
+        assert_eq!(answer["contract"], json!({ "min": 1, "max": 1 }));
+        f.wait_until("the built-in copy", |f| starts(f).len() == 2);
+        let next = f.shell.last_start();
+        assert_eq!(
+            (next.role.clone(), running(&next)),
+            (
+                Role::SignedIn {
+                    origin: p.stub.origin()
+                },
+                None
+            )
+        );
+        assert!(p.cache.choose(&p.key).is_none());
+
+        let silent = packaged(Duration::from_millis(100));
+        let f = &silent.fixture;
+        f.wait_until("the built-in copy", |f| starts(f).len() == 2);
+        assert_eq!(running(&f.shell.last_start()), None);
+        // The engine that said hello in time keeps running when its timer
+        // ends.
+        let fine = packaged(START_TIMEOUT);
+        let engine = fine.fixture.engine();
+        fine.fixture.call(engine, HELLO, hello(1)).unwrap();
+        fine.fixture.host.package_failed(engine, "the timer ended");
+        assert_eq!(starts(&fine.fixture).len(), 1);
+    }
+
+    /// The instance revokes the package that runs: its engine stops at
+    /// once, with the session, and the built-in copy runs.
+    #[test]
+    fn a_revocation_stops_the_engine_that_runs_the_package() {
+        let p = packaged(START_TIMEOUT);
+        let f = &p.fixture;
+        assert!(running(&f.shell.last_start()).is_some());
+        // It started: only the revocation stops it.
+        f.call(f.engine(), HELLO, hello(1)).unwrap();
+        let mut description = connect_envelope(&json!({ "package": p.served.to_json() }));
+        let mut end = connect_envelope(&json!({}));
+        end[0] = 2;
+        description.extend(end);
+        p.stub.route(
+            "POST /api/rpc/hatch.platform.v1.ServerService/GetPlatformUiPackage",
+            Answer::bytes(200, "application/connect+json", description),
+        );
+        let root = p.source.keys.root.public();
+        p.stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetAppRuntimeTrust",
+            Answer::json(
+                200,
+                json!({ "trust": {
+                    "initialized": true,
+                    "roots": [{ "keyId": root.id(), "publicKey": root.to_base64() }],
+                    "revocations": { "signed": p.source.keys.revoke(1, &[&p.served.sha256]).to_json() },
+                }}),
+            ),
+        );
+        // The check runs again at once when the app comes to the front.
+        f.host.foreground();
+        f.wait_until("the built-in copy", |f| starts(f).len() == 2);
+        assert_eq!(running(&f.shell.last_start()), None);
+        assert_eq!(
+            p.stub
+                .header_of(
+                    "POST /api/rpc/hatch.platform.v1.AppService/GetAppRuntimeTrust",
+                    "authorization"
+                )
+                .as_deref(),
+            Some("Bearer t1")
+        );
+        assert!(p.cache.choose(&p.key).is_none());
+    }
+
+    #[test]
+    fn removing_an_instance_forgets_its_package_and_trust() {
+        let p = packaged(START_TIMEOUT);
+        let f = &p.fixture;
+        f.call(f.engine(), INSTANCES_CHOOSE, Value::Null).unwrap();
+        let picker = f.engine();
+        let answer = f
+            .call(
+                picker,
+                INSTANCES_REMOVE,
+                json!({ "origin": p.stub.origin() }),
+            )
+            .unwrap();
+        assert_eq!(answer, json!({ "removed": true }));
+        assert!(p.cache.cached(&p.key).is_none());
+        assert!(!p.cache.trust(&p.key).has_roots());
+    }
 }

@@ -17,7 +17,11 @@ export type Note =
   | 'too_old'
   | 'failed'
   | 'unreachable'
-  | 'refused';
+  | 'refused'
+  | 'other_origin';
+
+/** The `signIn.begin` errors the page names; any other is `failed`. */
+const BEGIN_NOTES: readonly Note[] = ['unreachable', 'refused', 'other_origin'];
 
 export type Phase =
   | { kind: 'idle'; note: Note | null }
@@ -82,13 +86,7 @@ export function createSignIn(
             end(null);
             return 'gone';
           }
-          end(
-            code === 'unreachable'
-              ? 'unreachable'
-              : code === 'refused'
-                ? 'refused'
-                : 'failed',
-          );
+          end(BEGIN_NOTES.find((note) => note === code) ?? 'failed');
           return null;
         }
         phase.set({ kind: 'waiting', attempt: answer });
