@@ -116,6 +116,12 @@ describe.skipIf(!nsh)('with NSH', () => {
     );
   }, 240_000);
 
+  it('lays the date picker sheet across a phone, clear of its sides', () => {
+    expect(
+      run(['test', 'app/datepicker.test.tsx'], fixture('datepicker')),
+    ).toMatch(/^ok\n[\s\S]*1 passed/);
+  }, 240_000);
+
   it('runs toast actions, never disabled ones', () => {
     expect(run(['test', 'app/toast.test.tsx'], fixture('toast'))).toMatch(
       /^ok\n[\s\S]*2 passed/,

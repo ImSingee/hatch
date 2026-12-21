@@ -10,6 +10,7 @@ import {
   POPUP_STARTING,
   sheetSides,
 } from '../core/styles';
+import { mobileLook } from '../core/env';
 import { Glyph } from '../icons/Icon';
 import {
   IconCalendar,
@@ -132,7 +133,10 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
         nextAccessibilityLabel={label('nextMonth')}
         class="self-stretch"
         offset={4}
-        popupClass={`${POPUP} w-80 p-3`}
+        // A popup of its own width on desktops; on phones a sheet across
+        // the screen, as a select's, so its sides clear the camera and the
+        // calendar still fits held sideways.
+        popupClass={`${POPUP} ${mobileLook ? '' : 'w-80 '}p-3`}
         // Its `p-3`, which the inline sides replace.
         popupStyle={sheetSides(12)}
         popupStartingClass={POPUP_STARTING}
