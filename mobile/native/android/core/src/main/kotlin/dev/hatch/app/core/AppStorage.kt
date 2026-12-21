@@ -24,22 +24,30 @@ object AppStorage {
 
     /** Deletes what Apps saved for the instance; false when some of it is still there. */
     @Synchronized
-    fun forget(instanceDirectory: File): Boolean {
-        if (!instanceDirectory.exists()) return true
+    fun forget(instanceDirectory: File): Boolean = moveAside(instanceDirectory) && deleteForgotten(instanceDirectory)
+
+    /**
+     * Moves what Apps saved for the instance, every account's, out of the
+     * way in one rename, so no account opens it: what a sign-out does before
+     * the session is forgotten. Deleting it ([deleteForgotten]) can take long
+     * and comes later. Only when the rename fails is it deleted here. False
+     * when some of it is still where an account opens it.
+     */
+    @Synchronized
+    fun moveAside(instanceDirectory: File): Boolean {
         val accounts = File(instanceDirectory, ACCOUNTS)
-        // Out of the way first, in one step, then deleted.
-        if (accounts.exists() && !accounts.renameTo(File(instanceDirectory, "$FORGOTTEN${UUID.randomUUID()}"))) {
-            accounts.deleteRecursively()
-        }
-        return deleteForgotten(instanceDirectory) && !accounts.exists()
+        if (!accounts.exists()) return true
+        if (!accounts.renameTo(File(instanceDirectory, "$FORGOTTEN${UUID.randomUUID()}"))) accounts.deleteRecursively()
+        return !accounts.exists()
     }
 
     /**
-     * Deletes what sign-outs moved aside and could not delete, or the app
-     * stopped before deleting: no account opens it, and a launch calls this
-     * so it does not wait for the next sign-out. False when some is left.
+     * Deletes what sign-outs moved aside: no account opens it, and a launch
+     * calls this so what a sign-out did not delete (it failed, or the app
+     * stopped first) does not wait for the next one. False when some is left.
+     * Not synchronized with [moveAside], so a long deletion never holds up a
+     * sign-out: each works on directories the other does not touch.
      */
-    @Synchronized
     fun deleteForgotten(instanceDirectory: File): Boolean {
         if (!instanceDirectory.exists()) return true
         // A directory it cannot list may still hold what was moved away.

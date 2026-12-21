@@ -510,16 +510,10 @@ foreground; on that return an overdue session ends before anything
 else, so none is told it is visible on its way out), `crashed` when a
 web view's page process dies, and `signed_out`. A runner that ends
 before its start finished never becomes a session: the open answers
-`package_unavailable`. Signing out ends the sessions and deletes what
-every account's Apps saved for the instance on the device (as the iOS
-host and the Mobile app do), before the session is forgotten: an app
-stopped on the way leaves the account signed in, never its data. A
-deletion that fails does not stop the sign-out. What it moved aside,
-where no account opens it, goes at the next launch. What it could not
-even move stays under that account's key, which only the same account's
-next sign-in opens, until the next sign-out or the instance's removal. From the
-start of a sign-out no engine gets the session, so a screen rebuilt
-meanwhile shows the picker rather than Apps the sign-out would miss. A
+`package_unavailable`. It signs out in the order of "Signing out" (1.4),
+for every account's App data on the instance (as the iOS host and the
+Mobile app keep it), so a screen rebuilt meanwhile shows the picker
+rather than Apps the sign-out would miss. A
 removal that cannot delete all of the instance's files is refused, and
 the instance stays listed, signed out, to be removed again. A `native`
 App's host calls run on bounded executors of its session's own, sized as
@@ -536,14 +530,19 @@ and storage with no other view; a WebView without multi-profile support
 answers `unsupported_runtime`, and the UI offers the browser. The view
 signs in with a handoff of its own (it posts the ticket, as the Mobile
 app's web view does) and loads the App's page with `platform=android`.
-When the session ends its cookies and storage are cleared. WebView keeps
-a profile a view used for the rest of the process, so the profile itself
-is deleted at the next launch, as soon as the first screen is up (and
-before the first web App opens). Every profile directory goes then,
+When the session ends its cookies and storage are cleared, and the
+cookies written out at once. Unlike iOS, whose web views keep their data
+in memory only, WebView keeps a profile's cookies (the session's among
+them) and HTTP cache on disk, in the app's private storage, until they
+are cleared. WebView keeps a profile a view used for the rest of the
+process, so the profile itself is deleted at the next launch, as soon as
+the first screen is up, off the main thread, and a web App open waits
+for it. Every profile directory goes then, its HTTP cache too,
 including one WebView had not yet recorded (it records a profile some
 seconds after making its directory, and would give that directory to the
 next profile); WebView starts for that only when such a directory is
-there. Android's
+there. While a directory cannot be deleted, no web App opens
+(`unsupported_runtime`), and the next open tries again. Android's
 WebView does not report every navigation to the host: a POST and most
 navigations inside a frame reach no `shouldOverrideUrlLoading`. The host
 therefore answers every top-level request the navigation rules would not
@@ -879,19 +878,30 @@ its own; without it the UI makes no such call.
 out; a host may answer `null` or `{}`, read as signed out. An `error` that
 is not `null` wins over `signedOut`. The host owns the session, so the UI
 never calls the instance's sign-out itself. Me offers Sign out with this
-capability, once the user confirms. A host that signs out:
+capability, once the user confirms. Every host signs out in this order:
 
-1. drops this device's push registration (`UnregisterDevice`), as the
-   Mobile app does;
-2. revokes the session on the instance (`POST /api/auth/sign-out` with
-   the token);
-3. ends every App and widget session it runs for this engine, sending
+1. at once, no engine gets the session any more, and no sign-in to the
+   instance and no App open can begin;
+2. it ends every App and widget session it runs for this engine, sending
    `apps.closed` with `signed_out` for each;
-4. forgets the token and sends `session.changed` with `null`;
+3. it moves what the account's Apps saved on the device aside, with one
+   rename (to `accounts-forgotten-<random>` beside the instance's
+   `accounts`), where no account opens it. It does not delete it here:
+   that can take longer than the UI waits;
+4. it drops this device's push registration (`UnregisterDevice`), as the
+   Mobile app does, revokes the session on the instance
+   (`POST /api/auth/sign-out` with the token), forgets the token and
+   sends `session.changed` with `null`, then answers;
+5. it deletes what it moved aside in the background, and at each launch
+   whatever a sign-out left aside.
 
-then answers. The UI shows the signed-out screen on `session.changed`, not
-on the answer. A step the instance cannot take (offline) does not stop
-the host: it still forgets the token. `{ signedOut: false }` means the
+An app stopped at any step leaves the account either signed in with its
+Apps' data where it was, or signed out with data aside that the next launch
+deletes. A failure in step 2 or 3 does not stop the sign-out: data that
+could not even be moved stays under the account's key, which only the same
+account's next sign-in opens. The UI shows the signed-out screen on
+`session.changed`, not on the answer. A step the instance cannot take
+(offline) does not stop the host: it still forgets the token. `{ signedOut: false }` means the
 host did not sign out (the user cancelled a prompt of its own, say); the
 UI says it could not sign out and stays as it was, as it does when the
 call fails. An `error` is shown the same way, with its `message` (in the
@@ -1843,6 +1853,15 @@ Not in this slice:
   not host the platform UI);
 - choosing or downloading files in a web App on Android: its web view
   opens no file chooser and starts no download;
+- navigations inside a frame of a web App on Android: WebView reports
+  none to the host, so only the page's own CSP rules them;
+- a host call of an App still under way when its session closes runs to
+  its end (on iOS too), its answer dropped;
+- a running `native` App whose key the instance revokes meanwhile keeps
+  running until it is closed (on iOS too): the revocation applies to the
+  next open;
+- reading the App limit again when the window changes (folding or
+  unfolding a phone): Android reads it when the engine starts;
 - managing an App (deployments, grants, data: its details link to the
   web), and reloading a running App;
 - the account itself (name, picture, password, passkeys, API keys,

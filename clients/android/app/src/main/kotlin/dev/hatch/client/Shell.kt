@@ -159,7 +159,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         )
         // What web Apps of an earlier launch left, once the first screen is up (WebView starts on this thread).
         Looper.myQueue().addIdleHandler {
-            WebProfiles.sweep(File(app.applicationInfo.dataDir))
+            scope.launch { WebProfiles.ready(app) }
             false
         }
         // What a sign-out moved aside and did not delete (it failed, or the app stopped first).
@@ -522,10 +522,23 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override suspend fun appsSignedOut(origin: String) {
-        val forgotten = withContext(Dispatchers.IO) { AppStorage.forget(BuiltInPlatformUi.apps(app, origin)) }
-        // What was moved aside and is left goes at the next launch; what could not even be moved stays
-        // where only that account's next sign-in opens it, until the next sign-out or the instance's removal.
-        if (!forgotten) Log.e(TAG, "some of what the Apps saved for an instance is still on the device")
+        val apps = BuiltInPlatformUi.apps(app, origin)
+        // One rename while the session is still kept; the deletion, which can take long, comes after.
+        val moved =
+            withContext(Dispatchers.IO) {
+                runCatching { AppStorage.moveAside(apps) }
+                    .getOrElse { error ->
+                        Log.e(TAG, "could not move aside what the Apps saved for an instance", error)
+                        false
+                    }
+            }
+        // What could not even be moved stays where only that account's next sign-in opens it,
+        // until the next sign-out or the instance's removal.
+        if (!moved) Log.e(TAG, "some of what the Apps saved for an instance is still on the device")
+        // What is left of it goes at the next launch.
+        scope.launch(Dispatchers.IO) {
+            if (!AppStorage.deleteForgotten(apps)) Log.e(TAG, "some of what the Apps saved for a signed-out account is still on the device")
+        }
     }
 
     /** Tells the user, over the picker, why the instance did not open. */

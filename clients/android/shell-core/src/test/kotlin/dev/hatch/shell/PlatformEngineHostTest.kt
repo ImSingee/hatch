@@ -270,7 +270,8 @@ class PlatformEngineHostTest {
         engine.apps = AppSessions(launcher, 3, backgroundScope, { id, reason -> closed += id to reason }, { _, _ -> }, now = { 0L })
         val opened = engine.obj(HostCall.AppsOpen, mapOf("appId" to "a1", "slug" to "notes", "name" to "Notes", "runtime" to "native"))
         val sessionId = assertNotNull(opened["sessionId"] as? String)
-        assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.AppsOpen, mapOf("slug" to "notes")) }
+        // A request the contract cannot read finds no App, as the contract answers it.
+        assertEquals("not_found", (engine.obj(HostCall.AppsOpen, mapOf("slug" to "notes"))["error"] as Map<*, *>)["code"])
         assertEquals(mapOf("attached" to false), engine.answer(HostCall.AppsAttach, mapOf("sessionId" to "other", "viewId" to "v1")))
         var whenForgotten: Triple<Boolean, Boolean, Role>? = null
         services.onAppsSignedOut = {
@@ -286,6 +287,22 @@ class PlatformEngineHostTest {
         assertEquals(listOf(sessionId to "signed_out"), closed)
         assertTrue(launcher.runners.single().stopped)
         assertEquals(listOf(origin), services.appsSignedOut)
+    }
+
+    /**
+     * Failing to move the Apps' data aside never keeps the session: the
+     * sign-out still drops the push registration, revokes and forgets it.
+     */
+    @Test
+    fun aSignOutWhoseAppDataFailedStillRevokesAndForgetsTheSession() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        services.onAppsSignedOut = { throw java.io.IOException("The disk failed.") }
+        assertEquals(true, engine.obj(HostCall.SessionSignOut)["signedOut"])
+        assertEquals(listOf(origin), delegate.signedOut)
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertNull(storage.tokens[origin])
+        assertEquals(listOf<Role>(Role.Picker), delegate.started)
     }
 
     /** A widget's size and refresh reach its session; a size that is no whole number of units is refused. */

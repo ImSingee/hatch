@@ -123,6 +123,16 @@ class AppPackagesTest {
         packages.open()
     }
 
+    /** A new build that is refused deletes only itself: the builds cached before it stay. */
+    @Test
+    fun aRefusedNewBuildKeepsTheCachedOnes() = runTest {
+        val (packages, _) = packages()
+        packages.open()
+        source.pkg = source.pkg.copy(build = 2, id = "dev.hatch.app.a2")
+        assertEquals("untrusted_package", code { packages.open() })
+        assertEquals(listOf("1.nshpkg"), File(root, "apps/a1").list()!!.toList())
+    }
+
     /**
      * A package signed for another identity is refused before the instance's
      * store sees it: the store records the builds it opens, and a higher

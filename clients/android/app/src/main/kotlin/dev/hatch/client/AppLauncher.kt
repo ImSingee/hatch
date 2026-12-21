@@ -131,6 +131,10 @@ class AppLauncher(
         if (!WebProfiles.supported) {
             throw AppOpenFailure(AppOpenFailure.UNSUPPORTED_RUNTIME, "This device's WebView cannot keep a web App's session apart.")
         }
+        // A profile directory an earlier session left would reach this one, with what that session kept.
+        if (!WebProfiles.ready(activity)) {
+            throw AppOpenFailure(AppOpenFailure.UNSUPPORTED_RUNTIME, "What an earlier web App left on this device could not be deleted.")
+        }
         val answer =
             try {
                 source.createHandoff()

@@ -1,6 +1,7 @@
 package dev.hatch.shell
 
 import java.net.URI
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -27,7 +28,9 @@ interface ShellServices {
 
     /**
      * The App sessions of [origin] ended and its account signs out: what its
-     * Apps saved on this device goes, before the session is forgotten.
+     * Apps saved on this device is moved aside, before the session is
+     * forgotten, and deleted afterwards in the background. A failure does
+     * not stop the sign-out.
      */
     suspend fun appsSignedOut(origin: String)
 
@@ -169,7 +172,10 @@ class PlatformEngineHost(
             // The flat envelope every App host call answers with (`docs/app-native-runtime.md`).
             HostCall.NavOpen -> mapOf("ok" to false, "code" to "unimplemented", "message" to "The platform UI opens Apps itself.")
             HostCall.AppsOpen -> {
-                val request = AppOpenRequest.read(input) ?: throw Refusal("apps.open needs an App id.")
+                // A request it cannot read names no App it can find, which the contract answers with `not_found`.
+                val request =
+                    AppOpenRequest.read(input)
+                        ?: return AppSessions.answer(AppOpenFailure(AppOpenFailure.NOT_FOUND, "apps.open needs { appId, slug, name, runtime }."))
                 apps?.open(request) ?: AppSessions.answer(AppOpenFailure.signedOut("No App runs here."))
             }
             HostCall.AppsAttach -> {
@@ -226,19 +232,28 @@ class PlatformEngineHost(
     }
 
     /**
-     * `session.signOut`: the App sessions (each with `apps.closed`
-     * `signed_out`) and what their Apps saved on the device, then the push
-     * registration and the session on the instance, then `session.changed`
-     * with null; the picker starts once the UI has the answer. Nothing the
-     * Apps saved outlives the session: the app stopping on the way leaves
-     * the account signed in.
+     * `session.signOut`, in the order of `docs/platform-ui-host.md` (1.4):
+     * the App sessions end (each with `apps.closed` `signed_out`), what
+     * their Apps saved on the device is moved aside, then the push
+     * registration and the session on the instance go, then
+     * `session.changed` with null; the picker starts once the UI has the
+     * answer. The app stopping on the way leaves the account either signed
+     * in with its Apps' data, or signed out with data the next launch deletes.
      */
     private suspend fun signOut(): Map<String, Any?> {
         val origin = origin ?: return mapOf("signedOut" to false)
         instances.signOut(origin) {
             // Ended already if the engine stopped meanwhile.
             apps?.endAll(AppSessions.Reason.SIGNED_OUT)
-            services.appsSignedOut(origin)
+            // A failure here never keeps the session: what is left stays where
+            // only that account's next sign-in opens it, or goes at the next launch.
+            try {
+                services.appsSignedOut(origin)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The app logged it.
+            }
         }
         if (!running) return mapOf("signedOut" to true)
         events.send(HostEvent.SessionChanged.wire, null)
