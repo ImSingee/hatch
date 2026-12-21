@@ -11,6 +11,7 @@ import {
   POPUP_ITEM,
   POPUP_ITEM_TEXT,
   POPUP_STARTING,
+  sheetSides,
 } from '../core/styles';
 import type { GlyphColor } from '../icons/Icon';
 import type { IconData } from '../core/types';
@@ -96,6 +97,7 @@ export function Menu(props: MenuProps): JSX.Element {
       class={asButton() ? 'min-w-0 shrink' : undefined}
       offset={4}
       popupClass={`${POPUP} min-w-48`}
+      popupStyle={sheetSides()}
       popupStartingClass={POPUP_STARTING}
       popupEndingClass={POPUP_ENDING}
       backdropClass={BACKDROP}

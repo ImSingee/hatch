@@ -40,6 +40,9 @@ final class AppSessionsTests: XCTestCase {
         var failure: AppOpenFailure?
         /// Holds every launch until it opens.
         var gate: Gate?
+        /// The runner ends with this reason before the launch returns it,
+        /// as a web App's page that dies right after it loaded.
+        var endsAsItStarts: String?
 
         func launch(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner {
             launched.append(request)
@@ -48,6 +51,7 @@ final class AppSessionsTests: XCTestCase {
             let runner = Runner(appId: request.appId)
             runners.append(runner)
             self.events.append(events)
+            if let reason = endsAsItStarts { events.end(reason) }
             return runner
         }
     }
@@ -393,11 +397,21 @@ final class AppSessionsTests: XCTestCase {
                 "widget": ["instanceId": "01maa9", "units": ["w": 4, "h": 3]],
             ])?.widget,
             WidgetOpen(widgetId: "counter", instanceId: "01maa9", units: WidgetUnits(w: 4, h: 3)!))
+        // The longest ids the Desk sends (`desk.ts`).
+        let long = String(repeating: "w", count: 191)
+        XCTAssertEqual(
+            AppOpenRequest.read([
+                "appId": "a1", "surface": "widget:\(long)", "route": "",
+                "widget": ["instanceId": long, "units": ["w": 4, "h": 3]],
+            ])?.widget,
+            WidgetOpen(widgetId: long, instanceId: long, units: WidgetUnits(w: 4, h: 3)!))
         for input: [String: Any] in [
             [:], ["appId": "../a"], ["appId": "a1", "route": 3], ["appId": "a1", "slug": String(repeating: "s", count: 192)],
             ["appId": "a1", "surface": "widget:counter"],
             ["appId": "a1", "surface": "widget:../x", "widget": ["instanceId": "p", "units": ["w": 4, "h": 3]]],
             ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "../p", "units": ["w": 4, "h": 3]]],
+            ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": long + "w", "units": ["w": 4, "h": 3]]],
+            ["appId": "a1", "surface": "widget:\(long)w", "widget": ["instanceId": "p", "units": ["w": 4, "h": 3]]],
             ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "p", "units": ["w": 13, "h": 3]]],
             ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "p", "units": ["w": 4.5, "h": 3]]],
             ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "p", "units": ["w": true, "h": 3]]],
@@ -444,5 +458,22 @@ final class AppSessionsTests: XCTestCase {
         for message in ["Invalid signature: x", "revoked: k1", "signed by `k2`, which is not trusted", "bad magic"] {
             XCTAssertEqual(AppOpenFailure.refused(message).code, "untrusted_package", message)
         }
+    }
+
+    /// A session whose runner ended before the open registered it is not
+    /// answered as running: its runner is stopped and the open fails.
+    func testASessionThatEndsAsItStartsIsNotLeftRunning() async {
+        launcher.endsAsItStarts = AppSessions.Reason.crashed
+        let answer = await sessions.open(AppOpenRequest(appId: "harvest"))
+        XCTAssertNil(id(answer))
+        XCTAssertEqual((answer["error"] as? [String: Any])?["code"] as? String, AppOpenFailure.packageUnavailable)
+        XCTAssertEqual(launcher.runners.first?.stopped, true)
+        XCTAssertTrue(sessions.sessionIds.isEmpty)
+        XCTAssertTrue(closed.isEmpty)
+        // The next open starts the App again.
+        launcher.endsAsItStarts = nil
+        let again = await sessions.open(AppOpenRequest(appId: "harvest"))
+        XCTAssertNotNil(id(again))
+        XCTAssertEqual(launcher.launched.count, 2)
     }
 }

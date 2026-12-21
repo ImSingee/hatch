@@ -16,6 +16,10 @@ export function NativeSurface(props: {
   return (
     <AppSurface
       viewId={props.viewId}
+      // The id the host attaches the session to, also as the view's test
+      // id: headless tests find the view a session shows in by it, since
+      // they see a native view by its test id only. It is random and names
+      // nothing a user reads.
       testID={props.viewId}
       class="flex-1 self-stretch"
       onLayout={props.onLayout}

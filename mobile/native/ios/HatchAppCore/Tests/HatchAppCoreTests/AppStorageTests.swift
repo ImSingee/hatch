@@ -55,4 +55,34 @@ final class AppStorageTests: XCTestCase {
         // Nothing saved: nothing to delete.
         XCTAssertTrue(AppStorage.forget(instance))
     }
+
+    func testWhatASignOutMovedAsideGoesAtLaunchAndNothingElse() throws {
+        let kept = try save("account-a")
+        // A sign-out stopped after moving the accounts aside.
+        let files = FileManager.default
+        let forgotten = instance.appendingPathComponent("accounts-forgotten-\(UUID().uuidString)")
+        try files.createDirectory(at: forgotten, withIntermediateDirectories: true)
+        try Data("draft".utf8).write(to: forgotten.appendingPathComponent("draft"))
+        AppStorage.deleteForgotten(instance)
+        XCTAssertFalse(files.fileExists(atPath: forgotten.path))
+        XCTAssertTrue(files.fileExists(atPath: kept.appendingPathComponent("draft").path))
+        // An instance with nothing kept yet.
+        AppStorage.deleteForgotten(instance.appendingPathComponent("missing"))
+    }
+
+    func testASignOutMovesEveryAccountAsideAtOnceAndDeletesItLater() throws {
+        let first = try save("account-a")
+        try save("account-b")
+        XCTAssertTrue(AppStorage.moveAside(instance))
+        let files = FileManager.default
+        // No account opens it any more, but it is still there until deleted.
+        XCTAssertFalse(files.fileExists(atPath: first.path))
+        let names = try files.contentsOfDirectory(atPath: instance.path)
+        XCTAssertEqual(names.count, 1)
+        XCTAssertTrue(names[0].hasPrefix("accounts-forgotten-"))
+        XCTAssertTrue(AppStorage.deleteForgotten(instance))
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: instance.path), [])
+        // Nothing saved: nothing to move.
+        XCTAssertTrue(AppStorage.moveAside(instance))
+    }
 }

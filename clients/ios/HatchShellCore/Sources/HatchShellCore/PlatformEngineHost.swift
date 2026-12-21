@@ -4,9 +4,10 @@ import Foundation
 @MainActor
 public protocol EngineEvents: AnyObject {
     func send(_ event: String, _ data: Any?)
-    /// The UI called `hello` with its contract major (nil if unreadable):
-    /// it runs, and it refuses this host unless the host serves that major.
-    func helloReceived(contractMajor: Int?)
+    /// The UI called `hello` with its contract major and minor (nil if
+    /// unreadable): it runs, and it refuses this host unless the host serves
+    /// that major. The minor says which events it reads.
+    func helloReceived(contractMajor: Int?, contractMinor: Int?)
 }
 
 /// What the app does for the platform UI outside the engine.
@@ -135,7 +136,9 @@ public final class PlatformEngineHost {
         switch call {
         case .hello:
             let contract = input["contract"] as? [String: Any]
-            events?.helloReceived(contractMajor: (contract?["major"] as? NSNumber)?.intValue)
+            events?.helloReceived(
+                contractMajor: (contract?["major"] as? NSNumber)?.intValue,
+                contractMinor: (contract?["minor"] as? NSNumber)?.intValue)
             return HostContract.hello(
                 role: role, implemented: Self.implemented, hostName: "Hatch", hostVersion: hostVersion)
         case .sessionGet:
@@ -183,7 +186,11 @@ public final class PlatformEngineHost {
             return ["ok": false, "code": "unimplemented", "message": "The platform UI opens Apps itself."]
                 as [String: Any]
         case .appsOpen:
-            guard let request = AppOpenRequest.read(input) else { throw Refusal(message: "apps.open needs an App id.") }
+            // An open the host cannot read names no App it has: answered
+            // as one, as the UI handles every open's answer.
+            guard let request = AppOpenRequest.read(input) else {
+                return AppSessions.answer(AppOpenFailure(AppOpenFailure.notFound, "apps.open needs an App id."))
+            }
             guard let apps else {
                 return AppSessions.answer(AppOpenFailure.signedOut("No App runs here."))
             }
@@ -240,16 +247,19 @@ public final class PlatformEngineHost {
         instances.delegate?.instanceHost(start: .picker)
     }
 
-    /// `session.signOut`: the push registration, the session on the
-    /// instance, the App sessions (each with `apps.closed` `signed_out`),
-    /// then `session.changed` with `null`; the picker starts once the UI
-    /// has the answer.
+    /// `session.signOut`: the App sessions (each with `apps.closed`
+    /// `signed_out`), what Apps saved for the instance, the push
+    /// registration, the session on the instance, then `session.changed`
+    /// with `null`; the picker starts once the UI has the answer.
     private func signOut() async -> Any {
         guard let origin else { return ["signedOut": false] }
-        await instances.signOut(origin: origin)
-        // Ended already if the engine stopped meanwhile.
-        apps?.endAll(reason: AppSessions.Reason.signedOut)
-        services?.appsSignedOut(origin)
+        // Inside the sign-out, where no engine gets the session: nothing
+        // opens an App or saves for it between the end and the deletion.
+        await instances.signOut(origin: origin) { [self] moveAside in
+            // Ended already if the engine stopped meanwhile.
+            apps?.endAll(reason: AppSessions.Reason.signedOut)
+            if moveAside { services?.appsSignedOut(origin) }
+        }
         guard running else { return ["signedOut": true] }
         events?.send(HostContract.Event.sessionChanged.rawValue, NSNull())
         instances.delegate?.instanceHost(start: .picker)

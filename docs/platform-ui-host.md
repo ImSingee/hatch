@@ -475,9 +475,15 @@ for every App and widget session), and never `apps.navigate`: the NSH tests
 
 The iOS host (`clients/ios`) runs `native` and `web` Apps `embedded`. A
 `native` App's package opens in the instance's one NSH trust store, the
-one its platform UI package uses; a `web` App gets a web view of its own
-with a store nothing keeps, signed in with a handoff of its own and kept
-on the App's page. It runs 3 sessions on a phone and 6 on a tablet: an
+one its platform UI package uses, with `Storage` and NSH's caches of the
+signed-in account's own; a `web` App gets a web view of its own with a
+store nothing keeps (`WKWebsiteDataStore.nonPersistent()`: in memory, one
+per view, gone with the view, so a stopped or crashed session leaves
+nothing on disk for the next), signed in with a handoff of its own and
+kept on the App's page. A runner that ends before its open finished (a
+page that crashed as it loaded) never becomes a session: the open answers
+`package_unavailable`. What a sign-out moves aside goes in the background
+after it, or at the next launch if the app stopped first. It runs 3 sessions on a phone and 6 on a tablet: an
 open past that ends the one shown least recently (`evicted`). A session
 off screen, or with the app in the background, for the user's background
 minutes ends with `closed`, as does a `web` App whose page lands on the
@@ -748,7 +754,9 @@ the UI reads a value it does not know as `prompt`.
 
 `push.set` turns push on or off. Request `{ enabled: boolean }`. Turning it
 on may show the system's permission prompt, so the UI waits up to two
-minutes. The answer is the new state, or:
+minutes. The user may answer later; the host then still finishes, and when
+a set ends it also sends `push.changed` with the state it left, so a UI
+that stopped waiting shows it. The answer is the new state, or:
 
 ```ts
 { error: { code: string; message?: string } }
@@ -876,10 +884,15 @@ type WindowChangedEvent = {
 };
 ```
 
-The host sends it once after `hello` (the UI may listen only later: NSH
-keeps the event until it does) and then on every change, with
+The host sends it once after a `hello` whose `contract.minor` is 7 or
+later (the UI may listen only later: NSH keeps the event until it does),
+with the folds as they are then, and then on every change, with
 `folds: []` where the display does not fold: a phone, a tablet, a
-foldable's outer display. A host lists `window` to every engine, the
+foldable's outer display. An older UI never listens for it, so it gets
+none, rather than an event that would wait in its engine unread. A change
+is a change of the payload: the host rounds bounds to the half point and
+sends nothing while a region only moves within that (an animation's
+frames, a rounding difference between reads). A host lists `window` to every engine, the
 picker too; one that does not list it sends nothing, and the UI lays out
 as on a display that does not fold. The UI takes at most `MAX_FOLDS` (8)
 folds with coordinates within 100,000 points: an event with more, a
@@ -911,9 +924,27 @@ view laid out as the engine's (`reservedRegions(kind: .division, options:
 .includeInactive)`, iOS 27.1), active or not: `isActive` is `halfOpened`,
 an inactive region `flat`, a region taller than it is wide `vertical`, and
 `occludes` is always false. It reads them again after layout, after the
-scene's geometry changes and on each `UIHingeInteraction` update. Android
-(`FoldingFeature` of Jetpack WindowManager) maps `bounds`,
-`orientation`, `state` and `isSeparating`/`occlusionType` directly.
+scene's geometry changes and on each `UIHingeInteraction` update.
+
+Android reads the `FoldingFeature`s of Jetpack WindowManager's
+`WindowLayoutInfo` for the engine's activity. They need converting, not
+copying:
+
+- `bounds` is a `Rect` in the window's pixels. Subtract the engine view's
+  position in the window (`getLocationInWindow`), then divide each value
+  by the display's density (`resources.displayMetrics.density`), so the
+  fold is in the view's own dp, the units NSH lays out in. A seamless
+  fold may have zero width; that is a fold, not a malformed one.
+- `orientation`: `Orientation.VERTICAL` is `vertical`, `HORIZONTAL`
+  `horizontal`.
+- `state`: `State.FLAT` is `flat`, `HALF_OPENED` `halfOpened`.
+- `occludes` is `occlusionType == OcclusionType.FULL` (a hinge between two
+  screens). `isSeparating` does not answer it: a seamless fold that is
+  half opened separates without hiding anything, so `isSeparating` stays
+  out of the payload.
+
+Like iOS, Android sends only a change of the payload it derived, not every
+`WindowLayoutInfo` the tracker emits.
 
 The mock host lists `window` and sends the fold `pnpm platform-ui:fold`
 wrote: `pnpm platform-ui:fold 435` folds the harness's window top to
@@ -1231,7 +1262,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.widgets.started` (1.2)     | `{ sessionId: string }`: the widget's entry module ran.                                                                                                                                                        |
 | `hatch.host.widgets.refreshable` (1.2) | `{ sessionId: string; supported: boolean }`: the widget said whether it refreshes.                                                                                                                             |
 | `hatch.host.widgets.refreshed` (1.2)   | `{ sessionId: string; requestId: string; ok: boolean }`: the widget finished the refresh `requestId`.                                                                                                          |
-| `hatch.host.push.changed` (1.3)        | The `push.get` answer: push turned on or off, or the system's permission changed outside the UI.                                                                                                               |
+| `hatch.host.push.changed` (1.3)        | The `push.get` answer: push turned on or off (also when a `push.set` ends), or the system's permission changed outside the UI.                                                                                 |
 | `hatch.host.push.opened` (1.3)         | `{ notificationId: string }`: the user opened this notification's push; the UI shows its detail.                                                                                                               |
 | `hatch.host.link.open` (1.6)           | `{ path: string }`: the user opened a `hatch:` link to this page of the instance (see "Links").                                                                                                                |
 | `hatch.host.window.changed` (1.7)      | `{ folds: HostFold[] }`: where the display folds across the engine, sent after `hello` and on every change (see "Folds").                                                                                      |
@@ -1356,8 +1387,9 @@ up to two minutes to open one, and an open waits for the App's earlier
 requests. An App that answers after that is closed.
 
 Where the window holds two columns of at least 320 points (an iPad, a
-desktop window, a foldable open flat), a running App's row menu offers
-Open beside, as the Web Desk and the Mobile app do: the App opens in a
+desktop window, a foldable open flat, and also a large phone held
+sideways, whose two columns are each wider than a small phone held
+upright), a running App's row menu offers Open beside, as the Web Desk and the Mobile app do: the App opens in a
 column of its own beside the sections, at the fold where the display
 folds ("Folds") and in two equal parts elsewhere, and stays there while
 the user moves between sections or opens another App in Apps, so two
@@ -1374,6 +1406,22 @@ Close the host could not do leaves the App running beside, unless another
 App went there meanwhile. An App the host shows outside the UI
 (`presentation: 'external'`) is not offered beside, and one that opens
 that way leaves it.
+
+With an App beside, the sections lay out in their own column, as on a
+narrower window: below 720 points they take the tab bar rather than the
+sidebar, and below 960 a section shows its list or its open item, not
+both, as iPadOS does when a split view narrows to a compact width. The
+App beside is what the user chose to see at the side; the sections give
+it the room.
+
+The screens keep clear of the window's left and right safe area (a
+phone's camera held sideways, the Duo's status bar along one side of its
+open display): the UI lays its panes out between them, from `safeArea`,
+and puts the fold in the panes' points. The top and bottom insets are
+each page's, whose bars reach under them. The sheets drawn across a phone
+(a menu, a dialog) and the toasts keep the same sides, from the same
+numbers: on iOS an overlay's own `env(safe-area-inset-left)` and `-right`
+read 0.
 
 An App's details, as the Mobile app's App page shows them, are pushed from
 a pinned App's menu on the Desk and from an App's row menu: its icon, name
@@ -1704,7 +1752,8 @@ seconds counts as not started.
 - A cached file whose bytes no longer match its digest was damaged on
   disk, which says nothing about the instance's package: delete it and
   download the package again, without refusing its digest. The desktop
-  host does this; the iOS host opens the file in the trust store as it is.
+  host does this, and the iOS host hashes the file against the recorded
+  size and SHA-256 before it opens it.
 
 ### Starting it
 
@@ -1754,7 +1803,11 @@ at most about a minute more. Until then, the host runs on the last list it
 applied, as it does for App packages. An App's open applies the instance's
 trust material to the same store: when it applies a newer revocation list
 or drops a root, the host checks the running package at once, or once
-more after a check under way, which may have read the trust before.
+more after a check under way, which may have read the trust before. The
+iOS host also checks it against the store on the device at once, so a
+revocation the App's open applied stops the package even when the
+instance does not answer the check that follows; a package it can no
+longer check there (its file was purged) stops too, as in a refresh.
 
 **The instance's copy wins** whenever it passes the checks, even when it is
 older than the host's built-in copy: it is the UI that matches the

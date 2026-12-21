@@ -34,10 +34,13 @@ final class WidgetSurfaceTests: XCTestCase {
     /// The placement names a directory: anything but a plain name, or units
     /// off the grid, runs nothing.
     func testRefusesPlacementsThatAreNotPlainNames() {
-        for placement in ["", "..", "a/b", "a.b", "%2e", String(repeating: "a", count: 129)] {
+        for placement in ["", "..", "a/b", "a.b", "%2e", String(repeating: "a", count: 192)] {
             XCTAssertNil(WidgetSurface(widgetId: "w", placementId: placement, width: 1, height: 1), placement)
         }
         XCTAssertNil(WidgetSurface(widgetId: "w/x", placementId: "p", width: 1, height: 1))
+        // The longest ids the Desk sends run.
+        let long = String(repeating: "a", count: 191)
+        XCTAssertNotNil(WidgetSurface(widgetId: long, placementId: long, width: 1, height: 1))
         XCTAssertNil(WidgetSurface(widgetId: "w", placementId: "p", width: 13, height: 1))
         XCTAssertNil(WidgetSurface(widgetId: "w", placementId: "p", width: 1, height: 0))
     }

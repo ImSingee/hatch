@@ -2,7 +2,9 @@ package dev.hatch.app.core
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -176,8 +178,8 @@ class UrlConnectionTransport : HttpTransport {
     override fun send(request: HttpRequest): HttpResponse =
         connect(request) { connection ->
             val status = connection.responseCode
-            if (status !in 200..299) return@connect HttpResponse(status, headers(connection), failureBody(connection, request.maxBodyBytes))
-            val stream = connection.inputStream
+            if (status !in 200..299) return@connect HttpResponse(status, headers(connection), failureBody(connection, request))
+            val stream = connection.inputStream?.let { request.body(it) }
             val limit = request.maxBodyBytes
             if (connection.contentLengthLong > limit) {
                 // Its start still says what it is (a package stream's description).
@@ -188,7 +190,7 @@ class UrlConnectionTransport : HttpTransport {
         }
 
     override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean): HttpResponse =
-        connect(request) { connection -> readLines(connection, request.maxBodyBytes, deadlineMillis, line) }
+        connect(request) { connection -> readLines(connection, request, deadlineMillis, line) }
 
     /** The whole of `input`, failing with what it read once it is longer than `limit`. */
     private fun readBody(input: java.io.InputStream, limit: Long): ByteArray {
@@ -221,10 +223,12 @@ class UrlConnectionTransport : HttpTransport {
      * The body of an answer that is not a 2xx, read up to `limit`; past it,
      * none: the status still stands, and no caller parses half a body.
      */
-    private fun failureBody(connection: HttpURLConnection, limit: Long): ByteArray {
+    private fun failureBody(connection: HttpURLConnection, request: HttpRequest): ByteArray {
+        val limit = request.maxBodyBytes
         if (connection.contentLengthLong > limit) return ByteArray(0)
         val stream =
             (if (connection.responseCode >= 400) connection.errorStream else runCatching { connection.inputStream }.getOrNull())
+                ?.let { request.body(it) }
                 ?: return ByteArray(0)
         return try {
             stream.use { readBody(it, limit) }
@@ -235,7 +239,7 @@ class UrlConnectionTransport : HttpTransport {
 
     private fun readLines(
         connection: HttpURLConnection,
-        maxBodyBytes: Long,
+        request: HttpRequest,
         deadlineMillis: Long,
         line: (String) -> Boolean,
     ): HttpResponse {
@@ -256,10 +260,10 @@ class UrlConnectionTransport : HttpTransport {
         try {
             val status = connection.responseCode
             if (status !in 200..299) {
-                return HttpResponse(status, headers(connection), failureBody(connection, maxBodyBytes))
+                return HttpResponse(status, headers(connection), failureBody(connection, request))
             }
             val headers = headers(connection)
-            connection.inputStream.bufferedReader().use { reader ->
+            request.body(connection.inputStream).bufferedReader().use { reader ->
                 val current = StringBuilder()
                 while (true) {
                     val char = reader.read()
@@ -291,6 +295,37 @@ class UrlConnectionTransport : HttpTransport {
         } finally {
             deadline.cancel(false)
             connection.disconnect()
+        }
+    }
+
+    /**
+     * A body `stream` that reads no more once the request is cancelled: each
+     * read checks the cancel first. Closing the connection is not enough on
+     * every HttpURLConnection: the JVM's waits for the read under way (its
+     * stream holds a lock while it reads) and lets a reader that reads on
+     * take the stream back first, so a download that keeps coming is never
+     * cut off. Android's closes the socket at once.
+     */
+    private fun HttpRequest.body(stream: InputStream): InputStream = cancellation?.let { CancelledReads(stream, it) } ?: stream
+
+    private class CancelledReads(stream: InputStream, private val cancellation: HttpCancellation) : FilterInputStream(stream) {
+        override fun read(): Int {
+            givenUpIfCancelled()
+            return super.read()
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            givenUpIfCancelled()
+            return super.read(b, off, len)
+        }
+
+        override fun skip(n: Long): Long {
+            givenUpIfCancelled()
+            return super.skip(n)
+        }
+
+        private fun givenUpIfCancelled() {
+            if (cancellation.isCancelled) throw CancellationException("The request was given up.")
         }
     }
 

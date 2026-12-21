@@ -12,7 +12,8 @@ import UIKit
 /// and starts the right one ("One instance per engine").
 @MainActor
 final class ShellController: UIViewController, InstanceHostDelegate, ShellServices, PushOpening {
-    private static let log = Logger(subsystem: "app.hatch.mobile", category: "shell")
+    nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "shell")
+    private static let foldLog = Logger(subsystem: "app.hatch.mobile", category: "window")
 
     private let transport = URLSessionTransport()
     private let client: InstanceClient
@@ -28,6 +29,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// Where the display folds across the engines: laid out as they are,
     /// behind them (`window.changed`).
     private let folds = FoldProbe()
+    /// What the running engine hears of the folds.
+    private var foldReports = WindowFolds.Reporter()
     /// Where each instance's files are kept.
     private let directories: InstanceDirectories
     private var packages: PlatformUiPackages?
@@ -73,6 +76,28 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         instances.delegate = self
         // Before anything opens an instance's files.
         directories.migrate(instances.origins)
+        // What a sign-out moved aside and did not delete (the app stopped
+        // first, or the deletion failed): only those, so it runs beside the
+        // first screen.
+        let directories = directories
+        Task.detached(priority: .utility) {
+            let files = FileManager.default
+            let instances = (try? files.contentsOfDirectory(atPath: directories.instancesRoot.path)) ?? []
+            for name in instances { AppStorage.deleteForgotten(directories.instancesRoot.appendingPathComponent(name)) }
+            let apps = directories.caches.appendingPathComponent("Apps", isDirectory: true)
+            for name in (try? files.contentsOfDirectory(atPath: apps.path)) ?? [] {
+                Self.deleteForgottenCaches(apps.appendingPathComponent(name, isDirectory: true))
+            }
+        }
+        // A sign-out the app stopped in: its instance has no session (the
+        // picker shows it signed out), and it ends now.
+        for origin in instances.interruptedSignOuts {
+            Task { [weak self] in
+                await self?.instances.signOut(origin: origin) { moveAside in
+                    if moveAside { self?.appsSignedOut(origin) }
+                }
+            }
+        }
         if let grant = BuiltInPlatformUI.grant.flatMap({ try? StrictJSON.read($0) }),
             let hostGrant = try? PlatformUiGrant(reading: grant)
         {
@@ -96,6 +121,22 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         if let trust = trusts[origin] { return trust }
         let trust = InstanceTrust(
             directory: directories.instance(origin), makeStore: { try NshStore(directory: $0) })
+        // An App's open can apply a revocation of the platform UI package
+        // that runs: the store on this device is asked at once (the instance
+        // may not answer now), and the instance's check runs at once too.
+        trust.revoking = { [weak self] in
+            guard let self, let engine = self.engine, case .signedIn(origin) = engine.role else { return }
+            if let packages = self.packages, let running = engine.running {
+                Task { [weak self, weak engine] in
+                    guard await packages.revokedHere(origin, running: running),
+                        let self, let engine, self.engine === engine
+                    else { return }
+                    Self.log.notice("platform UI package revoked on this device")
+                    self.start(engine.role)
+                }
+            }
+            self.schedule?.recheck()
+        }
         trusts[origin] = trust
         return trust
     }
@@ -116,12 +157,13 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             let session = instances.session(for: origin)
         else { return nil }
         let token = session.token
-        // Each account keeps its own App storage.
+        // Each account keeps its own App storage, and NSH its own caches
+        // (images an App loaded with the account's session).
         let account = SHA256.hash(data: Data(session.user.id.utf8)).map { String(format: "%02x", $0) }.joined()
         return AppLauncher(
             origin: origin, url: url, token: token, transport: transport, packages: appPackages(for: origin),
             accountDirectory: AppStorage.accountDirectory(directories.instance(origin), accountKey: account),
-            cacheRoot: directories.apps(origin).appendingPathComponent("engine", isDirectory: true),
+            cacheRoot: directories.apps(origin).appendingPathComponent("engine/\(account)", isDirectory: true),
             unauthorized: { [weak self] in
                 guard let self, self.instances.expire(origin: origin, token: token) else { return }
                 self.instanceHost(start: .picker)
@@ -145,9 +187,14 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         ])
         // An engine hears of a change once it listens; until then `hello`
         // gives it the folds as they are.
-        folds.onChange = { [weak self] payload in
-            guard let engine = self?.engine, engine.listening else { return }
-            engine.send(HostContract.Event.windowChanged.rawValue, payload)
+        folds.onRead = { [weak self] regions in
+            guard let self else { return }
+            let (changed, send) = self.foldReports.read(regions)
+            guard changed else { return }
+            self.logFolds()
+            if let send, let engine = self.engine {
+                engine.send(HostContract.Event.windowChanged.rawValue, send)
+            }
         }
         failure.numberOfLines = 0
         failure.textAlignment = .center
@@ -206,6 +253,17 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         schedule = nil
         engine?.stop()
         engine = nil
+        foldReports.engineStopped()
+    }
+
+    /// What a device reports, for telling a layout problem from a probe
+    /// problem without a debugger.
+    private func logFolds() {
+        let size = "\(Int(folds.bounds.width))x\(Int(folds.bounds.height))"
+        let read = (foldReports.folds ?? []).map {
+            "\($0.x),\($0.y) \($0.width)x\($0.height)\($0.halfOpened ? " halfOpened" : "")"
+        }.joined(separator: "; ")
+        Self.foldLog.notice("folds in \(size, privacy: .public): \(read, privacy: .public)")
     }
 
     private func run(_ role: HostContract.Role, _ choice: PlatformUiChoice) {
@@ -221,9 +279,11 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             next.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
         engine = next
-        next.onHello = { [weak self, weak next] in
+        next.onHello = { [weak self, weak next] contractMinor in
             guard let self, let next, self.engine === next else { return }
-            next.send(HostContract.Event.windowChanged.rawValue, self.folds.payload)
+            if let payload = self.foldReports.hello(contractMinor: contractMinor) {
+                next.send(HostContract.Event.windowChanged.rawValue, payload)
+            }
             self.deliverOpen()
         }
         do {
@@ -449,7 +509,22 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         let result =
             enabled ? await push.enable(origin, account: account) : await push.turnOff(origin, account: account)
         pushRevisions[origin, default: 0] += 1
-        if case .state = result { pushStates[origin] = result.answer } else { pushStates[origin] = nil }
+        let revision = pushRevisions[origin, default: 0]
+        let state: [String: Any]
+        if case .state = result {
+            state = result.answer
+            pushStates[origin] = state
+        } else {
+            pushStates[origin] = nil
+            state = await pushState(origin)
+        }
+        // The UI waits two minutes for the answer; the user may take longer
+        // over the system's prompt. The state goes as `push.changed` too, so
+        // a UI that stopped waiting shows what the set left, unless a later
+        // set or sign-out changed it while this read it.
+        if pushRevisions[origin, default: 0] == revision, let engine, case .signedIn(origin) = engine.role {
+            engine.send(HostContract.Event.pushChanged.rawValue, state)
+        }
         return result.answer
     }
 
@@ -485,6 +560,17 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         pushStates[origin] = nil
         opens.drop(for: origin)
         PushController.shared.removeDelivered(for: origin)
+    }
+
+    func instanceHost(signedOut origin: String) {
+        let instance = directories.instance(origin)
+        let apps = directories.apps(origin)
+        Task.detached(priority: .utility) {
+            if !AppStorage.deleteForgotten(instance) {
+                Self.log.error("some of what Apps saved for a signed-out account is left until the next launch")
+            }
+            Self.deleteForgottenCaches(apps)
+        }
     }
 
     func instanceHost(expired origin: String) {
@@ -551,11 +637,33 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         return true
     }
 
+    /// Moves what every account's Apps saved for the instance, and NSH's
+    /// caches for them, out of reach in a rename each: the UI waits for the
+    /// sign-out, so the deletion comes after it (`instanceHost(signedOut:)`).
     func appsSignedOut(_ origin: String) {
         // Each account has its own storage, so another account never finds
         // it even if this fails.
-        if !AppStorage.forget(directories.instance(origin)) {
-            Self.log.error("could not delete what Apps saved for a signed-out account")
+        if !AppStorage.moveAside(directories.instance(origin)) {
+            Self.log.error("could not move aside what Apps saved for a signed-out account")
+        }
+        let engine = directories.apps(origin).appendingPathComponent("engine", isDirectory: true)
+        if FileManager.default.fileExists(atPath: engine.path) {
+            let aside = directories.apps(origin).appendingPathComponent(
+                "\(Self.forgottenCaches)\(UUID().uuidString)", isDirectory: true)
+            if (try? FileManager.default.moveItem(at: engine, to: aside)) == nil {
+                try? FileManager.default.removeItem(at: engine)
+            }
+        }
+    }
+
+    nonisolated private static let forgottenCaches = "engine-forgotten-"
+
+    /// Deletes the App caches sign-outs moved aside in `appsDirectory`.
+    nonisolated private static func deleteForgottenCaches(_ appsDirectory: URL) {
+        let files = FileManager.default
+        for name in (try? files.contentsOfDirectory(atPath: appsDirectory.path)) ?? []
+        where name.hasPrefix(forgottenCaches) {
+            try? files.removeItem(at: appsDirectory.appendingPathComponent(name))
         }
     }
 

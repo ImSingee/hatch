@@ -1,4 +1,4 @@
-import { Overlay, Text, View, signal } from 'nsh';
+import { Overlay, Text, View, safeArea, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import {
   Toast as BaseToast,
@@ -246,6 +246,13 @@ export function ToastRegion(): JSX.Element {
   return (
     <Overlay
       class={`pointer-events-none inset-x-0 bottom-0 p-4 ${BOTTOM} ${compact() ? 'items-center' : 'items-end'} ${clear() ? 'mb-20' : ''}`}
+      // Clear of the camera on a phone held sideways, as the shell's panes:
+      // on iOS an overlay's own `env(safe-area-inset-left)` is 0.
+      style={
+        mobileLook
+          ? { marginLeft: safeArea().left, marginRight: safeArea().right }
+          : undefined
+      }
     >
       <ToastStack
         placement={compact() ? 'bottomCenter' : 'bottomRight'}

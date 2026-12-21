@@ -1,5 +1,7 @@
+import CryptoKit
 import Foundation
 import HatchAppCore
+import OSLog
 
 /// Where an instance's platform UI package and its trust material come from
 /// (`PlatformClient` with the instance's session).
@@ -45,6 +47,7 @@ public enum PlatformUiRefresh: Equatable, Sendable {
 /// package larger than `maxSize` is refused before it downloads.
 @MainActor
 public final class PlatformUiPackages {
+    private static let log = Logger(subsystem: "app.hatch.mobile", category: "platform-ui")
     /// The instance's trust store (`InstanceTrust`, shared with its Apps).
     public typealias TrustFor = (String) -> InstanceTrust
 
@@ -169,7 +172,7 @@ public final class PlatformUiPackages {
     /// kept.
     public func choose(_ origin: String) async -> PlatformUiChoice {
         prune(origin)
-        guard let info = cached(origin) else { return .builtIn }
+        guard let info = cached(origin), intact(origin, info) else { return .builtIn }
         let package = file(origin, info.sha256)
         do {
             let opened = try await trust(origin).open(package)
@@ -182,6 +185,21 @@ public final class PlatformUiPackages {
             // store did not open: keep it.
         }
         return .builtIn
+    }
+
+    /// Whether the file of `info` still holds the bytes that were accepted.
+    /// One that does not was damaged on disk, which is no verdict on the
+    /// instance's package: it is deleted and is no longer the cached package,
+    /// so the next refresh downloads it again, its digest not refused.
+    private func intact(_ origin: String, _ info: PlatformUiPackageInfo) -> Bool {
+        let package = file(origin, info.sha256)
+        guard let bytes = try? Data(contentsOf: package) else { return false }
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        if bytes.count == info.size && digest == info.sha256 { return true }
+        Self.log.warning("the cached platform UI \(info.version, privacy: .public) is damaged; it is downloaded again")
+        if cached(origin)?.sha256 == info.sha256 { drop(origin) }
+        try? FileManager.default.removeItem(at: package)
+        return false
     }
 
     /// Removes every package file but the cached one and those a refresh
@@ -306,13 +324,25 @@ public final class PlatformUiPackages {
         }
     }
 
+    /// Whether the trust store, as it stands on this device, revokes the
+    /// package that runs: after an App's open applied a revocation, without
+    /// asking the instance, which may not answer now. As in a refresh, a
+    /// package that cannot be checked (its file was purged, the store
+    /// failed) counts as revoked, and only a verdict refuses it for good.
+    public func revokedHere(_ origin: String, running: PlatformUiPackageInfo) async -> Bool {
+        let verdict = try? await check(origin, running, acceptedBuilds: false)
+        guard verdict != true else { return false }
+        if verdict == false, cached(origin)?.sha256 == running.sha256 { refuse(origin, sha256: running.sha256) }
+        return true
+    }
+
     /// Whether the store still takes the package of `info`; nil when its
-    /// file is gone or the store could not be asked.
+    /// file is gone or damaged, or the store could not be asked.
     private func check(_ origin: String, _ info: PlatformUiPackageInfo, acceptedBuilds: Bool = true) async throws
         -> Bool?
     {
         let package = file(origin, info.sha256)
-        guard FileManager.default.fileExists(atPath: package.path) else { return nil }
+        guard intact(origin, info) else { return nil }
         do {
             let opened = try await trust(origin).probe(package, acceptedBuilds: acceptedBuilds)
             return passes(opened, info, file: package)
