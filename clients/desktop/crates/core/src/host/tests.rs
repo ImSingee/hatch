@@ -107,6 +107,16 @@ fn fixture() -> Fixture {
     fixture_with(|_| {})
 }
 
+/// What `/api/theme/native` answers: the theme beside what else the instance
+/// says about it.
+fn theme(primary: &str) -> Value {
+    json!({
+        "appearance": "light",
+        "key": "k1",
+        "theme": { "cssVars": { "light": { "primary": primary } } },
+    })
+}
+
 fn user(id: &str) -> User {
     User {
         id: id.into(),
@@ -1281,7 +1291,6 @@ fn a_sign_out_nothing_held_is_reported_and_undone() {
 #[test]
 fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
     let stub = StubInstance::start();
-    let theme = |primary: &str| json!({ "cssVars": { "light": { "primary": primary } } });
     let gate = Gate::new();
     stub.route(
         "GET /api/theme/native",
@@ -1323,11 +1332,7 @@ fn a_theme_read_with_a_session_that_ended_is_dropped() {
     let gate = Gate::new();
     stub.route(
         "GET /api/theme/native",
-        Answer::json(
-            200,
-            json!({ "cssVars": { "light": { "primary": "#000001" } } }),
-        )
-        .gated(&gate),
+        Answer::json(200, theme("#000001")).gated(&gate),
     );
     let origin = stub.origin();
     let fx = fixture_with(signed_in(&origin, "t1"));
@@ -1411,13 +1416,7 @@ fn url_open_takes_only_links_a_chat_may_open() {
 #[test]
 fn the_theme_is_the_signed_in_instances() {
     let stub = StubInstance::start();
-    stub.route(
-        "GET /api/theme/native",
-        Answer::json(
-            200,
-            json!({ "cssVars": { "light": { "primary": "#112233" } } }),
-        ),
-    );
+    stub.route("GET /api/theme/native", Answer::json(200, theme("#112233")));
     let fx = fixture_with(signed_in(&stub.origin(), "t1"));
     let engine = fx.engine();
     let answer = fx.call(engine, THEME_GET, Value::Null).unwrap();
@@ -1429,13 +1428,7 @@ fn the_theme_is_the_signed_in_instances() {
         Some("Bearer t1")
     );
 
-    stub.route(
-        "GET /api/theme/native",
-        Answer::json(
-            200,
-            json!({ "cssVars": { "light": { "primary": "#445566" } } }),
-        ),
-    );
+    stub.route("GET /api/theme/native", Answer::json(200, theme("#445566")));
     fx.call(engine, THEME_CHANGED, Value::Null).unwrap();
     fx.wait_until("the theme event", |f| !f.shell.sent(THEME_EVENT).is_empty());
     assert_eq!(
@@ -1443,6 +1436,23 @@ fn the_theme_is_the_signed_in_instances() {
         "#445566"
     );
     let _ = &fx.runtime;
+}
+
+#[test]
+fn an_answer_without_a_theme_is_none() {
+    let stub = StubInstance::start();
+    let fx = fixture_with(signed_in(&stub.origin(), "t1"));
+    for answer in [
+        json!([]),
+        json!("theme"),
+        json!({ "theme": { "cssVars": {} } }),
+    ] {
+        stub.route("GET /api/theme/native", Answer::json(200, answer.clone()));
+        assert!(
+            fx.call(fx.engine(), THEME_GET, Value::Null).is_err(),
+            "{answer}"
+        );
+    }
 }
 
 // ---- the instance's package ----

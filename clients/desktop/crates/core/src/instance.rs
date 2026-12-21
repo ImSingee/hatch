@@ -484,8 +484,8 @@ impl Instances {
         }
     }
 
-    /// The user's theme for native clients (`/api/theme/native`): what the
-    /// host sends as `hatch.theme`.
+    /// The user's theme as NSH draws it, which the host sends as
+    /// `hatch.theme`: the `theme` of the instance's `/api/theme/native`.
     pub async fn native_theme(&self, origin: &str, token: &str) -> Result<Value, StatusError> {
         let response = self
             .client(origin)
@@ -501,8 +501,8 @@ impl Instances {
         if !(200..300).contains(&status) {
             return Err(StatusError::Unavailable);
         }
-        match small_json(response).await {
-            value @ Value::Object(_) => Ok(value),
+        match small_json(response).await.get_mut("theme").map(Value::take) {
+            Some(theme) if theme["cssVars"]["light"].is_object() => Ok(theme),
             _ => Err(StatusError::Unavailable),
         }
     }
