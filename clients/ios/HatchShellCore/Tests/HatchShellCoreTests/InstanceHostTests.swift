@@ -212,8 +212,8 @@ final class InstanceHostTests: XCTestCase {
         let host = host()
         _ = await host.add(Self.origin)
         for page in [
-            "https://evil.example.test/cli/authorize?user_code=ABCD-EFGH",
             "\(Self.origin)/cli/authorize?user_code=OTHER",
+            "https://elsewhere.example.test/login?user_code=ABCD-EFGH",
             "\(Self.origin)/cli/authorize?user_code=ABCD-EFGH&next=x",
             "\(Self.origin)/login?user_code=ABCD-EFGH",
             "\(Self.origin)/cli/authorize?user_code=ABCD-EFGH#x",
@@ -222,6 +222,17 @@ final class InstanceHostTests: XCTestCase {
             instance.verificationUrl = page
             let answer = await host.beginSignIn(Self.origin)
             XCTAssertEqual(error(answer), "refused", page)
+        }
+        // Its sign-in page on another address: named so, for the UI to
+        // offer adding the instance by that address. Never opened.
+        for page in [
+            "https://elsewhere.example.test/cli/authorize?user_code=ABCD-EFGH",
+            "https://elsewhere.example.test/cli/authorize?user_code=OTHER",
+        ] {
+            instance.verificationUrl = page
+            let answer = await host.beginSignIn(Self.origin)
+            XCTAssertEqual(error(answer), "other_origin", page)
+            XCTAssertNil(answer["verificationUrl"])
         }
         XCTAssertFalse(transport.paths().contains("/api/auth/device/token"))
         let unsaved = await host.beginSignIn("https://unsaved.example.test")

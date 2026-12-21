@@ -348,9 +348,11 @@ public final class InstanceHost {
             let page = SignInPage.check(origin: origin, page: code.verificationUrl, userCode: code.userCode)
         else {
             attempt = nil
-            return answer == .unreachable
-                ? error("unreachable", "No answer from the instance.")
-                : error("refused", "The instance did not start a sign-in. It may be too old for this app.")
+            if answer == .unreachable { return error("unreachable", "No answer from the instance.") }
+            if case .code(let code) = answer, SignInPage.elsewhere(origin: origin, page: code.verificationUrl) {
+                return error("other_origin", "The instance knows itself by another address.")
+            }
+            return error("refused", "The instance did not start a sign-in. It may be too old for this app.")
         }
         let expiresAt = clock.now().addingTimeInterval(TimeInterval(code.expiresIn))
         run { [weak self] in
