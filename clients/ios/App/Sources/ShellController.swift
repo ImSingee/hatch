@@ -128,8 +128,11 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             guard let self, let engine = self.engine, case .signedIn(origin) = engine.role else { return }
             if let packages = self.packages, let running = engine.running {
                 Task { [weak self, weak engine] in
+                    // A sign-out under way (it ends the engine itself) or
+                    // ended meanwhile: nothing to restart.
                     guard await packages.revokedHere(origin, running: running),
-                        let self, let engine, self.engine === engine
+                        let self, let engine, self.engine === engine,
+                        self.instances.session(for: origin) != nil
                     else { return }
                     Self.log.notice("platform UI package revoked on this device")
                     self.start(engine.role)

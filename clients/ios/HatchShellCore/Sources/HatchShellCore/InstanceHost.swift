@@ -463,15 +463,27 @@ public final class InstanceHost {
             }
             return ended(id, "failed")
         }
+        let before = saved
+        saved.instances[at].user = user
+        saved.instances[at].expired = false
+        // A sign-out that stopped short (the app stopped in it): this
+        // session replaces the one it left.
+        saved.instances[at].signingOut = nil
+        use(origin)
+        // A session the saved list does not name would be lost, or revoked
+        // as an unfinished sign-out's, at the next launch: given back, and
+        // the session it would replace kept.
+        guard persist() else {
+            saved = before
+            storage.setToken(previous, for: origin)
+            await client.revoke(origin, token: token)
+            return ended(id, "failed")
+        }
         // A session the instance still had for this device is replaced.
         if let previous, previous != token {
             delegate?.instanceHost(replaced: origin)
             run { [client] in await client.revoke(origin, token: previous) }
         }
-        saved.instances[at].user = user
-        saved.instances[at].expired = false
-        use(origin)
-        persist()
         ended(id, "signed_in")
         delegate?.instanceHost(start: .signedIn(origin: origin))
     }
