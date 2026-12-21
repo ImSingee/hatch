@@ -142,27 +142,23 @@ def noticesTask = tasks.register('libraryNotices') {
     outputs.file(output)
     notCompatibleWithConfigurationCache('resolves POMs')
     doLast {
-        def pomOf = { ModuleComponentIdentifier id ->
-            def result = project.dependencies.createArtifactResolutionQuery()
-                .forComponents(id).withArtifacts(MavenModule, MavenPomArtifact).execute()
-            def pom = result.resolvedComponents.collectMany { it.getArtifacts(MavenPomArtifact) }
-                .find { it instanceof ResolvedArtifactResult }
-            pom ? new groovy.xml.XmlSlurper().parse(pom.file) : null
+        def pomOf = { String group, String module, String version ->
+            def pom = configurations.detachedConfiguration(dependencies.create("$group:$module:$version@pom"))
+            pom.transitive = false
+            new groovy.xml.XmlSlurper().parse(pom.singleFile)
         }
         def licensesOf
-        licensesOf = { ModuleComponentIdentifier id, int depth ->
-            def pom = pomOf(id)
-            if (pom == null) return []
+        licensesOf = { String group, String module, String version, int depth ->
+            def pom = pomOf(group, module, version)
             def names = pom.licenses.license.name.collect { it.text().trim() }.findAll { it }
             if (names || depth > 4 || pom.parent.isEmpty()) return names
-            def parent = org.gradle.api.internal.artifacts.DefaultModuleIdentifier.newId(pom.parent.groupId.text(), pom.parent.artifactId.text())
-            licensesOf(org.gradle.internal.component.external.model.DefaultModuleComponentIdentifier.newId(parent, pom.parent.version.text()), depth + 1)
+            licensesOf(pom.parent.groupId.text(), pom.parent.artifactId.text(), pom.parent.version.text(), depth + 1)
         }
         def modules = runtime.get().incoming.resolutionResult.allComponents
             .collect { it.id }.findAll { it instanceof ModuleComponentIdentifier && it.group != 'com.longbridge.nsh' }
             .sort { "${it.group}:${it.module}" }
         def lines = modules.collect { id ->
-            def licenses = licensesOf(id, 0)
+            def licenses = licensesOf(id.group, id.module, id.version, 0)
             if (!licenses || !licenses.every { it in apache }) {
                 throw new GradleException("No known license for ${id.displayName}: ${licenses}. Add its notice before shipping it.")
             }
