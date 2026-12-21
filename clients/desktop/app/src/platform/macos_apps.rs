@@ -22,7 +22,7 @@ use nsh_platform_macos::objc2::{
 };
 use nsh_platform_macos::objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAutoresizingMaskOptions, NSModalResponse,
-    NSModalResponseCancel, NSModalResponseOK, NSTextField, NSView, NSWindow,
+    NSModalResponseCancel, NSModalResponseOK, NSTextField, NSTextView, NSView, NSWindow,
     NSWindowOcclusionState,
 };
 use nsh_platform_macos::objc2_foundation::{
@@ -411,19 +411,27 @@ fn report_visible() {
     }
 }
 
+/// Whether the user can see `container`: on show, in a window that others
+/// do not cover whole.
 fn seen(container: &NSView) -> bool {
-    let Some(window) = container.window() else {
-        return false;
-    };
-    let bounds = container.bounds();
-    !container.isHiddenOrHasHiddenAncestor()
-        && bounds.size.width > 0.0
-        && bounds.size.height > 0.0
-        && window.isVisible()
-        && !window.isMiniaturized()
-        && window
+    on_show(container).is_some_and(|window| {
+        window
             .occlusionState()
             .contains(NSWindowOcclusionState::Visible)
+    })
+}
+
+/// The window `view` is on show in: open, not minimized, and with nothing
+/// hidden above the view. Other apps' windows may cover it.
+fn on_show(view: &NSView) -> Option<Retained<NSWindow>> {
+    let bounds = view.bounds();
+    view.window().filter(|window| {
+        !view.isHiddenOrHasHiddenAncestor()
+            && bounds.size.width > 0.0
+            && bounds.size.height > 0.0
+            && window.isVisible()
+            && !window.isMiniaturized()
+    })
 }
 
 /// Starts the once-a-second visibility check, once.
@@ -730,7 +738,7 @@ impl WebDelegate {
     }
 
     /// Shows the page's own dialog on the window, as iOS shows it over the
-    /// app: from the App's own page while the user sees it, one at a time.
+    /// app: from the App's own page while it is on show, one at a time.
     /// `done` gets what was typed (nothing without a `field`), or `None`
     /// when it was dismissed or never shown.
     fn dialog(
@@ -756,7 +764,7 @@ impl WebDelegate {
             let input = NSTextField::textFieldWithString(text, mtm);
             input.setFrame(NSRect::new(
                 NSPoint::new(0.0, 0.0),
-                NSSize::new(PROMPT_WIDTH, input.fittingSize().height),
+                NSSize::new(ACCESSORY_WIDTH, input.fittingSize().height),
             ));
             input
         });
@@ -768,7 +776,11 @@ impl WebDelegate {
             let window = window.expect("asked only with a window");
             let alert = NSAlert::new(mtm);
             alert.setMessageText(&NSString::from_str(&ivars.name));
-            alert.setInformativeText(&NSString::from_str(dialog_text(&message.to_string())));
+            let text = NSString::from_str(dialog_text(&message.to_string()));
+            let long = long_text(&text, mtm);
+            if long.is_none() {
+                alert.setInformativeText(&text);
+            }
             alert.addButtonWithTitle(&NSString::from_str("OK"));
             if confirm {
                 // Escape answers a button of this title.
@@ -778,9 +790,11 @@ impl WebDelegate {
             // A page that asks again and again cannot keep Hatch from
             // quitting: the App stops, and its question with it.
             sheet.setPreventsApplicationTerminationWhenModal(false);
-            if let Some(input) = &input {
-                alert.setAccessoryView(Some(input));
+            if let Some(accessory) = accessory(long.as_deref(), input.as_deref(), mtm) {
+                alert.setAccessoryView(Some(&accessory));
                 alert.layout();
+            }
+            if let Some(input) = &input {
                 sheet.setInitialFirstResponder(Some(input));
             }
             let this = self.retain();
@@ -832,15 +846,69 @@ impl WebDelegate {
     }
 }
 
-/// How wide a prompt's text field is.
-const PROMPT_WIDTH: f64 = 260.0;
+/// How wide a prompt's text field and a long text are.
+const ACCESSORY_WIDTH: f64 = 260.0;
+/// A dialog's text taller than this scrolls.
+const TEXT_HEIGHT: f64 = 240.0;
 
-/// The window `web`'s questions show on, while the user sees the App there
-/// and nothing else asks on that window.
+/// A dialog's text in a view that scrolls, when it is taller than
+/// [`TEXT_HEIGHT`]: an alert grows with its text, and its buttons would
+/// leave the screen.
+fn long_text(text: &NSString, mtm: MainThreadMarker) -> Option<Retained<NSView>> {
+    let label = NSTextField::wrappingLabelWithString(text, mtm);
+    label.setPreferredMaxLayoutWidth(ACCESSORY_WIDTH);
+    if label.fittingSize().height <= TEXT_HEIGHT {
+        return None;
+    }
+    let scroll = NSTextView::scrollableTextView(mtm);
+    scroll.setFrame(NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(ACCESSORY_WIDTH, TEXT_HEIGHT),
+    ));
+    scroll.setDrawsBackground(false);
+    let view = scroll.documentView()?.downcast::<NSTextView>().ok()?;
+    view.setString(text);
+    // Neither lets it take the focus, which would scroll it to its middle.
+    view.setEditable(false);
+    view.setSelectable(false);
+    view.setDrawsBackground(false);
+    view.setFont(label.font().as_deref());
+    view.setTextColor(label.textColor().as_deref());
+    Some(Retained::into_super(scroll))
+}
+
+/// `long` above `input`, or the one there is.
+fn accessory(
+    long: Option<&NSView>,
+    input: Option<&NSTextField>,
+    mtm: MainThreadMarker,
+) -> Option<Retained<NSView>> {
+    const GAP: f64 = 8.0;
+    let (Some(long), Some(input)) = (long, input) else {
+        return long
+            .or(input.map(|input| -> &NSView { input }))
+            .map(NSView::retain);
+    };
+    let below = input.frame().size.height + GAP;
+    let size = long.frame().size;
+    long.setFrameOrigin(NSPoint::new(0.0, below));
+    let both = NSView::initWithFrame(
+        NSView::alloc(mtm),
+        NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(size.width, size.height + below),
+        ),
+    );
+    both.addSubview(long);
+    both.addSubview(input);
+    Some(both)
+}
+
+/// The window `web`'s questions show on, while the App is on show there
+/// and nothing else asks on that window. A window other apps cover counts:
+/// the question waits there for the user to come back, who has not said no.
 fn asks_on(web: &AnyObject) -> Option<Retained<NSWindow>> {
-    let view = web.downcast_ref::<NSView>().filter(|view| seen(view))?;
-    view.window()
-        .filter(|window| window.attachedSheet().is_none())
+    on_show(web.downcast_ref::<NSView>()?).filter(|window| window.attachedSheet().is_none())
 }
 
 fn class(name: &std::ffi::CStr) -> Option<&'static AnyClass> {

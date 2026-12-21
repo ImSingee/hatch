@@ -618,12 +618,13 @@ passed.
 A `web` App gets a `WKWebView` with a store nothing keeps
 (`nonPersistentDataStore`), signs in with a handoff of its own (it POSTs the
 ticket) and loads the App's page with `platform=macos`. Its `alert`, `confirm`
-and `prompt` are sheets on the window that name the App. They show only while
-the App is on screen, from the App's own page, and while the window shows no
-other sheet; otherwise, and when the App ends while one waits, the page gets
-the answer of one dismissed. A sheet does not keep the app from quitting.
-`<input type="file">` opens the system's panel on the window (several files,
-or folders, as the page asks), which ends the same way.
+and `prompt` are sheets on the window that name the App. They show only from
+the App's own page, while a surface shows the App in a window that is not
+minimized and has no other sheet (one that other windows cover counts: the
+dialog waits there); otherwise, and when the App ends while one waits, the
+page gets the answer of one dismissed. A sheet does not keep the app from
+quitting. `<input type="file">` opens the system's panel on the window
+(several files, or folders, as the page asks), which ends the same way.
 
 A session shows in the `HatchAppSurface` the UI attached it to last; a surface
 that goes away only takes its view out of the window, and a session counts as
