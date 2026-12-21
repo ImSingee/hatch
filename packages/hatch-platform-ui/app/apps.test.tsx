@@ -857,6 +857,89 @@ test("keeps the sections and an App beside clear of the window's side insets", a
   }
 });
 
+test('gives the controls of an iPad window the corner, not a column', async () => {
+  // A window that is not full screen: the system's controls float over its
+  // top left corner, and its left inset is what clears them there. The
+  // status bar's region stays where the display has it.
+  const controls = {
+    kind: 'occlusion',
+    bounds: { origin: { x: 21, y: 21 }, size: { width: 41, height: 22 } },
+  } as const;
+  const statusBar = {
+    kind: 'occlusion',
+    bounds: { origin: { x: 0, y: 0 }, size: { width: 834, height: 32 } },
+  } as const;
+  const windowed = (width: number) =>
+    open('./main.tsx', {
+      platform: 'ios',
+      width,
+      height: 950,
+      safeArea: { top: 10, bottom: 10, left: 66 },
+      reservedRegions: [statusBar, controls],
+      network: network(),
+      host: host([]),
+    });
+  // Wide: the sidebar's name makes room, the sections below do not.
+  const wide = await windowed(900);
+  await wide.waitFor('label:Apps');
+  expect(wide.layout('text:Hatch')!.x).toBeGreaterThanOrEqual(66);
+  expect(wide.layout('label:Apps')!.x).toBeLessThan(21);
+  await wide.press('label:Apps');
+  await wide.waitFor('text:Harvest log');
+  // The page beside the sidebar is nowhere near the controls.
+  expect(wide.layout('label:Search Apps')!.x).toBeLessThan(240 + 66);
+
+  // Narrow: the page's bar makes room and its title goes below, at the
+  // page's own margin; the tab bar has the whole width.
+  const narrow = await windowed(600);
+  await narrow.waitFor('label:Apps');
+  await narrow.press('label:Apps');
+  await narrow.waitFor('text:Harvest log');
+  const title = narrow.layout('text:Apps >> nth=0')!;
+  expect(title.x).toBeLessThan(66);
+  expect(title.y).toBeGreaterThanOrEqual(43);
+  expect(narrow.layout('label:Desk')!.x).toBeLessThan(66);
+  // A page above it: its back button clears the controls.
+  await narrow.press('text:Harvest log');
+  await narrow.waitFor('label:Back');
+  expect(narrow.layout('label:Back')!.x).toBeGreaterThanOrEqual(66);
+  // Its title moves over for them rather than being cut short, and is in
+  // the middle again where it fits.
+  const titleAt = () => narrow.layout('text:Harvest log >> nth=0')!;
+  const { x, width } = titleAt();
+  expect(Math.abs(x + width / 2 - 300)).toBeLessThan(1);
+  await narrow.setViewport(360, 950);
+  await narrow.waitUntil(() => titleAt().x + titleAt().width / 2 > 180);
+  expect(titleAt().width).toBe(width);
+});
+
+test('keeps the whole side clear where the inset is not the window controls', async () => {
+  const region = (x: number, y: number, width: number, height: number) =>
+    ({
+      kind: 'occlusion',
+      bounds: { origin: { x, y }, size: { width, height } },
+    }) as const;
+  for (const [width, height, left, reserved] of [
+    // An iPhone held sideways, its camera halfway down the side.
+    [932, 430, 59, region(11, 152, 37, 126)],
+    // An iPhone Duo's open display, its status bar down the left side.
+    [951, 669, 84, region(0, 0, 84, 669)],
+  ] as const) {
+    const app = await open('./main.tsx', {
+      platform: 'ios',
+      width,
+      height,
+      safeArea: { left, bottom: 21 },
+      reservedRegions: [reserved],
+      network: network(),
+      host: host([]),
+    });
+    await app.waitFor('label:Apps');
+    expect(app.layout('label:Apps')!.x).toBeGreaterThanOrEqual(left);
+    expect(app.layout('text:Hatch')!.x).toBe(left + 16);
+  }
+});
+
 test('keeps an App beside only while it shows there', async () => {
   let sessions = 0;
   let failClose = true;

@@ -2,7 +2,7 @@ import { Scroll, Text, View, effect, keyboardFrame, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { If } from '../core/control';
-import { byLook, look, mobileLook } from '../core/env';
+import { byLook, currentPane, look, mobileLook } from '../core/env';
 import { BarActionsContext } from '../core/overlay';
 import { SurfaceContext } from '../core/surface';
 import { ShellScopeContext, claimTitle } from '../core/shell';
@@ -336,9 +336,14 @@ const IOS_TITLE_GAP = 4;
 /** How wide the iOS back button may be in a bar `bar` points wide whose
  * centred title is `title` points wide: as wide as it is anywhere
  * (`IOS_BACK_MAX`) unless it would reach the title, then it stops before
- * it, down to the start of the title's area. */
-export function iosBackWidth(bar: number, title: number): number {
-  const free = (bar - title) / 2 - IOS_BAR_INSET - IOS_TITLE_GAP;
+ * it, down to the start of the title's area. `inset` is the bar's padding at
+ * the start. */
+export function iosBackWidth(
+  bar: number,
+  title: number,
+  inset = IOS_BAR_INSET,
+): number {
+  const free = (bar - title) / 2 - inset - IOS_TITLE_GAP;
   return Math.max(IOS_BACK_MIN, Math.min(IOS_BACK_MAX, free));
 }
 
@@ -370,26 +375,39 @@ function IosPage(props: PlatformPageProps): JSX.Element {
   const fill = props.scroll === false;
   const inline = () => pushed() || fill;
   const bar = () => inline() || props.actions !== undefined;
+  // An iPad window's controls over the page's corner: the bar, level with
+  // them, starts after them; without a bar the content starts below them.
+  const pane = currentPane();
+  const inset = () => pane.corner()?.right ?? IOS_BAR_INSET;
   // The bar's width and its title's, which the back button keeps clear of.
   const barWidth = signal(0);
   const titleWidth = signal(0);
   const backWidth = () =>
-    barWidth() > 0 ? iosBackWidth(barWidth(), titleWidth()) : IOS_BACK_MAX;
+    barWidth() > 0
+      ? iosBackWidth(barWidth(), titleWidth(), inset())
+      : IOS_BACK_MAX;
   return (
     <View class="flex-1 self-stretch bg-background">
       {bar() ? (
         <View class="pt-[env(safe-area-inset-top)]">
           <View
             class="h-11 flex-row items-center px-2"
+            style={{ paddingLeft: inset() }}
             onLayout={(event) => barWidth.set(event.bounds.size.width)}
           >
             {pushed() && props.nav ? (
               <IosBack nav={props.nav} maxWidth={backWidth()} />
             ) : null}
             {inline() && !props.hideTitle ? (
-              <View class="absolute inset-y-0 left-24 right-24 items-center justify-center">
+              // Centred while it fits between the narrowest back button and
+              // the end's room, else moved over before it is cut short.
+              <View class="pointer-events-none absolute inset-0 flex-row items-center">
                 <View
-                  class="max-w-full"
+                  class="flex-1"
+                  style={{ minWidth: inset() + IOS_BACK_MIN }}
+                />
+                <View
+                  class="min-w-0 shrink"
                   onLayout={(event) => titleWidth.set(event.bounds.size.width)}
                 >
                   <HeadingText
@@ -399,6 +417,10 @@ function IosPage(props: PlatformPageProps): JSX.Element {
                     {props.title}
                   </HeadingText>
                 </View>
+                <View
+                  class="flex-1"
+                  style={{ minWidth: IOS_BAR_INSET + IOS_BACK_MIN }}
+                />
               </View>
             ) : null}
             <View class="flex-1" />
@@ -406,7 +428,10 @@ function IosPage(props: PlatformPageProps): JSX.Element {
           </View>
         </View>
       ) : (
-        <View class="pt-[env(safe-area-inset-top)]" />
+        <View
+          class={pane.corner() ? '' : 'pt-[env(safe-area-inset-top)]'}
+          style={{ height: pane.corner()?.bottom }}
+        />
       )}
       {fill ? (
         <>

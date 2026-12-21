@@ -10,6 +10,8 @@
  * those, the Desk's own elsewhere.
  */
 import { context, host, platform, windowSize } from 'nsh';
+import { windowCorner } from './corner';
+import type { WindowCorner } from './corner';
 import type { PaneFold } from './fold';
 import { keyboardPlatform, lookOf, resolvePlatform } from './platform';
 import type { DesktopLook, HostPlatform, Look, MobileLook } from './platform';
@@ -64,13 +66,22 @@ export const SIDEBAR_MIN = 720;
 
 /**
  * The room a part of the App lays out in: the surface, unless a shell that
- * splits it (`PaneLayout`) gave the part its own. Its width in points and
- * the vertical fold across it, both reactive.
+ * splits it (`PaneLayout`) gave the part its own. Its width in points, the
+ * vertical fold across it and the window controls over its top left corner,
+ * all reactive.
  */
-export type Pane = { width: () => number; fold: () => PaneFold | null };
+export type Pane = {
+  width: () => number;
+  fold: () => PaneFold | null;
+  corner: () => WindowCorner | null;
+};
 
 /** The App's whole surface, with no fold: what an App's layouts follow. */
-const surfacePane: Pane = { width: () => windowSize().width, fold: () => null };
+const surfacePane: Pane = {
+  width: () => windowSize().width,
+  fold: () => null,
+  corner: windowCorner,
+};
 
 export const PaneContext = context<Pane>(surfacePane);
 

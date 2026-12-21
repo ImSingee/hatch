@@ -302,10 +302,12 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   const listPane = {
     width: () => folded()?.leading ?? pane.width(),
     fold: () => (folded() ? null : pane.fold()),
+    corner: pane.corner,
   };
   const detailPane = {
     width: () => folded()?.trailing ?? pane.width(),
     fold: () => (folded() ? null : pane.fold()),
+    corner: () => null,
   };
 
   // `If`, not a ternary: a ternary would rebuild the layout (and lose the
@@ -347,9 +349,13 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
               style={folded() ? { width: folded()?.leading } : undefined}
             >
               <PaneContext.Provider value={listPane}>
+                {/* Below the window controls, clear of what scrolls. */}
+                <View style={{ height: pane.corner()?.bottom ?? 0 }} />
                 <Scroll
                   class="flex-1"
-                  contentClass="pt-[env(safe-area-inset-top)]"
+                  contentClass={
+                    pane.corner() ? '' : 'pt-[env(safe-area-inset-top)]'
+                  }
                 >
                   <View class="gap-4 p-5">
                     <Row justify="between" align="start">

@@ -1428,6 +1428,19 @@ each page's, whose bars reach under them. The sheets drawn across a phone
 numbers: on iOS an overlay's own `env(safe-area-inset-left)` and `-right`
 read 0.
 
+An iPad window that is not full screen has the system's window controls
+over its top left corner, and iPadOS counts their width in the whole left
+inset (66 points on iPadOS 27). `@hatch/ui` tells that inset from a real
+one by the region NSH reports for the controls (`reservedRegions`): an
+occlusion inside the left inset that ends within a bar's height of the top
+one. Only what is beside the controls makes room for them: the sidebar's
+name, an iOS page's bar, and the top of a page without a bar, which starts
+below them. Everything under them, the sheets and the toasts take the full
+width. A pane is told whether that corner is its own (`PaneLayout`'s
+`corner`), so an App beside the sections, or a page beside the sidebar,
+keeps its place. An inset with anything further down the side, or with no
+such region, stays clear from top to bottom.
+
 An App's details, as the Mobile app's App page shows them, are pushed from
 a pinned App's menu on the Desk and from an App's row menu: its icon, name
 and description, a Pinned mark, Open, its status, when it was updated and
