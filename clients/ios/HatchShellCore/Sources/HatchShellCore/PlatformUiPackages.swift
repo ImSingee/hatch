@@ -204,15 +204,21 @@ public final class PlatformUiPackages {
         return false
     }
 
-    private nonisolated static func fileNumber(_ url: URL) -> Int? {
-        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.systemFileNumber] as? Int
+    /// The file the path names now.
+    private nonisolated static func fileNumber(_ url: URL) -> UInt64? {
+        var info = stat()
+        return stat(url.path, &info) == 0 ? UInt64(info.st_ino) : nil
     }
 
     /// The file's size and SHA-256, read in parts.
-    private nonisolated static func digest(of url: URL) -> (size: Int, sha256: String, fileNumber: Int?)? {
+    private nonisolated static func digest(of url: URL) -> (size: Int, sha256: String, fileNumber: UInt64)? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        let number = fileNumber(url)
+        // The file the handle reads, even if the path names another one by
+        // the time it is read.
+        var info = stat()
+        guard fstat(handle.fileDescriptor, &info) == 0 else { return nil }
+        let number = UInt64(info.st_ino)
         var hasher = SHA256()
         var size = 0
         do {
