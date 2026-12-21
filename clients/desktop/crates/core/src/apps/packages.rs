@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::{AppDescription, AppPackageInfo, OpenFailure, Runtime, is_app_id, nsh_app_id};
-use crate::instance::{Instances, PackageError};
+use crate::instance::Instances;
 use crate::trust::{RuntimeTrust, Unverified};
 use crate::ui_packages::PlatformUiPackages;
 
@@ -213,12 +213,6 @@ impl AppSource for InstanceAppSource<'_> {
         self.instances
             .app_package(self.origin, self.token, app_id)
             .await
-            .map_err(|why| match why {
-                PackageError::TooLarge(_) => {
-                    OpenFailure::new(OpenFailure::INCOMPATIBLE_PACKAGE, why.to_string())
-                }
-                why => unavailable(why),
-            })
     }
 }
 
@@ -237,7 +231,7 @@ pub async fn describe(
             &serde_json::json!({ "id": app_id }),
         )
         .await
-        .map_err(|e| OpenFailure::describing(&e.code, &e.message))?;
+        .map_err(OpenFailure::describing)?;
     AppDescription::read(&answer)
         .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "GetApp named no App."))
 }
@@ -452,5 +446,15 @@ mod tests {
                 .map(|why| why.code),
             Some(OpenFailure::INCOMPATIBLE_PACKAGE)
         );
+        // A refused session is told from any other failure.
+        for (status, refused) in [(401, true), (503, false)] {
+            stub.route(
+                "POST /api/rpc/hatch.platform.v1.AppService/GetAppPackage",
+                Reply::json(status, json!({})),
+            );
+            let why = runtime.block_on(source.download(APP)).unwrap_err();
+            assert_eq!(why.code, OpenFailure::PACKAGE_UNAVAILABLE);
+            assert_eq!(why.session_refused, refused);
+        }
     }
 }

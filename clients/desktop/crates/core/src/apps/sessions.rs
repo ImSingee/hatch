@@ -242,6 +242,9 @@ impl AppSessions {
             Ok(session) => json!({ "sessionId": session, "presentation": "embedded" }),
             Err(failure) => {
                 log::info!("hatch: an App did not open: {failure}");
+                if failure.session_refused {
+                    self.events.unauthorized();
+                }
                 failure.answer()
             }
         }
@@ -336,10 +339,7 @@ impl AppSessions {
                 let answer = self
                     .instances
                     .unary(origin, token, "AuthService/CreateHandoff", &json!({}))
-                    .await
-                    .map_err(|e| {
-                        OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, e.to_string())
-                    })?;
+                    .await?;
                 let handoff = WebHandoff::read(origin, &answer).ok_or_else(|| {
                     OpenFailure::new(
                         OpenFailure::PACKAGE_UNAVAILABLE,
@@ -796,23 +796,30 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct Events(Mutex<Vec<(String, Ended)>>);
+    struct Events {
+        closed: Mutex<Vec<(String, Ended)>>,
+        unauthorized: AtomicBool,
+    }
 
     impl AccountEvents for Events {
         fn closed(&self, session: &str, reason: Ended) {
-            self.0.lock().unwrap().push((session.to_owned(), reason));
+            let mut closed = self.closed.lock().unwrap();
+            closed.push((session.to_owned(), reason));
         }
         fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
             reply(None);
         }
-        fn unauthorized(&self) {}
+        fn unauthorized(&self) {
+            self.unauthorized.store(true, Ordering::SeqCst);
+        }
     }
 
     struct Fixture {
         sessions: Arc<AppSessions>,
         runner: Arc<HeldRunner>,
+        events: Arc<Events>,
         runtime: tokio::runtime::Runtime,
-        _stub: StubInstance,
+        stub: StubInstance,
         _dir: tempfile::TempDir,
     }
 
@@ -866,9 +873,29 @@ mod tests {
         Fixture {
             sessions,
             runner,
+            events,
             runtime,
-            _stub: stub,
+            stub,
             _dir: dir,
+        }
+    }
+
+    /// An open the instance answers with 401 tells the host the session
+    /// ended, as an App's own call does; another failure does not.
+    #[test]
+    fn a_session_refused_while_an_app_opens_is_reported() {
+        for method in ["AppService/GetApp", "AuthService/CreateHandoff"] {
+            for (status, refused) in [(503, false), (401, true)] {
+                let fx = fixture();
+                fx.stub.route(
+                    &format!("POST /api/rpc/hatch.platform.v1.{method}"),
+                    Answer::json(status, json!({})),
+                );
+                let request = OpenRequest::read(&json!({ "appId": "notes" })).unwrap();
+                let answer = fx.runtime.block_on(fx.sessions.open(request));
+                assert_eq!(answer["error"]["code"], OpenFailure::PACKAGE_UNAVAILABLE);
+                assert_eq!(fx.events.unauthorized.load(Ordering::SeqCst), refused);
+            }
         }
     }
 

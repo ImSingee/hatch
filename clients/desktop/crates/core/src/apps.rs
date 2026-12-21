@@ -12,6 +12,7 @@ pub mod packages;
 pub mod sessions;
 pub mod web;
 
+use crate::instance::{PackageError, RpcError};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -101,6 +102,9 @@ impl OpenRequest {
 pub struct OpenFailure {
     pub code: &'static str,
     pub message: String,
+    /// The instance refused the session (`unauthenticated`): it ended, which
+    /// the contract's codes do not say.
+    pub session_refused: bool,
 }
 
 impl std::fmt::Display for OpenFailure {
@@ -122,6 +126,7 @@ impl OpenFailure {
         Self {
             code,
             message: message.into(),
+            session_refused: false,
         }
     }
 
@@ -131,13 +136,13 @@ impl OpenFailure {
         Self::new(Self::PACKAGE_UNAVAILABLE, "Signed out.")
     }
 
-    /// The instance's `GetApp` failed with Connect `code`.
-    pub fn describing(code: &str, message: &str) -> Self {
-        match code {
+    /// The instance's `GetApp` failed.
+    pub fn describing(error: RpcError) -> Self {
+        match error.code.as_str() {
             "not_found" | "permission_denied" | "invalid_argument" => {
-                Self::new(Self::NOT_FOUND, message)
+                Self::new(Self::NOT_FOUND, error.message)
             }
-            _ => Self::new(Self::PACKAGE_UNAVAILABLE, message),
+            _ => error.into(),
         }
     }
 
@@ -165,6 +170,27 @@ impl OpenFailure {
     /// The `apps.open` answer for it.
     pub fn answer(&self) -> Value {
         serde_json::json!({ "error": { "code": self.code, "message": self.message } })
+    }
+}
+
+/// A call an App's open needed failed.
+impl From<RpcError> for OpenFailure {
+    fn from(error: RpcError) -> Self {
+        Self {
+            session_refused: error.code == "unauthenticated",
+            ..Self::new(Self::PACKAGE_UNAVAILABLE, error.to_string())
+        }
+    }
+}
+
+/// The instance gave no usable package.
+impl From<PackageError> for OpenFailure {
+    fn from(why: PackageError) -> Self {
+        let code = match why {
+            PackageError::TooLarge(_) => Self::INCOMPATIBLE_PACKAGE,
+            _ => Self::PACKAGE_UNAVAILABLE,
+        };
+        Self::new(code, why.to_string())
     }
 }
 

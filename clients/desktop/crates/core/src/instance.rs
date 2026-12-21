@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use url::Url;
 
+use crate::apps::OpenFailure;
 use crate::origin::is_loopback;
 use crate::trust::RuntimeTrust;
 use crate::ui_package::PackageInfo;
@@ -549,8 +550,7 @@ impl Instances {
         origin: &str,
         token: &str,
         id: &str,
-    ) -> Result<(crate::apps::AppPackageInfo, Vec<u8>), PackageError> {
-        let failed = |e: RpcError| PackageError::Transient(e.to_string());
+    ) -> Result<(crate::apps::AppPackageInfo, Vec<u8>), OpenFailure> {
         let response = self
             .client(origin)
             .post(rpc_url(origin, "AppService/GetAppPackage"))
@@ -571,10 +571,9 @@ impl Instances {
             })?;
         if !(200..300).contains(&status) {
             let error = serde_json::from_slice(&body).unwrap_or(Value::Null);
-            return Err(failed(RpcError::of(&error, status)));
+            return Err(RpcError::of(&error, status).into());
         }
-        let messages =
-            read_connect_stream(&body).map_err(|error| failed(RpcError::of(&error, status)))?;
+        let messages = read_connect_stream(&body).map_err(|error| RpcError::of(&error, status))?;
         let mut parts = messages.into_iter();
         let info = parts
             .next()
