@@ -313,6 +313,8 @@ impl Surface {
                 subview.removeFromSuperview();
             }
             report_visible();
+            // Once a surface that takes over in the same turn has mounted.
+            on_main(|_| dismiss_left());
         }
     }
 }
@@ -424,14 +426,41 @@ fn seen(container: &NSView) -> bool {
 /// The window `view` is on show in: open, not minimized, and with nothing
 /// hidden above the view. Other apps' windows may cover it.
 fn on_show(view: &NSView) -> Option<Retained<NSWindow>> {
+    view.window()
+        .filter(|window| in_window(view) && window.isVisible() && !window.isMiniaturized())
+}
+
+/// Takes away the dialogs of web Apps that left the UI's screen while they
+/// waited (a link or the host's own switch goes past a sheet): over
+/// another screen, one would seem to be that screen's. A window that is
+/// covered, minimized or hidden keeps its dialog.
+fn dismiss_left() {
+    let left: Vec<_> = APPS.with_borrow(|apps| {
+        apps.sessions
+            .values()
+            .filter_map(|shown| match shown {
+                Shown::Web { web, delegate } => Some((web, delegate)),
+                Shown::Native { .. } => None,
+            })
+            .filter(|(_, delegate)| delegate.ivars().question.waits())
+            .filter(|(web, _)| !web.downcast_ref::<NSView>().is_some_and(in_window))
+            .map(|(_, delegate)| delegate.clone())
+            .collect()
+    });
+    // Outside the borrow: the page goes on as it hears the answer.
+    for delegate in left {
+        delegate.ivars().question.dismiss();
+    }
+}
+
+/// Whether `view` has a place in its window's layout, with nothing hidden
+/// above it, whether or not the window is on screen.
+fn in_window(view: &NSView) -> bool {
     let bounds = view.bounds();
-    view.window().filter(|window| {
-        !view.isHiddenOrHasHiddenAncestor()
-            && bounds.size.width > 0.0
-            && bounds.size.height > 0.0
-            && window.isVisible()
-            && !window.isMiniaturized()
-    })
+    view.window().is_some()
+        && !view.isHiddenOrHasHiddenAncestor()
+        && bounds.size.width > 0.0
+        && bounds.size.height > 0.0
 }
 
 /// Starts the once-a-second visibility check, once.
@@ -441,7 +470,10 @@ fn watch_visibility() {
         std::thread::spawn(|| {
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
-                on_main(|_| report_visible());
+                on_main(|_| {
+                    report_visible();
+                    dismiss_left();
+                });
             }
         });
     });

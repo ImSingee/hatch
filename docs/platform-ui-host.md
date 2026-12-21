@@ -638,8 +638,8 @@ ticket) and loads the App's page with `platform=macos`. Its `alert`, `confirm`
 and `prompt` are sheets on the window that name the App. They show only from
 the App's own page, while a surface shows the App in a window that is not
 minimized and has no other sheet (one that other windows cover counts: the
-dialog waits there); otherwise, and when the App ends while one waits, the
-page gets the answer of one dismissed. A sheet does not keep the app from
+dialog waits there); otherwise, and when the App ends or its view leaves the
+UI while one waits, the page gets the answer of one dismissed. A sheet does not keep the app from
 quitting. `<input type="file">` opens the system's panel on the window
 (several files, or folders, as the page asks), which ends the same way.
 

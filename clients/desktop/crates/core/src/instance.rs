@@ -588,12 +588,12 @@ impl Instances {
                     .and_then(|first| crate::apps::AppPackageInfo::read(first.get("package")?));
             }
             let too_large = body.len() > MAX_PACKAGE_STREAM;
-            match &described {
-                Some(info) if too_large || info.size > MAX_PACKAGE as u64 => {
-                    return Err(DownloadFailure::TooLarge(info.build));
-                }
-                None if too_large => return Err(PackageError::TooLarge(None).into()),
-                _ => {}
+            if let Some(info) = described.take_if(|info| info.size > MAX_PACKAGE as u64) {
+                return Err(DownloadFailure::TooLarge(Box::new(info)));
+            }
+            // More than it described: that says nothing about the build.
+            if too_large {
+                return Err(PackageError::TooLarge(None).into());
             }
         }
         let messages = read_connect_stream(&body).map_err(|error| RpcError::of(&error, status))?;

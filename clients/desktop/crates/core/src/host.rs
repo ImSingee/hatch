@@ -1212,8 +1212,9 @@ impl<S: Shell> Host<S> {
     /// Reads the user's theme, and sends it to the engine `to` names while
     /// that one runs, and to its App sessions. A read is kept and sent only
     /// if no read begun after it was: themes reach the engine in the order
-    /// they were asked for. One that ends after its session did is dropped:
-    /// it is not the user's now.
+    /// they were asked for, and one that comes too late gives the theme
+    /// kept since. One that ends after its session did is dropped: it is
+    /// not the user's now.
     async fn read_theme(&self, origin: &str, to: Option<(EngineId, Tell)>) -> Option<Value> {
         let (session, read) = {
             let mut state = self.state();
@@ -1229,24 +1230,38 @@ impl<S: Shell> Host<S> {
         if state.store.session(origin).map(|now| now.token) != Some(session.token.clone()) {
             return None;
         }
-        if read > state.theme_kept {
-            state.theme_kept = read;
-            let now = Some((origin.to_owned(), session.token, theme.clone()));
-            let changed = state.theme != now;
-            state.theme = now;
-            if let Some((engine, tell)) = to
-                && (changed || tell == Tell::Always)
-                && state.engine.as_ref().map(|(id, _)| *id) == Some(engine)
+        let had = state
+            .theme
+            .as_ref()
+            .filter(|(o, t, _)| o == origin && *t == session.token)
+            .map(|(_, _, theme)| theme.clone());
+        if read < state.theme_kept {
+            return had;
+        }
+        state.theme_kept = read;
+        let changed = had.as_ref() != Some(&theme);
+        state.theme = Some((origin.to_owned(), session.token, theme.clone()));
+        // An engine of the instance that started since may have been
+        // given the theme before this one: it hears of the change
+        // whichever engine this was read for.
+        let engine = match &state.engine {
+            Some((id, Role::SignedIn { origin: shown })) if shown == origin => Some(*id),
+            _ => None,
+        };
+        let told = match to {
+            Some((asked, Tell::Always)) if engine == Some(asked) => true,
+            Some(_) => changed,
+            None => changed && had.is_some(),
+        };
+        if let Some(engine) = engine.filter(|_| told) {
+            // Under the lock, so a later read cannot be sent first.
+            self.shell
+                .send(engine, THEME_EVENT, json!({ "theme": theme.clone() }));
+            // The engine's App sessions hear it too.
+            if let Some((id, sessions)) = &state.apps
+                && *id == engine
             {
-                // Under the lock, so a later read cannot be sent first.
-                self.shell
-                    .send(engine, THEME_EVENT, json!({ "theme": theme.clone() }));
-                // So do the engine's App sessions.
-                if let Some((id, sessions)) = &state.apps
-                    && *id == engine
-                {
-                    sessions.theme_changed(&theme);
-                }
+                sessions.theme_changed(&theme);
             }
         }
         Some(theme)

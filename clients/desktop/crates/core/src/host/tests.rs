@@ -1333,8 +1333,10 @@ fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
         !f.shell.sent(THEME_EVENT).is_empty()
     });
     gate.open();
-    // The first read has ended, and was neither sent nor kept.
-    assert!(fx.runtime.block_on(first).unwrap().is_some());
+    // The first read has ended, was neither sent nor kept, and answers with
+    // the theme kept since.
+    let late = fx.runtime.block_on(first).unwrap().unwrap();
+    assert_eq!(late["cssVars"]["light"]["primary"], "#000002");
     let sent: Vec<_> = fx
         .shell
         .sent(THEME_EVENT)
@@ -1487,6 +1489,30 @@ fn a_theme_changed_elsewhere_is_sent_when_the_app_comes_back() {
         .map(|(to, sent)| (to, sent["theme"]["cssVars"]["light"]["primary"].clone()))
         .collect();
     assert_eq!(sent, vec![(engine, json!("#000002"))]);
+}
+
+/// A read begun for an engine that was replaced meanwhile finds another
+/// theme: the engine in its place, which was given the old one, hears it.
+#[test]
+fn a_theme_read_for_a_replaced_engine_reaches_the_one_in_its_place() {
+    let stub = StubInstance::start();
+    stub.route("GET /api/theme/native", Answer::json(200, theme("#000001")));
+    let fx = fixture_with(signed_in(&stub.origin(), "t1"));
+    let replaced = fx.engine();
+    let origin = stub.origin();
+    let role = Role::SignedIn {
+        origin: origin.clone(),
+    };
+    assert!(fx.host.start_from(Some(replaced), role));
+    let engine = fx.engine();
+    assert_ne!(engine, replaced);
+    fx.call(engine, THEME_GET, Value::Null).unwrap();
+    stub.route("GET /api/theme/native", Answer::json(200, theme("#000002")));
+    let to = Some((replaced, Tell::IfChanged));
+    fx.runtime.block_on(fx.host.read_theme(&origin, to));
+    let sent = fx.shell.sent(THEME_EVENT);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, engine);
 }
 
 #[test]

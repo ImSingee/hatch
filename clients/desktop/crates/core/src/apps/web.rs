@@ -452,10 +452,21 @@ impl Question {
         }
     }
 
-    /// The App stopped: a waiting question is answered as dismissed and
-    /// leaves the screen, and none is asked from now on.
+    /// The App stopped: its waiting question goes, and none is asked from
+    /// now on.
     pub fn stop(&self) {
         self.stopped.set(true);
+        self.dismiss();
+    }
+
+    /// Whether the page waits on an answer.
+    pub fn waits(&self) -> bool {
+        self.asked.borrow().is_some()
+    }
+
+    /// A waiting question is answered as dismissed and leaves the screen;
+    /// the page may ask again.
+    pub fn dismiss(&self) {
         let asked = self.asked.borrow_mut().take();
         if let Some((answer, close)) = asked {
             answer(false);
@@ -534,10 +545,17 @@ mod tests {
         question.answered(true);
         assert_eq!(answered(), [(2, true)]);
         assert_eq!(closed.get(), 0);
+        // The App leaves the screen: dismissed and taken down, and the page
+        // may ask again.
+        assert!(ask(6, true));
+        question.dismiss();
+        assert_eq!((answered(), closed.get()), (vec![(6, false)], 1));
+        question.dismiss();
+        assert!(answered().is_empty());
         // The App stops: dismissed, taken down, and none after it.
         assert!(ask(4, true));
         question.stop();
-        assert_eq!((answered(), closed.get()), (vec![(4, false)], 1));
+        assert_eq!((answered(), closed.get()), (vec![(4, false)], 2));
         question.answered(true);
         assert!(!ask(5, true));
         assert_eq!(answered(), [(5, false)]);
