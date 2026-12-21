@@ -162,6 +162,38 @@ session, theme, the package's description) and the platform calls of the
 App runtime stop at 1 MiB, an App's package at the size of a 64 MiB
 package's stream, and an App's own RPC and data answers at 32 MiB.
 
+## Before Release replaces the Expo app
+
+Release installs over the Expo app only once these are settled; until
+then the two stay apart (Debug is `app.hatch.mobile.next.dev`):
+
+- Push: no channel yet (see above).
+- The signing key. The Expo app's Android Release was built locally with
+  the keystore Expo's prebuild generates, React Native's public debug key
+  (SHA-256 `FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C`),
+  which anyone can sign with. Android installs an update over it only
+  with the same key: a Release signed with a key of its own needs the
+  Expo app uninstalled first, which deletes its sessions on the device
+  without revoking them (sign out in the Expo app first). Which way the
+  Release goes is not decided yet.
+- The Expo app's sessions: Release does not read or revoke them yet (the
+  iOS client does, `ExpoSessions`); this depends on the key above.
+- Camera capture, and choosing or downloading files in a web App.
+- The real devices below.
+
+The client has run on emulators only (Android 17, arm64: a phone, and a
+foldable with its fold in the middle). Still to check on real devices:
+
+- a phone on the oldest supported Android (8.0, API 26) and a 32-bit ARM
+  one (`armeabi-v7a`): the engine, WebView and the Keystore;
+- a device whose Keystore is in StrongBox, and one restored from another
+  device's backup (the app's data is excluded, so it must start signed out);
+- a foldable (book style, and a flip phone whose fold runs across) folded
+  and unfolded with Apps open, and a tablet;
+- an instance on the local network from Android 17 (the nearby devices
+  permission) and over a VPN;
+- a device from another maker than Google, whose WebView may be older.
+
 ## Tests
 
 ```bash
