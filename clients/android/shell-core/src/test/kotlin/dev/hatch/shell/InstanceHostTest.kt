@@ -595,6 +595,35 @@ class InstanceHostTest {
         assertEquals(emptyList<String>(), launched.interruptedSignOuts)
     }
 
+    /**
+     * A sign-in under way when a sign-out begins (kept across a screen
+     * rebuilt meanwhile) is given up before the sign-out's start is saved:
+     * its approval, arriving while the Apps' data moves aside, never clears
+     * that mark, so an app that stops then comes back signed out.
+     */
+    @Test
+    fun aSignInApprovedWhileTheAppsDataMovesAsideKeepsTheSignOutsMark() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val polled = CompletableDeferred<Unit>()
+        http.hold = { if (path(it) == "/api/auth/device/token") polled.await() }
+        assertNull(host.beginSignIn(origin).errorCode())
+        runCurrent()
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        val moved = CompletableDeferred<Unit>()
+        val signingOut = launch { host.signOut(origin) { moved.await() } }
+        runCurrent()
+        polled.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(origin), host().interruptedSignOuts, "the approval cleared the sign-out's mark")
+        moved.complete(Unit)
+        signingOut.join()
+        assertNull(host.session(origin))
+        assertTrue("token-2" in instance.revoked, "${instance.revoked}")
+    }
+
     private fun holdRevoking(token: String): CompletableDeferred<Unit> {
         val gate = CompletableDeferred<Unit>()
         http.hold = { if (path(it) == "/api/auth/sign-out" && it.headers["authorization"] == "Bearer $token") gate.await() }

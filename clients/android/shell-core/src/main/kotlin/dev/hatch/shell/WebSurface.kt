@@ -142,11 +142,19 @@ class WebSurface(
 
     private fun leave(value: String): Decision {
         if (!signedIn) return Decision.Block
-        val url = externalUrl(value) ?: return Decision.Block
-        if (!HatchLinks.isLink(url)) return Decision.External(url)
+        if (!HatchLinks.isLink(value)) return externalUrl(value)?.let { Decision.External(it) } ?: Decision.Block
+        // The link grammar decides what a link is (java.net.URI refuses `hatch:` and `hatch://app/x##y`);
+        // like any address leaving the view, it never carries the handoff ticket.
+        if (carriesTicket(value)) return Decision.Block
         // A page the app has no screen for stays where it is: the system browser has no session there.
-        val link = HatchLinks.parse(url, allowLoopbackHttp = origin.startsWith("http://")) ?: return Decision.Block
-        return if (HatchLinks.hasScreen(link.path)) Decision.Link(url) else Decision.Block
+        val link = HatchLinks.parse(value, allowLoopbackHttp = origin.startsWith("http://")) ?: return Decision.Block
+        return if (HatchLinks.hasScreen(link.path)) Decision.Link(value) else Decision.Block
+    }
+
+    /** Whether [value] carries the handoff ticket, however its ASCII is escaped (one it cannot read does). */
+    private fun carriesTicket(value: String): Boolean {
+        val text = decodeAscii(value) ?: return true
+        return ticket.isNotEmpty() && text.contains(ticket)
     }
 
     /**
@@ -161,7 +169,7 @@ class WebSurface(
         if (scheme in DOCUMENT_SCHEMES) return null
         val web = scheme == "https" || scheme == "http"
         if (web && (uri.rawUserInfo != null || authority(value)?.credentials != false)) return null
-        val text = decodeAscii(value) ?: return null
+        if (carriesTicket(value)) return null
         if (web) {
             val host = hostIdentity(value)
             if (host != null && host == hostIdentity(origin)) {
@@ -170,7 +178,6 @@ class WebSurface(
                 if (normalized == HANDOFF_PREFIX.dropLast(1) || normalized.startsWith(HANDOFF_PREFIX)) return null
             }
         }
-        if (ticket.isNotEmpty() && text.contains(ticket)) return null
         return value
     }
 

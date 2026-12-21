@@ -81,6 +81,8 @@ class WebProfileDirectoriesTest {
         File(cache, "Profile 2").mkdirs()
         try {
             data.setReadable(false)
+            // Permissions are how the listing is made to fail; root ignores them.
+            assumeTrue(data.listFiles() == null)
             val cleared = WebProfileDirectories.clear(data, cache)
             assertEquals(listOf(data.name), cleared.left)
             assertTrue(cleared.found)

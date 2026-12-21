@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.Base64
 import java.util.concurrent.CancellationException
@@ -137,8 +138,9 @@ class UrlConnectionTransport : HttpTransport {
         if (request.body != null) connection.doOutput = true
         try {
             if (cancellation != null) {
-                // Past its deadline (0 would mean no connect timeout at all).
-                if (cancellation.isCancelled || connectTimeout <= 0) throw givenUp()
+                if (cancellation.isCancelled) throw givenUp()
+                // Past its deadline (0 would mean no connect timeout at all): a timeout, not a cancel.
+                if (connectTimeout <= 0) throw SocketTimeoutException("No connection within the request's deadline.")
                 connection.connect()
                 // A cancel while it connected closed nothing yet.
                 if (cancellation.isCancelled) throw givenUp()

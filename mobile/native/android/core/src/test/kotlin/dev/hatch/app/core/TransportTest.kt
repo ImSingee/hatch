@@ -223,7 +223,8 @@ class TransportTest {
     /**
      * A request waits to connect no longer than its cancellation's deadline
      * (a cancel cannot cut off a connection still being made), and one past
-     * it never goes out.
+     * it never goes out: it timed out, it was not given up (a caller reading
+     * a cancel as a sign-out must not read it so).
      */
     @Test
     fun aRequestWaitsToConnectNoLongerThanItsDeadline() {
@@ -234,7 +235,7 @@ class TransportTest {
         assertEquals(120_000, HttpCancellation().connectTimeoutMillis(120_000, now))
 
         val past = HttpCancellation(deadlineNanos = System.nanoTime() - 1)
-        assertFailsWith<CancellationException> {
+        assertFailsWith<java.net.SocketTimeoutException> {
             UrlConnectionTransport().send(HttpRequest("GET", "$base/silent", timeoutMillis = 120_000, cancellation = past))
         }
         assertNull(reached.poll(200, TimeUnit.MILLISECONDS))

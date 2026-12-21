@@ -181,7 +181,8 @@ class WidgetSurface private constructor(
     val height: Int,
 ) {
     companion object {
-        private val NAME = Regex("[A-Za-z0-9_-]{1,128}")
+        // As long as the Desk sends (an App's manifest sets no length; `desk.ts` keeps ids to 191).
+        private val NAME = Regex("[A-Za-z0-9_-]{1,191}")
 
         /** Null for an id or placement that is not a plain name, or units off the grid. */
         fun of(widgetId: String, placementId: String, width: Int, height: Int): WidgetSurface? =

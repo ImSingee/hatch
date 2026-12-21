@@ -655,8 +655,10 @@ Android, NSH's `incognito` keeps nothing apart: every such view stores
 into WebView's one default profile, and the handoff's cookie stays there
 after the view. The Android host keeps that profile to one account at a
 time. Before a signed-in engine of another account (or another instance)
-starts, it deletes every cookie and all storage there, and starts the
-engine only once WebView reports none; when it cannot, the instance does
+starts, it deletes every cookie and all storage there (WebView's
+`deleteBrowsingData`, which also takes Cache Storage and service workers;
+a WebView too old for it gets the older calls, which leave those), and
+starts the engine only once WebView reports none; when it cannot, the instance does
 not open, and choosing it tries again. With no signed-in engine running
 (at launch, and as the picker starts) it deletes them when their account
 is no longer signed in there, so a sign-out leaves no cookie, offline

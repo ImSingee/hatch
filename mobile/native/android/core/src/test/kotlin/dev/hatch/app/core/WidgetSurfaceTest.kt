@@ -35,7 +35,9 @@ class WidgetSurfaceTest {
     /** The placement names a directory: anything but a plain name, or units off the grid, runs nothing. */
     @Test
     fun refusesPlacementsThatAreNotPlainNames() {
-        for (placement in listOf("", "..", "a/b", "a.b", "%2e", "a".repeat(129), "é")) {
+        // As long as the Desk and an App's manifest let ids be.
+        assertEquals("w".repeat(191), WidgetSurface.of("w".repeat(191), "p".repeat(191), 1, 1)?.widgetId)
+        for (placement in listOf("", "..", "a/b", "a.b", "%2e", "a".repeat(192), "é")) {
             assertNull(WidgetSurface.of("w", placement, 1, 1), placement)
         }
         assertNull(WidgetSurface.of("w/x", "p", 1, 1))

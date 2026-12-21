@@ -13,7 +13,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** What a web widget's page left in WebView's default profile is gone once it is cleared. */
+/** What a web widget's page left in WebView's default profile (its cookie, local storage, IndexedDB, Cache Storage) is gone once it is cleared. */
 @RunWith(AndroidJUnit4::class)
 class WidgetWebDataTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -41,10 +41,11 @@ class WidgetWebDataTest {
                     loadDataWithBaseURL("$ORIGIN/mobile/widget/d1/p1", "<html><body></body></html>", "text/html", "utf-8", null)
                 }
             }
-        assertTrue(loaded.await(10, TimeUnit.SECONDS))
+        // A WebView just installed starts slowly.
+        assertTrue(loaded.await(30, TimeUnit.SECONDS))
         onMain { view.evaluateJavascript("window.__out = null; (async () => { window.__out = String(await (async () => { $script })()); })(); true", null) }
         var out = "null"
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         while (System.nanoTime() < deadline) {
             val read = CountDownLatch(1)
             onMain { view.evaluateJavascript("window.__out") { out = it; read.countDown() } }
@@ -72,6 +73,7 @@ class WidgetWebDataTest {
                 localStorage.setItem('k', 'x');
                 $idb
                 await new Promise((ok) => { const t = db.transaction('s', 'readwrite'); t.objectStore('s').put('x', 'k'); t.oncomplete = ok; });
+                await (await caches.open('c')).put('/k', new Response('x'));
                 return 'written';
                 """.trimIndent(),
             )
@@ -85,10 +87,11 @@ class WidgetWebDataTest {
                 """
                 $idb
                 const value = await new Promise((ok) => { const r = db.transaction('s').objectStore('s').get('k'); r.onsuccess = () => ok(r.result); r.onerror = () => ok('error'); });
-                return (localStorage.getItem('k') ?? '-') + '/' + (value ?? '-');
+                const cached = (await caches.keys()).length;
+                return (localStorage.getItem('k') ?? '-') + '/' + (value ?? '-') + '/' + cached;
                 """.trimIndent(),
             )
-        assertEquals("\"-/-\"", left)
+        assertEquals("\"-/-/0\"", left)
     }
 
     private companion object {

@@ -3,6 +3,8 @@ package dev.hatch.client
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebStorage
+import androidx.webkit.WebStorageCompat
+import androidx.webkit.WebViewFeature
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -25,13 +27,21 @@ object WidgetWebData {
     /**
      * Deletes every cookie and all storage of the default profile, and
      * answers whether WebView then reports none: false when it still holds
-     * some or WebView cannot start (missing, being updated).
+     * some or WebView cannot start (missing, being updated). Only
+     * `deleteBrowsingData` deletes Cache Storage and service workers; a
+     * WebView without it gets the older calls, and a page that used those
+     * keeps the next account from starting until WebView is updated.
      */
     suspend fun clear(): Boolean =
         withContext(Dispatchers.Main) {
             try {
                 val cookies = CookieManager.getInstance()
                 val storage = WebStorage.getInstance()
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+                    withTimeoutOrNull(30_000) {
+                        suspendCancellableCoroutine<Unit> { done -> WebStorageCompat.deleteBrowsingData(storage) { done.resume(Unit) } }
+                    } ?: return@withContext false
+                }
                 withTimeoutOrNull(10_000) {
                     suspendCancellableCoroutine<Unit> { done -> cookies.removeAllCookies { done.resume(Unit) } }
                 } ?: return@withContext false

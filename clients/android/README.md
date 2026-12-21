@@ -107,9 +107,14 @@ The platform UI opens Apps through the host (`docs/platform-ui-host.md`,
 signed package the shell downloads and verifies in the instance's trust
 store, a `web` App in a WebView with a profile of its own, signed in with a
 handoff. The sessions belong to the screen's engine: they end when it
-stops, when the user signs out (which first deletes what the Apps of every
-account kept for that instance on the device) and after the user's background minutes hidden or in the
-background. A web App session's cookies and storage are cleared when it
+stops, when the user signs out (which first moves aside what the Apps of
+every account kept for that instance on the device and deletes it in the
+background; what cannot be moved stays under its account, as "Signing out"
+in `docs/platform-ui-host.md` says) and after the user's background minutes
+hidden or in the background. Web widgets store into WebView's one default
+profile, which the shell keeps to one account: it deletes what is there
+before another account's screen starts (or does not start it), and after
+a sign-out. A web App session's cookies and storage are cleared when it
 ends; WebView keeps the profile itself until the process ends, so it is
 deleted at the next launch, once the first screen is up.
 

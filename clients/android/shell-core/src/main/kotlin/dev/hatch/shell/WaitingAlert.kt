@@ -7,9 +7,10 @@ package dev.hatch.shell
 class WaitingAlert<S : Any> {
     private var waiting: ((S) -> Unit)? = null
 
-    /** Shows it on [screen], or keeps it for the next one. */
+    /** Shows it on [screen], or keeps it for the next one; either way it replaces the one waiting. */
     fun show(screen: S?, present: (S) -> Unit) {
-        if (screen == null) waiting = present else present(screen)
+        waiting = if (screen == null) present else null
+        if (screen != null) present(screen)
     }
 
     /** A screen is there: the dialog that waited shows on it. */

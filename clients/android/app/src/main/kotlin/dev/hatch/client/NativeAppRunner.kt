@@ -16,6 +16,7 @@ import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.HttpTransport
 import dev.hatch.app.core.WidgetSurface
+import dev.hatch.shell.HostContract
 import dev.hatch.shell.WidgetReport
 import dev.hatch.shell.WidgetUnits
 import dev.hatch.shell.hostCallExecutor
@@ -161,7 +162,8 @@ class NativeAppRunner(
 
         /** The platform UI opens the App (`apps.navigate`, 1.2). */
         override fun openApp(slug: String, route: String): Boolean {
-            if (token == null) return false
+            // A route the platform UI would drop opens nothing: the App hears so, not ok.
+            if (token == null || !HostContract.navigable(route)) return false
             main.post { if (token != null) shell.navigate(slug, route) }
             return true
         }

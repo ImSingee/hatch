@@ -16,4 +16,15 @@ class WaitingAlertTest {
         alert.attached("screen 3")
         assertEquals(listOf("first on screen 1", "third on screen 2"), shown)
     }
+
+    /** One shown at once replaces the one still waiting: the older never comes after it. */
+    @Test
+    fun aDialogShownAtOnceReplacesTheWaitingOne() {
+        val shown = mutableListOf<String>()
+        val alert = WaitingAlert<String>()
+        alert.show(null) { shown += "older on $it" }
+        alert.show("screen") { shown += "newer on $it" }
+        alert.attached("screen")
+        assertEquals(listOf("newer on screen"), shown)
+    }
 }

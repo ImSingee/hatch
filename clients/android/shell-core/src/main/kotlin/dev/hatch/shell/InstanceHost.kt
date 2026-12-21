@@ -295,6 +295,8 @@ class InstanceHost(
     suspend fun signOut(origin: String, first: suspend (moveAside: Boolean) -> Unit = {}): Unit =
         leave(origin) {
             signingOutOf.add(origin)
+            // A sign-in under way would clear the mark below with its approval while [first] runs.
+            attempt?.takeIf { it.origin == origin }?.let { cancelSignIn(it.id) }
             val marked =
                 index(origin)?.let { instances[it] }?.let { entry ->
                     entry.signingOut = true

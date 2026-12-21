@@ -15,6 +15,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 
 /** A native App's package from a played instance, opened in the instance's one trust store. */
@@ -258,6 +260,26 @@ class AppPackagesTest {
         val load = async { packages.open() }
         stop = { load.cancel() }
         runCurrent()
+        assertTrue(load.isCancelled)
+        assertTrue(handles.isNotEmpty() && handles.none { !it.closed }, "a package stays open")
+    }
+
+    /** The same with the store's work on a dispatcher of its own, as in the app: the way back is not where it stays open. */
+    @Test
+    fun aLoadStoppedAfterItsPackageOpenedOnAnotherDispatcherClosesIt() = runTest {
+        val io = StandardTestDispatcher(testScheduler, "io")
+        var stop: () -> Unit = {}
+        val instance = File(root, "instance")
+        val trust =
+            InstanceTrust(instance, File(root, "scratch"), io) { directory ->
+                FakeStore(directory, handles).also { store ->
+                    store.onOpen = { if (directory.startsWith(instance)) stop() }
+                }
+            }
+        val packages = AppPackages(File(root, "apps"), trust, io) {}
+        val load = async { packages.open() }
+        stop = { load.cancel() }
+        advanceUntilIdle()
         assertTrue(load.isCancelled)
         assertTrue(handles.isNotEmpty() && handles.none { !it.closed }, "a package stays open")
     }
