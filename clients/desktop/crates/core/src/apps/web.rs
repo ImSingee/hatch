@@ -273,7 +273,7 @@ impl WebSurface {
         match self.external_url(value) {
             // A page the app has no screen for stays closed: the system's
             // browser may have no session there.
-            Some(_) if links::is_link(value) => {
+            Some(url) if links::is_link(&url) => {
                 match links::parse(value).is_some_and(|link| links::has_screen(&link.path)) {
                     true => Decision::Link(value.to_owned()),
                     false => Decision::Block,
@@ -652,6 +652,10 @@ mod tests {
         for kept in [
             "hatch://settings",
             "hatch://api/x",
+            // Never to the system, however the scheme is written.
+            " hatch://agent",
+            "ha\ttch://agent",
+            "\u{1}HATCH://agent",
             &format!("hatch://app/notes#{TICKET}"),
         ] {
             assert_eq!(click(kept), Decision::Block, "{kept}");

@@ -2550,9 +2550,11 @@ fn a_link_to_another_instance_asks_before_it_switches() {
         fixture.shell.last_start().role,
         Role::SignedIn { origin: B.into() }
     );
+    // A newer one that comes before the new engine listens waits for it.
+    fixture.host.open_link("hatch://agent/c2");
     assert!(fixture.links().is_empty());
     fixture.hello();
-    assert_eq!(fixture.links(), [(fixture.engine(), "/agent/c1".into())]);
+    assert_eq!(fixture.links(), [(fixture.engine(), "/agent/c2".into())]);
 }
 
 #[test]
