@@ -86,6 +86,8 @@ public enum HostContract {
         case signInEnded = "hatch.host.signIn.ended"
         /// 1.6: a link to a page of the instance (`links`).
         case linkOpen = "hatch.host.link.open"
+        /// 1.7: where the display folds across the engine (`window`).
+        case windowChanged = "hatch.host.window.changed"
         /// `@hatch/ui`'s theme event, as every App gets it.
         case theme = "hatch.theme"
     }
@@ -106,6 +108,9 @@ public enum HostContract {
         case instancesChoose = "instances.choose"
         /// 1.6: the host sends `hatch.host.link.open` for a `hatch:` link.
         case links
+        /// 1.7: the host sends `hatch.host.window.changed` with the display's
+        /// folds, once after `hello` and on every change.
+        case window
     }
 
     /// What started an engine. Only the host's own record of it decides

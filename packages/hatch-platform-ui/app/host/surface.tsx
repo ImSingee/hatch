@@ -16,6 +16,7 @@ export function NativeSurface(props: {
   return (
     <AppSurface
       viewId={props.viewId}
+      testID={props.viewId}
       class="flex-1 self-stretch"
       onLayout={props.onLayout}
     />
