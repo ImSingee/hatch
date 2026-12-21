@@ -1182,9 +1182,10 @@ impl<S: Shell> Host<S> {
     }
 
     /// Reads the user's theme, and sends it to the engine `to` names while
-    /// that one runs, and to its App sessions. A read is kept and sent only if no read begun after it was: themes
-    /// reach the engine in the order they were asked for. One that ends
-    /// after its session did is dropped: it is not the user's now.
+    /// that one runs, and to its App sessions. A read is kept and sent only
+    /// if no read begun after it was: themes reach the engine in the order
+    /// they were asked for. One that ends after its session did is dropped:
+    /// it is not the user's now.
     async fn read_theme(&self, origin: &str, to: Option<(EngineId, Tell)>) -> Option<Value> {
         let (session, read) = {
             let mut state = self.state();

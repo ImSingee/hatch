@@ -90,26 +90,15 @@ pub enum NavigationType {
     Other,
 }
 
-/// What WebKit's error for a load of the view's page says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoadError {
-    /// A newer load replaced it: no failure.
-    Replaced,
-    /// The view's own policy refused where the load was sent on to, or its
-    /// answer: nothing else loads in its place. A page that only asks to go
-    /// elsewhere stays, and WebKit reports no error for it.
-    Refused,
-    Failed,
-}
-
-impl LoadError {
-    pub fn of(domain: &str, code: i64) -> Self {
-        match (domain, code) {
-            ("NSURLErrorDomain", -999) => Self::Replaced,
-            ("WebKitErrorDomain", 102) => Self::Refused,
-            _ => Self::Failed,
-        }
-    }
+/// Whether WebKit's error `code` of `domain` is a load the view gave up
+/// itself, no failure: one a newer load replaced (`NSURLErrorCancelled`),
+/// or one its navigation policy refused, which ended the open already if it
+/// had to ([`WebSurface::refusal_ends_open`]).
+pub fn given_up(domain: &str, code: i64) -> bool {
+    matches!(
+        (domain, code),
+        ("NSURLErrorDomain", -999) | ("WebKitErrorDomain", 102)
+    )
 }
 
 #[derive(Debug, Clone)]
@@ -122,6 +111,8 @@ pub struct WebSurface {
     pub signed_in: bool,
     /// The App's page finished loading.
     pub ready: bool,
+    /// The App's page is in the view, loaded or still loading.
+    shown: bool,
 }
 
 impl WebSurface {
@@ -133,6 +124,7 @@ impl WebSurface {
             completion_url: handoff.completion_url.clone(),
             signed_in: false,
             ready: false,
+            shown: false,
         }
     }
 
@@ -189,6 +181,20 @@ impl WebSurface {
             None if followed => self.leave(value),
             None => Decision::Block,
         }
+    }
+
+    /// The view shows the document of `value` now (its load committed).
+    pub fn committed(&mut self, value: &str) {
+        self.shown |=
+            self.signed_in && self.own_path(value).is_some_and(|own| self.in_target(&own));
+    }
+
+    /// Whether refusing a load ends the App's open: nothing else is on its
+    /// way to the view (a proxy's sign-in page on another site stands where
+    /// the App's page should come). Once the App's page is in the view, a
+    /// refused load leaves it there.
+    pub fn refusal_ends_open(&self, decision: &Decision, top_frame: bool) -> bool {
+        *decision == Decision::Block && top_frame && !self.shown
     }
 
     /// Why an answer to a load ends the opening of the App: the instance
@@ -561,9 +567,8 @@ mod tests {
         assert!(app_page(ORIGIN, "../x", "", "macos").is_none());
     }
 
-    /// An error page the instance answers with is not the App, nor is one
-    /// the view refuses to be sent on to; a load a newer one replaced is no
-    /// failure.
+    /// An error page the instance answers with is not the App, and a load
+    /// the view gave up itself is no failure.
     #[test]
     fn only_a_refused_page_or_a_real_error_fails_the_open() {
         for (signed_in, why) in [
@@ -575,9 +580,36 @@ mod tests {
             assert_eq!(view.refused(false, 500), None, "a frame inside the page");
             assert_eq!(view.refused(true, 200), None);
         }
-        assert_eq!(LoadError::of("NSURLErrorDomain", -999), LoadError::Replaced);
-        assert_eq!(LoadError::of("WebKitErrorDomain", 102), LoadError::Refused);
-        assert_eq!(LoadError::of("NSURLErrorDomain", -1004), LoadError::Failed);
+        assert!(given_up("NSURLErrorDomain", -999));
+        assert!(given_up("WebKitErrorDomain", 102));
+        assert!(!given_up("NSURLErrorDomain", -1004));
+    }
+
+    /// A refused load ends the open until the App's page is in the view;
+    /// then a script that tries to leave changes nothing.
+    #[test]
+    fn a_refused_load_ends_the_open_until_the_apps_page_is_in_the_view() {
+        const ELSEWHERE: &str = "https://sso.example/login";
+        let ends = |view: &WebSurface, url: &str, top: bool| {
+            let decision = view.decide_load(url, top, NavigationType::Other);
+            view.refusal_ends_open(&decision, top)
+        };
+        let completion = format!("{ORIGIN}{COMPLETION_PATH}");
+        let page = format!("{ORIGIN}/app/notes/embed/");
+        // The sign-in, then the App's page, answered by another site.
+        let mut view = surface(false);
+        assert!(ends(&view, ELSEWHERE, true));
+        assert!(!ends(&view, &completion, true));
+        view.committed(&completion);
+        view.signed_in = true;
+        assert!(ends(&view, ELSEWHERE, true));
+        assert!(ends(&view, &format!("{ORIGIN}/settings"), true));
+        assert!(!ends(&view, &page, true));
+        assert!(!ends(&view, ELSEWHERE, false), "a frame inside the page");
+        // Its sign-in page ends the session instead.
+        assert!(!ends(&view, &format!("{ORIGIN}/login"), true));
+        view.committed(&page);
+        assert!(!ends(&view, ELSEWHERE, true));
     }
 
     #[test]

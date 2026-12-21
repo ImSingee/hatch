@@ -538,6 +538,45 @@ mod tests {
         assert!(!opens(&slow.old));
     }
 
+    /// Callers that wait for a request under way share the next answer: many
+    /// opens at once cost two requests. One that fails is asked for again.
+    #[test]
+    fn callers_that_waited_share_an_answer_asked_for_since_they_came() {
+        let dir = tempfile::tempdir().unwrap();
+        let packages = cache(dir.path());
+        let material = Keys::new().trust(None);
+        let requests = std::cell::Cell::new(0);
+        let ask = |fails: bool| {
+            let (requests, material) = (&requests, &material);
+            packages.ui.update_trust("inst", async move {
+                requests.set(requests.get() + 1);
+                tokio::task::yield_now().await;
+                if fails {
+                    return Err("no answer".into());
+                }
+                Ok(material.clone())
+            })
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let asked = tokio::join!(ask(false), ask(false), ask(false), ask(false));
+                assert_eq!(asked, (Ok(()), Ok(()), Ok(()), Ok(())));
+                assert_eq!(requests.replace(0), 2);
+                ask(false).await.unwrap();
+                assert_eq!(
+                    requests.replace(0),
+                    1,
+                    "an answer from before is not enough"
+                );
+                let asked = tokio::join!(ask(true), ask(true), ask(false), ask(false));
+                assert_eq!((asked.2, asked.3), (Ok(()), Ok(())));
+                assert!(asked.0.is_err() && asked.1.is_err());
+                assert_eq!(requests.get(), 3);
+            });
+    }
+
     /// A build too large for this app is refused again without a download;
     /// a newer one is tried, and once it passed only it is kept.
     #[test]

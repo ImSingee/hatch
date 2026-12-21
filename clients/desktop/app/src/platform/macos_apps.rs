@@ -11,7 +11,7 @@ use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
 use hatch_desktop_core::apps::catalog::HOST_CALLS;
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
-    Decision, LoadError, NavigationType, Question, WebSurface, dialog_text,
+    Decision, NavigationType, Question, WebSurface, dialog_text, given_up,
 };
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
 use nsh_engine::HostChannel;
@@ -514,7 +514,15 @@ define_class!(
                 4 => NavigationType::FormResubmit,
                 _ => NavigationType::Other,
             };
-            let decision = self.ivars().surface.borrow().decide_load(&url, top, kind);
+            let (decision, ends) = {
+                let surface = self.ivars().surface.borrow();
+                let decision = surface.decide_load(&url, top, kind);
+                let ends = surface.refusal_ends_open(&decision, top);
+                (decision, ends)
+            };
+            if ends {
+                self.failed("The instance led to a page the App may not show.");
+            }
             // WKNavigationActionPolicyCancel = 0, Allow = 1.
             decide.call((self.act(decision) as isize,));
         }
@@ -560,6 +568,13 @@ define_class!(
             let failed = refused.is_some_and(|why| self.failed(&why));
             // WKNavigationResponsePolicyCancel = 0, Allow = 1.
             decide.call((isize::from(!failed),));
+        }
+
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn did_commit(&self, web: &AnyObject, _navigation: Option<&AnyObject>) {
+            // SAFETY: WKWebView's documented URL.
+            let url = absolute(unsafe { msg_send![web, URL] });
+            self.ivars().surface.borrow_mut().committed(&url);
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -830,15 +845,8 @@ impl WebDelegate {
     }
 
     fn load_failed(&self, error: &NSError) {
-        let domain = error.domain().to_string();
-        match LoadError::of(&domain, error.code() as i64) {
-            LoadError::Replaced => {}
-            LoadError::Refused => {
-                self.failed("The instance answered with another page than the App's.");
-            }
-            LoadError::Failed => {
-                self.failed(&error.localizedDescription().to_string());
-            }
+        if !given_up(&error.domain().to_string(), error.code() as i64) {
+            self.failed(&error.localizedDescription().to_string());
         }
     }
 

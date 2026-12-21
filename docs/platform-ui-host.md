@@ -602,16 +602,17 @@ of an App that is still starting waits for that start and answers its session.
 A runner that ends before its start finished never becomes a session: the open
 answers `package_unavailable`, as it does at once when the instance sends a web
 App's view on to a page its policy refuses, and when a start has not finished
-within 60 seconds; what the runner made is stopped. A page that only asks to go
-elsewhere while it loads stays, and the App opens.
+within 60 seconds; what the runner made is stopped. Once the App's page is in
+the view, a refused load leaves it there, and the App opens.
 
 A `native` App's package opens in the instance's one NSH trust store, verified
-outside the lock that store's writes take. The host asks for an instance's
-trust material one request at a time, each answer applied before the next one
-is asked for: roots carry no sequence, so of two requests at once the older
-answer could come last and trust a dropped root again. The App's engine gets a
-96 MB JS heap, a channel that answers only the App's bridge, and `Storage` and
-NSH's caches of the signed-in account's own
+outside the lock that store's writes take. The host asks for an instance's trust
+material and applies it one request at a time, across the Apps' opens and the
+platform UI's checks: roots carry no sequence, so of two answers under way at
+once the older could be applied last and trust a dropped root again. A caller
+that waited takes the answer to a request made after it came. The App's engine
+gets a 96 MB JS heap, a channel that answers only the App's bridge, and
+`Storage` and NSH's caches of the signed-in account's own
 (`apps/data/<instance>/accounts/<account>/<App id>` and `.cache` beside them,
 the account named by its user id's SHA-256). It takes no package larger than 64
 MiB, as Android does: the open answers `incompatible_package` as soon as the
