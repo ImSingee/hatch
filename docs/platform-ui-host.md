@@ -1634,17 +1634,17 @@ trims and lower-cases host patterns and sockets, upper-cases methods and
 reads one string as a list of one.
 
 `packages/hatch-platform-ui/grant-vectors.json` holds the keys NSH reads
-and the vectors all four readers run (TypeScript, Swift, Kotlin, Rust). `packages/hatch-nshpkg`'s
-`tests/platform_ui_grant.rs` checks every capability vector against
-NSH 0.10.1 itself: a vector check 5 covers must allow nothing beyond its
-grant through NSH's own permission checks, one it refuses as wider must
-allow something, and the keys NSH names for an unknown one must equal the
-file's. It also reads every header vector with `serde_json`, as NSH
-does, and requires exactly the `unreadable` ones to fail. The test pins
-`nsh-core` on its own and requires its version to equal `nsh-package`'s
-and the platform's `NSH_VERSION`, so moving the platform to another NSH
-release fails that test until this table, the four readers and the
-vectors are checked against the new `access.rs`.
+and the vectors all four readers run (TypeScript, Swift, Kotlin and Rust).
+`packages/hatch-nshpkg`'s `tests/platform_ui_grant.rs` checks every
+capability vector against NSH 0.10.1 itself: a vector check 5 covers must
+allow nothing beyond its grant through NSH's own permission checks, one it
+refuses as wider must allow something, and the keys NSH names for an
+unknown one must equal the file's. It also reads every header vector with
+`serde_json`, as NSH does, and requires exactly the `unreadable` ones to
+fail. The test pins `nsh-core` on its own and requires its version to
+equal `nsh-package`'s and the platform's `NSH_VERSION`, so moving the
+platform to another NSH release fails that test until this table, the four
+readers and the vectors are checked against the new `access.rs`.
 
 ### What the platform UI may do
 
