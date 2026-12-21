@@ -76,8 +76,15 @@ class AppSurfaceComponent(context: Context, sessions: AppSessions) : NshComponen
         sessions.get()?.register(this, viewId)
     }
 
+    /**
+     * Shows [runner] alone: the session shown here before leaves the surface
+     * (and so the screen) but keeps running, for another attach to show.
+     */
     override fun show(runner: AppSessionRunner) {
         val shown = (runner as? ShownRunner)?.view ?: return
+        for (index in surface.childCount - 1 downTo 0) {
+            surface.getChildAt(index).takeIf { it !== shown }?.let(::release)
+        }
         if (shown.parent === surface) return
         release(shown)
         surface.addView(shown, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

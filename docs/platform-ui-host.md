@@ -502,7 +502,17 @@ The Android host (`clients/android`) also runs `native` and `web` Apps
 600 dp), with the same ends: `evicted`, `closed` after the background
 minutes (read when the engine starts and each time the app returns to the
 foreground; on that return an overdue session ends before anything
-else), `crashed` when a web view's page process dies, and `signed_out`.
+else, so none is told it is visible on its way out), `crashed` when a
+web view's page process dies, and `signed_out`. A runner that ends
+before its start finished never becomes a session: the open answers
+`package_unavailable`. Signing out ends the sessions and deletes what
+every account's Apps saved for the instance on the device (as the iOS
+host and the Mobile app do), before the session is forgotten: an app
+stopped on the way leaves the account signed in, never its data. A `native`
+App's host calls run on a bounded executor of its session's own; a call
+beyond its queue is answered `resource_exhausted`. An App's open that
+applies a newer revocation list (or drops a root) checks the platform UI
+that runs at once, as the periodic check does.
 It keys a `native` App's package on the requested App id, never on the id
 the instance answers, and opens it only if the package is signed for that
 App (`AppPackages` in `shell-core`). A `web` App's web view gets a WebView
@@ -513,7 +523,8 @@ signs in with a handoff of its own (it posts the ticket, as the Mobile
 app's web view does) and loads the App's page with `platform=android`.
 When the session ends its cookies and storage are cleared. WebView keeps
 a profile a view used for the rest of the process, so the profile itself
-is deleted at the next launch, before the first web App opens. Android's
+is deleted at the next launch, as soon as the first screen is up (and
+before the first web App opens). Android's
 WebView does not report every navigation to the host: a POST and most
 navigations inside a frame reach no `shouldOverrideUrlLoading`. The host
 therefore answers every top-level request the navigation rules would not
@@ -521,7 +532,8 @@ load with an empty response. It turns off new windows, so a link to a new
 window goes through the same rules in place. A frame of another site
 follows the page's own CSP. `alert`, `confirm` and `prompt` show only
 while the view is on screen and on the App's own page, and are answered
-as cancelled otherwise. A page's permission and location requests are
+as cancelled otherwise; one on show is answered as cancelled when the
+App leaves the screen. A page's permission and location requests are
 denied. It answers an `apps.open` for a widget surface with
 `unsupported_runtime` until it serves contract 1.2.
 
@@ -1695,7 +1707,7 @@ Not in this slice:
 - contracts 1.2 to 1.6 in the desktop and Android hosts: the dev
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
   all but camera capture, the Android host (`clients/android`) all but
-  widgets (1.2), push (1.3) and links (1.6) so far, and the desktop host
+  widgets (1.2), push (1.3), links (1.6) and camera capture so far, and the desktop host
   (`clients/desktop`) the picker and sign-in (the Expo and Tauri apps will
   not host the platform UI);
 - choosing or downloading files in a web App on Android: its web view

@@ -37,6 +37,7 @@ import dev.hatch.shell.Role
 import dev.hatch.shell.ShellServices
 import dev.hatch.shell.SystemClock
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -149,6 +150,11 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 }
             }
         )
+        // What web Apps of an earlier launch left, once the first screen is up (WebView starts on this thread).
+        Looper.myQueue().addIdleHandler {
+            WebProfiles.sweep()
+            false
+        }
     }
 
     // Screens
@@ -179,7 +185,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** The instance's native App packages. */
     fun appPackages(origin: String): AppPackages =
-        appPackages.getOrPut(origin) { AppPackages(File(BuiltInPlatformUi.apps(app, origin), "packages"), trust(origin)) }
+        appPackages.getOrPut(origin) {
+            AppPackages(File(BuiltInPlatformUi.apps(app, origin), "packages"), trust(origin)) {
+                // An App's open revoked more in the store the platform UI runs from: that UI is checked now.
+                if ((engine?.role as? Role.SignedIn)?.origin == origin) schedule?.now()
+            }
+        }
 
     /** An App's call was refused the session's [token]: the session ended, and the picker starts. */
     fun appsUnauthorized(origin: String, token: String) {
@@ -357,8 +368,11 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         packages?.remove(origin)
         appPackages.remove(origin)?.remove()
         trusts.remove(origin)?.remove()
+        // The instance stays listed, to be removed again, while any of its files are left.
         withContext(Dispatchers.IO) {
-            for (directory in BuiltInPlatformUi.directories(app, origin)) directory.deleteRecursively()
+            for (directory in BuiltInPlatformUi.directories(app, origin)) {
+                if (!directory.deleteRecursively()) throw IOException("Some of the instance's files are still on the device.")
+            }
         }
     }
 
@@ -390,11 +404,10 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         // The host has no screens of its own to translate yet.
     }
 
-    override fun appsSignedOut(origin: String) {
-        scope.launch {
-            val forgotten = withContext(Dispatchers.IO) { AppStorage.forget(BuiltInPlatformUi.apps(app, origin)) }
-            if (!forgotten) Log.e(TAG, "some of what the Apps saved for an instance is still on the device")
-        }
+    override suspend fun appsSignedOut(origin: String) {
+        val forgotten = withContext(Dispatchers.IO) { AppStorage.forget(BuiltInPlatformUi.apps(app, origin)) }
+        // What was moved aside and is left goes with the next sign-out or the instance's removal.
+        if (!forgotten) Log.e(TAG, "some of what the Apps saved for an instance is still on the device")
     }
 
     /** Tells the user, over the picker, why the instance did not open. */

@@ -53,7 +53,7 @@ object WebProfiles {
         get() = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
 
     fun create(): String {
-        sweepOnce()
+        sweep()
         val name = PREFIX + UUID.randomUUID()
         ProfileStore.getInstance().getOrCreateProfile(name)
         return name
@@ -79,8 +79,14 @@ object WebProfiles {
         } catch (_: IllegalArgumentException) {}
     }
 
-    /** What sessions of an earlier launch left (the app stopped while they ran). */
-    private fun sweepOnce() {
+    /**
+     * Deletes what sessions of an earlier launch left (the app stopped while
+     * they ran, or WebView still held their profiles), once per launch: the
+     * app does it as soon as its first screen is idle, and before the first
+     * web App opens.
+     */
+    fun sweep() {
+        if (!supported) return
         if (swept) return
         swept = true
         for (name in ProfileStore.getInstance().allProfileNames) {
@@ -177,11 +183,7 @@ class WebAppRunner(
         if (stopped) return
         stopped = true
         failStart("Stopped.")
-        dialog?.let { (alert, cancel) ->
-            dialog = null
-            alert.dismiss()
-            cancel()
-        }
+        cancelDialog()
         webView.stopLoading()
         webView.webViewClient = WebViewClient()
         webView.webChromeClient = null
@@ -193,7 +195,17 @@ class WebAppRunner(
     // The App's web player takes the instance's theme itself.
     override fun theme(theme: Any) {}
 
-    override fun visibilityChanged(visible: Boolean) {}
+    /** A dialog the App showed goes, answered as cancelled, once the App leaves the screen. */
+    override fun visibilityChanged(visible: Boolean) {
+        if (!visible) cancelDialog()
+    }
+
+    private fun cancelDialog() {
+        val (alert, cancel) = dialog ?: return
+        dialog = null
+        alert.dismiss()
+        cancel()
+    }
 
     override val isOnScreen: Boolean
         get() = webView.isOnScreen

@@ -34,7 +34,7 @@ class AppLauncher(
     private val origin: String,
     private val token: String,
     private val transport: HttpTransport,
-    /** Where requests and the Apps' host calls block. */
+    /** Where the instance's requests block. */
     private val network: Executor,
     private val packages: AppPackages,
     private val accountDirectory: File,
@@ -100,7 +100,7 @@ class AppLauncher(
                 describe = { runCatching { runBlocking { source.describe(appId) } }.getOrNull() },
             )
         return try {
-            NativeAppRunner(activity, pkg, opened.app, route, origin, token, transport, accountDirectory, cacheRoot, network, shell)
+            NativeAppRunner(activity, pkg, opened.app, route, origin, token, transport, accountDirectory, cacheRoot, shell)
         } catch (failure: AppOpenFailure) {
             pkg.close()
             throw failure

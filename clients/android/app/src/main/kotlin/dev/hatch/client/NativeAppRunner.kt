@@ -15,9 +15,9 @@ import dev.hatch.app.core.EngineSetup
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.HttpTransport
+import dev.hatch.shell.hostCallExecutor
 import dev.hatch.shell.AppOpenFailure
 import java.io.File
-import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 
 /** Sets an App's limits, grant, launch parameters and directories: what every engine gets before it runs a package. */
@@ -33,8 +33,9 @@ fun NshView.apply(setup: EngineSetup) {
 /**
  * A native App session: one NSH engine running the App's verified package
  * with the App's grant, its storage and the host bridge (`HostBridge`). The
- * App's host calls run on [calls], off the main thread; everything else
- * here runs on the main thread.
+ * App's host calls run on a bounded executor of the session's own
+ * ([hostCallExecutor]), off the main thread; everything else here runs on
+ * the main thread.
  */
 class NativeAppRunner(
     activity: Activity,
@@ -46,7 +47,6 @@ class NativeAppRunner(
     transport: HttpTransport,
     accountDirectory: File,
     cacheRoot: File,
-    calls: Executor,
     private val shell: Shell,
 ) : ShownRunner {
     /** What the App's calls change outside it; called off the main thread. */
@@ -64,6 +64,9 @@ class NativeAppRunner(
         get() = engine
 
     private val main = Handler(Looper.getMainLooper())
+
+    /** Where the App's host calls block; a call beyond its queue is answered `resource_exhausted`. */
+    private val calls = hostCallExecutor()
     private val build = pkg.build.toInt()
 
     /** The credential the bridge sends; emptied when the session ends, so a late call sends none. */
@@ -132,6 +135,8 @@ class NativeAppRunner(
         release(engine)
         // The engine closes the package it runs.
         engine.destroy()
+        // Calls queued already are answered `unavailable`; the threads end with them.
+        calls.shutdown()
     }
 
     override fun theme(theme: Any) {
