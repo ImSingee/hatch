@@ -22,6 +22,7 @@ import kotlinx.coroutines.yield
 class RefreshSchedule(private val scope: CoroutineScope, private val check: suspend () -> Boolean) {
     private var job: Job? = null
     private var checking = false
+    private var again = false
     private var stopped = false
     private var delayMillis = FIRST_RETRY
 
@@ -30,6 +31,15 @@ class RefreshSchedule(private val scope: CoroutineScope, private val check: susp
         if (stopped || checking) return
         job?.cancel()
         job = scope.launch { run() }
+    }
+
+    /**
+     * Checks now, or once more after a check under way ended: the trust
+     * material changed (an App's open applied a newer revocation list) and
+     * the check under way may have read the platform UI before it did.
+     */
+    fun recheck() {
+        if (checking) again = true else now()
     }
 
     /** The engine stopped: no more checks. */
@@ -41,6 +51,8 @@ class RefreshSchedule(private val scope: CoroutineScope, private val check: susp
 
     private suspend fun run() {
         while (!stopped && currentCoroutineContext().isActive) {
+            // A recheck asked for before this check began is answered by it.
+            again = false
             checking = true
             val reached =
                 try {
@@ -48,7 +60,9 @@ class RefreshSchedule(private val scope: CoroutineScope, private val check: susp
                 } finally {
                     checking = false
                 }
-            if (stopped || reached) {
+            if (stopped) return
+            if (again) continue
+            if (reached) {
                 delayMillis = FIRST_RETRY
                 return
             }

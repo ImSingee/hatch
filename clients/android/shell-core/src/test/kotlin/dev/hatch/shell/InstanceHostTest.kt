@@ -4,6 +4,7 @@ import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -563,7 +564,7 @@ class InstanceHostTest {
         instance.polls.add(json(200, mapOf("access_token" to "token-1")))
         signIn(host)
         delegate.onRemoved = { throw java.io.IOException("Some of the instance's files are still on the device.") }
-        assertEquals(false, host.remove(origin)["removed"])
+        assertFailsWith<PlatformEngineHost.Refusal> { host.remove(origin) }
         val entry = listed(host).single()
         assertEquals(origin, entry["origin"])
         assertNull(entry["user"])

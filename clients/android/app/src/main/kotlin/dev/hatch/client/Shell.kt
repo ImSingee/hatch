@@ -152,7 +152,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         )
         // What web Apps of an earlier launch left, once the first screen is up (WebView starts on this thread).
         Looper.myQueue().addIdleHandler {
-            WebProfiles.sweep()
+            WebProfiles.sweepAtLaunch(File(app.applicationInfo.dataDir))
             false
         }
     }
@@ -188,7 +188,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         appPackages.getOrPut(origin) {
             AppPackages(File(BuiltInPlatformUi.apps(app, origin), "packages"), trust(origin)) {
                 // An App's open revoked more in the store the platform UI runs from: that UI is checked now.
-                if ((engine?.role as? Role.SignedIn)?.origin == origin) schedule?.now()
+                if ((engine?.role as? Role.SignedIn)?.origin == origin) schedule?.recheck()
             }
         }
 

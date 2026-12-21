@@ -508,11 +508,15 @@ before its start finished never becomes a session: the open answers
 `package_unavailable`. Signing out ends the sessions and deletes what
 every account's Apps saved for the instance on the device (as the iOS
 host and the Mobile app do), before the session is forgotten: an app
-stopped on the way leaves the account signed in, never its data. A `native`
-App's host calls run on a bounded executor of its session's own; a call
-beyond its queue is answered `resource_exhausted`. An App's open that
-applies a newer revocation list (or drops a root) checks the platform UI
-that runs at once, as the periodic check does.
+stopped on the way leaves the account signed in, never its data. A
+removal that cannot delete all of the instance's files is refused, and
+the instance stays listed, signed out, to be removed again. A `native`
+App's host calls run on bounded executors of its session's own, sized as
+the Mobile app's runtime sizes its own (short calls, and
+`hatch.data.events` long polls apart); a call beyond a queue is answered
+`resource_exhausted`. An App's open that applies a newer revocation list
+(or drops a root) checks the platform UI that runs at once, as the
+periodic check does, or once more after a check under way.
 It keys a `native` App's package on the requested App id, never on the id
 the instance answers, and opens it only if the package is signed for that
 App (`AppPackages` in `shell-core`). A `web` App's web view gets a WebView
@@ -524,7 +528,8 @@ app's web view does) and loads the App's page with `platform=android`.
 When the session ends its cookies and storage are cleared. WebView keeps
 a profile a view used for the rest of the process, so the profile itself
 is deleted at the next launch, as soon as the first screen is up (and
-before the first web App opens). Android's
+before the first web App opens); WebView starts for that only when such a
+profile is there. Android's
 WebView does not report every navigation to the host: a POST and most
 navigations inside a frame reach no `shouldOverrideUrlLoading`. The host
 therefore answers every top-level request the navigation rules would not

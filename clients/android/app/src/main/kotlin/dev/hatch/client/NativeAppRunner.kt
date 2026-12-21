@@ -65,8 +65,11 @@ class NativeAppRunner(
 
     private val main = Handler(Looper.getMainLooper())
 
-    /** Where the App's host calls block; a call beyond its queue is answered `resource_exhausted`. */
-    private val calls = hostCallExecutor()
+    /** Where the App's short host calls block; a call beyond the queue is answered `resource_exhausted`. */
+    private val calls = hostCallExecutor(threads = 4, queued = 64)
+
+    /** `hatch.data.events` long polls, apart: they never hold up the App's other calls. */
+    private val polls = hostCallExecutor(threads = 8, queued = 8)
     private val build = pkg.build.toInt()
 
     /** The credential the bridge sends; emptied when the session ends, so a late call sends none. */
@@ -85,9 +88,10 @@ class NativeAppRunner(
             // An error the App did not catch: the engine goes on.
             engine.setErrorListener { message -> Log.e(TAG, "App $appId: $message") }
             for (name in bridge.hostCalls) {
+                val pool = if (name == "hatch.data.events") polls else calls
                 engine.handle(name) { data, reply ->
                     try {
-                        calls.execute {
+                        pool.execute {
                             // A call queued before the session ended is not made.
                             reply.resolve(
                                 if (this.token == null) HostBridge.refuse("unavailable", "The App stopped.")
@@ -137,6 +141,7 @@ class NativeAppRunner(
         engine.destroy()
         // Calls queued already are answered `unavailable`; the threads end with them.
         calls.shutdown()
+        polls.shutdown()
     }
 
     override fun theme(theme: Any) {

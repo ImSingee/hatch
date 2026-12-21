@@ -332,13 +332,16 @@ class InstanceHost(
                 signOut(origin)
                 // Its files go while it is still listed as being removed: an
                 // address added again waits, and keeps what it saves. Files
-                // left keep it listed, signed out, to be removed again.
+                // left keep it listed, signed out, to be removed again; the
+                // call is refused (`removed: false` means it was not saved).
                 try {
                     delegate?.removed(origin)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    return@leave mapOf("removed" to false)
+                    throw PlatformEngineHost.Refusal(
+                        "Some of this instance's files could not be deleted. It stays, signed out: remove it again."
+                    )
                 }
                 val at = index(origin) ?: return@leave mapOf("removed" to false)
                 instances.removeAt(at)

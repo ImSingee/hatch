@@ -81,7 +81,9 @@ instance.
 | `app_webview/`                                    | WebView's data: a `hatch-web-<random>` profile per web App session.                       |
 
 `<key>` is the SHA-256 of the instance's origin. Removing an instance
-deletes its sessions, its Keystore key and all of its directories. A list
+deletes its sessions, its Keystore key and all of its directories. If a
+directory cannot be deleted, the removal fails: the instance stays listed,
+signed out, and removing it again finishes the job. A list
 the app cannot read (another version's, or a read error) is renamed to
 `files/instances/instances.unreadable-<time>.json` before the app saves a new
 one, never written over. The app's data is left out of cloud backups and

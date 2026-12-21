@@ -31,6 +31,7 @@ import dev.hatch.shell.WebSurface
 import dev.hatch.shell.WebSurface.Decision
 import dev.hatch.shell.WebSurface.NavigationType
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -77,6 +78,23 @@ object WebProfiles {
         } catch (_: IllegalStateException) {
             Log.i(TAG, "a web App's profile is still in use; the next launch deletes it")
         } catch (_: IllegalArgumentException) {}
+    }
+
+    /**
+     * At launch: what web Apps of an earlier launch left goes. WebView starts
+     * only when a profile directory is there to delete, and a WebView that
+     * cannot start (missing, being updated) leaves it for the next web App
+     * open, which fails on its own terms.
+     */
+    fun sweepAtLaunch(dataDirectory: File) {
+        val left = File(dataDirectory, "app_webview").list()?.any { it.startsWith("Profile ") } ?: false
+        if (!left) return
+        try {
+            sweep()
+        } catch (error: RuntimeException) {
+            swept = false
+            Log.w(TAG, "could not delete what web Apps left", error)
+        }
     }
 
     /**
