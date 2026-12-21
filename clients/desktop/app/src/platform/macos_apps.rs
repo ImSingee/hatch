@@ -9,7 +9,7 @@ use crate::shell::DesktopHost;
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
 use hatch_desktop_core::apps::catalog::HOST_CALLS;
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
-use hatch_desktop_core::apps::web::{Decision, NavigationType, WebSurface};
+use hatch_desktop_core::apps::web::{Decision, NavigationType, WebSurface, given_up};
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::{Allocated, Retained};
@@ -20,7 +20,9 @@ use nsh_platform_macos::objc2::{
 use nsh_platform_macos::objc2_app_kit::{
     NSAutoresizingMaskOptions, NSView, NSWindowOcclusionState,
 };
-use nsh_platform_macos::objc2_foundation::{NSData, NSRect, NSString, NSURL};
+use nsh_platform_macos::objc2_foundation::{
+    NSData, NSError, NSHTTPURLResponse, NSRect, NSString, NSURL, NSURLResponse,
+};
 use nsh_platform_macos::{
     AppOptions, AppView, CacheLocation, CacheOptions, ComponentContext, FocusDirection, Limits,
     NativeComponent,
@@ -103,6 +105,31 @@ struct Apps {
 
 thread_local! {
     static APPS: RefCell<Apps> = RefCell::default();
+}
+
+/// The app quits: every session stops now, on the main thread.
+pub fn stop_all() {
+    let sessions = APPS.with_borrow_mut(|apps| {
+        apps.host = None;
+        apps.shows.clear();
+        std::mem::take(&mut apps.sessions)
+    });
+    for shown in sessions.into_values() {
+        shown.stop();
+    }
+}
+
+/// Forgets view `id`'s surface when it is the one `is` names. `false` once
+/// the thread's views are gone: a surface dropped as the process exits may
+/// outlive them, and has nothing left to do.
+fn forget_surface(id: &str, is: impl FnOnce(&NSView) -> bool) -> bool {
+    APPS.try_with(|apps| {
+        let surfaces = &mut apps.borrow_mut().surfaces;
+        if surfaces.get(id).is_some_and(|c| is(c)) {
+            surfaces.remove(id);
+        }
+    })
+    .is_ok()
 }
 
 fn on_main(f: impl FnOnce(MainThreadMarker) + Send + 'static) {
@@ -269,11 +296,9 @@ struct Surface {
 impl Surface {
     fn unmount(&mut self) {
         if let Some(id) = self.view_id.take() {
-            APPS.with_borrow_mut(|apps| {
-                if apps.surfaces.get(&id).is_some_and(|c| *c == self.container) {
-                    apps.surfaces.remove(&id);
-                }
-            });
+            if !forget_surface(&id, |c| *c == *self.container) {
+                return;
+            }
             // The session keeps running; only its view leaves the window.
             for subview in self.container.subviews().iter() {
                 subview.removeFromSuperview();
@@ -494,6 +519,28 @@ define_class!(
             std::ptr::null_mut()
         }
 
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn decide_response(
+            &self,
+            _web: &AnyObject,
+            response: &AnyObject,
+            decide: &block2::Block<dyn Fn(isize)>,
+        ) {
+            // SAFETY: WebKit's documented WKNavigationResponse; only an
+            // NSHTTPURLResponse has a status.
+            let (top, status) = unsafe {
+                let top: bool = msg_send![response, isForMainFrame];
+                let answer: Retained<NSURLResponse> = msg_send![response, response];
+                let http = answer.downcast_ref::<NSHTTPURLResponse>();
+                (top, http.map_or(0, |http| http.statusCode()))
+            };
+            let refused = self.ivars().surface.borrow().refused(top, status as i64);
+            // Before the App's page showed, an error page ends the open.
+            let failed = refused.is_some_and(|why| self.failed(&why));
+            // WKNavigationResponsePolicyCancel = 0, Allow = 1.
+            decide.call((isize::from(!failed),));
+        }
+
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish(&self, web: &AnyObject, _navigation: Option<&AnyObject>) {
             // SAFETY: WKWebView's documented URL.
@@ -535,13 +582,13 @@ define_class!(
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
-        fn did_fail_provisional(&self, _web: &AnyObject, _navigation: Option<&AnyObject>, _error: &AnyObject) {
-            self.failed("the page did not load");
+        fn did_fail_provisional(&self, _web: &AnyObject, _navigation: Option<&AnyObject>, error: &NSError) {
+            self.load_failed(error);
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
-        fn did_fail(&self, _web: &AnyObject, _navigation: Option<&AnyObject>, _error: &AnyObject) {
-            self.failed("the page did not load");
+        fn did_fail(&self, _web: &AnyObject, _navigation: Option<&AnyObject>, error: &NSError) {
+            self.load_failed(error);
         }
 
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
@@ -586,6 +633,12 @@ impl WebDelegate {
                 ended(&self.ivars().session, Ended::Closed);
                 false
             }
+        }
+    }
+
+    fn load_failed(&self, error: &NSError) {
+        if !given_up(&error.domain().to_string(), error.code() as i64) {
+            self.failed(&error.localizedDescription().to_string());
         }
     }
 
@@ -671,5 +724,34 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
     Shown::Web {
         web,
         _delegate: delegate,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Leaving the process drops a thread's values newest first: the
+    /// window (and the surfaces in it) after the Apps' views. A surface
+    /// dropped then must not panic, which would abort the process.
+    #[test]
+    fn a_surface_dropped_after_the_apps_views_does_nothing() {
+        struct Window(std::sync::mpsc::Sender<bool>);
+        impl Drop for Window {
+            fn drop(&mut self) {
+                let _ = self.0.send(forget_surface("v1", |_| true));
+            }
+        }
+        thread_local! {
+            static WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            WINDOW.set(Some(Window(tx)));
+            assert!(forget_surface("v1", |_| true));
+        })
+        .join()
+        .unwrap();
+        assert_eq!(rx.recv(), Ok(false));
     }
 }

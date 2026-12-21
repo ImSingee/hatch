@@ -28,6 +28,9 @@ const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// The longest answer read from a call that expects a small JSON body.
 const MAX_SMALL_BODY: usize = 1024 * 1024;
+/// The longest answer read from a unary call: one App's description alone
+/// can pass 1 MiB (every host takes this much).
+const MAX_ANSWER: usize = 32 * 1024 * 1024;
 /// A platform UI package download ends here.
 const PACKAGE_TIMEOUT: Duration = Duration::from_secs(120);
 /// The largest package accepted (the platform's are a few MB).
@@ -535,8 +538,9 @@ impl Instances {
         if (200..300).contains(&status) {
             // An answer that broke off or is not JSON says nothing about
             // what was asked: never read as an empty one.
-            return small_body(response)
+            return body_up_to(response, MAX_ANSWER)
                 .await
+                .ok()
                 .and_then(|body| serde_json::from_slice(&body).ok())
                 .ok_or_else(|| RpcError::unavailable("the instance's answer could not be read"));
         }

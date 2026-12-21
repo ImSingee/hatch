@@ -2,8 +2,10 @@
 //! module offers the same functions:
 //!
 //! - `NAME`: the platform `hello` names.
-//! - `run(host)`: makes the window, starts the first engine once it shows
-//!   ([`spawn_launch`]) and runs the UI thread until the app quits.
+//! - `run(host, ended)`: makes the window, starts the first engine once it
+//!   shows ([`spawn_launch`]) and runs the UI thread until the app quits.
+//!   Then stops every engine and calls `ended`, once. macOS may end the
+//!   process there, so `run` need not return.
 //! - `on_main(f)`: runs `f` on the UI thread, from any thread.
 //! - `show_engine(start, channel, storage)`: on the UI thread, stops the
 //!   engine the window shows and shows a new one.

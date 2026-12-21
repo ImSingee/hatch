@@ -409,8 +409,12 @@ mod tests {
         let get_app = "POST /api/rpc/hatch.platform.v1.AppService/GetApp";
         let app = br#"{"resource":{"view":{"id":"app1"}}}"#.to_vec();
         let whole = Reply::bytes(200, "application/json", app);
+        // An App with much in its description opens like any other.
+        let long =
+            json!({ "resource": { "view": { "id": "app1" } }, "notes": "n".repeat(4 << 20) });
         for (reply, expected) in [
             (whole.clone(), None),
+            (Reply::json(200, long), None),
             (whole.cut_short(), Some(OpenFailure::PACKAGE_UNAVAILABLE)),
             (
                 Reply::bytes(200, "application/json", b"<html>".to_vec()),

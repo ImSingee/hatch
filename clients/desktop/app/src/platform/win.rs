@@ -505,7 +505,13 @@ pub fn host_profile() -> nsh_package::HostProfile {
     nsh_platform_windows::host_profile()
 }
 
-pub fn run(host: Arc<DesktopHost>) -> ExitCode {
+pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
+    let code = run_window(host);
+    ended();
+    code
+}
+
+fn run_window(host: Arc<DesktopHost>) -> ExitCode {
     // What `run_app` does for its process and an embedding host does itself.
     // SAFETY: process setup on the UI thread, before any window.
     unsafe {

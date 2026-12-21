@@ -89,6 +89,16 @@ pub enum NavigationType {
     Other,
 }
 
+/// Whether WebKit's error `code` of `domain` is a load the view gave up
+/// itself, no failure: one a newer load replaced (`NSURLErrorCancelled`),
+/// or one its navigation policy refused.
+pub fn given_up(domain: &str, code: i64) -> bool {
+    matches!(
+        (domain, code),
+        ("NSURLErrorDomain", -999) | ("WebKitErrorDomain", 102)
+    )
+}
+
 #[derive(Debug, Clone)]
 pub struct WebSurface {
     pub origin: String,
@@ -166,6 +176,19 @@ impl WebSurface {
             None if followed => self.leave(value),
             None => Decision::Block,
         }
+    }
+
+    /// Why an answer to a load ends the opening of the App: the instance
+    /// refused the sign-in or the App's page (its error page is not the
+    /// App). `status` is 0 when the answer has none.
+    pub fn refused(&self, top_frame: bool, status: i64) -> Option<String> {
+        (top_frame && status >= 400).then(|| {
+            if self.signed_in {
+                format!("The instance answered {status}.")
+            } else {
+                "The view could not sign in.".into()
+            }
+        })
     }
 
     /// A new window (`target="_blank"`, `window.open` on a click) always
@@ -401,6 +424,24 @@ mod tests {
             "https://hatch.example/app/notes/embed/?platform=macos#/a#b"
         );
         assert!(app_page(ORIGIN, "../x", "", "macos").is_none());
+    }
+
+    /// An error page the instance answers with is not the App, and a load
+    /// the view gave up itself is no failure.
+    #[test]
+    fn only_a_refused_page_or_a_real_error_fails_the_open() {
+        for (signed_in, why) in [
+            (false, "The view could not sign in."),
+            (true, "The instance answered 500."),
+        ] {
+            let view = surface(signed_in);
+            assert_eq!(view.refused(true, 500).as_deref(), Some(why));
+            assert_eq!(view.refused(false, 500), None, "a frame inside the page");
+            assert_eq!(view.refused(true, 200), None);
+        }
+        assert!(given_up("NSURLErrorDomain", -999));
+        assert!(given_up("WebKitErrorDomain", 102));
+        assert!(!given_up("NSURLErrorDomain", -1004));
     }
 
     #[test]

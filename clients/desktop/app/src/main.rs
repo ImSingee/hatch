@@ -139,13 +139,21 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
             packages: app_packages,
         });
     }
-    let mut code = platform::run(host);
-    // Tasks still under way may write the list: they end before the lock
-    // goes, and the lock before its directory (Windows removes no open file).
-    runtime.shutdown_timeout(Duration::from_secs(1));
-    drop(lock);
+    let scratch = smoke.is_some().then_some(root);
+    let mut code = platform::run(
+        host,
+        Box::new(move || {
+            // Tasks still under way may write the list: they end before the
+            // lock goes, and the lock before its directory (Windows removes
+            // no open file).
+            runtime.shutdown_timeout(Duration::from_secs(1));
+            drop(lock);
+            if let Some(scratch) = scratch {
+                let _ = std::fs::remove_dir_all(scratch);
+            }
+        }),
+    );
     if let Some(smoke) = &smoke {
-        let _ = std::fs::remove_dir_all(root);
         // The window closed before the UI answered: not a passing run.
         if !smoke.passed() {
             eprintln!("hatch-desktop smoke: the window closed before the platform UI answered");
