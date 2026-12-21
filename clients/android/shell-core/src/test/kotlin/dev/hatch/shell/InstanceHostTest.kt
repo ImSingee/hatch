@@ -172,8 +172,11 @@ class InstanceHostTest {
         val host = host()
         host.add(origin)
         for (page in listOf(
-            "https://evil.example.test/cli/authorize?user_code=ABCD-EFGH",
             "$origin/cli/authorize?user_code=OTHER",
+            "https://elsewhere.example.test/login?user_code=ABCD-EFGH",
+            "https://user@elsewhere.example.test/cli/authorize?user_code=ABCD-EFGH",
+            // Not an address an instance can be saved under.
+            "http://elsewhere.example.test/cli/authorize?user_code=ABCD-EFGH",
             "$origin/cli/authorize?user_code=ABCD-EFGH&next=x",
             "$origin/login?user_code=ABCD-EFGH",
             "$origin/cli/authorize?user_code=ABCD-EFGH#x",
@@ -182,14 +185,21 @@ class InstanceHostTest {
             instance.verificationUrl = page
             assertEquals("refused", host.beginSignIn(origin).errorCode(), page)
         }
+        // Its sign-in page on another address: named so, for the UI to ask
+        // to add the instance by that address. Never opened, never named.
+        for (page in listOf(
+            "https://elsewhere.example.test/cli/authorize?user_code=ABCD-EFGH",
+            "https://elsewhere.example.test/cli/authorize?user_code=OTHER",
+            "http://127.0.0.1:8443/cli/authorize?user_code=ABCD-EFGH",
+            "$origin:8443/cli/authorize?user_code=ABCD-EFGH",
+        )) {
+            instance.verificationUrl = page
+            val answer = host.beginSignIn(origin)
+            assertEquals("other_origin", answer.errorCode(), page)
+            assertEquals(setOf("error"), answer.keys)
+            assertFalse("8443" in answer.toString() || "elsewhere" in answer.toString(), answer.toString())
+        }
         assertFalse("/api/auth/device/token" in http.paths())
-        // Saved under another address than the one the instance answers at
-        // (localhost against 127.0.0.1): the refusal names that address.
-        instance.verificationUrl = "https://127.0.0.1:8443/cli/authorize?user_code=ABCD-EFGH"
-        val elsewhere = host.beginSignIn(origin)
-        assertEquals("refused", elsewhere.errorCode())
-        val message = (elsewhere["error"] as Map<*, *>)["message"] as String
-        assertTrue("https://127.0.0.1:8443" in message, message)
         assertEquals("not_found", host.beginSignIn("https://unsaved.example.test").errorCode())
         http.answer = { null }
         assertEquals("unreachable", host.beginSignIn(origin).errorCode())

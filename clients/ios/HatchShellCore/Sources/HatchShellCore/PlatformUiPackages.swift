@@ -73,6 +73,9 @@ public final class PlatformUiPackages {
     private var idle: [String: [CheckedContinuation<Void, Never>]] = [:]
     /// Package files a refresh is staging: a start leaves them alone.
     private var staging: Set<URL> = []
+    /// Called when a cached package was read and is not judged yet (tests
+    /// replace the file there).
+    var readCachedPackage: (() async -> Void)?
 
     /// `directory` names where an instance's packages are kept
     /// (`InstanceDirectories.platformUiPackages`).
@@ -195,6 +198,7 @@ public final class PlatformUiPackages {
     private func intact(_ origin: String, _ info: PlatformUiPackageInfo) async -> Bool {
         let package = file(origin, info.sha256)
         let read = await Task.detached(priority: .userInitiated) { Self.digest(of: package) }.value
+        await readCachedPackage?()
         guard let read else { return false }
         if read.size == info.size && read.sha256 == info.sha256 { return true }
         Self.log.warning("the cached platform UI \(info.version, privacy: .public) is damaged; it is downloaded again")
