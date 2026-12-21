@@ -417,6 +417,28 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertEqual(delegate.ended.last?.1, "signed_in")
     }
 
+    /// A sign-in that waited for a sign-out does not begin once the picker
+    /// that asked for it has stopped.
+    func testASignInThatWaitedForASignOutDoesNotOutliveThePicker() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        let gate = Gate()
+        delegate.signingOut = gate
+        let signingOut = Task { await host.signOut(origin: Self.origin) }
+        await gate.waiting()
+        let waiting = Task { await host.beginSignIn(Self.origin) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        host.cancelSignIn()
+        gate.open()
+        await signingOut.value
+        let answer = await waiting.value
+        XCTAssertEqual(error(answer), "cancelled")
+        await host.settled()
+        XCTAssertNil(host.session(for: Self.origin))
+    }
+
     /// The start of a sign-out is saved before anything is cleaned up: an
     /// app stopped on the way comes back with the instance signed out, never
     /// signed in with its Apps' data moved aside, and its launch ends the

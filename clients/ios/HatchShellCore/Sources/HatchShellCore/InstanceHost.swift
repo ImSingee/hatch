@@ -385,10 +385,12 @@ public final class InstanceHost {
         attempt = nil
     }
 
-    /// Gives up the sign-in under way, if any: the picker that began it is
-    /// gone, and an approval must not switch the app on its own.
+    /// Gives up the sign-in under way, if any, and one still waiting for a
+    /// sign-out to begin: the picker that asked is gone, and an approval
+    /// must not switch the app on its own.
     public func cancelSignIn() {
         attempt = nil
+        begins += 1
     }
 
     private func live(_ id: String) -> Bool { attempt?.id == id }
