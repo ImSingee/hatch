@@ -13,6 +13,7 @@ import UIKit
 @MainActor
 final class ShellController: UIViewController, InstanceHostDelegate, ShellServices, PushOpening {
     private static let log = Logger(subsystem: "app.hatch.mobile", category: "shell")
+    private static let foldLog = Logger(subsystem: "app.hatch.mobile", category: "window")
 
     private let transport = URLSessionTransport()
     private let client: InstanceClient
@@ -28,6 +29,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// Where the display folds across the engines: laid out as they are,
     /// behind them (`window.changed`).
     private let folds = FoldProbe()
+    /// What the running engine hears of the folds.
+    private var foldReports = WindowFolds.Reporter()
     /// Where each instance's files are kept.
     private let directories: InstanceDirectories
     private var packages: PlatformUiPackages?
@@ -145,9 +148,14 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         ])
         // An engine hears of a change once it listens; until then `hello`
         // gives it the folds as they are.
-        folds.onChange = { [weak self] payload in
-            guard let engine = self?.engine, engine.listening else { return }
-            engine.send(HostContract.Event.windowChanged.rawValue, payload)
+        folds.onRead = { [weak self] regions in
+            guard let self else { return }
+            let (changed, send) = self.foldReports.read(regions)
+            guard changed else { return }
+            self.logFolds()
+            if let send, let engine = self.engine {
+                engine.send(HostContract.Event.windowChanged.rawValue, send)
+            }
         }
         failure.numberOfLines = 0
         failure.textAlignment = .center
@@ -206,6 +214,17 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         schedule = nil
         engine?.stop()
         engine = nil
+        foldReports.engineStopped()
+    }
+
+    /// What a device reports, for telling a layout problem from a probe
+    /// problem without a debugger.
+    private func logFolds() {
+        let size = "\(Int(folds.bounds.width))x\(Int(folds.bounds.height))"
+        let read = (foldReports.folds ?? []).map {
+            "\($0.x),\($0.y) \($0.width)x\($0.height)\($0.halfOpened ? " halfOpened" : "")"
+        }.joined(separator: "; ")
+        Self.foldLog.notice("folds in \(size, privacy: .public): \(read, privacy: .public)")
     }
 
     private func run(_ role: HostContract.Role, _ choice: PlatformUiChoice) {
@@ -221,9 +240,11 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             next.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
         engine = next
-        next.onHello = { [weak self, weak next] in
+        next.onHello = { [weak self, weak next] contractMinor in
             guard let self, let next, self.engine === next else { return }
-            next.send(HostContract.Event.windowChanged.rawValue, self.folds.payload)
+            if let payload = self.foldReports.hello(contractMinor: contractMinor) {
+                next.send(HostContract.Event.windowChanged.rawValue, payload)
+            }
             self.deliverOpen()
         }
         do {

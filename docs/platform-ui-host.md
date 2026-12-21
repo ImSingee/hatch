@@ -749,10 +749,15 @@ type WindowChangedEvent = {
 };
 ```
 
-The host sends it once after `hello` (the UI may listen only later: NSH
-keeps the event until it does) and then on every change, with
+The host sends it once after a `hello` whose `contract.minor` is 7 or
+later (the UI may listen only later: NSH keeps the event until it does),
+with the folds as they are then, and then on every change, with
 `folds: []` where the display does not fold: a phone, a tablet, a
-foldable's outer display. A host lists `window` to every engine, the
+foldable's outer display. An older UI never listens for it, so it gets
+none, rather than an event that would wait in its engine unread. A change
+is a change of the payload: the host rounds bounds to the half point and
+sends nothing while a region only moves within that (an animation's
+frames, a rounding difference between reads). A host lists `window` to every engine, the
 picker too; one that does not list it sends nothing, and the UI lays out
 as on a display that does not fold. The UI takes at most `MAX_FOLDS` (8)
 folds with coordinates within 100,000 points: an event with more, a

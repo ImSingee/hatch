@@ -1,7 +1,6 @@
 import HatchShellCore
 import QuartzCore
 import UIKit
-import os
 
 /// Reads where the display folds across the platform UI (contract 1.7,
 /// `window.changed`): a view laid out over the same frame as the engine's,
@@ -12,17 +11,14 @@ import os
 /// probe reads them again after layout, after the scene's geometry changes
 /// (folding or unfolding moves the app to the other display's window, and
 /// rotation), and on every hinge update, for a short while until the
-/// change has settled, and reports only a change.
+/// change has settled. `WindowFolds.Reporter` decides what of it the engine
+/// hears.
 @MainActor
 final class FoldProbe: UIView {
-    private static let log = Logger(subsystem: "app.hatch.mobile", category: "window")
+    /// Called with the regions at every read, many times a second while
+    /// layout settles.
+    var onRead: (([WindowFolds.Region]) -> Void)?
 
-    /// Called with `window.changed`'s payload when the folds change.
-    var onChange: (([String: Any]) -> Void)?
-    /// The folds reported last, for an engine that starts listening.
-    var payload: [String: Any] { reported.payload }
-
-    private var reported = WindowFolds.Reported()
     private var geometry: NSKeyValueObservation?
     private var timer: Timer?
     private var watchUntil: CFTimeInterval = 0
@@ -87,16 +83,7 @@ final class FoldProbe: UIView {
 
     private func read() {
         guard window != nil else { return }
-        let regions = Self.divisions(of: self)
-        guard reported.update(regions) else { return }
-        // What a device reports, for telling a layout problem from a probe
-        // problem without a debugger.
-        let size = "\(Int(bounds.width))x\(Int(bounds.height))"
-        let folds = regions.map {
-            "\($0.x),\($0.y) \($0.width)x\($0.height)\($0.active ? " active" : "")"
-        }.joined(separator: "; ")
-        Self.log.notice("folds in \(size, privacy: .public): \(folds, privacy: .public)")
-        onChange?(reported.payload)
+        onRead?(Self.divisions(of: self))
     }
 
     /// The view's division reserved regions, active or not: a display open

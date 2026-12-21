@@ -13,7 +13,7 @@ final class PlatformEngineHostTests: XCTestCase {
         var sent: [(String, Any?)] = []
         var hellos: [Int?] = []
         func send(_ event: String, _ data: Any?) { sent.append((event, data)) }
-        func helloReceived(contractMajor: Int?) { hellos.append(contractMajor) }
+        func helloReceived(contractMajor: Int?, contractMinor: Int?) { hellos.append(contractMajor) }
         func names() -> [String] { sent.map(\.0) }
     }
 

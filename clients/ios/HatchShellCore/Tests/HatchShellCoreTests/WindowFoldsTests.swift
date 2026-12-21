@@ -28,7 +28,7 @@ final class WindowFoldsTests: XCTestCase {
     func testReportsNoFoldsWhereTheDisplayDoesNotFold() {
         XCTAssertTrue(folds(WindowFolds.payload([])).isEmpty)
         XCTAssertNotNil(WindowFolds.payload([])["folds"] as? [Any])
-        XCTAssertTrue(folds(WindowFolds.Reported().payload).isEmpty)
+        XCTAssertTrue(folds(WindowFolds.Reporter().payload).isEmpty)
     }
 
     func testLeavesOutWhatTheUiWouldRefuse() {
@@ -46,16 +46,64 @@ final class WindowFoldsTests: XCTestCase {
     }
 
     func testSendsAgainOnlyWhenTheFoldsChange() {
-        var reported = WindowFolds.Reported()
+        var reporter = WindowFolds.Reporter()
+        XCTAssertNotNil(reporter.hello(contractMinor: 7))
         let flat = WindowFolds.Region(x: 415, y: 0, width: 20, height: 900, active: false)
-        XCTAssertTrue(reported.update([]))
-        XCTAssertFalse(reported.update([]))
-        XCTAssertTrue(reported.update([flat]))
-        XCTAssertFalse(reported.update([flat]))
+        XCTAssertTrue(reporter.read([]).changed)
+        XCTAssertFalse(reporter.read([]).changed)
+        XCTAssertNotNil(reporter.read([flat]).send)
+        XCTAssertNil(reporter.read([flat]).send)
+        // An animation's frames and rounding between reads move a region by
+        // less than the half point layout works in: the same fold.
+        var nudged = flat
+        nudged.x = 415.2
+        nudged.height = 899.8
+        XCTAssertFalse(reporter.read([nudged]).changed)
+        nudged.x = 415.5
+        XCTAssertTrue(reporter.read([nudged]).changed)
+        var bent = nudged
+        bent.active = true
+        let sent = reporter.read([bent]).send
+        XCTAssertEqual(folds(sent ?? [:]).first?["state"] as? String, "halfOpened")
+        XCTAssertEqual(
+            folds(sent ?? [:]).first?["bounds"] as? [String: Double],
+            ["x": 415.5, "y": 0, "width": 20, "height": 900])
+        XCTAssertNotNil(reporter.read([]).send)
+    }
+
+    func testHelloGetsTheFoldsAsTheyAreThen() {
+        var reporter = WindowFolds.Reporter()
+        let flat = WindowFolds.Region(x: 415, y: 0, width: 20, height: 900, active: false)
         var bent = flat
         bent.active = true
-        XCTAssertTrue(reported.update([bent]))
-        XCTAssertEqual(folds(reported.payload).first?["state"] as? String, "halfOpened")
-        XCTAssertTrue(reported.update([]))
+        // Folds change before the UI said hello: nothing is sent, and the
+        // hello carries the latest, not the first.
+        XCTAssertEqual(reporter.read([flat]).changed, true)
+        XCTAssertNil(reporter.read([flat]).send)
+        XCTAssertNil(reporter.read([bent]).send)
+        let hello = reporter.hello(contractMinor: 7)
+        XCTAssertEqual(folds(hello ?? [:]).first?["state"] as? String, "halfOpened")
+        // A hello before any read reports no folds yet; the first read sends.
+        var fresh = WindowFolds.Reporter()
+        XCTAssertTrue(folds(fresh.hello(contractMinor: 8) ?? ["folds": [1]]).isEmpty)
+        XCTAssertNotNil(fresh.read([flat]).send)
+    }
+
+    func testAUiBeforeFoldsHearsNothing() {
+        var reporter = WindowFolds.Reporter()
+        let flat = WindowFolds.Region(x: 415, y: 0, width: 20, height: 900, active: false)
+        XCTAssertNil(reporter.hello(contractMinor: 6))
+        XCTAssertNil(reporter.hello(contractMinor: nil))
+        XCTAssertTrue(reporter.read([flat]).changed)
+        XCTAssertNil(reporter.read([]).send)
+    }
+
+    func testANewEngineWaitsForItsOwnHello() {
+        var reporter = WindowFolds.Reporter()
+        let flat = WindowFolds.Region(x: 415, y: 0, width: 20, height: 900, active: false)
+        XCTAssertNotNil(reporter.hello(contractMinor: 7))
+        reporter.engineStopped()
+        XCTAssertNil(reporter.read([flat]).send)
+        XCTAssertEqual(folds(reporter.hello(contractMinor: 7) ?? [:]).count, 1)
     }
 }
