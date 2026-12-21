@@ -51,7 +51,13 @@ final class MemoryStorage: InstanceStorage {
     /// Plays a Keychain whose reads fail: the items stay, unread.
     var unreadable = false
     func loadRecords() -> Data? { records }
-    func saveRecords(_ data: Data) { records = data }
+    /// The list cannot be written: `saveRecords` keeps the last one.
+    var refusesRecords = false
+    func saveRecords(_ data: Data) -> Bool {
+        guard !refusesRecords else { return false }
+        records = data
+        return true
+    }
     func token(for origin: String) -> String? { unreadable ? nil : tokens[origin] }
     func setToken(_ token: String?, for origin: String) {
         tokens[origin] = nil

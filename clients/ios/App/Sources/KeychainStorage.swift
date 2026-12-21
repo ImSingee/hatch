@@ -21,10 +21,12 @@ final class KeychainStorage: InstanceStorage {
         try? Data(contentsOf: records)
     }
 
-    func saveRecords(_ data: Data) {
+    @discardableResult
+    func saveRecords(_ data: Data) -> Bool {
         try? FileManager.default.createDirectory(
             at: records.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: records, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return (try? data.write(to: records, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]))
+            != nil
     }
 
     private func query(_ origin: String) -> [String: Any] {

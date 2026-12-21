@@ -255,10 +255,10 @@ public final class PlatformEngineHost {
         guard let origin else { return ["signedOut": false] }
         // Inside the sign-out, where no engine gets the session: nothing
         // opens an App or saves for it between the end and the deletion.
-        await instances.signOut(origin: origin) { [self] in
+        await instances.signOut(origin: origin) { [self] moveAside in
             // Ended already if the engine stopped meanwhile.
             apps?.endAll(reason: AppSessions.Reason.signedOut)
-            services?.appsSignedOut(origin)
+            if moveAside { services?.appsSignedOut(origin) }
         }
         guard running else { return ["signedOut": true] }
         events?.send(HostContract.Event.sessionChanged.rawValue, NSNull())

@@ -5,7 +5,8 @@ import HatchAppCore
 /// session token per origin (the Keychain in the app).
 public protocol InstanceStorage: AnyObject {
     func loadRecords() -> Data?
-    func saveRecords(_ data: Data)
+    /// False when the list could not be written.
+    @discardableResult func saveRecords(_ data: Data) -> Bool
     func token(for origin: String) -> String?
     func setToken(_ token: String?, for origin: String)
 }
@@ -92,6 +93,8 @@ public final class InstanceHost {
 
     private var attempt: Attempt?
     private var attempts = 0
+    /// Counts `beginSignIn` calls: the latest one wins.
+    private var begins = 0
     /// Removals deleting what was kept for an instance: adding it again
     /// waits for them.
     private var removals: [String: Task<Void, Never>] = [:]
@@ -130,8 +133,10 @@ public final class InstanceHost {
             current: decoded.current.flatMap { current in instances.contains { $0.origin == current } ? current : nil })
     }
 
-    private func persist() {
-        if let data = try? JSONEncoder().encode(saved) { storage.saveRecords(data) }
+    @discardableResult
+    private func persist() -> Bool {
+        guard let data = try? JSONEncoder().encode(saved) else { return false }
+        return storage.saveRecords(data)
     }
 
     /// Plain http (loopback only) in development builds; a build that
@@ -215,7 +220,12 @@ public final class InstanceHost {
     /// The start is saved before anything is cleaned up, so an app that
     /// stops on the way comes back signed out, and its launch ends the
     /// sign-out: never signed in with what the Apps saved moved aside.
-    public func signOut(origin: String, cleanUp: @escaping @MainActor () async -> Void = {}) async {
+    /// `cleanUp` is told whether to move what Apps saved aside: not when
+    /// the start could not be saved, as an app stopped then would come back
+    /// signed in without it. The Apps still end, and the session still goes.
+    public func signOut(origin: String, cleanUp: @escaping @MainActor (_ moveAside: Bool) async -> Void = { _ in })
+        async
+    {
         let previous = signOuts[origin]
         let signOut = Task { [weak self] in
             await previous?.value
@@ -226,14 +236,15 @@ public final class InstanceHost {
         if signOuts[origin] == signOut { signOuts[origin] = nil }
     }
 
-    private func signingOut(_ origin: String, cleanUp: @MainActor () async -> Void) async {
+    private func signingOut(_ origin: String, cleanUp: @MainActor (_ moveAside: Bool) async -> Void) async {
         // A sign-in to it under way would land after the sign-out.
         if let attempt, attempt.origin == origin { cancelSignIn(attempt.id) }
+        var marked = false
         if let at = index(origin) {
             saved.instances[at].signingOut = true
-            persist()
+            marked = persist()
         }
-        await cleanUp()
+        await cleanUp(marked)
         // A session that cannot be read (the Keychain failed) is not revoked,
         // but this device forgets it all the same.
         let token = storage.token(for: origin)
@@ -333,8 +344,12 @@ public final class InstanceHost {
     /// Starts the device login to a saved instance; one at a time.
     public func beginSignIn(_ origin: String) async -> [String: Any] {
         guard index(origin) != nil else { return error("not_found", "This instance is not saved.") }
+        // A newer request takes over from this one, even while it waits.
+        begins += 1
+        let begun = begins
         // Its session is still being forgotten: the new one comes after.
         await signOuts[origin]?.value
+        guard begun == begins else { return error("cancelled", "The sign-in was given up.") }
         guard index(origin) != nil else { return error("not_found", "This instance is not saved.") }
         if let attempt { cancelSignIn(attempt.id) }
         attempts += 1

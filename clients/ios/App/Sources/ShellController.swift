@@ -93,7 +93,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         // picker shows it signed out), and it ends now.
         for origin in instances.interruptedSignOuts {
             Task { [weak self] in
-                await self?.instances.signOut(origin: origin) { self?.appsSignedOut(origin) }
+                await self?.instances.signOut(origin: origin) { moveAside in
+                    if moveAside { self?.appsSignedOut(origin) }
+                }
             }
         }
         if let grant = BuiltInPlatformUI.grant.flatMap({ try? StrictJSON.read($0) }),

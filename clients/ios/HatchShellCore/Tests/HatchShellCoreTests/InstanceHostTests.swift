@@ -369,6 +369,54 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertNil(host.session(for: Self.origin))
     }
 
+    /// A sign-out whose start cannot be saved leaves what Apps saved where it
+    /// is (an app stopped then would come back signed in without it), and
+    /// still revokes and forgets the session.
+    func testASignOutWhoseStartCannotBeSavedMovesNothingAside() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        storage.refusesRecords = true
+        var moved: Bool?
+        await host.signOut(origin: Self.origin) { moved = $0 }
+        XCTAssertEqual(moved, false)
+        XCTAssertEqual(instance.revoked, ["token-1"])
+        XCTAssertNil(storage.tokens[Self.origin])
+        XCTAssertNil(host.session(for: Self.origin))
+    }
+
+    /// A sign-in that waited for a sign-out never takes over from one the
+    /// user started after it.
+    func testASignInThatWaitedForASignOutLeavesANewerOne() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        let other = "https://other.example.test"
+        _ = await host.add(other)
+        let gate = Gate()
+        delegate.signingOut = gate
+        let signingOut = Task { await host.signOut(origin: Self.origin) }
+        await gate.waiting()
+        let older = Task { await host.beginSignIn(Self.origin) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        instance.verificationUrl = "\(other)/cli/authorize?user_code=ABCD-EFGH"
+        let newer = await host.beginSignIn(other)
+        let newerId = try XCTUnwrap(newer["attemptId"] as? String, "\(newer)")
+        gate.open()
+        await signingOut.value
+        let olderAnswer = await older.value
+        XCTAssertEqual(error(olderAnswer), "cancelled")
+        // The newer one still signs in.
+        let ended = expectation(description: "newer ended")
+        delegate.onEnded = { ended.fulfill() }
+        instance.polls = [json(200, ["access_token": "token-2"])]
+        await fulfillment(of: [ended], timeout: 5)
+        XCTAssertEqual(delegate.ended.last?.0, newerId)
+        XCTAssertEqual(delegate.ended.last?.1, "signed_in")
+    }
+
     /// The start of a sign-out is saved before anything is cleaned up: an
     /// app stopped on the way comes back with the instance signed out, never
     /// signed in with its Apps' data moved aside, and its launch ends the
@@ -382,10 +430,10 @@ final class InstanceHostTests: XCTestCase {
         // Stopped after the clean-up, at its push step.
         let gate = Gate()
         delegate.signingOut = gate
-        var cleaned = false
-        let stopped = Task { await host.signOut(origin: Self.origin) { cleaned = true } }
+        var moved: Bool?
+        let stopped = Task { await host.signOut(origin: Self.origin) { moved = $0 } }
         await gate.waiting()
-        XCTAssertTrue(cleaned)
+        XCTAssertEqual(moved, true)
         // The next launch reads what was saved.
         delegate.signingOut = nil
         let relaunched = self.host()

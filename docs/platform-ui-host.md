@@ -912,9 +912,14 @@ then answers, and (5) deletes what it moved aside in the background; each
 launch deletes any `accounts-forgotten-*` left. An app that stops at any
 step comes back either signed in with what its Apps saved intact, or
 signed out with leftovers that launch deletes: never signed in with them
-moved aside (the iOS host saves that a sign-out began before step 3, and
-its launch ends that sign-out). A failure in the App clean-up never skips
-the revoke or the forget. The UI shows the signed-out screen on `session.changed`, not
+moved aside. The iOS host saves that a sign-out began before step 3, and
+its launch ends that sign-out; when it cannot save that, it moves nothing
+aside. The Android host does not save it yet, so an app stopped there
+between steps 3 and 4 comes back signed in without what its Apps saved.
+What step 3 did not move (its rename failed, or the host could not save
+the sign-out's start) stays under that account, where only its next sign-in opens
+it, until a later sign-out moves it. A failure in the App clean-up never
+skips the revoke or the forget. The UI shows the signed-out screen on `session.changed`, not
 on the answer. A step the instance cannot take (offline) does not stop
 the host: it still forgets the token. `{ signedOut: false }` means the
 host did not sign out (the user cancelled a prompt of its own, say); the
