@@ -2,7 +2,7 @@ import { Scroll, Text, View, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { SIDEBAR_MIN, byLook, look, paneWidth, touch } from '../core/env';
+import { SIDEBAR_MIN, byLook, currentPane, look, touch } from '../core/env';
 import { ShellScopeContext, firstSegment } from '../core/shell';
 import type { RoutePath, ShellScope } from '../core/shell';
 import { FOCUS_RING, FOCUS_RING_INSET } from '../core/styles';
@@ -535,8 +535,11 @@ export function AppShell(props: AppShellProps): JSX.Element {
       if (sectionOf(scope.route()) !== id) scope.report(sectionPath(id));
     });
   });
+  const pane = currentPane();
   const layout = (): 'sidebar' | 'bottom' | 'top' => {
-    if (paneWidth() >= SIDEBAR_MIN) return 'sidebar';
+    // Over a fold the sections take the whole width, a part on each side
+    // (`ListDetailPage`): a sidebar would leave the first part too narrow.
+    if (pane.width() >= SIDEBAR_MIN && pane.fold() === null) return 'sidebar';
     return touch ? 'bottom' : 'top';
   };
   // Toasts rise above the bottom bar while it shows.

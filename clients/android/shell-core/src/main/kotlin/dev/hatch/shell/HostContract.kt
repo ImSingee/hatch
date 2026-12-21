@@ -83,6 +83,9 @@ enum class Capability(val wire: String) {
     InstancesChoose("instances.choose"),
     /** 1.6: the host sends `hatch.host.link.open` for a `hatch:` link. */
     Links("links"),
+
+    /** 1.7: the host sends `hatch.host.window.changed` with the display's folds. */
+    Window("window"),
 }
 
 /**

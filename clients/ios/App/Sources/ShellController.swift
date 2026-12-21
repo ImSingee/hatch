@@ -25,6 +25,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// newer one began meanwhile.
     private var starts = 0
     private let failure = UILabel()
+    /// Where the display folds across the engines: laid out as they are,
+    /// behind them (`window.changed`).
+    private let folds = FoldProbe()
     /// Where each instance's files are kept.
     private let directories: InstanceDirectories
     private var packages: PlatformUiPackages?
@@ -132,6 +135,20 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 0xED / 255, green: 0xEB / 255, blue: 0xE6 / 255, alpha: 1)
+        folds.translatesAutoresizingMaskIntoConstraints = false
+        view.insertSubview(folds, at: 0)
+        NSLayoutConstraint.activate([
+            folds.topAnchor.constraint(equalTo: view.topAnchor),
+            folds.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            folds.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            folds.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
+        // An engine hears of a change once it listens; until then `hello`
+        // gives it the folds as they are.
+        folds.onChange = { [weak self] payload in
+            guard let engine = self?.engine, engine.listening else { return }
+            engine.send(HostContract.Event.windowChanged.rawValue, payload)
+        }
         failure.numberOfLines = 0
         failure.textAlignment = .center
         failure.textColor = .secondaryLabel
@@ -196,7 +213,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             role: role, instances: instances, client: client, services: self, directories: directories,
             launcher: launcher(for: role))
         next.view.translatesAutoresizingMaskIntoConstraints = false
-        view.insertSubview(next.view, at: 0)
+        view.insertSubview(next.view, aboveSubview: folds)
         NSLayoutConstraint.activate([
             next.view.topAnchor.constraint(equalTo: view.topAnchor),
             next.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -206,6 +223,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         engine = next
         next.onHello = { [weak self, weak next] in
             guard let self, let next, self.engine === next else { return }
+            next.send(HostContract.Event.windowChanged.rawValue, self.folds.payload)
             self.deliverOpen()
         }
         do {

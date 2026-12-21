@@ -10,7 +10,7 @@ import { Stack, Text, signal } from '@hatch/ui';
 import { applyHostTheme } from '@hatch/ui/surfaces';
 import { linkNotOpened } from '../core/errors';
 import type { HostApi, HostWidgets } from '../host/api';
-import { HOST_CONTRACT_MAJOR } from '../host/contract';
+import { HOST_CONTRACT_MAJOR, readWindowChanged } from '../host/contract';
 import type {
   AppsClosedEvent,
   HostSession,
@@ -21,11 +21,13 @@ import type {
   WidgetRefreshedEvent,
   WidgetStartedEvent,
   WidgetUnits,
+  WindowChangedEvent,
 } from '../host/contract';
 import { pickFiles, pickPhotos } from '../host/picker';
 import type { DevEngine, Harness } from './harness';
 import { REVOKE_DEADLINE_MS } from './harness';
 import { revokeSession } from './instance-host';
+import { DEV_FOLD } from './fold.gen';
 import { DEV_LINK_OPEN } from './link-open.gen';
 import { DEV_PUSH_OPENED } from './push-opened.gen';
 
@@ -62,6 +64,18 @@ function launchedFromLink(): LinkOpenEvent | null {
   )
     return null;
   return { path: value.path };
+}
+
+/** The fold `pnpm platform-ui:fold` named, for as long as it names one;
+ * none on a display that does not fold. */
+function devFold(): WindowChangedEvent {
+  if (DEV_FOLD === null) return { folds: [] };
+  try {
+    return readWindowChanged(DEV_FOLD);
+  } catch {
+    console.warn('dev harness: fold.gen.ts names no fold the contract takes');
+    return { folds: [] };
+  }
 }
 
 /** How long the stand-in widget takes to start, and to refresh. */
@@ -214,7 +228,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
       // The picker gets the instance calls and no session; a signed-in
       // engine gets the rest, and the way back to the picker.
       capabilities: picker
-        ? ['url.open', 'instances']
+        ? ['url.open', 'instances', 'window']
         : [
             'url.open',
             'apps.open',
@@ -228,7 +242,18 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
             'licenses',
             'instances.choose',
             'links',
+            'window',
           ],
+    },
+    window: {
+      onChanged(listener) {
+        // Once the UI listens, as a host reports the folds after `hello`;
+        // `nsh run` reloads the harness when `pnpm platform-ui:fold`
+        // changes them.
+        const event = devFold();
+        void Promise.resolve().then(() => listener(event));
+        return () => undefined;
+      },
     },
     instances: picker ? harness.instances : null,
     chooseInstance: picker

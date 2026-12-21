@@ -1,6 +1,6 @@
 import { View } from 'nsh';
 import type { JSX } from 'nsh';
-import { paneSize } from '../core/env';
+import { currentPane, sizeOf } from '../core/env';
 import { ALIGN, GAP, JUSTIFY } from '../core/styles';
 import type { Align, Justify, Space } from '../core/types';
 
@@ -48,7 +48,9 @@ export type RowProps = {
 
 /** Children in a row. */
 export function Row(props: RowProps): JSX.Element {
-  const column = () => props.collapse === true && paneSize() === 'compact';
+  const pane = currentPane();
+  const column = () =>
+    props.collapse === true && sizeOf(pane.width()) === 'compact';
   return (
     <View
       class={[
@@ -86,9 +88,10 @@ const COLUMNS: Record<1 | 2 | 3 | 4, string> = {
 
 /** Children in equal columns that follow the pane's width. */
 export function Grid(props: GridProps): JSX.Element {
+  const pane = currentPane();
   const columns = (): 1 | 2 | 3 | 4 => {
     const wanted = props.columns ?? 2;
-    const size = paneSize();
+    const size = sizeOf(pane.width());
     if (size === 'compact')
       return Math.min(wanted, props.compactColumns ?? 1) as 1 | 2;
     if (size === 'medium') return wanted > 2 ? 2 : wanted;

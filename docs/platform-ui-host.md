@@ -69,7 +69,7 @@ to run it on a simulator. The UI takes plain `http://` only on loopback, so
 on the Android emulator forward the port (`adb reverse tcp:3000 tcp:3000`)
 and keep `localhost` as the origin.
 
-The harness plays a 1.6 host (`app/dev/harness.ts`). It keeps the instances
+The harness plays a 1.7 host (`app/dev/harness.ts`). It keeps the instances
 and their session tokens in the harness's own NSH storage, as a host keeps
 them in the Keychain; the first time it takes the instance
 `pnpm platform-ui:sign-in` wrote. It starts signed in to the instance it
@@ -151,7 +151,7 @@ host come from `app/dev.tsx` against a local instance.
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements.
 
-- **Major 1**, minor 6. **Minor 1** finalized the App session calls
+- **Major 1**, minor 7. **Minor 1** finalized the App session calls
   (`apps.*`). It added fields to `apps.open`'s request, its error answer
   and `presentation`, all readable by a host written for 1.0. It also
   redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
@@ -200,6 +200,11 @@ majors it serves and the optional calls it implements.
   user opened (below, marked 1.6). It adds no call, so the grant is the
   1.5 grant and a 1.5 host runs a 1.6 instance package; it lists no
   `links`, sends no `link.open`, and the UI never listens for one.
+- **Minor 7** added folds: the `window` capability and the
+  `window.changed` event, with which the host tells the engine where the
+  display folds across it (below, marked 1.7). It adds no call either, so
+  a 1.6 host runs a 1.7 instance package; it lists no `window`, and the UI
+  lays out as on a display that does not fold.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so a host that lacks one keeps
   working. A minor that adds a call name also adds it to the grant, so a
@@ -720,6 +725,76 @@ while `nsh run` reloads it); the harness sends `link.open` for it if it
 starts within the next minute. `pnpm platform-ui:link-open --clear`
 forgets it.
 
+#### Folds: `hatch.host.window.changed` (1.7)
+
+Capability `window`. The host tells the UI where the display folds across
+the engine's view, so a foldable's two halves each hold one column instead
+of a column straddling the crease. The event's payload:
+
+```ts
+type WindowChangedEvent = {
+  folds: {
+    /** In the engine's view, in the points layout places views in, with
+     * the margin content keeps clear of around the fold. */
+    bounds: { x: number; y: number; width: number; height: number };
+    /** `vertical` runs top to bottom (a left and a right part),
+     * `horizontal` left to right. */
+    orientation: 'vertical' | 'horizontal';
+    /** `flat`: open all the way, folding there; `halfOpened`: bent. */
+    state: 'flat' | 'halfOpened';
+    /** Whether the fold hides what lies under it (a hinge between two
+     * screens). */
+    occludes: boolean;
+  }[];
+};
+```
+
+The host sends it once after `hello` (the UI may listen only later: NSH
+keeps the event until it does) and then on every change, with
+`folds: []` where the display does not fold: a phone, a tablet, a
+foldable's outer display. A host lists `window` to every engine, the
+picker too; one that does not list it sends nothing, and the UI lays out
+as on a display that does not fold. The UI takes at most `MAX_FOLDS` (8)
+folds with coordinates within 100,000 points: an event with more, a
+missing field, a negative size or a value that is not a number is
+dropped as a whole, and the UI keeps the folds it had. A fold whose
+`orientation` this version does not know is left out, and a `state` it
+does not know reads as `flat`.
+
+The UI lays out around the first `vertical` fold whose middle lies inside
+the view; it ignores `horizontal` folds for now, and lays out alike for
+`flat` and `halfOpened`, so the layout does not move as the hinge bends.
+Over that fold:
+
+- the sections take the whole width under the phone's tab bar: no
+  sidebar across the crease;
+- a section's list and its open chat or App (`ListDetailPage`) sit on
+  either side of it, each at least 260 points wide, with the fold's
+  bounds between them; where a side would be narrower they stack as on a
+  phone;
+- an App opened beside the sections ("Navigation") takes the side right
+  of the fold, the sections the left, each at least 320 points wide.
+
+`@hatch/ui` itself knows no fold: the platform UI gives each part its own
+width with `PaneLayout` (`@hatch/ui/surfaces`), and an App's own layout is
+unchanged.
+
+The iOS host (`clients/ios`) reads UIKit's division reserved regions of a
+view laid out as the engine's (`reservedRegions(kind: .division, options:
+.includeInactive)`, iOS 27.1), active or not: `isActive` is `halfOpened`,
+an inactive region `flat`, a region taller than it is wide `vertical`, and
+`occludes` is always false. It reads them again after layout, after the
+scene's geometry changes and on each `UIHingeInteraction` update. Android
+(`FoldingFeature` of Jetpack WindowManager) maps `bounds`,
+`orientation`, `state` and `isSeparating`/`occlusionType` directly.
+
+The mock host lists `window` and sends the fold `pnpm platform-ui:fold`
+wrote: `pnpm platform-ui:fold 435` folds the harness's window top to
+bottom at 435 points (`[width]`, default 20; `--state halfOpened`;
+`--horizontal`), and `pnpm platform-ui:fold --clear` unfolds it. The
+harness sends it each time it starts, so run it before `nsh run` (or
+while it reloads).
+
 #### Signing out, the theme, the language and licenses (1.4)
 
 These serve the Me section (see "Navigation"). Each has a capability of
@@ -1008,6 +1083,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.push.changed` (1.3)        | The `push.get` answer: push turned on or off, or the system's permission changed outside the UI.                                                                                                               |
 | `hatch.host.push.opened` (1.3)         | `{ notificationId: string }`: the user opened this notification's push; the UI shows its detail.                                                                                                               |
 | `hatch.host.link.open` (1.6)           | `{ path: string }`: the user opened a `hatch:` link to this page of the instance (see "Links").                                                                                                                |
+| `hatch.host.window.changed` (1.7)      | `{ folds: HostFold[] }`: where the display folds across the engine, sent after `hello` and on every change (see "Folds").                                                                                      |
 | `hatch.host.signIn.ended` (1.5)        | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
@@ -1127,6 +1203,26 @@ App's row shows a status dot and can be closed. An App still opening can
 be given up (Cancel on its page and in its row's menu): the host may take
 up to two minutes to open one, and an open waits for the App's earlier
 requests. An App that answers after that is closed.
+
+Where the window holds two columns of at least 320 points (an iPad, a
+desktop window, a foldable open flat), a running App's row menu offers
+Open beside, as the Web Desk and the Mobile app do: the App opens in a
+column of its own beside the sections, at the fold where the display
+folds ("Folds") and in two equal parts elsewhere, and stays there while
+the user moves between sections or opens another App in Apps, so two
+Apps run and show at once. One App is beside at a time, and an App shows
+in one place: opening the one beside in Apps takes it from beside, and
+putting the App Apps shows beside closes it there. Hide takes it from
+beside and keeps it running (it counts as in the background, so the
+host's background limit applies); Close, there or in its row's menu, ends
+it. When the window narrows past two columns (a foldable closed, a
+smaller iPad window), the App keeps running out of sight and shows beside
+again once there is room. An App the host ended stays beside, saying why,
+with Open to start it again; one that also left the list leaves beside. A
+Close the host could not do leaves the App running beside, unless another
+App went there meanwhile. An App the host shows outside the UI
+(`presentation: 'external'`) is not offered beside, and one that opens
+that way leaves it.
 
 An App's details, as the Mobile app's App page shows them, are pushed from
 a pinned App's menu on the Desk and from an App's row menu: its icon, name
@@ -1662,7 +1758,9 @@ Not in this slice:
 - choosing a thinking level (the chat's own on its model, else the
   model's default);
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
-- contracts 1.2 to 1.6 in the desktop and Android hosts: the dev
+- the Desk's tiles and widgets laid out around a fold (they flow across
+  it as on a display that does not fold);
+- contracts 1.2 to 1.7 in the desktop and Android hosts: the dev
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
   all but camera capture, and the desktop host (`clients/desktop`) the
   picker and sign-in so far (the Expo and Tauri apps will not host the
