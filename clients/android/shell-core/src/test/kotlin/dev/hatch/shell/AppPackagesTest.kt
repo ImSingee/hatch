@@ -242,6 +242,26 @@ class AppPackagesTest {
         assertEquals(1, changes)
     }
 
+    /** A load stopped once its new package opened (an engine stopped, a sign-out) leaves no package open. */
+    @Test
+    fun aLoadStoppedAfterItsPackageOpenedClosesIt() = runTest {
+        val io = coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!
+        var stop: () -> Unit = {}
+        val instance = File(root, "instance")
+        val trust =
+            InstanceTrust(instance, File(root, "scratch"), io) { directory ->
+                FakeStore(directory, handles).also { store ->
+                    store.onOpen = { if (directory.startsWith(instance)) stop() }
+                }
+            }
+        val packages = AppPackages(File(root, "apps"), trust, io) {}
+        val load = async { packages.open() }
+        stop = { load.cancel() }
+        runCurrent()
+        assertTrue(load.isCancelled)
+        assertTrue(handles.isNotEmpty() && handles.none { !it.closed }, "a package stays open")
+    }
+
     @Test
     fun removingTheInstanceWaitsForALoadAndKeepsNothing() = runTest {
         val (packages, _) = packages()

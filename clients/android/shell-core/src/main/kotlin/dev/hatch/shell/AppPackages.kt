@@ -82,7 +82,16 @@ class AppPackages(
         }
         underway += 1
         try {
-            return turns.getOrPut(appId) { Mutex() }.withLock { load(appId, app, source) }
+            val opened = turns.getOrPut(appId) { Mutex() }.withLock { load(appId, app, source) }
+            // Stopped while it opened (the engine stopped, a sign-out): closed here, not handed to a
+            // caller that will not run it.
+            try {
+                currentCoroutineContext().ensureActive()
+            } catch (cancelled: CancellationException) {
+                opened.pkg.close()
+                throw cancelled
+            }
+            return opened
         } catch (failure: AppOpenFailure) {
             throw failure
         } catch (cancelled: CancellationException) {
@@ -156,8 +165,11 @@ class AppPackages(
                 throw refused
             }
         // Only a build that opened replaces the ones cached before it (and what an earlier download left;
-        // loads of the App take turns, so no other is under way).
-        withContext(io) { for (old in packages.listFiles().orEmpty()) if (old.name != file.name) old.delete() }
+        // loads of the App take turns, so no other is under way). Not cancellable and never failing the
+        // open: the opened package passes to the caller, which closes it if the load was stopped meanwhile.
+        withContext(io + NonCancellable) {
+            runCatching { for (old in packages.listFiles().orEmpty()) if (old.name != file.name) old.delete() }
+        }
         return Opened(opened, live)
     }
 
