@@ -397,11 +397,21 @@ final class AppSessionsTests: XCTestCase {
                 "widget": ["instanceId": "01maa9", "units": ["w": 4, "h": 3]],
             ])?.widget,
             WidgetOpen(widgetId: "counter", instanceId: "01maa9", units: WidgetUnits(w: 4, h: 3)!))
+        // The longest ids the Desk sends (`desk.ts`).
+        let long = String(repeating: "w", count: 191)
+        XCTAssertEqual(
+            AppOpenRequest.read([
+                "appId": "a1", "surface": "widget:\(long)", "route": "",
+                "widget": ["instanceId": long, "units": ["w": 4, "h": 3]],
+            ])?.widget,
+            WidgetOpen(widgetId: long, instanceId: long, units: WidgetUnits(w: 4, h: 3)!))
         for input: [String: Any] in [
             [:], ["appId": "../a"], ["appId": "a1", "route": 3], ["appId": "a1", "slug": String(repeating: "s", count: 192)],
             ["appId": "a1", "surface": "widget:counter"],
             ["appId": "a1", "surface": "widget:../x", "widget": ["instanceId": "p", "units": ["w": 4, "h": 3]]],
             ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "../p", "units": ["w": 4, "h": 3]]],
+            ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": long + "w", "units": ["w": 4, "h": 3]]],
+            ["appId": "a1", "surface": "widget:\(long)w", "widget": ["instanceId": "p", "units": ["w": 4, "h": 3]]],
             ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "p", "units": ["w": 13, "h": 3]]],
             ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "p", "units": ["w": 4.5, "h": 3]]],
             ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "p", "units": ["w": true, "h": 3]]],

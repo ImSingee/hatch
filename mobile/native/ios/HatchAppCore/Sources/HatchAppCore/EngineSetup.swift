@@ -64,8 +64,10 @@ public struct WidgetSurface: Equatable {
         self.height = height
     }
 
+    /// As long as the Desk sends (`desk.ts` keeps ids to 191), well within
+    /// a file name.
     static func isName(_ value: String) -> Bool {
-        (1...128).contains(value.utf8.count)
+        (1...191).contains(value.utf8.count)
             && value.unicodeScalars.allSatisfy {
                 ("A"..."Z").contains($0) || ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "_"
                     || $0 == "-"

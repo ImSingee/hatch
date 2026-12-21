@@ -40,8 +40,10 @@ public struct WidgetOpen: Equatable, Sendable {
         self.units = units
     }
 
+    /// As long as the Desk sends (`desk.ts` keeps ids to 191; a manifest
+    /// sets no length).
     static func isName(_ value: String) -> Bool {
-        (1...128).contains(value.utf8.count) && value.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil
+        (1...191).contains(value.utf8.count) && value.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil
     }
 }
 
