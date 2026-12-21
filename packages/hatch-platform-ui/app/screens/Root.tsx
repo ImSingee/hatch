@@ -519,6 +519,8 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   return (
     // The sides take the pages' ground on iOS and Android, the only
     // platforms with side insets: the strip reads as the page's margin.
+    // There `Page` lays out on `bg-background`; `bg-surface-window` is the
+    // desktop and web pages' ground.
     <View
       class="flex-1 self-stretch bg-background"
       style={{ paddingLeft: sides().left, paddingRight: sides().right }}

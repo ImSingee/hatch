@@ -172,7 +172,7 @@ public final class PlatformUiPackages {
     /// kept.
     public func choose(_ origin: String) async -> PlatformUiChoice {
         prune(origin)
-        guard let info = cached(origin), intact(origin, info) else { return .builtIn }
+        guard let info = cached(origin), await intact(origin, info) else { return .builtIn }
         let package = file(origin, info.sha256)
         do {
             let opened = try await trust(origin).open(package)
@@ -190,16 +190,51 @@ public final class PlatformUiPackages {
     /// Whether the file of `info` still holds the bytes that were accepted.
     /// One that does not was damaged on disk, which is no verdict on the
     /// instance's package: it is deleted and is no longer the cached package,
-    /// so the next refresh downloads it again, its digest not refused.
-    private func intact(_ origin: String, _ info: PlatformUiPackageInfo) -> Bool {
+    /// so the next refresh downloads it again, its digest not refused. The
+    /// file is read and hashed off the main actor (it may be 64 MB).
+    private func intact(_ origin: String, _ info: PlatformUiPackageInfo) async -> Bool {
         let package = file(origin, info.sha256)
-        guard let bytes = try? Data(contentsOf: package) else { return false }
-        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-        if bytes.count == info.size && digest == info.sha256 { return true }
+        let read = await Task.detached(priority: .userInitiated) { Self.digest(of: package) }.value
+        guard let read else { return false }
+        if read.size == info.size && read.sha256 == info.sha256 { return true }
         Self.log.warning("the cached platform UI \(info.version, privacy: .public) is damaged; it is downloaded again")
-        if cached(origin)?.sha256 == info.sha256 { drop(origin) }
-        try? FileManager.default.removeItem(at: package)
+        // Not a file a refresh put there while this read the damaged one:
+        // that one, and the description naming it, stay.
+        if Self.fileNumber(package) == read.fileNumber {
+            if cached(origin)?.sha256 == info.sha256 { drop(origin) }
+            try? FileManager.default.removeItem(at: package)
+        }
         return false
+    }
+
+    /// The file the path names now.
+    private nonisolated static func fileNumber(_ url: URL) -> UInt64? {
+        var info = stat()
+        return stat(url.path, &info) == 0 ? UInt64(info.st_ino) : nil
+    }
+
+    /// The file's size and SHA-256, read in parts.
+    private nonisolated static func digest(of url: URL) -> (size: Int, sha256: String, fileNumber: UInt64)? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        // The file the handle reads, even if the path names another one by
+        // the time it is read.
+        var info = stat()
+        guard fstat(handle.fileDescriptor, &info) == 0 else { return nil }
+        let number = UInt64(info.st_ino)
+        var hasher = SHA256()
+        var size = 0
+        do {
+            // nil or empty at the end of the file.
+            while let part = try handle.read(upToCount: 1 << 20), !part.isEmpty {
+                size += part.count
+                hasher.update(data: part)
+            }
+        } catch {
+            return nil
+        }
+        let sha256 = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return (size, sha256, number)
     }
 
     /// Removes every package file but the cached one and those a refresh
@@ -342,7 +377,7 @@ public final class PlatformUiPackages {
         -> Bool?
     {
         let package = file(origin, info.sha256)
-        guard intact(origin, info) else { return nil }
+        guard await intact(origin, info) else { return nil }
         do {
             let opened = try await trust(origin).probe(package, acceptedBuilds: acceptedBuilds)
             return passes(opened, info, file: package)

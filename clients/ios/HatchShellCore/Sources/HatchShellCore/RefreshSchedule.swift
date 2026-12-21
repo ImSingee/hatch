@@ -13,7 +13,8 @@ public final class RefreshSchedule {
     /// One check: true when it reached the instance, false to try again.
     private let check: () async -> Bool
     private let sleep: (TimeInterval) async throws -> Void
-    private var task: Task<Void, Never>?
+    /// The run under way (tests wait for it).
+    private(set) var task: Task<Void, Never>?
     private var checking = false
     private var stopped = false
     private var again = false

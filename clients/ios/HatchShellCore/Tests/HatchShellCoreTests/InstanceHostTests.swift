@@ -399,8 +399,10 @@ final class InstanceHostTests: XCTestCase {
         delegate.signingOut = gate
         let signingOut = Task { await host.signOut(origin: Self.origin) }
         await gate.waiting()
+        let olderWaits = expectation(description: "the older sign-in waits")
+        host.waitsForSignOut = { olderWaits.fulfill() }
         let older = Task { await host.beginSignIn(Self.origin) }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        await fulfillment(of: [olderWaits], timeout: 5)
         instance.verificationUrl = "\(other)/cli/authorize?user_code=ABCD-EFGH"
         let newer = await host.beginSignIn(other)
         let newerId = try XCTUnwrap(newer["attemptId"] as? String, "\(newer)")
@@ -428,8 +430,10 @@ final class InstanceHostTests: XCTestCase {
         delegate.signingOut = gate
         let signingOut = Task { await host.signOut(origin: Self.origin) }
         await gate.waiting()
+        let waits = expectation(description: "the sign-in waits")
+        host.waitsForSignOut = { waits.fulfill() }
         let waiting = Task { await host.beginSignIn(Self.origin) }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        await fulfillment(of: [waits], timeout: 5)
         host.cancelSignIn()
         gate.open()
         await signingOut.value
@@ -472,6 +476,39 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertEqual(self.host().interruptedSignOuts, [])
         gate.open()
         await stopped.value
+    }
+
+    /// A sign-in over a sign-out the app stopped in ends that sign-out: the
+    /// new session is the instance's, now and at the next launch.
+    func testASignInOverAnUnfinishedSignOutTakesItsPlace() async throws {
+        let marked = ["instances": [["origin": Self.origin, "expired": false, "signingOut": true]]]
+        storage.records = try JSONSerialization.data(withJSONObject: marked)
+        let host = host()
+        XCTAssertEqual(host.interruptedSignOuts, [Self.origin])
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        let outcome = try await signIn(host).outcome
+        XCTAssertEqual(outcome, "signed_in")
+        XCTAssertEqual(host.session(for: Self.origin)?.token, "token-1")
+        let relaunched = self.host()
+        XCTAssertEqual(relaunched.interruptedSignOuts, [])
+        XCTAssertEqual(relaunched.launchRole, .signedIn(origin: Self.origin))
+    }
+
+    /// An approval the device cannot save is given back, and the session
+    /// it would have replaced stays the one in use.
+    func testAnApprovalThatCannotBeSavedKeepsTheSessionBefore() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        storage.refusesRecords = true
+        instance.polls = [json(200, ["access_token": "token-2"])]
+        let outcome = try await signIn(host).outcome
+        XCTAssertEqual(outcome, "failed")
+        XCTAssertEqual(instance.revoked, ["token-2"])
+        XCTAssertEqual(storage.tokens[Self.origin], "token-1")
+        XCTAssertEqual(host.session(for: Self.origin)?.token, "token-1")
+        XCTAssertFalse(delegate.log.contains("replaced \(Self.origin)"))
     }
 
     func testASignOutWhoseSessionCannotBeReadStillForgetsIt() async throws {

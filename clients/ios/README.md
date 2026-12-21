@@ -47,6 +47,11 @@ Signing stays development or ad hoc: set `HATCH_IOS_TEAM` before
 are signed to run locally; an unsigned app has no Keychain and cannot keep
 a session.
 
+Before installing an older build over this one (an earlier TestFlight
+build), let a sign-out finish on this build: an older build does not read
+the sign-out this one saved as begun, and may come back signed in with
+what the Apps saved moved aside.
+
 Debug builds take plain `http://` for an instance on this Mac's loopback
 (`http://127.0.0.1:3000`), which the Simulator reaches; Release builds take
 `https://` only, and only Debug's `App/Info.plist` (preprocessed per

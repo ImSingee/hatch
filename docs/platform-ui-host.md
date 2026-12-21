@@ -483,32 +483,33 @@ nothing on disk for the next), signed in with a handoff of its own and
 kept on the App's page. A runner that ends before its open finished (a
 page that crashed as it loaded) never becomes a session: the open answers
 `package_unavailable`. What a sign-out moves aside goes in the background
-after it, or at the next launch if the app stopped first. It runs 3 sessions on a phone and 6 on a tablet: an
-open past that ends the one shown least recently (`evicted`). A session
-off screen, or with the app in the background, for the user's background
-minutes ends with `closed`, as does a `web` App whose page lands on the
-sign-in page; a `web` App whose page process dies ends with `crashed`.
-It runs each `native` widget as an engine of its own, with a 32 MB JS
-heap (an App's has 96), up to 12 at once (`too_many` past them), never
-evicted and never ended by the background minutes: the UI closes them.
-An `apps.open` for a `web` App's widget surface answers
-`unsupported_runtime`; the UI shows those widgets itself. A widget reports `widgets.started` when it first reads the
-theme (`@hatch/ui` does before it draws anything, on every surface), as
-NSH tells the host nothing when a module ran. Unlike the web player,
-where a widget shares its App's `Storage`, each placement keeps a
-`Storage` of its own: NSH holds a storage directory in memory and writes
-it back whole, so two engines on one directory would overwrite each
-other. The host is not told when a placement goes, so its `Storage`
-stays until the instance is removed, as an App's does. It answers a `native` App's `hatch.nav.open` with
-`apps.navigate`. It lists `push` (APNs, with the Notification Service
+after it, or at the next launch if the app stopped first. It runs 3
+sessions on a phone and 6 on a tablet: an open past that ends the one
+shown least recently (`evicted`). A session off screen, or with the app in
+the background, for the user's background minutes ends with `closed`, as
+does a `web` App whose page lands on the sign-in page; a `web` App whose
+page process dies ends with `crashed`. It runs each `native` widget as an
+engine of its own, with a 32 MB JS heap (an App's has 96), up to 12 at
+once (`too_many` past them), never evicted and never ended by the
+background minutes: the UI closes them. An `apps.open` for a `web` App's
+widget surface answers `unsupported_runtime`; the UI shows those widgets
+itself. A widget reports `widgets.started` when it first reads the theme
+(`@hatch/ui` does before it draws anything, on every surface), as NSH
+tells the host nothing when a module ran. Unlike the web player, where a
+widget shares its App's `Storage`, each placement keeps a `Storage` of its
+own: NSH holds a storage directory in memory and writes it back whole, so
+two engines on one directory would overwrite each other. The host is not
+told when a placement goes, so its `Storage` stays until the instance is
+removed, as an App's does. It answers a `native` App's `hatch.nav.open`
+with `apps.navigate`. It lists `push` (APNs, with the Notification Service
 Extension the Mobile app ships, `clients/ios/NotificationService`) and
-`links` (the `hatch:` scheme, `hatch-next-dev:` in a development build,
-a web App's `hatch:` links, and a verified push's link or address on the
-instance) to a signed-in engine. A link or push for an instance other
-than the one shown switches to it, after asking for a link or for a push
-whose signature it could not verify; one for an
-instance it holds no session for says so and opens nothing. It keeps one such open,
-for up to 5 minutes, until a signed-in engine said `hello`.
+`links` (the `hatch:` scheme, `hatch-next-dev:` in a development build, a
+web App's `hatch:` links, and a verified push's link or address on the
+instance) to a signed-in engine. A link or push for an instance other than
+the one shown switches to it, after asking for a link or for a push whose
+signature it could not verify; one for an instance it holds no session for
+says so and opens nothing. It keeps one such open, for up to 5 minutes,
+until a signed-in engine said `hello`.
 
 The Android host (`clients/android`) also runs `native` and `web` Apps
 `embedded`, 3 sessions on a phone and 6 on a tablet (a smallest width of
@@ -855,20 +856,20 @@ type WindowChangedEvent = {
 
 The host sends it once after a `hello` whose `contract.minor` is 7 or
 later (the UI may listen only later: NSH keeps the event until it does),
-with the folds as they are then, and then on every change, with
-`folds: []` where the display does not fold: a phone, a tablet, a
-foldable's outer display. An older UI never listens for it, so it gets
-none, rather than an event that would wait in its engine unread. A change
-is a change of the payload: the host rounds bounds to the half point and
-sends nothing while a region only moves within that (an animation's
-frames, a rounding difference between reads). A host lists `window` to every engine, the
+with the folds as they are then, and then on every change, with `folds:
+[]` where the display does not fold: a phone, a tablet, a foldable's outer
+display. An older UI never listens for it, so it gets none, rather than an
+event that would wait in its engine unread. A change is a change of the
+payload: the host rounds bounds to the half point and sends nothing while
+a region only moves within that (an animation's frames, a rounding
+difference between reads). A host lists `window` to every engine, the
 picker too; one that does not list it sends nothing, and the UI lays out
 as on a display that does not fold. The UI takes at most `MAX_FOLDS` (8)
 folds with coordinates within 100,000 points: an event with more, a
-missing field, a negative size or a value that is not a number is
-dropped as a whole, and the UI keeps the folds it had. A fold whose
-`orientation` this version does not know is left out, and a `state` it
-does not know reads as `flat`.
+missing field, a negative size or a value that is not a number is dropped
+as a whole, and the UI keeps the folds it had. A fold whose `orientation`
+this version does not know is left out, and a `state` it does not know
+reads as `flat`.
 
 The UI lays out around the first `vertical` fold whose middle lies inside
 the view; it ignores `horizontal` folds for now, and lays out alike for
@@ -1355,23 +1356,23 @@ requests. An App that answers after that is closed.
 Where the window holds two columns of at least 320 points (an iPad, a
 desktop window, a foldable open flat, and also a large phone held
 sideways, whose two columns are each wider than a small phone held
-upright), a running App's row menu offers Open beside, as the Web Desk and the Mobile app do: the App opens in a
-column of its own beside the sections, at the fold where the display
-folds ("Folds") and in two equal parts elsewhere, and stays there while
-the user moves between sections or opens another App in Apps, so two
-Apps run and show at once. One App is beside at a time, and an App shows
-in one place: opening the one beside in Apps takes it from beside, and
-putting the App Apps shows beside closes it there. Hide takes it from
-beside and keeps it running (it counts as in the background, so the
-host's background limit applies); Close, there or in its row's menu, ends
-it. When the window narrows past two columns (a foldable closed, a
-smaller iPad window), the App keeps running out of sight and shows beside
-again once there is room. An App the host ended stays beside, saying why,
-with Open to start it again; one that also left the list leaves beside. A
-Close the host could not do leaves the App running beside, unless another
-App went there meanwhile. An App the host shows outside the UI
-(`presentation: 'external'`) is not offered beside, and one that opens
-that way leaves it.
+upright), a running App's row menu offers Open beside, as the Web Desk and
+the Mobile app do: the App opens in a column of its own beside the
+sections, at the fold where the display folds ("Folds") and in two equal
+parts elsewhere, and stays there while the user moves between sections or
+opens another App in Apps, so two Apps run and show at once. One App is
+beside at a time, and an App shows in one place: opening the one beside in
+Apps takes it from beside, and putting the App Apps shows beside closes it
+there. Hide takes it from beside and keeps it running (it counts as in the
+background, so the host's background limit applies); Close, there or in
+its row's menu, ends it. When the window narrows past two columns (a
+foldable closed, a smaller iPad window), the App keeps running out of
+sight and shows beside again once there is room. An App the host ended
+stays beside, saying why, with Open to start it again; one that also left
+the list leaves beside. A Close the host could not do leaves the App
+running beside, unless another App went there meanwhile. An App the host
+shows outside the UI (`presentation: 'external'`) is not offered beside,
+and one that opens that way leaves it.
 
 With an App beside, the sections lay out in their own column, as on a
 narrower window: below 720 points they take the tab bar rather than the
