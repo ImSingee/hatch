@@ -380,6 +380,42 @@ pub(crate) mod tests {
         }
 
         /// A revocation list of `sequence` naming `packages` (SHA-256s).
+        /// Has `stub` serve native App `id`, live as its build `build`.
+        pub fn serve_app(&self, stub: &crate::test_server::StubInstance, id: &str, build: u64) {
+            use crate::instance::connect_envelope;
+            use crate::test_server::Reply;
+            use base64::Engine as _;
+            use serde_json::json;
+            use sha2::Digest as _;
+            let nsh_id = crate::apps::nsh_app_id(id);
+            let package = self.package(&nsh_id, "1", build, json!({}));
+            let sha256: String = sha2::Sha256::digest(&package)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            let rpc = |method: &str| format!("POST /api/rpc/hatch.platform.v1.AppService/{method}");
+            let app = json!({ "resource": { "view": {
+                "id": id, "slug": id, "name": id, "currentDeploymentId": format!("d{build}"),
+                "frontend": { "runtime": "native", "packageBuild": build },
+            } } });
+            stub.route(&rpc("GetApp"), Reply::json(200, app));
+            let root = &self.trust(None).roots[0];
+            let trust = json!({ "trust": { "initialized": true, "roots": [
+                { "keyId": root.key_id, "publicKey": root.public_key },
+            ] } });
+            stub.route(&rpc("GetAppRuntimeTrust"), Reply::json(200, trust));
+            let mut stream = connect_envelope(&json!({ "package": {
+                "appId": id, "deploymentId": format!("d{build}"), "build": build,
+                "nshAppId": nsh_id, "sha256": sha256, "size": package.len(),
+            } }));
+            let chunk = base64::engine::general_purpose::STANDARD.encode(&package);
+            stream.extend(connect_envelope(&json!({ "chunk": chunk })));
+            stub.route(
+                &rpc("GetAppPackage"),
+                Reply::bytes(200, "application/connect+json", stream),
+            );
+        }
+
         pub fn revoke(&self, sequence: u64, packages: &[&str]) -> Revocations {
             revoke(
                 &self.root,

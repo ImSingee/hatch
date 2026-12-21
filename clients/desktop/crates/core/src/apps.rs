@@ -52,6 +52,50 @@ pub fn nsh_app_id(app_id: &str) -> String {
     format!("dev.hatch.app.{encoded}")
 }
 
+/// A widget's footprint on the Desk grid: up to 12 columns and 100 rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WidgetUnits {
+    pub w: u8,
+    pub h: u8,
+}
+
+impl WidgetUnits {
+    /// Units as the UI sends them; `None` for any off the grid.
+    pub fn read(value: &Value) -> Option<Self> {
+        let side = |name: &str, most: u64| {
+            let units = value.get(name)?;
+            // A JavaScript number: 4 may come as 4.0.
+            let units = units.as_u64().or_else(|| {
+                let units = units.as_f64()?;
+                (units.fract() == 0.0 && units >= 0.0).then_some(units as u64)
+            })?;
+            u8::try_from(units)
+                .ok()
+                .filter(|units| (1..=most).contains(&u64::from(*units)))
+        };
+        Some(Self {
+            w: side("w", 12)?,
+            h: side("h", 100)?,
+        })
+    }
+
+    pub fn json(self) -> Value {
+        serde_json::json!({ "w": self.w, "h": self.h })
+    }
+}
+
+/// `apps.open`'s `widget` (1.2): the Desk placement a `widget:<id>` surface
+/// shows, and its units at the open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WidgetOpen {
+    /// The widget's id in the App's manifest.
+    pub widget_id: String,
+    /// The placement: a widget placed twice runs twice. A plain name
+    /// ([`is_app_id`]), as it names a directory.
+    pub instance_id: String,
+    pub units: WidgetUnits,
+}
+
 /// What the platform UI asks `apps.open` for. A 1.0 request names only
 /// `appId` and `route`: an `app` surface of an App the host looks up.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,9 +105,11 @@ pub struct OpenRequest {
     pub name: Option<String>,
     /// The runtime the UI read; the host checks it again from `GetApp`.
     pub runtime: Option<String>,
-    /// `app`, or `widget:<id>` (1.2), which this host does not run yet.
+    /// `app`, or `widget:<id>` (1.2) with [`Self::widget`].
     pub surface: String,
     pub route: String,
+    /// With a `widget:<id>` surface only.
+    pub widget: Option<WidgetOpen>,
 }
 
 impl OpenRequest {
@@ -85,6 +131,23 @@ impl OpenRequest {
         let runtime = optional("runtime", 64)?;
         let surface = optional("surface", 256)?.unwrap_or_else(|| "app".into());
         let route = optional("route", MAX_ROUTE)?.unwrap_or_default();
+        // A widget surface names a widget and comes with its placement and
+        // units.
+        let widget = match surface.strip_prefix("widget:") {
+            None => None,
+            Some(widget_id) => {
+                let open = input.get("widget")?;
+                let instance_id = open.get("instanceId")?.as_str()?;
+                if !is_app_id(widget_id) || !is_app_id(instance_id) {
+                    return None;
+                }
+                Some(WidgetOpen {
+                    widget_id: widget_id.to_owned(),
+                    instance_id: instance_id.to_owned(),
+                    units: WidgetUnits::read(open.get("units")?)?,
+                })
+            }
+        };
         Some(Self {
             app_id: app_id.to_owned(),
             slug,
@@ -92,6 +155,7 @@ impl OpenRequest {
             runtime,
             surface,
             route,
+            widget,
         })
     }
 }
@@ -357,11 +421,39 @@ mod tests {
         // 1.0: only the id and the route.
         let old = OpenRequest::read(&json!({ "appId": "app_1", "route": "" })).unwrap();
         assert_eq!((old.surface.as_str(), old.slug), ("app", None));
+        assert_eq!(old.widget, None);
+        let widget = |surface: &str, placement: &str, w: Value, h: Value| {
+            json!({
+                "appId": "a", "surface": surface, "route": "",
+                "widget": { "instanceId": placement, "units": { "w": w, "h": h } },
+            })
+        };
+        assert_eq!(
+            OpenRequest::read(&widget("widget:todo", "p1", json!(4), json!(2.0)))
+                .unwrap()
+                .widget,
+            Some(WidgetOpen {
+                widget_id: "todo".into(),
+                instance_id: "p1".into(),
+                units: WidgetUnits { w: 4, h: 2 },
+            })
+        );
         for bad in [
             json!({}),
             json!({ "appId": "../x" }),
             json!({ "appId": "a", "route": 3 }),
             json!({ "appId": "a", "route": "r".repeat(MAX_ROUTE + 1) }),
+            // A widget comes with its placement, a plain name, and units on
+            // the grid.
+            json!({ "appId": "a", "surface": "widget:todo" }),
+            widget("widget:", "p1", json!(4), json!(2)),
+            widget("widget:../x", "p1", json!(4), json!(2)),
+            widget("widget:todo", "../p1", json!(4), json!(2)),
+            widget("widget:todo", "p1", json!(13), json!(2)),
+            widget("widget:todo", "p1", json!(4), json!(0)),
+            widget("widget:todo", "p1", json!(4), json!(101)),
+            widget("widget:todo", "p1", json!(4), json!(1.5)),
+            widget("widget:todo", "p1", json!("4"), json!(2)),
         ] {
             assert_eq!(OpenRequest::read(&bad), None, "{bad}");
         }

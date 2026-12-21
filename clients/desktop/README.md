@@ -153,11 +153,17 @@ Signing out ends them and moves what they saved aside before the session is
 revoked, then deletes it; a launch deletes what a stopped sign-out left.
 Windows lists no App capability yet.
 
+It runs the Desk's `native` widgets too (`apps.open` with a `widget:<id>`
+surface, `widgets.*`): each placement in an NSH engine of its own with a
+smaller heap (32 MB, an App has 96 MB) and its own storage under `.widgets/`
+beside the Apps'. Up to 12 run at once, counted apart from the Apps; one more
+is refused, and none is ended to make room. They run while the Desk shows.
+
 On macOS it opens `hatch:` links (`link.open`): those a web App's page
 follows, and those the system hands the app. A link for another instance the
 device is signed in to asks before it switches; one for an instance without
 a session says so. Windows registers no scheme and lists no `links` yet.
 
-Not yet: App widgets, the Desk's widgets, the menu's sections and shortcuts,
-notifications, downloads, updates and announcements, and a
+Not yet: the capabilities of `hatch.native.*`, the menu's sections and
+shortcuts, notifications, downloads, updates and announcements, and a
 release package (`scripts/bundle-macos.sh` builds a development app).

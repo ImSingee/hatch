@@ -51,6 +51,17 @@ pub const HOST_CALLS: [&str; 9] = [
     "hatch.native.supports",
 ];
 
+/// The calls only a Desk widget's engine may make besides, to report
+/// whether it refreshes and a refresh it finished
+/// (`NATIVE_WIDGET_HOST_CALLS` in `src/app-native-config.ts`).
+pub const WIDGET_HOST_CALLS: [&str; 2] = ["hatch.widget.refreshable", "hatch.widget.refreshed"];
+
+/// The calls a session's channel answers: a widget's too when it runs one.
+pub fn host_calls(widget: bool) -> impl Iterator<Item = &'static str> {
+    let of_widgets: &[&str] = if widget { &WIDGET_HOST_CALLS } else { &[] };
+    HOST_CALLS.iter().chain(of_widgets).copied()
+}
+
 pub fn is_catalog_id(id: &str) -> bool {
     IDS.contains(&id)
 }
@@ -140,12 +151,12 @@ fn parse_params(value: Option<&Value>) -> Option<Params> {
 }
 
 /// The grant an App's engine runs under, as NSH's capabilities JSON:
-/// `{ "host": [...] }` with the base calls, then `hatch.native.<id>.*` for
-/// each capability the App holds, and nothing else (no network, clipboard,
+/// `{ "host": [...] }` with the base calls ([`host_calls`]), then
+/// `hatch.native.<id>.*` for each capability the App holds, and nothing else (no network, clipboard,
 /// files or URLs). It is always given: without one NSH lets a package do
 /// whatever it declared.
-pub fn grant(grants: &NativeGrants) -> Value {
-    let mut host: Vec<String> = HOST_CALLS.iter().map(|name| (*name).to_owned()).collect();
+pub fn grant(grants: &NativeGrants, widget: bool) -> Value {
+    let mut host: Vec<String> = host_calls(widget).map(str::to_owned).collect();
     host.extend(grants.ids().map(|id| format!("hatch.native.{id}.*")));
     serde_json::json!({ "host": host })
 }
@@ -178,7 +189,7 @@ mod tests {
             { "capability": "alarm", "params": null },
         ]));
         assert_eq!(grants.ids().collect::<Vec<_>>(), ["widget", "alarm"]);
-        let granted = grant(&grants);
+        let granted = grant(&grants, false);
         let host: Vec<&str> = granted["host"]
             .as_array()
             .unwrap()

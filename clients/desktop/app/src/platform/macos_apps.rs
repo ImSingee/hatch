@@ -8,7 +8,6 @@
 use crate::shell::DesktopHost;
 use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
-use hatch_desktop_core::apps::catalog::HOST_CALLS;
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
     Decision, LoadError, NavigationType, Question, WebSurface, dialog_text,
@@ -233,13 +232,13 @@ impl Runner for MacRunner {
     }
 }
 
-/// Starts a native App: its package's bundle under the grant of its
-/// catalog, its own storage and caches, and a channel that answers only
-/// its bridge's calls.
+/// Starts a native App, or one of its widgets: its package's bundle under
+/// the grant of its catalog, its own storage and caches, and a channel that
+/// answers only its bridge's calls.
 fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
     let channel = HostChannel::new();
     channel.set_params(start.params);
-    for name in HOST_CALLS {
+    for name in start.calls {
         let bridge = start.bridge.clone();
         channel.handle(name, move |call| {
             let name = call.name().to_owned();

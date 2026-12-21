@@ -1764,9 +1764,11 @@ mod packages {
 
 mod apps {
     use super::*;
+    use crate::apps::bridge::Bridge;
     use crate::apps::sessions::{NativeStart, Started, WebStart};
     use crate::apps::{Runtime, data as app_data};
     use crate::ui_packages::tests::packages;
+    use std::collections::HashMap;
 
     /// Runs every App at once, and records what the host asks of it.
     #[derive(Default)]
@@ -1778,6 +1780,8 @@ mod apps {
         held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         /// What each session was sent: its id, the event, the data.
         sent: Mutex<Vec<(String, String, Value)>>,
+        /// Each native session's bridge: what its engine calls.
+        bridges: Mutex<HashMap<String, Arc<Bridge>>>,
     }
 
     impl Runner for FakeRunner {
@@ -1785,6 +1789,8 @@ mod apps {
             &[Runtime::Native, Runtime::Web]
         }
         fn start_native(&self, start: NativeStart, started: Started) {
+            let mut bridges = self.bridges.lock().unwrap();
+            bridges.insert(start.session.clone(), start.bridge);
             self.started.lock().unwrap().push(start.session);
             started(Ok(()));
         }
@@ -2322,49 +2328,8 @@ mod apps {
     /// the platform UI.
     #[test]
     fn a_new_theme_reaches_the_running_apps() {
-        use crate::apps::nsh_app_id;
-        use crate::instance::connect_envelope;
-        use base64::Engine as _;
-        let keys = crate::trust::tests::Keys::new();
-        let package = keys.package(&nsh_app_id("notes"), "1", 4, json!({}));
-        let sha256: String =
-            sha2::Digest::finalize(<sha2::Sha256 as sha2::Digest>::new_with_prefix(&package))
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect();
         let stub = instance();
-        let rpc = |method: &str| format!("POST /api/rpc/hatch.platform.v1.AppService/{method}");
-        stub.route(
-            &rpc("GetApp"),
-            Answer::json(
-                200,
-                json!({ "resource": { "view": {
-                    "id": "notes", "slug": "notes", "name": "Notes",
-                    "currentDeploymentId": "d1",
-                    "frontend": { "runtime": "native", "packageBuild": 4 },
-                } } }),
-            ),
-        );
-        let root = &keys.trust(None).roots[0];
-        stub.route(
-            &rpc("GetAppRuntimeTrust"),
-            Answer::json(
-                200,
-                json!({ "trust": { "initialized": true, "roots": [
-                    { "keyId": root.key_id, "publicKey": root.public_key },
-                ] } }),
-            ),
-        );
-        let mut stream = connect_envelope(&json!({ "package": {
-            "appId": "notes", "deploymentId": "d1", "build": 4,
-            "nshAppId": nsh_app_id("notes"), "sha256": sha256, "size": package.len(),
-        } }));
-        let chunk = base64::engine::general_purpose::STANDARD.encode(&package);
-        stream.extend(connect_envelope(&json!({ "chunk": chunk })));
-        stub.route(
-            &rpc("GetAppPackage"),
-            Answer::bytes(200, "application/connect+json", stream),
-        );
+        crate::trust::tests::Keys::new().serve_app(&stub, "notes", 4);
         stub.route("GET /api/theme/native", Answer::json(200, theme("#445566")));
         let w = with_apps(stub, Arc::new(MemoryCredentials::default()));
         let f = &w.fixture;
@@ -2384,6 +2349,154 @@ mod apps {
                         && sent["theme"]["cssVars"]["light"]["primary"] == "#445566"
                 })
         });
+    }
+
+    /// A Desk widget's posts, reports and navigation pass between the UI and
+    /// its engine while its session runs, and only then.
+    #[test]
+    fn a_widget_and_the_ui_hear_each_other_while_its_session_runs() {
+        let stub = instance();
+        crate::trust::tests::Keys::new().serve_app(&stub, "notes", 4);
+        stub.route("GET /api/theme/native", Answer::json(200, theme("#445566")));
+        let w = with_apps(stub, Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        let hello = f.call(engine, HELLO, json!({})).unwrap();
+        let caps = hello["capabilities"].as_array().unwrap();
+        assert!(caps.contains(&json!("widgets")));
+        let app = open(f, engine)["sessionId"].as_str().unwrap().to_owned();
+        let widget = f
+            .call(
+                engine,
+                APPS_OPEN,
+                json!({
+                    "appId": "notes", "slug": "notes", "runtime": "native",
+                    "surface": "widget:todo", "route": "",
+                    "widget": { "instanceId": "p1", "units": { "w": 4, "h": 2 } },
+                }),
+            )
+            .unwrap()["sessionId"]
+            .as_str()
+            .expect("the widget opens")
+            .to_owned();
+        assert_ne!(app, widget);
+
+        let call = |session: &str, name: &str, args: Value| {
+            let bridge = w.runner.bridges.lock().unwrap()[session].clone();
+            let (tx, rx) = std::sync::mpsc::channel();
+            bridge.call(
+                name,
+                &args,
+                Box::new(move |answer| tx.send(answer).unwrap()),
+            );
+            rx.recv_timeout(Duration::from_secs(20)).expect("an answer")
+        };
+        // The engines' calls, the App's and the widget's.
+        for session in [&app, &widget] {
+            for _ in 0..2 {
+                assert_eq!(call(session, "hatch.theme.get", Value::Null)["ok"], true);
+            }
+            call(
+                session,
+                "hatch.widget.refreshable",
+                json!({ "supported": true }),
+            );
+            call(
+                session,
+                "hatch.widget.refreshed",
+                json!({ "requestId": "r1", "ok": false }),
+            );
+        }
+        for (name, args) in [
+            ("hatch.widget.refreshable", json!({ "supported": 1 })),
+            ("hatch.widget.refreshed", json!({ "requestId": "r1" })),
+            (
+                "hatch.widget.refreshed",
+                json!({ "requestId": "", "ok": true }),
+            ),
+        ] {
+            assert_eq!(call(&widget, name, args)["ok"], false);
+        }
+        let to_ui = |event: &str, data: Value| assert_eq!(f.shell.sent(event), [(engine, data)]);
+        to_ui(WIDGETS_STARTED, json!({ "sessionId": widget }));
+        to_ui(
+            WIDGETS_REFRESHABLE,
+            json!({ "sessionId": widget, "supported": true }),
+        );
+        to_ui(
+            WIDGETS_REFRESHED,
+            json!({ "sessionId": widget, "requestId": "r1", "ok": false }),
+        );
+        for (session, args, route) in [
+            (&widget, json!({ "slug": "mail", "route": "/a" }), "/a"),
+            (&app, json!({ "slug": "mail" }), ""),
+        ] {
+            assert_eq!(call(session, "hatch.nav.open", args), json!({ "ok": true }));
+            assert_eq!(
+                f.shell.sent(APPS_NAVIGATE).last().unwrap().1,
+                json!({ "sessionId": session, "slug": "mail", "route": route })
+            );
+        }
+        for args in [
+            json!({ "slug": "../x" }),
+            json!({ "slug": "mail", "route": "r".repeat(2049) }),
+        ] {
+            assert_eq!(
+                call(&widget, "hatch.nav.open", args)["code"],
+                "invalid_argument"
+            );
+        }
+
+        // The UI's posts: only a widget's session takes them.
+        let post = |session: &str| {
+            for (name, key, value) in [
+                (WIDGETS_UNITS, "units", json!({ "w": 8, "h": 3 })),
+                (WIDGETS_UNITS, "units", json!({ "w": 13, "h": 3 })),
+                (WIDGETS_REFRESH, "requestId", json!("r2")),
+                (WIDGETS_REFRESH, "requestId", json!("")),
+            ] {
+                f.call(engine, name, json!({ "sessionId": session, key: value }))
+                    .unwrap();
+            }
+        };
+        let to_widget = || -> Vec<(String, String, Value)> {
+            let sent = w.runner.sent.lock().unwrap();
+            let events = sent.iter().filter(|(_, name, _)| name.contains(".widget."));
+            events.cloned().collect()
+        };
+        post(&app);
+        assert!(to_widget().is_empty());
+        post(&widget);
+        let told = [
+            (
+                widget.clone(),
+                "hatch.widget.units".to_owned(),
+                json!({ "w": 8, "h": 3 }),
+            ),
+            (
+                widget.clone(),
+                "hatch.widget.refresh".to_owned(),
+                json!({ "requestId": "r2" }),
+            ),
+        ];
+        assert_eq!(to_widget(), told);
+
+        // The UI closed it: nothing passes any more.
+        f.call(engine, APPS_CLOSE, json!({ "sessionId": widget }))
+            .unwrap();
+        post(&widget);
+        assert_eq!(to_widget(), told);
+        call(
+            &widget,
+            "hatch.widget.refreshable",
+            json!({ "supported": false }),
+        );
+        assert_eq!(f.shell.sent(WIDGETS_REFRESHABLE).len(), 1);
+        assert_eq!(
+            call(&widget, "hatch.nav.open", json!({ "slug": "mail" }))["code"],
+            "unavailable"
+        );
+        assert_eq!(f.shell.sent(APPS_NAVIGATE).len(), 2);
     }
 
     /// An app that stopped after its list said signed out, before or after
