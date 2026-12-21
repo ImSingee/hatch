@@ -506,7 +506,9 @@ for up to 5 minutes, until a signed-in engine said `hello`.
 
 The Android host (`clients/android`) also runs `native` and `web` Apps
 `embedded`, 3 sessions on a phone and 6 on a tablet (a smallest width of
-600 dp), with the same ends: `evicted`, `closed` after the background
+600 dp, read again when the window changes: unfolding a foldable raises
+the limit, and folding it back does not lower it while the engine runs,
+so no App ends for it), with the same ends: `evicted`, `closed` after the background
 minutes (read when the engine starts and each time the app returns to the
 foreground; on that return an overdue session ends before anything
 else, so none is told it is visible on its way out), `crashed` when a
@@ -1898,7 +1900,7 @@ Not in this slice:
 - contracts 1.2 to 1.7 in the desktop and Android hosts: the dev
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
   all but camera capture, the Android host (`clients/android`) all but
-  push (1.3), folds (1.7) and camera capture so far, and the desktop host
+  push (1.3) and camera capture so far, and the desktop host
   (`clients/desktop`) the picker, sign-in and the instance's package (the
   Expo and Tauri apps will not host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
@@ -1912,8 +1914,6 @@ Not in this slice:
   opens no file chooser and starts no download;
 - navigations inside a frame of a web App on Android: WebView reports
   none to the host, so only the page's own CSP rules them;
-- reading the App limit again when the window changes (folding or
-  unfolding a phone): Android reads it when the engine starts;
 - managing an App (deployments, grants, data: its details link to the
   web), and reloading a running App;
 - the account itself (name, picture, password, passkeys, API keys,

@@ -103,6 +103,40 @@ class PlatformEngineHostTest {
     private suspend fun PlatformEngineHost.obj(call: HostCall, data: Any? = null): Map<String, Any?> =
         assertNotNull(answer(call, data) as? Map<*, *>, "${call.wire}").obj()
 
+    /**
+     * Every engine, the picker too, lists `window` and hears where the
+     * display folds (1.7): once its UI said `hello` for a minor that reads
+     * folds, with the folds read before, then on each change. A UI before
+     * 1.7 hears nothing.
+     */
+    @Test
+    fun anEngineHearsTheFoldsOnceItsUiReadsThem() = runTest {
+        setUp()
+        val fold = WindowFolds.Region(415.0, 0.0, 0.0, 900.0, vertical = true, halfOpened = false, occludes = false)
+        for (role in listOf(Role.Picker, Role.SignedIn(origin))) {
+            events.sent.clear()
+            val engine = engine(role)
+            engine.start()
+            engine.foldsRead(listOf(fold))
+            assertTrue(events.sent.isEmpty(), "sent before hello")
+            val hello = engine.obj(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to 7)))
+            assertTrue("window" in (hello["capabilities"] as List<*>), "$hello")
+            val told = events.sent.single { it.first == "hatch.host.window.changed" }.second as Map<*, *>
+            assertEquals(1, (told["folds"] as List<*>).size)
+            engine.foldsRead(listOf(fold.copy(halfOpened = true)))
+            engine.foldsRead(listOf(fold.copy(halfOpened = true)))
+            engine.foldsRead(emptyList())
+            assertEquals(3, events.names().count { it == "hatch.host.window.changed" })
+            engine.stop()
+        }
+        events.sent.clear()
+        val old = engine(Role.Picker)
+        old.start()
+        old.obj(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to 6)))
+        old.foldsRead(listOf(fold))
+        assertTrue("hatch.host.window.changed" !in events.names())
+    }
+
     @Test
     fun aSignInDiesWithThePickerThatBeganIt() = runTest {
         setUp()
@@ -203,9 +237,9 @@ class PlatformEngineHostTest {
         assertTrue(HostCall.InstancesChoose in signedIn.handled)
         // A call the engine may not make is refused before anything runs.
         assertFailsWith<PlatformEngineHost.Refusal> { signedIn.answer(HostCall.InstancesList, null) }
-        assertEquals(listOf("url.open", "language", "licenses", "instances"), picker.obj(HostCall.Hello)["capabilities"])
+        assertEquals(listOf("url.open", "language", "licenses", "instances", "window"), picker.obj(HostCall.Hello)["capabilities"])
         assertEquals(
-            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "instances.choose", "links"),
+            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window"),
             signedIn.obj(HostCall.Hello)["capabilities"],
         )
         assertEquals("android", picker.obj(HostCall.Hello)["host"].obj()["platform"])

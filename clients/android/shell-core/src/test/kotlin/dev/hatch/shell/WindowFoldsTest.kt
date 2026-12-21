@@ -1,0 +1,101 @@
+package dev.hatch.shell
+
+import dev.hatch.app.core.Json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+/** `hatch.host.window.changed` (1.7): the folds as the UI reads them, and when the engine hears of them. */
+class WindowFoldsTest {
+    private fun folds(payload: Map<String, Any?>?): List<Map<*, *>> =
+        (payload?.get("folds") as List<*>).map { it as Map<*, *> }
+
+    private val flat = WindowFolds.Region(x = 415.0, y = 0.0, width = 20.0, height = 900.0, vertical = true, halfOpened = false, occludes = false)
+
+    @Test
+    fun reportsEachFoldAsTheUiReadsIt() {
+        // A book-style foldable open flat, and a hinge across a dual-screen device, bent.
+        val hinge = WindowFolds.Region(x = 0.0, y = 440.0, width = 800.0, height = 12.0, vertical = false, halfOpened = true, occludes = true)
+        val read = folds(WindowFolds.payload(listOf(flat, hinge)))
+        assertEquals(2, read.size)
+        assertEquals(mapOf("x" to 415.0, "y" to 0.0, "width" to 20.0, "height" to 900.0), read[0]["bounds"])
+        assertEquals("vertical", read[0]["orientation"])
+        assertEquals("flat", read[0]["state"])
+        assertEquals(false, read[0]["occludes"])
+        assertEquals("horizontal", read[1]["orientation"])
+        assertEquals("halfOpened", read[1]["state"])
+        assertEquals(true, read[1]["occludes"])
+        // A seamless fold has no width, and is still one.
+        assertEquals(1, folds(WindowFolds.payload(listOf(flat.copy(width = 0.0)))).size)
+        // The payload is JSON the bridge carries.
+        assertEquals(1, ((Json.parse(Json.stringify(WindowFolds.payload(listOf(flat)))) as Map<*, *>)["folds"] as List<*>).size)
+    }
+
+    @Test
+    fun reportsNoFoldsWhereTheDisplayDoesNotFold() {
+        assertEquals(emptyList(), folds(WindowFolds.payload(emptyList())))
+    }
+
+    @Test
+    fun leavesOutWhatTheUiWouldRefuse() {
+        val bad =
+            listOf(
+                flat.copy(x = Double.NaN),
+                flat.copy(width = -1.0),
+                flat.copy(x = 1e9),
+                flat.copy(height = Double.POSITIVE_INFINITY),
+            )
+        assertEquals(1, folds(WindowFolds.payload(bad + flat)).size)
+        assertEquals(WindowFolds.MAX_FOLDS, folds(WindowFolds.payload(List(12) { flat })).size)
+    }
+
+    @Test
+    fun sendsAgainOnlyWhenTheFoldsChange() {
+        val reporter = WindowFolds.Reporter()
+        assertNotNull(reporter.hello(contractMinor = 7))
+        assertNull(reporter.read(emptyList()))
+        assertNotNull(reporter.read(listOf(flat)))
+        assertNull(reporter.read(listOf(flat)))
+        // An animation's frames and rounding between reads move a fold by
+        // less than half a dp: the same fold.
+        assertNull(reporter.read(listOf(flat.copy(x = 415.2, height = 899.8))))
+        assertNotNull(reporter.read(listOf(flat.copy(x = 415.5))))
+        val bent = reporter.read(listOf(flat.copy(x = 415.5, halfOpened = true)))
+        assertEquals("halfOpened", folds(bent).single()["state"])
+        assertEquals(mapOf("x" to 415.5, "y" to 0.0, "width" to 20.0, "height" to 900.0), folds(bent).single()["bounds"])
+        assertEquals(emptyList(), folds(reporter.read(emptyList())))
+    }
+
+    @Test
+    fun helloGetsTheFoldsAsTheyAreThen() {
+        val reporter = WindowFolds.Reporter()
+        // Folds that change before the UI said hello reach it as they are at its hello.
+        assertNull(reporter.read(listOf(flat)))
+        assertNull(reporter.read(listOf(flat.copy(halfOpened = true))))
+        assertEquals("halfOpened", folds(reporter.hello(contractMinor = 7)).single()["state"])
+        // A hello before any read says there are none; a read of none then sends nothing.
+        val fresh = WindowFolds.Reporter()
+        assertEquals(emptyList(), folds(fresh.hello(contractMinor = 8)))
+        assertNull(fresh.read(emptyList()))
+        assertNotNull(fresh.read(listOf(flat)))
+    }
+
+    @Test
+    fun aUiBeforeFoldsHearsNothing() {
+        val reporter = WindowFolds.Reporter()
+        assertNull(reporter.hello(contractMinor = 6))
+        assertNull(reporter.hello(contractMinor = null))
+        assertNull(reporter.read(listOf(flat)))
+        assertNull(reporter.read(emptyList()))
+    }
+
+    @Test
+    fun theUiOfANewEngineWaitsForItsOwnHello() {
+        val reporter = WindowFolds.Reporter()
+        assertNotNull(reporter.hello(contractMinor = 7))
+        reporter.engineStopped()
+        assertNull(reporter.read(listOf(flat)))
+        assertEquals(1, folds(reporter.hello(contractMinor = 7)).size)
+    }
+}

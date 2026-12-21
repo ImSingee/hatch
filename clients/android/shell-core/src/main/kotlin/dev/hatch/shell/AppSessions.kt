@@ -533,6 +533,11 @@ class AppSessions(
         refreshVisibility(returning)
     }
 
+    /** The window became a tablet's (a foldable opened): the Apps' limit rises; it never falls while the engine runs. */
+    fun raiseLimit(limit: Int) {
+        ledger.raiseLimit(limit)
+    }
+
     fun setBackgroundMinutes(minutes: Int) {
         ledger.setBackgroundMinutes(minutes)
         refreshVisibility()
