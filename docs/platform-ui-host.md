@@ -602,8 +602,8 @@ of an App that is still starting waits for that start and answers its session.
 A runner that ends before its start finished never becomes a session: the open
 answers `package_unavailable`, as it does at once when the instance sends a web
 App's view on to a page its policy refuses, and when a start has not finished
-within 60 seconds; what the runner made is stopped. Once the App's page is in
-the view, a refused load leaves it there, and the App opens.
+within 60 seconds; what the runner made is stopped. A page that asks to go
+straight to a refused place while it loads stays, and the App opens.
 
 A `native` App's package opens in the instance's one NSH trust store, verified
 outside the lock that store's writes take. The host asks for an instance's trust
