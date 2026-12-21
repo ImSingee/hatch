@@ -597,15 +597,21 @@ background minutes off screen, `signed_out` (also when its engine stops for
 another: the picker, another instance), and `closed` for a `web` App whose
 page lands on the sign-in page or `crashed` for one whose page process dies.
 On Windows it lists no App capability yet. An App past the limit ends another
-only once it runs itself, so an open that fails costs no session, and an open
-of an App that is still starting waits for that start and answers its session.
-A runner that ends before its start finished never becomes a session: the open
-answers `package_unavailable`, as it does when a start has not finished within
-60 seconds (a web App's page that never reached the App), and what the runner
-made is stopped.
+only once it runs itself, so an open that fails costs no session. An open of an
+App that is still starting takes that start over: it alone answers the session,
+and the open before it, which the UI gave up (**Cancel**), answers an error at
+once, so the UI closes no session the later open got. A runner that ends before
+its start finished never becomes a session: the open answers
+`package_unavailable`, as it does at once when the instance sends a web App's
+view on to a page its policy refuses, and when a start has not finished within
+60 seconds; what the runner made is stopped. A page that only asks to go
+elsewhere while it loads stays, and the App opens.
 
 A `native` App's package opens in the instance's one NSH trust store, verified
-outside the lock that store's writes take; its engine gets a 96 MB JS heap, a
+outside the lock that store's writes take. The host asks for an instance's
+trust material one request at a time, each answer applied before the next one
+is asked for: roots carry no sequence, so of two requests at once the older
+answer could come last and trust a dropped root again. The App's engine gets a 96 MB JS heap, a
 channel that answers only the App's bridge, and `Storage` and NSH's caches of
 the signed-in account's own
 (`apps/data/<instance>/accounts/<account>/<App id>` and `.cache` beside them,

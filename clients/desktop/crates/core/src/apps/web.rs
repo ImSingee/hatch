@@ -90,14 +90,26 @@ pub enum NavigationType {
     Other,
 }
 
-/// Whether WebKit's error `code` of `domain` is a load the view gave up
-/// itself, no failure: one a newer load replaced (`NSURLErrorCancelled`),
-/// or one its navigation policy refused.
-pub fn given_up(domain: &str, code: i64) -> bool {
-    matches!(
-        (domain, code),
-        ("NSURLErrorDomain", -999) | ("WebKitErrorDomain", 102)
-    )
+/// What WebKit's error for a load of the view's page says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadError {
+    /// A newer load replaced it: no failure.
+    Replaced,
+    /// The view's own policy refused where the load was sent on to, or its
+    /// answer: nothing else loads in its place. A page that only asks to go
+    /// elsewhere stays, and WebKit reports no error for it.
+    Refused,
+    Failed,
+}
+
+impl LoadError {
+    pub fn of(domain: &str, code: i64) -> Self {
+        match (domain, code) {
+            ("NSURLErrorDomain", -999) => Self::Replaced,
+            ("WebKitErrorDomain", 102) => Self::Refused,
+            _ => Self::Failed,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -549,8 +561,9 @@ mod tests {
         assert!(app_page(ORIGIN, "../x", "", "macos").is_none());
     }
 
-    /// An error page the instance answers with is not the App, and a load
-    /// the view gave up itself is no failure.
+    /// An error page the instance answers with is not the App, nor is one
+    /// the view refuses to be sent on to; a load a newer one replaced is no
+    /// failure.
     #[test]
     fn only_a_refused_page_or_a_real_error_fails_the_open() {
         for (signed_in, why) in [
@@ -562,9 +575,9 @@ mod tests {
             assert_eq!(view.refused(false, 500), None, "a frame inside the page");
             assert_eq!(view.refused(true, 200), None);
         }
-        assert!(given_up("NSURLErrorDomain", -999));
-        assert!(given_up("WebKitErrorDomain", 102));
-        assert!(!given_up("NSURLErrorDomain", -1004));
+        assert_eq!(LoadError::of("NSURLErrorDomain", -999), LoadError::Replaced);
+        assert_eq!(LoadError::of("WebKitErrorDomain", 102), LoadError::Refused);
+        assert_eq!(LoadError::of("NSURLErrorDomain", -1004), LoadError::Failed);
     }
 
     #[test]

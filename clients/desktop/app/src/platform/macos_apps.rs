@@ -11,7 +11,7 @@ use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
 use hatch_desktop_core::apps::catalog::HOST_CALLS;
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
-    Decision, NavigationType, Question, WebSurface, dialog_text, given_up,
+    Decision, LoadError, NavigationType, Question, WebSurface, dialog_text,
 };
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
 use nsh_engine::HostChannel;
@@ -830,8 +830,15 @@ impl WebDelegate {
     }
 
     fn load_failed(&self, error: &NSError) {
-        if !given_up(&error.domain().to_string(), error.code() as i64) {
-            self.failed(&error.localizedDescription().to_string());
+        let domain = error.domain().to_string();
+        match LoadError::of(&domain, error.code() as i64) {
+            LoadError::Replaced => {}
+            LoadError::Refused => {
+                self.failed("The instance answered with another page than the App's.");
+            }
+            LoadError::Failed => {
+                self.failed(&error.localizedDescription().to_string());
+            }
         }
     }
 
