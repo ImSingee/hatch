@@ -106,7 +106,8 @@ jobs:
         run: ./gradlew --no-daemon :shell-core:test
 
       # The device tests are compiled here and run on an emulator
-      # (scripts/test-device.sh).
-      - name: Build the app (Debug and Release) and its device tests
+      # (scripts/test-device.sh). CI holds no Release key: it builds the
+      # Release APK unsigned, as the build allows only when asked to.
+      - name: Build the app (Debug and an unsigned Release) and its device tests
         working-directory: clients/android
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
+        run: ./gradlew --no-daemon -Phatch.android.release.unsigned=true :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest

@@ -23,6 +23,9 @@ import dev.hatch.shell.PlatformGrant
 import dev.hatch.shell.PlatformUiChoice
 import dev.hatch.shell.Role
 import dev.hatch.shell.StartWatch
+import dev.hatch.shell.WindowFolds
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
 import java.io.File
 import java.security.MessageDigest
 import android.os.SystemClock
@@ -185,6 +188,7 @@ class PlatformEngine(private val activity: Activity, role: Role, private val she
         }
         setUpApps()
         host.start()
+        watchFolds()
         when (choice) {
             PlatformUiChoice.BuiltIn ->
                 check(view.loadAssetBundle(BuiltInPlatformUi.ASSETS)) { "NSH could not load the built-in platform UI." }
@@ -223,12 +227,10 @@ class PlatformEngine(private val activity: Activity, role: Role, private val she
                 unauthorized = { shell.appsUnauthorized(origin, token) },
                 openLink = { shell.openUrl(it) },
             )
-        val limit =
-            if (activity.resources.configuration.smallestScreenWidthDp >= 600) RunLedger.TABLET_LIMIT else RunLedger.PHONE_LIMIT
         val sessions =
             AppSessions(
                 launcher,
-                limit,
+                appLimit(),
                 appScope,
                 closed = { id, reason -> send(HostEvent.AppsClosed.wire, mapOf("sessionId" to id, "reason" to reason)) },
                 send = ::send,
@@ -241,6 +243,57 @@ class PlatformEngine(private val activity: Activity, role: Role, private val she
         this.apps = sessions
         this.launcher = launcher
         readBackgroundMinutes()
+    }
+
+    /** The Apps' limit for the window now: a tablet's from 600 dp on its shorter side. */
+    private fun appLimit() =
+        if (activity.resources.configuration.smallestScreenWidthDp >= 600) RunLedger.TABLET_LIMIT else RunLedger.PHONE_LIMIT
+
+    /** The screen's configuration changed (a foldable opened or closed, a window resized): it keeps its engine. */
+    fun configurationChanged() {
+        apps?.raiseLimit(appLimit())
+        readFolds()
+    }
+
+    /** The display's folds as WindowManager reported them last, in window pixels. */
+    private var foldingFeatures: List<FoldingFeature> = emptyList()
+
+    /**
+     * Reads where the display folds (1.7) whenever the window's layout
+     * changes, and maps the folds into the view whenever it moves.
+     */
+    private fun watchFolds() {
+        appScope.launch {
+            WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { info ->
+                foldingFeatures = info.displayFeatures.filterIsInstance<FoldingFeature>()
+                readFolds()
+            }
+        }
+        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> readFolds() }
+    }
+
+    /** The folds in the view's dp: a feature's window pixels less the view's place in the window. */
+    private fun readFolds() {
+        val at = IntArray(2)
+        view.getLocationInWindow(at)
+        val density = view.resources.displayMetrics.density.toDouble()
+        host.foldsRead(
+            foldingFeatures.map { feature ->
+                val bounds = feature.bounds
+                WindowFolds.inView(
+                    bounds.left,
+                    bounds.top,
+                    bounds.right,
+                    bounds.bottom,
+                    viewX = at[0],
+                    viewY = at[1],
+                    density = density,
+                    vertical = feature.orientation == FoldingFeature.Orientation.VERTICAL,
+                    halfOpened = feature.state == FoldingFeature.State.HALF_OPENED,
+                    occludes = feature.occlusionType == FoldingFeature.OcclusionType.FULL,
+                )
+            },
+        )
     }
 
     /** The app went to the background ([active] false) or came back: a hidden App's time runs from here. */

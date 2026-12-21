@@ -410,15 +410,15 @@ host's side; the UI waits up to two minutes:
   in logs. Errors go in the answer because NSH's `host.call` passes only a
   message, under one fixed code, when a handler throws.
 
-| Code                   | When                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------------ |
-| `not_found`            | The instance has no such App for the signed-in user.                                                   |
-| `not_deployed`         | The App has no live deployment.                                                                        |
-| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser. |
-| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                       |
-| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                       |
-| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version) or is older than it runs.      |
-| `too_many`             | The host runs as many App sessions as it allows (the macOS shell runs 12).                             |
+| Code                   | When                                                                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_found`            | The instance has no such App for the signed-in user.                                                                                                |
+| `not_deployed`         | The App has no live deployment.                                                                                                                     |
+| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                              |
+| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                    |
+| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                    |
+| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android: 64 MiB). |
+| `too_many`             | The host runs as many App sessions as it allows (the macOS shell runs 12).                                                                          |
 
 There is no "grant needed" error. Native capability grants are not a
 condition of opening: the host grants NSH what the live deployment
@@ -506,7 +506,9 @@ for up to 5 minutes, until a signed-in engine said `hello`.
 
 The Android host (`clients/android`) also runs `native` and `web` Apps
 `embedded`, 3 sessions on a phone and 6 on a tablet (a smallest width of
-600 dp), with the same ends: `evicted`, `closed` after the background
+600 dp, read again when the window changes: unfolding a foldable raises
+the limit, and folding it back does not lower it while the engine runs,
+so no App ends for it), with the same ends: `evicted`, `closed` after the background
 minutes (read when the engine starts and each time the app returns to the
 foreground; on that return an overdue session ends before anything
 else, so none is told it is visible on its way out), `crashed` when a
@@ -526,6 +528,11 @@ the Mobile app's runtime sizes its own (short calls, and
 `resource_exhausted`. An App's open that applies a newer revocation list
 (or drops a root) checks the platform UI that runs at once, as the
 periodic check does, or once more after a check under way.
+Two limits are Android's own (the platform accepts larger builds, and the
+iOS host has neither): it takes no App package larger than 64 MiB, so the
+open of such a build answers `incompatible_package`, and that build is not
+downloaded again until the App's live build changes; and it reads an App's
+own RPC and data answers up to 32 MiB, failing a longer one.
 It keys a `native` App's package on the requested App id, never on the id
 the instance answers, and opens it only if the package is signed for that
 App (`AppPackages` in `shell-core`). A `web` App's web view gets a WebView
@@ -1898,7 +1905,7 @@ Not in this slice:
 - contracts 1.2 to 1.7 in the desktop and Android hosts: the dev
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
   all but camera capture, the Android host (`clients/android`) all but
-  push (1.3), folds (1.7) and camera capture so far, and the desktop host
+  push (1.3) and camera capture so far, and the desktop host
   (`clients/desktop`) the picker, sign-in and the instance's package (the
   Expo and Tauri apps will not host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
@@ -1908,12 +1915,16 @@ Not in this slice:
 - keeping each web widget's website data in its own view on Android
   (NSH's `incognito` does not there): the host clears WebView's default
   profile between accounts instead (see web widgets);
+- revoking the Expo app's sessions on Android: the Android app installs
+  beside it under an id and key of its own (the Expo app's Release was
+  signed with React Native's public debug key, which this app must not
+  share), so it cannot read the Expo app's tokens; users sign out in the
+  Expo app before uninstalling it (the iOS app revokes them, it replaces
+  the Expo app in place);
 - choosing or downloading files in a web App on Android: its web view
   opens no file chooser and starts no download;
 - navigations inside a frame of a web App on Android: WebView reports
   none to the host, so only the page's own CSP rules them;
-- reading the App limit again when the window changes (folding or
-  unfolding a phone): Android reads it when the engine starts;
 - managing an App (deployments, grants, data: its details link to the
   web), and reloading a running App;
 - the account itself (name, picture, password, passkeys, API keys,

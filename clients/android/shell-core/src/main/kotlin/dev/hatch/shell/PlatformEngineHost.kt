@@ -130,8 +130,11 @@ class PlatformEngineHost(
         val input = data as? Map<*, *> ?: emptyMap<String, Any?>()
         return when (call) {
             HostCall.Hello -> {
-                val major = ((input["contract"] as? Map<*, *>)?.get("major") as? Number)?.toInt()
+                val contract = input["contract"] as? Map<*, *>
+                val major = (contract?.get("major") as? Number)?.toInt()
                 events.helloReceived(major)
+                // NSH keeps the event until the UI listens.
+                folds.hello((contract?.get("minor") as? Number)?.toInt())?.let { events.send(HostEvent.WindowChanged.wire, it) }
                 HostContract.hello(role, implemented, "Hatch", hostVersion)
             }
             HostCall.SessionGet -> origin?.let { instances.sessionAnswer(it) }
@@ -210,6 +213,18 @@ class PlatformEngineHost(
     private fun push(): PushProvider = services.push ?: throw Refusal("Push is not available in this app.")
 
     private fun signedIn(): String = origin ?: throw Refusal("No session.")
+
+    private val folds = WindowFolds.Reporter()
+
+    /**
+     * The app read where the display folds across this engine's view (at
+     * its start, and whenever the window's layout or the view's place
+     * changes): `window.changed` once they changed and the UI reads folds.
+     */
+    fun foldsRead(regions: List<WindowFolds.Region>) {
+        if (!running) return
+        folds.read(regions)?.let { events.send(HostEvent.WindowChanged.wire, it) }
+    }
 
     /** The provider's state for this engine's instance changed: `push.changed`, to an engine that was given `push`. */
     fun pushChanged(state: PushState) {
@@ -341,6 +356,7 @@ class PlatformEngineHost(
                 Capability.Instances,
                 Capability.InstancesChoose,
                 Capability.Links,
+                Capability.Window,
             )
 
         /** The optional capabilities, with `push` when a provider is plugged in. */

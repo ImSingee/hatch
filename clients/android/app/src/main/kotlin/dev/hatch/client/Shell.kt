@@ -303,6 +303,11 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /** The system's back: the platform UI's own first (a dialog, a page), else the app goes to the background. */
     fun back(): Boolean = engine?.view?.handleBack() == true
 
+    /** The screen's configuration changed; the activity keeps its engine through it. */
+    fun configurationChanged() {
+        engine?.configurationChanged()
+    }
+
     // Engines
 
     /** The instance's native App packages. */

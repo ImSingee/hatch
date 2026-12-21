@@ -107,9 +107,113 @@ class PlatformUiPackageTest {
             }
         val client = PlatformClient("https://hatch.example.com", { "token" }, transport)
         assertTrue(bytes.contentEquals(client.downloadPlatformUi(SumHasher(), maxSize = 1_000).second))
-        val limit = assertNotNull(sent.single().maxBodyBytes)
+        val limit = sent.single().maxBodyBytes
         assertTrue(limit >= body.size && limit < 1_000L * 2 + 64 * 1024, "limit $limit")
         assertFailsWith<PlatformException> { client.downloadPlatformUi(SumHasher(), maxSize = 999) }
+    }
+
+    /**
+     * No answer is read unbounded: the platform's small JSON answers stop at
+     * 1 MiB, an App's package at the largest package's stream, and any other
+     * request (an App's own RPC and data answers) at the transport's default.
+     */
+    @Test
+    fun everyAnswerIsReadUpToALimit() {
+        val sent = mutableListOf<HttpRequest>()
+        val transport =
+            object : HttpTransport {
+                override fun send(request: HttpRequest): HttpResponse {
+                    sent += request
+                    return HttpResponse(500, body = ByteArray(0))
+                }
+
+                override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) =
+                    error("not streamed")
+            }
+        val client = PlatformClient("https://hatch.example.com", { "token" }, transport)
+        runCatching { client.backgroundAppMinutes() }
+        runCatching { client.describePlatformUi() }
+        assertEquals(listOf(PlatformClient.MAX_SMALL_BODY, PlatformClient.MAX_SMALL_BODY), sent.map { it.maxBodyBytes })
+        sent.clear()
+        runCatching { client.downloadPackage("app-1", File("unused"), SumHasher()) }
+        assertEquals(PlatformClient.MAX_PACKAGE_STREAM, sent.single().maxBodyBytes)
+        assertTrue(PlatformClient.MAX_PACKAGE_STREAM >= PlatformClient.MAX_PACKAGE * 4 / 3)
+        assertTrue(HttpRequest("GET", "https://hatch.example.com").maxBodyBytes <= 64L * 1024 * 1024)
+    }
+
+    /** A transport that reads each answer only up to the request's limit, as the real one does. */
+    private fun bounded(answer: (HttpRequest) -> ByteArray) =
+        object : HttpTransport {
+            override fun send(request: HttpRequest): HttpResponse {
+                val body = answer(request)
+                if (body.size > request.maxBodyBytes) {
+                    throw ResponseTooLargeException(body.copyOf(request.maxBodyBytes.toInt()))
+                }
+                return HttpResponse(200, body = body)
+            }
+
+            override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) =
+                error("not streamed")
+        }
+
+    /** `GetApp` lists every deployment of the App, which the platform keeps: a long list still opens. */
+    @Test
+    fun anAppWithManyDeploymentsIsDescribed() {
+        val deployments = List(5_000) { mapOf("id" to "deployment-$it", "status" to "superseded", "commit" to "a".repeat(400)) }
+        val answer =
+            Json.stringify(
+                mapOf(
+                    "resource" to
+                        mapOf(
+                            "view" to
+                                mapOf(
+                                    "id" to "app-1",
+                                    "frontend" to mapOf("runtime" to "native", "packageBuild" to 4),
+                                    "currentDeploymentId" to "deployment-4999",
+                                    "deployments" to deployments,
+                                )
+                        )
+                )
+            ).toByteArray()
+        assertTrue(answer.size > PlatformClient.MAX_SMALL_BODY)
+        val app = PlatformClient("https://hatch.example.com", { "token" }, bounded { answer }).describeApp("app-1")
+        assertEquals(4, app.packageBuild)
+    }
+
+    private fun packageDescription(size: Long) =
+        mapOf(
+            "appId" to "app-1",
+            "deploymentId" to "deployment-1",
+            "version" to 1,
+            "build" to 7,
+            "nshAppId" to "dev.hatch.app.app1",
+            "sha256" to "ab".repeat(32),
+            "size" to size,
+            "keyId" to "0123456789abcdef",
+        )
+
+    /**
+     * A package larger than the app takes fails as too large, naming its build and digest (the caller does
+     * not download that build again), whether its stream is cut off at the limit or fits but describes more.
+     */
+    @Test
+    fun aPackageLargerThanTheAppTakesIsRefusedByItsDigest() {
+        val cutOff = frame(mapOf("package" to packageDescription(PlatformClient.MAX_PACKAGE + 1))) + ByteArray(4_096)
+        val bounded = bounded { ByteArray(PlatformClient.MAX_PACKAGE_STREAM.toInt() + 1).also { cutOff.copyInto(it) } }
+        val described =
+            bounded {
+                frame(mapOf("package" to packageDescription(PlatformClient.MAX_PACKAGE + 1))) +
+                    frame(mapOf("chunk" to Base64.getEncoder().encodeToString(ByteArray(10)))) +
+                    frame(emptyMap(), end = true)
+            }
+        for (transport in listOf(bounded, described)) {
+            val failure =
+                assertFailsWith<PackageTooLargeException> {
+                    PlatformClient("https://hatch.example.com", { "token" }, transport).downloadPackage("app-1", File("unused"), SumHasher())
+                }
+            assertEquals(7, failure.info.build)
+            assertEquals("ab".repeat(32), failure.info.sha256)
+        }
     }
 
     @Test

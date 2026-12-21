@@ -398,6 +398,19 @@ class RunLedgerTest {
         assertEquals(emptyList(), ledger.start("c", "x", start + 5))
     }
 
+    /** A phone that opens into a tablet (a foldable) raises its limit; folding back stops none of the Apps it runs. */
+    @Test
+    fun aRaisedLimitStaysWhenTheWindowShrinksAgain() {
+        val ledger = RunLedger(RunLedger.PHONE_LIMIT)
+        for ((index, app) in listOf("a", "b", "c").withIndex()) ledger.start(app, "", start + index)
+        ledger.raiseLimit(RunLedger.TABLET_LIMIT)
+        assertEquals(emptyList(), ledger.start("d", "", start + 3))
+        ledger.raiseLimit(RunLedger.PHONE_LIMIT)
+        assertEquals(RunLedger.TABLET_LIMIT, ledger.limit)
+        assertEquals(emptyList(), ledger.start("e", "", start + 4))
+        assertEquals(listOf("a", "b", "c", "d", "e"), ledger.running)
+    }
+
     @Test
     fun anAppOnScreenIsNeverTheOneStopped() {
         val ledger = RunLedger(2)

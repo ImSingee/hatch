@@ -4,7 +4,10 @@ import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.AppPackageInfo
 import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.PackageRefusedException
+import dev.hatch.app.core.PackageTooLargeException
+import dev.hatch.app.core.PlatformClient
 import dev.hatch.app.core.RuntimeTrust
+import dev.hatch.app.core.TooLargePackages
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -156,7 +159,15 @@ class AppPackages(
                 withContext(io) { cached.delete() }
             }
         }
-        val (file, live) = download(appId, app, packages, source)
+        // A build too large for this app is not downloaded again for each open.
+        if (withContext(io) { TooLargePackages.refused(packages, app.packageBuild) }) throw tooLarge()
+        val (file, live) =
+            try {
+                download(appId, app, packages, source)
+            } catch (large: PackageTooLargeException) {
+                withContext(NonCancellable + io) { TooLargePackages.record(packages, large.info) }
+                throw tooLarge()
+            }
         val opened =
             try {
                 open(file)
@@ -175,6 +186,9 @@ class AppPackages(
         }
         return Opened(opened, live)
     }
+
+    private fun tooLarge() =
+        AppOpenFailure(AppOpenFailure.INCOMPATIBLE_PACKAGE, "The App's package is larger than this app takes (${PlatformClient.MAX_PACKAGE / 1024 / 1024} MiB).")
 
     /** Downloads the live package of [appId] into its directory and describes its deployment. */
     private suspend fun download(

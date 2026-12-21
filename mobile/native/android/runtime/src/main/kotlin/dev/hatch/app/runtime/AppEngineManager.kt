@@ -33,9 +33,11 @@ import dev.hatch.app.core.NativeGrants
 import dev.hatch.app.core.PackageHasher
 import dev.hatch.app.core.PackageLoad
 import dev.hatch.app.core.PackageRefusedException
+import dev.hatch.app.core.PackageTooLargeException
 import dev.hatch.app.core.PlatformClient
 import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.RunLedger
+import dev.hatch.app.core.TooLargePackages
 import dev.hatch.app.core.TrustDirectory
 import dev.hatch.app.core.TrustRefresh
 import dev.hatch.app.core.TrustStore
@@ -454,6 +456,8 @@ object AppEngineManager {
                 if (!isCurrent()) throw CancellationException("The load of $appId was given up.")
                 val packages = File(cacheRoot, "packages/$appId")
                 val cached = app.packageBuild?.let { File(packages, "$it.nshpkg") }?.takeIf { it.exists() }
+                // A build too large for this app is not downloaded again for each open.
+                if (cached == null && TooLargePackages.refused(packages, app.packageBuild)) throw tooLarge()
                 val described = app
                 // A cached package the store refuses (its release key was
                 // revoked, or it is older than one the store accepted) is
@@ -467,6 +471,10 @@ object AppEngineManager {
                                 val downloaded =
                                     try {
                                         client.downloadPackage(appId, target, Sha256Hasher())
+                                    } catch (large: PackageTooLargeException) {
+                                        target.delete()
+                                        TooLargePackages.record(packages, large.info)
+                                        throw tooLarge()
                                     } catch (error: Exception) {
                                         target.delete()
                                         throw error
@@ -556,6 +564,13 @@ object AppEngineManager {
             }
         }
     }
+
+    private fun tooLarge() =
+        PlatformException(
+            "failed_precondition",
+            "APP_PACKAGE_TOO_LARGE",
+            "The App's package is larger than this app takes (${PlatformClient.MAX_PACKAGE / 1024 / 1024} MiB).",
+        )
 
     /** The code an App's failure to open reports: the platform's public code, its Connect code, or `unavailable`. */
     private fun failureCode(error: Exception): String {

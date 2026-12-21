@@ -2,6 +2,7 @@ package dev.hatch.shell
 
 import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.Json
+import dev.hatch.app.core.PlatformClient
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -45,6 +46,22 @@ class InstanceHostTest {
 
     private fun TestScope.listed(host: InstanceHost): List<Map<String, Any?>> =
         (host.list()["instances"] as List<*>).map { it.obj() }
+
+    /** The host's own calls to an instance expect small JSON answers: none is read past 1 MiB, whatever the instance sends. */
+    @Test
+    fun everyCallReadsASmallAnswerAtMost() = runTest {
+        val client = InstanceClient(http)
+        val origin = PlayedInstance.ORIGIN
+        client.probe(origin)
+        client.requestDeviceCode(origin)
+        client.poll(origin, "code")
+        client.checkSession(origin, "token")
+        client.platformUiMajor(origin, "token")
+        client.theme(origin, "token")
+        client.revoke(origin, "token")
+        assertEquals(7, http.requests.size)
+        assertEquals(listOf(PlatformClient.MAX_SMALL_BODY), http.requests.map { it.maxBodyBytes }.distinct())
+    }
 
     @Test
     fun addsOnlyAnAddressWhoseAnonymousStatusIsRefused() = runTest {

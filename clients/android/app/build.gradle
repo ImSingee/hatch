@@ -8,18 +8,33 @@ plugins {
 
 def assets = rootProject.file('build/assets')
 
+// Release is signed with the key whose keystore these name, as Gradle
+// properties (`-P`, or ~/.gradle/gradle.properties) or as environment
+// variables; the key password defaults to the keystore's. The key is never in
+// the repository. Without them a Release build fails, unless
+// `hatch.android.release.unsigned=true` asks for an unsigned APK (CI).
+def releaseSigning = [
+    keystore: ['hatch.android.release.keystore', 'HATCH_ANDROID_KEYSTORE'],
+    storePassword: ['hatch.android.release.keystorePassword', 'HATCH_ANDROID_KEYSTORE_PASSWORD'],
+    keyAlias: ['hatch.android.release.keyAlias', 'HATCH_ANDROID_KEY_ALIAS'],
+    keyPassword: ['hatch.android.release.keyPassword', 'HATCH_ANDROID_KEY_PASSWORD'],
+].collectEntries { name, keys -> [(name): [keys: keys, value: project.findProperty(keys[0]) ?: System.getenv(keys[1]) ?: null]] }
+releaseSigning.keyPassword.value = releaseSigning.keyPassword.value ?: releaseSigning.storePassword.value
+def releaseUnsigned = project.findProperty('hatch.android.release.unsigned') == 'true'
+def releaseMissing = releaseSigning.findAll { name, entry -> !entry.value }.collect { name, entry -> "${entry.keys[0]} (or ${entry.keys[1]})" }
+
 android {
     namespace 'dev.hatch.client'
     compileSdk 37
 
     defaultConfig {
-        // Release replaces the Expo app under its identifier.
-        applicationId 'app.hatch.mobile'
+        // Not the Expo app's `app.hatch.mobile`: it is signed with another
+        // key, so this app could not update it anyway, and beside it the user
+        // signs out of the Expo app before uninstalling it.
+        applicationId 'app.hatch.mobile.next'
         minSdk 26
         targetSdk 37
-        // Android refuses an update with a lower version code than the
-        // installed app's: the locally built Expo app is 1, an EAS build may
-        // be higher, so a Release can be given one above it.
+        // Each Release given to devices needs a higher one than the last.
         versionCode((System.getenv('HATCH_ANDROID_VERSION_CODE') ?: '1') as int)
         versionName '0.1.0'
         // NSH ships no 32-bit x86 engine, and the 64-bit one is for
@@ -29,32 +44,26 @@ android {
     }
 
     signingConfigs {
-        // Release is signed ad hoc for now: with the keystore the
-        // environment names, else the debug key (the user tests Release on
-        // real devices).
-        release {
-            def keystore = System.getenv('HATCH_ANDROID_KEYSTORE')
-            if (keystore) {
-                storeFile file(keystore)
-                storePassword System.getenv('HATCH_ANDROID_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('HATCH_ANDROID_KEY_ALIAS')
-                keyPassword System.getenv('HATCH_ANDROID_KEY_PASSWORD') ?: System.getenv('HATCH_ANDROID_KEYSTORE_PASSWORD')
-            } else {
-                def debug = signingConfigs.debug
-                storeFile debug.storeFile
-                storePassword debug.storePassword
-                keyAlias debug.keyAlias
-                keyPassword debug.keyPassword
+        if (!releaseMissing) {
+            release {
+                storeFile file(releaseSigning.keystore.value)
+                storePassword releaseSigning.storePassword.value
+                keyAlias releaseSigning.keyAlias.value
+                keyPassword releaseSigning.keyPassword.value
             }
         }
     }
 
-    // Said where it matters: a Release signed with the debug key does not
-    // replace an app signed with another.
-    if (!System.getenv('HATCH_ANDROID_KEYSTORE')) {
+    // Never a Release signed with some other key: one the user's devices
+    // would take as an update from anyone holding that key.
+    if (releaseMissing && !releaseUnsigned) {
         gradle.taskGraph.whenReady { graph ->
-            if (graph.allTasks.any { it.project == project && it.name ==~ /(package|bundle)Release/ }) {
-                logger.warn('warning: HATCH_ANDROID_KEYSTORE is not set: the Release build is signed with the debug key.')
+            // The tasks that write an APK or a bundle: compiling Release needs no key.
+            def packaging = ['packageRelease', 'packageReleaseBundle', 'packageReleaseUniversalApk', 'signReleaseBundle', 'bundleRelease']
+            if (graph.allTasks.any { it.project == project && it.name in packaging }) {
+                throw new GradleException(
+                    "The Release key is not set: ${releaseMissing.join(', ')}. See clients/android/README.md, \"Signing a Release\", " +
+                        'or pass -Phatch.android.release.unsigned=true for an unsigned APK.')
             }
         }
     }
@@ -62,17 +71,17 @@ android {
     buildTypes {
         debug {
             // A development build of its own, beside the Release app: its own
-            // scheme too, so it never takes the Expo app's `hatch:` links.
-            applicationIdSuffix '.next.dev'
+            // scheme too, so it never takes the `hatch:` links.
+            applicationIdSuffix '.dev'
             manifestPlaceholders = [hatchScheme: 'hatch-next-dev']
             buildConfigField 'String', 'URL_SCHEME', '"hatch-next-dev"'
         }
         release {
-            // Release replaces the Expo app on the device, links included.
             manifestPlaceholders = [hatchScheme: 'hatch']
             buildConfigField 'String', 'URL_SCHEME', '"hatch"'
             minifyEnabled false
-            signingConfig signingConfigs.release
+            // Unsigned when asked, even with a key set up on this machine.
+            if (!releaseMissing && !releaseUnsigned) signingConfig signingConfigs.release
         }
     }
 
@@ -108,6 +117,7 @@ dependencies {
     implementation 'androidx.core:core:1.17.0'
     implementation 'androidx.browser:browser:1.9.0'
     implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'androidx.window:window:1.5.1'
     implementation 'androidx.lifecycle:lifecycle-process:2.10.0'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test:core:1.6.1'
@@ -126,3 +136,48 @@ tasks.named('preBuild') {
         }
     }
 }
+
+// The open source notices of the libraries the app bundles (every module of
+// the Release runtime classpath but NSH, which has its own notice), with the
+// license each one's POM (or a parent's) names. A library under a license
+// not listed here fails the build, so a new dependency is never shipped
+// without its notice.
+def libraryNotices = layout.buildDirectory.dir('generated/notices')
+def apache = ['The Apache Software License, Version 2.0', 'Apache License, Version 2.0', 'The Apache License, Version 2.0', 'Apache-2.0', 'Apache 2.0', 'Apache License 2.0']
+def noticesTask = tasks.register('libraryNotices') {
+    def output = libraryNotices.map { it.file('notices/libraries.txt') }
+    def runtime = configurations.named('releaseRuntimeClasspath')
+    inputs.files(runtime)
+    outputs.file(output)
+    notCompatibleWithConfigurationCache('resolves POMs')
+    doLast {
+        def pomOf = { String group, String module, String version ->
+            def pom = configurations.detachedConfiguration(dependencies.create("$group:$module:$version@pom"))
+            pom.transitive = false
+            new groovy.xml.XmlSlurper().parse(pom.singleFile)
+        }
+        def licensesOf
+        licensesOf = { String group, String module, String version, int depth ->
+            def pom = pomOf(group, module, version)
+            def names = pom.licenses.license.name.collect { it.text().trim() }.findAll { it }
+            if (names || depth > 4 || pom.parent.isEmpty()) return names
+            licensesOf(pom.parent.groupId.text(), pom.parent.artifactId.text(), pom.parent.version.text(), depth + 1)
+        }
+        def modules = runtime.get().incoming.resolutionResult.allComponents
+            .collect { it.id }.findAll { it instanceof ModuleComponentIdentifier && it.group != 'com.longbridge.nsh' }
+            .sort { "${it.group}:${it.module}" }
+        def lines = modules.collect { id ->
+            def licenses = licensesOf(id.group, id.module, id.version, 0)
+            if (!licenses || !licenses.every { it in apache }) {
+                throw new GradleException("No known license for ${id.displayName}: ${licenses}. Add its notice before shipping it.")
+            }
+            "${id.group}:${id.module} ${id.version}"
+        }
+        def file = output.get().asFile
+        file.parentFile.mkdirs()
+        file.text = (['Libraries', '',
+            'The app bundles these libraries, each under the Apache License, Version 2.0, whose text follows with NativeShell (NSH).', ''] + lines).join('\n') + '\n'
+    }
+}
+android.sourceSets.main.assets.srcDirs += libraryNotices
+tasks.named('preBuild') { dependsOn noticesTask }
