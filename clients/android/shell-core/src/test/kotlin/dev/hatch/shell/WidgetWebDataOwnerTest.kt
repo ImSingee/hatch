@@ -81,6 +81,25 @@ class WidgetWebDataOwnerTest {
         assertEquals(1, clears)
     }
 
+    /**
+     * A record that cannot be read may name an account signed out of since:
+     * the sweep clears the profile then too, as it does for no record at all
+     * (an app that stopped before its first claim saved one).
+     */
+    @Test
+    fun theSweepClearsWhatARecordItCannotReadLeft() = runTest {
+        for (record in listOf<String?>("not json", "{\"origin\":\"$A\"}", null)) {
+            if (record == null) file.delete() else file.writeText(record)
+            clears = 0
+            owner().sweep { "x" }
+            assertEquals(1, clears, "$record")
+            // The profile is nobody's now: the next sweep and claim clear nothing.
+            owner().sweep { "x" }
+            assertTrue(owner().claim(A, "x"))
+            assertEquals(1, clears, "$record")
+        }
+    }
+
     private companion object {
         const val A = "https://a.example.test"
         const val B = "https://b.example.test"

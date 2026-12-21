@@ -107,9 +107,38 @@ class PlatformUiPackageTest {
             }
         val client = PlatformClient("https://hatch.example.com", { "token" }, transport)
         assertTrue(bytes.contentEquals(client.downloadPlatformUi(SumHasher(), maxSize = 1_000).second))
-        val limit = assertNotNull(sent.single().maxBodyBytes)
+        val limit = sent.single().maxBodyBytes
         assertTrue(limit >= body.size && limit < 1_000L * 2 + 64 * 1024, "limit $limit")
         assertFailsWith<PlatformException> { client.downloadPlatformUi(SumHasher(), maxSize = 999) }
+    }
+
+    /**
+     * No answer is read unbounded: the platform's small JSON answers stop at
+     * 1 MiB, an App's package at the largest package's stream, and any other
+     * request (an App's own RPC and data answers) at the transport's default.
+     */
+    @Test
+    fun everyAnswerIsReadUpToALimit() {
+        val sent = mutableListOf<HttpRequest>()
+        val transport =
+            object : HttpTransport {
+                override fun send(request: HttpRequest): HttpResponse {
+                    sent += request
+                    return HttpResponse(500, body = ByteArray(0))
+                }
+
+                override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) =
+                    error("not streamed")
+            }
+        val client = PlatformClient("https://hatch.example.com", { "token" }, transport)
+        runCatching { client.backgroundAppMinutes() }
+        runCatching { client.describePlatformUi() }
+        assertEquals(listOf(PlatformClient.MAX_SMALL_BODY, PlatformClient.MAX_SMALL_BODY), sent.map { it.maxBodyBytes })
+        sent.clear()
+        runCatching { client.downloadPackage("app-1", File("unused"), SumHasher()) }
+        assertEquals(PlatformClient.MAX_PACKAGE_STREAM, sent.single().maxBodyBytes)
+        assertTrue(PlatformClient.MAX_PACKAGE_STREAM >= PlatformClient.MAX_PACKAGE * 4 / 3)
+        assertTrue(HttpRequest("GET", "https://hatch.example.com").maxBodyBytes <= 64L * 1024 * 1024)
     }
 
     @Test

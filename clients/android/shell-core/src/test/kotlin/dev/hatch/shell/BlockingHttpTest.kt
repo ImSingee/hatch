@@ -190,6 +190,6 @@ class InstancePackageSourceTest {
         assertTrue(cancelled.await(5, TimeUnit.SECONDS), "the download in flight was cut off")
         val request = synchronized(sent) { sent.single() }
         assertEquals("Bearer token", request.headers["Authorization"] ?: request.headers["authorization"])
-        assertTrue((request.maxBodyBytes ?: Long.MAX_VALUE) < 2_000 + 64 * 1024)
+        assertTrue(request.maxBodyBytes < 2_000 + 64 * 1024)
     }
 }

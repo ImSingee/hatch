@@ -50,7 +50,12 @@ clients/android/scripts/build.sh prepare
 
 writes the built-in platform UI into `build/assets/platform-ui` (built with
 the NSH release the app links, `mobile/native/nsh-sdk.json`, so its bytecode
-matches the engine) and the notices into `build/assets/notices`. Open
+matches the engine) and NSH's notice into `build/assets/notices`. The
+build adds the notice of every library the APK bundles: it lists the
+modules of the Release runtime classpath with the license their POM names,
+and fails on a license it does not know, so a new dependency never ships
+without one (all are Apache-2.0 today, whose text NSH's notice carries).
+Open
 `clients/android` in Android Studio, or run `clients/android/scripts/build.sh`
 to build the debug APK (`HATCH_ANDROID_VARIANT=release` builds Release). Run
 `prepare` again after changing the platform UI. The APKs hold the arm64 and
@@ -118,6 +123,16 @@ a sign-out. A web App session's cookies and storage are cleared when it
 ends; WebView keeps the profile itself until the process ends, so it is
 deleted at the next launch, once the first screen is up.
 
+On a tablet (a smallest width of 600 dp) the engine runs 6 Apps at a time,
+on a phone 3. A foldable opened into a tablet raises the limit at once;
+folding it back keeps the Apps that run (the activity keeps its engine
+through the change, as it does through a rotation). The engine tells the
+platform UI where the display folds (`hatch.host.window.changed`, from
+Jetpack WindowManager's `FoldingFeature`s mapped into the engine view's
+dp): over a vertical fold the UI keeps its tab bar, puts a section's list
+and its open item on either side, and opens an App beside the sections at
+the fold. A UI from before contract 1.7 gets no fold.
+
 The web view keeps a web App on its own pages: other pages of the instance
 are blocked and other sites open in the browser. A web App cannot choose or
 download files yet.
@@ -139,7 +154,13 @@ first) falls back to the built-in copy and is not downloaded again while
 the instance serves it and this build of the app runs. NSH records a
 package's build as it opens it, so a download is opened first in a
 throwaway copy of the trust store. Packages larger than 64 MiB are not
-downloaded.
+downloaded: the description's size is checked before the download, and
+the download stops reading past that.
+
+No answer is read whole without a limit: the host's own calls (sign-in,
+session, theme, the package's description) and the platform calls of the
+App runtime stop at 1 MiB, an App's package at the size of a 64 MiB
+package's stream, and an App's own RPC and data answers at 32 MiB.
 
 ## Tests
 

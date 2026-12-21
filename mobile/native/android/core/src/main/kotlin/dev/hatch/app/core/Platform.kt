@@ -21,9 +21,18 @@ data class HttpRequest(
     val timeoutMillis: Long = 30_000,
     /** Gives the request up before its timeout; null: only the timeout ends it. */
     val cancellation: HttpCancellation? = null,
-    /** The longest body [HttpTransport.send] reads; a longer one fails the read. Null: no limit. */
-    val maxBodyBytes: Long? = null,
-)
+    /**
+     * The longest body [HttpTransport.send] reads; a longer one fails the
+     * read. By default an App's own answers (its RPC and data): the calls
+     * that expect less ask for less.
+     */
+    val maxBodyBytes: Long = MAX_BODY,
+) {
+    companion object {
+        /** The longest answer any request reads unless it asks for less. */
+        const val MAX_BODY = 32L * 1024 * 1024
+    }
+}
 
 /**
  * Gives up the requests that carry it, once they are no longer wanted:
@@ -169,7 +178,7 @@ class UrlConnectionTransport : HttpTransport {
             val status = connection.responseCode
             val stream = if (status >= 400) connection.errorStream else connection.inputStream
             val limit = request.maxBodyBytes
-            if (limit != null && connection.contentLengthLong > limit) throw IOException("The response is too large.")
+            if (connection.contentLengthLong > limit) throw IOException("The response is too large.")
             val body = stream?.use { input -> readBody(input, limit) }
             HttpResponse(status, headers(connection), body ?: ByteArray(0))
         }
@@ -178,13 +187,13 @@ class UrlConnectionTransport : HttpTransport {
         connect(request) { connection -> readLines(connection, deadlineMillis, line) }
 
     /** The whole of `input`, failing once it is longer than `limit`. */
-    private fun readBody(input: java.io.InputStream, limit: Long?): ByteArray {
+    private fun readBody(input: java.io.InputStream, limit: Long): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
         while (true) {
             val read = input.read(buffer)
             if (read < 0) return out.toByteArray()
-            if (limit != null && out.size() + read > limit) throw IOException("The response is too large.")
+            if (out.size() + read > limit) throw IOException("The response is too large.")
             out.write(buffer, 0, read)
         }
     }
@@ -311,6 +320,15 @@ class PlatformClient(
     }
 
     companion object {
+        /** The longest answer read from a call that expects a small JSON body. */
+        const val MAX_SMALL_BODY = 1024L * 1024
+
+        /** The largest App package the app takes (as the platform UI's: the platform's are a few MB). */
+        const val MAX_PACKAGE = 64L * 1024 * 1024
+
+        /** Its stream: the bytes in base64, and the frames around them. */
+        const val MAX_PACKAGE_STREAM = MAX_PACKAGE / 3 * 4 + 1024 * 1024
+
         fun error(body: Map<*, *>?, status: Int): PlatformException {
             val error = body?.get("error") as? Map<*, *> ?: body ?: emptyMap<String, Any?>()
             val publicCode =
@@ -448,7 +466,13 @@ class PlatformClient(
     fun unary(service: String, method: String, body: Map<String, Any?> = emptyMap()): Map<*, *> {
         val response =
             transport.send(
-                HttpRequest("POST", url(service, method), headers("application/json"), Json.stringify(body).toByteArray())
+                HttpRequest(
+                    "POST",
+                    url(service, method),
+                    headers("application/json"),
+                    Json.stringify(body).toByteArray(),
+                    maxBodyBytes = MAX_SMALL_BODY,
+                )
             )
         val parsed = runCatching { Json.parse(String(response.body)) as? Map<*, *> }.getOrNull()
         if (response.status !in 200..299 || parsed == null) throw error(parsed, response.status)
@@ -510,6 +534,7 @@ class PlatformClient(
                     headers("application/connect+json"),
                     envelope(Json.stringify(mapOf("id" to appId)).toByteArray()),
                     timeoutMillis = 120_000,
+                    maxBodyBytes = MAX_PACKAGE_STREAM,
                 )
             )
         if (response.status !in 200..299) {
@@ -532,7 +557,7 @@ class PlatformClient(
         return info
     }
 
-    private fun platformUiStream(descriptionOnly: Boolean, maxBodyBytes: Long? = null): ByteArray {
+    private fun platformUiStream(descriptionOnly: Boolean, maxBodyBytes: Long = MAX_SMALL_BODY): ByteArray {
         val response =
             transport.send(
                 HttpRequest(
