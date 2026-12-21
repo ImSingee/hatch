@@ -50,8 +50,10 @@ class PlatformEngineHostTest {
         }
 
         val appsSignedOut = mutableListOf<String>()
+        var onAppsSignedOut: () -> Unit = {}
 
-        override fun appsSignedOut(origin: String) {
+        override suspend fun appsSignedOut(origin: String) {
+            onAppsSignedOut()
             appsSignedOut.add(origin)
         }
     }
@@ -199,7 +201,11 @@ class PlatformEngineHostTest {
         assertNull(listed["user"])
     }
 
-    /** App sessions end with the account: signed out, then what the Apps kept on the device goes. */
+    /**
+     * App sessions end with the account, and what the Apps kept on the
+     * device goes before the session is forgotten: an app stopped on the
+     * way leaves the account signed in, never its Apps' data behind.
+     */
     @Test
     fun signingOutEndsTheAppSessionsAndForgetsWhatTheAppsKept() = runTest {
         setUp()
@@ -213,7 +219,10 @@ class PlatformEngineHostTest {
         val sessionId = assertNotNull(opened["sessionId"] as? String)
         assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.AppsOpen, mapOf("slug" to "notes")) }
         assertEquals(mapOf("attached" to false), engine.answer(HostCall.AppsAttach, mapOf("sessionId" to "other", "viewId" to "v1")))
+        var whenForgotten: Pair<Boolean, Boolean>? = null
+        services.onAppsSignedOut = { whenForgotten = launcher.runners.single().stopped to (instances.session(origin) != null) }
         engine.obj(HostCall.SessionSignOut)
+        assertEquals(true to true, whenForgotten, "(sessions ended, still signed in) when the Apps' data went")
         assertEquals(listOf(sessionId to "signed_out"), closed)
         assertTrue(launcher.runners.single().stopped)
         assertEquals(listOf(origin), services.appsSignedOut)

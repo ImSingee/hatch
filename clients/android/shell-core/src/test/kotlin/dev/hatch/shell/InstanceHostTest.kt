@@ -555,6 +555,24 @@ class InstanceHostTest {
         assertEquals(listOf("token-1"), instance.revoked)
     }
 
+    /** Files the device could not delete keep the instance listed, signed out, so removing it again finishes the job. */
+    @Test
+    fun anInstanceWhoseFilesStayIsKeptToBeRemovedAgain() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        delegate.onRemoved = { throw java.io.IOException("Some of the instance's files are still on the device.") }
+        assertEquals(false, host.remove(origin)["removed"])
+        val entry = listed(host).single()
+        assertEquals(origin, entry["origin"])
+        assertNull(entry["user"])
+        assertNull(storage.tokens[origin])
+        delegate.onRemoved = {}
+        assertEquals(true, host.remove(origin)["removed"])
+        assertEquals(0, listed(host).size)
+    }
+
     /** An instance added again while it is removed is saved afresh once the removal ended, its files kept. */
     @Test
     fun anInstanceAddedAgainWhileItIsRemovedIsSavedAfresh() = runTest {

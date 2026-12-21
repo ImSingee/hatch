@@ -242,9 +242,12 @@ class AppSessions(
     }
 
     private suspend fun start(request: AppOpenRequest, id: String, key: String): Map<String, Any?> {
+        // A runner may end before its start returns (its page crashed as it
+        // loaded): it never becomes a session, as if it had not started.
+        var endedEarly = false
         val runner =
             try {
-                launcher.launch(request) { reason -> end(id, reason) }
+                launcher.launch(request) { reason -> if (id in sessions) end(id, reason) else endedEarly = true }
             } catch (failure: AppOpenFailure) {
                 return if (stopped) answer(AppOpenFailure.signedOut("Signed out.")) else answer(failure)
             } catch (cancelled: CancellationException) {
@@ -257,6 +260,10 @@ class AppSessions(
         if (stopped) {
             runner.stop()
             return answer(AppOpenFailure.signedOut("Signed out."))
+        }
+        if (endedEarly) {
+            runner.stop()
+            return answer(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The App ended while it opened."))
         }
         sessions[id] = Session(id, key, runner)
         byKey[key] = id
@@ -318,14 +325,19 @@ class AppSessions(
 
     /** Ends one session; [reason] null when the UI closed it. */
     fun end(sessionId: String, reason: String?) {
-        val session = sessions.remove(sessionId) ?: return
+        if (stopping(sessionId, reason)) refreshVisibility()
+    }
+
+    /** Ends one session without reading what is on screen again; false when it had ended. */
+    private fun stopping(sessionId: String, reason: String?): Boolean {
+        val session = sessions.remove(sessionId) ?: return false
         byKey.remove(session.key)
         visible = visible - sessionId
         ledger.stop(session.key)
         session.runner.stop()
         answerWaiting(sessionId)
         if (reason != null) closed(sessionId, reason)
-        refreshVisibility()
+        return true
     }
 
     /**
@@ -414,9 +426,10 @@ class AppSessions(
             }
     }
 
+    /** Ends every overdue session before the caller reads what is on screen: none is shown on its way out. */
     private fun endOverdue(at: Long) {
         for (key in ledger.stopWaiting(at).first) {
-            byKey[key]?.let { end(it, Reason.CLOSED) }
+            byKey[key]?.let { stopping(it, Reason.CLOSED) }
         }
     }
 

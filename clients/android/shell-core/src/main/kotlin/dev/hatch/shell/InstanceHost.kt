@@ -2,6 +2,7 @@ package dev.hatch.shell
 
 import dev.hatch.app.core.Json
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -330,8 +331,15 @@ class InstanceHost(
             return leave(origin) {
                 signOut(origin)
                 // Its files go while it is still listed as being removed: an
-                // address added again waits, and keeps what it saves.
-                delegate?.removed(origin)
+                // address added again waits, and keeps what it saves. Files
+                // left keep it listed, signed out, to be removed again.
+                try {
+                    delegate?.removed(origin)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    return@leave mapOf("removed" to false)
+                }
                 val at = index(origin) ?: return@leave mapOf("removed" to false)
                 instances.removeAt(at)
                 if (current == origin) current = null

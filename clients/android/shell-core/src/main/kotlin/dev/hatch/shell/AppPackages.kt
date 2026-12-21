@@ -12,6 +12,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -44,6 +45,12 @@ class AppPackages(
     private val directory: File,
     private val trust: InstanceTrust,
     private val io: CoroutineContext = Dispatchers.IO,
+    /**
+     * An open applied trust material that revokes more than the store did (a
+     * newer revocation list, or a root the instance dropped): the platform
+     * UI that runs from the same store is checked against it now.
+     */
+    private val trustChanged: () -> Unit = {},
 ) {
     /** An opened package (the caller closes it) and the description of the deployment it came from. */
     class Opened(val pkg: OpenedPackage, val app: AppDescription)
@@ -101,7 +108,7 @@ class AppPackages(
         // A newer revocation list applies before any package opens.
         val material = source.runtimeTrust()
         ensure()
-        trust.apply(material)
+        if (trust.apply(material)) trustChanged()
         ensure()
         val packages = File(directory, appId)
         val expected = nshAppId(appId)
@@ -146,30 +153,33 @@ class AppPackages(
         ensure()
         val target = File(packages, "download-${UUID.randomUUID()}.part")
         withContext(io) { if (!packages.isDirectory && !packages.mkdirs()) throw IOException("Could not make the App's directory.") }
-        val downloaded =
+        val kept =
             try {
-                source.download(appId, target).also { ensure() }
-            } catch (error: Throwable) {
-                withContext(io) { target.delete() }
-                throw error
+                val downloaded = source.download(appId, target)
+                ensure()
+                val named = File(packages, "${downloaded.build}.nshpkg")
+                withContext(io) {
+                    named.delete()
+                    if (!target.renameTo(named)) throw IOException("Could not keep the package.")
+                    for (old in packages.listFiles().orEmpty()) if (old.name != named.name) old.delete()
+                }
+                // The package is the live one: describe that deployment.
+                if (downloaded.deploymentId == app.deploymentId) return named to app
+                named to downloaded.deploymentId
+            } finally {
+                // Gone unless it was kept, even once the caller was cancelled.
+                withContext(NonCancellable + io) { target.delete() }
             }
-        val named = File(packages, "${downloaded.build}.nshpkg")
-        withContext(io) {
-            named.delete()
-            if (!target.renameTo(named)) {
-                target.delete()
-                throw IOException("Could not keep the package.")
-            }
-            for (old in packages.listFiles().orEmpty()) if (old.name != named.name) old.delete()
-        }
-        // The package is the live one: describe that deployment.
-        if (downloaded.deploymentId == app.deploymentId) return named to app
         val live = source.describe(appId)
         ensure()
-        if (live.appId != appId || live.deploymentId != downloaded.deploymentId) {
+        if (live.appId != appId || live.deploymentId != kept.second) {
             throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The App changed while it opened. Try again.")
         }
-        return named to live
+        // The deployment that replaced the one described may have no native build to run any more.
+        if (AppOpenFailure.runtime(live) != "native") {
+            throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The App changed while it opened. Try again.")
+        }
+        return kept.first to live
     }
 
     /**
@@ -182,7 +192,7 @@ class AppPackages(
             val waiting = idle?.takeIf { !it.isCompleted } ?: CompletableDeferred<Unit>().also { idle = it }
             waiting.await()
         }
-        withContext(io) { directory.deleteRecursively() }
+        withContext(io) { if (!directory.deleteRecursively()) throw IOException("Some of the Apps' packages are still on the device.") }
     }
 
     companion object {

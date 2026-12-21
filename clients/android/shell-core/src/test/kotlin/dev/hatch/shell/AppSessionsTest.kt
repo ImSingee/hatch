@@ -53,6 +53,9 @@ class AppSessionsTest {
         val ends = mutableListOf<(String) -> Unit>()
         var failure: AppOpenFailure? = null
 
+        /** The runner ends with this reason before its launch returns (its page crashed as it loaded). */
+        var endWhileStarting: String? = null
+
         /** Holds every launch until it completes. */
         var gate: CompletableDeferred<Unit>? = null
 
@@ -63,6 +66,7 @@ class AppSessionsTest {
             return Runner(request.appId).also {
                 runners += it
                 ends += end
+                endWhileStarting?.let(end)
             }
         }
     }
@@ -259,6 +263,30 @@ class AppSessionsTest {
         assertEquals(false, runner.visibility.last())
     }
 
+    /** Sessions that waited past the background minutes together all end before any is told it is visible again. */
+    @Test
+    fun sessionsOverdueTogetherAllEndBeforeAnyIsShownAgain() = runTest {
+        val sessions = sessions()
+        sessions.setBackgroundMinutes(1)
+        val a = id(sessions.open(AppOpenRequest("a1")))!!
+        val b = id(sessions.open(AppOpenRequest("b1")))!!
+        sessions.register(Slot(), "v1")
+        sessions.attach(a, "v1")
+        sessions.attach(b, "v1")
+        // Both on screen when the app left the foreground: whichever ends first, the other was shown.
+        for (runner in launcher.runners) runner.isOnScreen = true
+        sessions.refreshVisibility()
+        sessions.setAppActive(false)
+        clock += 120_000
+        val before = launcher.runners.map { it.visibility.size }
+        sessions.setAppActive(true)
+        assertEquals(listOf("closed", "closed"), closed.map { it.second })
+        for ((runner, seen) in launcher.runners.zip(before)) {
+            assertTrue(runner.stopped)
+            assertFalse(true in runner.visibility.drop(seen), "${runner.appId} was told it is visible before it ended")
+        }
+    }
+
     /** A poll reads what is on screen before it ends overdue sessions: one the user went back to inside the UI survives. */
     @Test
     fun aSessionBackOnScreenInsideTheUiBeforeItsDeadlineSurvivesThePoll() = runTest {
@@ -285,6 +313,21 @@ class AppSessionsTest {
         sessions.refreshVisibility()
         assertEquals(listOf("closed"), closed.map { it.second })
         assertTrue(runner.stopped)
+    }
+
+    /** A runner that ended before its start finished (its page crashed) never becomes a session: the open fails and it stops. */
+    @Test
+    fun aRunnerThatEndedWhileItStartedIsStoppedAndItsOpenFails() = runTest {
+        val sessions = sessions()
+        launcher.endWhileStarting = AppSessions.Reason.CRASHED
+        assertEquals("package_unavailable", code(sessions.open(AppOpenRequest("a1"))))
+        assertTrue(launcher.runners[0].stopped)
+        assertTrue(sessions.sessionIds.isEmpty())
+        // The UI never had its id: nothing goes back.
+        assertTrue(closed.isEmpty())
+        launcher.endWhileStarting = null
+        assertNotNull(id(sessions.open(AppOpenRequest("a1"))))
+        assertFalse(launcher.runners[1].stopped)
     }
 
     @Test

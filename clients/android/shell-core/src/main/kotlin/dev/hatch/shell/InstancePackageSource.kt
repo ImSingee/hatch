@@ -70,8 +70,11 @@ class InstanceAppSource(
 
     override suspend fun runtimeTrust(): RuntimeTrust = call(answerMillis) { it.runtimeTrust() }
 
+    /** Returns only once nothing writes [file] any more, even when its caller gave up. */
     override suspend fun download(appId: String, file: File): AppPackageInfo =
-        call(downloadMillis) { it.downloadPackage(appId, file, Sha256Hasher()) }
+        blockingToEnd(executor, downloadMillis) { cancellation ->
+            PlatformClient(origin, { token }, transport.cancelledBy(cancellation)).downloadPackage(appId, file, Sha256Hasher())
+        }
 
     /** `GetDeskPreferences`: how long a hidden App keeps running, null without an answer. */
     suspend fun backgroundMinutes(): Int? =

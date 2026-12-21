@@ -25,12 +25,13 @@ class AppPackagesTest {
         var pkg = FakePackage(build = 1, id = "dev.hatch.app.a1")
         var appId = "a1"
         var deployment = "d1"
+        var archived = false
         var downloadError: Exception? = null
         var gate: CompletableDeferred<Unit>? = null
         val calls = mutableListOf<String>()
 
         val app: AppDescription
-            get() = AppDescription(appId, "notes", "Notes", "native", pkg.build, deployment, emptyMap(), false)
+            get() = AppDescription(appId, "notes", "Notes", "native", pkg.build, deployment, emptyMap(), false, archived = archived)
 
         override suspend fun describe(appId: String): AppDescription {
             calls += "describe"
@@ -61,10 +62,10 @@ class AppPackagesTest {
         root.deleteRecursively()
     }
 
-    private fun TestScope.packages(): Pair<AppPackages, InstanceTrust> {
+    private fun TestScope.packages(trustChanged: () -> Unit = {}): Pair<AppPackages, InstanceTrust> {
         val io = coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!
         val trust = InstanceTrust(File(root, "instance"), File(root, "scratch"), io) { FakeStore(it, handles) }
-        return AppPackages(File(root, "apps"), trust, io) to trust
+        return AppPackages(File(root, "apps"), trust, io, trustChanged) to trust
     }
 
     private suspend fun AppPackages.open() = open("a1", source.app, source)
@@ -165,6 +166,39 @@ class AppPackagesTest {
         val opened = packages.open("a1", stale, source)
         assertEquals("d2", opened.app.deploymentId)
         assertEquals(listOf("trust", "download", "describe"), source.calls)
+    }
+
+    /** The deployment that replaced the one described was archived before the open finished: nothing runs. */
+    @Test
+    fun aDeploymentThatChangedAndWasArchivedWhileItOpenedDoesNotRun() = runTest {
+        val (packages, _) = packages()
+        val stale = source.app
+        source.deployment = "d2"
+        source.archived = true
+        assertEquals("not_deployed", code { packages.open("a1", stale, source) })
+        assertTrue(handles.none { !it.closed })
+    }
+
+    /**
+     * A newer revocation list (or a root the instance dropped) that an App's
+     * open applies is reported: the platform UI that runs from the same store
+     * is checked against it at once.
+     */
+    @Test
+    fun trustThatAnOpenChangedIsReported() = runTest {
+        var changes = 0
+        val (packages, _) = packages { changes += 1 }
+        packages.open()
+        assertEquals(0, changes)
+        source.trust.revoke("another")
+        packages.open()
+        assertEquals(1, changes)
+        packages.open()
+        assertEquals(1, changes, "a list applied already changes nothing")
+        source.trust.roots = listOf("root2")
+        source.pkg = source.pkg.copy(key = "k2")
+        runCatching { packages.open() }
+        assertEquals(2, changes)
     }
 
     @Test

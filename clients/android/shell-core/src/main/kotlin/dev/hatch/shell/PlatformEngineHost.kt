@@ -25,8 +25,11 @@ interface ShellServices {
     /** The user's language as the instance stores it, null to follow the device. */
     fun languageChanged(language: String?)
 
-    /** The account signed out of [origin] and its App sessions ended: what its Apps saved on this device goes. */
-    fun appsSignedOut(origin: String)
+    /**
+     * The App sessions of [origin] ended and its account signs out: what its
+     * Apps saved on this device goes, before the session is forgotten.
+     */
+    suspend fun appsSignedOut(origin: String)
 }
 
 /**
@@ -195,17 +198,19 @@ class PlatformEngineHost(
     }
 
     /**
-     * `session.signOut`: the push registration, the session on the instance,
-     * the App sessions (each with `apps.closed` `signed_out`), then
-     * `session.changed` with null; the picker starts once the UI has the
-     * answer.
+     * `session.signOut`: the App sessions (each with `apps.closed`
+     * `signed_out`) and what their Apps saved on the device, then the push
+     * registration and the session on the instance, then `session.changed`
+     * with null; the picker starts once the UI has the answer. Nothing the
+     * Apps saved outlives the session: the app stopping on the way leaves
+     * the account signed in.
      */
     private suspend fun signOut(): Map<String, Any?> {
         val origin = origin ?: return mapOf("signedOut" to false)
-        instances.signOut(origin)
         // Ended already if the engine stopped meanwhile.
         apps?.endAll(AppSessions.Reason.SIGNED_OUT)
         services.appsSignedOut(origin)
+        instances.signOut(origin)
         if (!running) return mapOf("signedOut" to true)
         events.send(HostEvent.SessionChanged.wire, null)
         instances.delegate?.startEngine(Role.Picker)
