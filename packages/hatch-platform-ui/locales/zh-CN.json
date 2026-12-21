@@ -432,7 +432,7 @@
       "changeFailed": "无法更改通知设置",
       "registrationFailed": "实例未能注册这台设备，请重试。",
       "unavailableTitle": "这里无法使用推送",
-      "unavailableDescription": "这个 App 在这台设备上无法接收推送通知。请安装最新版本后再回来。",
+      "unavailableDescription": "这个 App 在这台设备上无法接收推送通知。新通知仍会显示在「通知」里。",
       "stateFailed": "无法读取这台设备的推送设置",
       "deviceFailed": "无法从实例加载这台设备",
       "notRegistered": "此实例尚未注册这台设备。",

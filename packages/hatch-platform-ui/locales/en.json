@@ -432,7 +432,7 @@
       "changeFailed": "Couldn't change notifications",
       "registrationFailed": "The instance did not register this device. Try again.",
       "unavailableTitle": "Push isn't available here",
-      "unavailableDescription": "This app can't receive push notifications on this device. Install the latest version, then come back here.",
+      "unavailableDescription": "This app can't receive push notifications on this device. New notifications still show in Notifications.",
       "stateFailed": "Couldn't read push settings on this device",
       "deviceFailed": "Couldn't load this device from the instance",
       "notRegistered": "This instance has not registered this device yet.",
