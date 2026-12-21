@@ -277,6 +277,25 @@ final class PlatformUiPackagesTests: XCTestCase {
         XCTAssertEqual(opened.handle as? String, "k2")
     }
 
+    /// A revocation an App's open applied to the shared store stops the
+    /// package that runs without asking the instance again.
+    func testARevocationAppliedOnThisDeviceStopsTheRunningPackage() async throws {
+        source.serve(FakePackage(build: 1, key: "k1"))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        let notRevoked = await packages.revokedHere(Self.origin, running: running)
+        XCTAssertFalse(notRevoked)
+        source.revoke("k1")
+        try await trusts[Self.origin]!.apply(try await source.runtimeTrust())
+        source.calls = []
+        let revoked = await packages.revokedHere(Self.origin, running: running)
+        XCTAssertTrue(revoked)
+        XCTAssertTrue(source.calls.isEmpty)
+        await assertStarts(nil)
+    }
+
     func testARevocationStopsTheRunningPackageWhenItsDescriptionFails() async throws {
         source.serve(FakePackage(build: 1, key: "k1"))
         _ = try await packages.refresh(Self.origin, source: source, running: nil)

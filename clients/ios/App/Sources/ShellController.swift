@@ -122,9 +122,19 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         let trust = InstanceTrust(
             directory: directories.instance(origin), makeStore: { try NshStore(directory: $0) })
         // An App's open can apply a revocation of the platform UI package
-        // that runs: its check runs at once, not at the next minute.
+        // that runs: the store on this device is asked at once (the instance
+        // may not answer now), and the instance's check runs at once too.
         trust.revoking = { [weak self] in
             guard let self, let engine = self.engine, case .signedIn(origin) = engine.role else { return }
+            if let packages = self.packages, let running = engine.running {
+                Task { [weak self, weak engine] in
+                    guard await packages.revokedHere(origin, running: running),
+                        let self, let engine, self.engine === engine
+                    else { return }
+                    Self.log.notice("platform UI package revoked on this device")
+                    self.start(engine.role)
+                }
+            }
             self.schedule?.recheck()
         }
         trusts[origin] = trust

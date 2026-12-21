@@ -324,6 +324,17 @@ public final class PlatformUiPackages {
         }
     }
 
+    /// Whether the trust store, as it stands on this device, revokes the
+    /// package that runs: after an App's open applied a revocation, without
+    /// asking the instance, which may not answer now. Refused for good, as a
+    /// refresh does. A package that cannot be checked here is left to the
+    /// next refresh.
+    public func revokedHere(_ origin: String, running: PlatformUiPackageInfo) async -> Bool {
+        guard (try? await check(origin, running, acceptedBuilds: false)) == false else { return false }
+        if cached(origin)?.sha256 == running.sha256 { refuse(origin, sha256: running.sha256) }
+        return true
+    }
+
     /// Whether the store still takes the package of `info`; nil when its
     /// file is gone or damaged, or the store could not be asked.
     private func check(_ origin: String, _ info: PlatformUiPackageInfo, acceptedBuilds: Bool = true) async throws

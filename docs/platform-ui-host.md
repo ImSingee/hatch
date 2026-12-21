@@ -1730,7 +1730,10 @@ at most about a minute more. Until then, the host runs on the last list it
 applied, as it does for App packages. An App's open applies the instance's
 trust material to the same store: when it applies a newer revocation list
 or drops a root, the host checks the running package at once, or once
-more after a check under way, which may have read the trust before.
+more after a check under way, which may have read the trust before. The
+iOS host also checks it against the store on the device at once, so a
+revocation the App's open applied stops the package even when the
+instance does not answer the check that follows.
 
 **The instance's copy wins** whenever it passes the checks, even when it is
 older than the host's built-in copy: it is the UI that matches the
