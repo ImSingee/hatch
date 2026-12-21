@@ -2,7 +2,9 @@ package dev.hatch.client
 
 import android.app.Activity
 import android.content.Intent
+import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.hatch.shell.AppOpenFailure
@@ -17,6 +19,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -107,8 +110,8 @@ class WebAppRunnerTest {
         instance.close()
     }
 
-    /** Opens the App's page: null once it shows, else why not ("nothing" when neither came in time). */
-    private fun open(): String? = runBlocking {
+    /** Opens the App's page: null once it shows (after [shown] with the surface it is in), else why not ("nothing" when neither came in time). */
+    private fun open(shown: suspend (View) -> Unit = {}): String? = runBlocking {
         val ended = CompletableDeferred<String>()
         withContext(Dispatchers.Main) {
             val handoff =
@@ -121,8 +124,10 @@ class WebAppRunnerTest {
                 )!!
             val runner =
                 WebAppRunner(activity, instance.origin, handoff, PAGE, instance.origin + PAGE, { ended.complete(it) }, { ended.complete("left to $it") }) {}
+            val surface = FrameLayout(activity)
             try {
-                (activity.window.decorView as ViewGroup).addView(runner.view, ViewGroup.LayoutParams(400, 400))
+                surface.addView(runner.view)
+                (activity.window.decorView as ViewGroup).addView(surface, ViewGroup.LayoutParams(400, 400))
                 withTimeoutOrNull(10_000) {
                     try {
                         runner.start()
@@ -132,8 +137,9 @@ class WebAppRunnerTest {
                     }
                 }
                     .let { if (it == "shown") null else it ?: "nothing" }
+                    .also { if (it == null) shown(surface) }
             } finally {
-                (runner.view.parent as? ViewGroup)?.removeView(runner.view)
+                (surface.parent as? ViewGroup)?.removeView(surface)
                 runner.stop()
             }
         }
@@ -188,6 +194,21 @@ class WebAppRunnerTest {
             assertEquals(LEFT, open(), to)
         }
         assertEquals(emptyList(), instance.asked.filter { it == "/elsewhere" || it == "/settings" })
+    }
+
+    /** A link leads the platform UI to another screen: the surface hides, and says nothing. */
+    @Test
+    fun aDialogGoesWithItsAppAndThePageGetsTheAnswerOfOneDismissed() {
+        instance.answers[PAGE] =
+            Instance.Answer(200, body = "<script>setTimeout(() => { fetch('/answer-' + confirm('Delete?')) }, 500)</script>")
+        val failure = open { surface ->
+            delay(2_500)
+            assertEquals(emptyList(), instance.asked.filter { it.startsWith("/answer-") }, "it waits while the App shows")
+            surface.visibility = View.GONE
+            withTimeoutOrNull(5_000) { while (instance.asked.none { it.startsWith("/answer-") }) delay(50) }
+            assertEquals(listOf("/answer-false"), instance.asked.filter { it.startsWith("/answer-") })
+        }
+        assertNull(failure)
     }
 
     private companion object {

@@ -61,8 +61,9 @@ public final class PlatformEngineHost {
     private let hostVersion: String
     /// False once the engine stopped: its late calls change nothing.
     public private(set) var running = true
-    /// The theme sent last, and the newest read under way.
+    /// The theme sent last, which read it came from, and the newest read.
     private var theme: [String: Any]?
+    private var themeKept = 0
     private var themeRead: Task<Void, Never>?
     private var themeReads = 0
     /// The App sessions of a signed-in engine, which it opens with
@@ -276,16 +277,21 @@ public final class PlatformEngineHost {
 
     // MARK: - Theme
 
-    /// Reads the user's theme again and sends it if it is still the newest.
+    /// Reads the user's theme again, and keeps and sends it unless a read
+    /// begun after it was kept. A read that brings none ends with the ones
+    /// before it: who waits for the newest gets what they bring.
     public func refreshTheme() {
         guard running, let origin, let token = instances.session(for: origin)?.token else { return }
         themeReads += 1
         let read = themeReads
         let previous = themeRead
         themeRead = Task { [weak self, client] in
-            let fetched = await client.theme(origin, token: token)
-            await previous?.value
-            guard let self, self.running, read == self.themeReads, let fetched else { return }
+            guard let fetched = await client.theme(origin, token: token) else {
+                await previous?.value
+                return
+            }
+            guard let self, self.running, read > self.themeKept else { return }
+            self.themeKept = read
             self.theme = fetched
             self.events?.send(HostContract.Event.theme.rawValue, ["theme": fetched])
             self.apps?.setTheme(fetched)

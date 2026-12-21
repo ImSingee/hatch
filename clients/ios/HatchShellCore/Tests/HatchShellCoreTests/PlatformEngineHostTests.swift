@@ -97,7 +97,7 @@ final class PlatformEngineHostTests: XCTestCase {
         return try XCTUnwrap(answer as? [String: Any], "\(call.rawValue): \(String(describing: answer))")
     }
 
-    static func theme(_ primary: String) -> [String: Any] {
+    nonisolated static func theme(_ primary: String) -> [String: Any] {
         ["cssVars": ["theme": ["radius": "12px"], "light": ["primary": primary]]]
     }
 
@@ -365,6 +365,65 @@ final class PlatformEngineHostTests: XCTestCase {
         } catch {}
         let none = try await object(picker, .themeGet, nil)
         XCTAssertTrue(none["theme"] is NSNull)
+    }
+
+    /// An instance whose theme answers come when the test lets them.
+    final class HeldThemes: HTTPTransport, @unchecked Sendable {
+        private let lock = NSLock()
+        private var held: [CheckedContinuation<HTTPResponse?, Never>] = []
+
+        func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+            let answer = await withCheckedContinuation { held in lock.withLock { self.held.append(held) } }
+            guard let answer else { throw URLError(.notConnectedToInternet) }
+            return answer
+        }
+
+        func lines(_ request: HTTPRequest, _ line: @Sendable (String) -> Bool) async throws -> HTTPResponse {
+            try await send(request)
+        }
+
+        /// Answers the read asked for as number `index`, once it was.
+        func answer(_ index: Int, primary: String?) async {
+            while lock.withLock({ held.count <= index }) { await Task.yield() }
+            let read = lock.withLock { held[index] }
+            read.resume(returning: primary.map { json(200, ["theme": PlatformEngineHostTests.theme($0)]) })
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    /// Two theme reads under way at once: the one asked for last wins
+    /// whichever ends first, for who waited on the earlier one too, and one
+    /// that fails takes nothing from the other.
+    func testALateThemeReadNeverAnswersWithTheOlderTheme() async throws {
+        let themes = HeldThemes()
+        let engine = PlatformEngineHost(
+            role: .signedIn(origin: origin), instances: instances, client: InstanceClient(transport: themes),
+            events: events, services: services, hostVersion: "1.0")
+        func primary(_ value: Any?) -> String? {
+            (((value as? [String: Any])?["theme"] as? [String: Any])?["cssVars"] as? [String: [String: String]])?["light"]?["primary"]
+        }
+        /// Asks for the theme, then has it change before the answer came.
+        func getAcrossAChange() async throws -> Task<String?, Error> {
+            let get = Task { primary(try await engine.answer(.themeGet, nil)) }
+            try await Task.sleep(nanoseconds: 50_000_000)
+            _ = try await engine.answer(.themeChanged, nil)
+            return get
+        }
+        engine.start()
+        let first = try await getAcrossAChange()
+        await themes.answer(1, primary: "#222222")
+        await themes.answer(0, primary: "#111111")
+        let newest = try await first.value
+        XCTAssertEqual(newest, "#222222")
+        XCTAssertEqual(events.sent.map { primary($0.1) }, ["#222222"])
+
+        _ = try await engine.answer(.themeChanged, nil)
+        let second = try await getAcrossAChange()
+        await themes.answer(3, primary: nil)
+        await themes.answer(2, primary: "#333333")
+        let read = try await second.value
+        XCTAssertEqual(read, "#333333")
+        XCTAssertEqual(events.sent.map { primary($0.1) }, ["#222222", "#333333"])
     }
 
     func testOpensOnlyLinksTheUiMayOpen() async throws {

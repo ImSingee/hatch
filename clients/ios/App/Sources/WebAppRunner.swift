@@ -13,6 +13,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "apps")
     /// How long signing in and loading the App's page may take.
     static let startLimit: TimeInterval = 60
+    /// How often a waiting dialog checks that its App is still in the UI,
+    /// which says nothing when a link or the user's instance takes it away.
+    private static let dialogCheck: UInt64 = 500_000_000
 
     private let webView: WKWebView
     var view: UIView { webView }
@@ -110,11 +113,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     func stop() {
         stopped = true
         failStart("Stopped.")
-        if let dialog {
-            self.dialog = nil
-            dialog.alert.dismiss(animated: false)
-            dialog.cancel()
-        }
+        cancelDialog()
         observation = nil
         webView.stopLoading()
         webView.navigationDelegate = nil
@@ -232,7 +231,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     /// Shows the App's own dialog over the app, one at a time, while the
     /// App is on screen; a frame of another site, a dialog while one is on
     /// show or one from an App the user does not see (its surface hidden in
-    /// the platform UI) gets the answer of one dismissed.
+    /// the platform UI) gets the answer of one dismissed, and so does one
+    /// that waits when the App leaves the UI: over another screen it would
+    /// seem to be that screen's.
     private func present(
         _ message: String, frame: WKFrameInfo, field: String?? = nil, confirm: Bool,
         done: @escaping (_ ok: Bool, _ text: String?) -> Void
@@ -243,14 +244,32 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         while let presented = top.presentedViewController { top = presented }
         let alert = UIAlertController(title: nil, message: String(message.prefix(2000)), preferredStyle: .alert)
         if case .some(let text) = field { alert.addTextField { $0.text = text } }
+        // Once: the App can leave while a tapped button's alert still goes.
+        var answered = false
         let finish: (Bool) -> Void = { [weak self, weak alert] ok in
+            guard !answered else { return }
+            answered = true
             self?.dialog = nil
             done(ok, alert?.textFields?.first?.text)
         }
         if confirm { alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in finish(false) }) }
         alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in finish(true) })
-        dialog = (alert, { done(false, nil) })
+        dialog = (alert, { finish(false) })
         top.present(alert, animated: true)
+        Task { [weak self, weak alert] in
+            while let self, let alert, self.dialog?.alert === alert {
+                if !self.isOnScreen && alert.presentedViewController == nil { return self.cancelDialog() }
+                try? await Task.sleep(nanoseconds: Self.dialogCheck)
+            }
+        }
+    }
+
+    /// Takes the waiting dialog away, answered as one dismissed.
+    private func cancelDialog() {
+        guard let dialog else { return }
+        self.dialog = nil
+        dialog.alert.dismiss(animated: false)
+        dialog.cancel()
     }
 
     func webView(

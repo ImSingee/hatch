@@ -430,11 +430,21 @@ class WebAppRunner(
         val alert = builder.create()
         dialog = alert to { finish(false) }
         alert.show()
+        main.postDelayed(::checkDialog, DIALOG_CHECK_MILLIS)
+    }
+
+    /** Takes a waiting dialog away once its App left the UI, which says nothing (a surface hidden for a link). */
+    private fun checkDialog() {
+        if (dialog == null) return
+        if (isOnScreen) main.postDelayed(::checkDialog, DIALOG_CHECK_MILLIS) else cancelDialog()
     }
 
     companion object {
         /** How long signing in and loading the App's page may take. */
         const val START_LIMIT_MILLIS = 60_000L
+
+        /** How often a waiting dialog checks that its App is still in the UI. */
+        private const val DIALOG_CHECK_MILLIS = 500L
         private const val TAG = "HatchApps"
 
         fun openOutside(activity: Activity, url: String) {

@@ -63,8 +63,9 @@ class PlatformEngineHost(
     var running = true
         private set
 
-    /** The theme sent last, and the newest read under way. */
+    /** The theme sent last, which read it came from, and the newest read. */
     private var theme: Map<String, Any?>? = null
+    private var themeKept = 0
     private var themeRead: Job? = null
     private var themeReads = 0
 
@@ -290,7 +291,11 @@ class PlatformEngineHost(
 
     // Theme
 
-    /** Reads the user's theme again and sends it if it is still the newest. */
+    /**
+     * Reads the user's theme again, and keeps and sends it unless a read
+     * begun after it was kept. A read that brings none ends with the ones
+     * before it: who waits for the newest gets what they bring.
+     */
     fun refreshTheme() {
         val origin = origin ?: return
         if (!running) return
@@ -301,8 +306,12 @@ class PlatformEngineHost(
         themeRead =
             scope.launch(CallScope.none) {
                 val fetched = client.theme(origin, token)
-                previous?.join()
-                if (!running || read != themeReads || fetched == null) return@launch
+                if (fetched == null) {
+                    previous?.join()
+                    return@launch
+                }
+                if (!running || read < themeKept) return@launch
+                themeKept = read
                 theme = fetched
                 events.send(HostEvent.Theme.wire, mapOf("theme" to fetched))
                 apps?.setTheme(fetched)

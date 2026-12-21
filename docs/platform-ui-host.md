@@ -494,7 +494,13 @@ sessions on a phone and 6 on a tablet: an open past that ends the one
 shown least recently (`evicted`). A session off screen, or with the app in
 the background, for the user's background minutes ends with `closed`, as
 does a `web` App whose page lands on the sign-in page; a `web` App whose
-page process dies ends with `crashed`. It runs each `native` widget as an
+page process dies ends with `crashed`. A `web` App's `alert`, `confirm` or
+`prompt` that waits when the App leaves the UI's screen (another section, a
+link, another instance) goes within half a second, and the page gets the
+answer of one dismissed, on Android too (there also when the app goes to
+the background). The system's picker for `<input type="file">` goes once
+the App's surface left the window, but stays up over one that is only
+hidden; the Android host offers no picker. It runs each `native` widget as an
 engine of its own, with a 32 MB JS heap (an App's has 96), up to 12 at
 once (`too_many` past them), never evicted and never ended by the
 background minutes: the UI closes them. An `apps.open` for a `web` App's
