@@ -68,6 +68,36 @@ class TransportTest {
             }
             exchange.close()
         }
+        // A package download that sends a byte now and then, and stops
+        // halfway through its body after a second, under `/trickle` (the
+        // client's origin there).
+        server.createContext("/trickle/api/rpc/hatch.platform.v1.AppService/GetAppPackage") { exchange ->
+            reached.add("/trickle")
+            runCatching {
+                exchange.sendResponseHeaders(200, 1_000_000)
+                exchange.responseBody.write(ByteArray(1_000))
+                exchange.responseBody.flush()
+                repeat(50) {
+                    Thread.sleep(20)
+                    exchange.responseBody.write(0)
+                    exchange.responseBody.flush()
+                }
+            }
+            exchange.close()
+        }
+        // 64 KiB, with its length declared up front or not.
+        server.createContext("/sized") { exchange ->
+            runCatching {
+                exchange.sendResponseHeaders(200, 65_536)
+                exchange.responseBody.use { it.write(ByteArray(65_536)) }
+            }
+        }
+        server.createContext("/chunked") { exchange ->
+            runCatching {
+                exchange.sendResponseHeaders(200, 0)
+                exchange.responseBody.use { body -> repeat(64) { body.write(ByteArray(1_024)) } }
+            }
+        }
         server.executor = java.util.concurrent.Executors.newCachedThreadPool()
         server.start()
         base = "http://127.0.0.1:${server.address.port}"
@@ -112,6 +142,32 @@ class TransportTest {
         assertFalse(reading.isAlive)
         assertIs<CancellationException>(readingFailed.get())
         assertFalse(file.exists())
+    }
+
+    /**
+     * Wherever a cancel finds the connection, the request fails as given up:
+     * closed from another thread, HttpURLConnection can fail inside itself
+     * (a NullPointerException) or end a cut-off body as if it were whole.
+     * The first shows up within a hundred cancels here, the second within a
+     * few hundred. (On the JVM, a close that
+     * finds a read under way waits for it: the server ends the body after a
+     * second, so a busy machine slows this test down rather than failing it.)
+     */
+    @Test
+    fun everyCancelledDownloadFailsAsGivenUp() {
+        repeat(1_500) { attempt ->
+            val download = HttpCancellation()
+            val client = PlatformClient("$base/trickle", { "token" }, UrlConnectionTransport().cancelledBy(download))
+            val file = File.createTempFile("package", ".nshpkg").apply { delete() }
+            val (reading, readingFailed) = inBackground { client.downloadPackage("app1", file, SumHasher()) }
+            assertEquals("/trickle", reached.poll(5, TimeUnit.SECONDS))
+            download.cancel()
+            reading.join(5_000)
+            assertFalse(reading.isAlive, "download $attempt did not end")
+            val failure = readingFailed.get()
+            assertIs<CancellationException>(failure, "cancel $attempt ended with $failure")
+            assertFalse(file.exists())
+        }
     }
 
     /** A request that was given up before it went out fails at once and never reaches the instance. */
@@ -164,6 +220,17 @@ class TransportTest {
     fun anOverlongLineFailsTheRead() {
         assertFailsWith<IOException> {
             UrlConnectionTransport().lines(HttpRequest("GET", "$base/long-line"), 5_000) { true }
+        }
+    }
+
+    /** A body longer than the request takes fails the read, whether or not its length was declared. */
+    @Test
+    fun aBodyLargerThanTheRequestTakesFailsTheRead() {
+        for (path in listOf("/sized", "/chunked")) {
+            assertEquals(65_536, UrlConnectionTransport().send(HttpRequest("GET", "$base$path", maxBodyBytes = 65_536)).body.size)
+            assertFailsWith<IOException>(path) {
+                UrlConnectionTransport().send(HttpRequest("GET", "$base$path", maxBodyBytes = 65_535))
+            }
         }
     }
 }
