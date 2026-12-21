@@ -105,6 +105,12 @@ class TransportTest {
                 exchange.responseBody.use { body -> while (true) body.write(ByteArray(1_024)) }
             }
         }
+        server.createContext("/failing-sized") { exchange ->
+            runCatching {
+                exchange.sendResponseHeaders(500, 1_000_000)
+                exchange.responseBody.use { it.write(ByteArray(1_000_000)) }
+            }
+        }
         server.createContext("/chunked") { exchange ->
             runCatching {
                 exchange.sendResponseHeaders(200, 0)
@@ -288,11 +294,20 @@ class TransportTest {
         }
     }
 
-    /** A failure's body is read only up to the request's limit too. */
+    /**
+     * A failure's body is read only up to the request's limit too: past it, the failure still answers with
+     * its status, without a body (callers that read only the status keep working, and none parses half a body).
+     */
     @Test
-    fun aStreamedRequestReadsAFailureUpToItsLimit() {
-        assertFailsWith<ResponseTooLargeException> {
-            UrlConnectionTransport().lines(HttpRequest("GET", "$base/failing-forever", maxBodyBytes = 65_536), 10_000) { true }
+    fun aFailureLargerThanTheRequestTakesKeepsItsStatus() {
+        for (path in listOf("/failing-forever", "/failing-sized")) {
+            val request = HttpRequest("GET", "$base$path", maxBodyBytes = 65_536)
+            val sent = UrlConnectionTransport().send(request)
+            assertEquals(500, sent.status, path)
+            assertEquals(0, sent.body.size, path)
+            val streamed = UrlConnectionTransport().lines(request, 10_000) { true }
+            assertEquals(500, streamed.status, path)
+            assertEquals(0, streamed.body.size, path)
         }
     }
 

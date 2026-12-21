@@ -95,7 +95,7 @@ interface HttpTransport {
      * Sends `request` and hands each line of the body to `line` until it
      * returns false, the body ends or `deadlineMillis` passes; at the deadline
      * the connection is closed and the lines read so far stand. A status other
-     * than 2xx returns the body whole instead, read up to the request's
+     * than 2xx returns the body whole instead, or none past the request's
      * [HttpRequest.maxBodyBytes]. A line longer than [MAX_LINE] fails the read.
      */
     fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean): HttpResponse
@@ -176,7 +176,8 @@ class UrlConnectionTransport : HttpTransport {
     override fun send(request: HttpRequest): HttpResponse =
         connect(request) { connection ->
             val status = connection.responseCode
-            val stream = if (status >= 400) connection.errorStream else connection.inputStream
+            if (status !in 200..299) return@connect HttpResponse(status, headers(connection), failureBody(connection, request.maxBodyBytes))
+            val stream = connection.inputStream
             val limit = request.maxBodyBytes
             if (connection.contentLengthLong > limit) {
                 // Its start still says what it is (a package stream's description).
@@ -204,8 +205,33 @@ class UrlConnectionTransport : HttpTransport {
         }
     }
 
-    /** The first `count` bytes of `input`, or all of it if shorter. */
-    private fun readPrefix(input: java.io.InputStream, count: Long): ByteArray = input.readNBytes(count.toInt())
+    /** The first `count` bytes of `input`, or all of it if shorter (`readNBytes` needs API 33). */
+    private fun readPrefix(input: java.io.InputStream, count: Long): ByteArray {
+        val out = ByteArray(count.toInt())
+        var filled = 0
+        while (filled < out.size) {
+            val read = input.read(out, filled, out.size - filled)
+            if (read < 0) break
+            filled += read
+        }
+        return out.copyOf(filled)
+    }
+
+    /**
+     * The body of an answer that is not a 2xx, read up to `limit`; past it,
+     * none: the status still stands, and no caller parses half a body.
+     */
+    private fun failureBody(connection: HttpURLConnection, limit: Long): ByteArray {
+        if (connection.contentLengthLong > limit) return ByteArray(0)
+        val stream =
+            (if (connection.responseCode >= 400) connection.errorStream else runCatching { connection.inputStream }.getOrNull())
+                ?: return ByteArray(0)
+        return try {
+            stream.use { readBody(it, limit) }
+        } catch (_: ResponseTooLargeException) {
+            ByteArray(0)
+        }
+    }
 
     private fun readLines(
         connection: HttpURLConnection,
@@ -230,8 +256,7 @@ class UrlConnectionTransport : HttpTransport {
         try {
             val status = connection.responseCode
             if (status !in 200..299) {
-                val body = connection.errorStream?.use { readBody(it, maxBodyBytes) } ?: ByteArray(0)
-                return HttpResponse(status, headers(connection), body)
+                return HttpResponse(status, headers(connection), failureBody(connection, maxBodyBytes))
             }
             val headers = headers(connection)
             connection.inputStream.bufferedReader().use { reader ->

@@ -80,7 +80,8 @@ android {
             manifestPlaceholders = [hatchScheme: 'hatch']
             buildConfigField 'String', 'URL_SCHEME', '"hatch"'
             minifyEnabled false
-            if (!releaseMissing) signingConfig signingConfigs.release
+            // Unsigned when asked, even with a key set up on this machine.
+            if (!releaseMissing && !releaseUnsigned) signingConfig signingConfigs.release
         }
     }
 
