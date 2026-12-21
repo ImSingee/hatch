@@ -2,6 +2,7 @@ package dev.hatch.shell
 
 import dev.hatch.app.core.Json
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -90,6 +91,9 @@ class InstanceHost(
 
     /** Instances being forgotten: no sign-in to them or engine for them starts meanwhile. */
     private val removing = mutableSetOf<String>()
+
+    /** Instances being signed out of: their session is kept until it is revoked, but no engine starts with it. */
+    private val signingOutOf = mutableSetOf<String>()
 
     /**
      * Instances signing out or being forgotten, done when that ended: a
@@ -227,6 +231,7 @@ class InstanceHost(
 
     /** The instance's session: its token and user, while it has one. */
     fun session(origin: String): Pair<String, HostUser>? {
+        if (origin in signingOutOf) return null
         val entry = index(origin)?.let { instances[it] } ?: return null
         if (entry.expired) return null
         val user = entry.user ?: return null
@@ -259,11 +264,23 @@ class InstanceHost(
     }
 
     /**
-     * Signs out of [origin] as `session.signOut` does: the push registration,
-     * then the session on the instance (offline, it forgets the session
-     * anyway). The instance stays saved, signed out.
+     * Signs out of [origin] as `session.signOut` does: [first] (what the
+     * session's Apps kept goes), then the push registration, then the
+     * session on the instance (offline, it forgets the session anyway). The
+     * instance stays saved, signed out. From the start no engine gets the
+     * session ([session] answers null), so a screen rebuilt meanwhile starts
+     * the picker, not an engine whose Apps the sign-out would miss.
      */
-    suspend fun signOut(origin: String): Unit = leave(origin) { signingOut(origin) }
+    suspend fun signOut(origin: String, first: suspend () -> Unit = {}): Unit =
+        leave(origin) {
+            signingOutOf.add(origin)
+            try {
+                first()
+                signingOut(origin)
+            } finally {
+                signingOutOf.remove(origin)
+            }
+        }
 
     private suspend fun signingOut(origin: String) {
         // A sign-in to it under way would bring the session back.
@@ -330,8 +347,18 @@ class InstanceHost(
             return leave(origin) {
                 signOut(origin)
                 // Its files go while it is still listed as being removed: an
-                // address added again waits, and keeps what it saves.
-                delegate?.removed(origin)
+                // address added again waits, and keeps what it saves. Files
+                // left keep it listed, signed out, to be removed again; the
+                // call is refused (`removed: false` means it was not saved).
+                try {
+                    delegate?.removed(origin)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    throw PlatformEngineHost.Refusal(
+                        "Some of this instance's files could not be deleted. It stays, signed out: remove it again."
+                    )
+                }
                 val at = index(origin) ?: return@leave mapOf("removed" to false)
                 instances.removeAt(at)
                 if (current == origin) current = null

@@ -508,6 +508,60 @@ whose signature it could not verify; one for an
 instance it holds no session for says so and opens nothing. It keeps one such open,
 for up to 5 minutes, until a signed-in engine said `hello`.
 
+The Android host (`clients/android`) also runs `native` and `web` Apps
+`embedded`, 3 sessions on a phone and 6 on a tablet (a smallest width of
+600 dp), with the same ends: `evicted`, `closed` after the background
+minutes (read when the engine starts and each time the app returns to the
+foreground; on that return an overdue session ends before anything
+else, so none is told it is visible on its way out), `crashed` when a
+web view's page process dies, and `signed_out`. A runner that ends
+before its start finished never becomes a session: the open answers
+`package_unavailable`. Signing out ends the sessions and deletes what
+every account's Apps saved for the instance on the device (as the iOS
+host and the Mobile app do), before the session is forgotten: an app
+stopped on the way leaves the account signed in, never its data. A
+deletion that fails does not stop the sign-out. What it moved aside,
+where no account opens it, goes at the next launch. What it could not
+even move stays under that account's key, which only the same account's
+next sign-in opens, until the next sign-out or the instance's removal. From the
+start of a sign-out no engine gets the session, so a screen rebuilt
+meanwhile shows the picker rather than Apps the sign-out would miss. A
+removal that cannot delete all of the instance's files is refused, and
+the instance stays listed, signed out, to be removed again. A `native`
+App's host calls run on bounded executors of its session's own, sized as
+the Mobile app's runtime sizes its own (short calls, and
+`hatch.data.events` long polls apart); a call beyond a queue is answered
+`resource_exhausted`. An App's open that applies a newer revocation list
+(or drops a root) checks the platform UI that runs at once, as the
+periodic check does, or once more after a check under way.
+It keys a `native` App's package on the requested App id, never on the id
+the instance answers, and opens it only if the package is signed for that
+App (`AppPackages` in `shell-core`). A `web` App's web view gets a WebView
+profile of its own (`androidx.webkit` multi-profile), so it shares cookies
+and storage with no other view; a WebView without multi-profile support
+answers `unsupported_runtime`, and the UI offers the browser. The view
+signs in with a handoff of its own (it posts the ticket, as the Mobile
+app's web view does) and loads the App's page with `platform=android`.
+When the session ends its cookies and storage are cleared. WebView keeps
+a profile a view used for the rest of the process, so the profile itself
+is deleted at the next launch, as soon as the first screen is up (and
+before the first web App opens). Every profile directory goes then,
+including one WebView had not yet recorded (it records a profile some
+seconds after making its directory, and would give that directory to the
+next profile); WebView starts for that only when such a directory is
+there. Android's
+WebView does not report every navigation to the host: a POST and most
+navigations inside a frame reach no `shouldOverrideUrlLoading`. The host
+therefore answers every top-level request the navigation rules would not
+load with an empty response. It turns off new windows, so a link to a new
+window goes through the same rules in place. A frame of another site
+follows the page's own CSP. `alert`, `confirm` and `prompt` show only
+while the view is on screen and on the App's own page, and are answered
+as cancelled otherwise; one on show is answered as cancelled when the
+App leaves the screen. A page's permission and location requests are
+denied. It answers an `apps.open` for a widget surface with
+`unsupported_runtime` until it serves contract 1.2.
+
 ##### Desk widgets (1.2, capability `widgets`)
 
 The Desk runs each `native` widget of the dashboard on show as an App
@@ -1510,10 +1564,11 @@ this order:
    runtime is incompatible: the host runs its cached package if that still
    passes, else its built-in copy ("Fallback"). Once the platform builds
    with a newer NSH release, a host on an older one keeps doing so until
-   it is updated. Opening a package records nothing: the host records its
-   build as accepted (`TrustStore::accept`) only once every check below has
-   passed and the package replaces the cached one, so a build that a later
-   check refuses never makes the store refuse the cached package. The id is
+   it is updated. The host records a build as accepted only once every
+   check below has passed and the package replaces the cached one, so a
+   build that a later check refuses never makes the store refuse the cached
+   package. Because opening a package in a store records its build there
+   (see below), the host makes this check in a throwaway copy of the store. The id is
    the same on every instance, so trust state never crosses instances: one
    instance's builds say nothing about another's.
 3. **Identity.** The verified package's id is exactly
@@ -1575,8 +1630,9 @@ copy.
 ### Caching it
 
 - Keep the last package that passed every check, with its description,
-  per instance (the instance's origin). Keep it in the host's own cache
-  directory, never shared with another instance.
+  per instance (the instance's origin). Keep it in the host's own storage,
+  never shared with another instance: the iOS client keeps it in its caches
+  directory, the Android client in its app files (`filesDir`).
 - Download into a staging file and verify it there. Move it into the cache,
   and record its build as accepted in the trust store, only after every
   check passed; never start or cache an unverified file.
@@ -1650,7 +1706,7 @@ instance's API. Only the host contract decides whether it can run.
 
 | What happened                                                                                                   | Run                                                       | The cached package      |
 | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------- |
-| `PLATFORM_UI_UNAVAILABLE`, or `unimplemented` (an instance older than the method)                               | the built-in copy                                         | drop it for this origin |
+| `PLATFORM_UI_UNAVAILABLE`, `not_found`, or `unimplemented` (an instance older than the method)                  | the built-in copy                                         | drop it for this origin |
 | The instance unreachable, a timeout, a broken stream, `PLATFORM_UI_CHANGED` or another retryable error          | the cached package if it passes the checks, else built-in | keep it                 |
 | A check failed (bytes, signature, identity, host contract, capabilities), or the UI refused the host at `hello` | the cached package if it still passes, else built-in      | drop it if it fails too |
 | The engine failed to start the instance's package                                                               | the built-in copy                                         | drop it                 |
@@ -1822,9 +1878,12 @@ Not in this slice:
   it as on a display that does not fold);
 - contracts 1.2 to 1.7 in the desktop and Android hosts: the dev
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
-  all but camera capture, and the desktop host (`clients/desktop`) the
-  picker and sign-in so far (the Expo and Tauri apps will not host the
-  platform UI);
+  all but camera capture, the Android host (`clients/android`) all but
+  widgets (1.2), push (1.3), links (1.6) and camera capture so far, and the desktop host
+  (`clients/desktop`) the picker and sign-in (the Expo and Tauri apps will
+  not host the platform UI);
+- choosing or downloading files in a web App on Android: its web view
+  opens no file chooser and starts no download;
 - web widgets in Android's web view (checked in iOS's and macOS's);
 - managing an App (deployments, grants, data: its details link to the
   web), and reloading a running App;

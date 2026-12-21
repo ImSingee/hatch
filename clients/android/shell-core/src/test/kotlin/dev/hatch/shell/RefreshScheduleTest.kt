@@ -68,6 +68,30 @@ class RefreshScheduleTest {
         assertEquals(1, checks)
         assertTrue(gate.isCompleted)
     }
+
+    /** A recheck while a check runs checks once more after it: the trust may have changed after the check read it. */
+    @Test
+    fun aRecheckWhileACheckRunsChecksOnceMoreAfterIt() = runTest {
+        var checks = 0
+        val gate = CompletableDeferred<Boolean>()
+        val schedule =
+            RefreshSchedule(backgroundScope) {
+                checks += 1
+                if (checks == 1) gate.await() else true
+            }
+        schedule.now()
+        runCurrent()
+        schedule.recheck()
+        schedule.recheck()
+        runCurrent()
+        assertEquals(1, checks)
+        gate.complete(true)
+        runCurrent()
+        assertEquals(2, checks)
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertEquals(2, checks)
+    }
 }
 
 /** Whether the instance's package started (`docs/platform-ui-host.md`, "Fallback"). */

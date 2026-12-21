@@ -191,6 +191,8 @@ class UrlConnectionTransport : HttpTransport {
         // A blocked read checks no interruption: closing the connection at the
         // deadline is what ends it (the server's heartbeats keep it alive).
         val expired = AtomicBoolean(false)
+        // What the caller's handler threw is the caller's, deadline or not.
+        var handlerFailure: Throwable? = null
         val deadline =
             watchdog.schedule(
                 {
@@ -216,7 +218,14 @@ class UrlConnectionTransport : HttpTransport {
                         if (current.endsWith('\r')) current.setLength(current.length - 1)
                         val text = current.toString()
                         current.setLength(0)
-                        if (!line(text)) break
+                        val more =
+                            try {
+                                line(text)
+                            } catch (failure: Throwable) {
+                                handlerFailure = failure
+                                throw failure
+                            }
+                        if (!more) break
                     } else {
                         if (current.length >= HttpTransport.MAX_LINE) throw IOException("A streamed line is too long.")
                         current.append(char.toChar())
@@ -225,6 +234,7 @@ class UrlConnectionTransport : HttpTransport {
             }
             return HttpResponse(status, headers)
         } catch (error: Exception) {
+            if (error === handlerFailure || error is CancellationException) throw error
             // Closing at the deadline can also fail inside HttpURLConnection.
             if (expired.get()) return HttpResponse(200)
             throw error
