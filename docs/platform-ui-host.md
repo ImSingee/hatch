@@ -1765,7 +1765,8 @@ or drops a root, the host checks the running package at once, or once
 more after a check under way, which may have read the trust before. The
 iOS host also checks it against the store on the device at once, so a
 revocation the App's open applied stops the package even when the
-instance does not answer the check that follows.
+instance does not answer the check that follows; a package it can no
+longer check there (its file was purged) stops too, as in a refresh.
 
 **The instance's copy wins** whenever it passes the checks, even when it is
 older than the host's built-in copy: it is the UI that matches the

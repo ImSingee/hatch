@@ -296,6 +296,24 @@ final class PlatformUiPackagesTests: XCTestCase {
         await assertStarts(nil)
     }
 
+    /// A running package whose file can no longer be checked counts as
+    /// revoked there too, as a refresh counts it, without the instance.
+    func testARunningPackageThatCannotBeCheckedOnThisDeviceCountsAsRevoked() async throws {
+        source.serve(FakePackage(build: 1, key: "k1"))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        try damageCachedFile()
+        source.calls = []
+        let revoked = await packages.revokedHere(Self.origin, running: running)
+        XCTAssertTrue(revoked)
+        XCTAssertTrue(source.calls.isEmpty)
+        // Not refused for good: the next refresh downloads it again.
+        let next = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(next, .staged)
+    }
+
     func testARevocationStopsTheRunningPackageWhenItsDescriptionFails() async throws {
         source.serve(FakePackage(build: 1, key: "k1"))
         _ = try await packages.refresh(Self.origin, source: source, running: nil)
