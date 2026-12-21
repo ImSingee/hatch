@@ -1924,7 +1924,7 @@ test('reads push settings again on Try again after the host failed', async () =>
   await app.waitFor('text:Avery’s Mac');
 });
 
-test('says push needs another build where the host has none', async () => {
+test('says push is not available where the host has none', async () => {
   const app = await openNotifications(instance());
   await app.press('label:Notification settings');
   await app.waitFor("text:Push isn't available here");

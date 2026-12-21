@@ -42,8 +42,16 @@ interface InstanceHostDelegate {
     /** A sign-in the picker started ended: send `signIn.ended`. */
     fun signInEnded(attemptId: String, outcome: String)
 
-    /** Before a session is revoked by a sign-out or a removal: drop the device's push registration there. */
-    suspend fun willSignOut(origin: String, token: String)
+    /**
+     * Before a session is revoked by a sign-out or a removal: drop what
+     * waits for the instance (a link) and, with the [token] the device could
+     * read (null when it cannot now), the device's push registration there.
+     * A failure here never keeps the session.
+     */
+    suspend fun willSignOut(origin: String, token: String?)
+
+    /** The instance refused the session: what waited for it (a link) goes with it. */
+    fun expired(origin: String) {}
 
     /**
      * The instance is being forgotten: its session is gone, and it leaves the
@@ -70,7 +78,8 @@ class InstanceHost(
     /** Plain `http://` on loopback (development builds only). */
     private val allowLoopbackHttp: Boolean,
 ) {
-    private class Entry(val origin: String, var user: HostUser?, var expired: Boolean)
+    /** [signingOut]: a sign-out of it began and did not end (the app stopped): it has no session, and the launch ends it. */
+    private class Entry(val origin: String, var user: HostUser?, var expired: Boolean, var signingOut: Boolean = false)
 
     private class Attempt(val id: String, val origin: String)
 
@@ -172,7 +181,7 @@ class InstanceHost(
             }
             // Another entry for a saved instance names the same session and directories: it goes.
             if (index(origin) != null) continue
-            instances.add(Entry(origin, user(entry["user"]), entry["expired"] == true))
+            instances.add(Entry(origin, user(entry["user"]), entry["expired"] == true, entry["signingOut"] == true))
         }
         unread = kept
         current = (saved["current"] as? String)?.takeIf { index(it) != null }
@@ -193,7 +202,10 @@ class InstanceHost(
             mapOf(
                 "version" to VERSION,
                 "instances" to
-                    instances.map { mapOf("origin" to it.origin, "user" to it.user?.json, "expired" to it.expired) } + unread,
+                    instances.map { entry ->
+                        val saved = mapOf("origin" to entry.origin, "user" to entry.user?.json, "expired" to entry.expired)
+                        if (entry.signingOut) saved + ("signingOut" to true) else saved
+                    } + unread,
                 "current" to current,
             )
         return storage.saveRecords(Json.stringify(saved).toByteArray())
@@ -233,7 +245,7 @@ class InstanceHost(
     fun session(origin: String): Pair<String, HostUser>? {
         if (origin in signingOutOf) return null
         val entry = index(origin)?.let { instances[it] } ?: return null
-        if (entry.expired) return null
+        if (entry.expired || entry.signingOut) return null
         val user = entry.user ?: return null
         val token = storage.token(origin)?.takeIf { SessionToken.isValid(it) } ?: return null
         return token to user
@@ -260,22 +272,38 @@ class InstanceHost(
         storage.setToken(null, origin)
         entry.expired = true
         persist()
+        delegate?.expired(origin)
         return true
     }
 
+    /** Instances whose sign-out the app stopped in: the launch ends them. */
+    val interruptedSignOuts: List<String>
+        get() = instances.filter { it.signingOut }.map { it.origin }
+
     /**
-     * Signs out of [origin] as `session.signOut` does: [first] (what the
-     * session's Apps kept goes), then the push registration, then the
-     * session on the instance (offline, it forgets the session anyway). The
-     * instance stays saved, signed out. From the start no engine gets the
-     * session ([session] answers null), so a screen rebuilt meanwhile starts
-     * the picker, not an engine whose Apps the sign-out would miss.
+     * Signs out of [origin] as `session.signOut` does: [first] (the App
+     * sessions end and what their Apps saved is moved aside), then the push
+     * registration, then the session on the instance (offline, it forgets
+     * the session anyway). The instance stays saved, signed out. From the
+     * start no engine gets the session ([session] answers null), so a screen
+     * rebuilt meanwhile starts the picker, not an engine whose Apps the
+     * sign-out would miss. The start is saved before [first], so an app that
+     * stops on the way comes back signed out, and its launch ends the
+     * sign-out: never signed in with what the Apps saved moved aside. Where
+     * the start could not be saved, [first] is told to move nothing aside.
      */
-    suspend fun signOut(origin: String, first: suspend () -> Unit = {}): Unit =
+    suspend fun signOut(origin: String, first: suspend (moveAside: Boolean) -> Unit = {}): Unit =
         leave(origin) {
             signingOutOf.add(origin)
+            // A sign-in under way would clear the mark below with its approval while [first] runs.
+            attempt?.takeIf { it.origin == origin }?.let { cancelSignIn(it.id) }
+            val marked =
+                index(origin)?.let { instances[it] }?.let { entry ->
+                    entry.signingOut = true
+                    persist()
+                } ?: false
             try {
-                first()
+                first(marked)
                 signingOut(origin)
             } finally {
                 signingOutOf.remove(origin)
@@ -287,10 +315,14 @@ class InstanceHost(
         attempt?.takeIf { it.origin == origin }?.let { cancelSignIn(it.id) }
         // One the device cannot read now (the Keystore failed) cannot be revoked, but it is forgotten all the same.
         val token = storage.token(origin)
-        if (token != null) {
+        try {
             delegate?.willSignOut(origin, token)
-            client.revoke(origin, token, REVOKE_DEADLINE)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The app logged it; the session goes all the same.
         }
+        if (token != null) client.revoke(origin, token, REVOKE_DEADLINE)
         // A session saved while the instance answered goes too.
         storage.token(origin)?.takeIf { it != token }?.let { late -> background { client.revoke(origin, late) } }
         storage.setToken(null, origin)
@@ -300,13 +332,14 @@ class InstanceHost(
         val entry = index(origin)?.let { instances[it] } ?: return
         entry.user = null
         entry.expired = false
+        entry.signingOut = false
         persist()
     }
 
     // The picker's calls
 
     private fun shown(entry: Entry): Map<String, Any?> {
-        val signedIn = storage.token(entry.origin) != null && !entry.expired
+        val signedIn = storage.token(entry.origin) != null && !entry.expired && !entry.signingOut
         return mapOf("origin" to entry.origin, "user" to if (signedIn) entry.user?.json else null, "expired" to entry.expired)
     }
 
@@ -504,14 +537,19 @@ class InstanceHost(
             return ended(id, "failed")
         }
         val before = Triple(entry.user, entry.expired, instances.toList())
+        val wasSigningOut = entry.signingOut
         val wasCurrent = current
         entry.user = user
         entry.expired = false
+        // A sign-out that stopped short (its scope ended, its clean-up failed): this session replaces
+        // the one it left, whose token the sign-in retired above.
+        entry.signingOut = false
         use(origin)
         // A session the list does not name would be lost at the next launch: given back, the saved one kept.
         if (!persist()) {
             entry.user = before.first
             entry.expired = before.second
+            entry.signingOut = wasSigningOut
             instances.clear()
             instances.addAll(before.third)
             current = wasCurrent

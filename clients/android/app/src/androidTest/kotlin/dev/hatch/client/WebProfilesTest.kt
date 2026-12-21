@@ -5,11 +5,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
-import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,7 +32,8 @@ class WebProfilesTest {
     @Test
     fun endingASessionSignsItsProfileOut() {
         assumeTrue(onMain { WebProfiles.supported })
-        val name = onMain { WebProfiles.create(File(instrumentation.targetContext.applicationInfo.dataDir)) }
+        assertTrue(runBlocking { WebProfiles.ready(instrumentation.targetContext) })
+        val name = onMain { WebProfiles.create() }
         val stored = CountDownLatch(1)
         onMain {
             val view = WebView(instrumentation.targetContext)

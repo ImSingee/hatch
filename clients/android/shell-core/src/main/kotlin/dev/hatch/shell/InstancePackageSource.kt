@@ -62,6 +62,8 @@ class InstanceAppSource(
     private val executor: Executor,
     private val answerMillis: Long = 30_000,
     private val downloadMillis: Long = 120_000,
+    /** How long a download waits to connect: what removing the instance waits at most for one under way. */
+    private val connectMillis: Long = 15_000,
 ) : AppPackageSource {
     private suspend fun <T> call(timeoutMillis: Long, body: (PlatformClient) -> T): T =
         blocking(executor, timeoutMillis) { cancellation -> body(PlatformClient(origin, { token }, transport.cancelledBy(cancellation))) }
@@ -72,7 +74,7 @@ class InstanceAppSource(
 
     /** Returns only once nothing writes [file] any more, even when its caller gave up. */
     override suspend fun download(appId: String, file: File): AppPackageInfo =
-        blockingToEnd(executor, downloadMillis) { cancellation ->
+        blockingToEnd(executor, downloadMillis, connectMillis) { cancellation ->
             PlatformClient(origin, { token }, transport.cancelledBy(cancellation)).downloadPackage(appId, file, Sha256Hasher())
         }
 

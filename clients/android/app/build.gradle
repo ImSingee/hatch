@@ -61,10 +61,16 @@ android {
 
     buildTypes {
         debug {
-            // A development build of its own, beside the Release app.
+            // A development build of its own, beside the Release app: its own
+            // scheme too, so it never takes the Expo app's `hatch:` links.
             applicationIdSuffix '.next.dev'
+            manifestPlaceholders = [hatchScheme: 'hatch-next-dev']
+            buildConfigField 'String', 'URL_SCHEME', '"hatch-next-dev"'
         }
         release {
+            // Release replaces the Expo app on the device, links included.
+            manifestPlaceholders = [hatchScheme: 'hatch']
+            buildConfigField 'String', 'URL_SCHEME', '"hatch"'
             minifyEnabled false
             signingConfig signingConfigs.release
         }

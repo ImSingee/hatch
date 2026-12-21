@@ -42,9 +42,9 @@ class WebHandoff private constructor(val consumeUrl: String, val completionUrl: 
 /**
  * What a web App's view does with a navigation: a port of the Mobile app's
  * rules (`mobile/src/core/surface-navigation.ts`), as the iOS client has
- * them (`clients/ios/HatchShellCore`, `WebSurface`), for a view that opens
- * no Hatch page itself, so the instance's pages outside the App and `hatch:`
- * links stay put. Addresses are read by hand, as the instance resolves them,
+ * them (`clients/ios/HatchShellCore`, `WebSurface`). A `hatch:` link the
+ * page follows opens in the app, never through the system and back; the
+ * instance's pages outside the App stay put. Addresses are read by hand, as the instance resolves them,
  * and anything unreadable is refused.
  */
 class WebSurface(
@@ -64,6 +64,9 @@ class WebSurface(
 
         /** Only this address goes to the system, which opens the browser or the app that owns its scheme. */
         data class External(val url: String) : Decision()
+
+        /** A `hatch:` link to a page the platform UI shows, which the app opens itself. */
+        data class Link(val url: String) : Decision()
     }
 
     enum class NavigationType {
@@ -138,8 +141,20 @@ class WebSurface(
     }
 
     private fun leave(value: String): Decision {
-        if (!signedIn || value.startsWith("hatch:", ignoreCase = true)) return Decision.Block
-        return externalUrl(value)?.let { Decision.External(it) } ?: Decision.Block
+        if (!signedIn) return Decision.Block
+        if (!HatchLinks.isLink(value)) return externalUrl(value)?.let { Decision.External(it) } ?: Decision.Block
+        // The link grammar decides what a link is (java.net.URI refuses `hatch:` and `hatch://app/x##y`);
+        // like any address leaving the view, it never carries the handoff ticket.
+        if (carriesTicket(value)) return Decision.Block
+        // A page the app has no screen for stays where it is: the system browser has no session there.
+        val link = HatchLinks.parse(value, allowLoopbackHttp = origin.startsWith("http://")) ?: return Decision.Block
+        return if (HatchLinks.hasScreen(link.path)) Decision.Link(value) else Decision.Block
+    }
+
+    /** Whether [value] carries the handoff ticket, however its ASCII is escaped (one it cannot read does). */
+    private fun carriesTicket(value: String): Boolean {
+        val text = decodeAscii(value) ?: return true
+        return ticket.isNotEmpty() && text.contains(ticket)
     }
 
     /**
@@ -154,7 +169,7 @@ class WebSurface(
         if (scheme in DOCUMENT_SCHEMES) return null
         val web = scheme == "https" || scheme == "http"
         if (web && (uri.rawUserInfo != null || authority(value)?.credentials != false)) return null
-        val text = decodeAscii(value) ?: return null
+        if (carriesTicket(value)) return null
         if (web) {
             val host = hostIdentity(value)
             if (host != null && host == hostIdentity(origin)) {
@@ -163,7 +178,6 @@ class WebSurface(
                 if (normalized == HANDOFF_PREFIX.dropLast(1) || normalized.startsWith(HANDOFF_PREFIX)) return null
             }
         }
-        if (ticket.isNotEmpty() && text.contains(ticket)) return null
         return value
     }
 

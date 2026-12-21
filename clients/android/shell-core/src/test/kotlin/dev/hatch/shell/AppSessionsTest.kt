@@ -38,6 +38,17 @@ class AppSessionsTest {
         override fun visibilityChanged(visible: Boolean) {
             visibility += visible
         }
+
+        val units = mutableListOf<WidgetUnits>()
+        val refreshes = mutableListOf<String>()
+
+        override fun widgetUnits(units: WidgetUnits) {
+            this.units += units
+        }
+
+        override fun widgetRefresh(requestId: String) {
+            refreshes += requestId
+        }
     }
 
     class Slot : AppSurfaceSlot {
@@ -50,7 +61,9 @@ class AppSessionsTest {
     class Launcher : AppSessionLauncher {
         val launched = mutableListOf<AppOpenRequest>()
         val runners = mutableListOf<Runner>()
-        val ends = mutableListOf<(String) -> Unit>()
+        val events = mutableListOf<AppSessionEvents>()
+        val ends: List<(String) -> Unit>
+            get() = events.map { it.end }
         var failure: AppOpenFailure? = null
 
         /** The runner ends with this reason before its launch returns (its page crashed as it loaded). */
@@ -59,24 +72,25 @@ class AppSessionsTest {
         /** Holds every launch until it completes. */
         var gate: CompletableDeferred<Unit>? = null
 
-        override suspend fun launch(request: AppOpenRequest, end: (String) -> Unit): AppSessionRunner {
+        override suspend fun launch(request: AppOpenRequest, events: AppSessionEvents): AppSessionRunner {
             launched += request
             gate?.await()
             failure?.let { throw it }
             return Runner(request.appId).also {
                 runners += it
-                ends += end
-                endWhileStarting?.let(end)
+                this.events += events
+                endWhileStarting?.let(events.end)
             }
         }
     }
 
     private val launcher = Launcher()
     private val closed = mutableListOf<Pair<String, String>>()
+    private val sent = mutableListOf<Pair<String, Map<String, Any?>>>()
     private var clock = 1_000_000L
 
     private fun TestScope.sessions(limit: Int = 3) =
-        AppSessions(launcher, limit, backgroundScope, { id, reason -> closed += id to reason }, now = { clock })
+        AppSessions(launcher, limit, backgroundScope, { id, reason -> closed += id to reason }, { event, data -> sent += event to data }, now = { clock })
 
     private fun id(answer: Map<String, Any?>) = answer["sessionId"] as? String
 
@@ -132,8 +146,8 @@ class AppSessionsTest {
         launcher.failure = AppOpenFailure(AppOpenFailure.UNTRUSTED_PACKAGE, "revoked: k1")
         assertEquals("untrusted_package", code(sessions.open(AppOpenRequest("a1"))))
         assertTrue(sessions.sessionIds.isEmpty())
-        // Desk widgets run from a later version.
-        assertEquals("unsupported_runtime", code(sessions.open(AppOpenRequest("a1", surface = "widget:w1"))))
+        // A surface the contract does not name.
+        assertEquals("unsupported_runtime", code(sessions.open(AppOpenRequest("a1", surface = "glance"))))
         assertEquals(1, launcher.launched.size)
     }
 
@@ -191,12 +205,12 @@ class AppSessionsTest {
                 val gate = CompletableDeferred<Unit>()
                 val runner = Runner("a1")
 
-                override suspend fun launch(request: AppOpenRequest, end: (String) -> Unit): AppSessionRunner {
+                override suspend fun launch(request: AppOpenRequest, events: AppSessionEvents): AppSessionRunner {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() }
                     return runner
                 }
             }
-        val sessions = AppSessions(stubborn, 3, backgroundScope, { id, reason -> closed += id to reason }, now = { clock })
+        val sessions = AppSessions(stubborn, 3, backgroundScope, { id, reason -> closed += id to reason }, { _, _ -> }, now = { clock })
         val opened = backgroundScope.async { sessions.open(AppOpenRequest("a1")) }
         runCurrent()
         sessions.endAll(AppSessions.Reason.SIGNED_OUT)
@@ -352,8 +366,92 @@ class AppSessionsTest {
         assertEquals(listOf<Any>("dark", "light"), launcher.runners[0].themes)
     }
 
+    private fun widget(appId: String, placement: String, w: Int = 4, h: Int = 3) =
+        AppOpenRequest(appId, appId, appId, "native", "widget:counter", widget = WidgetOpen("counter", placement, WidgetUnits.of(w, h)!!))
+
+    /**
+     * Desk widgets (1.2): one session per placement, counted apart from the
+     * App sessions, so they never evict an App or end in the background; at
+     * [AppSessions.WIDGET_LIMIT] a further widget answers `too_many`.
+     */
+    @Test
+    fun widgetsRunPerPlacementApartFromTheAppLimit() = runTest {
+        val sessions = sessions(limit = 1)
+        val app = id(sessions.open(AppOpenRequest("a1")))!!
+        val p1 = id(sessions.open(widget("a1", "p1")))!!
+        val p2 = id(sessions.open(widget("a1", "p2")))!!
+        assertEquals(p1, id(sessions.open(widget("a1", "p1"))))
+        assertEquals(3, setOf(app, p1, p2).size)
+        assertTrue(closed.isEmpty())
+        sessions.setBackgroundMinutes(1)
+        sessions.setAppActive(false)
+        clock += 120_000
+        sessions.refreshVisibility()
+        assertEquals(listOf(app), closed.map { it.first })
+        assertFalse(launcher.runners[1].stopped)
+        for (index in 3..AppSessions.WIDGET_LIMIT) assertNotNull(id(sessions.open(widget("a1", "p$index"))))
+        assertEquals("too_many", code(sessions.open(widget("a1", "p99"))))
+        sessions.close(p2)
+        assertNotNull(id(sessions.open(widget("a1", "p99"))))
+        // A sign-out ends widgets too.
+        sessions.endAll(AppSessions.Reason.SIGNED_OUT)
+        assertTrue(launcher.runners.all { it.stopped })
+    }
+
+    /** A Desk that opens more widgets at once than run gets `too_many` for the extra ones only, while the others still start. */
+    @Test
+    fun widgetsOpenedTogetherPastTheLimitRefuseOnlyTheExtraOnes() = runTest {
+        val sessions = sessions()
+        launcher.gate = CompletableDeferred()
+        val opens = (0..AppSessions.WIDGET_LIMIT).map { index -> backgroundScope.async { sessions.open(widget("a1", "p$index")) } }
+        runCurrent()
+        launcher.gate!!.complete(Unit)
+        val answers = opens.map { it.await() }
+        assertEquals(1, answers.count { code(it) == "too_many" })
+        assertEquals(AppSessions.WIDGET_LIMIT, answers.mapNotNull(::id).size)
+    }
+
+    /** The UI's posts reach only the widget session they name, and the widget's reports go back as `widgets.*` events with its session id. */
+    @Test
+    fun widgetPostsAndReportsGoToTheirSession() = runTest {
+        val sessions = sessions()
+        val app = id(sessions.open(AppOpenRequest("a1")))!!
+        val w = id(sessions.open(widget("a1", "p1")))!!
+        sessions.widgetUnits(w, WidgetUnits.of(8, 2)!!)
+        sessions.widgetUnits(app, WidgetUnits.of(8, 2)!!)
+        sessions.widgetRefresh(w, "r1")
+        sessions.widgetRefresh("gone", "r2")
+        assertEquals(listOf(WidgetUnits.of(8, 2)), launcher.runners[1].units)
+        assertEquals(listOf("r1"), launcher.runners[1].refreshes)
+        assertTrue(launcher.runners[0].units.isEmpty())
+        val events = launcher.events[1]
+        events.widget(WidgetReport.Started)
+        events.widget(WidgetReport.Refreshable(true))
+        events.widget(WidgetReport.Refreshed("r1", false))
+        launcher.events[0].navigate("notes", "/n/1")
+        assertEquals(
+            listOf("hatch.host.widgets.started", "hatch.host.widgets.refreshable", "hatch.host.widgets.refreshed", "hatch.host.apps.navigate"),
+            sent.map { it.first },
+        )
+        assertEquals(true, sent[1].second["supported"])
+        assertEquals(mapOf("sessionId" to w, "requestId" to "r1", "ok" to false), sent[2].second)
+        assertEquals(mapOf("sessionId" to app, "slug" to "notes", "route" to "/n/1"), sent[3].second)
+        // An ended session reports nothing more.
+        sessions.close(app)
+        launcher.events[0].navigate("notes", "")
+        sessions.close(w)
+        events.widget(WidgetReport.Started)
+        assertEquals(4, sent.size)
+    }
+
     @Test
     fun readsWhatTheUiSendsAndRefusesWhatItCouldNot() {
+        assertEquals(
+            WidgetOpen("counter", "01maa9", WidgetUnits.of(4, 3)!!),
+            AppOpenRequest.read(
+                mapOf("appId" to "a1", "surface" to "widget:counter", "route" to "", "widget" to mapOf("instanceId" to "01maa9", "units" to mapOf("w" to 4.0, "h" to 3L)))
+            )?.widget,
+        )
         assertEquals(AppOpenRequest("a1", route = "/x"), AppOpenRequest.read(mapOf("appId" to "a1", "route" to "/x")))
         assertEquals(
             AppOpenRequest("a1", slug = "notes", name = "Notes", runtime = "web"),
@@ -368,6 +466,12 @@ class AppSessionsTest {
                 mapOf("appId" to "a1", "route" to 3),
                 mapOf("appId" to "a1", "slug" to "s".repeat(192)),
                 mapOf("appId" to "a1", "route" to "é".repeat(2049)),
+                mapOf("appId" to "a1", "surface" to "widget:counter"),
+                mapOf("appId" to "a1", "surface" to "widget:../x", "widget" to mapOf("instanceId" to "p", "units" to mapOf("w" to 4, "h" to 3))),
+                mapOf("appId" to "a1", "surface" to "widget:c", "widget" to mapOf("instanceId" to "../p", "units" to mapOf("w" to 4, "h" to 3))),
+                mapOf("appId" to "a1", "surface" to "widget:c", "widget" to mapOf("instanceId" to "p", "units" to mapOf("w" to 13, "h" to 3))),
+                mapOf("appId" to "a1", "surface" to "widget:c", "widget" to mapOf("instanceId" to "p", "units" to mapOf("w" to 4.5, "h" to 3))),
+                mapOf("appId" to "a1", "surface" to "widget:c", "widget" to mapOf("instanceId" to "p", "units" to mapOf("w" to true, "h" to 3))),
             )) {
             assertNull(AppOpenRequest.read(input), "$input")
         }

@@ -3,6 +3,7 @@ package dev.hatch.client
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
@@ -38,7 +39,11 @@ import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -49,14 +54,16 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 object WebProfiles {
     private const val PREFIX = "hatch-web-"
-    private var swept = false
+    private val sweeping = Mutex()
+    @Volatile private var swept = false
 
     /** Whether this device's WebView keeps profiles apart; without it no web App opens. */
     val supported: Boolean
         get() = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
 
-    fun create(dataDirectory: File): String {
-        sweep(dataDirectory)
+    /** A new profile for a session; only once [ready] answered true. */
+    fun create(): String {
+        check(swept) { "What web Apps left is not deleted yet." }
         val name = PREFIX + UUID.randomUUID()
         ProfileStore.getInstance().getOrCreateProfile(name)
         return name
@@ -64,37 +71,47 @@ object WebProfiles {
 
     /**
      * Ends the browser session of [name], whose view is gone: its cookies
-     * and storage go now. The profile itself is deleted by the next launch's
-     * sweep, as WebView holds on to a profile a view used until the process
-     * ends.
+     * and storage go now, the cookies from disk too (WebView keeps cookies
+     * on disk, its session cookie among them, until it writes them out). The
+     * profile itself is deleted by the next launch's sweep, as WebView
+     * holds on to a profile a view used until the process ends.
      */
     fun end(name: String) {
         val profile = ProfileStore.getInstance().getProfile(name) ?: return
-        profile.cookieManager.removeAllCookies(null)
+        val cookies = profile.cookieManager
+        cookies.removeAllCookies { cookies.flush() }
         profile.webStorage.deleteAllData()
     }
 
     /**
      * Deletes what web App sessions of an earlier launch left (the app
-     * stopped while they ran, or WebView still held their profiles), once
-     * per launch and before this launch's first profile: the app does it
-     * as soon as its first screen is idle, and a web App open does it
-     * first. Their directories go whether WebView recorded them or not
-     * ([WebProfileDirectories]); WebView starts only when there were some,
-     * to forget their names. A WebView that cannot start (missing, being
-     * updated) keeps the names, which point at nothing.
+     * stopped while they ran, or WebView still held their profiles), before
+     * this launch's first profile: the app does it as soon as its first
+     * screen is idle, and a web App open waits for it. Their directories
+     * go, in the data and the cache, whether WebView recorded them or not
+     * ([WebProfileDirectories]), off the main thread; WebView starts only
+     * when there were some, to forget their names. A WebView that cannot
+     * start (missing, being updated) keeps the names, which point at
+     * nothing. False while some directory is still there: no web App opens
+     * then, and the next open tries again.
      */
-    fun sweep(dataDirectory: File) {
-        if (swept) return
-        swept = true
-        val left =
-            try {
-                WebProfileDirectories.clear(File(dataDirectory, "app_webview"))
-            } catch (error: IOException) {
-                Log.w(TAG, "could not delete what web Apps left", error)
-                true
+    suspend fun ready(context: Context): Boolean =
+        sweeping.withLock {
+            if (swept) return@withLock true
+            val cleared =
+                withContext(Dispatchers.IO) {
+                    WebProfileDirectories.clear(File(context.applicationInfo.dataDir, "app_webview"), File(context.cacheDir, "WebView"))
+                }
+            if (cleared.left.isNotEmpty()) {
+                Log.w(TAG, "could not delete what web Apps left: ${cleared.left}")
+                return@withLock false
             }
-        if (!left) return
+            if (cleared.found) withContext(Dispatchers.Main) { forget() }
+            swept = true
+            true
+        }
+
+    private fun forget() {
         try {
             if (!supported) return
             for (name in ProfileStore.getInstance().allProfileNames) {
@@ -132,8 +149,10 @@ class WebAppRunner(
     private val page: String,
     private val end: (String) -> Unit,
     private val openOutside: (String) -> Unit,
+    /** Opens a `hatch:` link in the app. */
+    private val openLink: (String) -> Unit,
 ) : ShownRunner {
-    private val profile = WebProfiles.create(File(activity.applicationInfo.dataDir))
+    private val profile = WebProfiles.create()
     private val webView = WebView(activity)
     override val view: View
         get() = webView
@@ -243,6 +262,10 @@ class WebAppRunner(
                 openOutside(decision.url)
                 false
             }
+            is Decision.Link -> {
+                openLink(decision.url)
+                false
+            }
         }
 
     /**
@@ -323,7 +346,7 @@ class WebAppRunner(
     private fun landed(url: String) {
         if (stopped || !policy.signedIn) return
         when (policy.decideLanded(url)) {
-            Decision.Load, is Decision.External -> Unit
+            Decision.Load, is Decision.External, is Decision.Link -> Unit
             Decision.Expired -> ended(AppSessions.Reason.CLOSED)
             Decision.Block -> {
                 webView.stopLoading()
