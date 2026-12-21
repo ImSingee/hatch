@@ -3,6 +3,7 @@
  * and every size a step of the Tailwind scale or a token, so the host's
  * theme restyles them while the App runs.
  */
+import { safeArea } from 'nsh';
 import { byLook } from './env';
 import type { Align, Justify, Space, Tone } from './types';
 
@@ -93,6 +94,17 @@ export const TONE_TEXT: Record<Tone, string> = {
  * the radius scale, rows 48 points. macOS: a compact menu of translucent
  * material over the content (vibrancy), 24-point rows; Windows: Fluent's
  * flyout, 32-point rows. */
+/** The inline style of an overlay drawn across a phone (a menu's or a
+ * dialog's bottom sheet): its content keeps clear of the camera and the
+ * rounded corners when the phone is held sideways. From the surface's safe
+ * area, as the shell's panes: on iOS an overlay's own
+ * `env(safe-area-inset-left)` is 0. 0 where the window has no side insets
+ * (tablets, desktops), so an anchored popup is unchanged. */
+export function sheetSides(): { paddingLeft: number; paddingRight: number } {
+  const { left, right } = safeArea();
+  return { paddingLeft: left, paddingRight: right };
+}
+
 export const POPUP = byLook({
   web: 'rounded-(--radius-lg) border border-hairline bg-popover p-1.5 shadow-dock transition-all duration-150 ease-out',
   ios: 'rounded-(--radius-md) bg-popover py-1 shadow-window transition-all duration-150 ease-out',

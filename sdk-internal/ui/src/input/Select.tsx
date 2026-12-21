@@ -9,6 +9,7 @@ import {
   POPUP_ITEM,
   POPUP_ITEM_TEXT,
   POPUP_STARTING,
+  sheetSides,
 } from '../core/styles';
 import { Glyph } from '../icons/Icon';
 import { IconCheck, IconSearch, IconSelector, IconX } from '../icons/icons.gen';
@@ -114,6 +115,7 @@ export function Select(props: SelectProps): JSX.Element {
         class="self-stretch"
         offset={4}
         popupClass={`${POPUP} max-h-80`}
+        popupStyle={sheetSides()}
         popupStartingClass={POPUP_STARTING}
         popupEndingClass={POPUP_ENDING}
         backdropClass={BACKDROP}
@@ -185,6 +187,7 @@ export function Combobox(props: ComboboxProps): JSX.Element {
         prefix={<Glyph icon={IconSearch} size="md" color="muted-foreground" />}
         offset={4}
         popupClass={`${POPUP} max-h-80`}
+        popupStyle={sheetSides()}
         popupStartingClass={POPUP_STARTING}
         popupEndingClass={POPUP_ENDING}
         backdropClass={BACKDROP}

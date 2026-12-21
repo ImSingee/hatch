@@ -8,6 +8,7 @@ import {
   POPUP,
   POPUP_ENDING,
   POPUP_STARTING,
+  sheetSides,
 } from '../core/styles';
 import { Glyph } from '../icons/Icon';
 import {
@@ -132,6 +133,7 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
         class="self-stretch"
         offset={4}
         popupClass={`${POPUP} w-80 p-3`}
+        popupStyle={sheetSides()}
         popupStartingClass={POPUP_STARTING}
         popupEndingClass={POPUP_ENDING}
         backdropClass={BACKDROP}

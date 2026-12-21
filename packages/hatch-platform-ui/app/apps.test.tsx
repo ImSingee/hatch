@@ -806,6 +806,9 @@ test("keeps the sections and an App beside clear of the window's side insets", a
   await phone.press('label:Apps');
   await phone.waitFor('text:Harvest log');
   await phone.longPress('text:Harvest log');
+  // The row's menu, a sheet across the screen, keeps its items clear too.
+  await phone.waitFor('label:Open beside');
+  expect(inside(phone.layout('label:Open beside')!, 932, 59, 59)).toBe(true);
   await phone.press('label:Open beside');
   await phone.waitUntil(() => attached(phone, 's1').length === 1);
   const half = phone.layout(`id:${attached(phone, 's1')[0]}`)!;
