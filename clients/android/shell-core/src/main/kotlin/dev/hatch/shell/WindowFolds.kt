@@ -100,18 +100,20 @@ object WindowFolds {
             listOf(region.width, region.height).all { it.isFinite() && it >= 0 && it <= MAX_POINTS }
 
     /**
-     * The display a window is on, as it stands: its size in pixels (the
-     * largest the window could be, WindowManager's maximum window metrics)
-     * and its rotation. Folding or unfolding a device moves the window to
-     * another display; turning it rotates this one.
+     * The display a window is on, as it stands: its size in pixels, the
+     * largest the window could be (WindowManager's maximum window metrics).
+     * Folding or unfolding a device moves the window to another display, and
+     * a quarter turn swaps the width and height. A half turn keeps the size:
+     * WindowManager need not report the folds again when they stay where
+     * they were, so the folds reported before stand.
      */
-    data class Display(val width: Int, val height: Int, val rotation: Int)
+    data class Display(val width: Int, val height: Int)
 
     /**
      * The display's folds ([T], WindowManager's `FoldingFeature`s) as it
      * reported them last, for the display it was then. WindowManager
      * reports the folds a moment after the device folded, unfolded or
-     * turned, while the app already lays out for the display it is on now:
+     * turned a quarter, while the app already lays out for the display it is on now:
      * until it reports again, the folds it reported before are another
      * display's, and this one has none to tell. A window that only changes
      * size or moves on the same display keeps its folds, which WindowManager

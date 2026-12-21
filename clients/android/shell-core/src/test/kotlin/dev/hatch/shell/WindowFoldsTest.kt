@@ -111,9 +111,9 @@ class WindowFoldsTest {
      */
     @Test
     fun foldsReportedForAnotherDisplayAreNotTold() {
-        val inner = WindowFolds.Display(2208, 1840, rotation = 0)
-        val outer = WindowFolds.Display(1080, 2092, rotation = 0)
-        val turned = WindowFolds.Display(1840, 2208, rotation = 1)
+        val inner = WindowFolds.Display(2208, 1840)
+        val outer = WindowFolds.Display(1080, 2092)
+        val turned = WindowFolds.Display(1840, 2208)
         val features = WindowFolds.Features<WindowFolds.Region>()
         val reporter = WindowFolds.Reporter()
         reporter.hello(contractMinor = 7)
@@ -127,6 +127,7 @@ class WindowFoldsTest {
         features.reported(listOf(flat), inner)
         assertNotNull(reporter.read(features.current(inner)))
         assertEquals(emptyList(), features.current(turned))
-        assertEquals(emptyList(), features.current(inner.copy(rotation = 2)))
+        // A half turn keeps the display's size, and WindowManager need not report again.
+        assertEquals(listOf(flat), features.current(WindowFolds.Display(2208, 1840)))
     }
 }
