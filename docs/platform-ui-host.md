@@ -1261,7 +1261,10 @@ The screens keep clear of the window's left and right safe area (a
 phone's camera held sideways, the Duo's status bar along one side of its
 open display): the UI lays its panes out between them, from `safeArea`,
 and puts the fold in the panes' points. The top and bottom insets are
-each page's, whose bars reach under them.
+each page's, whose bars reach under them. The sheets drawn across a phone
+(a menu, a dialog) and the toasts keep the same sides, from the same
+numbers: on iOS an overlay's own `env(safe-area-inset-left)` and `-right`
+read 0.
 
 An App's details, as the Mobile app's App page shows them, are pushed from
 a pinned App's menu on the Desk and from an App's row menu: its icon, name
