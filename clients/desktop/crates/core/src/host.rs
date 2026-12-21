@@ -972,6 +972,11 @@ impl<S: Shell> Host<S> {
             self.state().store.keep_session_read(done);
         }
         let mut state = self.state();
+        // The read may have waited on the user while another engine took
+        // the window: a stopped picker's choice saves nothing.
+        if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
+            return error("stopped", "This screen was replaced.");
+        }
         if !state.store.contains(&origin) {
             return error("not_found", "Not saved.");
         }

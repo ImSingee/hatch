@@ -677,6 +677,68 @@ fn selecting_asks_the_credential_store_without_the_lock() {
     assert_eq!(shell.last_start().role, Role::SignedIn { origin: b.into() });
 }
 
+/// A selection whose credential read outlasts its picker (another engine
+/// took the window meanwhile) saves nothing.
+#[test]
+fn a_selection_that_outlasts_its_picker_saves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("instances.json");
+    let (entered, reads) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let credentials = Arc::new(Waiting {
+        inner: MemoryCredentials::default(),
+        entered: Mutex::new(entered),
+        release: Mutex::new(released),
+    });
+    let (a, b) = ("https://a.example.com", "https://b.example.com");
+    let mut before = InstanceStore::open(Some(list.clone()), credentials.clone());
+    signed_in(b, "t2")(&mut before);
+    signed_in(a, "t1")(&mut before);
+    drop(before);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let shell = FakeShell::default();
+    let host = Host::new(
+        shell.clone(),
+        Instances::new("HatchDesktopTest/0"),
+        runtime.handle().clone(),
+        InstanceStore::open(Some(list.clone()), credentials.clone()),
+        HostInfo {
+            name: "Hatch".into(),
+            version: "0.0.0".into(),
+            platform: "test".into(),
+        },
+        None,
+    );
+    host.start(Role::Picker);
+    let picker = shell.last_start().id;
+    let (tx, rx) = mpsc::channel();
+    host.call(
+        picker,
+        INSTANCES_SELECT,
+        json!({ "origin": b }),
+        Box::new(move |answer| {
+            let _ = tx.send(answer);
+        }),
+    );
+    reads
+        .recv_timeout(Duration::from_secs(20))
+        .expect("b's session is read");
+    // Another picker takes the window while the read waits.
+    host.start(Role::Picker);
+    let replacing = shell.last_start().id;
+    release.send(()).unwrap();
+    let answer = rx.recv_timeout(Duration::from_secs(20)).unwrap().unwrap();
+    assert_eq!(answer["error"]["code"], "stopped");
+    assert_eq!(shell.last_start().id, replacing);
+    assert_eq!(host.state().store.current(), Some(a));
+    let next = InstanceStore::open(Some(list), Arc::new(MemoryCredentials::default()));
+    assert_eq!(next.current(), Some(a));
+}
+
 #[test]
 fn launching_asks_the_credential_store_without_the_lock() {
     let origin = "https://a.example.com";
