@@ -524,14 +524,19 @@ class InstanceHost(
             return ended(id, "failed")
         }
         val before = Triple(entry.user, entry.expired, instances.toList())
+        val wasSigningOut = entry.signingOut
         val wasCurrent = current
         entry.user = user
         entry.expired = false
+        // A sign-out that stopped short (its scope ended, its clean-up failed): this session replaces
+        // the one it left, whose token the sign-in retired above.
+        entry.signingOut = false
         use(origin)
         // A session the list does not name would be lost at the next launch: given back, the saved one kept.
         if (!persist()) {
             entry.user = before.first
             entry.expired = before.second
+            entry.signingOut = wasSigningOut
             instances.clear()
             instances.addAll(before.third)
             current = wasCurrent

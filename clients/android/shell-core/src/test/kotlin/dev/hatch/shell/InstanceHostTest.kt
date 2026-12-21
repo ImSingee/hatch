@@ -519,6 +519,32 @@ class InstanceHostTest {
         assertEquals(emptyList<String>(), host().interruptedSignOuts)
     }
 
+    /**
+     * A sign-out that ended without finishing (its scope stopped, its
+     * clean-up failed) leaves the instance signed out; signing in again
+     * brings a session that works now and at the next launch.
+     */
+    @Test
+    fun aSignInAfterAStoppedSignOutIsKept() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val signingOut = launch { host.signOut(origin) { CompletableDeferred<Unit>().await() } }
+        runCurrent()
+        signingOut.cancel()
+        runCurrent()
+        assertFailsWith<java.io.IOException> { host.signOut(origin) { throw java.io.IOException("disk") } }
+
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        signIn(host)
+        assertEquals("token-2", host.session(origin)?.first)
+        assertEquals(emptyList<String>(), host.interruptedSignOuts)
+        val launched = host()
+        assertEquals("token-2", launched.session(origin)?.first)
+        assertEquals(emptyList<String>(), launched.interruptedSignOuts)
+    }
+
     private fun holdRevoking(token: String): CompletableDeferred<Unit> {
         val gate = CompletableDeferred<Unit>()
         http.hold = { if (path(it) == "/api/auth/sign-out" && it.headers["authorization"] == "Bearer $token") gate.await() }
