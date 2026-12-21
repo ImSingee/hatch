@@ -82,7 +82,16 @@ class AppPackages(
         }
         underway += 1
         try {
-            return turns.getOrPut(appId) { Mutex() }.withLock { load(appId, app, source) }
+            val opened = turns.getOrPut(appId) { Mutex() }.withLock { load(appId, app, source) }
+            // Stopped while it opened (the engine stopped, a sign-out): closed here, not handed to a
+            // caller that will not run it.
+            try {
+                currentCoroutineContext().ensureActive()
+            } catch (cancelled: CancellationException) {
+                opened.pkg.close()
+                throw cancelled
+            }
+            return opened
         } catch (failure: AppOpenFailure) {
             throw failure
         } catch (cancelled: CancellationException) {
@@ -148,15 +157,26 @@ class AppPackages(
             }
         }
         val (file, live) = download(appId, app, packages, source)
-        try {
-            return Opened(open(file), live)
-        } catch (refused: PackageRefusedException) {
-            withContext(io) { file.delete() }
-            throw refused
+        val opened =
+            try {
+                open(file)
+            } catch (refused: PackageRefusedException) {
+                withContext(io) { file.delete() }
+                throw refused
+            }
+        // Only a build that opened replaces the ones cached before it (and what an earlier download left;
+        // loads of the App take turns, so no other is under way). Not cancellable and never failing the
+        // open: the opened package passes to the caller, which closes it if the load was stopped meanwhile.
+        // The way back from the IO dispatcher is not cancellable either (the outer turn keeps the caller's).
+        withContext(NonCancellable) {
+            withContext(io) {
+                runCatching { for (old in packages.listFiles().orEmpty()) if (old.name != file.name) old.delete() }
+            }
         }
+        return Opened(opened, live)
     }
 
-    /** Downloads the live package of [appId] into its directory, the only file kept there, and describes its deployment. */
+    /** Downloads the live package of [appId] into its directory and describes its deployment. */
     private suspend fun download(
         appId: String,
         app: AppDescription,
@@ -174,7 +194,6 @@ class AppPackages(
                 withContext(io) {
                     named.delete()
                     if (!target.renameTo(named)) throw IOException("Could not keep the package.")
-                    for (old in packages.listFiles().orEmpty()) if (old.name != named.name) old.delete()
                 }
                 // The package is the live one: describe that deployment.
                 if (downloaded.deploymentId == app.deploymentId) return named to app

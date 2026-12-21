@@ -1,6 +1,7 @@
 package dev.hatch.shell
 
 import java.net.URI
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -27,9 +28,15 @@ interface ShellServices {
 
     /**
      * The App sessions of [origin] ended and its account signs out: what its
-     * Apps saved on this device goes, before the session is forgotten.
+     * Apps saved on this device is moved aside, before the session is
+     * forgotten, and deleted afterwards in the background. A failure does
+     * not stop the sign-out.
      */
     suspend fun appsSignedOut(origin: String)
+
+    /** The push channel, if this build has one ([PushProvider]); without it `push` is not listed. */
+    val push: PushProvider?
+        get() = null
 }
 
 /**
@@ -69,8 +76,11 @@ class PlatformEngineHost(
      */
     var apps: AppSessions? = null
 
+    /** The optional capabilities this engine's host implements: push only with a provider. */
+    val implemented: Set<Capability> = implemented(push = services.push != null)
+
     /** The calls the engine may make: the app registers handlers for these only, and its grant names no other ([PlatformGrant]). */
-    val handled: List<HostCall> = handled(role)
+    val handled: List<HostCall> = handled(role, implemented)
 
     private val origin: String? = (role as? Role.SignedIn)?.origin
 
@@ -122,7 +132,7 @@ class PlatformEngineHost(
             HostCall.Hello -> {
                 val major = ((input["contract"] as? Map<*, *>)?.get("major") as? Number)?.toInt()
                 events.helloReceived(major)
-                HostContract.hello(role, IMPLEMENTED, "Hatch", hostVersion)
+                HostContract.hello(role, implemented, "Hatch", hostVersion)
             }
             HostCall.SessionGet -> origin?.let { instances.sessionAnswer(it) }
             HostCall.SessionExpired -> {
@@ -162,7 +172,10 @@ class PlatformEngineHost(
             // The flat envelope every App host call answers with (`docs/app-native-runtime.md`).
             HostCall.NavOpen -> mapOf("ok" to false, "code" to "unimplemented", "message" to "The platform UI opens Apps itself.")
             HostCall.AppsOpen -> {
-                val request = AppOpenRequest.read(input) ?: throw Refusal("apps.open needs an App id.")
+                // A request it cannot read names no App it can find, which the contract answers with `not_found`.
+                val request =
+                    AppOpenRequest.read(input)
+                        ?: return AppSessions.answer(AppOpenFailure(AppOpenFailure.NOT_FOUND, "apps.open needs { appId, slug, name, runtime }."))
                 apps?.open(request) ?: AppSessions.answer(AppOpenFailure.signedOut("No App runs here."))
             }
             HostCall.AppsAttach -> {
@@ -174,13 +187,34 @@ class PlatformEngineHost(
                 apps?.close(text(input, "sessionId"))
                 null
             }
-            HostCall.WidgetsUnits,
-            HostCall.WidgetsRefresh,
-            HostCall.CameraCapture,
-            HostCall.PushGet,
-            HostCall.PushSet,
-            HostCall.PushOpenSettings -> throw Refusal("${call.wire} is not handled here.")
+            HostCall.WidgetsUnits -> {
+                val units = WidgetUnits.read(input["units"]) ?: throw Refusal("widgets.units needs { sessionId, units }.")
+                apps?.widgetUnits(text(input, "sessionId"), units)
+                null
+            }
+            HostCall.WidgetsRefresh -> {
+                val requestId = text(input, "requestId")
+                apps?.widgetRefresh(text(input, "sessionId"), requestId)
+                null
+            }
+            HostCall.PushGet -> push().state(signedIn()).json
+            HostCall.PushSet -> {
+                val enabled = input["enabled"] as? Boolean ?: throw Refusal("push.set needs { enabled }.")
+                push().set(signedIn(), enabled).json
+            }
+            HostCall.PushOpenSettings -> mapOf("opened" to push().openSettings())
+            HostCall.CameraCapture -> throw Refusal("${call.wire} is not handled here.")
         }
+    }
+
+    private fun push(): PushProvider = services.push ?: throw Refusal("Push is not available in this app.")
+
+    private fun signedIn(): String = origin ?: throw Refusal("No session.")
+
+    /** The provider's state for this engine's instance changed: `push.changed`, to an engine that was given `push`. */
+    fun pushChanged(state: PushState) {
+        if (!running || origin == null || Capability.Push.wire !in HostContract.capabilities(role, implemented)) return
+        events.send(HostEvent.PushChanged.wire, state.json)
     }
 
     private fun text(input: Map<*, *>, key: String): String {
@@ -198,19 +232,31 @@ class PlatformEngineHost(
     }
 
     /**
-     * `session.signOut`: the App sessions (each with `apps.closed`
-     * `signed_out`) and what their Apps saved on the device, then the push
-     * registration and the session on the instance, then `session.changed`
-     * with null; the picker starts once the UI has the answer. Nothing the
-     * Apps saved outlives the session: the app stopping on the way leaves
-     * the account signed in.
+     * `session.signOut`, in the order of `docs/platform-ui-host.md` (1.4):
+     * the App sessions end (each with `apps.closed` `signed_out`), what
+     * their Apps saved on the device is moved aside, then the push
+     * registration and the session on the instance go, then
+     * `session.changed` with null; the picker starts once the UI has the
+     * answer. The app stopping on the way leaves the account either signed
+     * in with its Apps' data, or signed out with data the next launch deletes.
      */
     private suspend fun signOut(): Map<String, Any?> {
         val origin = origin ?: return mapOf("signedOut" to false)
-        instances.signOut(origin) {
+        instances.signOut(origin) { moveAside ->
             // Ended already if the engine stopped meanwhile.
             apps?.endAll(AppSessions.Reason.SIGNED_OUT)
-            services.appsSignedOut(origin)
+            // The start of the sign-out could not be saved: what the Apps kept stays under the
+            // account (an app stopped before the forget comes back signed in, with it).
+            if (!moveAside) return@signOut
+            // A failure here never keeps the session: what is left stays where
+            // only that account's next sign-in opens it, or goes at the next launch.
+            try {
+                services.appsSignedOut(origin)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The app logged it.
+            }
         }
         if (!running) return mapOf("signedOut" to true)
         events.send(HostEvent.SessionChanged.wire, null)
@@ -287,29 +333,26 @@ class PlatformEngineHost(
                 Capability.AppsOpen,
                 Capability.AppsAttach,
                 Capability.AppsClose,
+                Capability.Widgets,
                 Capability.SessionSignOut,
                 Capability.Theme,
                 Capability.Language,
                 Capability.Licenses,
                 Capability.Instances,
                 Capability.InstancesChoose,
+                Capability.Links,
             )
 
+        /** The optional capabilities, with `push` when a provider is plugged in. */
+        fun implemented(push: Boolean): Set<Capability> = if (push) IMPLEMENTED + Capability.Push else IMPLEMENTED
+
         /** Calls this host does not serve yet: no engine gets them, whatever its role, and `hello` lists no capability for them. */
-        val NOT_SERVED: Set<HostCall> =
-            setOf(
-                HostCall.WidgetsUnits,
-                HostCall.WidgetsRefresh,
-                HostCall.CameraCapture,
-                HostCall.PushGet,
-                HostCall.PushSet,
-                HostCall.PushOpenSettings,
-            )
+        val NOT_SERVED: Set<HostCall> = setOf(HostCall.CameraCapture)
 
         private val OPENABLE = setOf("https", "http", "mailto", "tel")
 
-        /** The calls an engine of [role] may make. */
-        fun handled(role: Role): List<HostCall> =
-            HostCall.entries.filter { it !in NOT_SERVED && HostContract.allows(it, role, IMPLEMENTED) }
+        /** The calls an engine of [role] may make, given what its host [implemented]. */
+        fun handled(role: Role, implemented: Set<Capability> = IMPLEMENTED): List<HostCall> =
+            HostCall.entries.filter { it !in NOT_SERVED && HostContract.allows(it, role, implemented) }
     }
 }

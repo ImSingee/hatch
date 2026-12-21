@@ -59,10 +59,17 @@ suspend fun <T> blocking(executor: Executor, timeoutMillis: Long, call: (HttpCan
  * coroutine or [timeoutMillis] passing cuts off the requests [call] makes;
  * unlike it, the coroutine returns only once [call] itself ended, so
  * nothing it writes comes after its caller gave up (and, say, deleted the
- * directory it writes in).
+ * directory it writes in). A cancel cannot cut off a connection still being
+ * made, so its requests wait to connect only until [connectMillis] passed:
+ * giving up waits no longer than that.
  */
-suspend fun <T> blockingToEnd(executor: Executor, timeoutMillis: Long, call: (HttpCancellation) -> T): T {
-    val cancellation = HttpCancellation()
+suspend fun <T> blockingToEnd(
+    executor: Executor,
+    timeoutMillis: Long,
+    connectMillis: Long = timeoutMillis,
+    call: (HttpCancellation) -> T,
+): T {
+    val cancellation = HttpCancellation(System.nanoTime() + connectMillis * 1_000_000)
     val done = CompletableDeferred<Result<T>>()
     executor.execute { done.complete(runCatching { call(cancellation) }) }
     val answer =

@@ -49,6 +49,8 @@ class PlatformEngineHostTest {
             languages.add(language)
         }
 
+        override var push: PushProvider? = null
+
         val appsSignedOut = mutableListOf<String>()
         var onAppsSignedOut: () -> Unit = {}
 
@@ -130,16 +132,67 @@ class PlatformEngineHostTest {
         assertEquals("token-2", storage.tokens[origin])
     }
 
+    /** A push channel as one is plugged in: this device's state per instance, kept in memory. */
+    class Push : PushProvider {
+        val enabled = mutableMapOf<String, Boolean>()
+        var refusal: String? = null
+
+        override suspend fun state(origin: String): PushState = PushState(enabled[origin] == true, PushPermission.Granted)
+
+        override suspend fun set(origin: String, enabled: Boolean): PushAnswer {
+            refusal?.let { return PushAnswer.Failed(it, "Refused.") }
+            this.enabled[origin] = enabled
+            return PushAnswer.State(state(origin))
+        }
+
+        override suspend fun openSettings() = true
+
+        override suspend fun signedOut(origin: String, token: String) {
+            enabled.remove(origin)
+        }
+    }
+
+    /**
+     * Push (1.3) has no channel on Android yet: `hello` lists no `push`, so
+     * the UI says push is not available here, and the calls are refused. A
+     * provider plugged in serves them as the contract says.
+     */
+    @Test
+    fun pushIsListedOnlyWithAProvider() = runTest {
+        setUp()
+        val without = engine(Role.SignedIn(origin))
+        assertFalse("push" in (without.obj(HostCall.Hello)["capabilities"] as List<*>))
+        assertFalse(HostCall.PushGet in without.handled)
+        assertFailsWith<PlatformEngineHost.Refusal> { without.answer(HostCall.PushGet, null) }
+        assertFalse("hatch.host.push.get" in (Json.parse(PlatformGrant.narrowed(Repo.platformUi("capabilities.json").readBytes(), Role.SignedIn(origin), without.implemented)) as Map<*, *>)["host"] as List<*>)
+
+        val push = Push()
+        services.push = push
+        val with = engine(Role.SignedIn(origin))
+        assertTrue("push" in (with.obj(HostCall.Hello)["capabilities"] as List<*>))
+        assertFalse("push" in (engine(Role.Picker).obj(HostCall.Hello)["capabilities"] as List<*>))
+        assertTrue("hatch.host.push.set" in (Json.parse(PlatformGrant.narrowed(Repo.platformUi("capabilities.json").readBytes(), Role.SignedIn(origin), with.implemented)) as Map<*, *>)["host"] as List<*>)
+        assertEquals(mapOf("enabled" to false, "permission" to "granted"), with.answer(HostCall.PushGet, null))
+        assertEquals(mapOf("enabled" to true, "permission" to "granted"), with.answer(HostCall.PushSet, mapOf("enabled" to true)))
+        assertFailsWith<PlatformEngineHost.Refusal> { with.answer(HostCall.PushSet, mapOf("enabled" to "yes")) }
+        push.refusal = "permission_denied"
+        assertEquals("permission_denied", with.obj(HostCall.PushSet, mapOf("enabled" to true))["error"].obj()["code"])
+        assertEquals(mapOf("opened" to true), with.answer(HostCall.PushOpenSettings, null))
+        with.pushChanged(PushState(true, PushPermission.Denied))
+        assertEquals("hatch.host.push.changed" to mapOf("enabled" to true, "permission" to "denied"), events.sent.last())
+    }
+
     @Test
     fun eachRoleGetsOnlyItsOwnCalls() = runTest {
         setUp()
         val picker = engine(Role.Picker)
         val signedIn = engine(Role.SignedIn(origin))
         for (call in HostCall.entries) {
-            // Every call the grant names is served to some role, or listed as not served by this host yet.
+            // Every call the grant names is served to some role, or listed as
+            // not served by this host yet; push only with a provider.
             assertNotEquals(
                 call in picker.handled || call in signedIn.handled,
-                call in PlatformEngineHost.NOT_SERVED,
+                call in PlatformEngineHost.NOT_SERVED || call.capability == Capability.Push,
                 call.wire,
             )
             if (call.pickerOnly) assertFalse(call in signedIn.handled, call.wire)
@@ -152,7 +205,7 @@ class PlatformEngineHostTest {
         assertFailsWith<PlatformEngineHost.Refusal> { signedIn.answer(HostCall.InstancesList, null) }
         assertEquals(listOf("url.open", "language", "licenses", "instances"), picker.obj(HostCall.Hello)["capabilities"])
         assertEquals(
-            listOf("url.open", "apps.open", "apps.attach", "apps.close", "session.signOut", "theme", "language", "licenses", "instances.choose"),
+            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "instances.choose", "links"),
             signedIn.obj(HostCall.Hello)["capabilities"],
         )
         assertEquals("android", picker.obj(HostCall.Hello)["host"].obj()["platform"])
@@ -214,10 +267,11 @@ class PlatformEngineHostTest {
         assertEquals("package_unavailable", (engine.obj(HostCall.AppsOpen, mapOf("appId" to "a1", "slug" to "notes", "name" to "Notes", "runtime" to "native"))["error"] as Map<*, *>)["code"])
         val launcher = AppSessionsTest.Launcher()
         val closed = mutableListOf<Pair<String, String>>()
-        engine.apps = AppSessions(launcher, 3, backgroundScope, { id, reason -> closed += id to reason }, now = { 0L })
+        engine.apps = AppSessions(launcher, 3, backgroundScope, { id, reason -> closed += id to reason }, { _, _ -> }, now = { 0L })
         val opened = engine.obj(HostCall.AppsOpen, mapOf("appId" to "a1", "slug" to "notes", "name" to "Notes", "runtime" to "native"))
         val sessionId = assertNotNull(opened["sessionId"] as? String)
-        assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.AppsOpen, mapOf("slug" to "notes")) }
+        // A request the contract cannot read finds no App, as the contract answers it.
+        assertEquals("not_found", (engine.obj(HostCall.AppsOpen, mapOf("slug" to "notes"))["error"] as Map<*, *>)["code"])
         assertEquals(mapOf("attached" to false), engine.answer(HostCall.AppsAttach, mapOf("sessionId" to "other", "viewId" to "v1")))
         var whenForgotten: Triple<Boolean, Boolean, Role>? = null
         services.onAppsSignedOut = {
@@ -233,6 +287,58 @@ class PlatformEngineHostTest {
         assertEquals(listOf(sessionId to "signed_out"), closed)
         assertTrue(launcher.runners.single().stopped)
         assertEquals(listOf(origin), services.appsSignedOut)
+    }
+
+    /**
+     * Failing to move the Apps' data aside never keeps the session: the
+     * sign-out still drops the push registration, revokes and forgets it.
+     */
+    @Test
+    fun aSignOutWhoseAppDataFailedStillRevokesAndForgetsTheSession() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        services.onAppsSignedOut = { throw java.io.IOException("The disk failed.") }
+        assertEquals(true, engine.obj(HostCall.SessionSignOut)["signedOut"])
+        assertEquals(listOf(origin), delegate.signedOut)
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertNull(storage.tokens[origin])
+        assertEquals(listOf<Role>(Role.Picker), delegate.started)
+    }
+
+    /** The start of a sign-out could not be saved: its Apps still end, but what they kept is not moved aside. */
+    @Test
+    fun aSignOutWhoseStartCannotBeSavedLeavesTheAppDataInPlace() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        var moved = false
+        services.onAppsSignedOut = { moved = true }
+        storage.refusesRecords = true
+        assertEquals(true, engine.obj(HostCall.SessionSignOut)["signedOut"])
+        assertFalse(moved, "App data moved aside with no saved start")
+        assertEquals(listOf("token-1"), instance.revoked)
+        assertNull(storage.tokens[origin])
+    }
+
+    /** A widget's size and refresh reach its session; a size that is no whole number of units is refused. */
+    @Test
+    fun widgetPostsReachTheirSessionAndBadUnitsAreRefused() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val launcher = AppSessionsTest.Launcher()
+        engine.apps = AppSessions(launcher, 3, backgroundScope, { _, _ -> }, { _, _ -> }, now = { 0L })
+        val opened =
+            engine.obj(
+                HostCall.AppsOpen,
+                mapOf("appId" to "a1", "slug" to "notes", "name" to "Notes", "runtime" to "native", "surface" to "widget:count", "widget" to mapOf("instanceId" to "p1", "units" to mapOf("w" to 4, "h" to 2))),
+            )
+        val sessionId = assertNotNull(opened["sessionId"] as? String, "$opened")
+        for (units in listOf(mapOf("w" to 4.5, "h" to 2), mapOf("w" to 0, "h" to 2), mapOf("w" to 4), "4x2")) {
+            assertFailsWith<PlatformEngineHost.Refusal>("$units") { engine.answer(HostCall.WidgetsUnits, mapOf("sessionId" to sessionId, "units" to units)) }
+        }
+        engine.answer(HostCall.WidgetsUnits, mapOf("sessionId" to sessionId, "units" to mapOf("w" to 6, "h" to 3)))
+        engine.answer(HostCall.WidgetsRefresh, mapOf("sessionId" to sessionId, "requestId" to "r1"))
+        assertEquals(listOf(WidgetUnits.of(6, 3)), launcher.runners.single().units)
+        assertEquals(listOf("r1"), launcher.runners.single().refreshes)
     }
 
     @Test
@@ -409,7 +515,7 @@ class PlatformEngineHostTest {
         assertFalse(calls.any { call -> HostCall.entries.first { it.wire == call }.pickerOnly })
         assertTrue("hatch.host.instances.choose" in calls)
         assertTrue("hatch.host.apps.open" in calls)
-        assertFalse("hatch.host.widgets.units" in calls)
+        assertTrue("hatch.host.widgets.units" in calls)
         // Everything else is the built-in grant as it is.
         for (key in original.keys - setOf("network", "webview", "host")) {
             assertEquals(Json.stringify(original[key]), Json.stringify(signedIn[key]), key)

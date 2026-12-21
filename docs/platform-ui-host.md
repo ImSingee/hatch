@@ -512,16 +512,12 @@ foreground; on that return an overdue session ends before anything
 else, so none is told it is visible on its way out), `crashed` when a
 web view's page process dies, and `signed_out`. A runner that ends
 before its start finished never becomes a session: the open answers
-`package_unavailable`. Signing out ends the sessions and deletes what
-every account's Apps saved for the instance on the device (as the iOS
-host and the Mobile app do), before the session is forgotten: an app
-stopped on the way leaves the account signed in, never its data. A
-deletion that fails does not stop the sign-out. What it moved aside,
-where no account opens it, goes at the next launch. What it could not
-even move stays under that account's key, which only the same account's
-next sign-in opens, until the next sign-out or the instance's removal. From the
-start of a sign-out no engine gets the session, so a screen rebuilt
-meanwhile shows the picker rather than Apps the sign-out would miss. A
+`package_unavailable`. It signs out in the order of "Signing out" (1.4),
+for every account's App data on the instance (as the iOS host and the
+Mobile app keep it), so a screen rebuilt meanwhile shows the picker
+rather than Apps the sign-out would miss. Like the iOS host, it saves
+that a sign-out began before step 3 (moving nothing aside when it
+cannot), and its launch ends that sign-out. A
 removal that cannot delete all of the instance's files is refused, and
 the instance stays listed, signed out, to be removed again. A `native`
 App's host calls run on bounded executors of its session's own, sized as
@@ -538,14 +534,19 @@ and storage with no other view; a WebView without multi-profile support
 answers `unsupported_runtime`, and the UI offers the browser. The view
 signs in with a handoff of its own (it posts the ticket, as the Mobile
 app's web view does) and loads the App's page with `platform=android`.
-When the session ends its cookies and storage are cleared. WebView keeps
-a profile a view used for the rest of the process, so the profile itself
-is deleted at the next launch, as soon as the first screen is up (and
-before the first web App opens). Every profile directory goes then,
+When the session ends its cookies and storage are cleared, and the
+cookies written out at once. Unlike iOS, whose web views keep their data
+in memory only, WebView keeps a profile's cookies (the session's among
+them) and HTTP cache on disk, in the app's private storage, until they
+are cleared. WebView keeps a profile a view used for the rest of the
+process, so the profile itself is deleted at the next launch, as soon as
+the first screen is up, off the main thread, and a web App open waits
+for it. Every profile directory goes then, its HTTP cache too,
 including one WebView had not yet recorded (it records a profile some
 seconds after making its directory, and would give that directory to the
 next profile); WebView starts for that only when such a directory is
-there. Android's
+there. While a directory cannot be deleted, no web App opens
+(`unsupported_runtime`), and the next open tries again. Android's
 WebView does not report every navigation to the host: a POST and most
 navigations inside a frame reach no `shouldOverrideUrlLoading`. The host
 therefore answers every top-level request the navigation rules would not
@@ -555,8 +556,25 @@ follows the page's own CSP. `alert`, `confirm` and `prompt` show only
 while the view is on screen and on the App's own page, and are answered
 as cancelled otherwise; one on show is answered as cancelled when the
 App leaves the screen. A page's permission and location requests are
-denied. It answers an `apps.open` for a widget surface with
-`unsupported_runtime` until it serves contract 1.2.
+denied. A `hatch:` link the page follows (in place or to a new window)
+opens in the app when the platform UI has a screen for it, as on iOS, and
+nothing otherwise; the system never gets it.
+It runs `native` widgets as the iOS host does: an engine of their own each,
+with a 32 MB heap, a `Storage` per placement, up to 12 at once apart from
+the Apps' limit (`too_many` past them, counting widgets still starting),
+never evicted and never ended by the background minutes; `widgets.started`
+when a widget first reads the theme; `apps.navigate` for a `native`
+App's `hatch.nav.open`; `unsupported_runtime` for a `web` App's widget
+surface. It lists `links` (the `hatch:` scheme, `hatch-next-dev:` in a
+development build, and a web App's `hatch:` links) to a signed-in engine,
+with the iOS host's rules for another instance, one without a session
+and the one open kept for up to 5 minutes; a link that relaunches the
+app from recent apps opens nothing again. It lists no `push`: the
+channel is undecided (Firebase Cloud Messaging needs Google Play
+services). A provider plugged in (`PushProvider` in `shell-core`) makes
+the host list `push` to a signed-in engine, grant and serve its calls,
+drop the device's registration before each sign-out, and send
+`push.opened` through the same kept open as a link.
 
 ##### Desk widgets (1.2, capability `widgets`)
 
@@ -625,12 +643,27 @@ and a notification's link to an App open the same way.
 (`AuthService.CreateHandoff`): the view loads a page on the instance's
 origin that POSTs the ticket in a form (never in an address, with a
 `same-origin` referrer, as WebKit sends `Origin: null` under
-`no-referrer`), waits for the completion page, then loads the instance's
+`no-referrer`) once that page has loaded (Android's WebView reports no
+load for a page whose navigation began while the one before it was
+loading), waits for the completion page, then loads the instance's
 page of that one widget, `/mobile/widget/<dashboard>/<placement>#w=<w>&h=<h>`,
 which runs the widget's script as the Web Desk does. The view is
 `incognito` and kept from the handoff to the page, so the cookie stays in
 it alone; a new view has no cookie, so every view the Desk makes (a widget
-shown again, **Try again**) starts with a handoff of its own. The page and the view talk through DOM events of the page's
+shown again, **Try again**) starts with a handoff of its own. On
+Android, NSH's `incognito` keeps nothing apart: every such view stores
+into WebView's one default profile, and the handoff's cookie stays there
+after the view. The Android host keeps that profile to one account at a
+time. Before a signed-in engine of another account (or another instance)
+starts, it deletes every cookie and all storage there (WebView's
+`deleteBrowsingData`, which also takes Cache Storage and service workers;
+a WebView too old for it gets the older calls, which leave those), and
+starts the engine only once WebView reports none; when it cannot, the instance does
+not open, and choosing it tries again. With no signed-in engine running
+(at launch, and as the picker starts) it deletes them when their account
+is no longer signed in there, so a sign-out leaves no cookie, offline
+too. Web widgets of the instance the user switched away from lose what
+they stored. The page and the view talk through DOM events of the page's
 window: the view sends `hatch:widget-refresh` and `hatch:widget-units`
 `{ w, h }` by injected script, and the page reports
 `hatch:widget-state` `{ status, refreshable, refreshing }` (and keeps the
@@ -864,15 +897,30 @@ is not `null` wins over `signedOut`. The host owns the session, so the UI
 never calls the instance's sign-out itself. Me offers Sign out with this
 capability, once the user confirms. A host that signs out:
 
-1. drops this device's push registration (`UnregisterDevice`), as the
-   Mobile app does;
-2. revokes the session on the instance (`POST /api/auth/sign-out` with
-   the token);
-3. ends every App and widget session it runs for this engine, sending
+1. blocks at once: from here until the token is forgotten it gives no
+   engine the session, and no sign-in to the instance or App open
+   begins (a screen rebuilt meanwhile starts the picker);
+2. ends every App and widget session it runs for this engine, sending
    `apps.closed` with `signed_out` for each;
-4. forgets the token and sends `session.changed` with `null`;
+3. moves what Apps saved on this device for the instance (every
+   account's) aside in one rename, into `accounts-forgotten-*`, without
+   deleting it: the UI waits only 30 seconds;
+4. drops this device's push registration (`UnregisterDevice`), as the
+   Mobile app does, revokes the session on the instance
+   (`POST /api/auth/sign-out` with the token), forgets the token and
+   sends `session.changed` with `null`;
 
-then answers. The UI shows the signed-out screen on `session.changed`, not
+then answers, and (5) deletes what it moved aside in the background; each
+launch deletes any `accounts-forgotten-*` left. An app that stops at any
+step comes back either signed in with what its Apps saved intact, or
+signed out with leftovers that launch deletes: never signed in with them
+moved aside. The iOS and Android hosts save that a sign-out began before
+step 3, and their launch ends that sign-out; when they cannot save that,
+they move nothing aside.
+What step 3 did not move (its rename failed, or the host could not save
+the sign-out's start) stays under that account, where only its next sign-in opens
+it, until a later sign-out moves it. A failure in the App clean-up never
+skips the revoke or the forget. The UI shows the signed-out screen on `session.changed`, not
 on the answer. A step the instance cannot take (offline) does not stop
 the host: it still forgets the token. `{ signedOut: false }` means the
 host did not sign out (the user cancelled a prompt of its own, say); the
@@ -1850,13 +1898,22 @@ Not in this slice:
 - contracts 1.2 to 1.7 in the desktop and Android hosts: the dev
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
   all but camera capture, the Android host (`clients/android`) all but
-  widgets (1.2), push (1.3), links (1.6) and camera capture so far, and
-  the desktop host (`clients/desktop`) the picker, sign-in and the
-  instance's package (the Expo and Tauri apps will not host the platform
-  UI);
+  push (1.3), folds (1.7) and camera capture so far, and the desktop host
+  (`clients/desktop`) the picker, sign-in and the instance's package (the
+  Expo and Tauri apps will not host the platform UI);
+- in the iOS and Android hosts, a native App's host calls under way
+  finish after its session closes, and a running native App whose
+  release key is revoked keeps running until it closes (the next open
+  refuses its package);
+- keeping each web widget's website data in its own view on Android
+  (NSH's `incognito` does not there): the host clears WebView's default
+  profile between accounts instead (see web widgets);
 - choosing or downloading files in a web App on Android: its web view
   opens no file chooser and starts no download;
-- web widgets in Android's web view (checked in iOS's and macOS's);
+- navigations inside a frame of a web App on Android: WebView reports
+  none to the host, so only the page's own CSP rules them;
+- reading the App limit again when the window changes (folding or
+  unfolding a phone): Android reads it when the engine starts;
 - managing an App (deployments, grants, data: its details link to the
   web), and reloading a running App;
 - the account itself (name, picture, password, passkeys, API keys,

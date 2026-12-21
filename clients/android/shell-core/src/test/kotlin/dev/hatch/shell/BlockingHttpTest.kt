@@ -123,6 +123,18 @@ class BlockingHttpTest {
         assertEquals(0L, transport.cancelled.count, "the request in flight was cut off")
     }
 
+    /**
+     * A cancel cannot cut off a connection still being made, so a caller
+     * that waits for its call to end (a removal) would wait out the whole
+     * connect timeout: the call's requests connect within [connectMillis].
+     */
+    @Test
+    fun aCallThatRunsToItsEndConnectsWithinItsOwnBound() = runBlocking {
+        // Its own bound, not the call's: measured from before the hop to the executor, so with room for a slow hop.
+        val connect = withTimeout(30_000) { blockingToEnd(executor, 120_000, connectMillis = 10_000) { it.connectTimeoutMillis(120_000) } }
+        assertTrue(connect in 1..10_000, "$connect")
+    }
+
     @Test
     fun answersAndFailuresReachTheCaller() = runBlocking {
         val answering =

@@ -35,6 +35,17 @@ class HostContractTest {
         assertTrue(source.contains("export const HOST_CONTRACT_MAJOR = ${HostContract.MAJOR};"))
     }
 
+    /** An App's `hatch.nav.open` answers ok only for a route the platform UI's `apps.navigate` reader keeps. */
+    @Test
+    fun opensAppsOnlyWithRoutesTheUiReads() {
+        val source = Repo.file("packages/hatch-platform-ui/app/host/contract.ts").readText()
+        val reader = source.substringAfter("export function readAppsNavigate(").substringBefore("\n}\n")
+        val limit = Regex("""route\.length > (\d+)""").find(reader)?.groupValues?.get(1)?.toInt()
+        assertEquals(limit, HostContract.APPS_NAVIGATE_MAX_ROUTE)
+        assertTrue(HostContract.navigable("r".repeat(limit!!)))
+        assertFalse(HostContract.navigable("r".repeat(limit + 1)))
+    }
+
     /** The built-in copy's grant names every call the host knows, and no other. */
     @Test
     fun knowsEveryCallTheBuiltInGrantNames() {

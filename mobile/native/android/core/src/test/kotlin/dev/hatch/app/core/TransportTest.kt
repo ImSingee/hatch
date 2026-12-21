@@ -19,6 +19,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /** The real transport against a local server that streams like the Data API. */
 class TransportTest {
@@ -28,11 +29,11 @@ class TransportTest {
     /** The paths whose requests reached the server, in order. */
     private val reached = LinkedBlockingQueue<String>()
 
-    /** Holds the stalling handlers until the test ends. */
-    private val hold = CountDownLatch(1)
+    /** Holds the stalling handlers until the test ends, or lets them end: each attempt of [assertEndsAtOnce] has its own. */
+    @Volatile private var hold = CountDownLatch(1)
 
-    /** Holds the half-sent package until the test ends, or lets it end. */
-    private val packageHold = CountDownLatch(1)
+    /** Holds the half-sent package until the test ends, or lets it end: each attempt of [assertEndsAtOnce] has its own. */
+    @Volatile private var packageHold = CountDownLatch(1)
 
     @BeforeTest
     fun start() {
@@ -56,18 +57,20 @@ class TransportTest {
         }
         // Never answers.
         server.createContext("/silent") { exchange ->
+            val held = hold
             reached.add("/silent")
-            hold.await(30, TimeUnit.SECONDS)
+            held.await(30, TimeUnit.SECONDS)
             exchange.close()
         }
         // A package download that stops halfway through its body.
         server.createContext("/api/rpc/hatch.platform.v1.AppService/GetAppPackage") { exchange ->
+            val held = packageHold
             reached.add("/package")
             runCatching {
                 exchange.sendResponseHeaders(200, 1_000_000)
                 exchange.responseBody.write(ByteArray(1_000))
                 exchange.responseBody.flush()
-                packageHold.await(30, TimeUnit.SECONDS)
+                held.await(30, TimeUnit.SECONDS)
             }
             exchange.close()
         }
@@ -120,20 +123,30 @@ class TransportTest {
     }
 
     /**
-     * The request ends once the thread doing it ended, at most 5 s after the
-     * cancel, as given up. On the JVM a close that finds a read under way
-     * waits for that read (HttpURLConnection's stream holds a lock while it
-     * reads), which a busy machine can make it find: then the server is let
-     * go (`release`), and the request still has to fail as given up.
+     * Makes a request with [cancelled] (it cancels the request and returns
+     * its thread) until one ends within 5 s of the cancel, at most three
+     * times; each fails as given up. On the JVM a close that finds a read
+     * under way waits for that read (HttpURLConnection's stream holds a lock
+     * while it reads), which a busy machine can make it find: then the
+     * server lets that request go ([held] makes each attempt's latch), it
+     * still has to fail as given up, and the next attempt tries again. A
+     * request that no cancel cuts off ends late every time.
      */
-    private fun assertGivenUp(thread: Thread, failure: AtomicReference<Throwable?>, release: CountDownLatch) {
-        thread.join(5_000)
-        if (thread.isAlive) {
-            release.countDown()
+    private fun assertEndsAtOnce(held: () -> CountDownLatch, cancelled: () -> Pair<Thread, AtomicReference<Throwable?>>) {
+        repeat(3) {
+            val release = held()
+            val (thread, failure) = cancelled()
             thread.join(5_000)
+            val atOnce = !thread.isAlive
+            if (!atOnce) {
+                release.countDown()
+                thread.join(5_000)
+            }
+            assertFalse(thread.isAlive)
+            assertIs<CancellationException>(failure.get())
+            if (atOnce) return
         }
-        assertFalse(thread.isAlive)
-        assertIs<CancellationException>(failure.get())
+        fail("no cancel cut its request off within 5 s")
     }
 
     /**
@@ -142,23 +155,29 @@ class TransportTest {
      */
     @Test
     fun aCancelledRequestEndsAtOnce() {
-        val silent = HttpCancellation()
-        val (waiting, waitingFailed) =
-            inBackground {
-                UrlConnectionTransport().send(HttpRequest("GET", "$base/silent", timeoutMillis = 120_000, cancellation = silent))
-            }
-        assertEquals("/silent", reached.poll(5, TimeUnit.SECONDS))
-        silent.cancel()
-        assertGivenUp(waiting, waitingFailed, hold)
+        assertEndsAtOnce({ CountDownLatch(1).also { hold = it } }) {
+            val silent = HttpCancellation()
+            val waiting =
+                inBackground {
+                    UrlConnectionTransport().send(HttpRequest("GET", "$base/silent", timeoutMillis = 120_000, cancellation = silent))
+                }
+            assertEquals("/silent", reached.poll(5, TimeUnit.SECONDS))
+            silent.cancel()
+            waiting
+        }
 
-        val download = HttpCancellation()
-        val client = PlatformClient(base, { "token" }, UrlConnectionTransport().cancelledBy(download))
-        val file = File.createTempFile("package", ".nshpkg").apply { delete() }
-        val (reading, readingFailed) = inBackground { client.downloadPackage("app1", file, SumHasher()) }
-        assertEquals("/package", reached.poll(5, TimeUnit.SECONDS))
-        download.cancel()
-        assertGivenUp(reading, readingFailed, packageHold)
-        assertFalse(file.exists())
+        val files = mutableListOf<File>()
+        assertEndsAtOnce({ CountDownLatch(1).also { packageHold = it } }) {
+            val download = HttpCancellation()
+            val client = PlatformClient(base, { "token" }, UrlConnectionTransport().cancelledBy(download))
+            val file = File.createTempFile("package", ".nshpkg").apply { delete() }
+            files += file
+            val reading = inBackground { client.downloadPackage("app1", file, SumHasher()) }
+            assertEquals("/package", reached.poll(5, TimeUnit.SECONDS))
+            download.cancel()
+            reading
+        }
+        assertTrue(files.none { it.exists() })
     }
 
     /**
@@ -166,15 +185,17 @@ class TransportTest {
      * closed from another thread, HttpURLConnection can fail inside itself
      * (a NullPointerException) or end a cut-off body as if it were whole.
      * The first shows up within a hundred cancels here, the second within a
-     * few hundred. (On the JVM, a close that finds a read under way waits for
-     * it: the server ends the body after half a second, and the test stops
-     * after 10 s, so a busy machine runs fewer cancels rather than failing.)
+     * few hundred, so every run makes a thousand. (On the JVM, a close that
+     * finds a read under way waits for it: the server ends the body after
+     * half a second, so a busy machine slows a cancel down rather than
+     * failing it.)
      */
     @Test
     fun everyCancelledDownloadFailsAsGivenUp() {
-        val stopAt = System.nanoTime() + 10_000_000_000L
-        for (attempt in 0 until 1_500) {
-            if (System.nanoTime() > stopAt) break
+        // Each cancel ends in well under a millisecond's worth of this; one that trickles on fails, not hangs.
+        val giveUp = System.nanoTime() + TimeUnit.SECONDS.toNanos(120)
+        for (attempt in 0 until 1_000) {
+            assertTrue(System.nanoTime() < giveUp, "1,000 cancelled downloads took over 120 s; $attempt ended")
             val download = HttpCancellation()
             val client = PlatformClient("$base/trickle", { "token" }, UrlConnectionTransport().cancelledBy(download))
             val file = File.createTempFile("package", ".nshpkg").apply { delete() }
@@ -202,7 +223,8 @@ class TransportTest {
     /**
      * A request waits to connect no longer than its cancellation's deadline
      * (a cancel cannot cut off a connection still being made), and one past
-     * it never goes out.
+     * it never goes out: it timed out, it was not given up (a caller reading
+     * a cancel as a sign-out must not read it so).
      */
     @Test
     fun aRequestWaitsToConnectNoLongerThanItsDeadline() {
@@ -213,7 +235,7 @@ class TransportTest {
         assertEquals(120_000, HttpCancellation().connectTimeoutMillis(120_000, now))
 
         val past = HttpCancellation(deadlineNanos = System.nanoTime() - 1)
-        assertFailsWith<CancellationException> {
+        assertFailsWith<java.net.SocketTimeoutException> {
             UrlConnectionTransport().send(HttpRequest("GET", "$base/silent", timeoutMillis = 120_000, cancellation = past))
         }
         assertNull(reached.poll(200, TimeUnit.MILLISECONDS))

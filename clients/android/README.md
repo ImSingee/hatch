@@ -6,6 +6,13 @@ The native Android client: a Kotlin host that runs the platform UI
 keeps working until this client covers everything it does. It has no push
 notifications yet: the push channel (Firebase Cloud Messaging needs Google
 Play services) is still undecided, so `hello` lists no `push` capability.
+A channel plugs in as a `PushProvider` (`shell-core/.../Push.kt`) that
+`Shell` returns from `ShellServices.push`; the host then lists, grants and
+serves push on its own.
+
+It opens `hatch:` links (`hatch-next-dev:` in a Debug build, so it never
+takes the Expo app's), for example
+`adb shell am start -a android.intent.action.VIEW -d 'hatch-next-dev://agent'`.
 
 Release builds use the Expo app's application id `app.hatch.mobile`; sessions
 are not carried over, and the user signs in once after updating. Android
@@ -100,9 +107,14 @@ The platform UI opens Apps through the host (`docs/platform-ui-host.md`,
 signed package the shell downloads and verifies in the instance's trust
 store, a `web` App in a WebView with a profile of its own, signed in with a
 handoff. The sessions belong to the screen's engine: they end when it
-stops, when the user signs out (which first deletes what the Apps of every
-account kept for that instance on the device) and after the user's background minutes hidden or in the
-background. A web App session's cookies and storage are cleared when it
+stops, when the user signs out (which first moves aside what the Apps of
+every account kept for that instance on the device and deletes it in the
+background; what cannot be moved stays under its account, as "Signing out"
+in `docs/platform-ui-host.md` says) and after the user's background minutes
+hidden or in the background. Web widgets store into WebView's one default
+profile, which the shell keeps to one account: it deletes what is there
+before another account's screen starts (or does not start it), and after
+a sign-out. A web App session's cookies and storage are cleared when it
 ends; WebView keeps the profile itself until the process ends, so it is
 deleted at the next launch, once the first screen is up.
 
