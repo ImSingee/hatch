@@ -98,6 +98,24 @@ struct Shared {
     applied: HashMap<String, Applied>,
     /// Instances removed this run: nothing is written for them again.
     removed: HashSet<String>,
+    /// The staging file and asset directory of each download being
+    /// checked: pruning removes every other one, what a crash left.
+    staging: HashSet<PathBuf>,
+}
+
+/// Takes a download's staging paths off [`Shared::staging`] when it ends.
+struct Staging<'a> {
+    packages: &'a PlatformUiPackages,
+    paths: [PathBuf; 2],
+}
+
+impl Drop for Staging<'_> {
+    fn drop(&mut self) {
+        let mut shared = self.packages.lock();
+        for path in &self.paths {
+            shared.staging.remove(path);
+        }
+    }
 }
 
 fn is_digest(text: &str) -> bool {
@@ -275,8 +293,8 @@ impl PlatformUiPackages {
     }
 
     /// Removes every package file and asset directory but the cached
-    /// package's.
-    fn prune(&self, key: &str) {
+    /// package's, and what downloads a crash ended left.
+    fn prune(&self, shared: &Shared, key: &str) {
         let keep = self.cached(key).map(|info| info.sha256);
         if let Ok(entries) = std::fs::read_dir(self.directory(key)) {
             for entry in entries.flatten() {
@@ -285,6 +303,12 @@ impl PlatformUiPackages {
                     && Some(sha) != keep.as_deref()
                 {
                     let _ = std::fs::remove_file(entry.path());
+                } else if name.starts_with("staging-") && !shared.staging.contains(&entry.path()) {
+                    let _ = if entry.path().is_dir() {
+                        std::fs::remove_dir_all(entry.path())
+                    } else {
+                        std::fs::remove_file(entry.path())
+                    };
                 }
             }
         }
@@ -394,7 +418,7 @@ impl PlatformUiPackages {
         if shared.removed.contains(key) {
             return None;
         }
-        self.prune(key);
+        self.prune(&shared, key);
         let info = self.cached(key)?;
         let bytes = self.read(key, &info)?;
         let trust = self.trust_in(&shared, key);
@@ -475,7 +499,9 @@ impl PlatformUiPackages {
                     return Ok(Refreshed::Dropped);
                 }
             }
-            Err(PackageError::Transient(why)) => describe_failure = Some(why),
+            Err(why @ (PackageError::Transient(_) | PackageError::TooLarge(_))) => {
+                describe_failure = Some(why.to_string())
+            }
         }
         let material = self
             .within("the trust material", async {
@@ -564,7 +590,7 @@ impl PlatformUiPackages {
             self.refuse(key, &described.sha256);
             return Ok(Refreshed::Current);
         }
-        self.stage(key, source).await
+        self.stage(key, source, &described.sha256).await
     }
 
     /// Downloads the instance's package into a staging file, checks it
@@ -574,7 +600,12 @@ impl PlatformUiPackages {
     /// `Staged`, `Current` when the package was refused (the cached one
     /// stays), `Dropped` when the instance serves none; an error when
     /// asking again may succeed (the download or a write failed).
-    async fn stage(&self, key: &str, source: &impl Source) -> Result<Refreshed, String> {
+    async fn stage(
+        &self,
+        key: &str,
+        source: &impl Source,
+        described: &str,
+    ) -> Result<Refreshed, String> {
         let removed = || "the instance was removed".to_owned();
         let (info, bytes) = match source.download().await {
             Ok(downloaded) => downloaded,
@@ -586,34 +617,61 @@ impl PlatformUiPackages {
                 self.drop_cached(key);
                 return Ok(Refreshed::Dropped);
             }
+            // Larger than described: refused like one described too large,
+            // so every nudge does not download it again.
+            Err(PackageError::TooLarge(streamed)) => {
+                let shared = self.lock();
+                if shared.removed.contains(key) {
+                    return Err(removed());
+                }
+                let sha256 = streamed.as_deref().unwrap_or(described);
+                log::warn!("hatch: the platform UI package {sha256} is more than this app takes");
+                if is_digest(sha256) {
+                    self.refuse_locked(key, sha256);
+                }
+                return Ok(Refreshed::Current);
+            }
             Err(PackageError::Transient(why)) => return Err(why),
         };
         if !is_digest(&info.sha256) {
             return Ok(Refreshed::Current);
         }
-        let (dir, trust) = {
-            let shared = self.lock();
+        // Made and recorded under the lock, so that pruning, which removes
+        // what a crash left, never takes them; named so that it never
+        // takes them for packages. The assets go with the check: a start
+        // writes them again.
+        let (trust, staging, assets, _staging) = {
+            let mut shared = self.lock();
             if shared.removed.contains(key) {
                 return Err(removed());
             }
             let dir = self.directory(key);
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            (dir, self.trust_in(&shared, key))
+            let staging = tempfile::Builder::new()
+                .prefix("staging-")
+                .suffix(".part")
+                .tempfile_in(&dir)
+                .map_err(|e| e.to_string())?;
+            let assets = tempfile::Builder::new()
+                .prefix("staging-")
+                .tempdir_in(&dir)
+                .map_err(|e| e.to_string())?;
+            let paths = [staging.path().to_owned(), assets.path().to_owned()];
+            shared.staging.extend(paths.iter().cloned());
+            let trust = self.trust_in(&shared, key);
+            (
+                trust,
+                staging,
+                assets,
+                Staging {
+                    packages: self,
+                    paths,
+                },
+            )
         };
-        // Named so that pruning never takes them for packages.
-        let staging = tempfile::Builder::new()
-            .prefix("staging-")
-            .suffix(".part")
-            .tempfile_in(&dir)
-            .map_err(|e| e.to_string())?;
         std::fs::write(staging.path(), &bytes).map_err(|e| e.to_string())?;
         // What the store reads is the staged file, never the bytes in hand.
         let staged = std::fs::read(staging.path()).map_err(|e| e.to_string())?;
-        // Its assets go with the check: a start writes them again.
-        let assets = tempfile::Builder::new()
-            .prefix("staging-")
-            .tempdir_in(&dir)
-            .map_err(|e| e.to_string())?;
         let checked = self.open(&trust, assets.path(), &info, &staged, true);
         let shared = self.lock();
         if shared.removed.contains(key) {

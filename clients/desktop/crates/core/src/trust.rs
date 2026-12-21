@@ -169,9 +169,10 @@ impl InstanceTrust {
     }
 
     /// The saved store. One whose state cannot be read as a store (a
-    /// damaged file) starts again empty, as the other hosts do: the
-    /// instance's material is applied to it again. A file that cannot be
-    /// read at all fails.
+    /// damaged file) starts again empty, which the phone hosts do not do:
+    /// the instance's material is applied to it again, and the builds it
+    /// had accepted are forgotten, so a rollback is refused again only from
+    /// the next build accepted. A file that cannot be read at all fails.
     fn open_saved(&self) -> Result<TrustStore, String> {
         match TrustStore::open(&self.dir) {
             Ok(store) => Ok(store),

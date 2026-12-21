@@ -599,3 +599,94 @@ fn a_removed_instance_gets_nothing_written_again() {
     assert!(!root.path().join("trust").join(KEY).exists());
     assert!(packages.choose(KEY).is_none());
 }
+
+/// A running package that cannot be checked because the store cannot be
+/// read (its file intact) is stopped and its cache dropped, not refused:
+/// once the store is good again, the same package is downloaded again.
+#[test]
+fn a_running_package_the_store_cannot_check_is_dropped_not_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let (packages, source, running) = staged_and_running(root.path());
+    std::fs::write(
+        root.path().join("trust").join(KEY).join("nsh-trust.json"),
+        b"{ not json",
+    )
+    .unwrap();
+    let broken = Rotated {
+        inner: &source,
+        trust: RuntimeTrust::default(),
+    };
+    assert_eq!(
+        block_on(packages.refresh(KEY, &broken, Some(&running.info))),
+        Ok(Refreshed::Revoked)
+    );
+    assert!(!packages.refused(KEY).contains(&running.info.sha256));
+    assert_eq!(
+        block_on(packages.refresh(KEY, &source, None)),
+        Ok(Refreshed::Staged)
+    );
+}
+
+/// A store whose state cannot be read at all (not merely missing) checks
+/// nothing: what it revokes is unknown.
+#[test]
+fn a_store_that_cannot_be_read_checks_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let (packages, _, _) = staged_and_running(root.path());
+    let state = root.path().join("trust").join(KEY).join("nsh-trust.json");
+    std::fs::remove_file(&state).unwrap();
+    std::fs::create_dir(&state).unwrap();
+    assert!(packages.choose(KEY).is_none());
+}
+
+/// A start prunes what a crash left of a download, and never the files of
+/// a download being checked.
+#[test]
+fn pruning_removes_staging_leftovers_but_not_a_download_in_progress() {
+    let root = tempfile::tempdir().unwrap();
+    let (packages, _, _) = staged_and_running(root.path());
+    let dir = packages.directory(KEY);
+    let left_file = dir.join("staging-left.part");
+    let left_dir = dir.join("staging-left");
+    std::fs::write(&left_file, b"cut").unwrap();
+    std::fs::create_dir_all(left_dir.join("x")).unwrap();
+    let busy_file = dir.join("staging-busy.part");
+    let busy_dir = dir.join("staging-busy");
+    std::fs::write(&busy_file, b"arriving").unwrap();
+    std::fs::create_dir_all(&busy_dir).unwrap();
+    {
+        let mut shared = packages.lock();
+        shared.staging.insert(busy_file.clone());
+        shared.staging.insert(busy_dir.clone());
+    }
+    assert!(packages.choose(KEY).is_some());
+    assert!(!left_file.exists() && !left_dir.exists());
+    assert!(busy_file.exists() && busy_dir.exists());
+}
+
+/// A download larger than the host takes though its description was not
+/// is refused, by the digest its stream described or, when it did not get
+/// that far, the one asked for, and not downloaded again on every nudge.
+#[test]
+fn a_download_that_turns_out_too_large_is_refused() {
+    for streamed in [None, Some("d".repeat(64))] {
+        let root = tempfile::tempdir().unwrap();
+        let (packages, source, running) = staged_and_running(root.path());
+        let mut info = source.serve(2, json!({}));
+        info.sha256 = "d".repeat(64);
+        let split = Split {
+            inner: &source,
+            described: info,
+            download: Err(PackageError::TooLarge(streamed.clone())),
+        };
+        let downloads = source.downloads();
+        for _ in 0..3 {
+            assert_eq!(
+                block_on(packages.refresh(KEY, &split, Some(&running.info))),
+                Ok(Refreshed::Current)
+            );
+        }
+        assert_eq!(source.downloads(), downloads + 1, "{streamed:?}");
+        assert_eq!(packages.refused(KEY), vec!["d".repeat(64)], "{streamed:?}");
+    }
+}

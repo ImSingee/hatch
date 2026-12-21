@@ -1435,11 +1435,16 @@ for the rest of that run even when it cannot be saved: a revocation or a
 dropped root that failed to save still stops the package and keeps it from
 the next start. The refused digests are kept per build of the app (its
 version and a digest of its built-in copy), so a new build checks them
-afresh. The desktop host (`clients/desktop`) does the same. NSH 0.10.1's views report an engine
-that failed to start only in their development build, so the desktop host
-knows the instance's package did not start only by its missing `hello`:
-one that does not call `hello` with a contract major the host serves
-within 20 seconds counts as not started.
+afresh. The desktop host (`clients/desktop`) does the same, with one
+difference: a trust store whose state file is damaged checks nothing until
+the instance's material is applied again, which starts the store again
+empty. The builds it had accepted are forgotten, so a rollback is refused
+again only from the next build accepted. The phone hosts do not start a
+damaged store again. NSH 0.10.1's views report an engine that failed to
+start only in their development build, so the desktop host knows the
+instance's package did not start only by its missing `hello`: one that
+does not call `hello` with a contract major the host serves within 20
+seconds counts as not started.
 
 ### Caching it
 
@@ -1516,10 +1521,14 @@ instance's API. Only the host contract decides whether it can run.
 | What happened                                                                                                   | Run                                                       | The cached package      |
 | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------- |
 | `PLATFORM_UI_UNAVAILABLE`, or `unimplemented` or `not_found` (an instance older than the method)                | the built-in copy                                         | drop it for this origin |
-| A description whose `size` is over 64 MiB (not downloaded; its digest is refused like a failed check)           | the cached package if it passes the checks, else built-in | keep it                 |
+| A description whose `size`, or a download, is over 64 MiB (its digest is refused like a failed check)           | the cached package if it passes the checks, else built-in | keep it                 |
 | The instance unreachable, a timeout, a broken stream, `PLATFORM_UI_CHANGED` or another retryable error          | the cached package if it passes the checks, else built-in | keep it                 |
 | A check failed (bytes, signature, identity, host contract, capabilities), or the UI refused the host at `hello` | the cached package if it still passes, else built-in      | drop it if it fails too |
 | The engine failed to start the instance's package                                                               | the built-in copy                                         | drop it                 |
+
+A 404 without a Connect code counts as `not_found` on the phone hosts. The
+desktop host takes only the instance's own `not_found` code as definite and
+asks again after a 404 without one, which may be a proxy's page.
 
 A fallback changes the cache at once and the running UI only at a safe
 point (above), except a revocation, which stops the engine at once: an
