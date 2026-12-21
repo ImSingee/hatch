@@ -198,9 +198,12 @@ public final class PlatformUiPackages {
         guard let read else { return false }
         if read.size == info.size && read.sha256 == info.sha256 { return true }
         Self.log.warning("the cached platform UI \(info.version, privacy: .public) is damaged; it is downloaded again")
-        if cached(origin)?.sha256 == info.sha256 { drop(origin) }
-        // Not a file a refresh put there while this read the damaged one.
-        if Self.fileNumber(package) == read.fileNumber { try? FileManager.default.removeItem(at: package) }
+        // Not a file a refresh put there while this read the damaged one:
+        // that one, and the description naming it, stay.
+        if Self.fileNumber(package) == read.fileNumber {
+            if cached(origin)?.sha256 == info.sha256 { drop(origin) }
+            try? FileManager.default.removeItem(at: package)
+        }
         return false
     }
 
