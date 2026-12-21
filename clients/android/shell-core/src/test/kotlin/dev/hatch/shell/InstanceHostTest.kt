@@ -4,6 +4,7 @@ import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -14,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -459,6 +461,33 @@ class InstanceHostTest {
     }
 
     /** Holds the revocation of [token] until the returned gate opens. */
+    /**
+     * A sign-in begun while a sign-out deletes what the Apps kept waits for
+     * the sign-out: no App of the new session writes before the data went,
+     * and no engine gets the old session meanwhile.
+     */
+    @Test
+    fun aSignInBegunWhileASignOutCleansUpWaitsForIt() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val cleanup = CompletableDeferred<Unit>()
+        val signingOut = async { host.signOut(origin) { cleanup.await() } }
+        runCurrent()
+        assertNull(host.session(origin), "an engine could start with the session signed out of")
+        assertEquals(Role.Picker, host.launchRole)
+        val begun = async { host.beginSignIn(origin) }
+        runCurrent()
+        assertFalse(begun.isCompleted, "a sign-in began while the Apps' data went")
+        cleanup.complete(Unit)
+        signingOut.await()
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        assertNull(begun.await().errorCode())
+        host.settled()
+        assertEquals("token-2", storage.tokens[origin])
+    }
+
     private fun holdRevoking(token: String): CompletableDeferred<Unit> {
         val gate = CompletableDeferred<Unit>()
         http.hold = { if (path(it) == "/api/auth/sign-out" && it.headers["authorization"] == "Bearer $token") gate.await() }
@@ -526,6 +555,120 @@ class InstanceHostTest {
         host.settled()
         assertEquals(started, delegate.started.size)
         assertEquals(listOf(origin), delegate.removed)
+        assertNull(storage.tokens[origin])
+    }
+
+    /**
+     * A sign-in to the instance begun while it signs out starts once the
+     * sign-out ended: the session it brings is kept, not revoked as one saved
+     * during the sign-out.
+     */
+    @Test
+    fun aSignInBegunWhileTheInstanceSignsOutStartsOnceItSignedOut() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val gate = holdRevoking("token-1")
+        val signingOut = launch { host.signOut(origin) }
+        advanceUntilIdle()
+        val begun = async { host.beginSignIn(origin) }
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        advanceUntilIdle()
+        assertFalse(begun.isCompleted, "the sign-in began during the sign-out")
+        gate.complete(Unit)
+        signingOut.join()
+        assertNull(begun.await().errorCode())
+        host.settled()
+        assertEquals("token-2", storage.tokens[origin])
+        assertEquals(listOf("token-1"), instance.revoked)
+    }
+
+    /** Files the device could not delete keep the instance listed, signed out, so removing it again finishes the job. */
+    @Test
+    fun anInstanceWhoseFilesStayIsKeptToBeRemovedAgain() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        delegate.onRemoved = { throw java.io.IOException("Some of the instance's files are still on the device.") }
+        assertFailsWith<PlatformEngineHost.Refusal> { host.remove(origin) }
+        val entry = listed(host).single()
+        assertEquals(origin, entry["origin"])
+        assertNull(entry["user"])
+        assertNull(storage.tokens[origin])
+        delegate.onRemoved = {}
+        assertEquals(true, host.remove(origin)["removed"])
+        assertEquals(0, listed(host).size)
+    }
+
+    /** An instance added again while it is removed is saved afresh once the removal ended, its files kept. */
+    @Test
+    fun anInstanceAddedAgainWhileItIsRemovedIsSavedAfresh() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val gate = holdRevoking("token-1")
+        val removing = async { host.remove(origin) }
+        advanceUntilIdle()
+        val added = async { host.add(origin) }
+        // Its files go before it is saved again.
+        delegate.onRemoved = { assertFalse(added.isCompleted, "saved again before its files went") }
+        advanceUntilIdle()
+        assertFalse(added.isCompleted, "added while it was removed")
+        gate.complete(Unit)
+        assertEquals(true, removing.await()["removed"])
+        assertEquals(origin, added.await()["instance"].obj()["origin"])
+        assertEquals(listOf(origin), delegate.removed)
+        assertEquals(listOf(origin), listed(host).map { it["origin"] })
+        assertNull(listed(host)[0]["user"])
+    }
+
+    /** A removal that overlaps a sign-out keeps an address added meanwhile waiting until it ended, not only the sign-out. */
+    @Test
+    fun anInstanceAddedWhileARemovalOverlapsASignOutWaitsForTheRemoval() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val revoking = holdRevoking("token-1")
+        val signingOut = launch { host.signOut(origin) }
+        advanceUntilIdle()
+        val deleting = CompletableDeferred<Unit>()
+        delegate.onRemoved = { deleting.await() }
+        val removing = async { host.remove(origin) }
+        advanceUntilIdle()
+        // The sign-out ends while the removal still deletes the files.
+        revoking.complete(Unit)
+        signingOut.join()
+        val added = async { host.add(origin) }
+        advanceUntilIdle()
+        assertFalse(added.isCompleted, "added while it was removed")
+        deleting.complete(Unit)
+        assertEquals(true, removing.await()["removed"])
+        assertEquals(origin, added.await()["instance"].obj()["origin"])
+        assertEquals(listOf(origin), listed(host).map { it["origin"] })
+    }
+
+    /** A sign-in that waited for a sign-out does not start once its picker gave it up meanwhile. */
+    @Test
+    fun aSignInGivenUpWhileItWaitsForASignOutDoesNotStart() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        val revoking = holdRevoking("token-1")
+        val signingOut = launch { host.signOut(origin) }
+        advanceUntilIdle()
+        val begun = async { host.beginSignIn(origin) }
+        advanceUntilIdle()
+        // The picker that asked stopped.
+        host.cancelSignIn()
+        revoking.complete(Unit)
+        signingOut.join()
+        assertEquals("cancelled", begun.await().errorCode())
+        host.settled()
         assertNull(storage.tokens[origin])
     }
 

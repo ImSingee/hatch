@@ -9,7 +9,8 @@
  * follow the platform (`look`): iOS, Android, macOS and Windows controls on
  * those, the Desk's own elsewhere.
  */
-import { host, platform, windowSize } from 'nsh';
+import { context, host, platform, windowSize } from 'nsh';
+import type { PaneFold } from './fold';
 import { keyboardPlatform, lookOf, resolvePlatform } from './platform';
 import type { DesktopLook, HostPlatform, Look, MobileLook } from './platform';
 
@@ -61,14 +62,31 @@ export const WIDE_MIN = 960;
 /** From this width up, `AppShell` shows a sidebar. */
 export const SIDEBAR_MIN = 720;
 
+/**
+ * The room a part of the App lays out in: the surface, unless a shell that
+ * splits it (`PaneLayout`) gave the part its own. Its width in points and
+ * the vertical fold across it, both reactive.
+ */
+export type Pane = { width: () => number; fold: () => PaneFold | null };
+
+/** The App's whole surface, with no fold: what an App's layouts follow. */
+const surfacePane: Pane = { width: () => windowSize().width, fold: () => null };
+
+export const PaneContext = context<Pane>(surfacePane);
+
+/** The pane the calling component lays out in. Call it while the component
+ * is made, then read the pane's accessors where the layout needs them. */
+export function currentPane(): Pane {
+  return PaneContext();
+}
+
 /** The pane's width in points (reactive). */
 export function paneWidth(): number {
   return windowSize().width;
 }
 
-/** The pane's size class (reactive). */
-export function paneSize(): PaneSize {
-  const width = windowSize().width;
+/** The size class of a pane `width` points wide. */
+export function sizeOf(width: number): PaneSize {
   if (width < COMPACT_MAX) return 'compact';
   if (width < WIDE_MIN) return 'medium';
   return 'wide';

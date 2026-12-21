@@ -246,7 +246,9 @@ impl AppSessions {
                 let live = opened.app;
                 let deployment = live.deployment_id.clone().unwrap_or_default();
                 let scope = AppScope::new(&live.app_id, &deployment, live.native_grants.clone())
-                    .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id."))?;
+                    .ok_or_else(|| {
+                        OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id.")
+                    })?;
                 let build = opened.loaded.app.build;
                 let session = self.reserve(&live.app_id, Runtime::Native, Some(build))?;
                 let shell: Arc<dyn BridgeShell> = Arc::new(SessionShell {
@@ -293,7 +295,9 @@ impl AppSessions {
                     .instances
                     .unary(origin, token, "AuthService/CreateHandoff", &json!({}))
                     .await
-                    .map_err(|e| OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, e.to_string()))?;
+                    .map_err(|e| {
+                        OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, e.to_string())
+                    })?;
                 let handoff = WebHandoff::read(origin, &answer).ok_or_else(|| {
                     OpenFailure::new(
                         OpenFailure::PACKAGE_UNAVAILABLE,
@@ -429,11 +433,7 @@ impl AppSessions {
 
     /// `apps.attach`.
     pub fn attach(&self, session: &str, view_id: &str, reply: Box<dyn FnOnce(bool) + Send>) {
-        let runs = self
-            .state()
-            .running
-            .get(session)
-            .is_some_and(|r| r.started);
+        let runs = self.state().running.get(session).is_some_and(|r| r.started);
         if !runs {
             reply(false);
             return;

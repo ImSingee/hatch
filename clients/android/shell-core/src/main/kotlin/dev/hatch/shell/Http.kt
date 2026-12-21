@@ -7,10 +7,13 @@ import dev.hatch.app.core.HttpTransport
 import java.net.SocketTimeoutException
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ThreadContextElement
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.CoroutineContext
 
@@ -29,16 +32,49 @@ fun interface Http {
 class BlockingHttp(private val transport: HttpTransport, private val executor: Executor) : Http {
     /** Fails with [SocketTimeoutException] once the request's whole timeout passed, however the instance trickles its answer. */
     override suspend fun send(request: HttpRequest): HttpResponse =
-        withTimeoutOrNull(request.timeoutMillis) {
-            suspendCancellableCoroutine { continuation: CancellableContinuation<HttpResponse> ->
-                val cancellation = HttpCancellation()
-                continuation.invokeOnCancellation { cancellation.cancel() }
-                executor.execute {
-                    // A cancelled continuation ignores what comes back.
-                    continuation.resumeWith(runCatching { transport.send(request.copy(cancellation = cancellation)) })
-                }
+        blocking(executor, request.timeoutMillis) { cancellation -> transport.send(request.copy(cancellation = cancellation)) }
+}
+
+/**
+ * Runs [call], which blocks, on [executor]: the coroutine suspends meanwhile.
+ * Cancelling it, or [timeoutMillis] passing, gives up the requests [call]
+ * makes with the [HttpCancellation] it is handed (the connection is closed);
+ * a timeout fails with [SocketTimeoutException].
+ */
+suspend fun <T> blocking(executor: Executor, timeoutMillis: Long, call: (HttpCancellation) -> T): T =
+    withTimeoutOrNull(timeoutMillis) {
+        suspendCancellableCoroutine { continuation: CancellableContinuation<T> ->
+            val cancellation = HttpCancellation()
+            continuation.invokeOnCancellation { cancellation.cancel() }
+            executor.execute {
+                // A cancelled continuation ignores what comes back.
+                continuation.resumeWith(runCatching { call(cancellation) })
             }
-        } ?: throw SocketTimeoutException("No answer within ${request.timeoutMillis} ms.")
+        }
+    } ?: throw SocketTimeoutException("No answer within $timeoutMillis ms.")
+
+/**
+ * Runs [call], which blocks and writes files once its answer came (a
+ * package download), on [executor]. Like [blocking], cancelling the
+ * coroutine or [timeoutMillis] passing cuts off the requests [call] makes;
+ * unlike it, the coroutine returns only once [call] itself ended, so
+ * nothing it writes comes after its caller gave up (and, say, deleted the
+ * directory it writes in).
+ */
+suspend fun <T> blockingToEnd(executor: Executor, timeoutMillis: Long, call: (HttpCancellation) -> T): T {
+    val cancellation = HttpCancellation()
+    val done = CompletableDeferred<Result<T>>()
+    executor.execute { done.complete(runCatching { call(cancellation) }) }
+    val answer =
+        try {
+            withTimeoutOrNull(timeoutMillis) { done.await() }
+        } finally {
+            if (!done.isCompleted) {
+                cancellation.cancel()
+                withContext(NonCancellable) { done.join() }
+            }
+        }
+    return (answer ?: throw SocketTimeoutException("No answer within $timeoutMillis ms.")).getOrThrow()
 }
 
 /** Time for the sign-in's polling, replaceable in tests. Milliseconds since the epoch. */

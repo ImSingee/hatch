@@ -26,6 +26,7 @@ import type {
   WidgetRefreshedEvent,
   WidgetStartedEvent,
   WidgetUnits,
+  WindowChangedEvent,
 } from './contract';
 
 /** Where an attachment comes from. `camera` only where the host lists the
@@ -95,6 +96,14 @@ export interface HostLinks {
   onOpen(listener: (event: LinkOpenEvent) => void): () => void;
 }
 
+/** The display's folds (1.7, capability `window`). */
+export interface HostWindow {
+  /** The folds across the surface: the host sends them once after `hello`
+   * and again whenever they change; one sent before anything listened
+   * reaches the first listener. */
+  onChanged(listener: (event: WindowChangedEvent) => void): () => void;
+}
+
 /** The instance picker (1.5, capability `instances`): only in an engine
  * the host started, signed out, from its built-in copy. */
 export interface HostInstances {
@@ -140,6 +149,9 @@ export interface HostApi {
   readonly push: HostPush | null;
   /** `hatch:` links (1.6); `null` where the host opens none (no `links`). */
   readonly links: HostLinks | null;
+  /** The display's folds (1.7); `null` where the host reports none (no
+   * `window`): the UI then lays out as on a display that does not fold. */
+  readonly window: HostWindow | null;
   /** Signs out (1.4): the host ends every App session and sends
    * `session.changed` with `null`. Whether it signed out, or why it could
    * not; `null` where the host offers no sign-out here (no

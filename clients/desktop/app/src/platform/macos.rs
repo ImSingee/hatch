@@ -20,6 +20,7 @@ use nsh_platform_macos::objc2_foundation::{
 };
 use nsh_platform_macos::{AppOptions, AppView};
 use std::cell::RefCell;
+use std::ffi::c_void;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::ptr::NonNull;
@@ -293,6 +294,8 @@ pub fn run(host: Arc<DesktopHost>) -> ExitCode {
         engine: None,
     }));
 
+    watch_network(host.clone());
+
     let center = NSNotificationCenter::defaultCenter();
     // Back in the foreground: check the session ("The session").
     let active = {
@@ -337,4 +340,48 @@ pub fn run(host: Arc<DesktopHost>) -> ExitCode {
         }
     });
     ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))
+}
+
+/// Nudges the package and trust checks when the network comes back
+/// (Network.framework's path monitor). The monitor lives as long as the app.
+fn watch_network(host: Arc<DesktopHost>) {
+    #[link(name = "Network", kind = "framework")]
+    unsafe extern "C" {
+        fn nw_path_monitor_create() -> *mut c_void;
+        fn nw_path_monitor_set_update_handler(
+            monitor: *mut c_void,
+            handler: &block2::Block<dyn Fn(*mut c_void)>,
+        );
+        fn nw_path_monitor_set_queue(monitor: *mut c_void, queue: *mut c_void);
+        fn nw_path_monitor_start(monitor: *mut c_void);
+        fn nw_path_get_status(path: *mut c_void) -> i32;
+    }
+    const SATISFIED: i32 = 1;
+    // 0: no path seen yet; 1: none; 2: one that reaches the network.
+    let last = AtomicU8::new(0);
+    let handler = RcBlock::new(move |path: *mut c_void| {
+        // SAFETY: the path the monitor hands its handler.
+        let up = unsafe { nw_path_get_status(path) } == SATISFIED;
+        let before = last.swap(if up { 2 } else { 1 }, Ordering::Relaxed);
+        // The first path is the one the app started on.
+        if up && before == 1 {
+            host.network_changed();
+        }
+    });
+    let queue = dispatch2::DispatchQueue::new("app.hatch.desktop.network", None);
+    // SAFETY: a monitor of our own; Network copies the handler and retains
+    // the queue. Neither is released: they serve until the app quits.
+    unsafe {
+        let monitor = nw_path_monitor_create();
+        if monitor.is_null() {
+            return;
+        }
+        nw_path_monitor_set_update_handler(monitor, &handler);
+        nw_path_monitor_set_queue(
+            monitor,
+            dispatch2::DispatchRetained::as_ptr(&queue).as_ptr().cast(),
+        );
+        nw_path_monitor_start(monitor);
+    }
+    std::mem::forget(queue);
 }

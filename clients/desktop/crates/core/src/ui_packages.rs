@@ -11,16 +11,17 @@
 //! stays on disk while it runs, so a revocation can be checked against it;
 //! a start removes the others.
 
-use crate::instance::PackageError;
-use crate::trust::{InstanceTrust, RuntimeTrust, Unverified, write_whole};
+use crate::instance::{MAX_PACKAGE, PackageError};
+use crate::trust::{Applied, InstanceTrust, RuntimeTrust, Unverified, write_whole};
 use crate::ui_package::{HostTerms, PackageInfo, refusal};
 use serde_json::{Value, json};
 use sha2::Digest as _;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-/// The digests a host version remembers refusing, per instance.
+/// The digests a build of the app remembers refusing, per instance.
 const REFUSED_KEPT: usize = 8;
 
 /// Where an instance's package and its trust material come from: the
@@ -80,13 +81,41 @@ pub struct PlatformUiPackages {
     trust: PathBuf,
     terms: HostTerms,
     profile: nsh_package::HostProfile,
-    /// The app's version: a package one version refused may pass the next
-    /// one's checks.
-    host_version: String,
+    /// This build of the app (`refused.json`'s `hostBuild`, [`host_build`]):
+    /// a package one build refused may pass the next one's checks.
+    host_build: String,
     /// How long a refresh waits for the description and the trust material.
     budget: Duration,
-    /// One file operation at a time (a choice, a check, a staged package).
-    lock: Mutex<()>,
+    /// One file operation at a time (a choice, a check, a staged package),
+    /// and what they share.
+    lock: Mutex<Shared>,
+}
+
+/// What the cache keeps in memory, under its lock.
+#[derive(Default)]
+struct Shared {
+    /// Each instance's material as this run last applied it.
+    applied: HashMap<String, Applied>,
+    /// Instances removed this run: nothing is written for them again.
+    removed: HashSet<String>,
+    /// The staging file and asset directory of each download being
+    /// checked: pruning removes every other one, what a crash left.
+    staging: HashSet<PathBuf>,
+}
+
+/// Takes a download's staging paths off [`Shared::staging`] when it ends.
+struct Staging<'a> {
+    packages: &'a PlatformUiPackages,
+    paths: [PathBuf; 2],
+}
+
+impl Drop for Staging<'_> {
+    fn drop(&mut self) {
+        let mut shared = self.packages.lock();
+        for path in &self.paths {
+            shared.staging.remove(path);
+        }
+    }
 }
 
 fn is_digest(text: &str) -> bool {
@@ -94,6 +123,25 @@ fn is_digest(text: &str) -> bool {
         && text
             .bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+/// What names one build of the app (`refused.json`'s `hostBuild`): its
+/// version and a digest of `parts`, what the build checks packages
+/// against (its built-in copy and that copy's grant). The version alone
+/// stays the same across builds.
+fn host_build(version: &str, parts: &[&[u8]]) -> String {
+    let mut digest = sha2::Sha256::new();
+    for part in parts {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part);
+    }
+    let hex: String = digest
+        .finalize()
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("{version}+{hex}")
 }
 
 /// A storage name as [`crate::store::InstanceStore`] makes them: never a
@@ -112,7 +160,8 @@ impl PlatformUiPackages {
         trust: impl Into<PathBuf>,
         terms: HostTerms,
         profile: nsh_package::HostProfile,
-        host_version: impl Into<String>,
+        host_version: &str,
+        host_parts: &[&[u8]],
         budget: Duration,
     ) -> Self {
         Self {
@@ -120,13 +169,13 @@ impl PlatformUiPackages {
             trust: trust.into(),
             terms,
             profile,
-            host_version: host_version.into(),
+            host_build: host_build(host_version, host_parts),
             budget,
-            lock: Mutex::new(()),
+            lock: Mutex::new(Shared::default()),
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, ()> {
+    fn lock(&self) -> MutexGuard<'_, Shared> {
         self.lock.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -152,17 +201,41 @@ impl PlatformUiPackages {
         self.directory(key).join("refused.json")
     }
 
-    /// The instance's trust store, shared with its Apps.
+    /// The instance's trust store, shared with its Apps, with the material
+    /// this run applied.
     pub fn trust(&self, key: &str) -> InstanceTrust {
-        InstanceTrust::new(self.trust.join(if is_key(key) { key } else { "invalid" }))
+        self.trust_in(&self.lock(), key)
+    }
+
+    fn trust_in(&self, shared: &Shared, key: &str) -> InstanceTrust {
+        InstanceTrust::with_applied(
+            self.trust.join(if is_key(key) { key } else { "invalid" }),
+            shared.applied.get(key).cloned(),
+        )
     }
 
     /// Runs `f` with the instance's trust store, one operation at a time
     /// with this cache's: its Apps' packages are verified and accepted in
-    /// the same store.
-    pub fn with_trust<R>(&self, key: &str, f: impl FnOnce(&InstanceTrust) -> R) -> R {
-        let _guard = self.lock();
-        f(&self.trust(key))
+    /// the same store. `None` once the instance is removed: nothing is
+    /// written for it again.
+    pub fn with_trust<R>(&self, key: &str, f: impl FnOnce(&InstanceTrust) -> R) -> Option<R> {
+        let shared = self.lock();
+        if shared.removed.contains(key) {
+            return None;
+        }
+        Some(f(&self.trust_in(&shared, key)))
+    }
+
+    /// Applies the instance's trust material as a refresh does: it holds
+    /// for the rest of the run even when it cannot be saved.
+    pub fn apply(&self, key: &str, material: &RuntimeTrust) -> Result<(), String> {
+        let mut shared = self.lock();
+        if shared.removed.contains(key) {
+            return Err("the instance was removed".into());
+        }
+        let applied = Applied::read(material)?;
+        shared.applied.insert(key.to_owned(), applied.clone());
+        self.trust_in(&shared, key).save(&applied)
     }
 
     /// What this host offers a package (its runtime and parts).
@@ -189,8 +262,10 @@ impl PlatformUiPackages {
     /// dropped, and not downloaded again while the instance serves it and
     /// this version of the app runs.
     pub fn refuse(&self, key: &str, sha256: &str) {
-        let _guard = self.lock();
-        self.refuse_locked(key, sha256);
+        let shared = self.lock();
+        if !shared.removed.contains(key) {
+            self.refuse_locked(key, sha256);
+        }
     }
 
     fn refuse_locked(&self, key: &str, sha256: &str) {
@@ -203,13 +278,13 @@ impl PlatformUiPackages {
         }
         digests.push(sha256.to_owned());
         let keep = digests.len().saturating_sub(REFUSED_KEPT);
-        let record = json!({ "hostVersion": self.host_version, "digests": digests[keep..] });
+        let record = json!({ "hostBuild": self.host_build, "digests": digests[keep..] });
         if let Err(e) = write_whole(&self.refused_file(key), record.to_string().as_bytes()) {
             log::warn!("hatch: a refused platform UI package was not recorded: {e}");
         }
     }
 
-    /// The digests this version of the app refused for the instance.
+    /// The digests this build of the app refused for the instance.
     fn refused(&self, key: &str) -> Vec<String> {
         let Ok(text) = std::fs::read(self.refused_file(key)) else {
             return vec![];
@@ -217,7 +292,7 @@ impl PlatformUiPackages {
         let Ok(record) = serde_json::from_slice::<Value>(&text) else {
             return vec![];
         };
-        if record.get("hostVersion").and_then(Value::as_str) != Some(&self.host_version) {
+        if record.get("hostBuild").and_then(Value::as_str) != Some(&self.host_build) {
             return vec![];
         }
         record
@@ -233,7 +308,9 @@ impl PlatformUiPackages {
     /// Forgets everything kept for the instance: its packages and its
     /// trust store.
     pub fn remove(&self, key: &str) {
-        let _guard = self.lock();
+        let mut shared = self.lock();
+        shared.removed.insert(key.to_owned());
+        shared.applied.remove(key);
         for dir in [self.directory(key), self.trust.join(key)] {
             if is_key(key)
                 && let Err(e) = std::fs::remove_dir_all(&dir)
@@ -245,8 +322,8 @@ impl PlatformUiPackages {
     }
 
     /// Removes every package file and asset directory but the cached
-    /// package's.
-    fn prune(&self, key: &str) {
+    /// package's, and what downloads a crash ended left.
+    fn prune(&self, shared: &Shared, key: &str) {
         let keep = self.cached(key).map(|info| info.sha256);
         if let Ok(entries) = std::fs::read_dir(self.directory(key)) {
             for entry in entries.flatten() {
@@ -255,6 +332,12 @@ impl PlatformUiPackages {
                     && Some(sha) != keep.as_deref()
                 {
                     let _ = std::fs::remove_file(entry.path());
+                } else if name.starts_with("staging-") && !shared.staging.contains(&entry.path()) {
+                    let _ = if entry.path().is_dir() {
+                        std::fs::remove_dir_all(entry.path())
+                    } else {
+                        std::fs::remove_file(entry.path())
+                    };
                 }
             }
         }
@@ -276,17 +359,17 @@ impl PlatformUiPackages {
 
     // ---- checking ----
 
-    /// Opens `bytes` in the instance's store and makes checks 3 to 5.
+    /// Opens `bytes` in `trust` and makes checks 3 to 5, writing its
+    /// assets under `assets`.
     fn open(
         &self,
-        key: &str,
+        trust: &InstanceTrust,
+        assets: &Path,
         info: &PackageInfo,
         bytes: &[u8],
         accepted_builds: bool,
     ) -> Result<nsh_engine::LoadedPackage, Unverified> {
-        let loaded =
-            self.trust(key)
-                .verify(bytes, &self.assets(key), &self.profile, accepted_builds)?;
+        let loaded = trust.verify(bytes, assets, &self.profile, accepted_builds)?;
         match refusal(
             &loaded.app.id,
             &loaded.app.version,
@@ -330,9 +413,16 @@ impl PlatformUiPackages {
     /// Whether the store and checks 3 to 5 still take the package of
     /// `info`; `None` when its file is gone or damaged, or the store could
     /// not be asked.
-    fn check(&self, key: &str, info: &PackageInfo, accepted_builds: bool) -> Option<bool> {
+    fn check(
+        &self,
+        shared: &Shared,
+        key: &str,
+        info: &PackageInfo,
+        accepted_builds: bool,
+    ) -> Option<bool> {
         let bytes = self.read(key, info)?;
-        match self.open(key, info, &bytes, accepted_builds) {
+        let trust = self.trust_in(shared, key);
+        match self.open(&trust, &self.assets(key), info, &bytes, accepted_builds) {
             Ok(_) => Some(true),
             Err(Unverified::Refused(why)) => {
                 log::warn!(
@@ -353,11 +443,15 @@ impl PlatformUiPackages {
     /// package that fails is dropped; one that cannot be checked yet (no
     /// material applied) is kept.
     pub fn choose(&self, key: &str) -> Option<Arc<ChosenPackage>> {
-        let _guard = self.lock();
-        self.prune(key);
+        let shared = self.lock();
+        if shared.removed.contains(key) {
+            return None;
+        }
+        self.prune(&shared, key);
         let info = self.cached(key)?;
         let bytes = self.read(key, &info)?;
-        match self.open(key, &info, &bytes, true) {
+        let trust = self.trust_in(&shared, key);
+        match self.open(&trust, &self.assets(key), &info, &bytes, true) {
             Ok(loaded) => Some(Arc::new(ChosenPackage { info, loaded })),
             Err(Unverified::Refused(why)) => {
                 log::warn!(
@@ -423,12 +517,20 @@ impl PlatformUiPackages {
                 // The engine that runs keeps running; the next start runs
                 // the built-in copy. A package that runs is still checked
                 // against the trust material below.
-                self.drop_cached(key);
+                {
+                    let shared = self.lock();
+                    if shared.removed.contains(key) {
+                        return Err("the instance was removed".into());
+                    }
+                    self.drop_cached(key);
+                }
                 if running.is_none() {
                     return Ok(Refreshed::Dropped);
                 }
             }
-            Err(PackageError::Transient(why)) => describe_failure = Some(why),
+            Err(why @ (PackageError::Transient(_) | PackageError::TooLarge(_))) => {
+                describe_failure = Some(why.to_string())
+            }
         }
         let material = self
             .within("the trust material", async {
@@ -439,31 +541,54 @@ impl PlatformUiPackages {
             })
             .await
             .map_err(|e| e.to_string())?;
-        let (revoked, cached_refused) = {
-            let _guard = self.lock();
-            self.trust(key).apply(&material)?;
+        let (saved, revoked, cached_refused) = {
+            let mut shared = self.lock();
+            if shared.removed.contains(key) {
+                return Err("the instance was removed".into());
+            }
+            // What the instance says holds from now on, even when it cannot
+            // be saved: packages are checked against it in memory. Material
+            // it cannot read changes nothing, but the package that runs is
+            // still checked against what was applied before.
+            let saved = Applied::read(&material).and_then(|applied| {
+                shared.applied.insert(key.to_owned(), applied.clone());
+                self.trust_in(&shared, key).save(&applied)
+            });
             // Revocations, checked without the builds accepted since: a
             // newer build accepted after this one started does not stop it.
-            let revoked =
-                running.is_some_and(|running| self.check(key, running, false) == Some(false));
+            // A package that runs and cannot be checked (its file is gone
+            // or damaged, the store failed) counts as revoked.
+            let verdict = running.map(|running| self.check(&shared, key, running, false));
+            let revoked = verdict.is_some_and(|verdict| verdict != Some(true));
+            if verdict == Some(None)
+                && let Some(running) = running
+                && self
+                    .cached(key)
+                    .is_some_and(|cached| cached.sha256 == running.sha256)
+            {
+                self.drop_cached(key);
+            }
             let mut cached_refused = false;
             if let Some(cached) = self.cached(key) {
                 let passes = if Some(&cached.sha256) == running.map(|r| &r.sha256) {
                     !revoked
                 } else {
-                    self.check(key, &cached, true) != Some(false)
+                    self.check(&shared, key, &cached, true) != Some(false)
                 };
                 if !passes {
                     self.refuse_locked(key, &cached.sha256);
                     cached_refused = true;
                 }
             }
-            (revoked, cached_refused)
+            (saved, revoked, cached_refused)
         };
         // A revoked package must not keep the session while a replacement
         // downloads.
         if revoked {
             return Ok(Refreshed::Revoked);
+        }
+        if let Err(why) = saved {
+            return Err(format!("the trust material was not saved: {why}"));
         }
         if let Some(why) = describe_failure {
             return Err(why);
@@ -478,44 +603,110 @@ impl PlatformUiPackages {
             }
         }
         let current = self.cached(key).map(|info| info.sha256);
-        if Some(&described.sha256) != current.as_ref()
-            && !self.refused(key).contains(&described.sha256)
-            && self.stage(key, source).await?
+        if Some(&described.sha256) == current.as_ref()
+            || self.refused(key).contains(&described.sha256)
         {
-            return Ok(Refreshed::Staged);
+            return Ok(Refreshed::Current);
         }
-        Ok(Refreshed::Current)
+        // Too large to download: refused like a package that failed a
+        // check, so it is not asked for again while the instance serves it.
+        if described.size > MAX_PACKAGE as u64 {
+            log::warn!(
+                "hatch: the platform UI package {} is {} bytes, more than this app takes",
+                described.version,
+                described.size
+            );
+            self.refuse(key, &described.sha256);
+            return Ok(Refreshed::Current);
+        }
+        self.stage(key, source, &described.sha256).await
     }
 
     /// Downloads the instance's package into a staging file, checks it
-    /// without recording anything, and only then accepts its build in the
-    /// store and makes it the cached package. False when the package was
-    /// refused or the instance serves none; an error when asking again may
-    /// succeed (the download or a write failed).
-    async fn stage(&self, key: &str, source: &impl Source) -> Result<bool, String> {
+    /// without recording anything and without the cache's lock (a large
+    /// package takes a while, and a start waits for that lock), and only
+    /// then accepts its build in the store and makes it the cached package.
+    /// `Staged`, `Current` when the package was refused (the cached one
+    /// stays), `Dropped` when the instance serves none; an error when
+    /// asking again may succeed (the download or a write failed).
+    async fn stage(
+        &self,
+        key: &str,
+        source: &impl Source,
+        described: &str,
+    ) -> Result<Refreshed, String> {
+        let removed = || "the instance was removed".to_owned();
         let (info, bytes) = match source.download().await {
             Ok(downloaded) => downloaded,
             Err(PackageError::Definite(_)) => {
+                let shared = self.lock();
+                if shared.removed.contains(key) {
+                    return Err(removed());
+                }
                 self.drop_cached(key);
-                return Ok(false);
+                return Ok(Refreshed::Dropped);
+            }
+            // Larger than described: refused like one described too large,
+            // so every nudge does not download it again.
+            Err(PackageError::TooLarge(streamed)) => {
+                let shared = self.lock();
+                if shared.removed.contains(key) {
+                    return Err(removed());
+                }
+                let sha256 = streamed.as_deref().unwrap_or(described);
+                log::warn!("hatch: the platform UI package {sha256} is more than this app takes");
+                if is_digest(sha256) {
+                    self.refuse_locked(key, sha256);
+                }
+                return Ok(Refreshed::Current);
             }
             Err(PackageError::Transient(why)) => return Err(why),
         };
         if !is_digest(&info.sha256) {
-            return Ok(false);
+            return Ok(Refreshed::Current);
         }
-        let _guard = self.lock();
-        let dir = self.directory(key);
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let staging = tempfile::Builder::new()
-            .prefix("staging-")
-            .suffix(".nshpkg")
-            .tempfile_in(&dir)
-            .map_err(|e| e.to_string())?;
+        // Made and recorded under the lock, so that pruning, which removes
+        // what a crash left, never takes them; named so that it never
+        // takes them for packages. The assets go with the check: a start
+        // writes them again.
+        let (trust, staging, assets, _staging) = {
+            let mut shared = self.lock();
+            if shared.removed.contains(key) {
+                return Err(removed());
+            }
+            let dir = self.directory(key);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let staging = tempfile::Builder::new()
+                .prefix("staging-")
+                .suffix(".part")
+                .tempfile_in(&dir)
+                .map_err(|e| e.to_string())?;
+            let assets = tempfile::Builder::new()
+                .prefix("staging-")
+                .tempdir_in(&dir)
+                .map_err(|e| e.to_string())?;
+            let paths = [staging.path().to_owned(), assets.path().to_owned()];
+            shared.staging.extend(paths.iter().cloned());
+            let trust = self.trust_in(&shared, key);
+            (
+                trust,
+                staging,
+                assets,
+                Staging {
+                    packages: self,
+                    paths,
+                },
+            )
+        };
         std::fs::write(staging.path(), &bytes).map_err(|e| e.to_string())?;
         // What the store reads is the staged file, never the bytes in hand.
         let staged = std::fs::read(staging.path()).map_err(|e| e.to_string())?;
-        let loaded = match self.open(key, &info, &staged, true) {
+        let checked = self.open(&trust, assets.path(), &info, &staged, true);
+        let shared = self.lock();
+        if shared.removed.contains(key) {
+            return Err(removed());
+        }
+        let loaded = match checked {
             Ok(loaded) => loaded,
             Err(Unverified::Refused(why)) => {
                 log::warn!(
@@ -523,7 +714,7 @@ impl PlatformUiPackages {
                     info.version
                 );
                 self.refuse_locked(key, &info.sha256);
-                return Ok(false);
+                return Ok(Refreshed::Current);
             }
             Err(why) => return Err(why.to_string()),
         };
@@ -531,7 +722,7 @@ impl PlatformUiPackages {
             .persist(self.file(key, &info.sha256))
             .map_err(|e| e.to_string())?;
         // Records the build: older ones are refused from now on.
-        self.trust(key).accept(&loaded)?;
+        self.trust_in(&shared, key).accept(&loaded)?;
         write_whole(
             &self.current_file(key),
             info.to_json().to_string().as_bytes(),
@@ -540,7 +731,7 @@ impl PlatformUiPackages {
             "hatch: the platform UI {} runs from the next start",
             info.version
         );
-        Ok(true)
+        Ok(Refreshed::Staged)
     }
 }
 

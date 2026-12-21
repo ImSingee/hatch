@@ -45,7 +45,7 @@ public final class PlatformEngineHost {
     /// The optional capabilities this host implements.
     public static let implemented: Set<HostContract.Capability> = [
         .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .sessionSignOut, .theme, .language, .licenses,
-        .instances, .instancesChoose, .links,
+        .instances, .instancesChoose, .links, .window,
     ]
 
     /// Calls this host does not serve yet: no engine gets them, whatever

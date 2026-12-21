@@ -204,9 +204,6 @@ mod tests {
                 .0
                 .is_empty()
         );
-        assert_eq!(
-            ledger.stop_waiting(now + Duration::from_secs(150)).0,
-            ["b"]
-        );
+        assert_eq!(ledger.stop_waiting(now + Duration::from_secs(150)).0, ["b"]);
     }
 }

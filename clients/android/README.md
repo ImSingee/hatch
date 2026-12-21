@@ -20,12 +20,12 @@ Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with data of
 their own, so a development or acceptance build never replaces the Expo app
 on an emulator or device.
 
-| Path                     | What it is                                                                                                                                                                                    |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `shell-core/`            | The host logic without Android or NSH (plain JVM): saved instances, the native sign-in, which calls each engine may make and the grant it runs under, the origins the UI writes. Unit tested. |
-| `app/`                   | The app: the screen, the engine that runs the platform UI, the Android Keystore, the local network permission, open source notices; engine tests in `src/androidTest`.                        |
-| `scripts/build.sh`       | Fetches the NSH SDK, builds the built-in platform UI and the notices into `build/assets`, and builds the APK.                                                                                 |
-| `scripts/test-device.sh` | Builds the engine tests' signed fixtures and runs the tests on the connected device or emulator.                                                                                              |
+| Path                     | What it is                                                                                                                                                                                                                        |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shell-core/`            | The host logic without Android or NSH (plain JVM): saved instances, the native sign-in, which calls each engine may make and the grant it runs under, the origins the UI writes, the instance's platform UI package. Unit tested. |
+| `app/`                   | The app: the screen, the engine that runs the platform UI, the Android Keystore, the local network permission, open source notices; engine tests in `src/androidTest`.                                                            |
+| `scripts/build.sh`       | Fetches the NSH SDK, builds the built-in platform UI and the notices into `build/assets`, and builds the APK.                                                                                                                     |
+| `scripts/test-device.sh` | Builds the engine tests' signed fixtures and runs the tests on the connected device or emulator.                                                                                                                                  |
 
 The App runtime it will embed (`hatch-app-core`, then the runtime and
 glance renderer) still lives in `mobile/native/android` and is referenced
@@ -71,11 +71,19 @@ instance.
 | `files/instances/instances.json`                  | The saved instances, their users and which one is current.                                |
 | `files/instances/sessions/<key>.bin`              | An instance's session token, encrypted with an Android Keystore key of its own (AES-GCM). |
 | `files/instances/sessions/<key>.retired.bin`      | A session a new sign-in replaced, until the instance revokes it (tried again at launch).  |
+| `files/instances/<key>/trust/`                    | The instance's NSH trust store, with the roots of the last trust material applied.        |
+| `files/platform-ui-packages/<key>/`               | The instance's platform UI packages: `<sha256>.nshpkg`, `current.json`, `refused.json`.   |
 | `files/platform-ui/instance-<key>/`, `.../picker` | The platform UI's storage for an instance, and the picker's.                              |
 | `cache/platform-ui-engine/instance-<key>/`        | NSH's caches for the instance's engine.                                                   |
+| `files/apps/<key>/packages/<app id>/`             | The instance's App packages, keyed on the App id the platform UI asked for.               |
+| `files/apps/<key>/accounts/<user>/`               | What the Apps keep for one signed-in user (`<user>` is the SHA-256 of their id).          |
+| `cache/apps-engine/<key>/`                        | NSH's caches for the instance's App engines.                                              |
+| `app_webview/`                                    | WebView's data: a `hatch-web-<random>` profile per web App session.                       |
 
 `<key>` is the SHA-256 of the instance's origin. Removing an instance
-deletes its sessions, its Keystore key and both of its directories. A list
+deletes its sessions, its Keystore key and all of its directories. If a
+directory cannot be deleted, the removal fails: the instance stays listed,
+signed out, and removing it again finishes the job. A list
 the app cannot read (another version's, or a read error) is renamed to
 `files/instances/instances.unreadable-<time>.json` before the app saves a new
 one, never written over. The app's data is left out of cloud backups and
@@ -84,6 +92,42 @@ device transfers: a session is bound to this device's Keystore.
 The shell keeps a sign-in going while the screen is rebuilt (the system may
 destroy it while the browser is open) and checks the current instance's
 session each time the app comes to the foreground.
+
+## Apps
+
+The platform UI opens Apps through the host (`docs/platform-ui-host.md`,
+"App sessions"): a `native` App runs on an NSH engine of its own from the
+signed package the shell downloads and verifies in the instance's trust
+store, a `web` App in a WebView with a profile of its own, signed in with a
+handoff. The sessions belong to the screen's engine: they end when it
+stops, when the user signs out (which first deletes what the Apps of every
+account kept for that instance on the device) and after the user's background minutes hidden or in the
+background. A web App session's cookies and storage are cleared when it
+ends; WebView keeps the profile itself until the process ends, so it is
+deleted at the next launch, once the first screen is up.
+
+The web view keeps a web App on its own pages: other pages of the instance
+are blocked and other sites open in the browser. A web App cannot choose or
+download files yet.
+
+## The instance's package
+
+A signed-in engine runs the instance's own platform UI package once it
+passed every check (`docs/platform-ui-host.md`, "The instance's package"),
+and the built-in copy until then; the picker and the sign-in always run the
+built-in copy. A start never waits for the network: it runs the cached
+package if it still opens against the last trust material applied. The
+engine checks the instance in the background (`PlatformUiPackages` in
+`shell-core`): at its start, 5 seconds after a failed check and then at most
+a minute apart, and at once when the app returns to the foreground or the
+network comes back. A newer package runs from the next start; a revocation
+of the one that runs restarts the engine on the built-in copy at once. A
+package that does not call `hello` within 20 seconds (or reports an error
+first) falls back to the built-in copy and is not downloaded again while
+the instance serves it and this build of the app runs. NSH records a
+package's build as it opens it, so a download is opened first in a
+throwaway copy of the trust store. Packages larger than 64 MiB are not
+downloaded.
 
 ## Tests
 
@@ -100,8 +144,9 @@ clients/android/scripts/test-device.sh
 
 runs the engine tests on the connected device or emulator: the grant the
 shell gives the picker and a signed-in engine holds whatever a package
-declares, and the engine runs a package that needs every optional runtime
-part NSH records (`plot`, `editor`, …).
+declares, the engine runs a package that needs every optional runtime part
+NSH records (`plot`, `editor`, …), and an instance's trust store on NSH
+itself records builds, probes and revocations as the host relies on.
 
 CI builds the Debug and Release APKs and runs the unit tests on Linux
 (`.github/workflows/android-client.yml`), for changes to the client, the

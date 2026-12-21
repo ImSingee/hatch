@@ -107,6 +107,13 @@ fn origin_rule(origin: &str) -> Option<Value> {
     })
 }
 
+/// What tells this build of the app from another of the same version, as
+/// the instance's package cache keys what it refused: the built-in copy and
+/// its grant.
+pub fn build_parts() -> [&'static [u8]; 2] {
+    [BYTECODE, CAPABILITIES.as_bytes()]
+}
+
 /// What an instance's package is checked against: the contracts this host
 /// serves, and the built-in copy's capabilities before any narrowing
 /// (check 5, "The grant it runs under").

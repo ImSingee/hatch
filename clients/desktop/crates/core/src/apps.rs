@@ -316,10 +316,7 @@ mod tests {
         assert_eq!(nsh_app_id("abc123"), "dev.hatch.app.abc123");
         // `x` itself, capitals, `-` and `_` are escaped, so the mapping
         // reverses.
-        assert_eq!(
-            nsh_app_id("aXx-_"),
-            "dev.hatch.app.ax58x78x2dx5f"
-        );
+        assert_eq!(nsh_app_id("aXx-_"), "dev.hatch.app.ax58x78x2dx5f");
     }
 
     #[test]
@@ -379,7 +376,10 @@ mod tests {
             archived: true,
             ..app.clone()
         };
-        assert_eq!(archived.runtime().unwrap_err().code, OpenFailure::NOT_DEPLOYED);
+        assert_eq!(
+            archived.runtime().unwrap_err().code,
+            OpenFailure::NOT_DEPLOYED
+        );
         let other = AppDescription {
             runtime: Some("tui".into()),
             ..app

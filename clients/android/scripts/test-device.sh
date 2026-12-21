@@ -27,7 +27,7 @@ export NSH_CACHE="$work/cache"
 
 # A root of the tests' own, certifying a release key for the fixtures only.
 "$nsh" keygen "$work/keys/root" > /dev/null
-"$nsh" keygen "$work/keys/release" > /dev/null
+release="$("$nsh" keygen "$work/keys/release" | sed -n 's/^key \([0-9a-f]*\):.*/\1/p')"
 "$nsh" certify --root "$work/keys/root.secret" --key "$work/keys/release.pub" \
   --apps 'dev.hatch.test.*' --days 1 --out "$work/keys/release.cert" > /dev/null
 cp "$work/keys/root.pub" "$assets/root.pub"
@@ -55,6 +55,13 @@ publish "$work/grant-probe" grant-probe
 
 cp -R "$android/app/src/androidTest/fixtures/parts-probe" "$work/parts-probe"
 publish "$work/parts-probe" parts-probe
+
+# The trust store's verdicts: a newer build of the same package, and a
+# revocation list from the root that revokes the release key.
+(cd "$work/parts-probe" && "$nsh" publish --key "$work/keys/release.secret" --cert "$work/keys/release.cert" \
+  --source-map none --build 2 --out "$assets/parts-probe-2.nshpkg" .)
+"$nsh" revoke --root "$work/keys/root.secret" --key "$release" --sequence 1 \
+  --out "$assets/revocations.json" > /dev/null
 
 cd "$android"
 ./gradlew --no-daemon :app:connectedDebugAndroidTest

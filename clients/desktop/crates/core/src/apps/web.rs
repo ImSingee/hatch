@@ -227,9 +227,7 @@ impl WebSurface {
         }
         match self.external_url(value) {
             // No `hatch:` link opens here yet: it has no browser session.
-            Some(url) if !url.to_ascii_lowercase().starts_with("hatch:") => {
-                Decision::External(url)
-            }
+            Some(url) if !url.to_ascii_lowercase().starts_with("hatch:") => Decision::External(url),
             _ => Decision::Block,
         }
     }
@@ -250,8 +248,7 @@ impl WebSurface {
         }
         let text = decode_ascii(value)?;
         if web
-            && let (Some(host), Some(instance)) =
-                (url.host_str(), Url::parse(&self.origin).ok())
+            && let (Some(host), Some(instance)) = (url.host_str(), Url::parse(&self.origin).ok())
             && same_machine(host, instance.host_str().unwrap_or_default())
         {
             let path = decode_ascii(url.path())?;
@@ -274,9 +271,7 @@ impl WebSurface {
 fn same_machine(a: &str, b: &str) -> bool {
     fn identity(host: &str) -> String {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
-        if let Some(inner) = host
-            .strip_prefix('[')
-            .and_then(|h| h.strip_suffix(']'))
+        if let Some(inner) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']'))
             && let Ok(std::net::IpAddr::V6(v6)) = inner.parse::<std::net::IpAddr>()
             && let Some(v4) = v6.to_ipv4_mapped()
         {
@@ -389,11 +384,17 @@ mod tests {
         let consume = format!("{ORIGIN}{CONSUME_PATH}");
         assert!(WebHandoff::read(ORIGIN, &answer(&consume, TICKET)).is_some());
         for (url, ticket) in [
-            ("https://elsewhere.example/api/auth/handoffs/consume", TICKET),
+            (
+                "https://elsewhere.example/api/auth/handoffs/consume",
+                TICKET,
+            ),
             (consume.as_str(), "short"),
             (consume.as_str(), "abcdefghijklmnopqrstuvwxyz&x=1"),
         ] {
-            assert!(WebHandoff::read(ORIGIN, &answer(url, ticket)).is_none(), "{url} {ticket}");
+            assert!(
+                WebHandoff::read(ORIGIN, &answer(url, ticket)).is_none(),
+                "{url} {ticket}"
+            );
         }
         assert_eq!(
             app_page(ORIGIN, "notes", "/a#b", "macos").unwrap().1,
@@ -406,21 +407,40 @@ mod tests {
     fn the_view_stays_on_the_apps_page_and_signs_in_only_through_the_handoff() {
         let before = surface(false);
         let top = |s: &WebSurface, url: &str| s.decide_load(url, true, NavigationType::Other);
-        assert_eq!(top(&before, &format!("{ORIGIN}{CONSUME_PATH}")), Decision::Load);
-        assert_eq!(top(&before, &format!("{ORIGIN}{COMPLETION_PATH}")), Decision::Load);
-        assert_eq!(top(&before, &format!("{ORIGIN}/app/notes/embed/")), Decision::Block);
+        assert_eq!(
+            top(&before, &format!("{ORIGIN}{CONSUME_PATH}")),
+            Decision::Load
+        );
+        assert_eq!(
+            top(&before, &format!("{ORIGIN}{COMPLETION_PATH}")),
+            Decision::Load
+        );
+        assert_eq!(
+            top(&before, &format!("{ORIGIN}/app/notes/embed/")),
+            Decision::Block
+        );
         let after = surface(true);
-        assert_eq!(top(&after, &format!("{ORIGIN}/app/notes/embed/x?y")), Decision::Load);
+        assert_eq!(
+            top(&after, &format!("{ORIGIN}/app/notes/embed/x?y")),
+            Decision::Load
+        );
         for escaped in [
             "/app/notes/embed/../../settings",
             "/app/notes/embed/%2e%2e/%2e%2e/settings",
             "/app/notes/embed/%252e%252e/%252e%252e/settings",
             "/app/notes/embed/..%5C..%5Csettings",
         ] {
-            assert_eq!(top(&after, &format!("{ORIGIN}{escaped}")), Decision::Block, "{escaped}");
+            assert_eq!(
+                top(&after, &format!("{ORIGIN}{escaped}")),
+                Decision::Block,
+                "{escaped}"
+            );
         }
         assert_eq!(top(&after, &format!("{ORIGIN}/login")), Decision::Expired);
-        assert_eq!(after.decide_landed(&format!("{ORIGIN}/login?x")), Decision::Expired);
+        assert_eq!(
+            after.decide_landed(&format!("{ORIGIN}/login?x")),
+            Decision::Expired
+        );
         // Links leave for the browser, never carrying the ticket or
         // reaching a handoff page.
         let click = |url: &str| after.decide_load(url, true, NavigationType::Click);

@@ -54,7 +54,9 @@ function copy(): string {
     fs.cpSync(path.join(PLATFORM_UI_ROOT, entry), path.join(root, entry), {
       recursive: true,
       filter: (source) =>
-        !/(^|[/\\])(\.nsh|tsconfig\.json|instance\.gen\.ts)$/.test(source),
+        !/(^|[/\\])(\.nsh|tsconfig\.json|instance\.gen\.ts|push-opened\.gen\.ts|link-open\.gen\.ts)$/.test(
+          source,
+        ),
     });
   preparePlatformUi(root);
   return root;
@@ -79,7 +81,7 @@ describe.skipIf(!nsh)('platform UI with NSH', () => {
       /^ok\n[\s\S]*\b58 passed/,
     );
     expect(run(['test', 'app/apps.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b12 passed/,
+      /^ok\n[\s\S]*\b16 passed/,
     );
     expect(run(['test', 'app/desk.test.tsx'], root)).toMatch(
       /^ok\n[\s\S]*\b28 passed/,

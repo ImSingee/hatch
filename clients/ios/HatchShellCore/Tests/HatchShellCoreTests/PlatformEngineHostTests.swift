@@ -141,13 +141,13 @@ final class PlatformEngineHostTests: XCTestCase {
             XCTFail("a signed-in engine listed the instances")
         } catch {}
         let hello = try await object(picker, .hello, nil)
-        XCTAssertEqual(hello["capabilities"] as? [String], ["url.open", "language", "licenses", "instances"])
+        XCTAssertEqual(hello["capabilities"] as? [String], ["url.open", "language", "licenses", "instances", "window"])
         let signedInHello = try await object(signedIn, .hello, nil)
         XCTAssertEqual(
             signedInHello["capabilities"] as? [String],
             [
                 "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "session.signOut", "theme",
-                "language", "licenses", "instances.choose", "links",
+                "language", "licenses", "instances.choose", "links", "window",
             ])
         // Push is the signed-in instance's, and the switch a boolean.
         _ = try await signedIn.answer(.pushGet, nil)

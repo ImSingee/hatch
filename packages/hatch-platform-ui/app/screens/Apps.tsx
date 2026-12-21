@@ -6,7 +6,7 @@
  * the browser). Apps keep running while another one shows, until the user
  * closes them or the host ends them (`apps.closed`).
  */
-import { View, cleanup, computed, effect, locale, untracked } from 'nsh';
+import { View, computed, effect, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -16,6 +16,7 @@ import {
   IconApps,
   IconExternalLink,
   IconInfoCircle,
+  IconLayoutSidebar,
   IconLoader2,
   IconPlayerPlay,
   IconRefresh,
@@ -34,7 +35,6 @@ import type { AppSession } from '../core/app-sessions';
 import { appPageUrl, shownApps, targetApp } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
 import { AppDetails } from './AppDetails';
-import { createApps } from './apps-state';
 import { AttachedSurface } from './surface';
 import type { AppsState } from './apps-state';
 import type { Ctx } from './context';
@@ -77,18 +77,25 @@ function openErrorText(code: string): string {
 }
 
 /** What the screen does with an App, beside its state. */
-type AppActions = {
+export type AppActions = {
   state: AppsState;
   open: (app: AppSummary) => void;
-  close: (app: AppSummary) => void;
+  /** Resolves whether the App closed: when the host could not close it,
+   * it runs as before, and the user was told. */
+  close: (app: AppSummary) => Promise<boolean>;
   showAgain: (app: AppSummary) => void;
   inBrowser: (app: AppSummary) => void;
 };
 
 /** What the detail shows of an App, by kind: each kind is built once (a
  * live build would make the host's view again, and attach it again, on
- * every change of any App's session). */
-function Detail(props: { app: () => AppSummary; actions: AppActions }) {
+ * every change of any App's session). `bare`: without its own Close row,
+ * where the place it shows in has one. */
+export function Detail(props: {
+  app: () => AppSummary;
+  actions: AppActions;
+  bare?: boolean;
+}) {
   const { app } = props;
   const { state, open, close, showAgain, inBrowser } = props.actions;
   const { hostApps, sessions, ended, unattached } = state;
@@ -228,15 +235,17 @@ function Detail(props: { app: () => AppSummary; actions: AppActions }) {
       default:
         return hostApps?.attach ? (
           <>
-            <View class="flex-row justify-end px-2 pb-1">
-              <Button
-                label={t('apps.close')}
-                kind="subtle"
-                size="sm"
-                icon={IconX}
-                onPress={() => close(current)}
-              />
-            </View>
+            {props.bare ? null : (
+              <View class="flex-row justify-end px-2 pb-1">
+                <Button
+                  label={t('apps.close')}
+                  kind="subtle"
+                  size="sm"
+                  icon={IconX}
+                  onPress={() => void close(current)}
+                />
+              </View>
+            )}
             <AttachedSurface
               sessionId={rest}
               Surface={hostApps.Surface}
@@ -255,10 +264,66 @@ function Detail(props: { app: () => AppSummary; actions: AppActions }) {
   );
 }
 
+/** What the screens do with an App, on `state`: Apps, and the App beside
+ * the sections. */
+export function appActions(ctx: Ctx, state: AppsState): AppActions {
+  return {
+    state,
+    open: (app) => state.open(app),
+    close: (app) =>
+      state.close(app).then(
+        () => true,
+        (error) => {
+          if (!isCancelled(error))
+            Toast.error(t('apps.closeFailed'), errorText(error));
+          return false;
+        },
+      ),
+    showAgain: (app) => {
+      state
+        .showAgain(app)
+        .then((answer) => {
+          if (answer && 'error' in answer)
+            Toast.error(
+              t('apps.openFailedTitle', { name: app.name }),
+              openErrorText(answer.error.code),
+            );
+        })
+        .catch((error) =>
+          Toast.error(
+            t('apps.openFailedTitle', { name: app.name }),
+            errorText(error),
+          ),
+        );
+    },
+    inBrowser: (app) => {
+      ctx.host
+        .openUrl(appPageUrl(ctx.instance.origin, app))
+        .catch((error) => Toast.error(t('apps.openFailed'), errorText(error)));
+    },
+  };
+}
+
+/** The App beside the sections (`BesideLayout`), as Apps uses it. */
+export type BesideControl = {
+  /** The App shown beside, by id. */
+  appId: () => string | null;
+  /** Puts `app` beside the sections, in place of any App there. */
+  open: (app: AppSummary) => void;
+  /** No App beside: the one there keeps running. */
+  clear: () => void;
+  /** Whether the window has room for an App beside the sections now. */
+  room: () => boolean;
+};
+
 type Route = { name: 'apps' } | { name: 'app'; appId: string };
 
 export function Apps(props: {
   ctx: Ctx;
+  /** The Apps' state and what the screen does with them, shared with the
+   * App beside the sections; made when Apps first shows. */
+  apps: () => { state: AppsState; actions: AppActions };
+  beside: BesideControl;
   /** An App another screen asked to open, newest first; `at` tells one
    * request from the next, and orders it with `details`. */
   request?: () => (AppTarget & { at: number }) | null;
@@ -267,6 +332,7 @@ export function Apps(props: {
   details?: () => { appId: string | null; at: number } | null;
   onDetails?: () => void;
 }) {
+  const shared = props.apps();
   const nav = createNavStack<Route>([{ name: 'apps' }]);
   /** A link to the section asked for the list itself, with no App shown
    * beside or instead of it; its sessions keep running. */
@@ -326,7 +392,9 @@ export function Apps(props: {
           />
         ) : (
           <AppList
-            ctx={props.ctx}
+            state={shared.state}
+            actions={shared.actions}
+            beside={props.beside}
             request={wanted}
             home={home}
             details={(appId) => nav.push({ name: 'app', appId })}
@@ -338,16 +406,16 @@ export function Apps(props: {
 }
 
 function AppList(props: {
-  ctx: Ctx;
+  state: AppsState;
+  actions: AppActions;
+  beside: BesideControl;
   request: () => (AppTarget & { at: number }) | null;
   /** Changes when a link asks for the list: the selected App is shown no
    * more (its session keeps running). */
   home: () => number;
   details: (appId: string) => void;
 }) {
-  const { ctx } = props;
-  const state = createApps(ctx);
-  cleanup(() => state.dispose());
+  const { state, actions, beside } = props;
   const { apps, departed, loading, loadFailed, sessions, icons, refresh } =
     state;
   const query = signal('');
@@ -355,38 +423,15 @@ function AppList(props: {
   effect(() => {
     if (props.home() > 0) untracked(() => selected.set(null));
   });
-
-  const actions: AppActions = {
-    state,
-    open: (app) => state.open(app),
-    close: (app) => {
-      state.close(app).catch((error) => {
-        if (!isCancelled(error))
-          Toast.error(t('apps.closeFailed'), errorText(error));
-      });
-    },
-    showAgain: (app) => {
-      state
-        .showAgain(app)
-        .then((answer) => {
-          if (answer && 'error' in answer)
-            Toast.error(
-              t('apps.openFailedTitle', { name: app.name }),
-              openErrorText(answer.error.code),
-            );
-        })
-        .catch((error) =>
-          Toast.error(
-            t('apps.openFailedTitle', { name: app.name }),
-            errorText(error),
-          ),
-        );
-    },
-    inBrowser: (app) => {
-      ctx.host
-        .openUrl(appPageUrl(ctx.instance.origin, app))
-        .catch((error) => Toast.error(t('apps.openFailed'), errorText(error)));
-    },
+  // An App has one view: shown here, it is no longer beside the sections
+  // (it keeps running).
+  effect(() => {
+    const id = selected();
+    if (id !== null && id === beside.appId()) untracked(beside.clear);
+  });
+  const openBeside = (app: AppSummary) => {
+    if (untracked(selected) === app.id) selected.set(null);
+    beside.open(app);
   };
 
   const select = (id: string | null) => {
@@ -443,7 +488,7 @@ function AppList(props: {
               label: t('apps.close'),
               icon: IconX,
               destructive: true,
-              onPress: () => actions.close(app),
+              onPress: () => void actions.close(app),
             },
           ]
         : [],
@@ -454,6 +499,20 @@ function AppList(props: {
           disabled: !app.live,
           onSelect: () => select(app.id),
         },
+        // Not for an App the host shows outside the UI: there is no view
+        // of it to show beside.
+        ...(beside.room() &&
+        state.hostApps?.attach &&
+        !(running && session.presentation === 'external')
+          ? [
+              {
+                label: t('apps.openBeside'),
+                icon: IconLayoutSidebar,
+                disabled: !app.live || beside.appId() === app.id,
+                onSelect: () => openBeside(app),
+              },
+            ]
+          : []),
         {
           label: t('apps.openInBrowser'),
           icon: IconExternalLink,
@@ -472,7 +531,7 @@ function AppList(props: {
                 label: running ? t('apps.close') : t('apps.cancelOpening'),
                 icon: IconX,
                 destructive: running,
-                onSelect: () => actions.close(app),
+                onSelect: () => void actions.close(app),
               },
             ]
           : []),

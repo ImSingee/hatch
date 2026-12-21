@@ -8,5 +8,7 @@
 /app/dev/push-opened.gen.ts
 # The link the dev harness opens at launch (scripts/dev-link-open.ts).
 /app/dev/link-open.gen.ts
+# The fold the dev harness reports (scripts/dev-fold.ts).
+/app/dev/fold.gen.ts
 # NSH's own output.
 .nsh/

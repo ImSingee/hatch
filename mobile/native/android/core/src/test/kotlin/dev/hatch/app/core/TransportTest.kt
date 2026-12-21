@@ -31,6 +31,9 @@ class TransportTest {
     /** Holds the stalling handlers until the test ends. */
     private val hold = CountDownLatch(1)
 
+    /** Holds the half-sent package until the test ends, or lets it end. */
+    private val packageHold = CountDownLatch(1)
+
     @BeforeTest
     fun start() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -64,9 +67,39 @@ class TransportTest {
                 exchange.sendResponseHeaders(200, 1_000_000)
                 exchange.responseBody.write(ByteArray(1_000))
                 exchange.responseBody.flush()
-                hold.await(30, TimeUnit.SECONDS)
+                packageHold.await(30, TimeUnit.SECONDS)
             }
             exchange.close()
+        }
+        // A package download that sends a byte now and then, and stops
+        // halfway through its body after half a second, under `/trickle` (the
+        // client's origin there).
+        server.createContext("/trickle/api/rpc/hatch.platform.v1.AppService/GetAppPackage") { exchange ->
+            reached.add("/trickle")
+            runCatching {
+                exchange.sendResponseHeaders(200, 1_000_000)
+                exchange.responseBody.write(ByteArray(1_000))
+                exchange.responseBody.flush()
+                repeat(25) {
+                    Thread.sleep(20)
+                    exchange.responseBody.write(0)
+                    exchange.responseBody.flush()
+                }
+            }
+            exchange.close()
+        }
+        // 64 KiB, with its length declared up front or not.
+        server.createContext("/sized") { exchange ->
+            runCatching {
+                exchange.sendResponseHeaders(200, 65_536)
+                exchange.responseBody.use { it.write(ByteArray(65_536)) }
+            }
+        }
+        server.createContext("/chunked") { exchange ->
+            runCatching {
+                exchange.sendResponseHeaders(200, 0)
+                exchange.responseBody.use { body -> repeat(64) { body.write(ByteArray(1_024)) } }
+            }
         }
         server.executor = java.util.concurrent.Executors.newCachedThreadPool()
         server.start()
@@ -76,6 +109,7 @@ class TransportTest {
     @AfterTest
     fun stop() {
         hold.countDown()
+        packageHold.countDown()
         server.stop(0)
     }
 
@@ -83,6 +117,23 @@ class TransportTest {
     private fun inBackground(request: () -> Unit): Pair<Thread, AtomicReference<Throwable?>> {
         val failure = AtomicReference<Throwable?>()
         return thread { failure.set(runCatching(request).exceptionOrNull()) } to failure
+    }
+
+    /**
+     * The request ends once the thread doing it ended, at most 5 s after the
+     * cancel, as given up. On the JVM a close that finds a read under way
+     * waits for that read (HttpURLConnection's stream holds a lock while it
+     * reads), which a busy machine can make it find: then the server is let
+     * go (`release`), and the request still has to fail as given up.
+     */
+    private fun assertGivenUp(thread: Thread, failure: AtomicReference<Throwable?>, release: CountDownLatch) {
+        thread.join(5_000)
+        if (thread.isAlive) {
+            release.countDown()
+            thread.join(5_000)
+        }
+        assertFalse(thread.isAlive)
+        assertIs<CancellationException>(failure.get())
     }
 
     /**
@@ -98,9 +149,7 @@ class TransportTest {
             }
         assertEquals("/silent", reached.poll(5, TimeUnit.SECONDS))
         silent.cancel()
-        waiting.join(5_000)
-        assertFalse(waiting.isAlive)
-        assertIs<CancellationException>(waitingFailed.get())
+        assertGivenUp(waiting, waitingFailed, hold)
 
         val download = HttpCancellation()
         val client = PlatformClient(base, { "token" }, UrlConnectionTransport().cancelledBy(download))
@@ -108,10 +157,36 @@ class TransportTest {
         val (reading, readingFailed) = inBackground { client.downloadPackage("app1", file, SumHasher()) }
         assertEquals("/package", reached.poll(5, TimeUnit.SECONDS))
         download.cancel()
-        reading.join(5_000)
-        assertFalse(reading.isAlive)
-        assertIs<CancellationException>(readingFailed.get())
+        assertGivenUp(reading, readingFailed, packageHold)
         assertFalse(file.exists())
+    }
+
+    /**
+     * Wherever a cancel finds the connection, the request fails as given up:
+     * closed from another thread, HttpURLConnection can fail inside itself
+     * (a NullPointerException) or end a cut-off body as if it were whole.
+     * The first shows up within a hundred cancels here, the second within a
+     * few hundred. (On the JVM, a close that finds a read under way waits for
+     * it: the server ends the body after half a second, and the test stops
+     * after 10 s, so a busy machine runs fewer cancels rather than failing.)
+     */
+    @Test
+    fun everyCancelledDownloadFailsAsGivenUp() {
+        val stopAt = System.nanoTime() + 10_000_000_000L
+        for (attempt in 0 until 1_500) {
+            if (System.nanoTime() > stopAt) break
+            val download = HttpCancellation()
+            val client = PlatformClient("$base/trickle", { "token" }, UrlConnectionTransport().cancelledBy(download))
+            val file = File.createTempFile("package", ".nshpkg").apply { delete() }
+            val (reading, readingFailed) = inBackground { client.downloadPackage("app1", file, SumHasher()) }
+            assertEquals("/trickle", reached.poll(5, TimeUnit.SECONDS))
+            download.cancel()
+            reading.join(5_000)
+            assertFalse(reading.isAlive, "download $attempt did not end")
+            val failure = readingFailed.get()
+            assertIs<CancellationException>(failure, "cancel $attempt ended with $failure")
+            assertFalse(file.exists())
+        }
     }
 
     /** A request that was given up before it went out fails at once and never reaches the instance. */
@@ -160,10 +235,38 @@ class TransportTest {
         assertTrue(elapsed < 5_000, "took $elapsed ms")
     }
 
+    /** What the caller's own line handler throws is the caller's, deadline passed or not. */
+    @Test
+    fun aLineHandlerFailingPastTheDeadlineFailsTheRead() {
+        assertFailsWith<IllegalStateException> {
+            UrlConnectionTransport().lines(HttpRequest("GET", "$base/heartbeats", timeoutMillis = 30_000), 100) {
+                Thread.sleep(300)
+                throw IllegalStateException("the handler failed")
+            }
+        }
+        assertFailsWith<CancellationException> {
+            UrlConnectionTransport().lines(HttpRequest("GET", "$base/heartbeats", timeoutMillis = 30_000), 100) {
+                Thread.sleep(300)
+                throw CancellationException("the caller gave up")
+            }
+        }
+    }
+
     @Test
     fun anOverlongLineFailsTheRead() {
         assertFailsWith<IOException> {
             UrlConnectionTransport().lines(HttpRequest("GET", "$base/long-line"), 5_000) { true }
+        }
+    }
+
+    /** A body longer than the request takes fails the read, whether or not its length was declared. */
+    @Test
+    fun aBodyLargerThanTheRequestTakesFailsTheRead() {
+        for (path in listOf("/sized", "/chunked")) {
+            assertEquals(65_536, UrlConnectionTransport().send(HttpRequest("GET", "$base$path", maxBodyBytes = 65_536)).body.size)
+            assertFailsWith<IOException>(path) {
+                UrlConnectionTransport().send(HttpRequest("GET", "$base$path", maxBodyBytes = 65_535))
+            }
         }
     }
 }

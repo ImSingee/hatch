@@ -31,19 +31,20 @@ interface TrustStore {
  * Every store gets the roots: NSH opens a store trusting none.
  */
 class TrustRefresh(private val marker: File, private val state: File) {
+    /** True when the store took a revocation list newer than the one applied before. */
     fun refresh(
         store: TrustStore,
         material: RuntimeTrust,
         reopen: () -> TrustStore,
         fresh: () -> TrustStore,
-    ) {
+    ): Boolean {
         if (!material.initialized) {
             throw PlatformException("failed_precondition", message = "This instance has no native App keys yet.")
         }
         trustRoots(store, material.roots)
-        val list = material.revocations ?: return
+        val list = material.revocations ?: return false
         val applied = runCatching { marker.readText().trim().toInt() }.getOrDefault(0)
-        if (material.revocationSequence <= applied) return
+        if (material.revocationSequence <= applied) return false
         if (!store.updateRevocations(list) && !saves(list)) {
             val probe = fresh()
             try {
@@ -60,6 +61,7 @@ class TrustRefresh(private val marker: File, private val state: File) {
         val partial = File(marker.parentFile, "${marker.name}.partial")
         partial.writeText(material.revocationSequence.toString())
         check(partial.renameTo(marker)) { "Could not record the revocation list." }
+        return true
     }
 
     private fun trustRoots(store: TrustStore, roots: List<String>) {

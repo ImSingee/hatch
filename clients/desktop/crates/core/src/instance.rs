@@ -29,8 +29,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_SMALL_BODY: usize = 1024 * 1024;
 /// A platform UI package download ends here.
 const PACKAGE_TIMEOUT: Duration = Duration::from_secs(120);
-/// The largest platform UI package accepted (the platform's are a few MB).
-const MAX_PACKAGE: usize = 64 * 1024 * 1024;
+/// The largest package accepted (the platform's are a few MB).
+pub const MAX_PACKAGE: usize = 64 * 1024 * 1024;
 /// Its stream: the bytes in base64, and the frames around them.
 const MAX_PACKAGE_STREAM: usize = MAX_PACKAGE / 3 * 4 + 1024 * 1024;
 /// A device login waits at most this long, whatever the instance says.
@@ -435,9 +435,11 @@ impl Instances {
             .await
             .map_err(unreachable)?;
         let status = response.status().as_u16();
-        let body = body_up_to(response, max)
-            .await
-            .map_err(PackageError::Transient)?;
+        let body = body_up_to(response, max).await.map_err(|e| match e {
+            Body::TooLarge if !description_only => PackageError::TooLarge(None),
+            Body::TooLarge => PackageError::Transient("the answer is too large".into()),
+            Body::Failed(why) => PackageError::Transient(why),
+        })?;
         if !(200..300).contains(&status) {
             let error = serde_json::from_slice(&body).unwrap_or(Value::Null);
             return Err(package_error(&error, status));
@@ -558,7 +560,7 @@ impl Instances {
         let status = response.status().as_u16();
         let body = body_up_to(response, MAX_PACKAGE_STREAM)
             .await
-            .map_err(RpcError::unavailable)?;
+            .map_err(|e| RpcError::unavailable(e.to_string()))?;
         if !(200..300).contains(&status) {
             let error = serde_json::from_slice(&body).unwrap_or(Value::Null);
             return Err(RpcError::of(&error, status));
@@ -620,18 +622,23 @@ pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, Value> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackageError {
     /// It has none for hosts (`PLATFORM_UI_UNAVAILABLE`), or it is older
-    /// than the method (`unimplemented`): this holds until the instance
-    /// changes.
+    /// than the method (`unimplemented`, `not_found`): this holds until the
+    /// instance changes.
     Definite(String),
     /// Asking again may succeed: no answer, a broken stream,
     /// `PLATFORM_UI_CHANGED`, any other error.
     Transient(String),
+    /// The package would be larger than [`MAX_PACKAGE`]: the digest its
+    /// stream described, when it got that far. Downloading it again would
+    /// end the same way.
+    TooLarge(Option<String>),
 }
 
 impl std::fmt::Display for PackageError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             PackageError::Definite(why) | PackageError::Transient(why) => f.write_str(why),
+            PackageError::TooLarge(_) => f.write_str("the package is too large"),
         }
     }
 }
@@ -691,7 +698,11 @@ fn package_error(error: &Value, status: u16) -> PackageError {
         .into_iter()
         .flatten()
         .find_map(|detail| detail.pointer("/debug/code").and_then(Value::as_str));
-    if code == "unimplemented" || public == Some("PLATFORM_UI_UNAVAILABLE") {
+    // An instance older than the method answers `unimplemented`, or, before
+    // the method's route existed, `not_found`. A 404 without a Connect code
+    // (a proxy's page) may pass: it is asked again. The phone hosts take
+    // any 404 for `not_found`; this host only the instance's own code.
+    if code == "unimplemented" || code == "not_found" || public == Some("PLATFORM_UI_UNAVAILABLE") {
         PackageError::Definite(code)
     } else {
         PackageError::Transient(public.map(str::to_owned).unwrap_or(code))
@@ -708,9 +719,18 @@ fn assemble_package(messages: Vec<Value>) -> Result<(PackageInfo, Vec<u8>), Pack
         .next()
         .and_then(|first| first.get("package").and_then(PackageInfo::from_json))
         .ok_or_else(|| broken("the package stream had no description"))?;
-    let bytes = whole_package(parts, info.size, &info.sha256).map_err(broken)?;
+    let bytes = whole_package(parts, info.size, &info.sha256).map_err(|why| {
+        if why == TOO_LARGE {
+            PackageError::TooLarge(Some(info.sha256.clone()))
+        } else {
+            broken(why)
+        }
+    })?;
     Ok((info, bytes))
 }
+
+/// Why [`whole_package`] refuses a package larger than [`MAX_PACKAGE`].
+const TOO_LARGE: &str = "the package is too large";
 
 /// A package's bytes from its stream's base64 chunks, checked against the
 /// size and SHA-256 its description gave.
@@ -721,7 +741,7 @@ fn whole_package(
 ) -> Result<Vec<u8>, &'static str> {
     use base64::Engine as _;
     if size > MAX_PACKAGE as u64 {
-        return Err("the package is too large");
+        return Err(TOO_LARGE);
     }
     let mut bytes = Vec::with_capacity(size as usize);
     for part in parts {
@@ -734,7 +754,7 @@ fn whole_package(
             .map_err(|_| "a package chunk is not base64")?;
         bytes.extend_from_slice(&decoded);
         if bytes.len() > MAX_PACKAGE {
-            return Err("the package is too large");
+            return Err(TOO_LARGE);
         }
     }
     let digest: String = sha2::Sha256::digest(&bytes)
@@ -747,18 +767,40 @@ fn whole_package(
     Ok(bytes)
 }
 
+/// Why a body was not read.
+pub(crate) enum Body {
+    TooLarge,
+    Failed(String),
+}
+
+impl std::fmt::Display for Body {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Body::TooLarge => f.write_str("the answer is too large"),
+            Body::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
 /// A body of at most `max` bytes.
-pub(crate) async fn body_up_to(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
+pub(crate) async fn body_up_to(
+    mut response: reqwest::Response,
+    max: usize,
+) -> Result<Vec<u8>, Body> {
     if response
         .content_length()
         .is_some_and(|length| length > max as u64)
     {
-        return Err("the answer is too large".into());
+        return Err(Body::TooLarge);
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| Body::Failed(e.to_string()))?
+    {
         if body.len() + chunk.len() > max {
-            return Err("the answer is too large".into());
+            return Err(Body::TooLarge);
         }
         body.extend_from_slice(&chunk);
     }
@@ -773,6 +815,11 @@ fn read_poll(status: u16, body: &Value) -> Poll {
     }
     if status == 429 {
         return Poll::SlowDown;
+    }
+    // A proxy that wants credentials, a request that timed out, or one
+    // sent too early: asking again may get through (as iOS asks).
+    if matches!(status, 407 | 408 | 425) {
+        return Poll::Unavailable;
     }
     if (200..300).contains(&status)
         && let Some(token) = body.get("access_token").and_then(Value::as_str)
@@ -1028,6 +1075,10 @@ mod tests {
         );
         assert_eq!(read_poll(502, &json!({})), Poll::Unavailable);
         assert_eq!(read_poll(200, &Value::Null), Poll::Unavailable);
+        // A proxy, a timeout or an early request is asked again too.
+        for status in [407, 408, 425] {
+            assert_eq!(read_poll(status, &json!({})), Poll::Unavailable);
+        }
         // A refusal in a body it cannot read (a 404 page): no grant answer
         // will come.
         assert_eq!(read_poll(404, &Value::Null), Poll::Failed);
@@ -1196,6 +1247,17 @@ mod tests {
             ));
         }
 
+        // Larger than the host takes: the digest it described, to refuse.
+        let mut large = description(&sha);
+        large["package"]["size"] = json!((MAX_PACKAGE + 1).to_string());
+        stub.route(ROUTE, stream(&[large], json!({})));
+        assert_eq!(
+            runtime
+                .block_on(instances.platform_ui_package(&origin, "sample-token"))
+                .map(|_| ()),
+            Err(PackageError::TooLarge(Some(sha.clone())))
+        );
+
         let refusal = |code: &str, public: &str| {
             json!({ "error": { "code": code, "message": "no", "details": [
                 { "type": "hatch.platform.v1.ErrorInfo", "value": "", "debug": { "code": public } }
@@ -1213,6 +1275,12 @@ mod tests {
                 Reply::json(404, json!({ "code": "unimplemented", "message": "no" })),
                 true,
             ),
+            // An instance from before the method's route (#390).
+            (
+                Reply::json(404, json!({ "code": "not_found", "message": "no" })),
+                true,
+            ),
+            (Reply::bytes(404, "text/html", b"<html>".to_vec()), false),
             (
                 stream(&[], refusal("aborted", "PLATFORM_UI_CHANGED")),
                 false,

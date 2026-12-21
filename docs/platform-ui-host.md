@@ -71,7 +71,7 @@ to run it on a simulator. The UI takes plain `http://` only on loopback, so
 on the Android emulator forward the port (`adb reverse tcp:3000 tcp:3000`)
 and keep `localhost` as the origin.
 
-The harness plays a 1.6 host (`app/dev/harness.ts`). It keeps the instances
+The harness plays a 1.7 host (`app/dev/harness.ts`). It keeps the instances
 and their session tokens in the harness's own NSH storage, as a host keeps
 them in the Keychain; the first time it takes the instance
 `pnpm platform-ui:sign-in` wrote. It starts signed in to the instance it
@@ -153,7 +153,7 @@ host come from `app/dev.tsx` against a local instance.
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements.
 
-- **Major 1**, minor 6. **Minor 1** finalized the App session calls
+- **Major 1**, minor 7. **Minor 1** finalized the App session calls
   (`apps.*`). It added fields to `apps.open`'s request, its error answer
   and `presentation`, all readable by a host written for 1.0. It also
   redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
@@ -202,6 +202,11 @@ majors it serves and the optional calls it implements.
   user opened (below, marked 1.6). It adds no call, so the grant is the
   1.5 grant and a 1.5 host runs a 1.6 instance package; it lists no
   `links`, sends no `link.open`, and the UI never listens for one.
+- **Minor 7** added folds: the `window` capability and the
+  `window.changed` event, with which the host tells the engine where the
+  display folds across it (below, marked 1.7). It adds no call either, so
+  a 1.6 host runs a 1.7 instance package; it lists no `window`, and the UI
+  lays out as on a display that does not fold.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so a host that lacks one keeps
   working. A minor that adds a call name also adds it to the grant, so a
@@ -499,6 +504,60 @@ whose signature it could not verify; one for an
 instance it holds no session for says so and opens nothing. It keeps one such open,
 for up to 5 minutes, until a signed-in engine said `hello`.
 
+The Android host (`clients/android`) also runs `native` and `web` Apps
+`embedded`, 3 sessions on a phone and 6 on a tablet (a smallest width of
+600 dp), with the same ends: `evicted`, `closed` after the background
+minutes (read when the engine starts and each time the app returns to the
+foreground; on that return an overdue session ends before anything
+else, so none is told it is visible on its way out), `crashed` when a
+web view's page process dies, and `signed_out`. A runner that ends
+before its start finished never becomes a session: the open answers
+`package_unavailable`. Signing out ends the sessions and deletes what
+every account's Apps saved for the instance on the device (as the iOS
+host and the Mobile app do), before the session is forgotten: an app
+stopped on the way leaves the account signed in, never its data. A
+deletion that fails does not stop the sign-out. What it moved aside,
+where no account opens it, goes at the next launch. What it could not
+even move stays under that account's key, which only the same account's
+next sign-in opens, until the next sign-out or the instance's removal. From the
+start of a sign-out no engine gets the session, so a screen rebuilt
+meanwhile shows the picker rather than Apps the sign-out would miss. A
+removal that cannot delete all of the instance's files is refused, and
+the instance stays listed, signed out, to be removed again. A `native`
+App's host calls run on bounded executors of its session's own, sized as
+the Mobile app's runtime sizes its own (short calls, and
+`hatch.data.events` long polls apart); a call beyond a queue is answered
+`resource_exhausted`. An App's open that applies a newer revocation list
+(or drops a root) checks the platform UI that runs at once, as the
+periodic check does, or once more after a check under way.
+It keys a `native` App's package on the requested App id, never on the id
+the instance answers, and opens it only if the package is signed for that
+App (`AppPackages` in `shell-core`). A `web` App's web view gets a WebView
+profile of its own (`androidx.webkit` multi-profile), so it shares cookies
+and storage with no other view; a WebView without multi-profile support
+answers `unsupported_runtime`, and the UI offers the browser. The view
+signs in with a handoff of its own (it posts the ticket, as the Mobile
+app's web view does) and loads the App's page with `platform=android`.
+When the session ends its cookies and storage are cleared. WebView keeps
+a profile a view used for the rest of the process, so the profile itself
+is deleted at the next launch, as soon as the first screen is up (and
+before the first web App opens). Every profile directory goes then,
+including one WebView had not yet recorded (it records a profile some
+seconds after making its directory, and would give that directory to the
+next profile); WebView starts for that only when such a directory is
+there. Android's
+WebView does not report every navigation to the host: a POST and most
+navigations inside a frame reach no `shouldOverrideUrlLoading`. The host
+therefore answers every top-level request the navigation rules would not
+load with an empty response. It turns off new windows, so a link to a new
+window goes through the same rules in place. A frame of another site
+follows the page's own CSP. `alert`, `confirm` and `prompt` show only
+while the view is on screen and on the App's own page, and are answered
+as cancelled otherwise; one on show is answered as cancelled when the
+App leaves the screen. A page's permission and location requests are
+denied. It answers an `apps.open` for a widget surface with
+`unsupported_runtime` until it serves contract 1.2.
+
 ##### Desk widgets (1.2, capability `widgets`)
 
 The Desk runs each `native` widget of the dashboard on show as an App
@@ -722,6 +781,76 @@ while `nsh run` reloads it); the harness sends `link.open` for it if it
 starts within the next minute. `pnpm platform-ui:link-open --clear`
 forgets it.
 
+#### Folds: `hatch.host.window.changed` (1.7)
+
+Capability `window`. The host tells the UI where the display folds across
+the engine's view, so a foldable's two halves each hold one column instead
+of a column straddling the crease. The event's payload:
+
+```ts
+type WindowChangedEvent = {
+  folds: {
+    /** In the engine's view, in the points layout places views in, with
+     * the margin content keeps clear of around the fold. */
+    bounds: { x: number; y: number; width: number; height: number };
+    /** `vertical` runs top to bottom (a left and a right part),
+     * `horizontal` left to right. */
+    orientation: 'vertical' | 'horizontal';
+    /** `flat`: open all the way, folding there; `halfOpened`: bent. */
+    state: 'flat' | 'halfOpened';
+    /** Whether the fold hides what lies under it (a hinge between two
+     * screens). */
+    occludes: boolean;
+  }[];
+};
+```
+
+The host sends it once after `hello` (the UI may listen only later: NSH
+keeps the event until it does) and then on every change, with
+`folds: []` where the display does not fold: a phone, a tablet, a
+foldable's outer display. A host lists `window` to every engine, the
+picker too; one that does not list it sends nothing, and the UI lays out
+as on a display that does not fold. The UI takes at most `MAX_FOLDS` (8)
+folds with coordinates within 100,000 points: an event with more, a
+missing field, a negative size or a value that is not a number is
+dropped as a whole, and the UI keeps the folds it had. A fold whose
+`orientation` this version does not know is left out, and a `state` it
+does not know reads as `flat`.
+
+The UI lays out around the first `vertical` fold whose middle lies inside
+the view; it ignores `horizontal` folds for now, and lays out alike for
+`flat` and `halfOpened`, so the layout does not move as the hinge bends.
+Over that fold:
+
+- the sections take the whole width under the phone's tab bar: no
+  sidebar across the crease;
+- a section's list and its open chat or App (`ListDetailPage`) sit on
+  either side of it, each at least 260 points wide, with the fold's
+  bounds between them; where a side would be narrower they stack as on a
+  phone;
+- an App opened beside the sections ("Navigation") takes the side right
+  of the fold, the sections the left, each at least 320 points wide.
+
+`@hatch/ui` itself knows no fold: the platform UI gives each part its own
+width with `PaneLayout` (`@hatch/ui/surfaces`), and an App's own layout is
+unchanged.
+
+The iOS host (`clients/ios`) reads UIKit's division reserved regions of a
+view laid out as the engine's (`reservedRegions(kind: .division, options:
+.includeInactive)`, iOS 27.1), active or not: `isActive` is `halfOpened`,
+an inactive region `flat`, a region taller than it is wide `vertical`, and
+`occludes` is always false. It reads them again after layout, after the
+scene's geometry changes and on each `UIHingeInteraction` update. Android
+(`FoldingFeature` of Jetpack WindowManager) maps `bounds`,
+`orientation`, `state` and `isSeparating`/`occlusionType` directly.
+
+The mock host lists `window` and sends the fold `pnpm platform-ui:fold`
+wrote: `pnpm platform-ui:fold 435` folds the harness's window top to
+bottom at 435 points (`[width]`, default 20; `--state halfOpened`;
+`--horizontal`), and `pnpm platform-ui:fold --clear` unfolds it. The
+harness sends it each time it starts, so run it before `nsh run` (or
+while it reloads).
+
 #### Signing out, the theme, the language and licenses (1.4)
 
 These serve the Me section (see "Navigation"). Each has a capability of
@@ -930,11 +1059,11 @@ stops polling; it waits at most 30 minutes whatever `expiresAt` says.
 
 The host polls `POST /api/auth/device/token` at the grant's interval (5
 seconds when it names none, 5 more after each `slow_down` or HTTP 429).
-Only the grant's own answers end the sign-in: no answer, a 5xx or a body
-it cannot read is asked again at the next interval, except that the
-desktop host ends it as `failed` on any other 4xx (a missing endpoint's
-404 page will not change). One sign-in runs at a time: `signIn.begin`
-cancels the one before.
+Only the grant's own answers end the sign-in: no answer, a 5xx, HTTP 407,
+408 or 425, or a body it cannot read is asked again at the next interval,
+except that the desktop host ends it as `failed` on any other 4xx (a
+missing endpoint's 404 page will not change). One sign-in runs at a time:
+`signIn.begin` cancels the one before.
 
 The UI checks `verificationUrl` itself and opens only that page, in the
 browser (`url.open` with `browser`), at once and again on request, and
@@ -1016,6 +1145,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.push.changed` (1.3)        | The `push.get` answer: push turned on or off, or the system's permission changed outside the UI.                                                                                                               |
 | `hatch.host.push.opened` (1.3)         | `{ notificationId: string }`: the user opened this notification's push; the UI shows its detail.                                                                                                               |
 | `hatch.host.link.open` (1.6)           | `{ path: string }`: the user opened a `hatch:` link to this page of the instance (see "Links").                                                                                                                |
+| `hatch.host.window.changed` (1.7)      | `{ folds: HostFold[] }`: where the display folds across the engine, sent after `hello` and on every change (see "Folds").                                                                                      |
 | `hatch.host.signIn.ended` (1.5)        | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
@@ -1135,6 +1265,26 @@ App's row shows a status dot and can be closed. An App still opening can
 be given up (Cancel on its page and in its row's menu): the host may take
 up to two minutes to open one, and an open waits for the App's earlier
 requests. An App that answers after that is closed.
+
+Where the window holds two columns of at least 320 points (an iPad, a
+desktop window, a foldable open flat), a running App's row menu offers
+Open beside, as the Web Desk and the Mobile app do: the App opens in a
+column of its own beside the sections, at the fold where the display
+folds ("Folds") and in two equal parts elsewhere, and stays there while
+the user moves between sections or opens another App in Apps, so two
+Apps run and show at once. One App is beside at a time, and an App shows
+in one place: opening the one beside in Apps takes it from beside, and
+putting the App Apps shows beside closes it there. Hide takes it from
+beside and keeps it running (it counts as in the background, so the
+host's background limit applies); Close, there or in its row's menu, ends
+it. When the window narrows past two columns (a foldable closed, a
+smaller iPad window), the App keeps running out of sight and shows beside
+again once there is room. An App the host ended stays beside, saying why,
+with Open to start it again; one that also left the list leaves beside. A
+Close the host could not do leaves the App running beside, unless another
+App went there meanwhile. An App the host shows outside the UI
+(`presentation: 'external'`) is not offered beside, and one that opens
+that way leaves it.
 
 An App's details, as the Mobile app's App page shows them, are pushed from
 a pinned App's menu on the Desk and from an App's row menu: its icon, name
@@ -1370,10 +1520,11 @@ this order:
    runtime is incompatible: the host runs its cached package if that still
    passes, else its built-in copy ("Fallback"). Once the platform builds
    with a newer NSH release, a host on an older one keeps doing so until
-   it is updated. Opening a package records nothing: the host records its
-   build as accepted (`TrustStore::accept`) only once every check below has
-   passed and the package replaces the cached one, so a build that a later
-   check refuses never makes the store refuse the cached package. The id is
+   it is updated. The host records a build as accepted only once every
+   check below has passed and the package replaces the cached one, so a
+   build that a later check refuses never makes the store refuse the cached
+   package. Because opening a package in a store records its build there
+   (see below), the host makes this check in a throwaway copy of the store. The id is
    the same on every instance, so trust state never crosses instances: one
    instance's builds say nothing about another's.
 3. **Identity.** The verified package's id is exactly
@@ -1408,9 +1559,11 @@ it reads the declaration from the package header, which the verified
 signature covers.
 Step 2 is the NSH trust store, which App packages already use. The iOS
 client wires these into its start-up, cache and fallback
-(`clients/ios/HatchShellCore`, `PlatformUiPackages` and `InstanceTrust`).
-NSH's Swift `NshTrust.openPackage` records the build as it opens a package,
-so the iOS host opens a downloaded package first in a throwaway copy of the
+(`clients/ios/HatchShellCore`, `PlatformUiPackages` and `InstanceTrust`),
+and the Android client does the same in Kotlin
+(`clients/android/shell-core`, with the same names).
+NSH's `NshTrust.openPackage` records the build as it opens a package (in
+Swift and on Android), so each host opens a downloaded package first in a throwaway copy of the
 instance's trust store and opens it in the real one only once every check
 passed. NSH opens a store trusting no root, so the host keeps the roots of
 the last material it applied beside the store, to open its cached package
@@ -1426,18 +1579,30 @@ it does not download it again while the instance serves it. A revocation
 of the running package stops its engine before any download: the engine
 that replaces it runs the built-in copy and fetches the package the
 instance re-signed, which runs from the next start. A failed download is
-retried on the schedule of a failed trust fetch. The desktop host
-(`clients/desktop`) does the same. NSH 0.10.1's views report an engine
-that failed to start only in their development build, so the desktop host
-knows the instance's package did not start only by its missing `hello`:
-one that does not call `hello` with a contract major the host serves
-within 20 seconds counts as not started.
+retried on the schedule of a failed trust fetch. A running package that
+cannot be checked (its file is gone or damaged, or the store cannot be
+read) counts as revoked, and the trust material applied in a run counts
+for the rest of that run even when it cannot be saved: a revocation or a
+dropped root that failed to save still stops the package and keeps it from
+the next start. The refused digests are kept per build of the app (its
+version and a digest of its built-in copy), so a new build checks them
+afresh. The desktop host (`clients/desktop`) does the same, with one
+difference: a trust store whose state file is damaged checks nothing until
+the instance's material is applied again, which starts the store again
+empty. The builds it had accepted are forgotten, so a rollback is refused
+again only from the next build accepted. The phone hosts do not start a
+damaged store again. NSH 0.10.1's views report an engine that failed to
+start only in their development build, so the desktop host knows the
+instance's package did not start only by its missing `hello`: one that
+does not call `hello` with a contract major the host serves within 20
+seconds counts as not started.
 
 ### Caching it
 
 - Keep the last package that passed every check, with its description,
-  per instance (the instance's origin). Keep it in the host's own cache
-  directory, never shared with another instance.
+  per instance (the instance's origin). Keep it in the host's own storage,
+  never shared with another instance: the iOS client keeps it in its caches
+  directory, the Android client in its app files (`filesDir`).
 - Download into a staging file and verify it there. Move it into the cache,
   and record its build as accepted in the trust store, only after every
   check passed; never start or cache an unverified file.
@@ -1507,10 +1672,15 @@ instance's API. Only the host contract decides whether it can run.
 
 | What happened                                                                                                   | Run                                                       | The cached package      |
 | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------- |
-| `PLATFORM_UI_UNAVAILABLE`, or `unimplemented` (an instance older than the method)                               | the built-in copy                                         | drop it for this origin |
+| `PLATFORM_UI_UNAVAILABLE`, or `unimplemented` or `not_found` (an instance older than the method)                | the built-in copy                                         | drop it for this origin |
+| A description whose `size`, or a download, is over 64 MiB (its digest is refused like a failed check)           | the cached package if it passes the checks, else built-in | keep it                 |
 | The instance unreachable, a timeout, a broken stream, `PLATFORM_UI_CHANGED` or another retryable error          | the cached package if it passes the checks, else built-in | keep it                 |
 | A check failed (bytes, signature, identity, host contract, capabilities), or the UI refused the host at `hello` | the cached package if it still passes, else built-in      | drop it if it fails too |
 | The engine failed to start the instance's package                                                               | the built-in copy                                         | drop it                 |
+
+A 404 without a Connect code counts as `not_found` on the phone hosts. The
+desktop host takes only the instance's own `not_found` code as definite and
+asks again after a 404 without one, which may be a proxy's page.
 
 A fallback changes the cache at once and the running UI only at a safe
 point (above), except a revocation, which stops the engine at once: an
@@ -1625,17 +1795,17 @@ trims and lower-cases host patterns and sockets, upper-cases methods and
 reads one string as a list of one.
 
 `packages/hatch-platform-ui/grant-vectors.json` holds the keys NSH reads
-and the vectors all three readers run. `packages/hatch-nshpkg`'s
-`tests/platform_ui_grant.rs` checks every capability vector against
-NSH 0.10.1 itself: a vector check 5 covers must allow nothing beyond its
-grant through NSH's own permission checks, one it refuses as wider must
-allow something, and the keys NSH names for an unknown one must equal the
-file's. It also reads every header vector with `serde_json`, as NSH
-does, and requires exactly the `unreadable` ones to fail. The test pins
-`nsh-core` on its own and requires its version to equal `nsh-package`'s
-and the platform's `NSH_VERSION`, so moving the platform to another NSH
-release fails that test until this table, the three readers and the
-vectors are checked against the new `access.rs`.
+and the vectors all four readers run (TypeScript, Swift, Kotlin and Rust).
+`packages/hatch-nshpkg`'s `tests/platform_ui_grant.rs` checks every
+capability vector against NSH 0.10.1 itself: a vector check 5 covers must
+allow nothing beyond its grant through NSH's own permission checks, one it
+refuses as wider must allow something, and the keys NSH names for an
+unknown one must equal the file's. It also reads every header vector with
+`serde_json`, as NSH does, and requires exactly the `unreadable` ones to
+fail. The test pins `nsh-core` on its own and requires its version to
+equal `nsh-package`'s and the platform's `NSH_VERSION`, so moving the
+platform to another NSH release fails that test until this table, the four
+readers and the vectors are checked against the new `access.rs`.
 
 ### What the platform UI may do
 
@@ -1675,11 +1845,17 @@ Not in this slice:
 - choosing a thinking level (the chat's own on its model, else the
   model's default);
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
-- contracts 1.2 to 1.6 in the desktop and Android hosts: the dev
+- the Desk's tiles and widgets laid out around a fold (they flow across
+  it as on a display that does not fold);
+- contracts 1.2 to 1.7 in the desktop and Android hosts: the dev
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
-  all but camera capture, and the desktop host (`clients/desktop`) the
-  picker, sign-in and the instance's package so far (the Expo and Tauri
-  apps will not host the platform UI);
+  all but camera capture, the Android host (`clients/android`) all but
+  widgets (1.2), push (1.3), links (1.6) and camera capture so far, and
+  the desktop host (`clients/desktop`) the picker, sign-in and the
+  instance's package (the Expo and Tauri apps will not host the platform
+  UI);
+- choosing or downloading files in a web App on Android: its web view
+  opens no file chooser and starts no download;
 - web widgets in Android's web view (checked in iOS's and macOS's);
 - managing an App (deployments, grants, data: its details link to the
   web), and reloading a running App;

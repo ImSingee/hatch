@@ -88,9 +88,7 @@ impl AppPackages {
         let _turn = turn.lock().await;
         // A newer revocation list applies before any package opens.
         let material = source.runtime_trust().await.map_err(unavailable)?;
-        self.ui
-            .with_trust(&self.key, |trust| trust.apply(&material))
-            .map_err(unavailable)?;
+        self.ui.apply(&self.key, &material).map_err(unavailable)?;
         let dir = self.root.join(app_id);
         let expected = nsh_app_id(app_id);
         // A cached package the store refuses now (its key was revoked, a
@@ -107,7 +105,9 @@ impl AppPackages {
                         });
                     }
                     Err(why) => {
-                        log::info!("hatch: the cached package of {app_id} is downloaded again: {why}");
+                        log::info!(
+                            "hatch: the cached package of {app_id} is downloaded again: {why}"
+                        );
                         let _ = std::fs::remove_file(&cached);
                     }
                 }
@@ -170,7 +170,7 @@ impl AppPackages {
         expected: &str,
     ) -> Result<nsh_engine::LoadedPackage, Unverified> {
         let profile = self.ui.profile().clone();
-        self.ui.with_trust(&self.key, |trust| {
+        let verified = self.ui.with_trust(&self.key, |trust| {
             let loaded = trust.verify(bytes, &dir.join("assets"), &profile, true)?;
             // A package signed for another App (or the platform UI) would
             // run with this App's scope.
@@ -182,7 +182,8 @@ impl AppPackages {
             }
             trust.accept(&loaded).map_err(Unverified::Failed)?;
             Ok(loaded)
-        })
+        });
+        verified.unwrap_or_else(|| Err(Unverified::Failed("the instance was removed".into())))
     }
 }
 
@@ -293,6 +294,7 @@ mod tests {
             },
             host_profile(),
             "1.0.0",
+            &[b"a built-in copy"],
             std::time::Duration::from_secs(5),
         );
         AppPackages::new(dir.join("apps"), "inst", Arc::new(ui))

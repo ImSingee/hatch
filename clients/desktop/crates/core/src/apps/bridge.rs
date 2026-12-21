@@ -307,9 +307,7 @@ impl AppScope {
             (Some(table), Some(since))
                 if !table.is_empty()
                     && safe(since)
-                    && input
-                        .get("since")
-                        .is_some_and(|v| v.is_i64() || v.is_u64()) =>
+                    && input.get("since").is_some_and(|v| v.is_i64() || v.is_u64()) =>
             {
                 Ok(Planned::Instance(InstanceRequest {
                     endpoint: Endpoint::DataEvents,
@@ -525,7 +523,10 @@ impl Bridge {
         };
         let status = response.status().as_u16();
         if request.endpoint == Endpoint::DataEvents && (200..300).contains(&status) {
-            return (status, json!({ "ok": true, "events": read_events(response).await }));
+            return (
+                status,
+                json!({ "ok": true, "events": read_events(response).await }),
+            );
         }
         let headers: Vec<(String, String)> = response
             .headers()
@@ -542,7 +543,7 @@ impl Bridge {
                     &String::from_utf8_lossy(&body),
                 ),
             ),
-            Err(why) => (status, unavailable(why)),
+            Err(why) => (status, unavailable(why.to_string())),
         }
     }
 }
@@ -663,7 +664,10 @@ mod tests {
             refused("hatch.native.health.read", json!({})).code,
             "ERR_ACCESS_DENIED"
         );
-        assert_eq!(refused("hatch.native.widget", json!({})).code, "unimplemented");
+        assert_eq!(
+            refused("hatch.native.widget", json!({})).code,
+            "unimplemented"
+        );
         assert_eq!(refused("hatch.fetch", json!({})).code, "unimplemented");
         assert_eq!(
             scope().plan("hatch.native.supports", &Value::Null),
@@ -677,7 +681,12 @@ mod tests {
     #[test]
     fn answers_are_envelopes() {
         assert_eq!(
-            answer(Endpoint::Rpc, 200, &[("x-a".into(), "1".into())], r#"{"count":2}"#),
+            answer(
+                Endpoint::Rpc,
+                200,
+                &[("x-a".into(), "1".into())],
+                r#"{"count":2}"#
+            ),
             json!({ "ok": true, "message": { "count": 2 }, "header": { "x-a": "1" } })
         );
         assert_eq!(
