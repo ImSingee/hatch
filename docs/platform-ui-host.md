@@ -14,8 +14,9 @@ The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
 session check, `url.open`, `theme.changed`, `language.changed` and
 `instances.choose`, answers `@hatch/ui`'s own `hatch.theme.get` and
 `hatch.nav.*` on every engine (as iOS does), and runs the instance's
-package so far; Apps, the Desk's widgets and the rest of 1.1 to 1.6 come
-in later changes, and it lists what it serves in `hello`'s capabilities.
+package, Apps (1.1) and `links` (1.6) on macOS so far; the Desk's widgets
+and the rest of 1.1 to 1.7 come in later changes, and it lists what it
+serves in `hello`'s capabilities.
 
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
@@ -604,6 +605,18 @@ answers `package_unavailable`, as it does at once when the instance sends a web
 App's view on to a page its policy refuses, and when a start has not finished
 within 60 seconds; what the runner made is stopped. A page that asks to go
 straight to a refused place while it loads stays, and the App opens.
+
+On macOS the desktop host lists `links` to a signed-in engine: a web App's
+`hatch:` links, and `hatch-next-dev:` links the system hands a development
+app (`hatch:` itself still belongs to the Tauri app). It follows the iOS
+host's rules for another instance, one without a session and the one open
+kept for up to 5 minutes, with three of its own. A link that launched the
+app waits until the launch has read the session. While a dialog about a
+link shows, a link that needs another dialog is ignored. `hatch://` alone,
+with which the browser's approval page brings the app back, opens nothing
+signed out and takes no waiting link's place. When the picker takes an
+instance's place, a link still waiting for that instance's engine is
+dropped. On Windows it lists no `links` yet.
 
 A `native` App's package opens in the instance's one NSH trust store, verified
 outside the lock that store's writes take. The host asks for an instance's trust
@@ -2023,8 +2036,8 @@ Not in this slice:
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
   all but camera capture, the Android host (`clients/android`) all but
   push (1.3) and camera capture so far, and the desktop host
-  (`clients/desktop`) the picker, sign-in, the instance's package and App
-  sessions on macOS (the Expo and Tauri apps will not host the platform
+  (`clients/desktop`) the picker, sign-in, the instance's package, and App
+  sessions and links on macOS (the Expo and Tauri apps will not host the platform
   UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose

@@ -13,6 +13,7 @@ on:
     paths:
       - 'clients/desktop/**'
       - 'packages/hatch-platform-ui/**'
+      - 'packages/hatch-platform-api/deep-link-vectors.json'
       - 'sdk-internal/ui/**'
       - 'package.json'
       - 'pnpm-lock.yaml'

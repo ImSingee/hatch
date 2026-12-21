@@ -820,6 +820,13 @@ impl WebDelegate {
                 super::open_url(&url);
                 false
             }
+            Decision::Link(link) => {
+                let host = APPS.with_borrow(|apps| apps.host.clone());
+                if let Some(host) = host.and_then(|host| host.upgrade()) {
+                    host.open_link(&link);
+                }
+                false
+            }
             Decision::Expired => {
                 // The page went to sign-in: the view's browser session
                 // ended, and so does the App's.

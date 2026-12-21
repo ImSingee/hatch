@@ -2,6 +2,7 @@
 //! module offers the same functions:
 //!
 //! - `NAME`: the platform `hello` names.
+//! - `LINKS`: whether the system hands the app `hatch:` links.
 //! - `run(host, ended)`: makes the window, starts the first engine once it
 //!   shows ([`spawn_launch`]) and runs the UI thread until the app quits.
 //!   Then stops every engine and calls `ended`, once. macOS may end the
@@ -13,6 +14,8 @@
 //! - `development_run()`: whether this is a development run (`cargo run`),
 //!   which never takes the released app's data and credentials.
 //! - `open_url(url)`: hands a URL to the system.
+//! - `ask(question, answer)`: shows a dialog on the window, from any thread,
+//!   and answers whether the user agreed.
 //! - `credentials(service)`: the system's credential store.
 //! - `quit(code)`: ends the run loop; `run` returns `code`.
 //! - `fatal(message)`: tells the person the app cannot start.

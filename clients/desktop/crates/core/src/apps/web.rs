@@ -1,8 +1,8 @@
 //! A web App's view: signed in with a handoff of its own and kept on the
 //! App's page. A port of the iOS host's `WebSurface` (itself the Mobile
-//! app's `surface-navigation.ts`), without `hatch:` links, which this host
-//! does not open yet (contract 1.6): one the page follows stays put.
+//! app's `surface-navigation.ts`).
 
+use crate::links;
 use std::cell::{Cell, RefCell};
 use url::Url;
 
@@ -77,6 +77,8 @@ pub enum Decision {
     /// Only this address goes to the system, which opens the browser or the
     /// app that owns its scheme.
     External(String),
+    /// A `hatch:` link to a page the app has a screen for: the app opens it.
+    Link(String),
 }
 
 /// What started a navigation.
@@ -269,9 +271,16 @@ impl WebSurface {
             return Decision::Block;
         }
         match self.external_url(value) {
-            // No `hatch:` link opens here yet: it has no browser session.
-            Some(url) if !url.to_ascii_lowercase().starts_with("hatch:") => Decision::External(url),
-            _ => Decision::Block,
+            // A page the app has no screen for stays closed: the system's
+            // browser may have no session there.
+            Some(_) if links::is_link(value) => {
+                match links::parse(value).is_some_and(|link| links::has_screen(&link.path)) {
+                    true => Decision::Link(value.to_owned()),
+                    false => Decision::Block,
+                }
+            }
+            Some(url) => Decision::External(url),
+            None => Decision::Block,
         }
     }
 
@@ -327,7 +336,7 @@ fn same_machine(a: &str, b: &str) -> bool {
 
 /// `value` with ASCII escapes decoded, four levels deep; `None` when one is
 /// still left (it hides something).
-fn decode_ascii(value: &str) -> Option<String> {
+pub(crate) fn decode_ascii(value: &str) -> Option<String> {
     let mut text = value.to_owned();
     for _ in 0..4 {
         let decoded = decode_once(&text);
@@ -634,6 +643,18 @@ mod tests {
             "hatch://open/app/notes".into(),
         ] {
             assert_eq!(click(&kept), Decision::Block, "{kept}");
+        }
+        // A `hatch:` link opens in the app, where it has a screen for it.
+        assert_eq!(
+            click("hatch://agent/c1"),
+            Decision::Link("hatch://agent/c1".into())
+        );
+        for kept in [
+            "hatch://settings",
+            "hatch://api/x",
+            &format!("hatch://app/notes#{TICKET}"),
+        ] {
+            assert_eq!(click(kept), Decision::Block, "{kept}");
         }
         // Before the page shows, a script cannot send the person away.
         let mut loading = surface(true);

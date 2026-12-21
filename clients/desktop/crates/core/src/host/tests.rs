@@ -14,6 +14,8 @@ struct Recorded {
     sent: Vec<(EngineId, String, Value)>,
     opened: Vec<String>,
     forgotten: Vec<String>,
+    /// Dialogs the host asked for, with the answers they wait for.
+    asked: Vec<(Question, Option<Agreed>)>,
 }
 
 #[derive(Clone, Default)]
@@ -33,6 +35,9 @@ impl Shell for FakeShell {
     fn open_url(&self, url: &str) -> bool {
         self.0.lock().unwrap().opened.push(url.to_owned());
         true
+    }
+    fn ask(&self, question: Question, answer: Agreed) {
+        self.0.lock().unwrap().asked.push((question, Some(answer)));
     }
     fn forget_instance(&self, storage: &str) {
         self.0.lock().unwrap().forgotten.push(storage.to_owned());
@@ -69,13 +74,25 @@ struct Fixture {
 }
 
 fn fixture_with(store: impl FnOnce(&mut InstanceStore)) -> Fixture {
-    let credentials = Arc::new(MemoryCredentials::default());
-    let mut saved = InstanceStore::load(None, credentials.clone());
-    store(&mut saved);
-    fixture_from(saved, credentials)
+    let fixture = fixture_unlaunched(store);
+    fixture.host.launch();
+    fixture
 }
 
 fn fixture_from(saved: InstanceStore, credentials: Arc<MemoryCredentials>) -> Fixture {
+    let fixture = unlaunched(saved, credentials);
+    fixture.host.launch();
+    fixture
+}
+
+fn fixture_unlaunched(store: impl FnOnce(&mut InstanceStore)) -> Fixture {
+    let credentials = Arc::new(MemoryCredentials::default());
+    let mut saved = InstanceStore::load(None, credentials.clone());
+    store(&mut saved);
+    unlaunched(saved, credentials)
+}
+
+fn unlaunched(saved: InstanceStore, credentials: Arc<MemoryCredentials>) -> Fixture {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -91,10 +108,10 @@ fn fixture_from(saved: InstanceStore, credentials: Arc<MemoryCredentials>) -> Fi
             name: "Hatch".into(),
             version: "0.0.0".into(),
             platform: "test".into(),
+            links: true,
         },
         None,
     );
-    host.launch();
     Fixture {
         host,
         shell,
@@ -653,6 +670,7 @@ fn selecting_asks_the_credential_store_without_the_lock() {
             name: "Hatch".into(),
             version: "0.0.0".into(),
             platform: "test".into(),
+            links: true,
         },
         None,
     );
@@ -728,6 +746,7 @@ fn a_selection_that_outlasts_its_picker_saves_nothing() {
             name: "Hatch".into(),
             version: "0.0.0".into(),
             platform: "test".into(),
+            links: true,
         },
         None,
     );
@@ -788,6 +807,7 @@ fn launching_asks_the_credential_store_without_the_lock() {
             name: "Hatch".into(),
             version: "0.0.0".into(),
             platform: "test".into(),
+            links: true,
         },
         None,
     );
@@ -863,6 +883,7 @@ fn launching_asks_the_credential_store_once() {
             name: "Hatch".into(),
             version: "0.0.0".into(),
             platform: "test".into(),
+            links: true,
         },
         None,
     );
@@ -1558,6 +1579,7 @@ mod packages {
                 name: "Hatch".into(),
                 version: "0.0.0".into(),
                 platform: "test".into(),
+                links: true,
             },
             Some(UiPackages {
                 cache,
@@ -1849,6 +1871,7 @@ mod apps {
                 name: "Hatch".into(),
                 version: "0.0.0".into(),
                 platform: "macos".into(),
+                links: false,
             },
             Some(UiPackages {
                 cache: Arc::new(packages(root)),
@@ -2415,4 +2438,195 @@ mod apps {
         // No longer blocked: Apps open again.
         assert!(open(f, engine)["sessionId"].is_string());
     }
+}
+
+// ---- links (contract 1.6) ----
+
+const A: &str = "https://a.example.com";
+const B: &str = "https://b.example.com";
+
+/// Signed in to both, showing `A`; `C` is saved without a session.
+fn two_instances(store: &mut InstanceStore) {
+    store.add("https://c.example.com").unwrap();
+    signed_in(B, "t2")(store);
+    signed_in(A, "t1")(store);
+}
+
+impl Fixture {
+    fn hello(&self) {
+        let contract = json!({ "contract": { "major": 1, "minor": 6 } });
+        self.call(self.engine(), HELLO, contract).unwrap();
+    }
+
+    fn links(&self) -> Vec<(EngineId, String)> {
+        let sent = self.shell.sent(LINK_OPEN);
+        sent.into_iter()
+            .map(|(engine, data)| (engine, data["path"].as_str().unwrap().to_owned()))
+            .collect()
+    }
+
+    fn asked(&self) -> Vec<Question> {
+        let recorded = self.shell.0.lock().unwrap();
+        recorded.asked.iter().map(|(q, _)| q.clone()).collect()
+    }
+
+    /// Answers the latest dialog.
+    fn answer(&self, agreed: bool) {
+        let answer = self
+            .shell
+            .0
+            .lock()
+            .unwrap()
+            .asked
+            .last_mut()
+            .unwrap()
+            .1
+            .take();
+        answer.expect("a dialog that waits")(agreed);
+    }
+}
+
+#[test]
+fn a_link_reaches_the_shown_instance_once_its_engine_listens() {
+    let fixture = fixture_with(two_instances);
+    let hello = fixture.host.hello(&Role::SignedIn { origin: A.into() });
+    assert!(
+        hello["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("links"))
+    );
+    let picker = fixture.host.hello(&Role::Picker);
+    assert!(
+        !picker["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("links"))
+    );
+
+    let engine = fixture.engine();
+    fixture.host.open_link("hatch://agent/c1");
+    // The browser's approval page brings the app back with `hatch://`.
+    fixture.host.open_link("hatch://");
+    assert!(fixture.links().is_empty(), "the engine said no hello yet");
+    fixture.hello();
+    assert_eq!(fixture.links(), [(engine, "/agent/c1".into())]);
+    fixture
+        .host
+        .open_link(&format!("hatch://app/notes?instance={A}#/a"));
+    fixture.host.open_link("hatch://api/rpc");
+    fixture.host.open_link("https://a.example.com/agent");
+    assert_eq!(
+        fixture.links(),
+        [
+            (engine, "/agent/c1".into()),
+            (engine, "/app/notes#/a".into())
+        ]
+    );
+    assert!(fixture.asked().is_empty());
+}
+
+#[test]
+fn a_link_to_another_instance_asks_before_it_switches() {
+    let fixture = fixture_with(two_instances);
+    fixture.hello();
+    let engine = fixture.engine();
+    let link = format!("hatch://agent/c1?instance={B}");
+    fixture.host.open_link(&link);
+    assert_eq!(fixture.asked().len(), 1);
+    assert_eq!(fixture.asked()[0].title, "Open on b.example.com?");
+    // A page that opens links again and again stacks no dialogs.
+    fixture.host.open_link(&link);
+    assert_eq!(fixture.asked().len(), 1);
+    fixture.answer(false);
+    // A switch would come from another thread.
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(fixture.engine(), engine);
+
+    fixture.host.open_link(&link);
+    fixture.answer(true);
+    fixture.wait_until("the switch", |f| f.engine() != engine);
+    assert_eq!(
+        fixture.shell.last_start().role,
+        Role::SignedIn { origin: B.into() }
+    );
+    assert!(fixture.links().is_empty());
+    fixture.hello();
+    assert_eq!(fixture.links(), [(fixture.engine(), "/agent/c1".into())]);
+}
+
+#[test]
+fn a_link_to_an_instance_without_a_session_opens_nothing() {
+    let fixture = fixture_with(two_instances);
+    fixture.hello();
+    let engine = fixture.engine();
+    for origin in ["https://c.example.com", "https://unknown.example.com"] {
+        fixture
+            .host
+            .open_link(&format!("hatch://agent?instance={origin}"));
+        let told = fixture.asked().pop().unwrap();
+        assert!(told.title.starts_with("Not signed in to "), "{told:?}");
+        assert_eq!(told.accept, None);
+        fixture.answer(true);
+    }
+    assert_eq!(fixture.engine(), engine);
+    assert!(fixture.links().is_empty());
+}
+
+#[test]
+fn a_link_opened_signed_out_waits_for_the_next_sign_in() {
+    let fixture = fixture_with(|store| {
+        two_instances(store);
+        store.expire(A, "t1");
+    });
+    assert_eq!(fixture.shell.last_start().role, Role::Picker);
+    fixture.hello();
+    fixture.host.open_link("hatch://agent/c1");
+    fixture.host.open_link("hatch://");
+    assert!(fixture.links().is_empty(), "the picker gets no link");
+    fixture
+        .call(fixture.engine(), INSTANCES_SELECT, json!({ "origin": B }))
+        .unwrap();
+    fixture.hello();
+    assert_eq!(fixture.links(), [(fixture.engine(), "/agent/c1".into())]);
+}
+
+/// A link meant for one instance's engine opens on no other, once the user
+/// left that instance before the engine listened.
+#[test]
+fn a_link_does_not_follow_the_user_to_another_instance() {
+    let fixture = fixture_with(two_instances);
+    fixture.host.open_link("hatch://agent/c1");
+    fixture
+        .call(fixture.engine(), INSTANCES_CHOOSE, Value::Null)
+        .unwrap();
+    for origin in [B, A] {
+        fixture
+            .call(
+                fixture.engine(),
+                INSTANCES_SELECT,
+                json!({ "origin": origin }),
+            )
+            .unwrap();
+        fixture.hello();
+        fixture
+            .call(fixture.engine(), INSTANCES_CHOOSE, Value::Null)
+            .unwrap();
+    }
+    assert!(fixture.links().is_empty());
+}
+
+/// A link that launched the app comes before the first engine: the instance
+/// it names is known only once the launch read the session.
+#[test]
+fn a_link_that_launches_the_app_opens_once_it_started() {
+    let fixture = fixture_unlaunched(two_instances);
+    fixture
+        .host
+        .open_link(&format!("hatch://agent/c1?instance={A}"));
+    assert!(fixture.asked().is_empty());
+    fixture.host.launch();
+    fixture.hello();
+    assert_eq!(fixture.links(), [(fixture.engine(), "/agent/c1".into())]);
+    assert!(fixture.asked().is_empty());
 }

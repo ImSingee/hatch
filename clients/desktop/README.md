@@ -41,6 +41,17 @@ system never takes it for an installed Hatch or the Tauri app's "Hatch Dev"
 clients/desktop/scripts/bundle-macos.sh --profile dev
 ```
 
+A development app registers `hatch-next-dev:` links, read as `hatch:` ones
+(the iOS and Android development builds use the same scheme). `hatch:` stays
+with the Tauri app until this host replaces it, so an app made without
+`--profile` registers no scheme, and the browser's approval page does not
+bring a development app back. Copies with different profiles share the
+scheme: name the one that opens a link.
+
+```bash
+open -a "clients/desktop/target/bundle/Hatch Next (dev).app" 'hatch-next-dev://agent'
+```
+
 Checks, as CI runs them (`.github/workflows/desktop-host.yml`, on macOS and
 Windows):
 
@@ -142,6 +153,11 @@ Signing out ends them and moves what they saved aside before the session is
 revoked, then deletes it; a launch deletes what a stopped sign-out left.
 Windows lists no App capability yet.
 
+On macOS it opens `hatch:` links (`link.open`): those a web App's page
+follows, and those the system hands the app. A link for another instance the
+device is signed in to asks before it switches; one for an instance without
+a session says so. Windows registers no scheme and lists no `links` yet.
+
 Not yet: App widgets, the Desk's widgets, the menu's sections and shortcuts,
-`hatch://` links, notifications, downloads, updates and announcements, and a
+notifications, downloads, updates and announcements, and a
 release package (`scripts/bundle-macos.sh` builds a development app).
