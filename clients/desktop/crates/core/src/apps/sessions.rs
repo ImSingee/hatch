@@ -28,6 +28,20 @@ pub const NATIVE_HEAP_BYTES: usize = 96 * 1024 * 1024;
 /// place, and every later open of it, taken.
 pub const START_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// How long a sign-out waits for the runner to stop the engines.
+const SETTLE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// An open between its reservation and the runner's answer: what
+/// [`AppSessions::settled`] waits for.
+struct Starting<'a>(&'a AppSessions);
+
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        self.0.state().starts -= 1;
+        self.0.settle.notify_waiters();
+    }
+}
+
 /// Why the host ended a session (`apps.closed`'s `reason`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ended {
@@ -98,6 +112,12 @@ pub trait Runner: Send + Sync + 'static {
     fn attach(&self, session: &str, view_id: &str, reply: Box<dyn FnOnce(bool) + Send>);
     /// Sends a native session's engine an event.
     fn send(&self, session: &str, name: &str, data: Value);
+    /// Calls `done` once every start and stop asked for before it has
+    /// finished: a stopped engine has written back what it saved. A runner
+    /// whose stops finish before they return calls it at once.
+    fn settle(&self, done: Box<dyn FnOnce() + Send>) {
+        done();
+    }
 }
 
 /// What the sessions tell the engine that opened them, and ask of it.
@@ -136,6 +156,8 @@ struct State {
     ledger: RunLedger,
     visible: HashSet<String>,
     next: u64,
+    /// Opens between their reservation and the runner's answer.
+    starts: usize,
 }
 
 pub struct AppSessions {
@@ -148,6 +170,10 @@ pub struct AppSessions {
     state: Mutex<State>,
     ended: AtomicBool,
     wake: Notify,
+    /// An open's start finished.
+    settle: Notify,
+    /// The sessions ended ([`Self::end_all`]).
+    ending: Notify,
     /// [`START_DEADLINE`], shorter in tests.
     start_deadline: std::sync::atomic::AtomicU64,
 }
@@ -176,12 +202,15 @@ impl AppSessions {
             events,
             state: Mutex::new(State {
                 running: HashMap::new(),
+                starts: 0,
                 ledger: RunLedger::new(LIMIT),
                 visible: HashSet::new(),
                 next: 0,
             }),
             ended: AtomicBool::new(false),
             wake: Notify::new(),
+            settle: Notify::new(),
+            ending: Notify::new(),
             start_deadline: (START_DEADLINE.as_millis() as u64).into(),
         });
         runtime.spawn(Self::read_background_minutes(Arc::downgrade(&sessions)));
@@ -260,6 +289,7 @@ impl AppSessions {
                     })?;
                 let build = opened.loaded.app.build;
                 let session = self.reserve(&live.app_id, Runtime::Native, Some(build))?;
+                let _starting = Starting(self);
                 let shell: Arc<dyn BridgeShell> = Arc::new(SessionShell {
                     sessions: Arc::downgrade(self),
                     session: session.clone(),
@@ -319,6 +349,7 @@ impl AppSessions {
                             OpenFailure::new(OpenFailure::NOT_FOUND, "The App has no plain slug.")
                         })?;
                 let session = self.reserve(&app.app_id, Runtime::Web, None)?;
+                let _starting = Starting(self);
                 let start = WebStart {
                     session: session.clone(),
                     name: request.name.clone().unwrap_or(app.name.clone()),
@@ -372,6 +403,7 @@ impl AppSessions {
             for id in &evicted {
                 state.running.remove(id);
             }
+            state.starts += 1;
             state.running.insert(
                 session.clone(),
                 Running {
@@ -399,12 +431,44 @@ impl AppSessions {
         rx: tokio::sync::oneshot::Receiver<Result<(), OpenFailure>>,
     ) -> Result<Result<(), OpenFailure>, tokio::sync::oneshot::error::RecvError> {
         let deadline = std::time::Duration::from_millis(self.start_deadline.load(Ordering::SeqCst));
-        match tokio::time::timeout(deadline, rx).await {
-            Ok(result) => result,
-            Err(_) => Ok(Err(OpenFailure::new(
-                OpenFailure::PACKAGE_UNAVAILABLE,
-                "The App did not start in time.",
-            ))),
+        let ending = self.ending.notified();
+        tokio::pin!(ending);
+        ending.as_mut().enable();
+        if self.is_ended() {
+            return Ok(Err(OpenFailure::signed_out()));
+        }
+        tokio::select! {
+            result = tokio::time::timeout(deadline, rx) => match result {
+                Ok(result) => result,
+                Err(_) => Ok(Err(OpenFailure::new(
+                    OpenFailure::PACKAGE_UNAVAILABLE,
+                    "The App did not start in time.",
+                ))),
+            },
+            () = ending => Ok(Err(OpenFailure::signed_out())),
+        }
+    }
+
+    /// Once the sessions ended ([`Self::end_all`]): waits until no start
+    /// is under way and the runner finished every stop, so the engines
+    /// wrote back what they saved and nothing writes to their storage any
+    /// more. A sign-out moves the storage aside only then.
+    pub async fn settled(&self) {
+        loop {
+            let finished = self.settle.notified();
+            tokio::pin!(finished);
+            finished.as_mut().enable();
+            if self.state().starts == 0 {
+                break;
+            }
+            finished.await;
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.runner.settle(Box::new(move || {
+            let _ = tx.send(());
+        }));
+        if tokio::time::timeout(SETTLE_DEADLINE, rx).await.is_err() {
+            log::warn!("hatch: the App engines did not stop in time");
         }
     }
 
@@ -516,6 +580,8 @@ impl AppSessions {
     pub fn end_all(&self, reason: Ended) {
         self.ended.store(true, Ordering::SeqCst);
         self.wake.notify_one();
+        // Starts under way give up now rather than at their deadline.
+        self.ending.notify_waiters();
         let sessions: Vec<String> = self.state().running.keys().cloned().collect();
         for session in sessions {
             self.end(&session, reason);

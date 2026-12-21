@@ -873,11 +873,16 @@ impl<S: Shell> Host<S> {
             state.apps.take().map(|(_, sessions)| sessions)
         };
         // 2. Every App session of the engine ends (`signed_out`).
-        if let Some(sessions) = sessions {
+        if let Some(sessions) = &sessions {
             sessions.end_all(Ended::SignedOut);
         }
         let host = self.clone();
         self.runtime.spawn(async move {
+            // ...and has stopped: a stopping engine writes back what it
+            // saved, which would put the directory back after the rename.
+            if let Some(sessions) = sessions {
+                sessions.settled().await;
+            }
             // The list says signed out before anything moves aside: an app
             // that stops from here comes back signed out, and its launch
             // moves aside what is left ([`Self::launch`]), so it is never

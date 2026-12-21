@@ -17,7 +17,9 @@ use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, NSObject, NSObject
 use nsh_platform_macos::objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
 };
-use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
+use nsh_platform_macos::objc2_app_kit::{
+    NSAutoresizingMaskOptions, NSView, NSWindowOcclusionState,
+};
 use nsh_platform_macos::objc2_foundation::{NSData, NSRect, NSString, NSURL};
 use nsh_platform_macos::{
     AppOptions, AppView, CacheLocation, CacheOptions, ComponentContext, FocusDirection, Limits,
@@ -92,6 +94,8 @@ struct Apps {
     sessions: HashMap<String, Shown>,
     /// Each mounted `HatchAppSurface`'s container, by view id.
     surfaces: HashMap<String, Retained<NSView>>,
+    /// What the host last heard was on screen.
+    reported: Option<HashSet<String>>,
     /// The session each view id shows, or is to show once its surface
     /// mounts.
     shows: HashMap<String, String>,
@@ -116,6 +120,7 @@ impl Runner for MacRunner {
         let host = self.host.clone();
         on_main(move |mtm| {
             APPS.with_borrow_mut(|apps| apps.host = Some(host));
+            watch_visibility();
             let session = start.session.clone();
             match native(mtm, start) {
                 Ok(shown) => {
@@ -131,6 +136,7 @@ impl Runner for MacRunner {
         let host = self.host.clone();
         on_main(move |mtm| {
             APPS.with_borrow_mut(|apps| apps.host = Some(host));
+            watch_visibility();
             let session = start.session.clone();
             let shown = web(mtm, start, started);
             APPS.with_borrow_mut(|apps| apps.sessions.insert(session, shown));
@@ -168,6 +174,13 @@ impl Runner for MacRunner {
             }
             reply(runs);
         });
+    }
+
+    /// The main queue runs in order: once `done` runs there, every start
+    /// and stop queued before it has, and a stopped engine's thread was
+    /// joined (NSH writes its storage back as it drops).
+    fn settle(&self, done: Box<dyn FnOnce() + Send>) {
+        on_main(move |_| done());
     }
 
     fn send(&self, session: &str, name: &str, data: Value) {
@@ -334,20 +347,57 @@ fn mount(id: &str) {
 }
 
 /// Tells the host which sessions are on screen: those shown in a surface.
+/// A session counts as on screen while a surface shows it that the
+/// person can see: in a window that is on screen, not minimized and not
+/// covered whole, with no hidden view above it. Checked as surfaces and
+/// sessions change, and every second for what AppKit does not tell (the
+/// UI hiding the surface, the window covered or minimized, Hatch hidden).
 fn report_visible() {
-    let (host, visible) = APPS.with_borrow(|apps| {
+    let (host, visible) = APPS.with_borrow_mut(|apps| {
         let visible: HashSet<String> = apps
             .shows
             .iter()
-            .filter(|(id, _)| apps.surfaces.contains_key(*id))
+            .filter(|(id, _)| apps.surfaces.get(*id).is_some_and(|c| seen(c)))
             .map(|(_, session)| session.clone())
             .filter(|session| apps.sessions.contains_key(session))
             .collect();
+        if apps.reported.as_ref() == Some(&visible) {
+            return (None, visible);
+        }
+        apps.reported = Some(visible.clone());
         (apps.host.clone(), visible)
     });
     if let Some(host) = host.and_then(|host| host.upgrade()) {
         host.apps_visible(&visible);
     }
+}
+
+fn seen(container: &NSView) -> bool {
+    let Some(window) = container.window() else {
+        return false;
+    };
+    let bounds = container.bounds();
+    !container.isHiddenOrHasHiddenAncestor()
+        && bounds.size.width > 0.0
+        && bounds.size.height > 0.0
+        && window.isVisible()
+        && !window.isMiniaturized()
+        && window
+            .occlusionState()
+            .contains(NSWindowOcclusionState::Visible)
+}
+
+/// Starts the once-a-second visibility check, once.
+fn watch_visibility() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        std::thread::spawn(|| {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                on_main(|_| report_visible());
+            }
+        });
+    });
 }
 
 /// The platform ends a session itself: the host tells the UI why.

@@ -578,9 +578,12 @@ a start has not finished within 60 seconds (a web App's page that never
 reached the App), and what the runner made is stopped. A session
 shows in the `HatchAppSurface` the UI attached it to last; a surface that
 goes away only takes its view out of the window, and a session counts as
-on screen while a surface shows it. Signing out keeps the order of
-"Signing out" below; the list says the instance is signed out before the
-Apps' data moves aside, so an app stopped on the way comes back signed
+on screen while a surface shows it that the person can see (a window on
+screen, not minimized or covered whole, no hidden view above it; checked
+as surfaces change and every second). Signing out keeps the order of
+"Signing out" below, and moves the Apps' data aside only once their
+engines stopped (a stopping NSH engine writes its storage back); the list
+says the instance is signed out before the Apps' data moves aside, so an app stopped on the way comes back signed
 out, and its launch moves aside and deletes what Apps saved for every
 instance signed out (one whose session expired keeps it for the next
 sign-in). Removing an instance deletes its Apps' data, packages and

@@ -1685,6 +1685,9 @@ mod apps {
     struct FakeRunner {
         started: Mutex<Vec<String>>,
         stopped: Mutex<Vec<String>>,
+        /// Holds `settle` (stops still finishing) when set.
+        hold: std::sync::atomic::AtomicBool,
+        held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     impl Runner for FakeRunner {
@@ -1706,6 +1709,13 @@ mod apps {
             reply(true);
         }
         fn send(&self, _: &str, _: &str, _: Value) {}
+        fn settle(&self, done: Box<dyn FnOnce() + Send>) {
+            if self.hold.load(std::sync::atomic::Ordering::SeqCst) {
+                *self.held.lock().unwrap() = Some(done);
+            } else {
+                done();
+            }
+        }
     }
 
     struct WithApps {
@@ -1975,6 +1985,44 @@ mod apps {
         let mut next =
             InstanceStore::load(Some(w.list.join("instances.json")), f.credentials.clone());
         assert!(next.session(&w.origin).is_none());
+    }
+
+    /// A stopping engine writes back what it saved as it goes: the sign-out
+    /// moves the data aside only once every engine stopped, so nothing
+    /// puts the account's directory back after the rename.
+    #[test]
+    fn signing_out_moves_the_data_aside_only_once_the_engines_stopped() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        open(f, engine)["sessionId"].as_str().unwrap();
+        let saved = saved_file(&w, "u1");
+        save(&saved);
+        w.runner
+            .hold
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel();
+        f.host.call(
+            engine,
+            SESSION_SIGN_OUT,
+            Value::Null,
+            Box::new(move |answer| {
+                let _ = tx.send(answer);
+            }),
+        );
+        f.wait_until("the runner is asked to settle", |_| {
+            w.runner.held.lock().unwrap().is_some()
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(saved.exists() && forgotten(&w).is_empty());
+        // The engine writes back as it stops, then has stopped.
+        save(&saved);
+        let done = w.runner.held.lock().unwrap().take().unwrap();
+        done();
+        let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
+        assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
+        f.wait_until("what moved aside is deleted", |_| forgotten(&w).is_empty());
+        assert!(!saved.exists());
     }
 
     /// An app that stopped after its list said signed out, before or after
