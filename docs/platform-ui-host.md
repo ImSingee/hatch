@@ -410,15 +410,15 @@ host's side; the UI waits up to two minutes:
   in logs. Errors go in the answer because NSH's `host.call` passes only a
   message, under one fixed code, when a handler throws.
 
-| Code                   | When                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------------ |
-| `not_found`            | The instance has no such App for the signed-in user.                                                   |
-| `not_deployed`         | The App has no live deployment.                                                                        |
-| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser. |
-| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                       |
-| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                       |
-| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version) or is older than it runs.      |
-| `too_many`             | The host runs as many App sessions as it allows (the macOS shell runs 12).                             |
+| Code                   | When                                                                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_found`            | The instance has no such App for the signed-in user.                                                                                                |
+| `not_deployed`         | The App has no live deployment.                                                                                                                     |
+| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                              |
+| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                    |
+| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                    |
+| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android: 64 MiB). |
+| `too_many`             | The host runs as many App sessions as it allows (the macOS shell runs 12).                                                                          |
 
 There is no "grant needed" error. Native capability grants are not a
 condition of opening: the host grants NSH what the live deployment
@@ -528,6 +528,11 @@ the Mobile app's runtime sizes its own (short calls, and
 `resource_exhausted`. An App's open that applies a newer revocation list
 (or drops a root) checks the platform UI that runs at once, as the
 periodic check does, or once more after a check under way.
+Two limits are Android's own (the platform accepts larger builds, and the
+iOS host has neither): it takes no App package larger than 64 MiB, so the
+open of such a build answers `incompatible_package`, and that build is not
+downloaded again until the App's live build changes; and it reads an App's
+own RPC and data answers up to 32 MiB, failing a longer one.
 It keys a `native` App's package on the requested App id, never on the id
 the instance answers, and opens it only if the package is signed for that
 App (`AppPackages` in `shell-core`). A `web` App's web view gets a WebView

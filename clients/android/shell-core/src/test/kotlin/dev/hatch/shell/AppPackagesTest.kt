@@ -2,6 +2,7 @@ package dev.hatch.shell
 
 import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.AppPackageInfo
+import dev.hatch.app.core.PackageTooLargeException
 import dev.hatch.app.core.RuntimeTrust
 import java.io.File
 import java.io.IOException
@@ -183,6 +184,21 @@ class AppPackagesTest {
         source.downloadError = IOException("connection lost")
         source.pkg = source.pkg.copy(build = 6)
         assertEquals("package_unavailable", code { packages.open() })
+    }
+
+    /** A package larger than the app takes is not downloaded again for every open, only once its build changes. */
+    @Test
+    fun aPackageTooLargeIsNotDownloadedAgainUntilItsBuildChanges() = runTest {
+        val (packages, _) = packages()
+        source.downloadError =
+            PackageTooLargeException(AppPackageInfo("a1", "d1", 1, source.pkg.build, source.pkg.id, "ab".repeat(32), 70_000_000, ""))
+        assertEquals("incompatible_package", code { packages.open() })
+        assertEquals("incompatible_package", code { packages.open() })
+        assertEquals(1, source.calls.count { it == "download" })
+        source.downloadError = null
+        source.pkg = source.pkg.copy(build = source.pkg.build + 1)
+        packages.open()
+        assertEquals(2, source.calls.count { it == "download" })
     }
 
     @Test

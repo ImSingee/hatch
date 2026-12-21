@@ -161,17 +161,25 @@ throwaway copy of the trust store. Packages larger than 64 MiB are not
 downloaded: the description's size is checked before the download, and
 the download stops reading past that.
 
-No answer is read whole without a limit: the host's own calls (sign-in,
-session, theme, the package's description) and the platform calls of the
-App runtime stop at 1 MiB, an App's package at the size of a 64 MiB
-package's stream, and an App's own RPC and data answers at 32 MiB.
+No answer is read whole without a limit, a failure's included: the host's
+own calls (sign-in, session, theme, the package's description) and the
+platform calls of the App runtime stop at 1 MiB, an App's package at the
+size of a 64 MiB package's stream, and `GetApp` (it lists every
+deployment of the App, which the platform keeps) and an App's own RPC and
+data answers at 32 MiB. An App's package larger than 64 MiB does not
+open (`incompatible_package`), and that build is not downloaded again
+until the App's live build changes; the platform accepts larger builds,
+and the iOS app takes them.
 
 ## Signing a Release
 
 The Release key is the user's: it is never in the repository, and a
 Release build without it fails, naming what is missing. The build reads it
-from Gradle properties (on the command line with `-P`, or in
-`~/.gradle/gradle.properties`) or from environment variables:
+from Gradle properties or from environment variables. Keep the passwords
+in `~/.gradle/gradle.properties` (readable by you alone) or in environment
+variables, not on the command line with `-P`, where they stay in the
+shell's history and show in `ps`. The keystore's path must be absolute:
+`~` is not expanded, and a relative path is read from `clients/android/app`.
 
 | Gradle property                          | Environment variable              | What it is                                        |
 | ---------------------------------------- | --------------------------------- | ------------------------------------------------- |
@@ -180,10 +188,20 @@ from Gradle properties (on the command line with `-P`, or in
 | `hatch.android.release.keyAlias`         | `HATCH_ANDROID_KEY_ALIAS`         | The key's alias in it.                            |
 | `hatch.android.release.keyPassword`      | `HATCH_ANDROID_KEY_PASSWORD`      | The key's password; the keystore's when left out. |
 
-Create the key once, outside the repository:
+Create the key once, outside the repository (`keytool` asks for the
+password):
 
 ```bash
 keytool -genkeypair -keystore ~/hatch-android-release.p12 -storetype PKCS12 -alias hatch-release -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Hatch"
+```
+
+then name it in `~/.gradle/gradle.properties`, with your home directory's
+full path:
+
+```properties
+hatch.android.release.keystore=/Users/you/hatch-android-release.p12
+hatch.android.release.keystorePassword=…
+hatch.android.release.keyAlias=hatch-release
 ```
 
 Back the keystore and its password up somewhere safe. Android installs an

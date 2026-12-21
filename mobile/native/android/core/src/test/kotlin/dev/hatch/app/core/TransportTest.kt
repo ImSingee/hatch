@@ -98,6 +98,13 @@ class TransportTest {
                 exchange.responseBody.use { it.write(ByteArray(65_536)) }
             }
         }
+        // A failure whose body never ends.
+        server.createContext("/failing-forever") { exchange ->
+            runCatching {
+                exchange.sendResponseHeaders(500, 0)
+                exchange.responseBody.use { body -> while (true) body.write(ByteArray(1_024)) }
+            }
+        }
         server.createContext("/chunked") { exchange ->
             runCatching {
                 exchange.sendResponseHeaders(200, 0)
@@ -281,14 +288,25 @@ class TransportTest {
         }
     }
 
+    /** A failure's body is read only up to the request's limit too. */
+    @Test
+    fun aStreamedRequestReadsAFailureUpToItsLimit() {
+        assertFailsWith<ResponseTooLargeException> {
+            UrlConnectionTransport().lines(HttpRequest("GET", "$base/failing-forever", maxBodyBytes = 65_536), 10_000) { true }
+        }
+    }
+
     /** A body longer than the request takes fails the read, whether or not its length was declared. */
     @Test
     fun aBodyLargerThanTheRequestTakesFailsTheRead() {
         for (path in listOf("/sized", "/chunked")) {
             assertEquals(65_536, UrlConnectionTransport().send(HttpRequest("GET", "$base$path", maxBodyBytes = 65_536)).body.size)
-            assertFailsWith<IOException>(path) {
-                UrlConnectionTransport().send(HttpRequest("GET", "$base$path", maxBodyBytes = 65_535))
-            }
+            // What it read is kept: a package stream's description comes first.
+            val failure =
+                assertFailsWith<ResponseTooLargeException>(path) {
+                    UrlConnectionTransport().send(HttpRequest("GET", "$base$path", maxBodyBytes = 65_535))
+                }
+            assertTrue(failure.prefix.isNotEmpty() && failure.prefix.size <= 65_535, path)
         }
     }
 }

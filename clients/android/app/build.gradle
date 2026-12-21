@@ -58,7 +58,9 @@ android {
     // would take as an update from anyone holding that key.
     if (releaseMissing && !releaseUnsigned) {
         gradle.taskGraph.whenReady { graph ->
-            if (graph.allTasks.any { it.project == project && it.name ==~ /(package|bundle|sign)Release.*/ }) {
+            // The tasks that write an APK or a bundle: compiling Release needs no key.
+            def packaging = ['packageRelease', 'packageReleaseBundle', 'packageReleaseUniversalApk', 'signReleaseBundle', 'bundleRelease']
+            if (graph.allTasks.any { it.project == project && it.name in packaging }) {
                 throw new GradleException(
                     "The Release key is not set: ${releaseMissing.join(', ')}. See clients/android/README.md, \"Signing a Release\", " +
                         'or pass -Phatch.android.release.unsigned=true for an unsigned APK.')
