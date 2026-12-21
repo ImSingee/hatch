@@ -601,6 +601,8 @@
     "tooOldBody": "%{instance} runs a version of Hatch too old for this app. Update Hatch on the instance, then sign in again.",
     "refusedTitle": "Sign-in not available",
     "refusedBody": "%{instance} would not start a sign-in for this app. It may run a version of Hatch too old for it.",
+    "otherOriginTitle": "Use the instance's own address",
+    "otherOriginBody": "%{instance} goes by another address. Remove it, add it again by the address you open it at in the browser, then sign in.",
     "failedTitle": "Could not sign in",
     "failedBody": "Something went wrong. Try again.",
     "sessionEndedTitle": "Your session ended",

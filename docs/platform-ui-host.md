@@ -11,9 +11,11 @@ user adds an instance, signs in to it and switches between instances
 
 The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
 0.10.1; its README). It serves the picker, device sign-in and sign-out, the
-session check and `hatch.theme.get` so far; the instance's package, Apps,
-the Desk's widgets and the rest of 1.1 to 1.5 come in later changes, and it
-lists what it serves in `hello`'s capabilities.
+session check, `url.open`, `theme.changed`, `language.changed` and
+`instances.choose`, answers `@hatch/ui`'s own `hatch.theme.get` and
+`hatch.nav.*` on every engine (as iOS does), and runs the instance's
+package so far; Apps, the Desk's widgets and the rest of 1.1 to 1.6 come
+in later changes, and it lists what it serves in `hello`'s capabilities.
 
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
@@ -1042,7 +1044,9 @@ session on the instance; offline, it forgets the session anyway). It
 cancels a sign-in under way to that instance, forgets the instance with
 its session, its cached platform UI package and the platform UI's storage
 for that origin, and answers `{ removed: boolean }` (`false`: it was not
-saved).
+saved). A host that cannot forget it (its list cannot be written) refuses
+the call and keeps the instance saved, session and all; the UI says the
+removal failed and lists the instances again.
 
 `hatch.host.instances.select` (capability `instances`). Request
 `{ origin: string }`. With a session saved for it, the host makes it the
@@ -1060,8 +1064,10 @@ starts Better Auth's device login (RFC 8628) under its own device client:
 (`src/auth/device-clients.ts`: the approval page names it, and
 `hatch-desktop`'s brings the app back to the front afterwards). No answer
 is `unreachable`; a refusal or an answer it cannot use is `refused` (an
-instance that does not know the client is too old for the app). It
-answers:
+instance that does not know the client is too old for the app), except a
+sign-in page on another origin, which is `other_origin`: the instance
+goes by another address than the one saved (`localhost` for
+`127.0.0.1`), and the UI asks to add it by its own. It answers:
 
 ```ts
 {
@@ -1076,16 +1082,18 @@ answers:
 passed through once the host checked it as the UI does (`signInPage` in
 `app/host/contract.ts`: this origin, path `/cli/authorize`, only
 `user_code`, the same code); an instance that names another page is
-`refused`, never rewritten to the saved origin, as in the Mobile and
-desktop apps. The UI refuses an answer it cannot use (another page, an
+`refused` (`other_origin` for its sign-in page on another origin), never
+rewritten to the saved origin, as in the Mobile and desktop apps. The UI refuses an answer it cannot use (another page, an
 `expiresAt` in seconds) and cancels it with `signIn.cancel`, so the host
 stops polling; it waits at most 30 minutes whatever `expiresAt` says.
 
 The host polls `POST /api/auth/device/token` at the grant's interval (5
 seconds when it names none, 5 more after each `slow_down` or HTTP 429).
-Only the grant's own answers end the sign-in: no answer, a 5xx or a body
-it cannot read is asked again at the next interval. One sign-in runs at a
-time: `signIn.begin` cancels the one before.
+Only the grant's own answers end the sign-in: no answer, a 5xx, HTTP 407,
+408 or 425, or a body it cannot read is asked again at the next interval,
+except that the desktop host ends it as `failed` on any other 4xx (a
+missing endpoint's 404 page will not change). One sign-in runs at a time:
+`signIn.begin` cancels the one before.
 
 The UI checks `verificationUrl` itself and opens only that page, in the
 browser (`url.open` with `browser`), at once and again on request, and
@@ -1601,9 +1609,23 @@ it does not download it again while the instance serves it. A revocation
 of the running package stops its engine before any download: the engine
 that replaces it runs the built-in copy and fetches the package the
 instance re-signed, which runs from the next start. A failed download is
-retried on the schedule of a failed trust fetch. The desktop host
-(`clients/desktop`) does not fetch the package yet: it runs its built-in
-copy.
+retried on the schedule of a failed trust fetch. A running package that
+cannot be checked (its file is gone or damaged, or the store cannot be
+read) counts as revoked, and the trust material applied in a run counts
+for the rest of that run even when it cannot be saved: a revocation or a
+dropped root that failed to save still stops the package and keeps it from
+the next start. The refused digests are kept per build of the app (its
+version and a digest of its built-in copy), so a new build checks them
+afresh. The desktop host (`clients/desktop`) does the same, with one
+difference: a trust store whose state file is damaged checks nothing until
+the instance's material is applied again, which starts the store again
+empty. The builds it had accepted are forgotten, so a rollback is refused
+again only from the next build accepted. The phone hosts do not start a
+damaged store again. NSH 0.10.1's views report an engine that failed to
+start only in their development build, so the desktop host knows the
+instance's package did not start only by its missing `hello`: one that
+does not call `hello` with a contract major the host serves within 20
+seconds counts as not started.
 
 ### Caching it
 
@@ -1620,6 +1642,10 @@ copy.
 - Keep the cached package while a fetch fails for a transient reason (see
   below). Drop it when the instance answers definitely that it has none, or
   when it no longer passes the checks.
+- A cached file whose bytes no longer match its digest was damaged on
+  disk, which says nothing about the instance's package: delete it and
+  download the package again, without refusing its digest. The desktop
+  host does this; the iOS host opens the file in the trust store as it is.
 
 ### Starting it
 
@@ -1676,10 +1702,15 @@ instance's API. Only the host contract decides whether it can run.
 
 | What happened                                                                                                   | Run                                                       | The cached package      |
 | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------- |
-| `PLATFORM_UI_UNAVAILABLE`, `not_found`, or `unimplemented` (an instance older than the method)                  | the built-in copy                                         | drop it for this origin |
+| `PLATFORM_UI_UNAVAILABLE`, or `unimplemented` or `not_found` (an instance older than the method)                | the built-in copy                                         | drop it for this origin |
+| A description whose `size`, or a download, is over 64 MiB (its digest is refused like a failed check)           | the cached package if it passes the checks, else built-in | keep it                 |
 | The instance unreachable, a timeout, a broken stream, `PLATFORM_UI_CHANGED` or another retryable error          | the cached package if it passes the checks, else built-in | keep it                 |
 | A check failed (bytes, signature, identity, host contract, capabilities), or the UI refused the host at `hello` | the cached package if it still passes, else built-in      | drop it if it fails too |
 | The engine failed to start the instance's package                                                               | the built-in copy                                         | drop it                 |
+
+A 404 without a Connect code counts as `not_found` on the phone hosts. The
+desktop host takes only the instance's own `not_found` code as definite and
+asks again after a 404 without one, which may be a proxy's page.
 
 A fallback changes the cache at once and the running UI only at a safe
 point (above), except a revocation, which stops the engine at once: an
@@ -1794,17 +1825,17 @@ trims and lower-cases host patterns and sockets, upper-cases methods and
 reads one string as a list of one.
 
 `packages/hatch-platform-ui/grant-vectors.json` holds the keys NSH reads
-and the vectors all three readers run. `packages/hatch-nshpkg`'s
-`tests/platform_ui_grant.rs` checks every capability vector against
-NSH 0.10.1 itself: a vector check 5 covers must allow nothing beyond its
-grant through NSH's own permission checks, one it refuses as wider must
-allow something, and the keys NSH names for an unknown one must equal the
-file's. It also reads every header vector with `serde_json`, as NSH
-does, and requires exactly the `unreadable` ones to fail. The test pins
-`nsh-core` on its own and requires its version to equal `nsh-package`'s
-and the platform's `NSH_VERSION`, so moving the platform to another NSH
-release fails that test until this table, the three readers and the
-vectors are checked against the new `access.rs`.
+and the vectors all four readers run (TypeScript, Swift, Kotlin and Rust).
+`packages/hatch-nshpkg`'s `tests/platform_ui_grant.rs` checks every
+capability vector against NSH 0.10.1 itself: a vector check 5 covers must
+allow nothing beyond its grant through NSH's own permission checks, one it
+refuses as wider must allow something, and the keys NSH names for an
+unknown one must equal the file's. It also reads every header vector with
+`serde_json`, as NSH does, and requires exactly the `unreadable` ones to
+fail. The test pins `nsh-core` on its own and requires its version to
+equal `nsh-package`'s and the platform's `NSH_VERSION`, so moving the
+platform to another NSH release fails that test until this table, the four
+readers and the vectors are checked against the new `access.rs`.
 
 ### What the platform UI may do
 
@@ -1850,8 +1881,8 @@ Not in this slice:
   harness's mock host plays them, the iOS host (`clients/ios`) serves them
   all but camera capture, the Android host (`clients/android`) all but
   push (1.3), folds (1.7) and camera capture so far, and the desktop host
-  (`clients/desktop`) the picker and sign-in (the Expo and Tauri apps will
-  not host the platform UI);
+  (`clients/desktop`) the picker, sign-in and the instance's package (the
+  Expo and Tauri apps will not host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose
   release key is revoked keeps running until it closes (the next open

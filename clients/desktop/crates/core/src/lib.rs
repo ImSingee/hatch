@@ -9,6 +9,11 @@ pub mod host;
 pub mod instance;
 pub mod origin;
 pub mod store;
+pub mod strict_json;
+pub mod trust;
+pub mod ui_grant;
+pub mod ui_package;
+pub mod ui_packages;
 
 #[cfg(test)]
 mod test_server;

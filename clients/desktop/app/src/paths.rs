@@ -31,15 +31,21 @@ pub fn valid_profile(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// The profile a development run takes when nothing names one.
+pub const DEVELOPMENT_PROFILE: &str = "dev";
+
 /// The profile this copy runs: the one its app bundle's id names
 /// (`app.hatch.desktop.next.<profile>`, `scripts/bundle-macos.sh
-/// --profile`), else `HATCH_DESKTOP_PROFILE` (`cargo run`, or the released
-/// bundle). The bundle wins so a development app keeps its own data and
-/// credentials however it is started; a variable that names another
-/// profile is refused rather than ignored.
+/// --profile`), else `HATCH_DESKTOP_PROFILE`, else [`DEVELOPMENT_PROFILE`]
+/// for a `development` run (`cargo run`: [`crate::platform::development_run`]),
+/// so only the released app uses the released data and credentials. The
+/// bundle wins so a development app keeps its own data and credentials
+/// however it is started; a variable that names another profile is refused
+/// rather than ignored.
 pub fn profile_for(
     bundle_id: Option<&str>,
     variable: Result<String, std::env::VarError>,
+    development: bool,
 ) -> Result<Option<String>, String> {
     let variable = match variable {
         Ok(name) => Some(name).filter(|name| !name.is_empty()),
@@ -60,6 +66,7 @@ pub fn profile_for(
             "HATCH_DESKTOP_PROFILE {variable:?} differs from the profile {bundled:?} the app's bundle id names"
         )),
         (Some(bundled), _) => Ok(Some(bundled.to_owned())),
+        (None, None) if development => Ok(Some(DEVELOPMENT_PROFILE.to_owned())),
         (None, variable) => Ok(variable),
     }
 }
@@ -146,6 +153,19 @@ impl Paths {
         }
     }
 
+    /// The instances' copies of the platform UI, one directory per saved
+    /// instance's storage name
+    /// ([`hatch_desktop_core::ui_packages::PlatformUiPackages`]).
+    pub fn packages_root(&self) -> PathBuf {
+        self.root.join("platform-ui")
+    }
+
+    /// The instances' trust stores, one directory per saved instance's
+    /// storage name ([`hatch_desktop_core::trust::InstanceTrust`]).
+    pub fn trust_root(&self) -> PathBuf {
+        self.root.join("trust")
+    }
+
     fn instances_storage(&self) -> PathBuf {
         self.root.join("ui").join("instances")
     }
@@ -164,9 +184,9 @@ impl Paths {
         }
     }
 
-    /// Deletes the instance storage `saved` does not name, given every
-    /// saved instance's: what a removal could not delete, or a crash left.
-    /// Also what builds before entry ids kept.
+    /// Deletes the instance storage, packages and trust stores `saved` does
+    /// not name, given every saved instance's: what a removal could not
+    /// delete, or a crash left. Also what builds before entry ids kept.
     pub fn sweep<'a>(&self, saved: impl IntoIterator<Item = &'a str>) {
         let keep: std::collections::HashSet<&str> = saved.into_iter().collect();
         let delete = |path: PathBuf| {
@@ -177,13 +197,12 @@ impl Paths {
             }
         };
         delete(self.root.join("ui").join("removed"));
-        let Ok(entries) = std::fs::read_dir(self.instances_storage()) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            if !keep.contains(entry.file_name().to_string_lossy().as_ref()) {
-                delete(entry.path());
-            }
+        for root in [
+            self.instances_storage(),
+            self.packages_root(),
+            self.trust_root(),
+        ] {
+            hatch_desktop_core::ui_packages::sweep(&root, &keep);
         }
     }
 }
@@ -234,11 +253,20 @@ mod tests {
         std::fs::create_dir_all(paths.ui_storage(Some(&removed))).unwrap();
         std::fs::create_dir_all(paths.root().join("ui").join("removed").join("old")).unwrap();
         std::fs::create_dir_all(paths.ui_storage(None)).unwrap();
+        // So do its packages and trust store.
+        for root in [paths.packages_root(), paths.trust_root()] {
+            std::fs::create_dir_all(root.join(&kept)).unwrap();
+            std::fs::create_dir_all(root.join(&removed)).unwrap();
+        }
         paths.sweep([kept.as_str()]);
         assert!(!paths.ui_storage(Some(&removed)).exists());
         assert!(!paths.root().join("ui").join("removed").exists());
         assert!(paths.ui_storage(Some(&kept)).join("data").exists());
         assert!(paths.ui_storage(None).exists());
+        for root in [paths.packages_root(), paths.trust_root()] {
+            assert!(root.join(&kept).exists());
+            assert!(!root.join(&removed).exists());
+        }
     }
 
     #[test]
@@ -283,26 +311,43 @@ mod tests {
     #[test]
     fn a_development_app_runs_the_profile_its_bundle_names() {
         let id = Some("app.hatch.desktop.next.acc");
-        assert_eq!(profile_for(id, unset()), Ok(Some("acc".into())));
-        assert_eq!(profile_for(id, Ok("acc".into())), Ok(Some("acc".into())));
-        assert_eq!(profile_for(id, Ok(String::new())), Ok(Some("acc".into())));
-        assert!(profile_for(id, Ok("other".into())).is_err());
-        assert!(profile_for(Some("app.hatch.desktop.next.Bad"), unset()).is_err());
+        assert_eq!(profile_for(id, unset(), false), Ok(Some("acc".into())));
+        assert_eq!(
+            profile_for(id, Ok("acc".into()), false),
+            Ok(Some("acc".into()))
+        );
+        assert_eq!(
+            profile_for(id, Ok(String::new()), false),
+            Ok(Some("acc".into()))
+        );
+        assert!(profile_for(id, Ok("other".into()), false).is_err());
+        assert!(profile_for(Some("app.hatch.desktop.next.Bad"), unset(), false).is_err());
         // The released app and an unbundled binary follow the variable.
         for id in [Some("app.hatch.desktop"), None] {
-            assert_eq!(profile_for(id, unset()), Ok(None));
-            assert_eq!(profile_for(id, Ok("x".into())), Ok(Some("x".into())));
+            assert_eq!(profile_for(id, unset(), false), Ok(None));
+            assert_eq!(profile_for(id, Ok("x".into()), false), Ok(Some("x".into())));
         }
         // A variable that is not Unicode is refused, not read as unset.
         #[cfg(unix)]
         {
             use std::os::unix::ffi::OsStringExt;
             let bad = std::ffi::OsString::from_vec(vec![0xff]);
-            assert!(profile_for(None, Err(std::env::VarError::NotUnicode(bad))).is_err());
+            assert!(profile_for(None, Err(std::env::VarError::NotUnicode(bad)), true).is_err());
         }
+        // A development run keeps off the released data unless told a
+        // profile; a bundled profile still wins.
+        assert_eq!(profile_for(None, unset(), true), Ok(Some("dev".into())));
+        assert_eq!(
+            profile_for(None, Ok("x".into()), true),
+            Ok(Some("x".into()))
+        );
+        assert_eq!(
+            profile_for(Some("app.hatch.desktop.next.acc"), unset(), true),
+            Ok(Some("acc".into()))
+        );
         // Not a profile id: the prefix must end at a dot.
         assert_eq!(
-            profile_for(Some("app.hatch.desktop.nextdoor"), unset()),
+            profile_for(Some("app.hatch.desktop.nextdoor"), unset(), false),
             Ok(None)
         );
     }

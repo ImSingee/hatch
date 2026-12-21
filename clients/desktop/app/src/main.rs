@@ -20,9 +20,10 @@ mod paths;
 mod platform;
 mod shell;
 
-use hatch_desktop_core::host::{Host, HostInfo};
+use hatch_desktop_core::host::{Host, HostInfo, START_TIMEOUT, UiPackages};
 use hatch_desktop_core::instance::Instances;
 use hatch_desktop_core::store::{Credentials, InstanceStore, MemoryCredentials};
+use hatch_desktop_core::ui_packages::PlatformUiPackages;
 use paths::Paths;
 use shell::{DesktopShell, Smoke};
 use std::process::ExitCode;
@@ -55,6 +56,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     let profile = paths::profile_for(
         platform::bundle_id().as_deref(),
         std::env::var("HATCH_DESKTOP_PROFILE"),
+        platform::development_run(),
     )?;
     let (paths, credentials, smoke): (Paths, Arc<dyn Credentials>, _) = if smoke {
         let root = std::env::temp_dir().join(format!("hatch-desktop-smoke-{}", std::process::id()));
@@ -90,7 +92,8 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         .build()
         .map_err(|e| format!("the I/O runtime did not start: {e}"))?;
     let version = env!("CARGO_PKG_VERSION");
-    let store = InstanceStore::load(Some(paths.instances_file()), credentials);
+    // The credential store is asked once the window shows (`Host::launch`).
+    let store = InstanceStore::open(Some(paths.instances_file()), credentials);
     // Only a list read whole names all the storage in use: one that could
     // not be read leaves every instance's storage as it is.
     if store.whole() {
@@ -104,6 +107,17 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         version: version.into(),
         platform: platform::NAME.into(),
     };
+    // About 5 seconds for the description and the trust material
+    // ("Starting it"): the UI never waits for them.
+    let packages = PlatformUiPackages::new(
+        paths.packages_root(),
+        paths.trust_root(),
+        builtin::terms(),
+        platform::host_profile(),
+        version,
+        &builtin::build_parts(),
+        Duration::from_secs(5),
+    );
     let root = paths.root().to_owned();
     let host = Host::new(
         DesktopShell::new(paths, smoke.clone()),
@@ -111,6 +125,10 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         runtime.handle().clone(),
         store,
         info,
+        Some(UiPackages {
+            cache: Arc::new(packages),
+            start_timeout: START_TIMEOUT,
+        }),
     );
     DesktopShell::bind(&host);
     let mut code = platform::run(host);
