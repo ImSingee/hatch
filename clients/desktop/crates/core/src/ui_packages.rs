@@ -89,6 +89,8 @@ pub struct PlatformUiPackages {
     /// One file operation at a time (a choice, a check, a staged package),
     /// and what they share.
     lock: Mutex<Shared>,
+    /// Each instance's turn to ask for its trust material and apply it.
+    trust_turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     trust_changed: tokio::sync::Notify,
 }
 
@@ -176,6 +178,7 @@ impl PlatformUiPackages {
             host_build: host_build(host_version, host_parts),
             budget,
             lock: Mutex::new(Shared::default()),
+            trust_turns: Mutex::new(HashMap::new()),
             trust_changed: tokio::sync::Notify::new(),
         }
     }
@@ -233,12 +236,36 @@ impl PlatformUiPackages {
         self.trust_in(&shared, key).accept(loaded)
     }
 
+    /// The turn to ask for an instance's trust material, held until it is
+    /// applied. Roots carry no sequence: of two requests under way at once,
+    /// the older answer could come last and trust a dropped root again.
+    fn trust_turn(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.trust_turns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(key.to_owned())
+            .or_default()
+            .clone()
+    }
+
+    /// Asks for the instance's trust material (`fetch`) in its turn and
+    /// applies it ([`Self::apply`]).
+    pub async fn update_trust(
+        &self,
+        key: &str,
+        fetch: impl Future<Output = Result<RuntimeTrust, String>>,
+    ) -> Result<(), String> {
+        let turn = self.trust_turn(key);
+        let _turn = turn.lock().await;
+        self.apply(key, &fetch.await?)
+    }
+
     /// Applies the instance's trust material as a refresh does: it holds
     /// for the rest of the run even when it cannot be saved. Material that
     /// differs from what this run applied before (a newer list, a dropped
     /// root) wakes [`Self::trust_changed`]'s waiter, so the running package
     /// is checked against it.
-    pub fn apply(&self, key: &str, material: &RuntimeTrust) -> Result<(), String> {
+    fn apply(&self, key: &str, material: &RuntimeTrust) -> Result<(), String> {
         let mut shared = self.lock();
         if shared.removed.contains(key) {
             return Err("the instance was removed".into());
@@ -585,6 +612,10 @@ impl PlatformUiPackages {
                 describe_failure = Some(why.to_string())
             }
         }
+        // The wait for the turn is not the instance's to answer for: only
+        // its answer has the budget.
+        let turn = self.trust_turn(key);
+        let turn = turn.lock().await;
         let material = self
             .within("the trust material", async {
                 source
@@ -627,6 +658,7 @@ impl PlatformUiPackages {
             }
             (saved, revoked, cached_refused)
         };
+        drop(turn);
         // A revoked package must not keep the session while a replacement
         // downloads.
         if revoked {

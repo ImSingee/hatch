@@ -145,8 +145,10 @@ impl AppPackages {
             return Err(too_large());
         }
         // A newer revocation list applies before any package opens.
-        let material = source.runtime_trust().await.map_err(unavailable)?;
-        self.ui.apply(&self.key, &material).map_err(unavailable)?;
+        self.ui
+            .update_trust(&self.key, source.runtime_trust())
+            .await
+            .map_err(unavailable)?;
         let expected = nsh_app_id(app_id);
         // A cached package the store refuses now (its key was revoked, a
         // newer build was accepted, the file was damaged) is replaced by
@@ -318,9 +320,10 @@ pub async fn describe(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::instance::PackageError;
     use crate::trust::tests::{Keys, host_profile};
     use crate::ui_grant::Grant;
-    use crate::ui_package::HostTerms;
+    use crate::ui_package::{HostTerms, PackageInfo};
     use serde_json::json;
     use sha2::Digest as _;
 
@@ -454,6 +457,85 @@ mod tests {
             block(packages.open(APP, &other, &fake)).err().unwrap().code,
             OpenFailure::NOT_FOUND
         );
+    }
+
+    /// An instance whose keys an App's open and a refresh of the platform
+    /// UI both ask for: the open's answer, from before the instance
+    /// replaced its root, is on its way until `released`.
+    struct Slow {
+        old: Keys,
+        new: Keys,
+        asked: tokio::sync::Notify,
+        released: tokio::sync::Notify,
+    }
+
+    impl AppSource for Slow {
+        async fn describe(&self, _: &str) -> Result<AppDescription, OpenFailure> {
+            Err(unavailable("no answer"))
+        }
+        async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
+            self.asked.notify_one();
+            self.released.notified().await;
+            Ok(self.old.trust(None))
+        }
+        async fn download(&self, _: &str) -> Result<(AppPackageInfo, Vec<u8>), DownloadFailure> {
+            Err(DownloadFailure::Failed(unavailable("no answer")))
+        }
+    }
+
+    impl crate::ui_packages::Source for Slow {
+        async fn describe(&self) -> Result<PackageInfo, PackageError> {
+            Err(PackageError::Transient("no answer".into()))
+        }
+        async fn download(&self) -> Result<(PackageInfo, Vec<u8>), PackageError> {
+            Err(PackageError::Transient("no answer".into()))
+        }
+        async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
+            Ok(self.new.trust(None))
+        }
+    }
+
+    /// Roots carry no sequence, so an answer from before the instance
+    /// replaced one, applied after a newer answer, would trust the old root
+    /// again.
+    #[test]
+    fn trust_asked_for_first_is_never_applied_over_a_newer_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let packages = cache(dir.path());
+        let slow = Slow {
+            old: Keys::new(),
+            new: Keys::new(),
+            asked: tokio::sync::Notify::new(),
+            released: tokio::sync::Notify::new(),
+        };
+        let app = description(Some("d1"), Some(4));
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let refresh = async {
+                    slow.asked.notified().await;
+                    let mut refresh = std::pin::pin!(packages.ui.refresh("inst", &slow, None));
+                    // As far as it gets while the older answer is out.
+                    let wait = std::time::Duration::from_millis(50);
+                    let done = tokio::time::timeout(wait, &mut refresh).await.is_ok();
+                    slow.released.notify_one();
+                    if !done {
+                        let _ = refresh.await;
+                    }
+                };
+                let _ = tokio::join!(packages.open(APP, &app, &slow), refresh);
+            });
+        let trust = packages.ui.trust("inst").unwrap();
+        let opens = |keys: &Keys| {
+            let package = keys.package(&nsh_app_id(APP), "1", 4, json!({}));
+            trust
+                .verify(&package, &dir.path().join("assets"), &host_profile(), true)
+                .is_ok()
+        };
+        assert!(opens(&slow.new));
+        assert!(!opens(&slow.old));
     }
 
     /// A build too large for this app is refused again without a download;
