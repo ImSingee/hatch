@@ -517,10 +517,11 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   };
 
   return (
-    // The sides take the pages' ground on iOS and Android, the only
-    // platforms with side insets: the strip reads as the page's margin.
+    // The sides take the pages' ground (`bg-surface-window`, as the shell
+    // root and `Page`) on iOS and Android, the only platforms with side
+    // insets: the strip reads as the page's margin.
     <View
-      class="flex-1 self-stretch bg-background"
+      class="flex-1 self-stretch bg-surface-window"
       style={{ paddingLeft: sides().left, paddingRight: sides().right }}
     >
       <PaneLayout width={width} fold={() => fold()}>

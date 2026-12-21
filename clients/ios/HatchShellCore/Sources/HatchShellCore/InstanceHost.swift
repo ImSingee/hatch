@@ -101,6 +101,9 @@ public final class InstanceHost {
     /// Sign-outs under way: from the start of one, no engine gets the
     /// instance's session and no sign-in to it begins.
     private var signOuts: [String: Task<Void, Never>] = [:]
+    /// Called when a sign-in begins waiting for a sign-out (tests wait for
+    /// it).
+    var waitsForSignOut: (() -> Void)?
     /// Work the host started and does not wait for: sign-ins it follows and
     /// sessions it gives back.
     private var background: [Task<Void, Never>] = []
@@ -348,7 +351,10 @@ public final class InstanceHost {
         begins += 1
         let begun = begins
         // Its session is still being forgotten: the new one comes after.
-        await signOuts[origin]?.value
+        if let signOut = signOuts[origin] {
+            waitsForSignOut?()
+            await signOut.value
+        }
         guard begun == begins else { return error("cancelled", "The sign-in was given up.") }
         guard index(origin) != nil else { return error("not_found", "This instance is not saved.") }
         if let attempt { cancelSignIn(attempt.id) }

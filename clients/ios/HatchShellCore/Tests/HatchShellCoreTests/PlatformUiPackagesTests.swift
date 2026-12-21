@@ -572,11 +572,11 @@ final class RefreshScheduleTests: XCTestCase {
         schedule.recheck()
         gate.open()
         await fulfillment(of: [done], timeout: 2)
-        try await Task.sleep(nanoseconds: 100_000_000)
+        await schedule.task?.value
         XCTAssertEqual(checks, 2)
         // Idle, a recheck checks now.
         schedule.recheck()
-        try await Task.sleep(nanoseconds: 100_000_000)
+        await schedule.task?.value
         XCTAssertEqual(checks, 3)
         schedule.stop()
     }

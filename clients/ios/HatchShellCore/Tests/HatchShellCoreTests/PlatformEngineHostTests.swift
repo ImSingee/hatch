@@ -258,8 +258,10 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(instances.launchRole, .picker)
         let late = await apps.open(AppOpenRequest(appId: "a2"))
         XCTAssertNil(late["sessionId"])
+        let waits = expectation(description: "the sign-in waits")
+        instances.waitsForSignOut = { waits.fulfill() }
         let signIn = Task { await instances.beginSignIn(origin) }
-        try await Task.sleep(nanoseconds: 200_000_000)
+        await fulfillment(of: [waits], timeout: 5)
         XCTAssertFalse(transport.paths().contains("/api/auth/device/code"))
         gate.open()
         let answer = try await signingOut.value

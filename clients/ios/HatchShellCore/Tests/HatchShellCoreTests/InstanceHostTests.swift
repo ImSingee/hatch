@@ -399,8 +399,10 @@ final class InstanceHostTests: XCTestCase {
         delegate.signingOut = gate
         let signingOut = Task { await host.signOut(origin: Self.origin) }
         await gate.waiting()
+        let olderWaits = expectation(description: "the older sign-in waits")
+        host.waitsForSignOut = { olderWaits.fulfill() }
         let older = Task { await host.beginSignIn(Self.origin) }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        await fulfillment(of: [olderWaits], timeout: 5)
         instance.verificationUrl = "\(other)/cli/authorize?user_code=ABCD-EFGH"
         let newer = await host.beginSignIn(other)
         let newerId = try XCTUnwrap(newer["attemptId"] as? String, "\(newer)")
@@ -428,8 +430,10 @@ final class InstanceHostTests: XCTestCase {
         delegate.signingOut = gate
         let signingOut = Task { await host.signOut(origin: Self.origin) }
         await gate.waiting()
+        let waits = expectation(description: "the sign-in waits")
+        host.waitsForSignOut = { waits.fulfill() }
         let waiting = Task { await host.beginSignIn(Self.origin) }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        await fulfillment(of: [waits], timeout: 5)
         host.cancelSignIn()
         gate.open()
         await signingOut.value

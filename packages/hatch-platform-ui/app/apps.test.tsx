@@ -790,31 +790,40 @@ test("keeps the sections and an App beside clear of the window's side insets", a
     right: number,
   ) => view.x >= left && view.x + view.width <= width - right;
 
-  // A phone held sideways: its camera on one side, the same inset on the
-  // other. No fold: a sidebar, and an App beside in two equal halves.
-  const phone = await open('./main.tsx', {
-    platform: 'ios',
-    width: 932,
-    height: 430,
-    safeArea: { left: 59, right: 59, bottom: 21 },
-    network: network(),
-    host: host(capabilities, handlers),
-  });
-  await phone.waitFor('label:Apps');
-  expect(inside(phone.layout('label:Apps')!, 932, 59, 59)).toBe(true);
-  expect(phone.layout('label:Apps')!.y).toBeLessThan(200);
-  await phone.press('label:Apps');
-  await phone.waitFor('text:Harvest log');
-  await phone.longPress('text:Harvest log');
-  // The row's menu, a sheet across the screen, keeps its items clear too.
-  await phone.waitFor('label:Open beside');
-  expect(inside(phone.layout('label:Open beside')!, 932, 59, 59)).toBe(true);
-  await phone.press('label:Open beside');
-  await phone.waitUntil(() => attached(phone, 's1').length === 1);
-  const half = phone.layout(`id:${attached(phone, 's1')[0]}`)!;
-  expect(inside(half, 932, 59, 59)).toBe(true);
-  expect(half.x).toBeGreaterThan(466);
-  expect(inside(phone.layout('label:Me')!, 932, 59, 59)).toBe(true);
+  // A phone held sideways, no fold: a sidebar, and an App beside in two
+  // equal halves. An iPhone, its camera on one side and the same inset on
+  // the other; an Android phone, its cutout on one side and its three-button
+  // navigation bar on the other.
+  for (const [platform, width, height, left, right, bottom] of [
+    ['ios', 932, 430, 59, 59, 21],
+    ['android', 915, 412, 32, 48, 0],
+  ] as const) {
+    const phone = await open('./main.tsx', {
+      platform,
+      width,
+      height,
+      safeArea: { left, right, bottom },
+      network: network(),
+      host: host(capabilities, handlers),
+    });
+    await phone.waitFor('label:Apps');
+    expect(inside(phone.layout('label:Apps')!, width, left, right)).toBe(true);
+    expect(phone.layout('label:Apps')!.y).toBeLessThan(200);
+    await phone.press('label:Apps');
+    await phone.waitFor('text:Harvest log');
+    await phone.longPress('text:Harvest log');
+    // The row's menu, a sheet across the screen, keeps its items clear too.
+    await phone.waitFor('label:Open beside');
+    expect(inside(phone.layout('label:Open beside')!, width, left, right)).toBe(
+      true,
+    );
+    await phone.press('label:Open beside');
+    await phone.waitUntil(() => attached(phone, 's1').length === 1);
+    const half = phone.layout(`id:${attached(phone, 's1')[0]}`)!;
+    expect(inside(half, width, left, right)).toBe(true);
+    expect(half.x).toBeGreaterThan(width / 2);
+    expect(inside(phone.layout('label:Me')!, width, left, right)).toBe(true);
+  }
 
   // An iPhone Duo's open display, its status bar along the right side,
   // held either way: the fold where the host reports it, in window points.
