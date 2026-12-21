@@ -621,7 +621,9 @@ the UI reads a value it does not know as `prompt`.
 
 `push.set` turns push on or off. Request `{ enabled: boolean }`. Turning it
 on may show the system's permission prompt, so the UI waits up to two
-minutes. The answer is the new state, or:
+minutes. The user may answer later; the host then still finishes, and when
+a set ends it also sends `push.changed` with the state it left, so a UI
+that stopped waiting shows it. The answer is the new state, or:
 
 ```ts
 { error: { code: string; message?: string } }
@@ -1103,7 +1105,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.widgets.started` (1.2)     | `{ sessionId: string }`: the widget's entry module ran.                                                                                                                                                        |
 | `hatch.host.widgets.refreshable` (1.2) | `{ sessionId: string; supported: boolean }`: the widget said whether it refreshes.                                                                                                                             |
 | `hatch.host.widgets.refreshed` (1.2)   | `{ sessionId: string; requestId: string; ok: boolean }`: the widget finished the refresh `requestId`.                                                                                                          |
-| `hatch.host.push.changed` (1.3)        | The `push.get` answer: push turned on or off, or the system's permission changed outside the UI.                                                                                                               |
+| `hatch.host.push.changed` (1.3)        | The `push.get` answer: push turned on or off (also when a `push.set` ends), or the system's permission changed outside the UI.                                                                                 |
 | `hatch.host.push.opened` (1.3)         | `{ notificationId: string }`: the user opened this notification's push; the UI shows its detail.                                                                                                               |
 | `hatch.host.link.open` (1.6)           | `{ path: string }`: the user opened a `hatch:` link to this page of the instance (see "Links").                                                                                                                |
 | `hatch.host.window.changed` (1.7)      | `{ folds: HostFold[] }`: where the display folds across the engine, sent after `hello` and on every change (see "Folds").                                                                                      |
@@ -1228,8 +1230,9 @@ up to two minutes to open one, and an open waits for the App's earlier
 requests. An App that answers after that is closed.
 
 Where the window holds two columns of at least 320 points (an iPad, a
-desktop window, a foldable open flat), a running App's row menu offers
-Open beside, as the Web Desk and the Mobile app do: the App opens in a
+desktop window, a foldable open flat, and also a large phone held
+sideways, whose two columns are each wider than a small phone held
+upright), a running App's row menu offers Open beside, as the Web Desk and the Mobile app do: the App opens in a
 column of its own beside the sections, at the fold where the display
 folds ("Folds") and in two equal parts elsewhere, and stays there while
 the user moves between sections or opens another App in Apps, so two
@@ -1246,6 +1249,19 @@ Close the host could not do leaves the App running beside, unless another
 App went there meanwhile. An App the host shows outside the UI
 (`presentation: 'external'`) is not offered beside, and one that opens
 that way leaves it.
+
+With an App beside, the sections lay out in their own column, as on a
+narrower window: below 720 points they take the tab bar rather than the
+sidebar, and below 960 a section shows its list or its open item, not
+both, as iPadOS does when a split view narrows to a compact width. The
+App beside is what the user chose to see at the side; the sections give
+it the room.
+
+The screens keep clear of the window's left and right safe area (a
+phone's camera held sideways, the Duo's status bar along one side of its
+open display): the UI lays its panes out between them, from `safeArea`,
+and puts the fold in the panes' points. The top and bottom insets are
+each page's, whose bars reach under them.
 
 An App's details, as the Mobile app's App page shows them, are pushed from
 a pinned App's menu on the Desk and from an App's row menu: its icon, name
@@ -1557,6 +1573,11 @@ copy.
 - Keep the cached package while a fetch fails for a transient reason (see
   below). Drop it when the instance answers definitely that it has none, or
   when it no longer passes the checks.
+- A cached file whose bytes no longer match its digest was damaged on
+  disk, which says nothing about the instance's package: delete it and
+  download the package again, without refusing its digest. The iOS host
+  hashes the file against the recorded size and SHA-256 before it opens
+  it.
 
 ### Starting it
 

@@ -1,3 +1,4 @@
+import CryptoKit
 import HatchAppCore
 import XCTest
 
@@ -189,6 +190,42 @@ final class PlatformUiPackagesTests: XCTestCase {
         let found2 = try await packages.refresh(Self.origin, source: source, running: nil)
         XCTAssertEqual(found2, .staged)
         await assertStarts(FakePackage(build: 2).version)
+    }
+
+    /// Damages the cached package's file on disk, as storage can.
+    func damageCachedFile() throws {
+        guard let info = packages.cached(Self.origin) else { return XCTFail("no cached package") }
+        let file = cacheDirectory(Self.origin).appendingPathComponent("\(info.sha256).nshpkg")
+        var bytes = try Data(contentsOf: file)
+        bytes[bytes.count / 2] ^= 0xFF
+        try bytes.write(to: file)
+    }
+
+    func testADamagedCachedPackageIsDownloadedAgainNotRefused() async throws {
+        source.serve(FakePackage(build: 1))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        // Found at a start: the built-in copy runs, and the next refresh
+        // downloads the same package again.
+        try damageCachedFile()
+        await assertStarts(nil)
+        source.calls = []
+        let again = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(again, .staged)
+        XCTAssertTrue(source.calls.contains("download"))
+        await assertStarts(FakePackage(build: 1).version)
+        // Found by a refresh while the package runs: the engine starts again
+        // on what passes, and the package is downloaded again.
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        try damageCachedFile()
+        source.calls = []
+        let revoked = try await packages.refresh(Self.origin, source: source, running: running)
+        XCTAssertEqual(revoked, .revoked)
+        let next = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(next, .staged)
+        XCTAssertTrue(source.calls.contains("download"))
+        await assertStarts(FakePackage(build: 1).version)
     }
 
     func testANewerBuildStagedWhileAnOlderRunsDoesNotStopIt() async throws {
@@ -598,12 +635,8 @@ struct FakePackage {
     var served: (info: PlatformUiPackageInfo, bytes: Data) { (info, bytes) }
 
     var info: PlatformUiPackageInfo {
-        // A digest of the bytes (FNV-1a, four lanes): every variant differs.
-        let digest = (0..<4).map { lane -> String in
-            var hash: UInt64 = 0xcbf2_9ce4_8422_2325 &+ UInt64(lane)
-            for byte in bytes { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
-            return String(format: "%016llx", hash)
-        }.joined()
+        // The bytes' SHA-256, as the instance describes its package.
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         return PlatformUiPackageInfo(json: [
             "nshAppId": PlatformUiPackageInfo.nshAppId, "version": version, "build": build,
             "hostApi": ["major": hostApi, "minor": 5], "sha256": digest, "size": bytes.count, "keyId": key,

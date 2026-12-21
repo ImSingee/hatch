@@ -775,6 +775,76 @@ test('opens an App beside on either side of a fold, and keeps it until the user 
   expect(app.shows('label:Open beside')).toBe(false);
 });
 
+test("keeps the sections and an App beside clear of the window's side insets", async () => {
+  const handlers = {
+    'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+    'hatch.host.apps.attach': { attached: true },
+    'hatch.host.apps.close': null,
+  };
+  const capabilities = ['apps.open', 'apps.attach', 'apps.close', 'window'];
+  /** Whether a view stays inside the window less its side insets. */
+  const inside = (
+    view: { x: number; width: number },
+    width: number,
+    left: number,
+    right: number,
+  ) => view.x >= left && view.x + view.width <= width - right;
+
+  // A phone held sideways: its camera on one side, the same inset on the
+  // other. No fold: a sidebar, and an App beside in two equal halves.
+  const phone = await open('./main.tsx', {
+    platform: 'ios',
+    width: 932,
+    height: 430,
+    safeArea: { left: 59, right: 59, bottom: 21 },
+    network: network(),
+    host: host(capabilities, handlers),
+  });
+  await phone.waitFor('label:Apps');
+  expect(inside(phone.layout('label:Apps')!, 932, 59, 59)).toBe(true);
+  expect(phone.layout('label:Apps')!.y).toBeLessThan(200);
+  await phone.press('label:Apps');
+  await phone.waitFor('text:Harvest log');
+  await phone.longPress('text:Harvest log');
+  await phone.press('label:Open beside');
+  await phone.waitUntil(() => attached(phone, 's1').length === 1);
+  const half = phone.layout(`id:${attached(phone, 's1')[0]}`)!;
+  expect(inside(half, 932, 59, 59)).toBe(true);
+  expect(half.x).toBeGreaterThan(466);
+  expect(inside(phone.layout('label:Me')!, 932, 59, 59)).toBe(true);
+
+  // An iPhone Duo's open display, its status bar along the right side,
+  // held either way: the fold where the host reports it, in window points.
+  for (const [left, right] of [
+    [0, 84],
+    [84, 0],
+  ]) {
+    const duo = await open('./main.tsx', {
+      platform: 'ios',
+      width: 951,
+      height: 669,
+      safeArea: { left, right, bottom: 34 },
+      network: network(),
+      host: host(capabilities, handlers),
+    });
+    await duo.waitFor('label:Apps');
+    await duo.host.send('hatch.host.window.changed', fold(455.5, 40));
+    await duo.waitUntil(() => duo.layout('label:Apps')!.y > 500);
+    await duo.press('label:Apps');
+    await duo.waitFor('text:Seed swap');
+    await duo.press('text:Seed swap');
+    await duo.waitUntil(() => attached(duo, 's1').length === 1);
+    // The list left of the fold, the App right of it, neither under an
+    // inset nor the fold.
+    const search = duo.layout('label:Search Apps')!;
+    expect(search.x).toBeGreaterThanOrEqual(left);
+    expect(search.x + search.width).toBeLessThanOrEqual(455.5);
+    const view = duo.layout(`id:${attached(duo, 's1')[0]}`)!;
+    expect(view.x).toBeGreaterThanOrEqual(495.5);
+    expect(inside(view, 951, left, right)).toBe(true);
+  }
+});
+
 test('keeps an App beside only while it shows there', async () => {
   let sessions = 0;
   let failClose = true;

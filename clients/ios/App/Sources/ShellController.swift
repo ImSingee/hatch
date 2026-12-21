@@ -470,7 +470,20 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         let result =
             enabled ? await push.enable(origin, account: account) : await push.turnOff(origin, account: account)
         pushRevisions[origin, default: 0] += 1
-        if case .state = result { pushStates[origin] = result.answer } else { pushStates[origin] = nil }
+        let state: [String: Any]
+        if case .state = result {
+            state = result.answer
+            pushStates[origin] = state
+        } else {
+            pushStates[origin] = nil
+            state = await pushState(origin)
+        }
+        // The UI waits two minutes for the answer; the user may take longer
+        // over the system's prompt. The state goes as `push.changed` too, so
+        // a UI that stopped waiting shows what the set left.
+        if let engine, case .signedIn(origin) = engine.role {
+            engine.send(HostContract.Event.pushChanged.rawValue, state)
+        }
         return result.answer
     }
 
