@@ -29,9 +29,11 @@ function controlsBottom(): number | null {
   for (const { kind, bounds } of reservedRegions()) {
     if (kind !== 'occlusion') continue;
     const right = bounds.origin.x + bounds.size.width;
-    if (right > left || right <= reach) continue;
+    if (right > left || right < reach) continue;
+    const end = bounds.origin.y + bounds.size.height;
+    // Of two that reach as far, the one that goes further down.
+    bottom = right > reach ? end : Math.max(bottom, end);
     reach = right;
-    bottom = bounds.origin.y + bounds.size.height;
   }
   return reach > 0 && bottom <= top + BAR ? bottom : null;
 }

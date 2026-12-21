@@ -931,16 +931,18 @@ test('keeps the whole side clear where the inset is not the window controls', as
     }) as const;
   for (const [width, height, left, reserved] of [
     // An iPhone held sideways, its camera halfway down the side.
-    [932, 430, 59, region(11, 152, 37, 126)],
+    [932, 430, 59, [region(11, 152, 37, 126)]],
     // An iPhone Duo's open display, its status bar down the left side.
-    [951, 669, 84, region(0, 0, 84, 669)],
+    [951, 669, 84, [region(0, 0, 84, 669)]],
+    // One down the side that reaches as far as a corner's, listed after it.
+    [951, 669, 66, [region(21, 21, 41, 22), region(0, 0, 62, 669)]],
   ] as const) {
     const app = await open('./main.tsx', {
       platform: 'ios',
       width,
       height,
       safeArea: { left, bottom: 21 },
-      reservedRegions: [reserved],
+      reservedRegions: [...reserved],
       network: network(),
       host: host([]),
     });
