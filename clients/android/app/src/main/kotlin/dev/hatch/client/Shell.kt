@@ -152,7 +152,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         )
         // What web Apps of an earlier launch left, once the first screen is up (WebView starts on this thread).
         Looper.myQueue().addIdleHandler {
-            WebProfiles.sweepAtLaunch(File(app.applicationInfo.dataDir))
+            WebProfiles.sweep(File(app.applicationInfo.dataDir))
             false
         }
     }

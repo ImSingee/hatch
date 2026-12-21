@@ -528,8 +528,11 @@ app's web view does) and loads the App's page with `platform=android`.
 When the session ends its cookies and storage are cleared. WebView keeps
 a profile a view used for the rest of the process, so the profile itself
 is deleted at the next launch, as soon as the first screen is up (and
-before the first web App opens); WebView starts for that only when such a
-profile is there. Android's
+before the first web App opens). Every profile directory goes then,
+including one WebView had not yet recorded (it records a profile some
+seconds after making its directory, and would give that directory to the
+next profile); WebView starts for that only when such a directory is
+there. Android's
 WebView does not report every navigation to the host: a POST and most
 navigations inside a frame reach no `shouldOverrideUrlLoading`. The host
 therefore answers every top-level request the navigation rules would not

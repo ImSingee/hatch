@@ -27,11 +27,13 @@ import androidx.webkit.WebViewFeature
 import dev.hatch.shell.AppOpenFailure
 import dev.hatch.shell.AppSessions
 import dev.hatch.shell.WebHandoff
+import dev.hatch.shell.WebProfileDirectories
 import dev.hatch.shell.WebSurface
 import dev.hatch.shell.WebSurface.Decision
 import dev.hatch.shell.WebSurface.NavigationType
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -53,8 +55,8 @@ object WebProfiles {
     val supported: Boolean
         get() = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
 
-    fun create(): String {
-        sweep()
+    fun create(dataDirectory: File): String {
+        sweep(dataDirectory)
         val name = PREFIX + UUID.randomUUID()
         ProfileStore.getInstance().getOrCreateProfile(name)
         return name
@@ -72,44 +74,43 @@ object WebProfiles {
         profile.webStorage.deleteAllData()
     }
 
+    /**
+     * Deletes what web App sessions of an earlier launch left (the app
+     * stopped while they ran, or WebView still held their profiles), once
+     * per launch and before this launch's first profile: the app does it
+     * as soon as its first screen is idle, and a web App open does it
+     * first. Their directories go whether WebView recorded them or not
+     * ([WebProfileDirectories]); WebView starts only when there were some,
+     * to forget their names. A WebView that cannot start (missing, being
+     * updated) keeps the names, which point at nothing.
+     */
+    fun sweep(dataDirectory: File) {
+        if (swept) return
+        swept = true
+        val left =
+            try {
+                WebProfileDirectories.clear(File(dataDirectory, "app_webview"))
+            } catch (error: IOException) {
+                Log.w(TAG, "could not delete what web Apps left", error)
+                true
+            }
+        if (!left) return
+        try {
+            if (!supported) return
+            for (name in ProfileStore.getInstance().allProfileNames) {
+                if (name.startsWith(PREFIX)) delete(name)
+            }
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "could not forget the profiles of web Apps", error)
+        }
+    }
+
     private fun delete(name: String) {
         try {
             ProfileStore.getInstance().deleteProfile(name)
         } catch (_: IllegalStateException) {
             Log.i(TAG, "a web App's profile is still in use; the next launch deletes it")
         } catch (_: IllegalArgumentException) {}
-    }
-
-    /**
-     * At launch: what web Apps of an earlier launch left goes. WebView starts
-     * only when a profile directory is there to delete, and a WebView that
-     * cannot start (missing, being updated) leaves it for the next web App
-     * open, which fails on its own terms.
-     */
-    fun sweepAtLaunch(dataDirectory: File) {
-        val left = File(dataDirectory, "app_webview").list()?.any { it.startsWith("Profile ") } ?: false
-        if (!left) return
-        try {
-            sweep()
-        } catch (error: RuntimeException) {
-            swept = false
-            Log.w(TAG, "could not delete what web Apps left", error)
-        }
-    }
-
-    /**
-     * Deletes what sessions of an earlier launch left (the app stopped while
-     * they ran, or WebView still held their profiles), once per launch: the
-     * app does it as soon as its first screen is idle, and before the first
-     * web App opens.
-     */
-    fun sweep() {
-        if (!supported) return
-        if (swept) return
-        swept = true
-        for (name in ProfileStore.getInstance().allProfileNames) {
-            if (name.startsWith(PREFIX)) delete(name)
-        }
     }
 
     private const val TAG = "HatchApps"
@@ -132,7 +133,7 @@ class WebAppRunner(
     private val end: (String) -> Unit,
     private val openOutside: (String) -> Unit,
 ) : ShownRunner {
-    private val profile = WebProfiles.create()
+    private val profile = WebProfiles.create(File(activity.applicationInfo.dataDir))
     private val webView = WebView(activity)
     override val view: View
         get() = webView
