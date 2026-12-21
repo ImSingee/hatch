@@ -784,9 +784,27 @@ view laid out as the engine's (`reservedRegions(kind: .division, options:
 .includeInactive)`, iOS 27.1), active or not: `isActive` is `halfOpened`,
 an inactive region `flat`, a region taller than it is wide `vertical`, and
 `occludes` is always false. It reads them again after layout, after the
-scene's geometry changes and on each `UIHingeInteraction` update. Android
-(`FoldingFeature` of Jetpack WindowManager) maps `bounds`,
-`orientation`, `state` and `isSeparating`/`occlusionType` directly.
+scene's geometry changes and on each `UIHingeInteraction` update.
+
+Android reads the `FoldingFeature`s of Jetpack WindowManager's
+`WindowLayoutInfo` for the engine's activity. They need converting, not
+copying:
+
+- `bounds` is a `Rect` in the window's pixels. Subtract the engine view's
+  position in the window (`getLocationInWindow`), then divide each value
+  by the display's density (`resources.displayMetrics.density`), so the
+  fold is in the view's own dp, the units NSH lays out in. A seamless
+  fold may have zero width; that is a fold, not a malformed one.
+- `orientation`: `Orientation.VERTICAL` is `vertical`, `HORIZONTAL`
+  `horizontal`.
+- `state`: `State.FLAT` is `flat`, `HALF_OPENED` `halfOpened`.
+- `occludes` is `occlusionType == OcclusionType.FULL` (a hinge between two
+  screens). `isSeparating` does not answer it: a seamless fold that is
+  half opened separates without hiding anything, so `isSeparating` stays
+  out of the payload.
+
+Like iOS, Android sends only a change of the payload it derived, not every
+`WindowLayoutInfo` the tracker emits.
 
 The mock host lists `window` and sends the fold `pnpm platform-ui:fold`
 wrote: `pnpm platform-ui:fold 435` folds the harness's window top to
