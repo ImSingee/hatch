@@ -58,8 +58,8 @@ impl RunLedger {
         self.running.iter().any(|running| running == app)
     }
 
-    /// Starts `app` (it is about to be shown) and returns the Apps to stop
-    /// for it, least recently shown first.
+    /// `app` has started (it is about to be shown): the Apps to stop for
+    /// it, least recently shown first.
     pub fn start(&mut self, app: &str, now: Instant) -> Vec<String> {
         if self.is_running(app) {
             return vec![];

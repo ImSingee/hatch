@@ -418,7 +418,7 @@ host's side; the UI waits up to two minutes:
 | `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                                |
 | `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                                |
 | `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android and desktop: 64 MiB). |
-| `too_many`             | The host runs as many App sessions as it allows (the desktop host runs 12).                                                                                     |
+| `too_many`             | The host runs as many sessions of the kind asked for as it allows: widgets (12 on iOS and Android). An App past the limit ends another instead (`evicted`).     |
 
 There is no "grant needed" error. Native capability grants are not a
 condition of opening: the host grants NSH what the live deployment
@@ -535,11 +535,12 @@ the Mobile app's runtime sizes its own (short calls, and
 `resource_exhausted`. An App's open that applies a newer revocation list
 (or drops a root) checks the platform UI that runs at once, as the
 periodic check does, or once more after a check under way.
-Two limits are Android's own (the platform accepts larger builds, and the
-iOS host has neither): it takes no App package larger than 64 MiB, so the
-open of such a build answers `incompatible_package`, and that build is not
-downloaded again until the App's live build changes; and it reads an App's
-own RPC and data answers up to 32 MiB, failing a longer one.
+Two limits the iOS host does not have (the platform accepts larger builds): it
+takes no App package larger than 64 MiB, so the open of such a build answers
+`incompatible_package`, and that build is not downloaded again until the App's
+live build changes; and it reads an App's own RPC and data answers up to 32
+MiB, failing a longer one. (The desktop host has both too, the second at 16
+MiB.)
 It keys a `native` App's package on the requested App id, never on the id
 the instance answers, and opens it only if the package is signed for that
 App (`AppPackages` in `shell-core`). A `web` App's web view gets a WebView
@@ -590,37 +591,56 @@ the host list `push` to a signed-in engine, grant and serve its calls,
 drop the device's registration before each sign-out, and send
 `push.opened` through the same kept open as a link.
 
-The desktop host (`clients/desktop`) runs `native` and `web` Apps
-`embedded` on macOS, up to 12 at once, with the same ends: `evicted`,
-`closed` after the background minutes off screen, `signed_out` (also
-when its engine stops for another: the picker, another instance), and
-`closed` for a `web` App whose page lands on the sign-in page or
-`crashed` for one whose page process dies. On Windows it lists no App
-capability yet. A `native` App's package opens in the instance's one NSH
-trust store, verified outside the lock that store's writes take; its
-engine gets a 96 MB JS heap, a channel that answers only the App's
-bridge, and `Storage` and NSH's caches of the signed-in account's own
-(`apps/data/<instance>/accounts/<account>/<App id>` and `.cache` beside
-them, the account named by its user id's SHA-256). A `web` App gets a `WKWebView` with a store
-nothing keeps (`nonPersistentDataStore`), signs in with a handoff of its
-own (it POSTs the ticket) and loads the App's page with
-`platform=macos`. A runner that ends before its start finished never
-becomes a session: the open answers `package_unavailable`, as it does when
-a start has not finished within 60 seconds (a web App's page that never
-reached the App), and what the runner made is stopped. A session
-shows in the `HatchAppSurface` the UI attached it to last; a surface that
-goes away only takes its view out of the window, and a session counts as
+The desktop host (`clients/desktop`) runs `native` and `web` Apps `embedded`
+on macOS, up to 12 at once, with the same ends: `evicted`, `closed` after the
+background minutes off screen, `signed_out` (also when its engine stops for
+another: the picker, another instance), and `closed` for a `web` App whose
+page lands on the sign-in page or `crashed` for one whose page process dies.
+On Windows it lists no App capability yet. An App past the limit ends another
+only once it runs itself, so an open that fails costs no session, and an open
+of an App that is still starting waits for that start and answers its session.
+A runner that ends before its start finished never becomes a session: the open
+answers `package_unavailable`, as it does when a start has not finished within
+60 seconds (a web App's page that never reached the App), and what the runner
+made is stopped.
+
+A `native` App's package opens in the instance's one NSH trust store, verified
+outside the lock that store's writes take; its engine gets a 96 MB JS heap, a
+channel that answers only the App's bridge, and `Storage` and NSH's caches of
+the signed-in account's own
+(`apps/data/<instance>/accounts/<account>/<App id>` and `.cache` beside them,
+the account named by its user id's SHA-256). It takes no package larger than
+64 MiB, as Android does: the open answers `incompatible_package` as soon as
+the package's description says its size, and that build is not downloaded
+again. The builds cached before a new one are deleted only once that one
+passed.
+
+A `web` App gets a `WKWebView` with a store nothing keeps
+(`nonPersistentDataStore`), signs in with a handoff of its own (it POSTs the
+ticket) and loads the App's page with `platform=macos`. Its `alert`, `confirm`
+and `prompt` are sheets on the window that name the App. They show only while
+the App is on screen, from the App's own page, and while the window shows no
+other sheet; otherwise, and when the App ends while one waits, the page gets
+the answer of one dismissed. A sheet does not keep the app from quitting.
+`<input type="file">` opens the system's panel on the window (several files,
+or folders, as the page asks), which ends the same way.
+
+A session shows in the `HatchAppSurface` the UI attached it to last; a surface
+that goes away only takes its view out of the window, and a session counts as
 on screen while a surface shows it that the person can see (a window on
-screen, not minimized or covered whole, no hidden view above it; checked
-as surfaces change and every second). Signing out keeps the order of
-"Signing out" below, and moves the Apps' data aside only once their
-engines stopped (a stopping NSH engine writes its storage back): when they
-have not within 10 seconds, the data stays for the next launch to move; the list
-says the instance is signed out before the Apps' data moves aside, so an app stopped on the way comes back signed
-out, and its launch moves aside and deletes what Apps saved for every
-instance signed out (one whose session expired keeps it for the next
-sign-in). Removing an instance deletes its Apps' data, packages and
-caches.
+screen, not minimized or covered whole, no hidden view above it; checked as
+surfaces change and every second).
+
+Signing out keeps the order of "Signing out" below, and moves the Apps' data
+aside only once their engines stopped (a stopping NSH engine writes its
+storage back): when they have not within 10 seconds, the data stays for the
+next launch to move. The whole sign-out takes at most about 25 seconds, less
+than the UI waits: what the engines took shortens the up to 20 seconds the
+instance has to revoke the session. The list says the instance is signed out
+before the Apps' data moves aside, so an app stopped on the way comes back
+signed out, and its launch moves aside and deletes what Apps saved for every
+instance signed out (one whose session expired keeps it for the next sign-in).
+Removing an instance deletes its Apps' data, packages and caches.
 
 ##### Desk widgets (1.2, capability `widgets`)
 
@@ -990,32 +1010,32 @@ step 3, and their launch ends that sign-out; when they cannot save that,
 they move nothing aside. The desktop host's instance list says signed out
 before step 3, and its launch moves aside and deletes what Apps saved for
 every instance signed out.
-What step 3 did not move (its rename failed, or the host could not save
-the sign-out's start) stays under that account, where only its next sign-in opens
-it, until a later sign-out moves it (on the desktop, until the next
-launch). A failure in the App clean-up never
-skips the revoke or the forget. The UI shows the signed-out screen on `session.changed`, not
-on the answer. A step the instance cannot take (offline) does not stop
-the host: it still forgets the token. `{ signedOut: false }` means the
-host did not sign out (the user cancelled a prompt of its own, say); the
-UI says it could not sign out and stays as it was, as it does when the
-call fails. An `error` is shown the same way, with its `message` (in the
-user's language, as the host words it) under the failure. The UI waits up
-to 30 seconds for the answer, and after a `signedOut` answer up to 30
-seconds more for `session.changed`; past either it says it could not sign
-out and offers Sign out again. An open or a Show again still in flight
-when its App ends with `signed_out` reports no failure: a late session in
-its answer is closed, not kept.
+What step 3 did not move (its rename failed, or the host could not save the
+sign-out's start) stays under that account, where only its next sign-in opens
+it, until a later sign-out moves it (on the desktop, until the next launch). A
+failure in the App clean-up never skips the revoke or the forget. The UI shows
+the signed-out screen on `session.changed`, not on the answer. A step the
+instance cannot take (offline) does not stop the host: it still forgets the
+token. `{ signedOut: false }` means the host did not sign out (the user
+cancelled a prompt of its own, say); the UI says it could not sign out and
+stays as it was, as it does when the call fails. An `error` is shown the same
+way, with its `message` (in the user's language, as the host words it) under
+the failure. The UI waits up to 30 seconds for the answer, and after a
+`signedOut` answer up to 30 seconds more for `session.changed`; past either it
+says it could not sign out and offers Sign out again. An open or a Show again
+still in flight when its App ends with `signed_out` reports no failure: a late
+session in its answer is closed, not kept.
 
 A 1.5 host with a picker then stops the engine and starts the picker once
 it answered; the instance stays saved, signed out.
 
-`hatch.host.theme.changed` (post, capability `theme`). Payload `null`.
-The user picked another theme or accent in Me (`ThemeService.SetTheme`).
-The host reads `/api/theme/native` again with the token and sends
-`hatch.theme` to this engine and to every App session it runs, as when
-the theme changes elsewhere. Without the capability, Me shows the theme's
-name and says to change it on the web: the UI cannot draw a theme the
+`hatch.host.theme.changed` (post, capability `theme`). Payload `null`. The
+user picked another theme or accent in Me (`ThemeService.SetTheme`). The host
+reads `/api/theme/native` again with the token and sends `hatch.theme` to this
+engine and to every App session it runs, as when the theme changes elsewhere
+(the desktop host reads it again each time the app comes back to the
+foreground, and sends one that changed). Without the capability, Me shows the
+theme's name and says to change it on the web: the UI cannot draw a theme the
 host does not apply.
 
 `hatch.host.language.changed` (post, capability `language`). Payload

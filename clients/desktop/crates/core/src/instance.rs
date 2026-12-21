@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use url::Url;
 
-use crate::apps::OpenFailure;
+use crate::apps::packages::DownloadFailure;
 use crate::origin::is_loopback;
 use crate::trust::RuntimeTrust;
 use crate::ui_package::PackageInfo;
@@ -548,14 +548,15 @@ impl Instances {
     }
 
     /// The live package of App `id` (`AppService.GetAppPackage`): its
-    /// description and its bytes, whole.
+    /// description and its bytes, whole. One larger than [`MAX_PACKAGE`] is
+    /// refused as soon as its description says so, before its bytes come.
     pub async fn app_package(
         &self,
         origin: &str,
         token: &str,
         id: &str,
-    ) -> Result<(crate::apps::AppPackageInfo, Vec<u8>), OpenFailure> {
-        let response = self
+    ) -> Result<(crate::apps::AppPackageInfo, Vec<u8>), DownloadFailure> {
+        let mut response = self
             .client(origin)
             .post(rpc_url(origin, "AppService/GetAppPackage"))
             .header("content-type", "application/connect+json")
@@ -567,15 +568,33 @@ impl Instances {
             .await
             .map_err(|e| PackageError::Transient(e.to_string()))?;
         let status = response.status().as_u16();
-        let body = body_up_to(response, MAX_PACKAGE_STREAM)
-            .await
-            .map_err(|e| match e {
-                Body::TooLarge => PackageError::TooLarge(None),
-                Body::Failed(why) => PackageError::Transient(why),
-            })?;
         if !(200..300).contains(&status) {
-            let error = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            let error = small_json(response).await;
             return Err(RpcError::of(&error, status).into());
+        }
+        // Read by hand, not with [`body_up_to`]: the first message says how
+        // large the rest is, and which build that was, whatever length the
+        // answer declares.
+        let mut body = Vec::new();
+        let mut described: Option<crate::apps::AppPackageInfo> = None;
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| PackageError::Transient(e.to_string()))?
+        {
+            body.extend_from_slice(&chunk);
+            if described.is_none() {
+                described = first_message(&body)
+                    .and_then(|first| crate::apps::AppPackageInfo::read(first.get("package")?));
+            }
+            let too_large = body.len() > MAX_PACKAGE_STREAM;
+            match &described {
+                Some(info) if too_large || info.size > MAX_PACKAGE as u64 => {
+                    return Err(DownloadFailure::TooLarge(info.build));
+                }
+                None if too_large => return Err(PackageError::TooLarge(None).into()),
+                _ => {}
+            }
         }
         let messages = read_connect_stream(&body).map_err(|error| RpcError::of(&error, status))?;
         let mut parts = messages.into_iter();
@@ -631,6 +650,13 @@ pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, Value> {
         messages.push(value);
     }
     Ok(messages)
+}
+
+/// The first message of a Connect stream, once all of it is in `bytes`.
+fn first_message(bytes: &[u8]) -> Option<Value> {
+    let (head, rest) = bytes.split_first_chunk::<5>()?;
+    let length = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
+    serde_json::from_slice(rest.get(..length)?).ok()
 }
 
 /// Why an instance gave no platform UI package, or no App's (never

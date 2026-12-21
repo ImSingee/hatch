@@ -61,25 +61,26 @@ HATCH_DESKTOP_SMOKE=1 cargo run -p hatch-desktop
 
 What it keeps:
 
-- The instance list, with no secrets: `~/Library/Application Support/app.hatch.desktop/instances.json`
-  on macOS, `%LOCALAPPDATA%\app.hatch.desktop\instances.json` on Windows.
-  A profile uses `app.hatch.desktop.next.<profile>`.
-  Each entry carries a SHA-256 fingerprint of its session token, and a
-  token is used only beside the entry that names it. A token the list
-  stops naming is listed as `unused` in the same write until the
-  credential store deletes it; each start tries again, but only from a
-  list read whole: once a list is marked incomplete, its unused
-  credentials stay until the instance is signed in to or removed again.
-- The platform UI's storage beside it, under `ui/`: one directory per
-  saved instance, named by its entry's random id (new each time the
-  instance is saved, so an instance added again starts empty), and one for
-  the picker. The instance's platform UI package and its trust store are
-  kept the same way, under `platform-ui/` and `trust/`. Removing an
-  instance takes it off the list first, then deletes its directories. A start whose list was read whole deletes any
-  directory no entry names; one whose list could not be read deletes
-  none, and deletes no credential. The next change to the list still
-  writes over one it could not read, so the entries it held are lost from
-  then on; it is written marked incomplete, so no later start deletes
+- The instance list, with no secrets:
+  `~/Library/Application Support/app.hatch.desktop/instances.json` on macOS,
+  `%LOCALAPPDATA%\app.hatch.desktop\instances.json` on Windows. A profile
+  uses `app.hatch.desktop.next.<profile>`. Each entry carries a SHA-256
+  fingerprint of its session token, and a token is used only beside the
+  entry that names it. A token the list stops naming is listed as `unused`
+  in the same write until the credential store deletes it; each start tries
+  again, but only from a list read whole: once a list is marked incomplete,
+  its unused credentials stay until the instance is signed in to or removed
+  again.
+- The platform UI's storage beside it, under `ui/`: one directory per saved
+  instance, named by its entry's random id (new each time the instance is
+  saved, so an instance added again starts empty), and one for the picker.
+  The instance's platform UI package and its trust store are kept the same
+  way, under `platform-ui/` and `trust/`. Removing an instance takes it off
+  the list first, then deletes its directories. A start whose list was read
+  whole deletes any directory no entry names; one whose list could not be
+  read deletes none, and deletes no credential. The next change to the list
+  still writes over one it could not read, so the entries it held are lost
+  from then on; it is written marked incomplete, so no later start deletes
   storage either.
 - `host.lock`: one process holds a copy's data at a time, and a second one
   started on the same data says so and quits.
@@ -106,20 +107,20 @@ once the Keychain answered.
 
 The picker and device sign-in (client `hatch-desktop`), sign-out, the
 session check when the app comes to the front, the instance's theme
-(`hatch.theme.get`, `theme.changed`), `language.changed`,
-`instances.choose` and `url.open`. Signed in, it runs the instance's
-platform UI package (`docs/platform-ui-host.md`, "The instance's
-package"): it fetches the package and the instance's trust material in
-the background, checks it (signature, identity, host contract, and
-capabilities within the built-in copy's grant), caches it per instance
-under `platform-ui/` with NSH's trust store under `trust/`, and runs it
-from the next start; until then, and whenever one fails, the built-in
-copy. A revocation of the package that runs restarts the engine on the
-built-in copy at once. NSH 0.10.1 reports an engine that failed to start
-only in its development build, so a package that does not call `hello`
-within 20 seconds counts as not started: its digest is refused and the
-built-in copy starts. A cached file damaged on disk is not a refusal: it
-is deleted and downloaded again.
+(`hatch.theme.get`, `theme.changed`, and read again each time the app comes
+to the front), `language.changed`, `instances.choose` and `url.open`. Signed
+in, it runs the instance's platform UI package (`docs/platform-ui-host.md`,
+"The instance's package"): it fetches the package and the instance's trust
+material in the background, checks it (signature, identity, host contract,
+and capabilities within the built-in copy's grant), caches it per instance
+under `platform-ui/` with NSH's trust store under `trust/`, and runs it from
+the next start; until then, and whenever one fails, the built-in copy. A
+revocation of the package that runs restarts the engine on the built-in copy
+at once. NSH 0.10.1 reports an engine that failed to start only in its
+development build, so a package that does not call `hello` within 20 seconds
+counts as not started: its digest is refused and the built-in copy starts. A
+cached file damaged on disk is not a refusal: it is deleted and downloaded
+again.
 
 Every engine runs under the built-in copy's grant, narrowed for its role:
 each names only the host calls its role is answered, the picker reaches
@@ -132,12 +133,15 @@ system's certificate roots.
 On macOS a signed-in engine opens Apps (`apps.open`, `apps.attach`,
 `apps.close`): a `native` App in an NSH engine of its own, its package
 verified in the instance's trust store and cached under `apps/packages/`,
-its storage and NSH's caches under `apps/data/<instance>/accounts/<account>/`; a `web` App
-in a `WKWebView` whose store nothing keeps, signed in with a handoff of
-its own. Up to 12 run at once. Signing out ends them and moves what they
-saved aside before the session is revoked, then deletes it; a launch
-deletes what a stopped sign-out left. Windows lists no App capability yet.
+its storage and NSH's caches under
+`apps/data/<instance>/accounts/<account>/`; a `web` App in a `WKWebView`
+whose store nothing keeps, signed in with a handoff of its own, whose
+`alert`, `confirm`, `prompt` and file inputs show on the window. Up to 12
+run at once: one more ends the one shown least recently, once it started.
+Signing out ends them and moves what they saved aside before the session is
+revoked, then deletes it; a launch deletes what a stopped sign-out left.
+Windows lists no App capability yet.
 
-Not yet: App widgets, the Desk's widgets, the menu's sections and shortcuts, `hatch://` links,
-notifications, downloads, updates and announcements, and a release package
-(`scripts/bundle-macos.sh` builds a development app).
+Not yet: App widgets, the Desk's widgets, the menu's sections and shortcuts,
+`hatch://` links, notifications, downloads, updates and announcements, and a
+release package (`scripts/bundle-macos.sh` builds a development app).
