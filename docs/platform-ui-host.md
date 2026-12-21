@@ -482,11 +482,14 @@ per view, gone with the view, so a stopped or crashed session leaves
 nothing on disk for the next), signed in with a handoff of its own and
 kept on the App's page. A runner that ends before its open finished (a
 page that crashed as it loaded) never becomes a session: the open answers
-`package_unavailable`. So does the open of a `web` App whose load is led to
-a page it may not show before the App's page is in the view (a proxy's
-sign-in page on another site), at once, on iOS and Android; after that a
-refused load leaves the App's page there. What a sign-out moves aside goes in the background
-after it, or at the next launch if the app stopped first. It runs 3
+`package_unavailable`. So does the open of a `web` App, at once, on iOS and
+Android, when its view is led to a page it may not show before the App's
+page is there (a proxy's sign-in page on another site, by a redirect or by
+a page of its own), or when the App's page, still loading, goes to one of
+the App's own paths and the instance redirects that to such a page. A page
+that asks to go straight to a refused place while it loads stays, and the
+App opens. What a sign-out moves aside goes in the background after it, or
+at the next launch if the app stopped first. It runs 3
 sessions on a phone and 6 on a tablet: an open past that ends the one
 shown least recently (`evicted`). A session off screen, or with the app in
 the background, for the user's background minutes ends with `closed`, as

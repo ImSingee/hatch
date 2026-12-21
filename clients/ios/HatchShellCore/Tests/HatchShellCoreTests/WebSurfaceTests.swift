@@ -121,6 +121,16 @@ final class WebSurfaceTests: XCTestCase {
         XCTAssertFalse(ends(app))
     }
 
+    /// Only a load a newer one replaced is no failure: a page the view
+    /// refuses to be sent on to leaves the App's page unfinished, and
+    /// WebKit's error is all that tells.
+    func testTellsARefusedLoadFromAReplacedOne() {
+        XCTAssertEqual(WebSurface.LoadError(domain: "NSURLErrorDomain", code: -999), .replaced)
+        XCTAssertEqual(WebSurface.LoadError(domain: "WebKitErrorDomain", code: 102), .refused)
+        XCTAssertEqual(WebSurface.LoadError(domain: "NSURLErrorDomain", code: -1004), .failed)
+        XCTAssertEqual(WebSurface.LoadError(domain: "NSURLErrorDomain", code: 102), .failed)
+    }
+
     func testOpensHatchLinksInTheApp() {
         let app = surface()
         for link in ["hatch://app/reading?instance=other.example#/books", "HATCH://agent/s1"] {

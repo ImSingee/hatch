@@ -253,11 +253,11 @@ class WebSurfaceTest {
     }
 
     @Test
-    fun aRefusedLoadEndsTheOpenUntilTheAppsPageIsInTheView() {
+    fun aRefusedLoadEndsTheOpenUntilTheAppsPageIsInTheViewAndARefusedRedirectUntilItLoaded() {
         val origin = "https://hatch.example"
         val app = surface(signedIn = false, ready = false)
-        fun ends(url: String = "https://sso.example/login", isTopFrame: Boolean = true) =
-            app.refusalEndsOpen(app.decideLoad(url, isTopFrame, NavigationType.Other), isTopFrame)
+        fun ends(url: String = "https://sso.example/login", isTopFrame: Boolean = true, isRedirect: Boolean = false) =
+            app.refusalEndsOpen(app.decideLoad(url, isTopFrame, NavigationType.Other), isTopFrame, isRedirect)
         // The sign-in, then the App's page, answered by another site.
         assertTrue(ends())
         assertFalse(ends("$origin/api/auth/handoffs/complete"))
@@ -267,9 +267,16 @@ class WebSurfaceTest {
         assertTrue(ends("$origin/settings"))
         assertFalse(ends("$origin/app/notes/embed/"))
         assertFalse(ends(isTopFrame = false))
-        // In the view and still loading: its script cannot leave, and the page stays.
+        // In the view and still loading: its script cannot leave, and the page
+        // stays; one sent on elsewhere from the App's own path does not come.
         app.committed("$origin/app/notes/embed/")
         assertFalse(ends())
+        assertTrue(ends(isRedirect = true))
+        assertTrue(ends("$origin/settings", isRedirect = true))
+        assertFalse(ends("$origin/app/notes/embed/next", isRedirect = true))
+        assertFalse(ends(isTopFrame = false, isRedirect = true))
+        app.ready = true
+        assertFalse(ends(isRedirect = true))
     }
 
     @Test

@@ -84,6 +84,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         started.resume(throwing: AppOpenFailure(AppOpenFailure.packageUnavailable, message))
     }
 
+    /// The rules refused a load the App's page could not come without.
+    private func refusedStart() { failStart("The instance led to a page the App may not show.") }
+
     private func finishStart() {
         guard let started else { return }
         self.started = nil
@@ -160,7 +163,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             }
         let decision = policy.decideLoad(url, isTopFrame: frame.isMainFrame, type: type)
         if policy.refusalEndsOpen(decision, isTopFrame: frame.isMainFrame) {
-            failStart("The instance led to a page the App may not show.")
+            refusedStart()
         }
         decisionHandler(follow(decision) ? .allow : .cancel)
     }
@@ -217,11 +220,11 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
 
     private func failed(_ error: Error) {
         let error = error as NSError
-        // A load a newer one replaced, or one this view refused, which ended
-        // the open already if it had to (`decidePolicyFor`), is no failure.
-        if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return }
-        if error.domain == "WebKitErrorDomain" && error.code == 102 { return }
-        if !running { failStart(error.localizedDescription) }
+        switch WebSurface.LoadError(domain: error.domain, code: error.code) {
+        case .replaced: break
+        case .refused: refusedStart()
+        case .failed: failStart(error.localizedDescription)
+        }
     }
 
     // MARK: - The page's dialogs

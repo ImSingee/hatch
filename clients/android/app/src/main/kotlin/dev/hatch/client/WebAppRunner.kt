@@ -285,7 +285,7 @@ class WebAppRunner(
             if (stopped) return true
             val type = if (request.hasGesture()) NavigationType.Click else NavigationType.Other
             val decision = policy.decideLoad(request.url.toString(), request.isForMainFrame, type)
-            if (policy.refusalEndsOpen(decision, request.isForMainFrame)) refusedStart()
+            if (policy.refusalEndsOpen(decision, request.isForMainFrame, request.isRedirect)) refusedStart()
             return !follow(decision)
         }
 
@@ -298,12 +298,15 @@ class WebAppRunner(
             if (!request.isForMainFrame) return null
             val decision = policy.decideLoad(request.url.toString(), true, NavigationType.Other)
             if (!stopped && decision == Decision.Load) return null
-            if (policy.refusalEndsOpen(decision, true)) main.post(::refusedStart)
+            if (policy.refusalEndsOpen(decision, isTopFrame = true, isRedirect = false)) main.post(::refusedStart)
             // A navigation with no content leaves the page as it was.
             return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            policy.committed(url)
+            // A POST sent on to another page (307) is reported only here, once that page is in the view.
+            if (policy.refusalEndsOpen(policy.decideLoad(url, true, NavigationType.Other), isTopFrame = true, isRedirect = true)) refusedStart()
             landed(url)
         }
 
@@ -326,9 +329,6 @@ class WebAppRunner(
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-            policy.committed(url)
-            // A POST sent on to another page (307) is reported only here.
-            if (policy.refusalEndsOpen(policy.decideLoad(url, true, NavigationType.Other), true)) refusedStart()
             landed(url)
         }
 

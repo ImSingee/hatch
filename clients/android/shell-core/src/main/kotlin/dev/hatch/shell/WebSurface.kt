@@ -121,12 +121,15 @@ class WebSurface(
     }
 
     /**
-     * Whether refusing this load ends the App's open: nothing else is on its
-     * way to the view (a proxy's sign-in page on another site stands where
-     * the App's page should come). Once the App's page is in the view, a
-     * refused load leaves it there.
+     * Whether refusing this load ends the App's open. Before the App's page
+     * is in the view, nothing else is on its way there (a proxy's sign-in
+     * page on another site stands where it should come). While that page
+     * still loads, a load the instance sent on elsewhere ([isRedirect]) ends
+     * it too, as in WebKit, where the page then never finishes; a page that
+     * only asks to go straight to a refused place stays, and the App opens.
      */
-    fun refusalEndsOpen(decision: Decision, isTopFrame: Boolean): Boolean = decision == Decision.Block && isTopFrame && !shown
+    fun refusalEndsOpen(decision: Decision, isTopFrame: Boolean, isRedirect: Boolean): Boolean =
+        decision == Decision.Block && isTopFrame && !ready && (isRedirect || !shown)
 
     /** A new window (`target="_blank"`, `window.open` on a tap) always opens outside the app, even the App's own pages. */
     fun decideNewWindow(value: String): Decision = leave(value)

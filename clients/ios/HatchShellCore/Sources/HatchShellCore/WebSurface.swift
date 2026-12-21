@@ -136,10 +136,32 @@ public struct WebSurface: Sendable {
         if signedIn, let own = ownPath(value), inTarget(own) { shown = true }
     }
 
+    /// What WebKit's error for a load of the view's page says.
+    public enum LoadError: Equatable, Sendable {
+        /// A newer load replaced it: no failure.
+        case replaced
+        /// The view refused where the load was sent on to, or its answer:
+        /// nothing else loads in its place, and an App's page that was still
+        /// loading never finishes.
+        case refused
+        case failed
+
+        public init(domain: String, code: Int) {
+            switch (domain, code) {
+            case (NSURLErrorDomain, NSURLErrorCancelled): self = .replaced
+            // WebKit's "frame load interrupted by policy change".
+            case ("WebKitErrorDomain", 102): self = .refused
+            default: self = .failed
+            }
+        }
+    }
+
     /// Whether refusing this load ends the App's open: nothing else is on
     /// its way to the view (a proxy's sign-in page on another site stands
     /// where the App's page should come). Once the App's page is in the
-    /// view, a refused load leaves it there.
+    /// view and only asks to go to a refused place, it stays, and WebKit
+    /// reports no error; when it is sent on there from one of the App's own
+    /// paths, WebKit does (`LoadError.refused`).
     public func refusalEndsOpen(_ decision: Decision, isTopFrame: Bool) -> Bool {
         decision == .block && isTopFrame && !shown
     }

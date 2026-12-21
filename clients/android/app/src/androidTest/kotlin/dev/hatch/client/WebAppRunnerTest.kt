@@ -154,6 +154,9 @@ class WebAppRunnerTest {
         // The WebView sends a POST on (307) without asking.
         instance.answers[WebHandoff.CONSUME_PATH] = Instance.Answer(307, instance.elsewhere)
         assertEquals(LEFT, open(), "307")
+        // A proxy's page whose script leads to its sign-in.
+        instance.answers[WebHandoff.CONSUME_PATH] = Instance.Answer(200, body = "<script>location.href='${instance.elsewhere}'</script>")
+        assertEquals(LEFT, open(), "script")
     }
 
     @Test
@@ -172,6 +175,19 @@ class WebAppRunnerTest {
         instance.answers["/slow"] = Instance.Answer(404, delayMillis = 500)
         assertNull(open())
         assertEquals(emptyList(), instance.asked.filter { it == "/elsewhere" })
+    }
+
+    /** The App's page is in the view and still loading when it goes to an own path that leads elsewhere. */
+    @Test
+    fun anAppsPageSentOnElsewhereWhileItLoadsEndsTheOpenAtOnce() {
+        instance.answers["/slow"] = Instance.Answer(404, delayMillis = 2_000)
+        instance.answers[PAGE] =
+            Instance.Answer(200, body = "<script>setTimeout(() => { location.href = '${PAGE}next' }, 300)</script><img src='/slow'>")
+        for (to in listOf(instance.elsewhere, "/settings")) {
+            instance.answers["${PAGE}next"] = Instance.Answer(302, to)
+            assertEquals(LEFT, open(), to)
+        }
+        assertEquals(emptyList(), instance.asked.filter { it == "/elsewhere" || it == "/settings" })
     }
 
     private companion object {
