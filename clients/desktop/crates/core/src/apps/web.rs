@@ -3,6 +3,7 @@
 //! app's `surface-navigation.ts`), without `hatch:` links, which this host
 //! does not open yet (contract 1.6): one the page follows stays put.
 
+use std::cell::{Cell, RefCell};
 use url::Url;
 
 pub const CONSUME_PATH: &str = "/api/auth/handoffs/consume";
@@ -89,14 +90,27 @@ pub enum NavigationType {
     Other,
 }
 
-/// Whether WebKit's error `code` of `domain` is a load the view gave up
-/// itself, no failure: one a newer load replaced (`NSURLErrorCancelled`),
-/// or one its navigation policy refused.
-pub fn given_up(domain: &str, code: i64) -> bool {
-    matches!(
-        (domain, code),
-        ("NSURLErrorDomain", -999) | ("WebKitErrorDomain", 102)
-    )
+/// What WebKit's error for a load of the view's page says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadError {
+    /// A newer load replaced it: no failure.
+    Replaced,
+    /// The view's own policy refused where the load was sent on to, or its
+    /// answer: nothing else loads in its place, and a page that was still
+    /// loading does not finish. A page that asks to go straight to a refused
+    /// place stays and goes on, and WebKit reports no error for it.
+    Refused,
+    Failed,
+}
+
+impl LoadError {
+    pub fn of(domain: &str, code: i64) -> Self {
+        match (domain, code) {
+            ("NSURLErrorDomain", -999) => Self::Replaced,
+            ("WebKitErrorDomain", 102) => Self::Refused,
+            _ => Self::Failed,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -244,6 +258,12 @@ impl WebSurface {
         })
     }
 
+    /// Whether a frame showing `value` may put up the page's own dialogs
+    /// (`alert`, `confirm`, `prompt`): the view's page, on this instance.
+    pub fn may_ask(&self, value: &str, top_frame: bool) -> bool {
+        top_frame && self.own_path(value).is_some()
+    }
+
     fn leave(&self, value: &str) -> Decision {
         if !self.signed_in {
             return Decision::Block;
@@ -374,10 +394,72 @@ fn normalize_path(path: &str) -> String {
     format!("/{}", segments.join("/"))
 }
 
+/// How much of a page's dialog text shows.
+const DIALOG_TEXT: usize = 2000;
+
+/// The start of `text` that a page's dialog shows.
+pub fn dialog_text(text: &str) -> &str {
+    match text.char_indices().nth(DIALOG_TEXT) {
+        Some((end, _)) => &text[..end],
+        None => text,
+    }
+}
+
+/// What the page waits on: `true` when the user agreed (OK, Open).
+pub type Answer = Box<dyn FnOnce(bool)>;
+/// Takes a question off the screen.
+pub type Close = Box<dyn FnOnce()>;
+
+/// The question a web App's page waits on (a dialog, the file panel): one
+/// at a time, and each answered exactly once, as WebKit requires. Used on
+/// the platform's UI thread.
+#[derive(Default)]
+pub struct Question {
+    stopped: Cell<bool>,
+    /// The answer waited for, and what takes the question off the screen.
+    asked: RefCell<Option<(Answer, Close)>>,
+}
+
+impl Question {
+    /// Puts a question up with `show`, which returns what takes it down
+    /// again; [`Self::answered`] ends it. One the user cannot be asked now
+    /// (`can` is false, another waits, the App stopped) is answered as
+    /// dismissed at once.
+    pub fn ask(&self, can: bool, answer: Answer, show: impl FnOnce() -> Close) {
+        if !can || self.stopped.get() || self.asked.borrow().is_some() {
+            answer(false);
+            return;
+        }
+        let close = show();
+        *self.asked.borrow_mut() = Some((answer, close));
+    }
+
+    /// The user answered; nothing when no question waits any more.
+    pub fn answered(&self, agreed: bool) {
+        // Taken first: the page may ask again as it hears the answer.
+        let asked = self.asked.borrow_mut().take();
+        if let Some((answer, _)) = asked {
+            answer(agreed);
+        }
+    }
+
+    /// The App stopped: a waiting question is answered as dismissed and
+    /// leaves the screen, and none is asked from now on.
+    pub fn stop(&self) {
+        self.stopped.set(true);
+        let asked = self.asked.borrow_mut().take();
+        if let Some((answer, close)) = asked {
+            answer(false);
+            close();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::rc::Rc;
 
     const ORIGIN: &str = "https://hatch.example";
     const TICKET: &str = "abcdefghijklmnopqrstuvwxyz012345";
@@ -396,6 +478,60 @@ mod tests {
         surface.signed_in = signed_in;
         surface.ready = signed_in;
         surface
+    }
+
+    #[test]
+    fn only_the_apps_own_page_puts_up_dialogs_and_long_text_is_cut() {
+        let surface = surface(true);
+        let page = format!("{ORIGIN}/app/notes/embed/");
+        assert!(surface.may_ask(&page, true));
+        assert!(!surface.may_ask(&page, false), "a frame inside the page");
+        for other in ["https://elsewhere.example/", "about:blank", ""] {
+            assert!(!surface.may_ask(other, true), "{other}");
+        }
+        assert_eq!(dialog_text("é?"), "é?");
+        assert_eq!(dialog_text(&"é".repeat(5000)), "é".repeat(2000));
+    }
+
+    /// Every question a page asks is answered exactly once, whatever
+    /// becomes of it: WebKit ends the process over one that is not.
+    #[test]
+    fn a_question_is_answered_once_and_dismissed_when_the_app_stops() {
+        let question = Rc::new(Question::default());
+        let answers: Rc<RefCell<Vec<(u32, bool)>>> = Rc::default();
+        let closed = Rc::new(Cell::new(0));
+        let ask = |id: u32, can: bool| {
+            let (answers, closed) = (answers.clone(), closed.clone());
+            let shown = Cell::new(false);
+            question.ask(
+                can,
+                Box::new(move |agreed| answers.borrow_mut().push((id, agreed))),
+                || {
+                    shown.set(true);
+                    Box::new(move || closed.set(closed.get() + 1))
+                },
+            );
+            shown.get()
+        };
+        let answered = || std::mem::take(&mut *answers.borrow_mut());
+        // The App is off screen: not shown.
+        assert!(!ask(1, false));
+        assert_eq!(answered(), [(1, false)]);
+        // One at a time; the one on show waits on.
+        assert!(ask(2, true));
+        assert!(!ask(3, true));
+        assert_eq!(answered(), [(3, false)]);
+        question.answered(true);
+        question.answered(true);
+        assert_eq!(answered(), [(2, true)]);
+        assert_eq!(closed.get(), 0);
+        // The App stops: dismissed, taken down, and none after it.
+        assert!(ask(4, true));
+        question.stop();
+        assert_eq!((answered(), closed.get()), (vec![(4, false)], 1));
+        question.answered(true);
+        assert!(!ask(5, true));
+        assert_eq!(answered(), [(5, false)]);
     }
 
     #[test]
@@ -426,8 +562,9 @@ mod tests {
         assert!(app_page(ORIGIN, "../x", "", "macos").is_none());
     }
 
-    /// An error page the instance answers with is not the App, and a load
-    /// the view gave up itself is no failure.
+    /// An error page the instance answers with is not the App, nor is one
+    /// the view refuses to be sent on to; a load a newer one replaced is no
+    /// failure.
     #[test]
     fn only_a_refused_page_or_a_real_error_fails_the_open() {
         for (signed_in, why) in [
@@ -439,9 +576,9 @@ mod tests {
             assert_eq!(view.refused(false, 500), None, "a frame inside the page");
             assert_eq!(view.refused(true, 200), None);
         }
-        assert!(given_up("NSURLErrorDomain", -999));
-        assert!(given_up("WebKitErrorDomain", 102));
-        assert!(!given_up("NSURLErrorDomain", -1004));
+        assert_eq!(LoadError::of("NSURLErrorDomain", -999), LoadError::Replaced);
+        assert_eq!(LoadError::of("WebKitErrorDomain", 102), LoadError::Refused);
+        assert_eq!(LoadError::of("NSURLErrorDomain", -1004), LoadError::Failed);
     }
 
     #[test]

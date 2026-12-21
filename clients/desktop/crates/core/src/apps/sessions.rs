@@ -151,8 +151,27 @@ struct Running {
     started: bool,
 }
 
+/// An open's result, once it has one.
+type Opening = tokio::sync::watch::Receiver<Option<Result<String, OpenFailure>>>;
+
+/// The open under way for an App, which later opens of it share: listed
+/// until this drops.
+struct Shared<'a> {
+    sessions: &'a AppSessions,
+    app_id: &'a str,
+}
+
+impl Drop for Shared<'_> {
+    fn drop(&mut self) {
+        self.sessions.state().opening.remove(self.app_id);
+    }
+}
+
 struct State {
     running: HashMap<String, Running>,
+    /// The Apps being opened, by App id.
+    opening: HashMap<String, Opening>,
+    /// The Apps that started, and which of them goes first.
     ledger: RunLedger,
     visible: HashSet<String>,
     next: u64,
@@ -186,6 +205,16 @@ fn random_suffix() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+impl State {
+    /// The session `app_id` runs.
+    fn session_of(&self, app_id: &str) -> Option<String> {
+        self.running
+            .iter()
+            .find(|(_, r)| r.app_id == app_id && r.started)
+            .map(|(id, _)| id.clone())
+    }
+}
+
 impl AppSessions {
     pub fn new(
         account: Account,
@@ -204,6 +233,7 @@ impl AppSessions {
             events,
             state: Mutex::new(State {
                 running: HashMap::new(),
+                opening: HashMap::new(),
                 starts: 0,
                 ledger: RunLedger::new(LIMIT),
                 visible: HashSet::new(),
@@ -260,10 +290,44 @@ impl AppSessions {
                 "This app does not show widgets yet.",
             ));
         }
-        // Open is idempotent: the App's running session.
-        if let Some(session) = self.session_of(&request.app_id) {
-            return Ok(session);
+        // Open is idempotent: the App's running session, or the start of
+        // it under way.
+        let (opened, shared) = tokio::sync::watch::channel(None);
+        let under_way = {
+            let mut state = self.state();
+            if let Some(session) = state.session_of(&request.app_id) {
+                return Ok(session);
+            }
+            let under_way = state.opening.get(&request.app_id).cloned();
+            if under_way.is_none() {
+                state.opening.insert(request.app_id.clone(), shared);
+            }
+            under_way
+        };
+        if let Some(mut under_way) = under_way {
+            let result = under_way.wait_for(Option::is_some).await;
+            return match result.as_deref() {
+                Ok(Some(result)) => result.clone(),
+                _ => Err(OpenFailure::new(
+                    OpenFailure::PACKAGE_UNAVAILABLE,
+                    "The App did not open.",
+                )),
+            };
         }
+        let listed = Shared {
+            sessions: self,
+            app_id: &request.app_id,
+        };
+        let result = self.start_session(&request).await;
+        // Off the list first: an open that comes now finds the session, or
+        // starts anew.
+        drop(listed);
+        let _ = opened.send(Some(result.clone()));
+        result
+    }
+
+    /// Starts a session of the App `request` names.
+    async fn start_session(self: &Arc<Self>, request: &OpenRequest) -> Result<String, OpenFailure> {
         let (origin, token) = (&self.account.origin, &self.account.token);
         let app = describe(&self.instances, origin, token, &request.app_id).await?;
         if app.app_id != request.app_id {
@@ -373,57 +437,30 @@ impl AppSessions {
         }
     }
 
-    /// Takes a place for a session of `app_id`: a new id, and the Apps the
-    /// limit stops for it.
+    /// Lists a session of `app_id` that is about to start, under a new id.
+    /// It takes no other App's place until it runs ([`Self::started`]).
     fn reserve(
         &self,
         app_id: &str,
         runtime: Runtime,
         build: Option<u64>,
     ) -> Result<String, OpenFailure> {
-        let (session, evicted) = {
-            let mut state = self.state();
-            if self.is_ended() {
-                return Err(OpenFailure::signed_out());
-            }
-            // Another open of the App got there first (the UI waits for
-            // its own, but a late one may still arrive).
-            if state.running.values().any(|r| r.app_id == app_id) {
-                return Err(OpenFailure::new(
-                    OpenFailure::PACKAGE_UNAVAILABLE,
-                    "The App is opening already.",
-                ));
-            }
-            state.next += 1;
-            let session = format!("s{}-{}", state.next, random_suffix());
-            let victims = state.ledger.start(app_id, Instant::now());
-            let evicted: Vec<String> = state
-                .running
-                .iter()
-                .filter(|(_, r)| victims.contains(&r.app_id))
-                .map(|(id, _)| id.clone())
-                .collect();
-            for id in &evicted {
-                state.running.remove(id);
-            }
-            state.starts += 1;
-            state.running.insert(
-                session.clone(),
-                Running {
-                    app_id: app_id.to_owned(),
-                    runtime,
-                    build,
-                    started: false,
-                },
-            );
-            (session, evicted)
-        };
-        for id in evicted {
-            log::info!("hatch: App session {id} ends for another (evicted)");
-            self.runner.stop(&id);
-            self.events.closed(&id, Ended::Evicted);
+        let mut state = self.state();
+        if self.is_ended() {
+            return Err(OpenFailure::signed_out());
         }
-        self.wake.notify_one();
+        state.next += 1;
+        let session = format!("s{}-{}", state.next, random_suffix());
+        state.starts += 1;
+        state.running.insert(
+            session.clone(),
+            Running {
+                app_id: app_id.to_owned(),
+                runtime,
+                build,
+                started: false,
+            },
+        );
         Ok(session)
     }
 
@@ -501,7 +538,9 @@ impl AppSessions {
     }
 
     /// The start of `session` ended with `result`: it runs, unless the
-    /// engine signed out or the UI closed it meanwhile.
+    /// engine signed out or the UI closed it meanwhile. Only an App that
+    /// runs takes a place, and the Apps the limit stops for it end now: a
+    /// start that failed cost no other App its session.
     async fn started(
         &self,
         session: &str,
@@ -513,39 +552,46 @@ impl AppSessions {
                 "The app closed.",
             ))
         });
-        let mut state = self.state();
-        let still = state.running.contains_key(session) && !self.is_ended();
-        match (result, still) {
-            (Ok(()), true) => {
-                if let Some(running) = state.running.get_mut(session) {
-                    running.started = true;
+        let mut guard = self.state();
+        let state = &mut *guard;
+        let listed = if self.is_ended() {
+            None
+        } else {
+            state.running.get_mut(session)
+        };
+        let result = match (result, listed) {
+            (Ok(()), Some(running)) => {
+                running.started = true;
+                let victims = state.ledger.start(&running.app_id, Instant::now());
+                let evicted: Vec<String> = state
+                    .running
+                    .iter()
+                    .filter(|(_, r)| victims.contains(&r.app_id))
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                for id in &evicted {
+                    state.running.remove(id);
                 }
-                Ok(session.to_owned())
-            }
-            (result, _) => {
-                if let Some(running) = state.running.remove(session) {
-                    state.ledger.stop(&running.app_id);
+                drop(guard);
+                for id in evicted {
+                    self.tell_ended(&id, Ended::Evicted);
                 }
-                drop(state);
-                self.runner.stop(session);
-                Err(match result {
-                    Err(failure) => failure,
-                    Ok(()) if self.is_ended() => OpenFailure::signed_out(),
-                    Ok(()) => OpenFailure::new(
-                        OpenFailure::PACKAGE_UNAVAILABLE,
-                        "The App was closed while it opened.",
-                    ),
-                })
+                self.wake.notify_one();
+                return Ok(session.to_owned());
             }
-        }
-    }
-
-    fn session_of(&self, app_id: &str) -> Option<String> {
-        self.state()
-            .running
-            .iter()
-            .find(|(_, r)| r.app_id == app_id && r.started)
-            .map(|(id, _)| id.clone())
+            (result, _) => result,
+        };
+        state.running.remove(session);
+        drop(guard);
+        self.runner.stop(session);
+        Err(match result {
+            Err(failure) => failure,
+            Ok(()) if self.is_ended() => OpenFailure::signed_out(),
+            Ok(()) => OpenFailure::new(
+                OpenFailure::PACKAGE_UNAVAILABLE,
+                "The App was closed while it opened.",
+            ),
+        })
     }
 
     /// `apps.attach`.
@@ -586,10 +632,15 @@ impl AppSessions {
             removed
         };
         if removed.is_some() {
-            log::info!("hatch: App session {session} ended ({})", reason.as_str());
-            self.runner.stop(session);
-            self.events.closed(session, reason);
+            self.tell_ended(session, reason);
         }
+    }
+
+    /// `session` is off the list: it stops, and the UI hears why.
+    fn tell_ended(&self, session: &str, reason: Ended) {
+        log::info!("hatch: App session {session} ended ({})", reason.as_str());
+        self.runner.stop(session);
+        self.events.closed(session, reason);
     }
 
     /// Ends every session, and opens none from now on: the engine that
@@ -959,18 +1010,134 @@ mod tests {
         }
     }
 
-    /// A start the runner never ends gives up the App's place in time,
-    /// and stops what the runner made.
+    impl Fixture {
+        /// Serves web App `id` and asks to open it: what the open answers.
+        fn open(&self, id: &str) -> mpsc::Receiver<Value> {
+            self.stub.route(
+                "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+                Answer::json(
+                    200,
+                    json!({ "resource": { "view": {
+                        "id": id, "slug": id, "name": id,
+                        "currentDeploymentId": "d1", "frontend": { "runtime": "web" },
+                    } } }),
+                ),
+            );
+            let request = OpenRequest::read(&json!({ "appId": id })).unwrap();
+            let (tx, rx) = mpsc::channel();
+            let sessions = self.sessions.clone();
+            self.runtime.spawn(async move {
+                let _ = tx.send(sessions.open(request).await);
+            });
+            rx
+        }
+
+        /// The one start under way, once the runner has it.
+        fn start(&self) -> (String, Started) {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                if let Some(start) = self.runner.starts.lock().unwrap().pop() {
+                    return start;
+                }
+                assert!(Instant::now() < deadline, "the App did not start");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        /// The Apps that hold a place.
+        fn places(&self, ids: &[String]) -> Vec<String> {
+            let state = self.sessions.state();
+            let held = ids.iter().filter(|id| state.ledger.is_running(id));
+            held.cloned().collect()
+        }
+    }
+
+    fn answer(rx: &mpsc::Receiver<Value>) -> Value {
+        rx.recv_timeout(Duration::from_secs(20)).expect("an answer")
+    }
+
+    /// A start the runner never ends gives up in time, takes no place, and
+    /// what the runner made is stopped.
     #[test]
     fn a_start_that_never_ends_is_given_up() {
         let fx = fixture();
         fx.sessions.set_start_deadline(Duration::from_millis(200));
-        let request = OpenRequest::read(&json!({ "appId": "notes" })).unwrap();
-        let answer = fx.runtime.block_on(fx.sessions.open(request));
-        assert_eq!(answer["error"]["code"], OpenFailure::PACKAGE_UNAVAILABLE);
-        let (session, _never) = fx.runner.starts.lock().unwrap().pop().unwrap();
+        let opened = fx.open("notes");
+        let (session, _never) = fx.start();
+        assert_eq!(
+            answer(&opened)["error"]["code"],
+            OpenFailure::PACKAGE_UNAVAILABLE
+        );
         assert!(fx.runner.stopped.lock().unwrap().contains(&session));
         assert!(fx.sessions.sessions().is_empty());
+        assert!(fx.places(&["notes".into()]).is_empty());
+    }
+
+    /// An open of an App that is starting waits for that start and answers
+    /// its session; once it failed, the next open starts anew.
+    #[test]
+    fn an_open_of_an_app_that_is_starting_shares_the_start() {
+        let fx = fixture();
+        for ends_well in [false, true] {
+            let first = fx.open("notes");
+            let (session, started) = fx.start();
+            let second = fx.open("notes");
+            // Long enough for a start of its own to reach the runner.
+            assert!(second.recv_timeout(Duration::from_millis(300)).is_err());
+            assert!(fx.runner.starts.lock().unwrap().is_empty());
+            started(if ends_well {
+                Ok(())
+            } else {
+                Err(OpenFailure::new(OpenFailure::UNSUPPORTED_RUNTIME, "no"))
+            });
+            for opened in [answer(&first), answer(&second)] {
+                if ends_well {
+                    assert_eq!(opened["sessionId"], json!(session));
+                } else {
+                    assert_eq!(opened["error"]["code"], OpenFailure::UNSUPPORTED_RUNTIME);
+                }
+            }
+        }
+    }
+
+    /// At the limit an App ends for another only once that one runs: one
+    /// that does not start costs no session.
+    #[test]
+    fn an_app_ends_for_another_only_once_that_one_started() {
+        let fx = fixture();
+        let apps: Vec<String> = (0..LIMIT).map(|n| format!("app{n}")).collect();
+        let mut first = String::new();
+        for id in &apps {
+            let opened = fx.open(id);
+            let (session, started) = fx.start();
+            started(Ok(()));
+            assert_eq!(answer(&opened)["sessionId"], json!(session));
+            if first.is_empty() {
+                first = session;
+            }
+        }
+        for ends_well in [false, true] {
+            let opened = fx.open("notes");
+            let (_, started) = fx.start();
+            assert_eq!(fx.places(&apps), apps);
+            assert!(fx.events.closed.lock().unwrap().is_empty());
+            started(if ends_well {
+                Ok(())
+            } else {
+                Err(OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, "no"))
+            });
+            assert_eq!(answer(&opened)["sessionId"].is_string(), ends_well);
+            if !ends_well {
+                assert!(fx.events.closed.lock().unwrap().is_empty());
+            }
+        }
+        assert_eq!(
+            *fx.events.closed.lock().unwrap(),
+            [(first.clone(), Ended::Evicted)]
+        );
+        assert!(fx.runner.stopped.lock().unwrap().contains(&first));
+        assert_eq!(fx.places(&apps), apps[1..]);
+        assert_eq!(fx.sessions.sessions().len(), LIMIT);
     }
 
     /// A start that ends after the engine signed out never becomes a

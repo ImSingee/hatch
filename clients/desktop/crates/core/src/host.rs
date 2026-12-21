@@ -28,6 +28,9 @@ use tokio::sync::Notify;
 /// How long a sign-out or a removal waits for the instance to revoke the
 /// session: less than the UI waits for the answer (30 seconds).
 pub const REVOKE_DEADLINE: Duration = Duration::from_secs(20);
+/// How long a sign-out takes in all, clearly less than the UI waits: what
+/// the engines took to stop comes off the wait for the instance.
+const SIGN_OUT_DEADLINE: Duration = Duration::from_secs(25);
 /// The foreground session check runs at most this often.
 const FOREGROUND_CHECK_GAP: Duration = Duration::from_secs(15);
 /// What a slow-down adds to the polling interval.
@@ -39,6 +42,21 @@ const LONGEST_RETRY: Duration = Duration::from_secs(60);
 /// How long the instance's package has to call `hello` before the host
 /// counts it as failed to start ("Fallback").
 pub const START_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How long a sign-out begun `spent` ago waits for the instance to revoke
+/// the session: what is left of `whole`, and always a little.
+fn revoke_deadline(whole: Duration, spent: Duration) -> Duration {
+    whole
+        .saturating_sub(spent)
+        .clamp(whole / 5, REVOKE_DEADLINE)
+}
+
+/// Whether an engine is sent a theme that is the one it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tell {
+    Always,
+    IfChanged,
+}
 
 /// What an engine was started for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,6 +209,8 @@ struct State {
     /// token, no engine gets the session, and no sign-in to it and no App
     /// open begins ("Signing out").
     signing_out: Option<String>,
+    /// [`SIGN_OUT_DEADLINE`], shorter in tests.
+    sign_out_deadline: Duration,
 }
 
 pub struct Host<S: Shell> {
@@ -275,6 +295,7 @@ impl<S: Shell> Host<S> {
                 checks: None,
                 apps: None,
                 signing_out: None,
+                sign_out_deadline: SIGN_OUT_DEADLINE,
             }),
         })
     }
@@ -816,6 +837,7 @@ impl<S: Shell> Host<S> {
             }
         }
         self.check_session();
+        self.refresh_theme();
     }
 
     /// Asks the running engine's instance whether its session lives, at
@@ -877,6 +899,7 @@ impl<S: Shell> Host<S> {
             sessions.end_all(Ended::SignedOut);
         }
         let host = self.clone();
+        let begun = Instant::now();
         self.runtime.spawn(async move {
             // ...and has stopped: a stopping engine writes back what it
             // saved, which would put the directory back after the rename.
@@ -895,7 +918,11 @@ impl<S: Shell> Host<S> {
                 (token, state.store.forget(&origin), storage)
             };
             let revoke = async |token: &Option<String>| match token {
-                Some(token) => host.instances.revoke(&origin, token, REVOKE_DEADLINE).await,
+                Some(token) => {
+                    let whole = host.state().sign_out_deadline;
+                    let deadline = revoke_deadline(whole, begun.elapsed());
+                    host.instances.revoke(&origin, token, deadline).await
+                }
                 None => true,
             };
             // Neither the list nor the credential store let go of the
@@ -1129,15 +1156,37 @@ impl<S: Shell> Host<S> {
     fn theme_changed(self: &Arc<Self>, engine: EngineId, origin: String) {
         let host = self.clone();
         self.runtime.spawn(async move {
-            host.read_theme(&origin, Some(engine)).await;
+            host.read_theme(&origin, Some((engine, Tell::Always))).await;
         });
     }
 
-    /// Reads the user's theme, and sends it to `to` while that engine runs.
-    /// A read is kept and sent only if no read begun after it was: themes
-    /// reach the engine in the order they were asked for. One that ends
-    /// after its session did is dropped: it is not the user's now.
-    async fn read_theme(&self, origin: &str, to: Option<EngineId>) -> Option<Value> {
+    /// The app came back to the foreground: the user may have changed their
+    /// theme elsewhere meanwhile (the web, another device).
+    fn refresh_theme(self: &Arc<Self>) {
+        let (engine, origin) = {
+            let state = self.state();
+            match &state.engine {
+                Some((engine, Role::SignedIn { origin }))
+                    if state.signing_out.as_ref() != Some(origin) =>
+                {
+                    (*engine, origin.clone())
+                }
+                _ => return,
+            }
+        };
+        let host = self.clone();
+        self.runtime.spawn(async move {
+            host.read_theme(&origin, Some((engine, Tell::IfChanged)))
+                .await;
+        });
+    }
+
+    /// Reads the user's theme, and sends it to the engine `to` names while
+    /// that one runs, and to its App sessions. A read is kept and sent only
+    /// if no read begun after it was: themes reach the engine in the order
+    /// they were asked for. One that ends after its session did is dropped:
+    /// it is not the user's now.
+    async fn read_theme(&self, origin: &str, to: Option<(EngineId, Tell)>) -> Option<Value> {
         let (session, read) = {
             let mut state = self.state();
             state.theme_reads += 1;
@@ -1154,8 +1203,11 @@ impl<S: Shell> Host<S> {
         }
         if read > state.theme_kept {
             state.theme_kept = read;
-            state.theme = Some((origin.to_owned(), session.token, theme.clone()));
-            if let Some(engine) = to
+            let now = Some((origin.to_owned(), session.token, theme.clone()));
+            let changed = state.theme != now;
+            state.theme = now;
+            if let Some((engine, tell)) = to
+                && (changed || tell == Tell::Always)
                 && state.engine.as_ref().map(|(id, _)| *id) == Some(engine)
             {
                 // Under the lock, so a later read cannot be sent first.

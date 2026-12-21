@@ -2,14 +2,16 @@
 //! (`AppPackages.swift`): verified in the instance's one trust store (the
 //! one its platform UI's packages use, [`PlatformUiPackages::trust`])
 //! after its trust material was applied, and cached by App and build under
-//! `<root>/<App id>/<build>.nshpkg`. Only the live build of an App is kept.
+//! `<root>/<App id>/<build>.nshpkg`. Only the live build of an App is kept,
+//! and a build too large for this app is remembered there, so opening it
+//! again does not download it again.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::{AppDescription, AppPackageInfo, OpenFailure, Runtime, is_app_id, nsh_app_id};
-use crate::instance::Instances;
+use crate::instance::{Instances, MAX_PACKAGE, PackageError};
 use crate::trust::{RuntimeTrust, Unverified};
 use crate::ui_packages::PlatformUiPackages;
 
@@ -24,7 +26,56 @@ pub trait AppSource: Send + Sync {
     fn download(
         &self,
         app_id: &str,
-    ) -> impl Future<Output = Result<(AppPackageInfo, Vec<u8>), OpenFailure>> + Send;
+    ) -> impl Future<Output = Result<(AppPackageInfo, Vec<u8>), DownloadFailure>> + Send;
+}
+
+/// Why an App's package did not arrive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DownloadFailure {
+    /// It is larger than [`MAX_PACKAGE`]: the build its description named.
+    /// Downloading that build again would end the same way.
+    TooLarge(u64),
+    Failed(OpenFailure),
+}
+
+impl<E: Into<OpenFailure>> From<E> for DownloadFailure {
+    fn from(why: E) -> Self {
+        Self::Failed(why.into())
+    }
+}
+
+/// The build of an App whose package was too large, in the App's directory:
+/// it is refused again without a download while the limit is the same.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct TooLarge {
+    build: u64,
+    limit: usize,
+}
+
+const TOO_LARGE: &str = "too-large.json";
+
+impl TooLarge {
+    fn record(dir: &Path, build: u64) {
+        let record = Self {
+            build,
+            limit: MAX_PACKAGE,
+        };
+        let bytes = serde_json::to_vec(&record).expect("a record serializes");
+        if let Err(why) = crate::trust::write_whole(&dir.join(TOO_LARGE), &bytes) {
+            log::warn!("hatch: a refused package was not recorded: {why}");
+        }
+    }
+
+    fn refuses(dir: &Path, build: u64) -> bool {
+        std::fs::read(dir.join(TOO_LARGE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Self>(&bytes).ok())
+            .is_some_and(|refused| refused.build == build && refused.limit == MAX_PACKAGE)
+    }
+}
+
+fn too_large() -> OpenFailure {
+    PackageError::TooLarge(None).into()
 }
 
 /// A package opened in the trust store, and the deployment it came from.
@@ -86,10 +137,18 @@ impl AppPackages {
         }
         let turn = self.turn(app_id);
         let _turn = turn.lock().await;
-        // A newer revocation list applies before any package opens.
-        let material = source.runtime_trust().await.map_err(unavailable)?;
-        self.ui.apply(&self.key, &material).map_err(unavailable)?;
         let dir = self.root.join(app_id);
+        if app
+            .package_build
+            .is_some_and(|build| TooLarge::refuses(&dir, build))
+        {
+            return Err(too_large());
+        }
+        // A newer revocation list applies before any package opens.
+        self.ui
+            .update_trust(&self.key, source.runtime_trust())
+            .await
+            .map_err(unavailable)?;
         let expected = nsh_app_id(app_id);
         // A cached package the store refuses now (its key was revoked, a
         // newer build was accepted, the file was damaged) is replaced by
@@ -113,7 +172,14 @@ impl AppPackages {
                 }
             }
         }
-        let (info, bytes) = source.download(app_id).await?;
+        let (info, bytes) = match source.download(app_id).await {
+            Ok(downloaded) => downloaded,
+            Err(DownloadFailure::TooLarge(build)) => {
+                TooLarge::record(&dir, build);
+                return Err(too_large());
+            }
+            Err(DownloadFailure::Failed(why)) => return Err(why),
+        };
         if info.app_id != app_id || info.nsh_app_id != expected {
             return Err(OpenFailure::refused(&format!(
                 "the instance sent the package of {}",
@@ -140,7 +206,10 @@ impl AppPackages {
         // What the store reads is the kept file, never the bytes in hand.
         let kept = std::fs::read(&file).map_err(unavailable)?;
         match self.verify(&dir, &kept, &expected) {
-            Ok(loaded) => Ok(Opened { loaded, app: live }),
+            Ok(loaded) => {
+                prune(&dir, &file, &loaded.assets);
+                Ok(Opened { loaded, app: live })
+            }
             Err(Unverified::Refused(why)) => {
                 let _ = std::fs::remove_file(&file);
                 Err(OpenFailure::refused(&why))
@@ -149,20 +218,11 @@ impl AppPackages {
         }
     }
 
-    /// Writes the live package as the App's only one.
+    /// Writes the package of `build` beside the App's others.
     fn keep(&self, dir: &Path, build: u64, bytes: &[u8]) -> Result<PathBuf, String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let named = dir.join(format!("{build}.nshpkg"));
         crate::trust::write_whole(&named, bytes)?;
-        for old in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let path = old.path();
-            if path != named && path.extension().is_some_and(|e| e == "nshpkg") {
-                let _ = std::fs::remove_file(path);
-            }
-        }
-        // Assets of other builds: the App's session ended before it opens
-        // again, so none of them is in use.
-        let _ = std::fs::remove_dir_all(dir.join("assets"));
         Ok(named)
     }
 
@@ -195,6 +255,27 @@ impl AppPackages {
     }
 }
 
+/// Leaves package `file` and its `assets` as the App's only ones in `dir`,
+/// once the package passed: one the store refuses costs no build cached
+/// before it. The App's session ended before it opens again, so nothing of
+/// another build is in use.
+fn prune(dir: &Path, file: &Path, assets: &Path) {
+    let entries = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten();
+    for old in entries(dir).map(|entry| entry.path()) {
+        if old != file && old.is_file() {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+    // `assets/<NSH app id>/<package hash>/`, one for each package.
+    for app in entries(&dir.join("assets")).map(|entry| entry.path()) {
+        for old in entries(&app).map(|entry| entry.path()) {
+            if !assets.starts_with(&old) {
+                let _ = std::fs::remove_dir_all(old);
+            }
+        }
+    }
+}
+
 /// [`AppSource`] for an instance, with its session.
 pub struct InstanceAppSource<'a> {
     pub instances: &'a Instances,
@@ -209,7 +290,7 @@ impl AppSource for InstanceAppSource<'_> {
     async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
         self.instances.runtime_trust(self.origin, self.token).await
     }
-    async fn download(&self, app_id: &str) -> Result<(AppPackageInfo, Vec<u8>), OpenFailure> {
+    async fn download(&self, app_id: &str) -> Result<(AppPackageInfo, Vec<u8>), DownloadFailure> {
         self.instances
             .app_package(self.origin, self.token, app_id)
             .await
@@ -239,9 +320,10 @@ pub async fn describe(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::instance::PackageError;
     use crate::trust::tests::{Keys, host_profile};
     use crate::ui_grant::Grant;
-    use crate::ui_package::HostTerms;
+    use crate::ui_package::{HostTerms, PackageInfo};
     use serde_json::json;
     use sha2::Digest as _;
 
@@ -253,6 +335,8 @@ mod tests {
         downloads: Mutex<u32>,
         deployment: String,
         archived: bool,
+        /// The package is larger than this app takes.
+        too_large: Mutex<bool>,
     }
 
     impl AppSource for Fake {
@@ -265,9 +349,15 @@ mod tests {
         async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
             Ok(self.keys.trust(None))
         }
-        async fn download(&self, app_id: &str) -> Result<(AppPackageInfo, Vec<u8>), OpenFailure> {
+        async fn download(
+            &self,
+            app_id: &str,
+        ) -> Result<(AppPackageInfo, Vec<u8>), DownloadFailure> {
             *self.downloads.lock().unwrap() += 1;
             let (bytes, build) = self.package.lock().unwrap().clone();
+            if *self.too_large.lock().unwrap() {
+                return Err(DownloadFailure::TooLarge(build));
+            }
             Ok((
                 AppPackageInfo {
                     app_id: app_id.into(),
@@ -330,6 +420,7 @@ mod tests {
             downloads: Mutex::new(0),
             deployment: "d1".into(),
             archived: false,
+            too_large: Mutex::new(false),
         };
         let opened = block(packages.open(APP, &description(Some("d1"), Some(4)), &fake)).unwrap();
         assert_eq!(opened.loaded.app.build, 4);
@@ -348,6 +439,9 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(refused.code, OpenFailure::UNTRUSTED_PACKAGE);
+        // It costs no build cached before it.
+        assert!(dir.path().join("apps/app1/4.nshpkg").exists());
+        assert!(!dir.path().join("apps/app1/5.nshpkg").exists());
         // Nor does an older build than one accepted.
         *fake.package.lock().unwrap() = (fake.keys.package(&nsh_app_id(APP), "1", 3, json!({})), 3);
         let older = block(packages.open(APP, &description(Some("d1"), Some(3)), &fake))
@@ -365,6 +459,169 @@ mod tests {
         );
     }
 
+    /// An instance whose keys an App's open and a refresh of the platform
+    /// UI both ask for: the open's answer, from before the instance
+    /// replaced its root, is on its way until `released`.
+    struct Slow {
+        old: Keys,
+        new: Keys,
+        asked: tokio::sync::Notify,
+        released: tokio::sync::Notify,
+    }
+
+    impl AppSource for Slow {
+        async fn describe(&self, _: &str) -> Result<AppDescription, OpenFailure> {
+            Err(unavailable("no answer"))
+        }
+        async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
+            self.asked.notify_one();
+            self.released.notified().await;
+            Ok(self.old.trust(None))
+        }
+        async fn download(&self, _: &str) -> Result<(AppPackageInfo, Vec<u8>), DownloadFailure> {
+            Err(DownloadFailure::Failed(unavailable("no answer")))
+        }
+    }
+
+    impl crate::ui_packages::Source for Slow {
+        async fn describe(&self) -> Result<PackageInfo, PackageError> {
+            Err(PackageError::Transient("no answer".into()))
+        }
+        async fn download(&self) -> Result<(PackageInfo, Vec<u8>), PackageError> {
+            Err(PackageError::Transient("no answer".into()))
+        }
+        async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
+            Ok(self.new.trust(None))
+        }
+    }
+
+    /// Roots carry no sequence, so an answer from before the instance
+    /// replaced one, applied after a newer answer, would trust the old root
+    /// again.
+    #[test]
+    fn trust_asked_for_first_is_never_applied_over_a_newer_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let packages = cache(dir.path());
+        let slow = Slow {
+            old: Keys::new(),
+            new: Keys::new(),
+            asked: tokio::sync::Notify::new(),
+            released: tokio::sync::Notify::new(),
+        };
+        let app = description(Some("d1"), Some(4));
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let refresh = async {
+                    slow.asked.notified().await;
+                    let mut refresh = std::pin::pin!(packages.ui.refresh("inst", &slow, None));
+                    // As far as it gets while the older answer is out.
+                    let wait = std::time::Duration::from_millis(50);
+                    let done = tokio::time::timeout(wait, &mut refresh).await.is_ok();
+                    slow.released.notify_one();
+                    if !done {
+                        let _ = refresh.await;
+                    }
+                };
+                let _ = tokio::join!(packages.open(APP, &app, &slow), refresh);
+            });
+        let trust = packages.ui.trust("inst").unwrap();
+        let opens = |keys: &Keys| {
+            let package = keys.package(&nsh_app_id(APP), "1", 4, json!({}));
+            trust
+                .verify(&package, &dir.path().join("assets"), &host_profile(), true)
+                .is_ok()
+        };
+        assert!(opens(&slow.new));
+        assert!(!opens(&slow.old));
+    }
+
+    /// Callers that wait for a request under way share the next answer: many
+    /// opens at once cost two requests. One that fails is asked for again.
+    #[test]
+    fn callers_that_waited_share_an_answer_asked_for_since_they_came() {
+        let dir = tempfile::tempdir().unwrap();
+        let packages = cache(dir.path());
+        let material = Keys::new().trust(None);
+        let requests = std::cell::Cell::new(0);
+        let ask = |fails: bool| {
+            let (requests, material) = (&requests, &material);
+            packages.ui.update_trust("inst", async move {
+                requests.set(requests.get() + 1);
+                tokio::task::yield_now().await;
+                if fails {
+                    return Err("no answer".into());
+                }
+                Ok(material.clone())
+            })
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let asked = tokio::join!(ask(false), ask(false), ask(false), ask(false));
+                assert_eq!(asked, (Ok(()), Ok(()), Ok(()), Ok(())));
+                assert_eq!(requests.replace(0), 2);
+                ask(false).await.unwrap();
+                assert_eq!(
+                    requests.replace(0),
+                    1,
+                    "an answer from before is not enough"
+                );
+                let asked = tokio::join!(ask(true), ask(true), ask(false), ask(false));
+                assert_eq!((asked.2, asked.3), (Ok(()), Ok(())));
+                assert!(asked.0.is_err() && asked.1.is_err());
+                assert_eq!(requests.get(), 3);
+            });
+    }
+
+    /// A build too large for this app is refused again without a download;
+    /// a newer one is tried, and once it passed only it is kept.
+    #[test]
+    fn a_package_too_large_is_downloaded_once_and_one_that_passed_prunes_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let packages = cache(dir.path());
+        let keys = Keys::new();
+        let package = |build| (keys.package(&nsh_app_id(APP), "1", build, json!({})), build);
+        let (first, last) = (package(4), package(6));
+        let fake = Fake {
+            keys,
+            package: Mutex::new(first),
+            downloads: Mutex::new(0),
+            deployment: "d1".into(),
+            archived: false,
+            too_large: Mutex::new(false),
+        };
+        let open = |build| block(packages.open(APP, &description(Some("d1"), Some(build)), &fake));
+        let old = open(4).unwrap().loaded.assets;
+        fake.package.lock().unwrap().1 = 5;
+        *fake.too_large.lock().unwrap() = true;
+        for _ in 0..2 {
+            assert_eq!(
+                open(5).err().unwrap().code,
+                OpenFailure::INCOMPATIBLE_PACKAGE
+            );
+            assert_eq!(*fake.downloads.lock().unwrap(), 2);
+        }
+        // The build before it still opens, and nothing it needs was lost.
+        assert!(old.exists());
+        open(4).unwrap();
+        assert_eq!(*fake.downloads.lock().unwrap(), 2);
+
+        *fake.package.lock().unwrap() = last;
+        *fake.too_large.lock().unwrap() = false;
+        let new = open(6).unwrap().loaded.assets;
+        assert!(new.exists() && !old.exists());
+        let mut kept: Vec<_> = std::fs::read_dir(dir.path().join("apps/app1"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        kept.sort();
+        assert_eq!(kept, ["6.nshpkg", "assets"]);
+    }
+
     /// An App redeployed and archived while its package downloads does not
     /// open: the description that counts is the package's deployment's.
     #[test]
@@ -379,6 +636,7 @@ mod tests {
             downloads: Mutex::new(0),
             deployment: "d2".into(),
             archived: true,
+            too_large: Mutex::new(false),
         };
         let open = |fake: &Fake| {
             block(packages.open(APP, &description(Some("d1"), Some(3)), fake))
@@ -439,16 +697,15 @@ mod tests {
             "sha256": "0".repeat(64),
             "size": MAX_PACKAGE + 1,
         }}));
+        // Refused by its description: the bytes, still coming, are not
+        // waited for.
         stub.route(
             "POST /api/rpc/hatch.platform.v1.AppService/GetAppPackage",
-            Reply::bytes(200, "application/connect+json", described),
+            Reply::bytes(200, "application/connect+json", described).endless(),
         );
         assert_eq!(
-            runtime
-                .block_on(source.download(APP))
-                .err()
-                .map(|why| why.code),
-            Some(OpenFailure::INCOMPATIBLE_PACKAGE)
+            runtime.block_on(source.download(APP)).err(),
+            Some(DownloadFailure::TooLarge(4))
         );
         // A refused session is told from any other failure.
         for (status, refused) in [(401, true), (503, false)] {
@@ -456,7 +713,9 @@ mod tests {
                 "POST /api/rpc/hatch.platform.v1.AppService/GetAppPackage",
                 Reply::json(status, json!({})),
             );
-            let why = runtime.block_on(source.download(APP)).unwrap_err();
+            let Err(DownloadFailure::Failed(why)) = runtime.block_on(source.download(APP)) else {
+                panic!("a failure to ask again");
+            };
             assert_eq!(why.code, OpenFailure::PACKAGE_UNAVAILABLE);
             assert_eq!(why.session_refused, refused);
         }

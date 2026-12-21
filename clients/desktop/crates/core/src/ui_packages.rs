@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use sha2::Digest as _;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -76,6 +77,15 @@ pub enum Refreshed {
     Revoked,
 }
 
+/// An instance's turn to ask for its trust material.
+#[derive(Default)]
+struct TrustTurn {
+    /// How many times the material was asked for.
+    requests: AtomicU64,
+    /// The last answer, with the number of its request.
+    last: tokio::sync::Mutex<Option<(u64, RuntimeTrust)>>,
+}
+
 pub struct PlatformUiPackages {
     packages: PathBuf,
     trust: PathBuf,
@@ -89,6 +99,8 @@ pub struct PlatformUiPackages {
     /// One file operation at a time (a choice, a check, a staged package),
     /// and what they share.
     lock: Mutex<Shared>,
+    /// Each instance's turn to ask for its trust material and apply it.
+    trust_turns: Mutex<HashMap<String, Arc<TrustTurn>>>,
     trust_changed: tokio::sync::Notify,
 }
 
@@ -176,6 +188,7 @@ impl PlatformUiPackages {
             host_build: host_build(host_version, host_parts),
             budget,
             lock: Mutex::new(Shared::default()),
+            trust_turns: Mutex::new(HashMap::new()),
             trust_changed: tokio::sync::Notify::new(),
         }
     }
@@ -233,12 +246,53 @@ impl PlatformUiPackages {
         self.trust_in(&shared, key).accept(loaded)
     }
 
+    /// Asks for the instance's trust material (`fetch`) and hands it to
+    /// `apply`, one caller at a time. Roots carry no sequence: of two
+    /// requests under way at once, the older answer could come last and
+    /// trust a dropped root again. A caller that waited takes an answer
+    /// asked for since it came instead of asking again.
+    async fn in_turn<T>(
+        &self,
+        key: &str,
+        fetch: impl Future<Output = Result<RuntimeTrust, String>>,
+        apply: impl FnOnce(&RuntimeTrust) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let turn = self
+            .trust_turns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(key.to_owned())
+            .or_default()
+            .clone();
+        let earlier = turn.requests.load(Ordering::SeqCst);
+        let mut last = turn.last.lock().await;
+        if let Some((request, material)) = &*last
+            && *request > earlier
+        {
+            return apply(material);
+        }
+        let request = turn.requests.fetch_add(1, Ordering::SeqCst) + 1;
+        let (_, material) = last.insert((request, fetch.await?));
+        apply(material)
+    }
+
+    /// Asks for the instance's trust material (`fetch`) in its turn and
+    /// applies it ([`Self::apply`]).
+    pub async fn update_trust(
+        &self,
+        key: &str,
+        fetch: impl Future<Output = Result<RuntimeTrust, String>>,
+    ) -> Result<(), String> {
+        self.in_turn(key, fetch, |material| self.apply(key, material))
+            .await
+    }
+
     /// Applies the instance's trust material as a refresh does: it holds
     /// for the rest of the run even when it cannot be saved. Material that
     /// differs from what this run applied before (a newer list, a dropped
     /// root) wakes [`Self::trust_changed`]'s waiter, so the running package
     /// is checked against it.
-    pub fn apply(&self, key: &str, material: &RuntimeTrust) -> Result<(), String> {
+    fn apply(&self, key: &str, material: &RuntimeTrust) -> Result<(), String> {
         let mut shared = self.lock();
         if shared.removed.contains(key) {
             return Err("the instance was removed".into());
@@ -585,16 +639,17 @@ impl PlatformUiPackages {
                 describe_failure = Some(why.to_string())
             }
         }
-        let material = self
-            .within("the trust material", async {
-                source
-                    .runtime_trust()
-                    .await
-                    .map_err(PackageError::Transient)
-            })
-            .await
-            .map_err(|e| e.to_string())?;
-        let (saved, revoked, cached_refused) = {
+        // The budget is for the instance's answer, not for the wait for an
+        // App's open that asks for the same material first.
+        let fetch = async {
+            let answer = async {
+                let material = source.runtime_trust().await;
+                material.map_err(PackageError::Transient)
+            };
+            let material = self.within("the trust material", answer).await;
+            material.map_err(|e| e.to_string())
+        };
+        let apply = |material: &RuntimeTrust| {
             let mut shared = self.lock();
             if shared.removed.contains(key) {
                 return Err("the instance was removed".into());
@@ -603,7 +658,7 @@ impl PlatformUiPackages {
             // be saved: packages are checked against it in memory. Material
             // it cannot read changes nothing, but the package that runs is
             // still checked against what was applied before.
-            let saved = Applied::read(&material).and_then(|applied| {
+            let saved = Applied::read(material).and_then(|applied| {
                 shared.applied.insert(key.to_owned(), applied.clone());
                 self.trust_in(&shared, key).save(&applied)
             });
@@ -625,8 +680,9 @@ impl PlatformUiPackages {
                     cached_refused = true;
                 }
             }
-            (saved, revoked, cached_refused)
+            Ok((saved, revoked, cached_refused))
         };
+        let (saved, revoked, cached_refused) = self.in_turn(key, fetch, apply).await?;
         // A revoked package must not keep the session while a replacement
         // downloads.
         if revoked {
