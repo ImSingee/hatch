@@ -580,12 +580,9 @@ fn package_error(error: &Value, status: u16) -> PackageError {
         .flatten()
         .find_map(|detail| detail.pointer("/debug/code").and_then(Value::as_str));
     // An instance older than the method answers `unimplemented`, or, before
-    // the method's route existed, `not_found` (HTTP 404).
-    if code == "unimplemented"
-        || code == "not_found"
-        || status == 404
-        || public == Some("PLATFORM_UI_UNAVAILABLE")
-    {
+    // the method's route existed, `not_found`. A 404 without a Connect code
+    // (a proxy's page) may pass: it is asked again.
+    if code == "unimplemented" || code == "not_found" || public == Some("PLATFORM_UI_UNAVAILABLE") {
         PackageError::Definite(code)
     } else {
         PackageError::Transient(public.map(str::to_owned).unwrap_or(code))
@@ -1110,7 +1107,7 @@ mod tests {
                 Reply::json(404, json!({ "code": "not_found", "message": "no" })),
                 true,
             ),
-            (Reply::bytes(404, "text/html", b"<html>".to_vec()), true),
+            (Reply::bytes(404, "text/html", b"<html>".to_vec()), false),
             (
                 stream(&[], refusal("aborted", "PLATFORM_UI_CHANGED")),
                 false,

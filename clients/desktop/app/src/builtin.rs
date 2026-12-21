@@ -107,10 +107,11 @@ fn origin_rule(origin: &str) -> Option<Value> {
     })
 }
 
-/// This build of the app, as the instance's package cache keys what it
-/// refused: the version, and the built-in copy and its grant.
-pub fn host_build(version: &str) -> String {
-    hatch_desktop_core::ui_packages::host_build(version, &[BYTECODE, CAPABILITIES.as_bytes()])
+/// What tells this build of the app from another of the same version, as
+/// the instance's package cache keys what it refused: the built-in copy and
+/// its grant.
+pub fn build_parts() -> [&'static [u8]; 2] {
+    [BYTECODE, CAPABILITIES.as_bytes()]
 }
 
 /// What an instance's package is checked against: the contracts this host

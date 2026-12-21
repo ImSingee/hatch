@@ -102,6 +102,7 @@ pub fn packages(root: &Path) -> PlatformUiPackages {
         terms(),
         host_profile(),
         "1.0.0",
+        &[b"a built-in copy"],
         Duration::from_secs(5),
     )
 }
@@ -208,11 +209,18 @@ fn a_package_that_fails_a_check_is_neither_cached_nor_downloaded_again() {
     block_on(packages.refresh(KEY, &source, None)).unwrap();
     assert_eq!(source.downloads(), 2);
 
-    // Another version of the app checks it afresh.
-    let next = PlatformUiPackages {
-        host_build: "1.0.0+another-build".into(),
-        ..packages
-    };
+    // Another build of the app, though of the same version, checks it
+    // afresh.
+    drop(packages);
+    let next = PlatformUiPackages::new(
+        root.path().join("platform-ui"),
+        root.path().join("trust"),
+        terms(),
+        host_profile(),
+        "1.0.0",
+        &[b"another built-in copy"],
+        Duration::from_secs(5),
+    );
     block_on(next.refresh(KEY, &source, None)).unwrap();
     assert_eq!(source.downloads(), 3);
 }
@@ -334,6 +342,59 @@ fn a_running_package_that_cannot_be_checked_counts_as_revoked() {
         );
         assert!(packages.choose(KEY).is_none(), "{damage}");
     }
+}
+
+/// A running package whose file is gone or damaged stops though nothing
+/// revoked it, and is not refused for it: the engine that replaces it
+/// downloads it again.
+#[test]
+fn a_running_package_that_cannot_be_checked_is_downloaded_again() {
+    for damage in ["gone", "flipped"] {
+        let root = tempfile::tempdir().unwrap();
+        let (packages, source, running) = staged_and_running(root.path());
+        let file = packages.file(KEY, &running.info.sha256);
+        if damage == "gone" {
+            std::fs::remove_file(&file).unwrap();
+        } else {
+            let mut bytes = std::fs::read(&file).unwrap();
+            let middle = bytes.len() / 2;
+            bytes[middle] ^= 0xff;
+            std::fs::write(&file, bytes).unwrap();
+        }
+        assert_eq!(
+            block_on(packages.refresh(KEY, &source, Some(&running.info))),
+            Ok(Refreshed::Revoked),
+            "{damage}"
+        );
+        assert_eq!(
+            block_on(packages.refresh(KEY, &source, None)),
+            Ok(Refreshed::Staged),
+            "{damage}"
+        );
+        assert_eq!(source.downloads(), 2, "{damage}");
+        assert_eq!(
+            packages.choose(KEY).map(|c| c.info.clone()),
+            Some(running.info.clone()),
+            "{damage}"
+        );
+    }
+}
+
+/// Trust material the instance gives that cannot be read still has the
+/// package that runs checked against what was applied before.
+#[test]
+fn unreadable_material_still_checks_the_running_package() {
+    let root = tempfile::tempdir().unwrap();
+    let (packages, source, running) = staged_and_running(root.path());
+    std::fs::remove_file(packages.file(KEY, &running.info.sha256)).unwrap();
+    let broken = Rotated {
+        inner: &source,
+        trust: RuntimeTrust::default(),
+    };
+    assert_eq!(
+        block_on(packages.refresh(KEY, &broken, Some(&running.info))),
+        Ok(Refreshed::Revoked)
+    );
 }
 
 /// A revocation the store could not save still stops the package that
@@ -459,14 +520,13 @@ impl Source for Split<'_> {
     }
 }
 
-/// A package larger than the host takes is never downloaded: the
-/// description says so, and asking again changes nothing.
+/// A package larger than the host takes is never downloaded: refused
+/// like one that failed a check, while the cached package stays.
 #[test]
 fn a_package_too_large_is_never_downloaded() {
     let root = tempfile::tempdir().unwrap();
-    let packages = packages(root.path());
-    let source = FakeSource::new();
-    let mut info = source.serve(1, json!({}));
+    let (packages, source, running) = staged_and_running(root.path());
+    let mut info = source.serve(2, json!({}));
     info.size = MAX_PACKAGE as u64 + 1;
     info.sha256 = "c".repeat(64);
     let split = Split {
@@ -476,11 +536,15 @@ fn a_package_too_large_is_never_downloaded() {
     };
     for _ in 0..3 {
         assert_eq!(
-            block_on(packages.refresh(KEY, &split, None)),
-            Ok(Refreshed::Dropped)
+            block_on(packages.refresh(KEY, &split, Some(&running.info))),
+            Ok(Refreshed::Current)
         );
     }
-    assert_eq!(source.downloads(), 0);
+    assert_eq!(source.downloads(), 1);
+    assert_eq!(
+        packages.choose(KEY).map(|c| c.info.clone()),
+        Some(running.info.clone())
+    );
 }
 
 #[test]
@@ -534,15 +598,4 @@ fn a_removed_instance_gets_nothing_written_again() {
     assert!(!root.path().join("platform-ui").join(KEY).exists());
     assert!(!root.path().join("trust").join(KEY).exists());
     assert!(packages.choose(KEY).is_none());
-}
-
-/// Builds of one version are told apart: what one refused, the next
-/// checks afresh.
-#[test]
-fn builds_of_one_version_are_told_apart() {
-    assert_ne!(
-        host_build("0.1.0", &[b"one copy"]),
-        host_build("0.1.0", &[b"another copy"])
-    );
-    assert!(host_build("0.1.0", &[b"one copy"]).starts_with("0.1.0+"));
 }

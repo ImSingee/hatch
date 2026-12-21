@@ -553,8 +553,8 @@ fn watch_network(host: Arc<DesktopHost>) {
 
     struct Watch {
         host: Arc<DesktopHost>,
-        /// Whether the last hint reached the network.
-        up: std::sync::atomic::AtomicBool,
+        /// The last hint: 0 none yet, 1 no network, 2 a network.
+        last: std::sync::atomic::AtomicU8,
     }
 
     unsafe extern "system" fn changed(context: *const c_void, hint: NL_NETWORK_CONNECTIVITY_HINT) {
@@ -562,16 +562,16 @@ fn watch_network(host: Arc<DesktopHost>) {
         let watch = unsafe { &*context.cast::<Watch>() };
         let up = hint.ConnectivityLevel == NetworkConnectivityLevelHintInternetAccess
             || hint.ConnectivityLevel == NetworkConnectivityLevelHintLocalAccess;
-        if up && !watch.up.swap(up, Ordering::Relaxed) {
+        let before = watch.last.swap(if up { 2 } else { 1 }, Ordering::Relaxed);
+        // The first hint is the one the app started on.
+        if up && before == 1 {
             watch.host.network_changed();
-        } else {
-            watch.up.store(up, Ordering::Relaxed);
         }
     }
 
     let watch: &'static Watch = Box::leak(Box::new(Watch {
         host,
-        up: std::sync::atomic::AtomicBool::new(true),
+        last: std::sync::atomic::AtomicU8::new(0),
     }));
     let mut handle = HANDLE::default();
     // SAFETY: the context outlives the registration (it is never freed).
@@ -579,7 +579,7 @@ fn watch_network(host: Arc<DesktopHost>) {
         NotifyNetworkConnectivityHintChange(
             Some(changed),
             Some(std::ptr::from_ref(watch).cast()),
-            false,
+            true,
             &mut handle,
         )
     };

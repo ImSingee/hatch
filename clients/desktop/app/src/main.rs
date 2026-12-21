@@ -114,7 +114,8 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         paths.trust_root(),
         builtin::terms(),
         platform::host_profile(),
-        builtin::host_build(version),
+        version,
+        &builtin::build_parts(),
         Duration::from_secs(5),
     );
     let root = paths.root().to_owned();

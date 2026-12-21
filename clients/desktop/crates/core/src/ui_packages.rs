@@ -81,8 +81,8 @@ pub struct PlatformUiPackages {
     trust: PathBuf,
     terms: HostTerms,
     profile: nsh_package::HostProfile,
-    /// This build of the app (`refused.json`'s `hostBuild`): a package one
-    /// build refused may pass the next one's checks.
+    /// This build of the app (`refused.json`'s `hostBuild`, [`host_build`]):
+    /// a package one build refused may pass the next one's checks.
     host_build: String,
     /// How long a refresh waits for the description and the trust material.
     budget: Duration,
@@ -111,7 +111,7 @@ fn is_digest(text: &str) -> bool {
 /// version and a digest of `parts`, what the build checks packages
 /// against (its built-in copy and that copy's grant). The version alone
 /// stays the same across builds.
-pub fn host_build(version: &str, parts: &[&[u8]]) -> String {
+fn host_build(version: &str, parts: &[&[u8]]) -> String {
     let mut digest = sha2::Sha256::new();
     for part in parts {
         digest.update((part.len() as u64).to_be_bytes());
@@ -142,7 +142,8 @@ impl PlatformUiPackages {
         trust: impl Into<PathBuf>,
         terms: HostTerms,
         profile: nsh_package::HostProfile,
-        host_build: impl Into<String>,
+        host_version: &str,
+        host_parts: &[&[u8]],
         budget: Duration,
     ) -> Self {
         Self {
@@ -150,7 +151,7 @@ impl PlatformUiPackages {
             trust: trust.into(),
             terms,
             profile,
-            host_build: host_build.into(),
+            host_build: host_build(host_version, host_parts),
             budget,
             lock: Mutex::new(Shared::default()),
         }
@@ -456,16 +457,7 @@ impl PlatformUiPackages {
         // being applied: the package that runs is checked for revocations
         // first, and the failure reported after.
         let mut describe_failure = None;
-        let answer = match self.within("the description", source.describe()).await {
-            // Larger than any package this host takes: as definite as an
-            // instance that serves none, until the description changes.
-            Ok(info) if info.size > MAX_PACKAGE as u64 => Err(PackageError::Definite(format!(
-                "the package is {} bytes, more than this app takes",
-                info.size
-            ))),
-            answer => answer,
-        };
-        match answer {
+        match self.within("the description", source.describe()).await {
             Ok(info) => described = Some(info),
             Err(PackageError::Definite(why)) => {
                 log::info!("hatch: the instance serves no platform UI package ({why})");
@@ -494,16 +486,19 @@ impl PlatformUiPackages {
             })
             .await
             .map_err(|e| e.to_string())?;
-        let applied = Applied::read(&material)?;
         let (saved, revoked, cached_refused) = {
             let mut shared = self.lock();
             if shared.removed.contains(key) {
                 return Err("the instance was removed".into());
             }
             // What the instance says holds from now on, even when it cannot
-            // be saved: packages are checked against it in memory.
-            shared.applied.insert(key.to_owned(), applied.clone());
-            let saved = self.trust_in(&shared, key).save(&applied);
+            // be saved: packages are checked against it in memory. Material
+            // it cannot read changes nothing, but the package that runs is
+            // still checked against what was applied before.
+            let saved = Applied::read(&material).and_then(|applied| {
+                shared.applied.insert(key.to_owned(), applied.clone());
+                self.trust_in(&shared, key).save(&applied)
+            });
             // Revocations, checked without the builds accepted since: a
             // newer build accepted after this one started does not stop it.
             // A package that runs and cannot be checked (its file is gone
@@ -553,13 +548,23 @@ impl PlatformUiPackages {
             }
         }
         let current = self.cached(key).map(|info| info.sha256);
-        if Some(&described.sha256) != current.as_ref()
-            && described.size <= MAX_PACKAGE as u64
-            && !self.refused(key).contains(&described.sha256)
+        if Some(&described.sha256) == current.as_ref()
+            || self.refused(key).contains(&described.sha256)
         {
-            return self.stage(key, source).await;
+            return Ok(Refreshed::Current);
         }
-        Ok(Refreshed::Current)
+        // Too large to download: refused like a package that failed a
+        // check, so it is not asked for again while the instance serves it.
+        if described.size > MAX_PACKAGE as u64 {
+            log::warn!(
+                "hatch: the platform UI package {} is {} bytes, more than this app takes",
+                described.version,
+                described.size
+            );
+            self.refuse(key, &described.sha256);
+            return Ok(Refreshed::Current);
+        }
+        self.stage(key, source).await
     }
 
     /// Downloads the instance's package into a staging file, checks it
