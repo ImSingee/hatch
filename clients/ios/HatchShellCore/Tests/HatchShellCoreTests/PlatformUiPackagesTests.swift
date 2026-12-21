@@ -1,3 +1,4 @@
+import CryptoKit
 import HatchAppCore
 import XCTest
 
@@ -191,6 +192,42 @@ final class PlatformUiPackagesTests: XCTestCase {
         await assertStarts(FakePackage(build: 2).version)
     }
 
+    /// Damages the cached package's file on disk, as storage can.
+    func damageCachedFile() throws {
+        guard let info = packages.cached(Self.origin) else { return XCTFail("no cached package") }
+        let file = cacheDirectory(Self.origin).appendingPathComponent("\(info.sha256).nshpkg")
+        var bytes = try Data(contentsOf: file)
+        bytes[bytes.count / 2] ^= 0xFF
+        try bytes.write(to: file)
+    }
+
+    func testADamagedCachedPackageIsDownloadedAgainNotRefused() async throws {
+        source.serve(FakePackage(build: 1))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        // Found at a start: the built-in copy runs, and the next refresh
+        // downloads the same package again.
+        try damageCachedFile()
+        await assertStarts(nil)
+        source.calls = []
+        let again = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(again, .staged)
+        XCTAssertTrue(source.calls.contains("download"))
+        await assertStarts(FakePackage(build: 1).version)
+        // Found by a refresh while the package runs: the engine starts again
+        // on what passes, and the package is downloaded again.
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        try damageCachedFile()
+        source.calls = []
+        let revoked = try await packages.refresh(Self.origin, source: source, running: running)
+        XCTAssertEqual(revoked, .revoked)
+        let next = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(next, .staged)
+        XCTAssertTrue(source.calls.contains("download"))
+        await assertStarts(FakePackage(build: 1).version)
+    }
+
     func testANewerBuildStagedWhileAnOlderRunsDoesNotStopIt() async throws {
         source.serve(FakePackage(build: 1))
         _ = try await packages.refresh(Self.origin, source: source, running: nil)
@@ -238,6 +275,43 @@ final class PlatformUiPackagesTests: XCTestCase {
             return XCTFail("the re-signed package did not start")
         }
         XCTAssertEqual(opened.handle as? String, "k2")
+    }
+
+    /// A revocation an App's open applied to the shared store stops the
+    /// package that runs without asking the instance again.
+    func testARevocationAppliedOnThisDeviceStopsTheRunningPackage() async throws {
+        source.serve(FakePackage(build: 1, key: "k1"))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        let notRevoked = await packages.revokedHere(Self.origin, running: running)
+        XCTAssertFalse(notRevoked)
+        source.revoke("k1")
+        try await trusts[Self.origin]!.apply(try await source.runtimeTrust())
+        source.calls = []
+        let revoked = await packages.revokedHere(Self.origin, running: running)
+        XCTAssertTrue(revoked)
+        XCTAssertTrue(source.calls.isEmpty)
+        await assertStarts(nil)
+    }
+
+    /// A running package whose file can no longer be checked counts as
+    /// revoked there too, as a refresh counts it, without the instance.
+    func testARunningPackageThatCannotBeCheckedOnThisDeviceCountsAsRevoked() async throws {
+        source.serve(FakePackage(build: 1, key: "k1"))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        guard case .instance(_, let running) = await packages.choose(Self.origin) else {
+            return XCTFail("the package did not start")
+        }
+        try damageCachedFile()
+        source.calls = []
+        let revoked = await packages.revokedHere(Self.origin, running: running)
+        XCTAssertTrue(revoked)
+        XCTAssertTrue(source.calls.isEmpty)
+        // Not refused for good: the next refresh downloads it again.
+        let next = try await packages.refresh(Self.origin, source: source, running: nil)
+        XCTAssertEqual(next, .staged)
     }
 
     func testARevocationStopsTheRunningPackageWhenItsDescriptionFails() async throws {
@@ -475,6 +549,67 @@ final class RefreshScheduleTests: XCTestCase {
         XCTAssertEqual(waits, [5, 10, 20, 40, 60, 60])
     }
 
+    /// A nudge while a check runs changes nothing; a recheck (the trust
+    /// store applied a newer revocation list meanwhile) checks once more
+    /// after it, at once.
+    func testARecheckWhileACheckRunsChecksOnceMoreAfterIt() async throws {
+        let gate = Gate()
+        var checks = 0
+        let done = expectation(description: "two checks")
+        let schedule = RefreshSchedule(
+            check: {
+                checks += 1
+                if checks == 1 { try? await gate.wait() }
+                if checks == 2 { done.fulfill() }
+                return true
+            },
+            // No retry waits: a check that reached the instance ends the run.
+            sleep: { _ in XCTFail("no retry expected") })
+        schedule.now()
+        await gate.waiting()
+        schedule.now()
+        schedule.recheck()
+        schedule.recheck()
+        gate.open()
+        await fulfillment(of: [done], timeout: 2)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(checks, 2)
+        // Idle, a recheck checks now.
+        schedule.recheck()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(checks, 3)
+        schedule.stop()
+    }
+
+    /// A failed check that asks for another (its trust update failed and
+    /// reported a newer revocation list) still waits before retrying.
+    func testAFailedCheckThatAsksForAnotherKeepsItsWait() async throws {
+        var checks = 0
+        var schedule: RefreshSchedule!
+        let waited = expectation(description: "retry wait")
+        let held = Gate()
+        schedule = RefreshSchedule(
+            check: {
+                checks += 1
+                if checks > 3 {
+                    // Retrying without a wait: end it rather than spin.
+                    schedule.stop()
+                    XCTFail("a failed check retried at once")
+                }
+                schedule.recheck()
+                return false
+            },
+            sleep: { wait in
+                XCTAssertEqual(wait, RefreshSchedule.firstRetry)
+                waited.fulfill()
+                try await held.wait()
+            })
+        schedule.now()
+        await fulfillment(of: [waited], timeout: 2)
+        XCTAssertEqual(checks, 1)
+        schedule.stop()
+    }
+
     func testANudgeChecksAtOnceAndAStoppedScheduleChecksNoMore() async {
         var checks = 0
         let first = expectation(description: "first wait"), second = expectation(description: "second wait")
@@ -598,12 +733,8 @@ struct FakePackage {
     var served: (info: PlatformUiPackageInfo, bytes: Data) { (info, bytes) }
 
     var info: PlatformUiPackageInfo {
-        // A digest of the bytes (FNV-1a, four lanes): every variant differs.
-        let digest = (0..<4).map { lane -> String in
-            var hash: UInt64 = 0xcbf2_9ce4_8422_2325 &+ UInt64(lane)
-            for byte in bytes { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
-            return String(format: "%016llx", hash)
-        }.joined()
+        // The bytes' SHA-256, as the instance describes its package.
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         return PlatformUiPackageInfo(json: [
             "nshAppId": PlatformUiPackageInfo.nshAppId, "version": version, "build": build,
             "hostApi": ["major": hostApi, "minor": 5], "sha256": digest, "size": bytes.count, "keyId": key,

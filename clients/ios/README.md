@@ -101,8 +101,10 @@ the background minutes off screen, on sign-out and when the engine stops.
 - A `native` App runs in an NSH engine of its own. Its package is
   downloaded to `Caches/Apps/<key>/packages` and opened in the instance's
   one trust store, after the instance's roots and revocations are applied;
-  what it saves lives under `Instances/<key>/accounts/<account>`, which a
-  sign-out deletes.
+  what it saves lives under `Instances/<key>/accounts/<account>` and NSH's
+  caches under `Caches/Apps/<key>/engine/<account>`. A sign-out moves
+  both aside in a rename each and deletes them in the background after
+  it; a launch deletes what is left.
 - A `web` App runs in a web view with a store nothing keeps. It signs in
   with a handoff of its own (`AuthService.CreateHandoff`) posted into that
   view, then loads `/app/<slug>/embed/`. `WebSurface` keeps the page there:

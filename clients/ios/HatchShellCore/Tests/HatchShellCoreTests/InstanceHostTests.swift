@@ -212,8 +212,8 @@ final class InstanceHostTests: XCTestCase {
         let host = host()
         _ = await host.add(Self.origin)
         for page in [
-            "https://evil.example.test/cli/authorize?user_code=ABCD-EFGH",
             "\(Self.origin)/cli/authorize?user_code=OTHER",
+            "https://elsewhere.example.test/login?user_code=ABCD-EFGH",
             "\(Self.origin)/cli/authorize?user_code=ABCD-EFGH&next=x",
             "\(Self.origin)/login?user_code=ABCD-EFGH",
             "\(Self.origin)/cli/authorize?user_code=ABCD-EFGH#x",
@@ -222,6 +222,17 @@ final class InstanceHostTests: XCTestCase {
             instance.verificationUrl = page
             let answer = await host.beginSignIn(Self.origin)
             XCTAssertEqual(error(answer), "refused", page)
+        }
+        // Its sign-in page on another address: named so, for the UI to
+        // offer adding the instance by that address. Never opened.
+        for page in [
+            "https://elsewhere.example.test/cli/authorize?user_code=ABCD-EFGH",
+            "https://elsewhere.example.test/cli/authorize?user_code=OTHER",
+        ] {
+            instance.verificationUrl = page
+            let answer = await host.beginSignIn(Self.origin)
+            XCTAssertEqual(error(answer), "other_origin", page)
+            XCTAssertNil(answer["verificationUrl"])
         }
         XCTAssertFalse(transport.paths().contains("/api/auth/device/token"))
         let unsaved = await host.beginSignIn("https://unsaved.example.test")
@@ -356,6 +367,111 @@ final class InstanceHostTests: XCTestCase {
         let listed = (host.list()["instances"] as! [[String: Any]])[0]
         XCTAssertTrue(listed["user"] is NSNull)
         XCTAssertNil(host.session(for: Self.origin))
+    }
+
+    /// A sign-out whose start cannot be saved leaves what Apps saved where it
+    /// is (an app stopped then would come back signed in without it), and
+    /// still revokes and forgets the session.
+    func testASignOutWhoseStartCannotBeSavedMovesNothingAside() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        storage.refusesRecords = true
+        var moved: Bool?
+        await host.signOut(origin: Self.origin) { moved = $0 }
+        XCTAssertEqual(moved, false)
+        XCTAssertEqual(instance.revoked, ["token-1"])
+        XCTAssertNil(storage.tokens[Self.origin])
+        XCTAssertNil(host.session(for: Self.origin))
+    }
+
+    /// A sign-in that waited for a sign-out never takes over from one the
+    /// user started after it.
+    func testASignInThatWaitedForASignOutLeavesANewerOne() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        let other = "https://other.example.test"
+        _ = await host.add(other)
+        let gate = Gate()
+        delegate.signingOut = gate
+        let signingOut = Task { await host.signOut(origin: Self.origin) }
+        await gate.waiting()
+        let older = Task { await host.beginSignIn(Self.origin) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        instance.verificationUrl = "\(other)/cli/authorize?user_code=ABCD-EFGH"
+        let newer = await host.beginSignIn(other)
+        let newerId = try XCTUnwrap(newer["attemptId"] as? String, "\(newer)")
+        gate.open()
+        await signingOut.value
+        let olderAnswer = await older.value
+        XCTAssertEqual(error(olderAnswer), "cancelled")
+        // The newer one still signs in.
+        let ended = expectation(description: "newer ended")
+        delegate.onEnded = { ended.fulfill() }
+        instance.polls = [json(200, ["access_token": "token-2"])]
+        await fulfillment(of: [ended], timeout: 5)
+        XCTAssertEqual(delegate.ended.last?.0, newerId)
+        XCTAssertEqual(delegate.ended.last?.1, "signed_in")
+    }
+
+    /// A sign-in that waited for a sign-out does not begin once the picker
+    /// that asked for it has stopped.
+    func testASignInThatWaitedForASignOutDoesNotOutliveThePicker() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        let gate = Gate()
+        delegate.signingOut = gate
+        let signingOut = Task { await host.signOut(origin: Self.origin) }
+        await gate.waiting()
+        let waiting = Task { await host.beginSignIn(Self.origin) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        host.cancelSignIn()
+        gate.open()
+        await signingOut.value
+        let answer = await waiting.value
+        XCTAssertEqual(error(answer), "cancelled")
+        await host.settled()
+        XCTAssertNil(host.session(for: Self.origin))
+    }
+
+    /// The start of a sign-out is saved before anything is cleaned up: an
+    /// app stopped on the way comes back with the instance signed out, never
+    /// signed in with its Apps' data moved aside, and its launch ends the
+    /// sign-out.
+    func testASignOutTheAppStoppedInEndsAtTheNextLaunch() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        XCTAssertEqual(host.launchRole, .signedIn(origin: Self.origin))
+        // Stopped after the clean-up, at its push step.
+        let gate = Gate()
+        delegate.signingOut = gate
+        var moved: Bool?
+        let stopped = Task { await host.signOut(origin: Self.origin) { moved = $0 } }
+        await gate.waiting()
+        XCTAssertEqual(moved, true)
+        // The next launch reads what was saved.
+        delegate.signingOut = nil
+        let relaunched = self.host()
+        XCTAssertEqual(relaunched.interruptedSignOuts, [Self.origin])
+        XCTAssertNil(relaunched.session(for: Self.origin))
+        XCTAssertEqual(relaunched.launchRole, .picker)
+        let listed = (relaunched.list()["instances"] as! [[String: Any]])[0]
+        XCTAssertTrue(listed["user"] is NSNull)
+        await relaunched.signOut(origin: Self.origin)
+        XCTAssertEqual(relaunched.interruptedSignOuts, [])
+        XCTAssertEqual(instance.revoked, ["token-1"])
+        XCTAssertNil(storage.tokens[Self.origin])
+        XCTAssertEqual(delegate.signOutsEnded, [Self.origin])
+        XCTAssertEqual(self.host().interruptedSignOuts, [])
+        gate.open()
+        await stopped.value
     }
 
     func testASignOutWhoseSessionCannotBeReadStillForgetsIt() async throws {

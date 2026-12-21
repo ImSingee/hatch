@@ -150,6 +150,40 @@ final class AppPackagesTests: XCTestCase {
         XCTAssertEqual(source.calls, ["trust", "download"])
     }
 
+    /// An App's open that applies a newer revocation list says so, so the
+    /// platform UI package that runs from the same store is checked again
+    /// at once; an open with nothing new to revoke says nothing.
+    func testAnOpenThatAppliesANewerRevocationListReportsIt() async throws {
+        var revoking = 0
+        trust.revoking = { revoking += 1 }
+        _ = try await open()
+        XCTAssertEqual(revoking, 0)
+        source.trust.revoke("k9")
+        _ = try await open()
+        XCTAssertEqual(revoking, 1)
+        _ = try await open()
+        XCTAssertEqual(revoking, 1)
+    }
+
+    /// The builds cached before stay until a newer one passed the store: a
+    /// download it refuses deletes only itself.
+    func testARefusedDownloadLeavesTheCachedBuilds() async throws {
+        _ = try await open()
+        let cached = root.appendingPathComponent("apps/a1/1.nshpkg")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cached.path))
+        source.package.build = 2
+        source.package.root = "elsewhere"
+        let refused = await code { _ = try await self.open() }
+        XCTAssertEqual(refused, "untrusted_package")
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: cached.deletingLastPathComponent().path), ["1.nshpkg"])
+        // A build that passes replaces it.
+        source.package.root = "root"
+        _ = try await open()
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: cached.deletingLastPathComponent().path), ["2.nshpkg"])
+    }
+
     func testNamesWhyAPackageDidNotOpen() async {
         source.package.root = "elsewhere"
         let untrusted = await code { _ = try await self.open() }

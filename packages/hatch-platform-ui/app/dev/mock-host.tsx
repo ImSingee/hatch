@@ -78,6 +78,10 @@ function devFold(): WindowChangedEvent {
   }
 }
 
+/** The engines the folds were reported to: once each, however many times
+ * the UI connects (a mock host is made for each `connect`). */
+const foldsReported = new WeakSet<DevEngine>();
+
 /** How long the stand-in widget takes to start, and to refresh. */
 const WIDGET_START_MS = 400;
 const WIDGET_REFRESH_MS = 700;
@@ -247,9 +251,12 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
     },
     window: {
       onChanged(listener) {
-        // Once the UI listens, as a host reports the folds after `hello`;
-        // `nsh run` reloads the harness when `pnpm platform-ui:fold`
-        // changes them.
+        // Once per engine, as a host reports the folds after the first
+        // `hello` and NSH keeps the event for the first listener: one after
+        // that hears only changes. `nsh run` reloads the harness, a new
+        // engine, when `pnpm platform-ui:fold` changes the fold.
+        if (foldsReported.has(engine)) return () => undefined;
+        foldsReported.add(engine);
         const event = devFold();
         void Promise.resolve().then(() => listener(event));
         return () => undefined;
@@ -402,9 +409,11 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
     async signOut() {
       const now = session;
       if (!now) return { signedOut: true };
-      // In a host's order: this device's push first (the harness has no
+      // In a host's order: every session first (the harness keeps no App
+      // data to delete), then this device's push (the harness has no
       // registration of its own, so turning push off stands for it), then
-      // the token on the instance, then every session, then the sign-in.
+      // the token on the instance, then the sign-in.
+      closeEverySession();
       push = { enabled: false, permission: push.permission };
       for (const listener of pushListeners) listener(push);
       // Revokes the token, as a host does before it forgets it, within
@@ -412,7 +421,6 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
       // session anyway, as a host does offline.
       if (!(await revokeSession(now.origin, now.token, REVOKE_DEADLINE_MS)))
         console.warn('platform-ui dev: the instance did not revoke the token');
-      closeEverySession();
       session = null;
       harness.forget(now.origin);
       for (const listener of listeners) listener(null);

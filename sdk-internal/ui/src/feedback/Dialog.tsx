@@ -8,7 +8,7 @@ import {
 import { Button as BaseButton } from 'nsh/base';
 import { byLook, look, mobileLook, phone, touch } from '../core/env';
 import { InOverlayContext, StackedActionsContext } from '../core/overlay';
-import { BACKDROP, FOCUS_RING } from '../core/styles';
+import { BACKDROP, FOCUS_RING, sheetSides } from '../core/styles';
 import { SurfaceContext } from '../core/surface';
 import { BODY, HeadingText, TITLE } from '../display/Text';
 import { IconX } from '../icons/icons.gen';
@@ -219,6 +219,7 @@ function PlatformSheet(props: SheetProps): JSX.Element {
       grabberAccessibilityLabel={label('resize')}
       accessibilityLabel={props.title}
       backdropClass={BACKDROP}
+      popupStyle={sheetSides()}
       popupClass={`max-h-[90%] rounded-t-(--radius-sheet) shadow-window ${ios ? 'bg-background' : 'bg-card'}`}
       footer={
         props.actions ? (
@@ -281,6 +282,7 @@ export function Sheet(props: SheetProps): JSX.Element {
       grabberAccessibilityLabel={label('resize')}
       accessibilityLabel={props.title}
       backdropClass={BACKDROP}
+      popupStyle={sheetSides()}
       popupClass={
         bottom
           ? 'max-h-[90%] rounded-t-(--radius-window) bg-card shadow-window'

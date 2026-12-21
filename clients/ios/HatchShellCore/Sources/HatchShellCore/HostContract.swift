@@ -206,6 +206,19 @@ public enum SignInPage {
         return page
     }
 
+    /// The instance's sign-in page, but on another origin than the one
+    /// saved: the instance knows itself by another address (`localhost`
+    /// for `127.0.0.1`, say), which the UI asks to add on its own.
+    public static func elsewhere(origin: String, page: String) -> Bool {
+        guard let components = URLComponents(string: page), components.user == nil, components.password == nil,
+            components.percentEncodedPath == "/cli/authorize",
+            let schemeEnd = page.range(of: "://"),
+            let pathStart = page[schemeEnd.upperBound...].firstIndex(of: "/"),
+            let other = InstanceOrigin.normalize(String(page[..<pathStart]))
+        else { return false }
+        return other != origin
+    }
+
     /// A user code as Better Auth's device flow writes one.
     public static func isUserCode(_ value: String) -> Bool {
         (1...64).contains(value.count)

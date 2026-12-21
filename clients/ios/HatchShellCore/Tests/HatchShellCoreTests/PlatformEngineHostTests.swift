@@ -13,7 +13,7 @@ final class PlatformEngineHostTests: XCTestCase {
         var sent: [(String, Any?)] = []
         var hellos: [Int?] = []
         func send(_ event: String, _ data: Any?) { sent.append((event, data)) }
-        func helloReceived(contractMajor: Int?) { hellos.append(contractMajor) }
+        func helloReceived(contractMajor: Int?, contractMinor: Int?) { hellos.append(contractMajor) }
         func names() -> [String] { sent.map(\.0) }
     }
 
@@ -234,6 +234,53 @@ final class PlatformEngineHostTests: XCTestCase {
         let listed = (instances.list()["instances"] as? [[String: Any]])?.first
         XCTAssertEqual(listed?["origin"] as? String, origin)
         XCTAssertTrue(listed?["user"] is NSNull)
+    }
+
+    /// A sign-out ends the App sessions and deletes what Apps saved before
+    /// it forgets the session, and from its start no engine gets the
+    /// session: a screen rebuilt meanwhile starts the picker, and a sign-in
+    /// to the instance waits until the sign-out is over.
+    func testASignOutCleansUpWhereNoEngineGetsTheSession() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        let launcher = AppSessionsTests.Launcher()
+        let apps = AppSessions(launcher: launcher, limit: 3) { _, _ in }
+        engine.apps = apps
+        _ = try await object(engine, .appsOpen, ["appId": "a1", "route": ""])
+        // Held at its push step, after the clean-up.
+        let gate = Gate()
+        delegate.signingOut = gate
+        let signingOut = Task { try await object(engine, .sessionSignOut, nil) }
+        await gate.waiting()
+        XCTAssertTrue(launcher.runners[0].stopped)
+        XCTAssertEqual(services.signedOut, [origin])
+        XCTAssertEqual(instance.revoked, [])
+        XCTAssertNil(instances.session(for: origin))
+        XCTAssertEqual(instances.launchRole, .picker)
+        let late = await apps.open(AppOpenRequest(appId: "a2"))
+        XCTAssertNil(late["sessionId"])
+        let signIn = Task { await instances.beginSignIn(origin) }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertFalse(transport.paths().contains("/api/auth/device/code"))
+        gate.open()
+        let answer = try await signingOut.value
+        XCTAssertEqual(answer["signedOut"] as? Bool, true)
+        XCTAssertEqual(instance.revoked, ["token-1"])
+        _ = await signIn.value
+        XCTAssertTrue(transport.paths().contains("/api/auth/device/code"))
+        XCTAssertEqual(launcher.launched.map(\.appId), ["a1"])
+    }
+
+    /// An open the host cannot read is answered `not_found`, not refused:
+    /// the UI handles every open's answer the same way.
+    func testAMalformedOpenAnswersNotFound() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        let launcher = AppSessionsTests.Launcher()
+        engine.apps = AppSessions(launcher: launcher, limit: 3) { _, _ in }
+        for input in [[:], ["appId": ""], ["appId": 7]] as [[String: Any]] {
+            let answer = try await object(engine, .appsOpen, input)
+            XCTAssertEqual((answer["error"] as? [String: Any])?["code"] as? String, "not_found", "\(input)")
+        }
+        XCTAssertTrue(launcher.launched.isEmpty)
     }
 
     func testAnEngineHasItsAnswerBeforeItIsReplaced() async throws {

@@ -5,7 +5,8 @@ import HatchAppCore
 /// session token per origin (the Keychain in the app).
 public protocol InstanceStorage: AnyObject {
     func loadRecords() -> Data?
-    func saveRecords(_ data: Data)
+    /// False when the list could not be written.
+    @discardableResult func saveRecords(_ data: Data) -> Bool
     func token(for origin: String) -> String?
     func setToken(_ token: String?, for origin: String)
 }
@@ -33,10 +34,13 @@ public protocol InstanceHostDelegate: AnyObject {
     /// A sign-in the picker started ended: send `signIn.ended`.
     func instanceHost(signInEnded attemptId: String, outcome: String)
     /// Before a session is revoked by a sign-out or a removal: drop the
-    /// device's push registration there (step 1 of `session.signOut`).
+    /// device's push registration there (step 4 of `session.signOut`).
     /// `token` is nil when the stored session could not be read: the push
     /// key goes all the same.
     func instanceHost(willSignOut origin: String, token: String?) async
+    /// A sign-out ended: what it moved aside can be deleted, in the
+    /// background.
+    func instanceHost(signedOut origin: String)
     /// The instance refused the session: its push key goes, as the device
     /// registration went with the session.
     func instanceHost(expired origin: String)
@@ -64,6 +68,9 @@ public final class InstanceHost {
         var origin: String
         var user: HostUser?
         var expired: Bool
+        /// A sign-out began and has not ended: the instance has no session
+        /// until one ends, at the latest at the next launch.
+        var signingOut: Bool?
     }
 
     struct Saved: Codable, Equatable {
@@ -86,9 +93,14 @@ public final class InstanceHost {
 
     private var attempt: Attempt?
     private var attempts = 0
+    /// Counts `beginSignIn` calls: the latest one wins.
+    private var begins = 0
     /// Removals deleting what was kept for an instance: adding it again
     /// waits for them.
     private var removals: [String: Task<Void, Never>] = [:]
+    /// Sign-outs under way: from the start of one, no engine gets the
+    /// instance's session and no sign-in to it begins.
+    private var signOuts: [String: Task<Void, Never>] = [:]
     /// Work the host started and does not wait for: sign-ins it follows and
     /// sessions it gives back.
     private var background: [Task<Void, Never>] = []
@@ -121,8 +133,10 @@ public final class InstanceHost {
             current: decoded.current.flatMap { current in instances.contains { $0.origin == current } ? current : nil })
     }
 
-    private func persist() {
-        if let data = try? JSONEncoder().encode(saved) { storage.saveRecords(data) }
+    @discardableResult
+    private func persist() -> Bool {
+        guard let data = try? JSONEncoder().encode(saved) else { return false }
+        return storage.saveRecords(data)
     }
 
     /// Plain http (loopback only) in development builds; a build that
@@ -159,7 +173,8 @@ public final class InstanceHost {
 
     /// The instance's session: its token and user, while it has one.
     public func session(for origin: String) -> (token: String, user: HostUser)? {
-        guard let at = index(origin), !saved.instances[at].expired, let user = saved.instances[at].user,
+        guard signOuts[origin] == nil, let at = index(origin), !saved.instances[at].expired,
+            saved.instances[at].signingOut != true, let user = saved.instances[at].user,
             let token = storage.token(for: origin), SessionToken.isValid(token)
         else { return nil }
         return (token, user)
@@ -191,12 +206,45 @@ public final class InstanceHost {
         return true
     }
 
-    /// Signs out of `origin` as `session.signOut` does: the push registration,
-    /// then the session on the instance (offline, it forgets the session
-    /// anyway). The instance stays saved, signed out.
-    public func signOut(origin: String) async {
+    /// Instances whose sign-out the app stopped in: the launch ends them.
+    public var interruptedSignOuts: [String] {
+        saved.instances.filter { $0.signingOut == true }.map(\.origin)
+    }
+
+    /// Signs out of `origin` as `session.signOut` does: `cleanUp` (the App
+    /// sessions end and what Apps saved is moved aside), the push
+    /// registration, then the session on the instance (offline, it forgets
+    /// the session anyway). The instance stays saved, signed out. From its
+    /// start until it returns, no engine gets the session (a screen rebuilt
+    /// meanwhile starts the picker) and a sign-in to the instance waits.
+    /// The start is saved before anything is cleaned up, so an app that
+    /// stops on the way comes back signed out, and its launch ends the
+    /// sign-out: never signed in with what the Apps saved moved aside.
+    /// `cleanUp` is told whether to move what Apps saved aside: not when
+    /// the start could not be saved, as an app stopped then would come back
+    /// signed in without it. The Apps still end, and the session still goes.
+    public func signOut(origin: String, cleanUp: @escaping @MainActor (_ moveAside: Bool) async -> Void = { _ in })
+        async
+    {
+        let previous = signOuts[origin]
+        let signOut = Task { [weak self] in
+            await previous?.value
+            await self?.signingOut(origin, cleanUp: cleanUp)
+        }
+        signOuts[origin] = signOut
+        await signOut.value
+        if signOuts[origin] == signOut { signOuts[origin] = nil }
+    }
+
+    private func signingOut(_ origin: String, cleanUp: @MainActor (_ moveAside: Bool) async -> Void) async {
         // A sign-in to it under way would land after the sign-out.
         if let attempt, attempt.origin == origin { cancelSignIn(attempt.id) }
+        var marked = false
+        if let at = index(origin) {
+            saved.instances[at].signingOut = true
+            marked = persist()
+        }
+        await cleanUp(marked)
         // A session that cannot be read (the Keychain failed) is not revoked,
         // but this device forgets it all the same.
         let token = storage.token(for: origin)
@@ -211,14 +259,16 @@ public final class InstanceHost {
         if let at = index(origin) {
             saved.instances[at].user = nil
             saved.instances[at].expired = false
+            saved.instances[at].signingOut = nil
             persist()
         }
+        delegate?.instanceHost(signedOut: origin)
     }
 
     // MARK: - The picker's calls
 
     private func shown(_ entry: Entry) -> [String: Any] {
-        let signedIn = storage.token(for: entry.origin) != nil && !entry.expired
+        let signedIn = storage.token(for: entry.origin) != nil && !entry.expired && entry.signingOut != true
         return [
             "origin": entry.origin,
             "user": signedIn ? (entry.user?.json ?? NSNull()) : NSNull(),
@@ -294,6 +344,13 @@ public final class InstanceHost {
     /// Starts the device login to a saved instance; one at a time.
     public func beginSignIn(_ origin: String) async -> [String: Any] {
         guard index(origin) != nil else { return error("not_found", "This instance is not saved.") }
+        // A newer request takes over from this one, even while it waits.
+        begins += 1
+        let begun = begins
+        // Its session is still being forgotten: the new one comes after.
+        await signOuts[origin]?.value
+        guard begun == begins else { return error("cancelled", "The sign-in was given up.") }
+        guard index(origin) != nil else { return error("not_found", "This instance is not saved.") }
         if let attempt { cancelSignIn(attempt.id) }
         attempts += 1
         let id = "sign-in-\(attempts)-\(UUID().uuidString.prefix(8))"
@@ -306,9 +363,11 @@ public final class InstanceHost {
             let page = SignInPage.check(origin: origin, page: code.verificationUrl, userCode: code.userCode)
         else {
             attempt = nil
-            return answer == .unreachable
-                ? error("unreachable", "No answer from the instance.")
-                : error("refused", "The instance did not start a sign-in. It may be too old for this app.")
+            if answer == .unreachable { return error("unreachable", "No answer from the instance.") }
+            if case .code(let code) = answer, SignInPage.elsewhere(origin: origin, page: code.verificationUrl) {
+                return error("other_origin", "The instance knows itself by another address.")
+            }
+            return error("refused", "The instance did not start a sign-in. It may be too old for this app.")
         }
         let expiresAt = clock.now().addingTimeInterval(TimeInterval(code.expiresIn))
         run { [weak self] in
@@ -326,10 +385,12 @@ public final class InstanceHost {
         attempt = nil
     }
 
-    /// Gives up the sign-in under way, if any: the picker that began it is
-    /// gone, and an approval must not switch the app on its own.
+    /// Gives up the sign-in under way, if any, and one still waiting for a
+    /// sign-out to begin: the picker that asked is gone, and an approval
+    /// must not switch the app on its own.
     public func cancelSignIn() {
         attempt = nil
+        begins += 1
     }
 
     private func live(_ id: String) -> Bool { attempt?.id == id }

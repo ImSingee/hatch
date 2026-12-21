@@ -35,19 +35,23 @@ const BESIDE_MIN = 320;
 const BESIDE_GAP = 16;
 
 /**
- * The vertical fold the UI lays out around: of the host's folds, the first
- * that runs top to bottom with its middle inside the surface. A horizontal
- * one (the display held the other way) splits no columns.
+ * The vertical fold the UI lays out around, in the points of the pane it
+ * lays out in: `width` wide, `left` points from the surface's left edge
+ * (the safe area the panes keep clear of). Of the host's folds, which are
+ * in the surface's points, the first that runs top to bottom with its
+ * middle inside the pane. A horizontal one (the display held the other
+ * way) splits no columns.
  */
 export function surfaceFold(
   folds: readonly HostFold[],
   width: number,
+  left = 0,
 ): PaneFold | null {
   for (const fold of folds) {
     if (fold.orientation !== 'vertical') continue;
-    const center = fold.bounds.x + fold.bounds.width / 2;
-    if (center > 0 && center < width)
-      return { x: fold.bounds.x, width: fold.bounds.width };
+    const x = fold.bounds.x - left;
+    const center = x + fold.bounds.width / 2;
+    if (center > 0 && center < width) return { x, width: fold.bounds.width };
   }
   return null;
 }
@@ -138,10 +142,10 @@ export function BesideApp(props: {
               void actions.close(current);
             else props.hide();
           };
-          // The column ends at the window's trailing edge, where a display
-          // can keep its status bar (the Duo's open display, by 84 points).
+          // The panes are inside the window's left and right safe area
+          // (`Root`); the top one is the column's to keep clear of.
           return (
-            <View class="flex-1 self-stretch pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)]">
+            <View class="flex-1 self-stretch pt-[env(safe-area-inset-top)]">
               <Row gap="xs" align="center">
                 <View class="min-w-0 flex-1 pl-3">
                   <Heading level={4} lines={1}>

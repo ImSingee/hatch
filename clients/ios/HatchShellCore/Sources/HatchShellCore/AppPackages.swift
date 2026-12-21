@@ -124,6 +124,8 @@ public final class AppPackages {
             .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
         let trust = trust
         let expected = Self.nshAppId(appId)
+        // The file a download kept, once the store took it.
+        var downloadedFile: URL?
         // A cached package the store refuses now (its key was revoked, a
         // newer build was accepted) is replaced by the live one, once.
         let loaded = try await PackageLoad.open(
@@ -143,11 +145,7 @@ public final class AppPackages {
                 let named = packages.appendingPathComponent("\(downloaded.build).nshpkg")
                 try? FileManager.default.removeItem(at: named)
                 try FileManager.default.moveItem(at: target, to: named)
-                for old in (try? FileManager.default.contentsOfDirectory(at: packages, includingPropertiesForKeys: nil))
-                    ?? [] where old.lastPathComponent != named.lastPathComponent
-                {
-                    try? FileManager.default.removeItem(at: old)
-                }
+                downloadedFile = named
                 // The package is the live one: describe that deployment.
                 var live = app
                 if downloaded.deploymentId != app.deploymentId {
@@ -172,6 +170,15 @@ public final class AppPackages {
             },
             discard: { try? FileManager.default.removeItem(at: $0) })
         try ensure()
+        // Only the live build is kept, once it passed: a download the store
+        // refuses leaves the builds cached before it.
+        if loaded.downloaded != nil, let downloadedFile {
+            for old in (try? FileManager.default.contentsOfDirectory(at: packages, includingPropertiesForKeys: nil))
+                ?? [] where old.lastPathComponent != downloadedFile.lastPathComponent
+            {
+                try? FileManager.default.removeItem(at: old)
+            }
+        }
         return (loaded.package, loaded.downloaded ?? app)
     }
 
