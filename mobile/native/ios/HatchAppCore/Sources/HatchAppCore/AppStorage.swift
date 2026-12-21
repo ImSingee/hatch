@@ -35,4 +35,17 @@ public enum AppStorage {
         }
         return !left
     }
+
+    /// Deletes what a sign-out moved aside but could not delete (the app
+    /// stopped, or the deletion failed), and nothing else: at launch, before
+    /// any App opens.
+    public static func deleteForgotten(_ instanceDirectory: URL) {
+        lock.lock()
+        defer { lock.unlock() }
+        let files = FileManager.default
+        guard let names = try? files.contentsOfDirectory(atPath: instanceDirectory.path) else { return }
+        for name in names where name.hasPrefix(forgottenPrefix) {
+            try? files.removeItem(at: instanceDirectory.appendingPathComponent(name))
+        }
+    }
 }

@@ -89,6 +89,9 @@ public final class InstanceHost {
     /// Removals deleting what was kept for an instance: adding it again
     /// waits for them.
     private var removals: [String: Task<Void, Never>] = [:]
+    /// Sign-outs under way: from the start of one, no engine gets the
+    /// instance's session and no sign-in to it begins.
+    private var signOuts: [String: Task<Void, Never>] = [:]
     /// Work the host started and does not wait for: sign-ins it follows and
     /// sessions it gives back.
     private var background: [Task<Void, Never>] = []
@@ -159,7 +162,7 @@ public final class InstanceHost {
 
     /// The instance's session: its token and user, while it has one.
     public func session(for origin: String) -> (token: String, user: HostUser)? {
-        guard let at = index(origin), !saved.instances[at].expired, let user = saved.instances[at].user,
+        guard signOuts[origin] == nil, let at = index(origin), !saved.instances[at].expired, let user = saved.instances[at].user,
             let token = storage.token(for: origin), SessionToken.isValid(token)
         else { return nil }
         return (token, user)
@@ -191,12 +194,27 @@ public final class InstanceHost {
         return true
     }
 
-    /// Signs out of `origin` as `session.signOut` does: the push registration,
+    /// Signs out of `origin` as `session.signOut` does: `cleanUp` (the App
+    /// sessions end and what Apps saved is deleted), the push registration,
     /// then the session on the instance (offline, it forgets the session
-    /// anyway). The instance stays saved, signed out.
-    public func signOut(origin: String) async {
+    /// anyway). The instance stays saved, signed out. From its start until
+    /// it returns, no engine gets the session (a screen rebuilt meanwhile
+    /// starts the picker) and a sign-in to the instance waits.
+    public func signOut(origin: String, cleanUp: @escaping @MainActor () async -> Void = {}) async {
+        let previous = signOuts[origin]
+        let signOut = Task { [weak self] in
+            await previous?.value
+            await self?.signingOut(origin, cleanUp: cleanUp)
+        }
+        signOuts[origin] = signOut
+        await signOut.value
+        if signOuts[origin] == signOut { signOuts[origin] = nil }
+    }
+
+    private func signingOut(_ origin: String, cleanUp: @MainActor () async -> Void) async {
         // A sign-in to it under way would land after the sign-out.
         if let attempt, attempt.origin == origin { cancelSignIn(attempt.id) }
+        await cleanUp()
         // A session that cannot be read (the Keychain failed) is not revoked,
         // but this device forgets it all the same.
         let token = storage.token(for: origin)
@@ -293,6 +311,9 @@ public final class InstanceHost {
 
     /// Starts the device login to a saved instance; one at a time.
     public func beginSignIn(_ origin: String) async -> [String: Any] {
+        guard index(origin) != nil else { return error("not_found", "This instance is not saved.") }
+        // Its session is still being forgotten: the new one comes after.
+        await signOuts[origin]?.value
         guard index(origin) != nil else { return error("not_found", "This instance is not saved.") }
         if let attempt { cancelSignIn(attempt.id) }
         attempts += 1

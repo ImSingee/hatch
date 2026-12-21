@@ -282,6 +282,10 @@ public final class AppSessions {
     private var sessions: [String: Session] = [:]
     private var byKey: [String: String] = [:]
     private var opening: [String: Task<[String: Any], Never>] = [:]
+    /// Sessions whose launch has not returned yet, and the reason any of
+    /// their runners already ended with.
+    private var starting: Set<String> = []
+    private var endedWhileStarting: [String: String] = [:]
     /// Widget opens admitted and still starting.
     private var openingWidgets = 0
     private var slots: [String: WeakSlot] = [:]
@@ -358,12 +362,17 @@ public final class AppSessions {
         let widget = request.widget != nil
         let runner: AppSessionRunner
         let events = AppSessionEvents(
-            end: { [weak self] reason in self?.end(id, reason: reason) },
+            end: { [weak self] reason in self?.ended(id, reason: reason) },
             widget: { [weak self] report in self?.report(id, report) },
             navigate: { [weak self] slug, route in
                 guard let self, !self.stopped, self.sessions[id] != nil else { return }
                 self.send(HostContract.Event.appsNavigate.rawValue, ["sessionId": id, "slug": slug, "route": route])
             })
+        starting.insert(id)
+        defer {
+            starting.remove(id)
+            endedWhileStarting[id] = nil
+        }
         do {
             runner = try await launcher.launch(request, events: events)
         } catch let failure as AppOpenFailure where !stopped {
@@ -377,6 +386,13 @@ public final class AppSessions {
         guard !stopped else {
             runner.stop()
             return Self.answer(AppOpenFailure.signedOut("Signed out."))
+        }
+        // Its runner ended before this turn (a web App's page that died
+        // right after it loaded): nothing runs, so the open fails.
+        if let reason = endedWhileStarting[id] {
+            runner.stop()
+            return Self.answer(
+                AppOpenFailure(AppOpenFailure.packageUnavailable, "The App ended as it started (\(reason))."))
         }
         sessions[id] = Session(id: id, key: key, runner: runner, widget: widget)
         byKey[key] = id
@@ -467,6 +483,16 @@ public final class AppSessions {
     }
 
     // MARK: - Ends
+
+    /// A runner ended: its session ends, or the open still starting it
+    /// hears of it when the launch returns.
+    private func ended(_ sessionId: String, reason: String) {
+        if starting.contains(sessionId) {
+            endedWhileStarting[sessionId] = reason
+        } else {
+            end(sessionId, reason: reason)
+        }
+    }
 
     /// Ends one session; `reason` nil when the UI closed it.
     public func end(_ sessionId: String, reason: String?) {

@@ -236,6 +236,40 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertTrue(listed?["user"] is NSNull)
     }
 
+    /// A sign-out ends the App sessions and deletes what Apps saved before
+    /// it forgets the session, and from its start no engine gets the
+    /// session: a screen rebuilt meanwhile starts the picker, and a sign-in
+    /// to the instance waits until the sign-out is over.
+    func testASignOutCleansUpWhereNoEngineGetsTheSession() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        let launcher = AppSessionsTests.Launcher()
+        let apps = AppSessions(launcher: launcher, limit: 3) { _, _ in }
+        engine.apps = apps
+        _ = try await object(engine, .appsOpen, ["appId": "a1", "route": ""])
+        // Held at its push step, after the clean-up.
+        let gate = Gate()
+        delegate.signingOut = gate
+        let signingOut = Task { try await object(engine, .sessionSignOut, nil) }
+        await gate.waiting()
+        XCTAssertTrue(launcher.runners[0].stopped)
+        XCTAssertEqual(services.signedOut, [origin])
+        XCTAssertEqual(instance.revoked, [])
+        XCTAssertNil(instances.session(for: origin))
+        XCTAssertEqual(instances.launchRole, .picker)
+        let late = await apps.open(AppOpenRequest(appId: "a2"))
+        XCTAssertNil(late["sessionId"])
+        let signIn = Task { await instances.beginSignIn(origin) }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertFalse(transport.paths().contains("/api/auth/device/code"))
+        gate.open()
+        let answer = try await signingOut.value
+        XCTAssertEqual(answer["signedOut"] as? Bool, true)
+        XCTAssertEqual(instance.revoked, ["token-1"])
+        _ = await signIn.value
+        XCTAssertTrue(transport.paths().contains("/api/auth/device/code"))
+        XCTAssertEqual(launcher.launched.map(\.appId), ["a1"])
+    }
+
     func testAnEngineHasItsAnswerBeforeItIsReplaced() async throws {
         let engine = engine(.signedIn(origin: origin))
         await engine.reply(

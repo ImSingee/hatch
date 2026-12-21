@@ -52,6 +52,11 @@ public final class InstanceTrust {
     private var busy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private var removed = false
+    /// An `apply` asked the store to revoke something (a newer revocation
+    /// list, or a root the instance dropped), whether or not it got to keep
+    /// it: what runs from the store is checked again
+    /// (`docs/platform-ui-host.md`, "Revocation").
+    public var revoking: (@MainActor () -> Void)?
 
     /// `makeStore` opens a store kept in the directory it is given.
     public init(directory: URL, makeStore: @escaping (URL) throws -> PackageStore) {
@@ -62,6 +67,14 @@ public final class InstanceTrust {
     private var stateDirectory: URL { directory.appendingPathComponent("trust", isDirectory: true) }
     private var rootsFile: URL { stateDirectory.appendingPathComponent("roots.json") }
 
+    private var sequenceFile: URL { stateDirectory.appendingPathComponent("revocations-sequence") }
+
+    /// The sequence of the last revocation list applied (`TrustRefresh`).
+    private var appliedSequence: Int {
+        (try? String(contentsOf: sequenceFile, encoding: .utf8))
+            .flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0
+    }
+
     /// The roots of the last material applied.
     public var savedRoots: [String] {
         (try? Data(contentsOf: rootsFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String] } ?? []
@@ -70,12 +83,16 @@ public final class InstanceTrust {
     /// Brings the store up to the instance's material: its roots, and its
     /// revocation list when it is newer than the one applied.
     public func apply(_ material: RuntimeTrust) async throws {
+        var revokes = false
+        defer { if revokes { revoking?() } }
         try await turn {
+            let dropsRoot = !Set(savedRoots).isSubset(of: material.roots)
+            revokes = dropsRoot || (material.revocations != nil && material.revocationSequence > appliedSequence)
             // NSH keeps every root a store was given until it closes: a root
             // the instance dropped goes with a store opened afresh.
-            if !Set(savedRoots).isSubset(of: material.roots) { store = nil }
+            if dropsRoot { store = nil }
             let refresh = TrustRefresh(
-                marker: stateDirectory.appendingPathComponent("revocations-sequence"),
+                marker: sequenceFile,
                 state: stateDirectory.appendingPathComponent("nsh-trust.json"))
             try refresh.refresh(
                 try current(), material: material,

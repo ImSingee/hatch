@@ -5,7 +5,8 @@ import Foundation
 /// starts, again 5 seconds after a check that failed and then at most a
 /// minute apart while the engine runs, and at once when the app returns to
 /// the foreground or the network comes back. A check under way is never cut
-/// short; a nudge while one runs changes nothing.
+/// short; a nudge while one runs changes nothing, but a `recheck` while one
+/// runs checks once more after it.
 @MainActor
 public final class RefreshSchedule {
     /// One check: true when it reached the instance, false to try again.
@@ -14,6 +15,7 @@ public final class RefreshSchedule {
     private var task: Task<Void, Never>?
     private var checking = false
     private var stopped = false
+    private var again = false
     private var delay: TimeInterval
 
     public static let firstRetry: TimeInterval = 5
@@ -36,6 +38,13 @@ public final class RefreshSchedule {
         task = Task { [weak self] in await self?.run() }
     }
 
+    /// Something the check reads changed (the trust store applied a newer
+    /// revocation list for an App): checks now, or once more after a check
+    /// under way, which may have read it before the change.
+    public func recheck() {
+        if checking { again = true } else { now() }
+    }
+
     /// The engine stopped: no more checks.
     public func stop() {
         stopped = true
@@ -48,6 +57,11 @@ public final class RefreshSchedule {
             checking = true
             let reached = await check()
             checking = false
+            if again, !stopped {
+                again = false
+                delay = Self.firstRetry
+                continue
+            }
             guard !stopped, !reached else {
                 delay = Self.firstRetry
                 return

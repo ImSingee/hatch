@@ -150,6 +150,21 @@ final class AppPackagesTests: XCTestCase {
         XCTAssertEqual(source.calls, ["trust", "download"])
     }
 
+    /// An App's open that applies a newer revocation list says so, so the
+    /// platform UI package that runs from the same store is checked again
+    /// at once; an open with nothing new to revoke says nothing.
+    func testAnOpenThatAppliesANewerRevocationListReportsIt() async throws {
+        var revoking = 0
+        trust.revoking = { revoking += 1 }
+        _ = try await open()
+        XCTAssertEqual(revoking, 0)
+        source.trust.revoke("k9")
+        _ = try await open()
+        XCTAssertEqual(revoking, 1)
+        _ = try await open()
+        XCTAssertEqual(revoking, 1)
+    }
+
     func testNamesWhyAPackageDidNotOpen() async {
         source.package.root = "elsewhere"
         let untrusted = await code { _ = try await self.open() }

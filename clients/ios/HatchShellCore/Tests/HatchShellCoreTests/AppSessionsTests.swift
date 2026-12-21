@@ -40,6 +40,9 @@ final class AppSessionsTests: XCTestCase {
         var failure: AppOpenFailure?
         /// Holds every launch until it opens.
         var gate: Gate?
+        /// The runner ends with this reason before the launch returns it,
+        /// as a web App's page that dies right after it loaded.
+        var endsAsItStarts: String?
 
         func launch(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner {
             launched.append(request)
@@ -48,6 +51,7 @@ final class AppSessionsTests: XCTestCase {
             let runner = Runner(appId: request.appId)
             runners.append(runner)
             self.events.append(events)
+            if let reason = endsAsItStarts { events.end(reason) }
             return runner
         }
     }
@@ -444,5 +448,22 @@ final class AppSessionsTests: XCTestCase {
         for message in ["Invalid signature: x", "revoked: k1", "signed by `k2`, which is not trusted", "bad magic"] {
             XCTAssertEqual(AppOpenFailure.refused(message).code, "untrusted_package", message)
         }
+    }
+
+    /// A session whose runner ended before the open registered it is not
+    /// answered as running: its runner is stopped and the open fails.
+    func testASessionThatEndsAsItStartsIsNotLeftRunning() async {
+        launcher.endsAsItStarts = AppSessions.Reason.crashed
+        let answer = await sessions.open(AppOpenRequest(appId: "harvest"))
+        XCTAssertNil(id(answer))
+        XCTAssertEqual((answer["error"] as? [String: Any])?["code"] as? String, AppOpenFailure.packageUnavailable)
+        XCTAssertEqual(launcher.runners.first?.stopped, true)
+        XCTAssertTrue(sessions.sessionIds.isEmpty)
+        XCTAssertTrue(closed.isEmpty)
+        // The next open starts the App again.
+        launcher.endsAsItStarts = nil
+        let again = await sessions.open(AppOpenRequest(appId: "harvest"))
+        XCTAssertNotNil(id(again))
+        XCTAssertEqual(launcher.launched.count, 2)
     }
 }

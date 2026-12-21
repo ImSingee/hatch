@@ -512,6 +512,38 @@ final class RefreshScheduleTests: XCTestCase {
         XCTAssertEqual(waits, [5, 10, 20, 40, 60, 60])
     }
 
+    /// A nudge while a check runs changes nothing; a recheck (the trust
+    /// store applied a newer revocation list meanwhile) checks once more
+    /// after it, at once.
+    func testARecheckWhileACheckRunsChecksOnceMoreAfterIt() async throws {
+        let gate = Gate()
+        var checks = 0
+        let done = expectation(description: "two checks")
+        let schedule = RefreshSchedule(
+            check: {
+                checks += 1
+                if checks == 1 { try? await gate.wait() }
+                if checks == 2 { done.fulfill() }
+                return true
+            },
+            // No retry waits: a check that reached the instance ends the run.
+            sleep: { _ in XCTFail("no retry expected") })
+        schedule.now()
+        await gate.waiting()
+        schedule.now()
+        schedule.recheck()
+        schedule.recheck()
+        gate.open()
+        await fulfillment(of: [done], timeout: 2)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(checks, 2)
+        // Idle, a recheck checks now.
+        schedule.recheck()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(checks, 3)
+        schedule.stop()
+    }
+
     func testANudgeChecksAtOnceAndAStoppedScheduleChecksNoMore() async {
         var checks = 0
         let first = expectation(description: "first wait"), second = expectation(description: "second wait")

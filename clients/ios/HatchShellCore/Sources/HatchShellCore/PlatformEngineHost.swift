@@ -243,16 +243,19 @@ public final class PlatformEngineHost {
         instances.delegate?.instanceHost(start: .picker)
     }
 
-    /// `session.signOut`: the push registration, the session on the
-    /// instance, the App sessions (each with `apps.closed` `signed_out`),
-    /// then `session.changed` with `null`; the picker starts once the UI
-    /// has the answer.
+    /// `session.signOut`: the App sessions (each with `apps.closed`
+    /// `signed_out`), what Apps saved for the instance, the push
+    /// registration, the session on the instance, then `session.changed`
+    /// with `null`; the picker starts once the UI has the answer.
     private func signOut() async -> Any {
         guard let origin else { return ["signedOut": false] }
-        await instances.signOut(origin: origin)
-        // Ended already if the engine stopped meanwhile.
-        apps?.endAll(reason: AppSessions.Reason.signedOut)
-        services?.appsSignedOut(origin)
+        // Inside the sign-out, where no engine gets the session: nothing
+        // opens an App or saves for it between the end and the deletion.
+        await instances.signOut(origin: origin) { [self] in
+            // Ended already if the engine stopped meanwhile.
+            apps?.endAll(reason: AppSessions.Reason.signedOut)
+            services?.appsSignedOut(origin)
+        }
         guard running else { return ["signedOut": true] }
         events?.send(HostContract.Event.sessionChanged.rawValue, NSNull())
         instances.delegate?.instanceHost(start: .picker)

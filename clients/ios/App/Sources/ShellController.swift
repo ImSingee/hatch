@@ -76,6 +76,13 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         instances.delegate = self
         // Before anything opens an instance's files.
         directories.migrate(instances.origins)
+        // What a sign-out moved aside and could not delete (the app stopped
+        // midway): only those, so it runs beside the first screen.
+        let instancesRoot = directories.instancesRoot
+        Task.detached(priority: .utility) {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: instancesRoot.path)) ?? []
+            for name in names { AppStorage.deleteForgotten(instancesRoot.appendingPathComponent(name)) }
+        }
         if let grant = BuiltInPlatformUI.grant.flatMap({ try? StrictJSON.read($0) }),
             let hostGrant = try? PlatformUiGrant(reading: grant)
         {
@@ -99,6 +106,12 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         if let trust = trusts[origin] { return trust }
         let trust = InstanceTrust(
             directory: directories.instance(origin), makeStore: { try NshStore(directory: $0) })
+        // An App's open can apply a revocation of the platform UI package
+        // that runs: its check runs at once, not at the next minute.
+        trust.revoking = { [weak self] in
+            guard let self, let engine = self.engine, case .signedIn(origin) = engine.role else { return }
+            self.schedule?.recheck()
+        }
         trusts[origin] = trust
         return trust
     }
@@ -119,12 +132,13 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             let session = instances.session(for: origin)
         else { return nil }
         let token = session.token
-        // Each account keeps its own App storage.
+        // Each account keeps its own App storage, and NSH its own caches
+        // (images an App loaded with the account's session).
         let account = SHA256.hash(data: Data(session.user.id.utf8)).map { String(format: "%02x", $0) }.joined()
         return AppLauncher(
             origin: origin, url: url, token: token, transport: transport, packages: appPackages(for: origin),
             accountDirectory: AppStorage.accountDirectory(directories.instance(origin), accountKey: account),
-            cacheRoot: directories.apps(origin).appendingPathComponent("engine", isDirectory: true),
+            cacheRoot: directories.apps(origin).appendingPathComponent("engine/\(account)", isDirectory: true),
             unauthorized: { [weak self] in
                 guard let self, self.instances.expire(origin: origin, token: token) else { return }
                 self.instanceHost(start: .picker)
@@ -470,6 +484,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         let result =
             enabled ? await push.enable(origin, account: account) : await push.turnOff(origin, account: account)
         pushRevisions[origin, default: 0] += 1
+        let revision = pushRevisions[origin, default: 0]
         let state: [String: Any]
         if case .state = result {
             state = result.answer
@@ -480,8 +495,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         }
         // The UI waits two minutes for the answer; the user may take longer
         // over the system's prompt. The state goes as `push.changed` too, so
-        // a UI that stopped waiting shows what the set left.
-        if let engine, case .signedIn(origin) = engine.role {
+        // a UI that stopped waiting shows what the set left, unless a later
+        // set or sign-out changed it while this read it.
+        if pushRevisions[origin, default: 0] == revision, let engine, case .signedIn(origin) = engine.role {
             engine.send(HostContract.Event.pushChanged.rawValue, state)
         }
         return result.answer
@@ -591,6 +607,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         if !AppStorage.forget(directories.instance(origin)) {
             Self.log.error("could not delete what Apps saved for a signed-out account")
         }
+        // And what NSH cached for every account's Apps there.
+        try? FileManager.default.removeItem(
+            at: directories.apps(origin).appendingPathComponent("engine", isDirectory: true))
     }
 
     func languageChanged(_ language: String?) {
