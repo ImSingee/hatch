@@ -21,9 +21,18 @@ data class HttpRequest(
     val timeoutMillis: Long = 30_000,
     /** Gives the request up before its timeout; null: only the timeout ends it. */
     val cancellation: HttpCancellation? = null,
-    /** The longest body [HttpTransport.send] reads; a longer one fails the read. Null: no limit. */
-    val maxBodyBytes: Long? = null,
-)
+    /**
+     * The longest body [HttpTransport.send] reads; a longer one fails the
+     * read. By default an App's own answers (its RPC and data): the calls
+     * that expect less ask for less.
+     */
+    val maxBodyBytes: Long = MAX_BODY,
+) {
+    companion object {
+        /** The longest answer any request reads unless it asks for less. */
+        const val MAX_BODY = 32L * 1024 * 1024
+    }
+}
 
 /**
  * Gives up the requests that carry it, once they are no longer wanted:
@@ -86,8 +95,8 @@ interface HttpTransport {
      * Sends `request` and hands each line of the body to `line` until it
      * returns false, the body ends or `deadlineMillis` passes; at the deadline
      * the connection is closed and the lines read so far stand. A status other
-     * than 2xx returns the body whole instead. A line longer than
-     * [MAX_LINE] fails the read.
+     * than 2xx returns the body whole instead, or none past the request's
+     * [HttpRequest.maxBodyBytes]. A line longer than [MAX_LINE] fails the read.
      */
     fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean): HttpResponse
 
@@ -167,29 +176,69 @@ class UrlConnectionTransport : HttpTransport {
     override fun send(request: HttpRequest): HttpResponse =
         connect(request) { connection ->
             val status = connection.responseCode
-            val stream = if (status >= 400) connection.errorStream else connection.inputStream
+            if (status !in 200..299) return@connect HttpResponse(status, headers(connection), failureBody(connection, request.maxBodyBytes))
+            val stream = connection.inputStream
             val limit = request.maxBodyBytes
-            if (limit != null && connection.contentLengthLong > limit) throw IOException("The response is too large.")
+            if (connection.contentLengthLong > limit) {
+                // Its start still says what it is (a package stream's description).
+                throw ResponseTooLargeException(stream?.use { input -> readPrefix(input, minOf(limit, PREFIX)) } ?: ByteArray(0))
+            }
             val body = stream?.use { input -> readBody(input, limit) }
             HttpResponse(status, headers(connection), body ?: ByteArray(0))
         }
 
     override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean): HttpResponse =
-        connect(request) { connection -> readLines(connection, deadlineMillis, line) }
+        connect(request) { connection -> readLines(connection, request.maxBodyBytes, deadlineMillis, line) }
 
-    /** The whole of `input`, failing once it is longer than `limit`. */
-    private fun readBody(input: java.io.InputStream, limit: Long?): ByteArray {
+    /** The whole of `input`, failing with what it read once it is longer than `limit`. */
+    private fun readBody(input: java.io.InputStream, limit: Long): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
         while (true) {
             val read = input.read(buffer)
             if (read < 0) return out.toByteArray()
-            if (limit != null && out.size() + read > limit) throw IOException("The response is too large.")
+            if (out.size() + read > limit) {
+                out.write(buffer, 0, (limit - out.size()).toInt())
+                throw ResponseTooLargeException(out.toByteArray())
+            }
             out.write(buffer, 0, read)
         }
     }
 
-    private fun readLines(connection: HttpURLConnection, deadlineMillis: Long, line: (String) -> Boolean): HttpResponse {
+    /** The first `count` bytes of `input`, or all of it if shorter (`readNBytes` needs API 33). */
+    private fun readPrefix(input: java.io.InputStream, count: Long): ByteArray {
+        val out = ByteArray(count.toInt())
+        var filled = 0
+        while (filled < out.size) {
+            val read = input.read(out, filled, out.size - filled)
+            if (read < 0) break
+            filled += read
+        }
+        return out.copyOf(filled)
+    }
+
+    /**
+     * The body of an answer that is not a 2xx, read up to `limit`; past it,
+     * none: the status still stands, and no caller parses half a body.
+     */
+    private fun failureBody(connection: HttpURLConnection, limit: Long): ByteArray {
+        if (connection.contentLengthLong > limit) return ByteArray(0)
+        val stream =
+            (if (connection.responseCode >= 400) connection.errorStream else runCatching { connection.inputStream }.getOrNull())
+                ?: return ByteArray(0)
+        return try {
+            stream.use { readBody(it, limit) }
+        } catch (_: ResponseTooLargeException) {
+            ByteArray(0)
+        }
+    }
+
+    private fun readLines(
+        connection: HttpURLConnection,
+        maxBodyBytes: Long,
+        deadlineMillis: Long,
+        line: (String) -> Boolean,
+    ): HttpResponse {
         // A blocked read checks no interruption: closing the connection at the
         // deadline is what ends it (the server's heartbeats keep it alive).
         val expired = AtomicBoolean(false)
@@ -207,8 +256,7 @@ class UrlConnectionTransport : HttpTransport {
         try {
             val status = connection.responseCode
             if (status !in 200..299) {
-                val body = connection.errorStream?.use { it.readBytes() } ?: ByteArray(0)
-                return HttpResponse(status, headers(connection), body)
+                return HttpResponse(status, headers(connection), failureBody(connection, maxBodyBytes))
             }
             val headers = headers(connection)
             connection.inputStream.bufferedReader().use { reader ->
@@ -247,6 +295,9 @@ class UrlConnectionTransport : HttpTransport {
     }
 
     private companion object {
+        /** What is read of an answer whose declared length is over its limit. */
+        const val PREFIX = 64L * 1024
+
         val watchdog =
             Executors.newSingleThreadScheduledExecutor { Thread(it, "hatch-stream-deadline").apply { isDaemon = true } }
     }
@@ -254,6 +305,41 @@ class UrlConnectionTransport : HttpTransport {
 
 /** A failed platform request: a Connect code and the platform's own (`APP_NOT_NATIVE`). */
 class PlatformException(val code: String, val publicCode: String? = null, message: String) : Exception(message)
+
+/** An answer longer than its request takes ([HttpRequest.maxBodyBytes]); [prefix] is what was read of it. */
+class ResponseTooLargeException(val prefix: ByteArray) : IOException("The response is too large.")
+
+/**
+ * An App's package larger than [PlatformClient.MAX_PACKAGE], the most this
+ * app takes: [info] names its build and digest, so that build is not
+ * downloaded again ([TooLargePackages]).
+ */
+class PackageTooLargeException(val info: AppPackageInfo) :
+    IOException("The App's package is larger than this app takes (${PlatformClient.MAX_PACKAGE / 1024 / 1024} MiB).")
+
+/**
+ * The build of an App whose package was too large ([PackageTooLargeException]),
+ * kept in the App's package directory beside its cached builds: opening that
+ * build again fails at once instead of downloading it again. A new build is
+ * downloaded, and replaces the record with what else it prunes.
+ */
+object TooLargePackages {
+    private const val FILE = "too-large.json"
+
+    fun record(directory: File, info: AppPackageInfo) {
+        if (!directory.isDirectory && !directory.mkdirs()) return
+        runCatching {
+            File(directory, FILE).writeText(Json.stringify(mapOf("build" to info.build, "sha256" to info.sha256, "size" to info.size)))
+        }
+    }
+
+    /** Whether [build] is the build recorded as too large in [directory]. */
+    fun refused(directory: File, build: Int?): Boolean {
+        if (build == null) return false
+        val record = runCatching { Json.parse(File(directory, FILE).readText()) as? Map<*, *> }.getOrNull() ?: return false
+        return (record["build"] as? Number)?.toInt() == build
+    }
+}
 
 /** The live deployment of an App, as `GetApp` describes it. */
 data class AppDescription(
@@ -311,6 +397,15 @@ class PlatformClient(
     }
 
     companion object {
+        /** The longest answer read from a call that expects a small JSON body. */
+        const val MAX_SMALL_BODY = 1024L * 1024
+
+        /** The largest App package the app takes (as the platform UI's: the platform's are a few MB). */
+        const val MAX_PACKAGE = 64L * 1024 * 1024
+
+        /** Its stream: the bytes in base64, and the frames around them. */
+        const val MAX_PACKAGE_STREAM = MAX_PACKAGE / 3 * 4 + 1024 * 1024
+
         fun error(body: Map<*, *>?, status: Int): PlatformException {
             val error = body?.get("error") as? Map<*, *> ?: body ?: emptyMap<String, Any?>()
             val publicCode =
@@ -370,6 +465,19 @@ class PlatformClient(
                 size = int(map["size"]) ?: return null,
                 keyId = map["keyId"] as? String ?: "",
             )
+        }
+
+        /** The package a `GetAppPackage` stream describes in its first frame, read from as much of it as arrived. */
+        fun firstDescription(start: ByteArray): AppPackageInfo? {
+            if (start.size < 5 || start[0].toInt() and 0x02 != 0) return null
+            val length =
+                (start[1].toInt() and 0xff shl 24) or
+                    (start[2].toInt() and 0xff shl 16) or
+                    (start[3].toInt() and 0xff shl 8) or
+                    (start[4].toInt() and 0xff)
+            if (length < 0 || length > start.size - 5) return null
+            val message = runCatching { Json.parse(String(start, 5, length)) as? Map<*, *> }.getOrNull()
+            return (message?.get("package") as? Map<*, *>)?.let(::packageInfo)
         }
 
         /** Reads a whole `GetAppPackage` stream, checked against its size and SHA-256. */
@@ -444,11 +552,22 @@ class PlatformClient(
         )
     }
 
-    /** A unary call; throws [PlatformException]. */
-    fun unary(service: String, method: String, body: Map<String, Any?> = emptyMap()): Map<*, *> {
+    /** A unary call, its answer read up to [maxBodyBytes]; throws [PlatformException]. */
+    fun unary(
+        service: String,
+        method: String,
+        body: Map<String, Any?> = emptyMap(),
+        maxBodyBytes: Long = MAX_SMALL_BODY,
+    ): Map<*, *> {
         val response =
             transport.send(
-                HttpRequest("POST", url(service, method), headers("application/json"), Json.stringify(body).toByteArray())
+                HttpRequest(
+                    "POST",
+                    url(service, method),
+                    headers("application/json"),
+                    Json.stringify(body).toByteArray(),
+                    maxBodyBytes = maxBodyBytes,
+                )
             )
         val parsed = runCatching { Json.parse(String(response.body)) as? Map<*, *> }.getOrNull()
         if (response.status !in 200..299 || parsed == null) throw error(parsed, response.status)
@@ -457,7 +576,9 @@ class PlatformClient(
 
     fun describeApp(id: String): AppDescription {
         val view =
-            ((unary("hatch.platform.v1.AppService", "GetApp", mapOf("id" to id))["resource"] as? Map<*, *>)?.get("view")
+            // Not a small answer: it lists every deployment of the App, which the platform keeps.
+            ((unary("hatch.platform.v1.AppService", "GetApp", mapOf("id" to id), HttpRequest.MAX_BODY)["resource"] as? Map<*, *>)
+                ?.get("view")
                 as? Map<*, *>) ?: throw PlatformException("internal", message = "The instance described the App wrongly.")
         val frontend = view["frontend"] as? Map<*, *>
         val manifest = view["manifest"] as? Map<*, *>
@@ -503,18 +624,25 @@ class PlatformClient(
     /** Downloads the App's live signed package and writes it, whole and verified, to `file`. */
     fun downloadPackage(appId: String, file: File, hasher: PackageHasher): AppPackageInfo {
         val response =
-            transport.send(
-                HttpRequest(
-                    "POST",
-                    url("hatch.platform.v1.AppService", "GetAppPackage"),
-                    headers("application/connect+json"),
-                    envelope(Json.stringify(mapOf("id" to appId)).toByteArray()),
-                    timeoutMillis = 120_000,
+            try {
+                transport.send(
+                    HttpRequest(
+                        "POST",
+                        url("hatch.platform.v1.AppService", "GetAppPackage"),
+                        headers("application/connect+json"),
+                        envelope(Json.stringify(mapOf("id" to appId)).toByteArray()),
+                        timeoutMillis = 120_000,
+                        maxBodyBytes = MAX_PACKAGE_STREAM,
+                    )
                 )
-            )
+            } catch (tooLarge: ResponseTooLargeException) {
+                throw firstDescription(tooLarge.prefix)?.let(::PackageTooLargeException) ?: tooLarge
+            }
         if (response.status !in 200..299) {
             throw error(runCatching { Json.parse(String(response.body)) as? Map<*, *> }.getOrNull(), response.status)
         }
+        // A stream that fit may still describe more than the app takes.
+        firstDescription(response.body)?.takeIf { it.size > MAX_PACKAGE }?.let { throw PackageTooLargeException(it) }
         val (info, bytes) = readPackage(response.body, hasher)
         if (info.appId != appId) throw PlatformException("internal", message = "The instance sent another App's package.")
         file.parentFile?.mkdirs()
@@ -532,7 +660,7 @@ class PlatformClient(
         return info
     }
 
-    private fun platformUiStream(descriptionOnly: Boolean, maxBodyBytes: Long? = null): ByteArray {
+    private fun platformUiStream(descriptionOnly: Boolean, maxBodyBytes: Long = MAX_SMALL_BODY): ByteArray {
         val response =
             transport.send(
                 HttpRequest(

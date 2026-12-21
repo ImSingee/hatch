@@ -235,6 +235,19 @@ class AppSessionsTest {
         assertTrue(launcher.runners[1].stopped)
     }
 
+    /** A foldable opened into a tablet runs the tablet's Apps at once; folding it back ends none of them. */
+    @Test
+    fun aRaisedLimitTakesMoreAppsAtOnce() = runTest {
+        val sessions = sessions(limit = 2)
+        sessions.open(AppOpenRequest("a1"))
+        sessions.open(AppOpenRequest("a2"))
+        sessions.raiseLimit(3)
+        assertNotNull(id(sessions.open(AppOpenRequest("a3"))))
+        sessions.raiseLimit(2)
+        assertEquals(3, sessions.sessionIds.size)
+        assertTrue(closed.isEmpty(), "$closed")
+    }
+
     @Test
     fun aSessionOffScreenForTheBackgroundMinutesEnds() = runTest {
         val sessions = sessions()

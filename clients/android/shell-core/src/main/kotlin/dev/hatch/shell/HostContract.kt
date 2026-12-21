@@ -146,6 +146,8 @@ enum class HostEvent(val wire: String) {
     PushOpened("hatch.host.push.opened"),
     LinkOpen("hatch.host.link.open"),
     SignInEnded("hatch.host.signIn.ended"),
+    /** 1.7: where the display folds across the engine ([WindowFolds]). */
+    WindowChanged("hatch.host.window.changed"),
     /** `@hatch/ui`'s theme event, as every App gets it. */
     Theme("hatch.theme"),
 }

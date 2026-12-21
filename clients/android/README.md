@@ -14,18 +14,22 @@ It opens `hatch:` links (`hatch-next-dev:` in a Debug build, so it never
 takes the Expo app's), for example
 `adb shell am start -a android.intent.action.VIEW -d 'hatch-next-dev://agent'`.
 
-Release builds use the Expo app's application id `app.hatch.mobile`; sessions
-are not carried over, and the user signs in once after updating. Android
-installs an update only when it is signed with the same key as the installed
-app: Release is signed with the keystore `HATCH_ANDROID_KEYSTORE` names
-(`HATCH_ANDROID_KEYSTORE_PASSWORD`, `HATCH_ANDROID_KEY_ALIAS`,
-`HATCH_ANDROID_KEY_PASSWORD`), else with this machine's debug key, which
-does not replace an Expo build signed with another key. It also needs a
-version code no lower than the installed app's: 1 by default (as the locally
-built Expo app), or `HATCH_ANDROID_VERSION_CODE`.
+Release builds are `app.hatch.mobile.next`, signed with a key of their own
+("Signing a Release" below). They install beside the Expo app
+(`app.hatch.mobile`) rather than over it: Android updates an app only with
+the key that signed it, and the Expo app's Android Release was signed with
+React Native's public debug key, which anyone can sign with, so this app
+does not take that key. Sessions are not carried over: the user signs in
+once in this app, then signs out in the Expo app before uninstalling it.
+Uninstalling the Expo app deletes its session tokens on the device without
+revoking them, and this app does not revoke them for it (as the iOS client
+does, `ExpoSessions`): it cannot read another app's data. While both are
+installed, Android asks which one opens a `hatch:` link. Each Release given
+to devices needs a higher version code than the last
+(`HATCH_ANDROID_VERSION_CODE`, 1 by default).
 Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with data of
-their own, so a development or acceptance build never replaces the Expo app
-on an emulator or device.
+their own, signed with this machine's debug key, so a development or
+acceptance build never replaces the Release app on an emulator or device.
 
 | Path                     | What it is                                                                                                                                                                                                                        |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -50,7 +54,12 @@ clients/android/scripts/build.sh prepare
 
 writes the built-in platform UI into `build/assets/platform-ui` (built with
 the NSH release the app links, `mobile/native/nsh-sdk.json`, so its bytecode
-matches the engine) and the notices into `build/assets/notices`. Open
+matches the engine) and NSH's notice into `build/assets/notices`. The
+build adds the notice of every library the APK bundles: it lists the
+modules of the Release runtime classpath with the license their POM names,
+and fails on a license it does not know, so a new dependency never ships
+without one (all are Apache-2.0 today, whose text NSH's notice carries).
+Open
 `clients/android` in Android Studio, or run `clients/android/scripts/build.sh`
 to build the debug APK (`HATCH_ANDROID_VARIANT=release` builds Release). Run
 `prepare` again after changing the platform UI. The APKs hold the arm64 and
@@ -118,6 +127,16 @@ a sign-out. A web App session's cookies and storage are cleared when it
 ends; WebView keeps the profile itself until the process ends, so it is
 deleted at the next launch, once the first screen is up.
 
+On a tablet (a smallest width of 600 dp) the engine runs 6 Apps at a time,
+on a phone 3. A foldable opened into a tablet raises the limit at once;
+folding it back keeps the Apps that run (the activity keeps its engine
+through the change, as it does through a rotation). The engine tells the
+platform UI where the display folds (`hatch.host.window.changed`, from
+Jetpack WindowManager's `FoldingFeature`s mapped into the engine view's
+dp): over a vertical fold the UI keeps its tab bar, puts a section's list
+and its open item on either side, and opens an App beside the sections at
+the fold. A UI from before contract 1.7 gets no fold.
+
 The web view keeps a web App on its own pages: other pages of the instance
 are blocked and other sites open in the browser. A web App cannot choose or
 download files yet.
@@ -139,7 +158,86 @@ first) falls back to the built-in copy and is not downloaded again while
 the instance serves it and this build of the app runs. NSH records a
 package's build as it opens it, so a download is opened first in a
 throwaway copy of the trust store. Packages larger than 64 MiB are not
-downloaded.
+downloaded: the description's size is checked before the download, and
+the download stops reading past that.
+
+No answer is read whole without a limit, a failure's included: the host's
+own calls (sign-in, session, theme, the package's description) and the
+platform calls of the App runtime stop at 1 MiB, an App's package at the
+size of a 64 MiB package's stream, and `GetApp` (it lists every
+deployment of the App, which the platform keeps) and an App's own RPC and
+data answers at 32 MiB. An App's package larger than 64 MiB does not
+open (`incompatible_package`), and that build is not downloaded again
+until the App's live build changes; the platform accepts larger builds,
+and the iOS app takes them.
+
+## Signing a Release
+
+The Release key is the user's: it is never in the repository, and a
+Release build without it fails, naming what is missing. The build reads it
+from Gradle properties or from environment variables. Keep the passwords
+in `~/.gradle/gradle.properties` (readable by you alone) or in environment
+variables, not on the command line with `-P`, where they stay in the
+shell's history and show in `ps`. The keystore's path must be absolute:
+`~` is not expanded, and a relative path is read from `clients/android/app`.
+
+| Gradle property                          | Environment variable              | What it is                                        |
+| ---------------------------------------- | --------------------------------- | ------------------------------------------------- |
+| `hatch.android.release.keystore`         | `HATCH_ANDROID_KEYSTORE`          | The keystore file's path.                         |
+| `hatch.android.release.keystorePassword` | `HATCH_ANDROID_KEYSTORE_PASSWORD` | Its password.                                     |
+| `hatch.android.release.keyAlias`         | `HATCH_ANDROID_KEY_ALIAS`         | The key's alias in it.                            |
+| `hatch.android.release.keyPassword`      | `HATCH_ANDROID_KEY_PASSWORD`      | The key's password; the keystore's when left out. |
+
+Create the key once, outside the repository (`keytool` asks for the
+password):
+
+```bash
+keytool -genkeypair -keystore ~/hatch-android-release.p12 -storetype PKCS12 -alias hatch-release -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Hatch"
+```
+
+then name it in `~/.gradle/gradle.properties`, with your home directory's
+full path:
+
+```properties
+hatch.android.release.keystore=/Users/you/hatch-android-release.p12
+hatch.android.release.keystorePassword=…
+hatch.android.release.keyAlias=hatch-release
+```
+
+Back the keystore and its password up somewhere safe. Android installs an
+update only when it is signed with the same key: with the key lost, the
+next Release cannot update the app on any device, and every user has to
+uninstall it (losing what it saved on the device) to install the new one.
+Anyone who holds the key can sign an update the devices take.
+
+`-Phatch.android.release.unsigned=true` builds an unsigned Release APK
+instead (`app-release-unsigned.apk`), which no device installs; CI builds
+Release that way, since it holds no key.
+
+## Before Release replaces the Expo app
+
+- Push: no channel yet (see above).
+- Signing out of the Expo app: users sign out in the Expo app before they
+  uninstall it, since this app cannot revoke the Expo app's sessions (see
+  above). Tell them so when the Release goes out.
+- Camera capture, and choosing or downloading files in a web App.
+- The real devices below.
+
+The client has run on emulators only (Android 17, arm64: a phone, and a
+foldable with its fold in the middle). Still to check on real devices:
+
+- a phone on the oldest supported Android (8.0, API 26) and a 32-bit ARM
+  one (`armeabi-v7a`): the engine, WebView and the Keystore;
+- a device whose Keystore is in StrongBox, and one restored from another
+  device's backup (the app's data is excluded, so it must start signed out);
+- a foldable (book style, and a flip phone whose fold runs across) folded
+  and unfolded with Apps open, and a tablet;
+- an instance on the local network from Android 17 (the nearby devices
+  permission) and over a VPN;
+- a device from another maker than Google, whose WebView may be older;
+- a Release signed with the Release key installed beside the Expo app:
+  both open, Android asks which one opens a `hatch:` link, and signing out
+  in the Expo app before uninstalling it revokes its session on the instance.
 
 ## Tests
 

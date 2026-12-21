@@ -81,7 +81,14 @@ class InstanceClient(private val http: Http) {
         }
 
     private fun post(url: String, headers: Map<String, String>, body: Any?, timeout: Long = REQUEST_TIMEOUT) =
-        HttpRequest("POST", url, headers, Json.stringify(body).toByteArray(), timeoutMillis = timeout)
+        HttpRequest(
+            "POST",
+            url,
+            headers,
+            Json.stringify(body).toByteArray(),
+            timeoutMillis = timeout,
+            maxBodyBytes = PlatformClient.MAX_SMALL_BODY,
+        )
 
     /** An anonymous `AuthService.GetStatus` must be refused with HTTP 401 and Connect's `unauthenticated`. */
     suspend fun probe(origin: String): Probe {
@@ -172,6 +179,7 @@ class InstanceClient(private val http: Http) {
                     mapOf("content-type" to "application/connect+json", "connect-protocol-version" to "1") + bearer(token),
                     PlatformClient.envelope(Json.stringify(mapOf("descriptionOnly" to true)).toByteArray()),
                     timeoutMillis = REQUEST_TIMEOUT,
+                    maxBodyBytes = PlatformClient.MAX_SMALL_BODY,
                 )
             ) ?: return null
         if (response.status !in 200..299) return null
@@ -184,7 +192,16 @@ class InstanceClient(private val http: Http) {
     /** The user's theme as NSH draws it: the `theme` of the instance's `/api/theme/native`, read with the token. */
     suspend fun theme(origin: String, token: String): Map<String, Any?>? {
         val response =
-            send(HttpRequest("GET", "$origin/api/theme/native", bearer(token), null, timeoutMillis = REQUEST_TIMEOUT))
+            send(
+                HttpRequest(
+                    "GET",
+                    "$origin/api/theme/native",
+                    bearer(token),
+                    null,
+                    timeoutMillis = REQUEST_TIMEOUT,
+                    maxBodyBytes = PlatformClient.MAX_SMALL_BODY,
+                )
+            )
                 ?: return null
         if (response.status !in 200..299) return null
         val theme = obj(response)?.get("theme") as? Map<*, *> ?: return null

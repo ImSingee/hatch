@@ -25,7 +25,17 @@ class RunLedger(limit: Int, backgroundMinutes: Int = DEFAULT_BACKGROUND_MINUTES)
         const val DEFAULT_BACKGROUND_MINUTES = 5
     }
 
-    val limit = maxOf(1, limit)
+    var limit = maxOf(1, limit)
+        private set
+
+    /**
+     * Raises the limit to [limit] (a foldable opened into a tablet), never
+     * lowers it: folding back stops none of the Apps it runs, since the
+     * device's memory did not change.
+     */
+    fun raiseLimit(limit: Int) {
+        this.limit = maxOf(this.limit, limit)
+    }
     var backgroundTimeoutMillis = maxOf(1, backgroundMinutes) * 60_000L
         private set
 
