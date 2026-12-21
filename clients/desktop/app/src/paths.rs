@@ -175,10 +175,6 @@ impl Paths {
     pub fn app_packages_root(&self) -> PathBuf {
         self.root.join("apps").join("packages")
     }
-    /// The App engines' caches, one directory per storage name.
-    pub fn app_cache_root(&self) -> PathBuf {
-        self.root.join("apps").join("cache")
-    }
     fn instances_storage(&self) -> PathBuf {
         self.root.join("ui").join("instances")
     }
@@ -216,7 +212,6 @@ impl Paths {
             self.trust_root(),
             self.app_data_root(),
             self.app_packages_root(),
-            self.app_cache_root(),
         ] {
             hatch_desktop_core::ui_packages::sweep(&root, &keep);
         }

@@ -119,11 +119,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         Duration::from_secs(5),
     );
     let root = paths.root().to_owned();
-    let (app_data, app_packages, app_cache) = (
-        paths.app_data_root(),
-        paths.app_packages_root(),
-        paths.app_cache_root(),
-    );
+    let (app_data, app_packages) = (paths.app_data_root(), paths.app_packages_root());
     let host = Host::new(
         DesktopShell::new(paths, smoke.clone()),
         instances,
@@ -141,7 +137,6 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
             runner,
             data: app_data,
             packages: app_packages,
-            cache: app_cache,
         });
     }
     let mut code = platform::run(host);

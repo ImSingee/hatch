@@ -567,13 +567,15 @@ when its engine stops for another: the picker, another instance), and
 capability yet. A `native` App's package opens in the instance's one NSH
 trust store, verified outside the lock that store's writes take; its
 engine gets a 96 MB JS heap, a channel that answers only the App's
-bridge, and storage of the signed-in account's own
-(`apps/data/<instance>/accounts/<account>/<App id>`, the account named by
-its user id's SHA-256). A `web` App gets a `WKWebView` with a store
+bridge, and `Storage` and NSH's caches of the signed-in account's own
+(`apps/data/<instance>/accounts/<account>/<App id>` and `.cache` beside
+them, the account named by its user id's SHA-256). A `web` App gets a `WKWebView` with a store
 nothing keeps (`nonPersistentDataStore`), signs in with a handoff of its
 own (it POSTs the ticket) and loads the App's page with
 `platform=macos`. A runner that ends before its start finished never
-becomes a session: the open answers `package_unavailable`. A session
+becomes a session: the open answers `package_unavailable`, as it does when
+a start has not finished within 60 seconds (a web App's page that never
+reached the App), and what the runner made is stopped. A session
 shows in the `HatchAppSurface` the UI attached it to last; a surface that
 goes away only takes its view out of the window, and a session counts as
 on screen while a surface shows it. Signing out keeps the order of

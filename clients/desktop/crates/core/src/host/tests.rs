@@ -194,6 +194,14 @@ fn hello_names_what_each_engine_may_ask() {
             .unwrap()
             .contains(&json!("instances.choose"))
     );
+    // A shell that runs no App (Windows for now) lists no App call.
+    assert!(
+        !caps
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|cap| cap.as_str().unwrap().starts_with("apps."))
+    );
 }
 
 #[test]
@@ -1794,7 +1802,6 @@ mod apps {
             runner: runner.clone(),
             data: root.join("apps/data"),
             packages: root.join("apps/packages"),
-            cache: root.join("apps/cache"),
         });
         host.launch();
         let fixture = Fixture {
@@ -1895,6 +1902,12 @@ mod apps {
         let (mine, theirs) = (saved_file(&w, "u1"), saved_file(&w, "u2"));
         save(&mine);
         save(&theirs);
+        // NSH's caches for the account's Apps are in its directory, so the
+        // one rename takes what they fetched with its session too.
+        let cache = f.host.apps_of(engine).unwrap().account().cache.clone();
+        assert!(cache.starts_with(app_data::account_dir(&w.data, &w.storage, "u1")));
+        let cached = cache.join("fetched");
+        save(&cached);
         let gate = Gate::new();
         w.stub.route(
             "POST /api/auth/sign-out",
@@ -1920,7 +1933,7 @@ mod apps {
                 json!({ "sessionId": session, "reason": "signed_out" })
             )]
         );
-        assert!(!mine.exists() && !theirs.exists());
+        assert!(!mine.exists() && !theirs.exists() && !cached.exists());
         assert_eq!(forgotten(&w).len(), 1);
         assert_eq!(
             f.call(engine, SESSION_GET, Value::Null).unwrap(),
@@ -1931,9 +1944,16 @@ mod apps {
             OpenFailure::PACKAGE_UNAVAILABLE
         );
         assert!(f.shell.sent(SESSION_CHANGED).is_empty());
-        // A picker started meanwhile cannot go back to the instance.
+        // A screen rebuilt meanwhile (a refresh that found the package
+        // revoked) starts the picker, which cannot go back to the instance.
         sign_in_routes(&w.stub, 1);
-        f.call(engine, INSTANCES_CHOOSE, Value::Null).unwrap();
+        assert!(f.host.start_from(
+            Some(engine),
+            Role::SignedIn {
+                origin: w.origin.clone()
+            }
+        ));
+        assert_eq!(f.shell.last_start().role, Role::Picker);
         let picker = f.engine();
         let select = f
             .call(picker, INSTANCES_SELECT, json!({ "origin": w.origin }))
@@ -1949,6 +1969,7 @@ mod apps {
         let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
         assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
         assert_eq!(f.shell.sent(SESSION_CHANGED), vec![(engine, Value::Null)]);
+        assert_eq!(f.engine(), picker);
         f.wait_until("what moved aside is deleted", |_| forgotten(&w).is_empty());
         // Signed out on the next run too.
         let mut next =

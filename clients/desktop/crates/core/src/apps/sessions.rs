@@ -22,6 +22,12 @@ use crate::instance::Instances;
 /// The JS heap of an App's engine, as on iOS (`EngineSetup`).
 pub const NATIVE_HEAP_BYTES: usize = 96 * 1024 * 1024;
 
+/// How long a runner has to start a session once its package or handoff
+/// is in hand (a web App's page to load): within the two minutes the UI
+/// waits for `apps.open`. A start that never ends would keep the App's
+/// place, and every later open of it, taken.
+pub const START_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Why the host ended a session (`apps.closed`'s `reason`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ended {
@@ -142,6 +148,8 @@ pub struct AppSessions {
     state: Mutex<State>,
     ended: AtomicBool,
     wake: Notify,
+    /// [`START_DEADLINE`], shorter in tests.
+    start_deadline: std::sync::atomic::AtomicU64,
 }
 
 fn random_suffix() -> String {
@@ -174,6 +182,7 @@ impl AppSessions {
             }),
             ended: AtomicBool::new(false),
             wake: Notify::new(),
+            start_deadline: (START_DEADLINE.as_millis() as u64).into(),
         });
         runtime.spawn(Self::read_background_minutes(Arc::downgrade(&sessions)));
         runtime.spawn(Self::stop_waiting(Arc::downgrade(&sessions)));
@@ -288,7 +297,7 @@ impl AppSessions {
                         let _ = tx.send(result);
                     }),
                 );
-                self.started(&session, rx.await).await
+                self.started(&session, self.wait_start(rx).await).await
             }
             Runtime::Web => {
                 let answer = self
@@ -325,7 +334,7 @@ impl AppSessions {
                         let _ = tx.send(result);
                     }),
                 );
-                self.started(&session, rx.await).await
+                self.started(&session, self.wait_start(rx).await).await
             }
         }
     }
@@ -381,6 +390,33 @@ impl AppSessions {
         }
         self.wake.notify_one();
         Ok(session)
+    }
+
+    /// The runner's answer to a start, or a failure once
+    /// [`START_DEADLINE`] passed without one.
+    async fn wait_start(
+        &self,
+        rx: tokio::sync::oneshot::Receiver<Result<(), OpenFailure>>,
+    ) -> Result<Result<(), OpenFailure>, tokio::sync::oneshot::error::RecvError> {
+        let deadline = std::time::Duration::from_millis(self.start_deadline.load(Ordering::SeqCst));
+        match tokio::time::timeout(deadline, rx).await {
+            Ok(result) => result,
+            Err(_) => Ok(Err(OpenFailure::new(
+                OpenFailure::PACKAGE_UNAVAILABLE,
+                "The App did not start in time.",
+            ))),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn account(&self) -> &Account {
+        &self.account
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_start_deadline(&self, deadline: std::time::Duration) {
+        self.start_deadline
+            .store(deadline.as_millis() as u64, Ordering::SeqCst);
     }
 
     /// The start of `session` ended with `result`: it runs, unless the
@@ -691,10 +727,16 @@ mod tests {
         fn unauthorized(&self) {}
     }
 
-    /// A start that ends after the engine signed out never becomes a
-    /// session: it is stopped, and the open answers as signed out.
-    #[test]
-    fn a_start_that_ends_after_the_sign_out_is_stopped() {
+    struct Fixture {
+        sessions: Arc<AppSessions>,
+        runner: Arc<HeldRunner>,
+        runtime: tokio::runtime::Runtime,
+        _stub: StubInstance,
+        _dir: tempfile::TempDir,
+    }
+
+    /// Sessions signed in to a stub instance serving web App `notes`.
+    fn fixture() -> Fixture {
         let stub = StubInstance::start();
         let origin = stub.origin();
         stub.route(
@@ -740,6 +782,35 @@ mod tests {
             runner.clone(),
             events.clone(),
         );
+        Fixture {
+            sessions,
+            runner,
+            runtime,
+            _stub: stub,
+            _dir: dir,
+        }
+    }
+
+    /// A start the runner never ends gives up the App's place in time,
+    /// and stops what the runner made.
+    #[test]
+    fn a_start_that_never_ends_is_given_up() {
+        let fx = fixture();
+        fx.sessions.set_start_deadline(Duration::from_millis(200));
+        let request = OpenRequest::read(&json!({ "appId": "notes" })).unwrap();
+        let answer = fx.runtime.block_on(fx.sessions.open(request));
+        assert_eq!(answer["error"]["code"], OpenFailure::PACKAGE_UNAVAILABLE);
+        let (session, _never) = fx.runner.starts.lock().unwrap().pop().unwrap();
+        assert!(fx.runner.stopped.lock().unwrap().contains(&session));
+        assert!(fx.sessions.sessions().is_empty());
+    }
+
+    /// A start that ends after the engine signed out never becomes a
+    /// session: it is stopped, and the open answers as signed out.
+    #[test]
+    fn a_start_that_ends_after_the_sign_out_is_stopped() {
+        let fx = fixture();
+        let (sessions, runner, runtime) = (&fx.sessions, &fx.runner, &fx.runtime);
         let request = OpenRequest::read(&json!({ "appId": "notes", "surface": "app" })).unwrap();
         let (tx, rx) = mpsc::channel();
         {

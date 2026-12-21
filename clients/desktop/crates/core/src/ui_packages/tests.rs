@@ -690,3 +690,30 @@ fn a_download_that_turns_out_too_large_is_refused() {
         assert_eq!(packages.refused(KEY), vec!["d".repeat(64)], "{streamed:?}");
     }
 }
+
+/// Trust material an App's open applies wakes the running package's check
+/// when it changed (a newer revocation list), and not when it is the same.
+#[test]
+fn new_trust_material_wakes_the_running_check_and_the_same_does_not() {
+    let root = tempfile::tempdir().unwrap();
+    let packages = packages(root.path());
+    let keys = Keys::new();
+    let woken = |packages: &PlatformUiPackages| {
+        block_on(async {
+            tokio::time::timeout(
+                Duration::from_millis(50),
+                packages.trust_changed().notified(),
+            )
+            .await
+            .is_ok()
+        })
+    };
+    packages.apply(KEY, &keys.trust(None)).unwrap();
+    assert!(woken(&packages));
+    packages.apply(KEY, &keys.trust(None)).unwrap();
+    assert!(!woken(&packages));
+    packages
+        .apply(KEY, &keys.trust(Some(keys.revoke(1, &["00"]))))
+        .unwrap();
+    assert!(woken(&packages));
+}

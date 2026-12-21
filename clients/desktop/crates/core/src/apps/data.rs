@@ -9,8 +9,14 @@ use std::path::{Path, PathBuf};
 const ACCOUNTS: &str = "accounts";
 const FORGOTTEN: &str = "accounts-forgotten-";
 
+/// Where NSH caches what an account's Apps fetched (in the account's
+/// directory, so a sign-out's one rename takes it too): a name no App id
+/// takes ([`super::is_app_id`]).
+pub const CACHE: &str = ".cache";
+
 /// The directory of the account `user_id` signs in as on the instance
-/// whose storage name is `storage`: its Apps' storage, `<App id>/` each.
+/// whose storage name is `storage`: its Apps' storage, `<App id>/` each,
+/// and NSH's caches for them ([`CACHE`]).
 /// Named by the id's SHA-256, so no id names a path of its own.
 pub fn account_dir(root: &Path, storage: &str, user_id: &str) -> PathBuf {
     let account: String = Sha256::digest(user_id.as_bytes())

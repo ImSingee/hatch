@@ -132,7 +132,7 @@ system's certificate roots.
 On macOS a signed-in engine opens Apps (`apps.open`, `apps.attach`,
 `apps.close`): a `native` App in an NSH engine of its own, its package
 verified in the instance's trust store and cached under `apps/packages/`,
-its storage under `apps/data/<instance>/accounts/<account>/`; a `web` App
+its storage and NSH's caches under `apps/data/<instance>/accounts/<account>/`; a `web` App
 in a `WKWebView` whose store nothing keeps, signed in with a handoff of
 its own. Up to 12 run at once. Signing out ends them and moves what they
 saved aside before the session is revoked, then deletes it; a launch

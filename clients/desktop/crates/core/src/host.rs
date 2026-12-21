@@ -102,8 +102,6 @@ pub struct HostApps {
     pub data: PathBuf,
     /// The instances' App packages: `<instance storage>/<App id>/` each.
     pub packages: PathBuf,
-    /// The App engines' caches: `<instance storage>/` each.
-    pub cache: PathBuf,
 }
 
 /// How the host names itself in `hello`.
@@ -375,6 +373,16 @@ impl<S: Shell> Host<S> {
             if from.is_some_and(|from| state.engine.as_ref().map(|(id, _)| *id) != Some(from)) {
                 return false;
             }
+            // An engine rebuilt while its instance signs out (a refresh
+            // that found the package revoked) starts the picker: the
+            // sign-out's own start would no longer find the engine it
+            // replaces.
+            let role = match role {
+                Role::SignedIn { origin } if state.signing_out.as_deref() == Some(&origin) => {
+                    Role::Picker
+                }
+                role => role,
+            };
             let storage = match &role {
                 Role::Picker => None,
                 Role::SignedIn { origin } => match state.store.storage(origin) {
@@ -998,11 +1006,12 @@ impl<S: Shell> Host<S> {
         let session = state.store.session(origin)?;
         let storage = state.store.storage(origin)?;
         let cache = self.packages.as_ref()?.cache.clone();
+        let account_dir = app_data::account_dir(&apps.data, &storage, &session.user.id);
         let account = Account {
             origin: origin.to_owned(),
             token: session.token.clone(),
-            storage: app_data::account_dir(&apps.data, &storage, &session.user.id),
-            cache: apps.cache.join(&storage),
+            cache: account_dir.join(app_data::CACHE),
+            storage: account_dir,
             platform: self.info.platform.clone(),
         };
         let events = Arc::new(EngineEvents {
@@ -1231,11 +1240,10 @@ impl<S: Shell> Host<S> {
             if let Some(packages) = &self.packages {
                 packages.cache.remove(&storage);
             }
-            // What its Apps saved, their packages and their caches; what
+            // What its Apps saved and cached, and their packages; what
             // stays is deleted at the next start, named by no entry.
             if let Some(apps) = self.apps.get() {
-                let dirs =
-                    [&apps.data, &apps.packages, &apps.cache].map(|root| root.join(&storage));
+                let dirs = [&apps.data, &apps.packages].map(|root| root.join(&storage));
                 self.runtime.spawn_blocking(move || {
                     for dir in dirs {
                         app_data::delete(&dir);
