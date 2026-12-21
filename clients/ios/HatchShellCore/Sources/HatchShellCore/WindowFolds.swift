@@ -115,7 +115,11 @@ public enum WindowFolds {
         /// listen, and the event would only wait in the engine).
         public mutating func hello(contractMinor: Int?) -> [String: Any]? {
             listening = (contractMinor ?? 0) >= WindowFolds.contractMinor
-            return listening ? payload : nil
+            guard listening else { return nil }
+            // What it is told before the first read: no folds, which a read
+            // of none then does not repeat.
+            if folds == nil { folds = [] }
+            return payload
         }
 
         /// The engine stopped: the next one hears nothing until its `hello`.

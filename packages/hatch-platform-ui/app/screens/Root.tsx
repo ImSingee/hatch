@@ -71,7 +71,9 @@ function oncePerToken(report: (token: string) => void) {
 }
 
 /** `make()` the first time `get` is called, the same value after; `made`
- * without making it. */
+ * without making it. `made` is not a signal: a computation that reads it
+ * does not run again when the value is made, so it must also read a
+ * signal that changes only after the value exists. */
 function lazily<T>(make: () => T): { get: () => T; made: () => T | null } {
   let value: T | null = null;
   return {
@@ -241,11 +243,15 @@ function Signed(props: {
   });
   const appsOf = apps.get;
   cleanup(() => apps.made()?.state.dispose());
+  // `besideId` is set only once the Apps' state is made (`open` makes it
+  // first; `close` belongs to it), so while it names an App, `apps.made()`
+  // is that state; the computations below read `besideId` and see it.
   const beside: BesideControl = {
     appId: besideId,
     open: (app) => {
+      const { state } = appsOf();
       besideId.set(app.id);
-      appsOf().state.open(app);
+      state.open(app);
     },
     clear: () => besideId.set(null),
     room: () => besideSplit(props.width(), props.fold()) !== null,

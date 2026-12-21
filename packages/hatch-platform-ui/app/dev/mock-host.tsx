@@ -78,6 +78,10 @@ function devFold(): WindowChangedEvent {
   }
 }
 
+/** The engines the folds were reported to: once each, however many times
+ * the UI connects (a mock host is made for each `connect`). */
+const foldsReported = new WeakSet<DevEngine>();
+
 /** How long the stand-in widget takes to start, and to refresh. */
 const WIDGET_START_MS = 400;
 const WIDGET_REFRESH_MS = 700;
@@ -247,9 +251,12 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
     },
     window: {
       onChanged(listener) {
-        // Once the UI listens, as a host reports the folds after `hello`;
-        // `nsh run` reloads the harness when `pnpm platform-ui:fold`
-        // changes them.
+        // Once per engine, as a host reports the folds after the first
+        // `hello` and NSH keeps the event for the first listener: one after
+        // that hears only changes. `nsh run` reloads the harness, a new
+        // engine, when `pnpm platform-ui:fold` changes the fold.
+        if (foldsReported.has(engine)) return () => undefined;
+        foldsReported.add(engine);
         const event = devFold();
         void Promise.resolve().then(() => listener(event));
         return () => undefined;

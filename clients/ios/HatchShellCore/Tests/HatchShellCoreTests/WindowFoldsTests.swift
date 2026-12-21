@@ -49,7 +49,6 @@ final class WindowFoldsTests: XCTestCase {
         var reporter = WindowFolds.Reporter()
         XCTAssertNotNil(reporter.hello(contractMinor: 7))
         let flat = WindowFolds.Region(x: 415, y: 0, width: 20, height: 900, active: false)
-        XCTAssertTrue(reporter.read([]).changed)
         XCTAssertFalse(reporter.read([]).changed)
         XCTAssertNotNil(reporter.read([flat]).send)
         XCTAssertNil(reporter.read([flat]).send)
@@ -86,6 +85,7 @@ final class WindowFoldsTests: XCTestCase {
         // A hello before any read reports no folds yet; the first read sends.
         var fresh = WindowFolds.Reporter()
         XCTAssertTrue(folds(fresh.hello(contractMinor: 8) ?? ["folds": [1]]).isEmpty)
+        XCTAssertNil(fresh.read([]).send)
         XCTAssertNotNil(fresh.read([flat]).send)
     }
 

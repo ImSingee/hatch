@@ -553,6 +553,38 @@ const attached = (app: App, sessionId: string) =>
     .filter((call) => call.sessionId === sessionId)
     .map((call) => call.viewId);
 
+test('lays out around a fold the host reported before the UI listened', async () => {
+  // The host reports the folds after `hello`; NSH keeps the event until
+  // the UI listens. Here the first `hello` fails, so the fold comes while
+  // nothing listens, and the UI hears it once it connects.
+  const options = host(['window']);
+  const handlers = options!.handlers!;
+  const answer = handlers['hatch.host.hello'];
+  let hellos = 0;
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 800,
+    height: 900,
+    network: network(),
+    host: {
+      handlers: {
+        ...handlers,
+        'hatch.host.hello': () => {
+          hellos += 1;
+          if (hellos === 1) throw new Error('not yet');
+          return answer;
+        },
+      },
+    },
+  });
+  await app.waitFor('text:Try again');
+  await app.host.send('hatch.host.window.changed', fold(430, 20));
+  await app.press('text:Try again');
+  await app.waitFor('label:Apps');
+  // 800 points would have a sidebar; over the fold, the tab bar.
+  await app.waitUntil(() => app.layout('label:Apps')!.y > 700);
+});
+
 test('puts the list and the App on either side of the fold the host reports', async () => {
   const handlers = {
     'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
