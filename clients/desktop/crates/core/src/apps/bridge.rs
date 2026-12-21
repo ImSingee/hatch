@@ -523,10 +523,10 @@ impl Bridge {
         };
         let status = response.status().as_u16();
         if request.endpoint == Endpoint::DataEvents && (200..300).contains(&status) {
-            return (
-                status,
-                json!({ "ok": true, "events": read_events(response).await }),
-            );
+            return match read_events(response).await {
+                Ok(events) => (status, json!({ "ok": true, "events": events })),
+                Err(why) => (status, unavailable(why)),
+            };
         }
         let headers: Vec<(String, String)> = response
             .headers()
@@ -548,11 +548,12 @@ impl Bridge {
     }
 }
 
-/// Reads a change stream until its first events, or "none" after the wait.
-async fn read_events(mut response: reqwest::Response) -> Vec<Value> {
+/// Reads a change stream until its first events, or "none" after the wait;
+/// why the stream broke off before any.
+async fn read_events(mut response: reqwest::Response) -> Result<Vec<Value>, String> {
     let mut text = String::new();
     let wait = tokio::time::timeout(DATA_EVENTS_WAIT, async {
-        while let Ok(Some(chunk)) = response.chunk().await {
+        while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
             text.push_str(&String::from_utf8_lossy(&chunk));
             if text.len() > MAX_ANSWER {
                 break;
@@ -561,13 +562,13 @@ async fn read_events(mut response: reqwest::Response) -> Vec<Value> {
             if let Some(end) = text.rfind("\n\n") {
                 let events = parse_events(&text[..end + 2]);
                 if !events.is_empty() {
-                    return events;
+                    return Ok(events);
                 }
             }
         }
-        Vec::new()
+        Ok(Vec::new())
     });
-    wait.await.unwrap_or_default()
+    wait.await.unwrap_or_else(|_| Ok(Vec::new()))
 }
 
 #[cfg(test)]
@@ -714,6 +715,42 @@ mod tests {
                 "event: change\nid: 7\ndata: {}\n\nevent: reset\ndata: {}\n\n"
             ),
             json!({ "ok": true, "events": [{ "revision": 7, "reset": false }, { "reset": true }] })
+        );
+    }
+
+    /// A change stream that breaks off before any event is a failure the
+    /// SDK backs off from, not "nothing changed".
+    #[test]
+    fn a_change_stream_that_breaks_off_is_unavailable() {
+        use crate::test_server::{Reply, StubInstance};
+        struct Shell;
+        impl BridgeShell for Shell {
+            fn theme(&self, _: Box<dyn FnOnce(Option<Value>) + Send>) {}
+            fn unauthorized(&self) {}
+            fn deployment_stale(&self) {}
+        }
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let stub = StubInstance::start();
+        let bridge = Bridge::new(
+            scope(),
+            stub.origin(),
+            "sample-token".into(),
+            reqwest::Client::new(),
+            runtime.handle().clone(),
+            Arc::new(Shell),
+        );
+        let request = instance("hatch.data.events", json!({ "table": "t", "since": 1 }));
+        let route = format!("GET {}", request.path.split('?').next().unwrap());
+        let quiet = Reply::bytes(200, "text/event-stream", b": hello\n\n".to_vec());
+        stub.route(&route, quiet.clone());
+        assert_eq!(
+            runtime.block_on(bridge.send(request.clone())).1,
+            json!({ "ok": true, "events": [] })
+        );
+        stub.route(&route, quiet.cut_short());
+        assert_eq!(
+            runtime.block_on(bridge.send(request)).1["code"],
+            "unavailable"
         );
     }
 }

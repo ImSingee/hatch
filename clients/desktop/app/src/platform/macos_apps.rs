@@ -319,14 +319,19 @@ impl Drop for Surface {
 }
 
 /// Shows in view `id`'s surface the session attached to it, once both are
-/// there.
+/// there. Until the surface is, the session leaves the view it was in.
 fn mount(id: &str) {
     let found = APPS.with_borrow(|apps| {
-        let container = apps.surfaces.get(id)?.clone();
         let session = apps.shows.get(id)?;
-        Some((container, apps.sessions.get(session)?.view()))
+        let view = apps.sessions.get(session)?.view();
+        Some((apps.surfaces.get(id).cloned(), view))
     });
     let Some((container, view)) = found else {
+        return;
+    };
+    let Some(container) = container else {
+        view.removeFromSuperview();
+        report_visible();
         return;
     };
     // SAFETY: AppKit's superview, read on the main thread.
@@ -440,9 +445,16 @@ define_class!(
             decide: &block2::Block<dyn Fn(isize)>,
         ) {
             // SAFETY: WebKit's documented WKNavigationAction.
+            let frame: Option<Retained<AnyObject>> = unsafe { msg_send![action, targetFrame] };
+            let Some(frame) = frame else {
+                // A new window: it goes on to `createWebView`, which opens
+                // it outside the app and never in this view.
+                decide.call((1,));
+                return;
+            };
+            // SAFETY: as above.
             let (top, url, kind) = unsafe {
-                let frame: Option<Retained<AnyObject>> = msg_send![action, targetFrame];
-                let top = frame.is_none_or(|f| msg_send![&*f, isMainFrame]);
+                let top: bool = msg_send![&*frame, isMainFrame];
                 let kind: isize = msg_send![action, navigationType];
                 let request: Retained<AnyObject> = msg_send![action, request];
                 let url: Option<Retained<NSURL>> = msg_send![&request, URL];
@@ -638,6 +650,12 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
         let store: Retained<AnyObject> =
             msg_send![class(c"WKWebsiteDataStore"), nonPersistentDataStore];
         let _: () = msg_send![&config, setWebsiteDataStore: &*store];
+        // Only a click opens a window (macOS lets scripts by default).
+        let preferences: Retained<AnyObject> = msg_send![&config, preferences];
+        let _: () = msg_send![
+            &preferences,
+            setJavaScriptCanOpenWindowsAutomatically: false
+        ];
         let alloc: Allocated<AnyObject> = msg_send![class(c"WKWebView"), alloc];
         let web: Retained<AnyObject> =
             msg_send![alloc, initWithFrame: NSRect::ZERO, configuration: &*config];

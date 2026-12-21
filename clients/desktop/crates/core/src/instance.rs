@@ -531,11 +531,15 @@ impl Instances {
             .await
             .map_err(|e| RpcError::unavailable(e.to_string()))?;
         let status = response.status().as_u16();
-        let answer = small_json(response).await;
         if (200..300).contains(&status) {
-            return Ok(answer);
+            // An answer that broke off or is not JSON says nothing about
+            // what was asked: never read as an empty one.
+            return small_body(response)
+                .await
+                .and_then(|body| serde_json::from_slice(&body).ok())
+                .ok_or_else(|| RpcError::unavailable("the instance's answer could not be read"));
         }
-        Err(RpcError::of(&answer, status))
+        Err(RpcError::of(&small_json(response).await, status))
     }
 
     /// The live package of App `id` (`AppService.GetAppPackage`): its
@@ -545,7 +549,8 @@ impl Instances {
         origin: &str,
         token: &str,
         id: &str,
-    ) -> Result<(crate::apps::AppPackageInfo, Vec<u8>), RpcError> {
+    ) -> Result<(crate::apps::AppPackageInfo, Vec<u8>), PackageError> {
+        let failed = |e: RpcError| PackageError::Transient(e.to_string());
         let response = self
             .client(origin)
             .post(rpc_url(origin, "AppService/GetAppPackage"))
@@ -556,16 +561,20 @@ impl Instances {
             .body(connect_envelope(&json!({ "id": id })))
             .send()
             .await
-            .map_err(|e| RpcError::unavailable(e.to_string()))?;
+            .map_err(|e| PackageError::Transient(e.to_string()))?;
         let status = response.status().as_u16();
         let body = body_up_to(response, MAX_PACKAGE_STREAM)
             .await
-            .map_err(|e| RpcError::unavailable(e.to_string()))?;
+            .map_err(|e| match e {
+                Body::TooLarge => PackageError::TooLarge(None),
+                Body::Failed(why) => PackageError::Transient(why),
+            })?;
         if !(200..300).contains(&status) {
             let error = serde_json::from_slice(&body).unwrap_or(Value::Null);
-            return Err(RpcError::of(&error, status));
+            return Err(failed(RpcError::of(&error, status)));
         }
-        let messages = read_connect_stream(&body).map_err(|error| RpcError::of(&error, status))?;
+        let messages =
+            read_connect_stream(&body).map_err(|error| failed(RpcError::of(&error, status)))?;
         let mut parts = messages.into_iter();
         let info = parts
             .next()
@@ -574,8 +583,11 @@ impl Instances {
                     .get("package")
                     .and_then(crate::apps::AppPackageInfo::read)
             })
-            .ok_or_else(|| RpcError::unavailable("the package stream had no description"))?;
-        let bytes = whole_package(parts, info.size, &info.sha256).map_err(RpcError::unavailable)?;
+            .ok_or_else(|| {
+                PackageError::Transient("the package stream had no description".into())
+            })?;
+        let bytes = whole_package(parts, info.size, &info.sha256)
+            .map_err(|why| package_refusal(why, &info.sha256))?;
         Ok((info, bytes))
     }
 }
@@ -618,7 +630,8 @@ pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, Value> {
     Ok(messages)
 }
 
-/// Why an instance gave no platform UI package.
+/// Why an instance gave no platform UI package, or no App's (never
+/// [`PackageError::Definite`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackageError {
     /// It has none for hosts (`PLATFORM_UI_UNAVAILABLE`), or it is older
@@ -719,18 +732,22 @@ fn assemble_package(messages: Vec<Value>) -> Result<(PackageInfo, Vec<u8>), Pack
         .next()
         .and_then(|first| first.get("package").and_then(PackageInfo::from_json))
         .ok_or_else(|| broken("the package stream had no description"))?;
-    let bytes = whole_package(parts, info.size, &info.sha256).map_err(|why| {
-        if why == TOO_LARGE {
-            PackageError::TooLarge(Some(info.sha256.clone()))
-        } else {
-            broken(why)
-        }
-    })?;
+    let bytes = whole_package(parts, info.size, &info.sha256)
+        .map_err(|why| package_refusal(why, &info.sha256))?;
     Ok((info, bytes))
 }
 
 /// Why [`whole_package`] refuses a package larger than [`MAX_PACKAGE`].
 const TOO_LARGE: &str = "the package is too large";
+
+/// Why [`whole_package`] refused the package of digest `sha256`.
+fn package_refusal(why: &str, sha256: &str) -> PackageError {
+    if why == TOO_LARGE {
+        PackageError::TooLarge(Some(sha256.to_owned()))
+    } else {
+        PackageError::Transient(why.to_owned())
+    }
+}
 
 /// A package's bytes from its stream's base64 chunks, checked against the
 /// size and SHA-256 its description gave.

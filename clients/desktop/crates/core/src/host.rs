@@ -880,9 +880,10 @@ impl<S: Shell> Host<S> {
         self.runtime.spawn(async move {
             // ...and has stopped: a stopping engine writes back what it
             // saved, which would put the directory back after the rename.
-            if let Some(sessions) = sessions {
-                sessions.settled().await;
-            }
+            let settled = match sessions {
+                Some(sessions) => sessions.settled().await,
+                None => true,
+            };
             // The list says signed out before anything moves aside: an app
             // that stops from here comes back signed out, and its launch
             // moves aside what is left ([`Self::launch`]), so it is never
@@ -920,8 +921,15 @@ impl<S: Shell> Host<S> {
                 Some(revoked)
             };
             // 3. What Apps saved for the instance (every account's) moves
-            // aside in one rename. A failure here never skips the rest.
+            // aside in one rename. A failure here never skips the rest. An
+            // engine that has not stopped may still write there: the data
+            // stays, and the next launch moves it, as for a sign-out that
+            // stopped here.
             let aside = match (host.apps.get(), &storage) {
+                (Some(_), Some(_)) if !settled => {
+                    log::warn!("hatch: {origin}'s App data stays until the next launch");
+                    None
+                }
                 (Some(apps), Some(storage)) => match app_data::move_aside(&apps.data, storage) {
                     Ok(aside) => aside,
                     Err(why) => {

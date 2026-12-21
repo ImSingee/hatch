@@ -63,6 +63,8 @@ pub struct Reply {
     /// Sends no length and keeps sending after `body` until the client
     /// hangs up (at most 10 s): an answer with no end in sight.
     endless: bool,
+    /// Announces more than `body` and hangs up after it.
+    cut_short: bool,
     gate: Option<Arc<Gate>>,
 }
 
@@ -82,6 +84,7 @@ impl Reply {
             headers: Vec::new(),
             body,
             endless: false,
+            cut_short: false,
             gate: None,
         }
     }
@@ -100,6 +103,11 @@ impl Reply {
 
     pub fn endless(mut self) -> Self {
         self.endless = true;
+        self
+    }
+
+    pub fn cut_short(mut self) -> Self {
+        self.cut_short = true;
         self
     }
 }
@@ -270,7 +278,8 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
         reply.status, reply.content_type,
     );
     if !reply.endless {
-        response.push_str(&format!("content-length: {}\r\n", reply.body.len()));
+        let length = reply.body.len() + usize::from(reply.cut_short);
+        response.push_str(&format!("content-length: {length}\r\n"));
     }
     for (name, value) in &reply.headers {
         response.push_str(&format!("{name}: {value}\r\n"));

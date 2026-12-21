@@ -176,6 +176,8 @@ pub struct AppSessions {
     ending: Notify,
     /// [`START_DEADLINE`], shorter in tests.
     start_deadline: std::sync::atomic::AtomicU64,
+    /// [`SETTLE_DEADLINE`], shorter in tests.
+    settle_deadline: std::sync::atomic::AtomicU64,
 }
 
 fn random_suffix() -> String {
@@ -212,6 +214,7 @@ impl AppSessions {
             settle: Notify::new(),
             ending: Notify::new(),
             start_deadline: (START_DEADLINE.as_millis() as u64).into(),
+            settle_deadline: (SETTLE_DEADLINE.as_millis() as u64).into(),
         });
         runtime.spawn(Self::read_background_minutes(Arc::downgrade(&sessions)));
         runtime.spawn(Self::stop_waiting(Arc::downgrade(&sessions)));
@@ -452,8 +455,10 @@ impl AppSessions {
     /// Once the sessions ended ([`Self::end_all`]): waits until no start
     /// is under way and the runner finished every stop, so the engines
     /// wrote back what they saved and nothing writes to their storage any
-    /// more. A sign-out moves the storage aside only then.
-    pub async fn settled(&self) {
+    /// more. A sign-out moves the storage aside only then: `false` when
+    /// the runner did not finish within [`SETTLE_DEADLINE`], and an engine
+    /// may still write.
+    pub async fn settled(&self) -> bool {
         loop {
             let finished = self.settle.notified();
             tokio::pin!(finished);
@@ -467,14 +472,24 @@ impl AppSessions {
         self.runner.settle(Box::new(move || {
             let _ = tx.send(());
         }));
-        if tokio::time::timeout(SETTLE_DEADLINE, rx).await.is_err() {
+        let deadline =
+            std::time::Duration::from_millis(self.settle_deadline.load(Ordering::SeqCst));
+        if tokio::time::timeout(deadline, rx).await.is_err() {
             log::warn!("hatch: the App engines did not stop in time");
+            return false;
         }
+        true
     }
 
     #[cfg(test)]
     pub(crate) fn account(&self) -> &Account {
         &self.account
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_settle_deadline(&self, deadline: std::time::Duration) {
+        self.settle_deadline
+            .store(deadline.as_millis() as u64, Ordering::SeqCst);
     }
 
     #[cfg(test)]

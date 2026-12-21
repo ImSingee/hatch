@@ -97,6 +97,9 @@ pub struct PlatformUiPackages {
 struct Shared {
     /// Each instance's material as this run last applied it.
     applied: HashMap<String, Applied>,
+    /// Instances whose material [`PlatformUiPackages::apply`] changed since
+    /// a refresh last checked the running package against it.
+    unchecked: HashSet<String>,
     /// Instances removed this run: nothing is written for them again.
     removed: HashSet<String>,
     /// The staging file and asset directory of each download being
@@ -247,6 +250,7 @@ impl PlatformUiPackages {
             .is_none_or(|before| !before.same_as(&applied));
         shared.applied.insert(key.to_owned(), applied.clone());
         if changed {
+            shared.unchecked.insert(key.to_owned());
             // A permit: a check under way when it changed runs once more.
             self.trust_changed.notify_one();
         }
@@ -430,6 +434,22 @@ impl PlatformUiPackages {
         None
     }
 
+    /// Whether the package `running` stops: refused against the material
+    /// applied, or it cannot be checked (its file is gone or damaged, the
+    /// store failed), which counts as revoked. One that cannot be checked
+    /// is dropped from the cache.
+    fn stops(&self, shared: &Shared, key: &str, running: &PackageInfo) -> bool {
+        let verdict = self.check(shared, key, running, false);
+        if verdict.is_none()
+            && self
+                .cached(key)
+                .is_some_and(|cached| cached.sha256 == running.sha256)
+        {
+            self.drop_cached(key);
+        }
+        verdict != Some(true)
+    }
+
     /// Whether the store and checks 3 to 5 still take the package of
     /// `info`; `None` when its file is gone or damaged, or the store could
     /// not be asked.
@@ -523,6 +543,19 @@ impl PlatformUiPackages {
         source: &impl Source,
         running: Option<&PackageInfo>,
     ) -> Result<Refreshed, String> {
+        // Material an App's open applied since the last check holds before
+        // the instance answers anything: a revocation it brought stops the
+        // package that runs, offline too.
+        {
+            let mut shared = self.lock();
+            if shared.unchecked.remove(key)
+                && !shared.removed.contains(key)
+                && let Some(running) = running
+                && self.stops(&shared, key, running)
+            {
+                return Ok(Refreshed::Revoked);
+            }
+        }
         // The description first: the instance creates its signing keys on
         // the first package request.
         let mut described = None;
@@ -574,20 +607,12 @@ impl PlatformUiPackages {
                 shared.applied.insert(key.to_owned(), applied.clone());
                 self.trust_in(&shared, key).save(&applied)
             });
+            shared.unchecked.remove(key);
             // Revocations, checked without the builds accepted since: a
             // newer build accepted after this one started does not stop it.
             // A package that runs and cannot be checked (its file is gone
             // or damaged, the store failed) counts as revoked.
-            let verdict = running.map(|running| self.check(&shared, key, running, false));
-            let revoked = verdict.is_some_and(|verdict| verdict != Some(true));
-            if verdict == Some(None)
-                && let Some(running) = running
-                && self
-                    .cached(key)
-                    .is_some_and(|cached| cached.sha256 == running.sha256)
-            {
-                self.drop_cached(key);
-            }
+            let revoked = running.is_some_and(|running| self.stops(&shared, key, running));
             let mut cached_refused = false;
             if let Some(cached) = self.cached(key) {
                 let passes = if Some(&cached.sha256) == running.map(|r| &r.sha256) {

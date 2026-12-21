@@ -410,15 +410,15 @@ host's side; the UI waits up to two minutes:
   in logs. Errors go in the answer because NSH's `host.call` passes only a
   message, under one fixed code, when a handler throws.
 
-| Code                   | When                                                                                                                                                |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `not_found`            | The instance has no such App for the signed-in user.                                                                                                |
-| `not_deployed`         | The App has no live deployment.                                                                                                                     |
-| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                              |
-| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                    |
-| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                    |
-| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android: 64 MiB). |
-| `too_many`             | The host runs as many App sessions as it allows (the desktop host runs 12).                                                                         |
+| Code                   | When                                                                                                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_found`            | The instance has no such App for the signed-in user.                                                                                                            |
+| `not_deployed`         | The App has no live deployment.                                                                                                                                 |
+| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                                          |
+| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                                |
+| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                                |
+| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android and desktop: 64 MiB). |
+| `too_many`             | The host runs as many App sessions as it allows (the desktop host runs 12).                                                                                     |
 
 There is no "grant needed" error. Native capability grants are not a
 condition of opening: the host grants NSH what the live deployment
@@ -613,7 +613,8 @@ on screen while a surface shows it that the person can see (a window on
 screen, not minimized or covered whole, no hidden view above it; checked
 as surfaces change and every second). Signing out keeps the order of
 "Signing out" below, and moves the Apps' data aside only once their
-engines stopped (a stopping NSH engine writes its storage back); the list
+engines stopped (a stopping NSH engine writes its storage back): when they
+have not within 10 seconds, the data stays for the next launch to move; the list
 says the instance is signed out before the Apps' data moves aside, so an app stopped on the way comes back signed
 out, and its launch moves aside and deletes what Apps saved for every
 instance signed out (one whose session expired keeps it for the next
@@ -1804,7 +1805,7 @@ applied, as it does for App packages. An App's open applies the instance's
 trust material to the same store: when it applies a newer revocation list
 or drops a root, the host checks the running package at once, or once
 more after a check under way, which may have read the trust before. The
-iOS host also checks it against the store on the device at once, so a
+iOS and desktop hosts also check it against the store on the device at once, so a
 revocation the App's open applied stops the package even when the
 instance does not answer the check that follows; a package it can no
 longer check there (its file was purged) stops too, as in a refresh.

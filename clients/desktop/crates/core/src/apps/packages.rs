@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use super::{AppDescription, AppPackageInfo, OpenFailure, is_app_id, nsh_app_id};
-use crate::instance::{Instances, RpcError};
+use super::{AppDescription, AppPackageInfo, OpenFailure, Runtime, is_app_id, nsh_app_id};
+use crate::instance::{Instances, PackageError};
 use crate::trust::{RuntimeTrust, Unverified};
 use crate::ui_packages::PlatformUiPackages;
 
@@ -24,7 +24,7 @@ pub trait AppSource: Send + Sync {
     fn download(
         &self,
         app_id: &str,
-    ) -> impl Future<Output = Result<(AppPackageInfo, Vec<u8>), String>> + Send;
+    ) -> impl Future<Output = Result<(AppPackageInfo, Vec<u8>), OpenFailure>> + Send;
 }
 
 /// A package opened in the trust store, and the deployment it came from.
@@ -113,7 +113,7 @@ impl AppPackages {
                 }
             }
         }
-        let (info, bytes) = source.download(app_id).await.map_err(unavailable)?;
+        let (info, bytes) = source.download(app_id).await?;
         if info.app_id != app_id || info.nsh_app_id != expected {
             return Err(OpenFailure::refused(&format!(
                 "the instance sent the package of {}",
@@ -128,6 +128,10 @@ impl AppPackages {
             if live.app_id != app_id
                 || live.deployment_id.as_deref() != Some(info.deployment_id.as_str())
             {
+                return Err(unavailable("The App changed while it opened. Try again."));
+            }
+            // Archived, or without a native frontend, since the first.
+            if live.runtime()? != Runtime::Native {
                 return Err(unavailable("The App changed while it opened. Try again."));
             }
             live
@@ -205,11 +209,16 @@ impl AppSource for InstanceAppSource<'_> {
     async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
         self.instances.runtime_trust(self.origin, self.token).await
     }
-    async fn download(&self, app_id: &str) -> Result<(AppPackageInfo, Vec<u8>), String> {
+    async fn download(&self, app_id: &str) -> Result<(AppPackageInfo, Vec<u8>), OpenFailure> {
         self.instances
             .app_package(self.origin, self.token, app_id)
             .await
-            .map_err(|e: RpcError| e.to_string())
+            .map_err(|why| match why {
+                PackageError::TooLarge(_) => {
+                    OpenFailure::new(OpenFailure::INCOMPATIBLE_PACKAGE, why.to_string())
+                }
+                why => unavailable(why),
+            })
     }
 }
 
@@ -249,16 +258,20 @@ mod tests {
         package: Mutex<(Vec<u8>, u64)>,
         downloads: Mutex<u32>,
         deployment: String,
+        archived: bool,
     }
 
     impl AppSource for Fake {
         async fn describe(&self, _: &str) -> Result<AppDescription, OpenFailure> {
-            Ok(description(Some(&self.deployment), None))
+            Ok(AppDescription {
+                archived: self.archived,
+                ..description(Some(&self.deployment), None)
+            })
         }
         async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
             Ok(self.keys.trust(None))
         }
-        async fn download(&self, app_id: &str) -> Result<(AppPackageInfo, Vec<u8>), String> {
+        async fn download(&self, app_id: &str) -> Result<(AppPackageInfo, Vec<u8>), OpenFailure> {
             *self.downloads.lock().unwrap() += 1;
             let (bytes, build) = self.package.lock().unwrap().clone();
             Ok((
@@ -322,6 +335,7 @@ mod tests {
             package: Mutex::new(package),
             downloads: Mutex::new(0),
             deployment: "d1".into(),
+            archived: false,
         };
         let opened = block(packages.open(APP, &description(Some("d1"), Some(4)), &fake)).unwrap();
         assert_eq!(opened.loaded.app.build, 4);
@@ -354,6 +368,89 @@ mod tests {
         assert_eq!(
             block(packages.open(APP, &other, &fake)).err().unwrap().code,
             OpenFailure::NOT_FOUND
+        );
+    }
+
+    /// An App redeployed and archived while its package downloads does not
+    /// open: the description that counts is the package's deployment's.
+    #[test]
+    fn an_app_archived_while_it_opens_is_not_deployed() {
+        let dir = tempfile::tempdir().unwrap();
+        let packages = cache(dir.path());
+        let keys = Keys::new();
+        let package = (keys.package(&nsh_app_id(APP), "1", 4, json!({})), 4);
+        let mut fake = Fake {
+            keys,
+            package: Mutex::new(package),
+            downloads: Mutex::new(0),
+            deployment: "d2".into(),
+            archived: true,
+        };
+        let open = |fake: &Fake| {
+            block(packages.open(APP, &description(Some("d1"), Some(3)), fake))
+                .map(|opened| opened.app.deployment_id)
+                .map_err(|why| why.code)
+        };
+        assert_eq!(open(&fake), Err(OpenFailure::NOT_DEPLOYED));
+        fake.archived = false;
+        assert_eq!(open(&fake), Ok(Some("d2".into())));
+    }
+
+    /// Answers of the instance that say nothing about the App never read
+    /// as one that is gone, and a package the host will not take is
+    /// incompatible, not an outage.
+    #[test]
+    fn what_the_instance_answers_maps_to_the_contracts_codes() {
+        use crate::instance::{MAX_PACKAGE, connect_envelope};
+        use crate::test_server::{Reply, StubInstance};
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let stub = StubInstance::start();
+        let instances = Instances::new("HatchDesktopTest/0");
+        let origin = stub.origin();
+        let source = InstanceAppSource {
+            instances: &instances,
+            origin: &origin,
+            token: "sample-token",
+        };
+        let get_app = "POST /api/rpc/hatch.platform.v1.AppService/GetApp";
+        let app = br#"{"resource":{"view":{"id":"app1"}}}"#.to_vec();
+        let whole = Reply::bytes(200, "application/json", app);
+        for (reply, expected) in [
+            (whole.clone(), None),
+            (whole.cut_short(), Some(OpenFailure::PACKAGE_UNAVAILABLE)),
+            (
+                Reply::bytes(200, "application/json", b"<html>".to_vec()),
+                Some(OpenFailure::PACKAGE_UNAVAILABLE),
+            ),
+            (Reply::json(200, json!({})), Some(OpenFailure::NOT_FOUND)),
+        ] {
+            stub.route(get_app, reply);
+            assert_eq!(
+                runtime
+                    .block_on(source.describe(APP))
+                    .err()
+                    .map(|why| why.code),
+                expected
+            );
+        }
+        let described = connect_envelope(&json!({ "package": {
+            "appId": APP,
+            "deploymentId": "d1",
+            "build": 4,
+            "nshAppId": nsh_app_id(APP),
+            "sha256": "0".repeat(64),
+            "size": MAX_PACKAGE + 1,
+        }}));
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetAppPackage",
+            Reply::bytes(200, "application/connect+json", described),
+        );
+        assert_eq!(
+            runtime
+                .block_on(source.download(APP))
+                .err()
+                .map(|why| why.code),
+            Some(OpenFailure::INCOMPATIBLE_PACKAGE)
         );
     }
 }

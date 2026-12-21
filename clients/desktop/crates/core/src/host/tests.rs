@@ -1726,6 +1726,8 @@ mod apps {
         storage: String,
         data: PathBuf,
         list: PathBuf,
+        /// The store the saved session is in: the fixture's is another.
+        credentials: Arc<dyn Credentials>,
         _dir: tempfile::TempDir,
     }
 
@@ -1781,6 +1783,7 @@ mod apps {
             storage,
             data: dir.path().join("apps/data"),
             list,
+            credentials,
             _dir: dir,
         }
     }
@@ -1983,7 +1986,7 @@ mod apps {
         f.wait_until("what moved aside is deleted", |_| forgotten(&w).is_empty());
         // Signed out on the next run too.
         let mut next =
-            InstanceStore::load(Some(w.list.join("instances.json")), f.credentials.clone());
+            InstanceStore::load(Some(w.list.join("instances.json")), w.credentials.clone());
         assert!(next.session(&w.origin).is_none());
     }
 
@@ -2023,6 +2026,43 @@ mod apps {
         assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
         f.wait_until("what moved aside is deleted", |_| forgotten(&w).is_empty());
         assert!(!saved.exists());
+    }
+
+    /// Engines that do not stop in time may still write: the sign-out
+    /// leaves their data where it is, signed out, for the next launch to
+    /// move aside.
+    #[test]
+    fn engines_that_do_not_stop_in_time_leave_the_data_to_the_next_launch() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        open(f, engine)["sessionId"].as_str().unwrap();
+        let saved = saved_file(&w, "u1");
+        save(&saved);
+        f.host
+            .state()
+            .apps
+            .as_ref()
+            .unwrap()
+            .1
+            .set_settle_deadline(Duration::from_millis(200));
+        w.runner
+            .hold
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel();
+        f.host.call(
+            engine,
+            SESSION_SIGN_OUT,
+            Value::Null,
+            Box::new(move |answer| {
+                let _ = tx.send(answer);
+            }),
+        );
+        let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
+        assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
+        assert!(saved.exists() && forgotten(&w).is_empty());
+        let next = InstanceStore::load(Some(w.list.join("instances.json")), w.credentials.clone());
+        assert_eq!(next.signed_out_storages(), vec![w.storage.clone()]);
     }
 
     /// An app that stopped after its list said signed out, before or after
