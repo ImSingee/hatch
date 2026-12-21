@@ -482,7 +482,10 @@ per view, gone with the view, so a stopped or crashed session leaves
 nothing on disk for the next), signed in with a handoff of its own and
 kept on the App's page. A runner that ends before its open finished (a
 page that crashed as it loaded) never becomes a session: the open answers
-`package_unavailable`. What a sign-out moves aside goes in the background
+`package_unavailable`. So does the open of a `web` App whose load is led to
+a page it may not show before the App's page is in the view (a proxy's
+sign-in page on another site), at once, on iOS and Android; after that a
+refused load leaves the App's page there. What a sign-out moves aside goes in the background
 after it, or at the next launch if the app stopped first. It runs 3
 sessions on a phone and 6 on a tablet: an open past that ends the one
 shown least recently (`evicted`). A session off screen, or with the app in
@@ -1710,7 +1713,13 @@ before the network answers. An instance creates its signing keys on the
 first package request, so the host asks for the description before the
 trust material, and applies the trust material even when the description
 fails, reporting that failure for a retry only once the running package
-passed the revocation check. It checks the running package for revocations in a copy
+passed the revocation check. The trust material names no version of its
+roots, so a host asks for it and applies it one request at a time for each
+instance (`InstanceTrust.refresh` on iOS and Android), across the platform
+UI's checks and the Apps' opens: of two answers under way at once, the
+older could be applied last and bring back a root the instance dropped. A
+caller that waited takes the answer to a request made after it came. The
+host checks the running package for revocations in a copy
 of the store without the builds accepted since, so a newer build staged for
 the next start does not count as a rollback of the one that runs, and it
 remembers the digest of a package that failed a check or did not start, so

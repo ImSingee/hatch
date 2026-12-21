@@ -118,15 +118,16 @@ class AppPackages(
 
     private suspend fun load(appId: String, app: AppDescription, source: AppPackageSource): Opened {
         // A newer revocation list applies before any package opens.
-        val material = source.runtimeTrust()
-        ensure()
         val changed =
-            try {
-                trust.apply(material)
-            } catch (error: Exception) {
-                // It may have taken the list before it failed to keep it: the platform UI is checked anyway.
-                trustChanged()
-                throw error
+            trust.refresh({ source.runtimeTrust() }) { material ->
+                ensure()
+                try {
+                    trust.apply(material)
+                } catch (error: Exception) {
+                    // It may have taken the list before it failed to keep it: the platform UI is checked anyway.
+                    trustChanged()
+                    throw error
+                }
             }
         if (changed) trustChanged()
         ensure()

@@ -158,7 +158,11 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             case .formResubmitted: .formResubmit
             default: .other
             }
-        decisionHandler(follow(policy.decideLoad(url, isTopFrame: frame.isMainFrame, type: type)) ? .allow : .cancel)
+        let decision = policy.decideLoad(url, isTopFrame: frame.isMainFrame, type: type)
+        if policy.refusalEndsOpen(decision, isTopFrame: frame.isMainFrame) {
+            failStart("The instance led to a page the App may not show.")
+        }
+        decisionHandler(follow(decision) ? .allow : .cancel)
     }
 
     func webView(
@@ -180,6 +184,10 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             return decisionHandler(.cancel)
         }
         decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if let url = webView.url?.absoluteString { policy.committed(url) }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -209,7 +217,8 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
 
     private func failed(_ error: Error) {
         let error = error as NSError
-        // A load this view cancelled itself (a refused navigation) is no failure.
+        // A load a newer one replaced, or one this view refused, which ended
+        // the open already if it had to (`decidePolicyFor`), is no failure.
         if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return }
         if error.domain == "WebKitErrorDomain" && error.code == 102 { return }
         if !running { failStart(error.localizedDescription) }

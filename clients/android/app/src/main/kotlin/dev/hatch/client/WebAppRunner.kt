@@ -205,6 +205,9 @@ class WebAppRunner(
         started.resumeWithException(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, message))
     }
 
+    /** The rules refused a load the App's page could not come without. */
+    private fun refusedStart() = failStart("The instance led to a page the App may not show.")
+
     private fun finishStart() {
         val started = started ?: return
         this.started = null
@@ -281,7 +284,9 @@ class WebAppRunner(
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (stopped) return true
             val type = if (request.hasGesture()) NavigationType.Click else NavigationType.Other
-            return !follow(policy.decideLoad(request.url.toString(), request.isForMainFrame, type))
+            val decision = policy.decideLoad(request.url.toString(), request.isForMainFrame, type)
+            if (policy.refusalEndsOpen(decision, request.isForMainFrame)) refusedStart()
+            return !follow(decision)
         }
 
         /**
@@ -291,7 +296,9 @@ class WebAppRunner(
          */
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             if (!request.isForMainFrame) return null
-            if (!stopped && policy.decideLoad(request.url.toString(), true, NavigationType.Other) == Decision.Load) return null
+            val decision = policy.decideLoad(request.url.toString(), true, NavigationType.Other)
+            if (!stopped && decision == Decision.Load) return null
+            if (policy.refusalEndsOpen(decision, true)) main.post(::refusedStart)
             // A navigation with no content leaves the page as it was.
             return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
@@ -319,6 +326,9 @@ class WebAppRunner(
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            policy.committed(url)
+            // A POST sent on to another page (307) is reported only here.
+            if (policy.refusalEndsOpen(policy.decideLoad(url, true, NavigationType.Other), true)) refusedStart()
             landed(url)
         }
 

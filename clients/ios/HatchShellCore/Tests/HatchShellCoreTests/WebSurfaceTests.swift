@@ -99,6 +99,28 @@ final class WebSurfaceTests: XCTestCase {
         XCTAssertEqual(app.decideLanded("https://elsewhere.example/"), .load)
     }
 
+    func testARefusedLoadEndsTheOpenUntilTheAppsPageIsInTheView() {
+        let elsewhere = "https://sso.example/login"
+        func ends(_ surface: WebSurface, _ url: String = elsewhere, isTopFrame: Bool = true) -> Bool {
+            surface.refusalEndsOpen(
+                surface.decideLoad(url, isTopFrame: isTopFrame, type: .other), isTopFrame: isTopFrame)
+        }
+        // The sign-in, then the App's page, answered by another site.
+        var app = surface(signedIn: false, ready: false)
+        XCTAssertTrue(ends(app))
+        XCTAssertFalse(ends(app, "\(Self.origin)/api/auth/handoffs/complete"))
+        app.committed("\(Self.origin)/api/auth/handoffs/complete")
+        app.signedIn = true
+        XCTAssertTrue(ends(app))
+        XCTAssertTrue(ends(app, "\(Self.origin)/settings"))
+        XCTAssertFalse(ends(app, "\(Self.origin)/app/notes/embed/"))
+        XCTAssertFalse(ends(app, isTopFrame: false))
+        // In the view and still loading: its script cannot leave, and the
+        // page stays.
+        app.committed("\(Self.origin)/app/notes/embed/")
+        XCTAssertFalse(ends(app))
+    }
+
     func testOpensHatchLinksInTheApp() {
         let app = surface()
         for link in ["hatch://app/reading?instance=other.example#/books", "HATCH://agent/s1"] {

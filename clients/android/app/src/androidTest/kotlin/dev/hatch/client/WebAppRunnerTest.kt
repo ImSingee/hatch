@@ -1,0 +1,181 @@
+package dev.hatch.client
+
+import android.app.Activity
+import android.content.Intent
+import android.view.ViewGroup
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.hatch.shell.AppOpenFailure
+import dev.hatch.shell.WebHandoff
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.After
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * How a web App's open ends when the instance's answers lead elsewhere, on
+ * the device's own WebView: which of its callbacks report a redirect (after
+ * a POST, after a GET) is the WebView's to decide.
+ */
+@RunWith(AndroidJUnit4::class)
+class WebAppRunnerTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    /** An instance on loopback: what it answers for each path, and the paths it was asked for. */
+    private class Instance : AutoCloseable {
+        class Answer(val status: Int, val location: String? = null, val body: String = "", val delayMillis: Long = 0)
+
+        private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val origin = "http://127.0.0.1:${socket.localPort}"
+
+        /** The same machine under another name: another site to a browser. */
+        val elsewhere = "http://localhost:${socket.localPort}/elsewhere"
+        val asked = CopyOnWriteArrayList<String>()
+        val answers =
+            mutableMapOf(
+                WebHandoff.CONSUME_PATH to Answer(303, WebHandoff.COMPLETION_PATH),
+                WebHandoff.COMPLETION_PATH to Answer(200, body = "<p>Signed in"),
+                PAGE to Answer(200, body = "<p>The App"),
+                "/elsewhere" to Answer(200, body = "<p>Sign in"),
+            )
+
+        init {
+            thread(isDaemon = true) {
+                while (!socket.isClosed) {
+                    val client = runCatching { socket.accept() }.getOrNull() ?: break
+                    thread(isDaemon = true) {
+                        runCatching {
+                            client.use {
+                                val reader = it.getInputStream().bufferedReader()
+                                val path = reader.readLine().split(" ")[1].substringBefore("?")
+                                var length = 0
+                                while (true) {
+                                    val line = reader.readLine()
+                                    if (line.isNullOrEmpty()) break
+                                    if (line.startsWith("content-length:", ignoreCase = true)) length = line.substringAfter(":").trim().toInt()
+                                }
+                                repeat(length) { reader.read() }
+                                asked += path
+                                val answer = answers[path] ?: Answer(404)
+                                Thread.sleep(answer.delayMillis)
+                                val location = answer.location?.let { to -> "Location: $to\r\n" }.orEmpty()
+                                it.getOutputStream().write(
+                                    ("HTTP/1.1 ${answer.status} X\r\nContent-Type: text/html\r\n${location}Content-Length: ${answer.body.length}\r\n" +
+                                            "Connection: close\r\n\r\n${answer.body}")
+                                        .toByteArray()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun close() = socket.close()
+    }
+
+    private val instance = Instance()
+    private lateinit var activity: Activity
+
+    @Before
+    fun openWindow() {
+        assumeTrue(runBlocking(Dispatchers.Main) { WebProfiles.supported })
+        assertTrue(runBlocking { WebProfiles.ready(instrumentation.targetContext) })
+        activity =
+            instrumentation.startActivitySync(
+                Intent(instrumentation.targetContext, EngineTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+    }
+
+    @After
+    fun close() {
+        if (::activity.isInitialized) instrumentation.runOnMainSync { activity.finish() }
+        instance.close()
+    }
+
+    /** Opens the App's page: null once it shows, else why not ("nothing" when neither came in time). */
+    private fun open(): String? = runBlocking {
+        val ended = CompletableDeferred<String>()
+        withContext(Dispatchers.Main) {
+            val handoff =
+                WebHandoff.of(
+                    instance.origin,
+                    instance.origin + WebHandoff.CONSUME_PATH,
+                    "a".repeat(43),
+                    Instant.now().plusSeconds(60).toString(),
+                    instance.origin + WebHandoff.COMPLETION_PATH,
+                )!!
+            val runner =
+                WebAppRunner(activity, instance.origin, handoff, PAGE, instance.origin + PAGE, { ended.complete(it) }, { ended.complete("left to $it") }) {}
+            try {
+                (activity.window.decorView as ViewGroup).addView(runner.view, ViewGroup.LayoutParams(400, 400))
+                withTimeoutOrNull(10_000) {
+                    try {
+                        runner.start()
+                        "shown"
+                    } catch (failure: AppOpenFailure) {
+                        failure.message ?: failure.code
+                    }
+                }
+                    .let { if (it == "shown") null else it ?: "nothing" }
+            } finally {
+                (runner.view.parent as? ViewGroup)?.removeView(runner.view)
+                runner.stop()
+            }
+        }
+    }
+
+    @Test
+    fun opensTheAppsPage() {
+        assertNull(open())
+    }
+
+    @Test
+    fun aSignInAnsweredByAnotherSiteEndsTheOpenAtOnce() {
+        for (status in listOf(302, 303)) {
+            instance.answers[WebHandoff.CONSUME_PATH] = Instance.Answer(status, instance.elsewhere)
+            assertEquals(LEFT, open(), "$status")
+        }
+        assertEquals(emptyList(), instance.asked.filter { it == "/elsewhere" })
+        // The WebView sends a POST on (307) without asking.
+        instance.answers[WebHandoff.CONSUME_PATH] = Instance.Answer(307, instance.elsewhere)
+        assertEquals(LEFT, open(), "307")
+    }
+
+    @Test
+    fun anAppsPageThatLeadsElsewhereEndsTheOpenAtOnce() {
+        for (to in listOf(instance.elsewhere, "/settings")) {
+            instance.answers[PAGE] = Instance.Answer(302, to)
+            assertEquals(LEFT, open(), to)
+        }
+        assertEquals(emptyList(), instance.asked.filter { it == "/elsewhere" || it == "/settings" })
+    }
+
+    @Test
+    fun anAppsPageWhoseScriptTriesToLeaveStillOpens() {
+        instance.answers[PAGE] =
+            Instance.Answer(200, body = "<p>The App<script>location.href='${instance.elsewhere}'</script><img src='/slow'>")
+        instance.answers["/slow"] = Instance.Answer(404, delayMillis = 500)
+        assertNull(open())
+        assertEquals(emptyList(), instance.asked.filter { it == "/elsewhere" })
+    }
+
+    private companion object {
+        const val PAGE = "/app/notes/embed/"
+        const val LEFT = "The instance led to a page the App may not show."
+    }
+}

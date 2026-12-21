@@ -5,6 +5,7 @@ import dev.hatch.shell.WebSurface.NavigationType
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -249,6 +250,26 @@ class WebSurfaceTest {
             )
         for ((origin, links) in cases) for (link in links) assertNull(surface(origin = origin).externalUrl(link), link)
         assertEquals("https://hatch.example.org/api/auth/handoffs/x", surface().externalUrl("https://hatch.example.org/api/auth/handoffs/x"))
+    }
+
+    @Test
+    fun aRefusedLoadEndsTheOpenUntilTheAppsPageIsInTheView() {
+        val origin = "https://hatch.example"
+        val app = surface(signedIn = false, ready = false)
+        fun ends(url: String = "https://sso.example/login", isTopFrame: Boolean = true) =
+            app.refusalEndsOpen(app.decideLoad(url, isTopFrame, NavigationType.Other), isTopFrame)
+        // The sign-in, then the App's page, answered by another site.
+        assertTrue(ends())
+        assertFalse(ends("$origin/api/auth/handoffs/complete"))
+        app.committed("$origin/api/auth/handoffs/complete")
+        app.signedIn = true
+        assertTrue(ends())
+        assertTrue(ends("$origin/settings"))
+        assertFalse(ends("$origin/app/notes/embed/"))
+        assertFalse(ends(isTopFrame = false))
+        // In the view and still loading: its script cannot leave, and the page stays.
+        app.committed("$origin/app/notes/embed/")
+        assertFalse(ends())
     }
 
     @Test

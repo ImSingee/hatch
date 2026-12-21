@@ -16,6 +16,8 @@ final class AppPackagesTests: XCTestCase {
         var deployment = "d1"
         var downloadError: Error?
         var gate: Gate?
+        /// Holds the next answer with the trust material, read before.
+        var trustGate: Gate?
         var calls: [String] = []
 
         var app: AppDescription {
@@ -31,7 +33,11 @@ final class AppPackagesTests: XCTestCase {
 
         func runtimeTrust() async throws -> RuntimeTrust {
             calls.append("trust")
-            return try await trust.runtimeTrust()
+            let material = try await trust.runtimeTrust()
+            let held = trustGate
+            trustGate = nil
+            try await held?.wait()
+            return material
         }
 
         func download(_ appId: String, to file: URL) async throws -> AppPackageInfo {
@@ -108,6 +114,52 @@ final class AppPackagesTests: XCTestCase {
         XCTAssertEqual(source.calls.filter { $0 == "download" }.count, 1)
         let kept = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("apps/a1").path)
         XCTAssertEqual(kept, ["1.nshpkg"])
+    }
+
+    /// The instance's side of another App, `id`.
+    private func another(_ id: String) -> Source {
+        let source = Source()
+        source.appId = id
+        source.package.id = "dev.hatch.app.\(id)"
+        return source
+    }
+
+    func testALateAnswerNeverBringsBackARootTheInstanceDropped() async throws {
+        // One App's open read the roots before the instance dropped one of
+        // them, and its answer comes after another App's newer one.
+        let gate = Gate()
+        source.trustGate = gate
+        source.trust.roots = ["root", "dropped"]
+        let late = Task { try await self.open() }
+        await gate.waiting()
+        let other = another("a2")
+        let newer = Task { _ = try await self.packages.open("a2", other.app, source: other) }
+        for _ in 0..<200 where trust.savedRoots != ["root"] { await Task.yield() }
+        gate.open()
+        _ = try await late.value
+        try await newer.value
+        XCTAssertEqual(trust.savedRoots, ["root"])
+    }
+
+    func testOpensWaitingForTheTrustMaterialShareTheNextAnswer() async throws {
+        let gate = Gate()
+        source.trustGate = gate
+        let first = Task { try await self.open() }
+        await gate.waiting()
+        let others = ["a2", "a3", "a4"].map(another)
+        let waiting = others.map { other in
+            Task { _ = try await self.packages.open(other.appId, other.app, source: other) }
+        }
+        for _ in 0..<50 { await Task.yield() }
+        // One closed meanwhile does not wait for the answer.
+        waiting[2].cancel()
+        let closed = await code { try await waiting[2].value }
+        XCTAssertNotNil(closed)
+        gate.open()
+        _ = try await first.value
+        try await waiting[0].value
+        try await waiting[1].value
+        XCTAssertEqual(others.flatMap(\.calls).filter { $0 == "trust" }.count, 1)
     }
 
     func testAnAppIdFromTheInstanceNeverBecomesAPathOutsideTheCache() async throws {

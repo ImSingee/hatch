@@ -76,6 +76,8 @@ public struct WebSurface: Sendable {
     public var signedIn = false
     /// The App's page finished loading.
     public var ready = false
+    /// The App's page is in the view, loaded or still loading.
+    public private(set) var shown = false
 
     public init(origin: String, target: String, ticket: String, completionUrl: String) {
         self.origin = origin
@@ -127,6 +129,19 @@ public struct WebSurface: Sendable {
             return .block
         }
         return followed ? leave(value) : .block
+    }
+
+    /// The view shows the document of `value` now (its load committed).
+    public mutating func committed(_ value: String) {
+        if signedIn, let own = ownPath(value), inTarget(own) { shown = true }
+    }
+
+    /// Whether refusing this load ends the App's open: nothing else is on
+    /// its way to the view (a proxy's sign-in page on another site stands
+    /// where the App's page should come). Once the App's page is in the
+    /// view, a refused load leaves it there.
+    public func refusalEndsOpen(_ decision: Decision, isTopFrame: Bool) -> Bool {
+        decision == .block && isTopFrame && !shown
     }
 
     /// A new window (`target="_blank"`, `window.open` on a tap) always

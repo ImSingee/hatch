@@ -824,6 +824,8 @@ final class FakeSource: PlatformUiSource, @unchecked Sendable {
     var served: (info: PlatformUiPackageInfo, bytes: Data)?
     var revokedKeys: [String] = []
     var sequence = 0
+    /// The root keys the instance trusts.
+    var roots = ["root"]
     var describeError: Error?
     var downloadFails = false
     var downloadError: Error?
@@ -868,6 +870,6 @@ final class FakeSource: PlatformUiSource, @unchecked Sendable {
         calls.append("trust")
         try await reach()
         let list = sequence == 0 ? nil : #"{"sequence":\#(sequence),"keys":["\#(revokedKeys.joined(separator: "\",\""))"]}"#
-        return RuntimeTrust(initialized: true, roots: ["root"], revocations: list, revocationSequence: sequence)
+        return RuntimeTrust(initialized: true, roots: roots, revocations: list, revocationSequence: sequence)
     }
 }
