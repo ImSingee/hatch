@@ -26,9 +26,12 @@ import dev.hatch.shell.StartWatch
 import dev.hatch.shell.WindowFolds
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowMetricsCalculator
 import java.io.File
 import java.security.MessageDigest
+import android.os.Build
 import android.os.SystemClock
+import android.view.Surface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -255,17 +258,26 @@ class PlatformEngine(private val activity: Activity, role: Role, private val she
         readFolds()
     }
 
-    /** The display's folds as WindowManager reported them last, in window pixels. */
-    private var foldingFeatures: List<FoldingFeature> = emptyList()
+    /** The display's folds as WindowManager reported them last, in window pixels, with the display they were for. */
+    private val foldingFeatures = WindowFolds.Features<FoldingFeature>()
 
-    /**
-     * Reads where the display folds (1.7) whenever the window's layout
-     * changes, and maps the folds into the view whenever it moves.
-     */
+    /** The display the window is on now: its size, which folding or unfolding changes, and its rotation. */
+    private fun display(): WindowFolds.Display {
+        val bounds = WindowMetricsCalculator.getOrCreate().computeMaximumWindowMetrics(activity).bounds
+        val rotation =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                activity.display?.rotation ?: Surface.ROTATION_0
+            } else {
+                @Suppress("DEPRECATION")
+                activity.windowManager.defaultDisplay.rotation
+            }
+        return WindowFolds.Display(bounds.width(), bounds.height(), rotation)
+    }
+
     private fun watchFolds() {
         appScope.launch {
             WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { info ->
-                foldingFeatures = info.displayFeatures.filterIsInstance<FoldingFeature>()
+                foldingFeatures.reported(info.displayFeatures.filterIsInstance<FoldingFeature>(), display())
                 readFolds()
             }
         }
@@ -278,7 +290,8 @@ class PlatformEngine(private val activity: Activity, role: Role, private val she
         view.getLocationInWindow(at)
         val density = view.resources.displayMetrics.density.toDouble()
         host.foldsRead(
-            foldingFeatures.map { feature ->
+            // The device folded or turned before WindowManager reported its folds: none until it does.
+            foldingFeatures.current(display()).map { feature ->
                 val bounds = feature.bounds
                 WindowFolds.inView(
                     bounds.left,
