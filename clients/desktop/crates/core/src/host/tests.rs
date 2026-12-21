@@ -2000,6 +2000,143 @@ mod apps {
         assert!(next.session(&w.origin).is_none());
     }
 
+    /// Signs out with the engines still stopping: the sign-out waits on
+    /// them, the session not forgotten yet. What it answers, and what lets
+    /// it go on.
+    #[allow(clippy::type_complexity)]
+    fn sign_out_waiting(
+        w: &WithApps,
+        engine: EngineId,
+    ) -> (
+        mpsc::Receiver<Result<Value, String>>,
+        Box<dyn FnOnce() + Send>,
+    ) {
+        w.runner
+            .hold
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel();
+        w.fixture.host.call(
+            engine,
+            SESSION_SIGN_OUT,
+            Value::Null,
+            Box::new(move |answer| {
+                let _ = tx.send(answer);
+            }),
+        );
+        w.fixture.wait_until("the runner is asked to settle", |_| {
+            w.runner.held.lock().unwrap().is_some()
+        });
+        let done = w.runner.held.lock().unwrap().take().unwrap();
+        (rx, done)
+    }
+
+    /// The session is still in the store while the engines stop, and
+    /// reaches no one: not the UI, not an App, not another engine.
+    #[test]
+    fn the_session_reaches_no_one_while_the_engines_stop() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        assert!(open(f, engine)["sessionId"].is_string());
+        let (answer, stopped) = sign_out_waiting(&w, engine);
+        assert!(f.host.state().store.session(&w.origin).is_some());
+
+        assert_eq!(
+            f.call(engine, SESSION_GET, Value::Null).unwrap(),
+            Value::Null
+        );
+        assert_eq!(open(f, engine), OpenFailure::signed_out().answer());
+        assert_eq!(w.runner.started.lock().unwrap().len(), 1);
+        f.call(engine, INSTANCES_CHOOSE, Value::Null).unwrap();
+        let select = f
+            .call(f.engine(), INSTANCES_SELECT, json!({ "origin": w.origin }))
+            .unwrap();
+        assert_eq!(select["error"]["code"], "signed_out");
+        assert_eq!(f.shell.last_start().role, Role::Picker);
+
+        assert!(answer.try_recv().is_err(), "still waiting");
+        stopped();
+        let answer = answer
+            .recv_timeout(Duration::from_secs(20))
+            .expect("an answer");
+        assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
+    }
+
+    /// A finished sign-out blocks nothing any more: the same instance can
+    /// be signed in to again, and its Apps open.
+    #[test]
+    fn an_instance_signed_out_of_can_be_signed_in_to_again() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        sign_in_routes(&w.stub, 1);
+        let answer = f.call(f.engine(), SESSION_SIGN_OUT, Value::Null).unwrap();
+        assert_eq!(answer, json!({ "signedOut": true }));
+        f.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+
+        let begun = f
+            .call(f.engine(), SIGN_IN_BEGIN, json!({ "origin": w.origin }))
+            .unwrap();
+        assert!(begun["attemptId"].is_string(), "{begun}");
+        f.wait_until("the signed-in engine", |f| {
+            matches!(f.shell.last_start().role, Role::SignedIn { .. })
+        });
+        let engine = f.engine();
+        assert_eq!(
+            f.call(engine, SESSION_GET, Value::Null).unwrap()["token"],
+            "new-token"
+        );
+        assert!(open(f, engine)["sessionId"].is_string());
+    }
+
+    /// The instance refuses the session to an App: it ends for the whole
+    /// app, as when the UI reports it.
+    #[test]
+    fn a_session_refused_to_an_app_ends_for_the_instance() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        w.stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+            Answer::json(401, json!({ "code": "unauthenticated" })),
+        );
+        assert!(open(f, engine)["error"].is_object());
+        f.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+        assert_eq!(f.shell.sent(SESSION_CHANGED), vec![(engine, Value::Null)]);
+        let list = f.call(f.engine(), INSTANCES_LIST, Value::Null).unwrap();
+        assert_eq!(list["instances"][0]["expired"], true);
+        assert!(f.host.state().store.session(&w.origin).is_none());
+    }
+
+    /// An instance removed takes what its Apps saved and their packages
+    /// with it, and leaves another instance's.
+    #[test]
+    fn removing_an_instance_deletes_its_apps_data_and_packages() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        w.stub
+            .route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+        let packages = w.data.with_file_name("packages");
+        let of = |storage: &str| {
+            [
+                app_data::account_dir(&w.data, storage, "u1").join("notes/saved"),
+                packages.join(storage).join("notes/package"),
+            ]
+        };
+        let (mine, others) = (of(&w.storage), of("another-instance"));
+        for file in mine.iter().chain(&others) {
+            save(file);
+        }
+        f.call(f.engine(), INSTANCES_CHOOSE, Value::Null).unwrap();
+        let answer = f
+            .call(f.engine(), INSTANCES_REMOVE, json!({ "origin": w.origin }))
+            .unwrap();
+        assert_eq!(answer, json!({ "removed": true }));
+        f.wait_until("its Apps' data and packages are deleted", |_| {
+            !w.data.join(&w.storage).exists() && !packages.join(&w.storage).exists()
+        });
+        assert!(others.iter().all(|file| file.exists()));
+    }
+
     /// A stopping engine writes back what it saved as it goes: the sign-out
     /// moves the data aside only once every engine stopped, so nothing
     /// puts the account's directory back after the rename.
@@ -2011,26 +2148,11 @@ mod apps {
         open(f, engine)["sessionId"].as_str().unwrap();
         let saved = saved_file(&w, "u1");
         save(&saved);
-        w.runner
-            .hold
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        let (tx, rx) = mpsc::channel();
-        f.host.call(
-            engine,
-            SESSION_SIGN_OUT,
-            Value::Null,
-            Box::new(move |answer| {
-                let _ = tx.send(answer);
-            }),
-        );
-        f.wait_until("the runner is asked to settle", |_| {
-            w.runner.held.lock().unwrap().is_some()
-        });
+        let (rx, done) = sign_out_waiting(&w, engine);
         std::thread::sleep(Duration::from_millis(100));
         assert!(saved.exists() && forgotten(&w).is_empty());
         // The engine writes back as it stops, then has stopped.
         save(&saved);
-        let done = w.runner.held.lock().unwrap().take().unwrap();
         done();
         let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
         assert_eq!(answer.unwrap(), json!({ "signedOut": true }));

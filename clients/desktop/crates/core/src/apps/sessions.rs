@@ -916,6 +916,49 @@ mod tests {
         }
     }
 
+    /// A running App's call the instance answers with 401 tells the host
+    /// the session ended; another failure does not.
+    #[test]
+    fn a_session_refused_to_a_running_app_is_reported() {
+        let app = "01m8f6110hdf7rm7hbgrh239ae";
+        for (status, refused) in [(503, false), (401, true)] {
+            let fx = fixture();
+            fx.stub.route(
+                &format!("POST /api/app/{app}/rpc/a.v1.Notes/List"),
+                Answer::json(status, json!({})),
+            );
+            let bridge = Bridge::new(
+                AppScope::new(
+                    app,
+                    "01m8f614x5k3kz5pm9xfydbvnf",
+                    catalog::NativeGrants::default(),
+                )
+                .unwrap(),
+                fx.stub.origin(),
+                "t1".into(),
+                reqwest::Client::new(),
+                fx.runtime.handle().clone(),
+                Arc::new(SessionShell {
+                    sessions: Arc::downgrade(&fx.sessions),
+                    session: "s1".into(),
+                    app_id: app.into(),
+                    build: 1,
+                }),
+            );
+            let (tx, rx) = mpsc::channel();
+            bridge.call(
+                "hatch.rpc",
+                &json!({ "service": "a.v1.Notes", "method": "List", "message": {} }),
+                Box::new(move |answer| {
+                    let _ = tx.send(answer);
+                }),
+            );
+            let answer = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+            assert_eq!(answer["ok"], false);
+            assert_eq!(fx.events.unauthorized.load(Ordering::SeqCst), refused);
+        }
+    }
+
     /// A start the runner never ends gives up the App's place in time,
     /// and stops what the runner made.
     #[test]
