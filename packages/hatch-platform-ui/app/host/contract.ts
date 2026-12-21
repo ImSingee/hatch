@@ -13,7 +13,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 6;
+export const HOST_CONTRACT_MINOR = 7;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -97,6 +97,9 @@ export const HOST_EVENTS = {
   /** 1.6, in a signed-in engine: the user opened a `hatch:` link to a
    * page of this instance; the UI shows that page. */
   linkOpen: 'hatch.host.link.open',
+  /** 1.7: where the display folds across the engine's surface, once after
+   * `hello` and again on every change. */
+  windowChanged: 'hatch.host.window.changed',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -161,7 +164,10 @@ export type HostCapability =
   | 'instances.choose'
   /** 1.6: the host opens `hatch:` links: it sends `link.open` with the
    * page's path on this instance. */
-  | 'links';
+  | 'links'
+  /** 1.7: the host reports where the display folds across the engine's
+   * surface (`window.changed`). */
+  | 'window';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -178,6 +184,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'instances',
   'instances.choose',
   'links',
+  'window',
 ];
 
 /** What the UI sends with `hello`. */
@@ -828,6 +835,94 @@ export function readLinkOpen(value: unknown): LinkOpenEvent {
   )
     throw invalid('link.open');
   return { path: value.path };
+}
+
+/** Which way a fold runs across the surface: `vertical` splits it into a
+ * left and a right part, `horizontal` into a top and a bottom one. */
+export type FoldOrientation = 'vertical' | 'horizontal';
+
+const FOLD_ORIENTATIONS: readonly FoldOrientation[] = [
+  'vertical',
+  'horizontal',
+];
+
+/** How far the display is folded there: `flat` (open all the way, the fold
+ * still where it would bend) or `halfOpened` (bent part way). */
+export type FoldState = 'flat' | 'halfOpened';
+
+/** A place where the display folds (1.7), as UIKit's division reserved
+ * regions and Jetpack WindowManager's `FoldingFeature` report one. */
+export type HostFold = {
+  /** In the engine's surface, in points as layout places views, with the
+   * margin content keeps clear of it. */
+  bounds: { x: number; y: number; width: number; height: number };
+  orientation: FoldOrientation;
+  state: FoldState;
+  /** Whether the fold hides content (a hinge between two screens): what
+   * lies under `bounds` is not seen. */
+  occludes: boolean;
+};
+
+/** `window.changed`'s payload (1.7): every fold across the surface, none
+ * while the display does not fold (a closed foldable, a phone, a tablet). */
+export type WindowChangedEvent = { folds: HostFold[] };
+
+/** The most folds `window.changed` carries. */
+export const MAX_FOLDS = 8;
+
+/** The largest coordinate a fold's bounds may have, in points. */
+const MAX_POINTS = 100_000;
+
+function points(value: unknown, min: number): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= min &&
+    value <= MAX_POINTS
+  );
+}
+
+/** A fold of `window.changed`, or `null` for one running a way this
+ * version does not know (it cannot be laid out around). A state it does
+ * not know reads as `flat`: the UI lays out alike for both. */
+function readFold(value: unknown): HostFold | null {
+  if (!record(value) || !record(value.bounds)) throw invalid('window.changed');
+  const { x, y, width, height } = value.bounds;
+  if (
+    !points(x, -MAX_POINTS) ||
+    !points(y, -MAX_POINTS) ||
+    !points(width, 0) ||
+    !points(height, 0) ||
+    typeof value.orientation !== 'string' ||
+    typeof value.state !== 'string' ||
+    typeof value.occludes !== 'boolean'
+  )
+    throw invalid('window.changed');
+  const orientation = FOLD_ORIENTATIONS.find(
+    (known) => known === value.orientation,
+  );
+  if (!orientation) return null;
+  return {
+    bounds: { x, y, width, height },
+    orientation,
+    state: value.state === 'halfOpened' ? 'halfOpened' : 'flat',
+    occludes: value.occludes,
+  };
+}
+
+/** Reads `window.changed`'s payload (1.7). */
+export function readWindowChanged(value: unknown): WindowChangedEvent {
+  if (
+    !record(value) ||
+    !Array.isArray(value.folds) ||
+    value.folds.length > MAX_FOLDS
+  )
+    throw invalid('window.changed');
+  return {
+    folds: value.folds
+      .map(readFold)
+      .filter((fold): fold is HostFold => fold !== null),
+  };
 }
 
 /** Reads `push.set`'s answer (1.3). A `null` error is absent. */

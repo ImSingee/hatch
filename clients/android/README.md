@@ -75,9 +75,15 @@ instance.
 | `files/platform-ui-packages/<key>/`               | The instance's platform UI packages: `<sha256>.nshpkg`, `current.json`, `refused.json`.   |
 | `files/platform-ui/instance-<key>/`, `.../picker` | The platform UI's storage for an instance, and the picker's.                              |
 | `cache/platform-ui-engine/instance-<key>/`        | NSH's caches for the instance's engine.                                                   |
+| `files/apps/<key>/packages/<app id>/`             | The instance's App packages, keyed on the App id the platform UI asked for.               |
+| `files/apps/<key>/accounts/<user>/`               | What the Apps keep for one signed-in user (`<user>` is the SHA-256 of their id).          |
+| `cache/apps-engine/<key>/`                        | NSH's caches for the instance's App engines.                                              |
+| `app_webview/`                                    | WebView's data: a `hatch-web-<random>` profile per web App session.                       |
 
 `<key>` is the SHA-256 of the instance's origin. Removing an instance
-deletes its sessions, its Keystore key and all of its directories. A list
+deletes its sessions, its Keystore key and all of its directories. If a
+directory cannot be deleted, the removal fails: the instance stays listed,
+signed out, and removing it again finishes the job. A list
 the app cannot read (another version's, or a read error) is renamed to
 `files/instances/instances.unreadable-<time>.json` before the app saves a new
 one, never written over. The app's data is left out of cloud backups and
@@ -86,6 +92,23 @@ device transfers: a session is bound to this device's Keystore.
 The shell keeps a sign-in going while the screen is rebuilt (the system may
 destroy it while the browser is open) and checks the current instance's
 session each time the app comes to the foreground.
+
+## Apps
+
+The platform UI opens Apps through the host (`docs/platform-ui-host.md`,
+"App sessions"): a `native` App runs on an NSH engine of its own from the
+signed package the shell downloads and verifies in the instance's trust
+store, a `web` App in a WebView with a profile of its own, signed in with a
+handoff. The sessions belong to the screen's engine: they end when it
+stops, when the user signs out (which first deletes what the Apps of every
+account kept for that instance on the device) and after the user's background minutes hidden or in the
+background. A web App session's cookies and storage are cleared when it
+ends; WebView keeps the profile itself until the process ends, so it is
+deleted at the next launch, once the first screen is up.
+
+The web view keeps a web App on its own pages: other pages of the instance
+are blocked and other sites open in the browser. A web App cannot choose or
+download files yet.
 
 ## The instance's package
 

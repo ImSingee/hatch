@@ -9,7 +9,11 @@ import com.longbridge.nsh.NshTrust
 import com.longbridge.nsh.NshView
 import dev.hatch.app.core.PackageRefusedException
 import dev.hatch.app.core.PlatformUiPackageInfo
+import dev.hatch.app.core.AppStorage
+import dev.hatch.app.core.RunLedger
+import dev.hatch.shell.AppSessions
 import dev.hatch.shell.EngineEvents
+import dev.hatch.shell.HostEvent
 import dev.hatch.shell.HostContract
 import dev.hatch.shell.InstanceKeys
 import dev.hatch.shell.OpenedPackage
@@ -21,6 +25,11 @@ import dev.hatch.shell.Role
 import dev.hatch.shell.StartWatch
 import java.io.File
 import java.security.MessageDigest
+import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
@@ -50,6 +59,15 @@ object BuiltInPlatformUi {
      */
     fun packages(context: Context, origin: String) = File(context.filesDir, "platform-ui-packages/${InstanceKeys.of(origin)}")
 
+    /**
+     * What the instance's Apps keep: their verified packages (`packages/`)
+     * and, per account, their storage (`AppStorage`, in `accounts/`).
+     */
+    fun apps(context: Context, origin: String) = File(context.filesDir, "apps/${InstanceKeys.of(origin)}")
+
+    /** NSH's caches for the instance's Apps. */
+    fun appsCache(context: Context, origin: String) = File(context.cacheDir, "apps-engine/${InstanceKeys.of(origin)}")
+
     /** The instance's own files beside the saved list: its trust store (`InstanceTrust`, in `trust/`), shared with its Apps. */
     fun instanceFiles(context: Context, origin: String) = File(context.filesDir, "instances/${InstanceKeys.of(origin)}")
 
@@ -59,6 +77,8 @@ object BuiltInPlatformUi {
             storage(context, Role.SignedIn(origin)),
             cache(context, Role.SignedIn(origin)),
             packages(context, origin),
+            apps(context, origin),
+            appsCache(context, origin),
             instanceFiles(context, origin),
         )
 
@@ -112,7 +132,7 @@ class NshStore(directory: File) : PackageStore {
 }
 
 /** One engine running the platform UI, for one role for its whole life. */
-class PlatformEngine(activity: Activity, role: Role, private val shell: Shell) : EngineEvents {
+class PlatformEngine(private val activity: Activity, role: Role, private val shell: Shell) : EngineEvents {
     val view = NshView(activity)
     val host =
         PlatformEngineHost(role, shell.instances, shell.client, this, shell, BuildConfig.VERSION_NAME, shell.scope)
@@ -126,6 +146,13 @@ class PlatformEngine(activity: Activity, role: Role, private val shell: Shell) :
 
     /** Whether the instance's package started; [failedStart] runs when it did not. */
     private var watch: StartWatch? = null
+
+    /** What the engine's App sessions run in: everything under way ends with the engine. */
+    private val appScope = CoroutineScope(shell.scope.coroutineContext + SupervisorJob(shell.scope.coroutineContext[Job]))
+
+    /** The App sessions of a signed-in engine (`apps.open`), and what starts them. */
+    private var apps: AppSessions? = null
+    private var launcher: AppLauncher? = null
 
     /**
      * Starts [choice], the built-in copy or the instance's package, under the
@@ -156,6 +183,7 @@ class PlatformEngine(activity: Activity, role: Role, private val shell: Shell) :
                 }
             }
         }
+        setUpApps()
         host.start()
         when (choice) {
             PlatformUiChoice.BuiltIn ->
@@ -173,6 +201,59 @@ class PlatformEngine(activity: Activity, role: Role, private val shell: Shell) :
         }
     }
 
+    /**
+     * The App sessions of a signed-in engine, with the session it started
+     * with: they end with it (`docs/platform-ui-host.md`, "App sessions").
+     * Before the platform UI loads, so its `HatchAppSurface` is known.
+     */
+    private fun setUpApps() {
+        val origin = (role as? Role.SignedIn)?.origin ?: return
+        val (token, user) = shell.instances.session(origin) ?: return
+        val apps = BuiltInPlatformUi.apps(activity, origin)
+        val launcher =
+            AppLauncher(
+                activity,
+                origin,
+                token,
+                shell.transport,
+                shell.network,
+                shell.appPackages(origin),
+                AppStorage.accountDirectory(apps, AppStorage.accountKey(user.id)),
+                BuiltInPlatformUi.appsCache(activity, origin),
+                unauthorized = { shell.appsUnauthorized(origin, token) },
+            )
+        val limit =
+            if (activity.resources.configuration.smallestScreenWidthDp >= 600) RunLedger.TABLET_LIMIT else RunLedger.PHONE_LIMIT
+        val sessions =
+            AppSessions(
+                launcher,
+                limit,
+                appScope,
+                closed = { id, reason -> send(HostEvent.AppsClosed.wire, mapOf("sessionId" to id, "reason" to reason)) },
+                now = SystemClock::elapsedRealtime,
+            )
+        launcher.sessions = sessions
+        sessions.setAppActive(shell.inForeground)
+        view.registerComponent(AppSurfaceComponent.NAME) { context -> AppSurfaceComponent(context.context, sessions) }
+        host.apps = sessions
+        this.apps = sessions
+        this.launcher = launcher
+        readBackgroundMinutes()
+    }
+
+    /** The app went to the background ([active] false) or came back: a hidden App's time runs from here. */
+    fun appActive(active: Boolean) {
+        apps?.setAppActive(active)
+        if (active) readBackgroundMinutes()
+    }
+
+    /** The user's background minutes, read when the engine starts and each time the app comes back. */
+    private fun readBackgroundMinutes() {
+        val launcher = launcher ?: return
+        val sessions = apps ?: return
+        appScope.launch { launcher.backgroundMinutes()?.let(sessions::setBackgroundMinutes) }
+    }
+
     override fun send(event: String, data: Any?) {
         view.send(event, data)
     }
@@ -184,7 +265,9 @@ class PlatformEngine(activity: Activity, role: Role, private val shell: Shell) :
     /** Stops the engine and releases its view. [keepSignIn]: the engine goes with its screen, not replaced. */
     fun stop(keepSignIn: Boolean = false) {
         watch?.cancel()
+        // Its App sessions end with it (`apps.closed` `signed_out`), then whatever was starting one.
         host.stop(keepSignIn)
+        appScope.cancel()
         (view.parent as? android.view.ViewGroup)?.removeView(view)
         view.destroy()
     }
