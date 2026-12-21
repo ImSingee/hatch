@@ -133,7 +133,8 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
         class="self-stretch"
         offset={4}
         popupClass={`${POPUP} w-80 p-3`}
-        popupStyle={sheetSides()}
+        // Its `p-3`, which the inline sides replace.
+        popupStyle={sheetSides(12)}
         popupStartingClass={POPUP_STARTING}
         popupEndingClass={POPUP_ENDING}
         backdropClass={BACKDROP}

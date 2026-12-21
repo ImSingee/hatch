@@ -4,7 +4,7 @@
  * theme restyles them while the App runs.
  */
 import { safeArea } from 'nsh';
-import { byLook } from './env';
+import { byLook, mobileLook } from './env';
 import type { Align, Justify, Space, Tone } from './types';
 
 /** DESIGN.md "Focus": a 2-point ink outline, 2 points out, on keyboard
@@ -98,11 +98,16 @@ export const TONE_TEXT: Record<Tone, string> = {
  * dialog's bottom sheet): its content keeps clear of the camera and the
  * rounded corners when the phone is held sideways. From the surface's safe
  * area, as the shell's panes: on iOS an overlay's own
- * `env(safe-area-inset-left)` is 0. 0 where the window has no side insets
- * (tablets, desktops), so an anchored popup is unchanged. */
-export function sheetSides(): { paddingLeft: number; paddingRight: number } {
+ * `env(safe-area-inset-left)` is 0. `padding` is the overlay's own side
+ * padding in points, which the inline value replaces. iOS and Android
+ * only, whose popups have no side padding of their own; the other looks
+ * keep their classes. */
+export function sheetSides(
+  padding = 0,
+): { paddingLeft: number; paddingRight: number } | undefined {
+  if (!mobileLook) return undefined;
   const { left, right } = safeArea();
-  return { paddingLeft: left, paddingRight: right };
+  return { paddingLeft: left + padding, paddingRight: right + padding };
 }
 
 export const POPUP = byLook({
