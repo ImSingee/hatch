@@ -172,17 +172,9 @@ object SessionToken {
  * refused, never rewritten to the saved origin.
  */
 object SignInPage {
-    fun check(origin: String, page: String, userCode: String): String? = page.takeIf { pageOrigin(page, userCode) == origin }
+    private const val PATH = "/cli/authorize"
 
-    /**
-     * The origin of a sign-in page that is right in all but its origin: the
-     * address the instance answers at, when it was saved under another
-     * (`localhost` against `127.0.0.1`).
-     */
-    fun elsewhere(origin: String, page: String, userCode: String): String? = pageOrigin(page, userCode)?.takeIf { it != origin }
-
-    /** The origin of `<origin>/cli/authorize?user_code=<userCode>`, or null for any other page. */
-    private fun pageOrigin(page: String, userCode: String): String? {
+    fun check(origin: String, page: String, userCode: String): String? {
         if (page.isEmpty() || page.toByteArray().size > 2048) return null
         if (page.any { it.code <= 0x20 || it.code == 0x7f || it == '\\' || it.code > 0x7e }) return null
         if (!isUserCode(userCode)) return null
@@ -190,10 +182,24 @@ object SignInPage {
         if (schemeEnd < 0) return null
         val pathStart = page.indexOf('/', schemeEnd + 3)
         if (pathStart < 0) return null
-        val authority = page.substring(schemeEnd + 3, pathStart)
-        if ('@' in authority) return null
-        if (page.substring(pathStart) != "/cli/authorize?user_code=$userCode") return null
-        return InstanceOrigin.normalize(page.substring(0, pathStart))
+        if (page.substring(pathStart) != "$PATH?user_code=$userCode") return null
+        return page.takeIf { InstanceOrigin.normalize(page.substring(0, pathStart)) == origin }
+    }
+
+    /**
+     * The instance's sign-in page, but on another origin than the one
+     * saved: the instance knows itself by another address (`localhost`
+     * for `127.0.0.1`, say), which the UI asks to add on its own.
+     */
+    fun elsewhere(origin: String, page: String): Boolean {
+        val schemeEnd = page.indexOf("://")
+        if (schemeEnd < 0) return false
+        val pathStart = page.indexOf('/', schemeEnd + 3)
+        if (pathStart < 0) return false
+        if (page.substring(pathStart).substringBefore('?').substringBefore('#') != PATH) return false
+        // Null for an authority with a user or anything else but a host and a port.
+        val other = InstanceOrigin.normalize(page.substring(0, pathStart)) ?: return false
+        return other != origin
     }
 
     /** A user code as Better Auth's device flow writes one. */

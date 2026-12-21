@@ -228,6 +228,25 @@ final class PlatformUiPackagesTests: XCTestCase {
         await assertStarts(FakePackage(build: 1).version)
     }
 
+    func testAPackageARefreshPutInPlaceOfADamagedOneBeingReadStays() async throws {
+        source.serve(FakePackage(build: 1))
+        _ = try await packages.refresh(Self.origin, source: source, running: nil)
+        try damageCachedFile()
+        // A start read the damaged file; before it judges what it read, a
+        // refresh downloads the same package again, to the same path.
+        var refreshed: PlatformUiRefresh?
+        packages.readCachedPackage = { [unowned self] in
+            self.packages.readCachedPackage = nil
+            refreshed = try? await self.packages.refresh(Self.origin, source: self.source, running: nil)
+        }
+        await assertStarts(nil)
+        XCTAssertEqual(refreshed, .staged)
+        // The new file and the description naming it are still there.
+        XCTAssertEqual(packages.cached(Self.origin)?.sha256, FakePackage(build: 1).info.sha256)
+        source.offline = true
+        await assertStarts(FakePackage(build: 1).version)
+    }
+
     func testANewerBuildStagedWhileAnOlderRunsDoesNotStopIt() async throws {
         source.serve(FakePackage(build: 1))
         _ = try await packages.refresh(Self.origin, source: source, running: nil)
