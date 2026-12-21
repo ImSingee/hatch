@@ -6,22 +6,28 @@
 //! of the window, and the session keeps running.
 
 use crate::shell::DesktopHost;
+use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
 use hatch_desktop_core::apps::catalog::HOST_CALLS;
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
-use hatch_desktop_core::apps::web::{Decision, NavigationType, WebSurface, given_up};
+use hatch_desktop_core::apps::web::{
+    Decision, LoadError, NavigationType, Question, WebSurface, dialog_text,
+};
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::{Allocated, Retained};
-use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol};
+use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol};
 use nsh_platform_macos::objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
 };
 use nsh_platform_macos::objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSView, NSWindowOcclusionState,
+    NSAlert, NSAlertFirstButtonReturn, NSAutoresizingMaskOptions, NSModalResponse,
+    NSModalResponseCancel, NSModalResponseOK, NSTextField, NSTextView, NSView, NSWindow,
+    NSWindowOcclusionState,
 };
 use nsh_platform_macos::objc2_foundation::{
-    NSData, NSError, NSHTTPURLResponse, NSRect, NSString, NSURL, NSURLResponse,
+    NSArray, NSData, NSError, NSHTTPURLResponse, NSPoint, NSRect, NSSize, NSString, NSURL,
+    NSURLResponse,
 };
 use nsh_platform_macos::{
     AppOptions, AppView, CacheLocation, CacheOptions, ComponentContext, FocusDirection, Limits,
@@ -56,7 +62,7 @@ enum Shown {
     },
     Web {
         web: Retained<AnyObject>,
-        _delegate: Retained<WebDelegate>,
+        delegate: Retained<WebDelegate>,
     },
 }
 
@@ -74,7 +80,10 @@ impl Shown {
         view.removeFromSuperview();
         match self {
             Shown::Native { view, .. } => view.stop(),
-            Shown::Web { web, .. } => {
+            Shown::Web { web, delegate } => {
+                // A dialog the page waits on goes with it, answered first:
+                // WebKit takes no view away with an answer owed.
+                delegate.ivars().question.stop();
                 // SAFETY: WebKit's documented API; the delegate goes with
                 // the session.
                 unsafe {
@@ -402,19 +411,27 @@ fn report_visible() {
     }
 }
 
+/// Whether the user can see `container`: on show, in a window that others
+/// do not cover whole.
 fn seen(container: &NSView) -> bool {
-    let Some(window) = container.window() else {
-        return false;
-    };
-    let bounds = container.bounds();
-    !container.isHiddenOrHasHiddenAncestor()
-        && bounds.size.width > 0.0
-        && bounds.size.height > 0.0
-        && window.isVisible()
-        && !window.isMiniaturized()
-        && window
+    on_show(container).is_some_and(|window| {
+        window
             .occlusionState()
             .contains(NSWindowOcclusionState::Visible)
+    })
+}
+
+/// The window `view` is on show in: open, not minimized, and with nothing
+/// hidden above the view. Other apps' windows may cover it.
+fn on_show(view: &NSView) -> Option<Retained<NSWindow>> {
+    let bounds = view.bounds();
+    view.window().filter(|window| {
+        !view.isHiddenOrHasHiddenAncestor()
+            && bounds.size.width > 0.0
+            && bounds.size.height > 0.0
+            && window.isVisible()
+            && !window.isMiniaturized()
+    })
 }
 
 /// Starts the once-a-second visibility check, once.
@@ -445,6 +462,10 @@ fn ended(session: &str, reason: Ended) {
 
 struct WebIvars {
     session: String,
+    /// The App's name: its dialogs say whose they are.
+    name: String,
+    /// The dialog or file panel the page waits on.
+    question: Question,
     surface: RefCell<WebSurface>,
     page: String,
     started: RefCell<Option<Started>>,
@@ -591,6 +612,101 @@ define_class!(
             self.load_failed(error);
         }
 
+        #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn alert(
+            &self,
+            web: &AnyObject,
+            message: &NSString,
+            frame: &AnyObject,
+            done: &Block<dyn Fn()>,
+        ) {
+            let done = done.copy();
+            self.dialog(web, frame, message, None, false, move |_| done.call(()));
+        }
+
+        #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn confirm(
+            &self,
+            web: &AnyObject,
+            message: &NSString,
+            frame: &AnyObject,
+            done: &Block<dyn Fn(Bool)>,
+        ) {
+            let done = done.copy();
+            self.dialog(web, frame, message, None, true, move |answer| {
+                done.call((Bool::new(answer.is_some()),));
+            });
+        }
+
+        #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
+        fn prompt(
+            &self,
+            web: &AnyObject,
+            message: &NSString,
+            text: Option<&NSString>,
+            frame: &AnyObject,
+            done: &Block<dyn Fn(*mut NSString)>,
+        ) {
+            let done = done.copy();
+            let empty = NSString::new();
+            let text = Some(text.unwrap_or(&empty));
+            self.dialog(web, frame, message, text, true, move |answer| {
+                let text = answer.map(|text| NSString::from_str(&text));
+                done.call((text.as_deref().map_or(std::ptr::null_mut(), |t| {
+                    std::ptr::from_ref(t).cast_mut()
+                }),));
+            });
+        }
+
+        /// `<input type=file>`: the system's own panel, which shows the
+        /// page only what the user picks. WebKit asks for it only on the
+        /// user's click, in any frame, as iOS shows its own picker.
+        #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+        fn open_panel(
+            &self,
+            web: &AnyObject,
+            parameters: &AnyObject,
+            _frame: &AnyObject,
+            done: &Block<dyn Fn(*mut NSArray<NSURL>)>,
+        ) {
+            let done = done.copy();
+            let window = asks_on(web);
+            // SAFETY: AppKit's documented NSOpenPanel (reached dynamically,
+            // as NSH does) and WebKit's WKOpenPanelParameters, on the main
+            // thread.
+            unsafe {
+                let class = class(c"NSOpenPanel").expect("AppKit is linked");
+                let panel: Retained<AnyObject> = msg_send![class, openPanel];
+                let several: bool = msg_send![parameters, allowsMultipleSelection];
+                let folders: bool = msg_send![parameters, allowsDirectories];
+                let _: () = msg_send![&panel, setAllowsMultipleSelection: several];
+                let _: () = msg_send![&panel, setCanChooseFiles: true];
+                let _: () = msg_send![&panel, setCanChooseDirectories: folders];
+                let picked = panel.clone();
+                let answer = Box::new(move |agreed: bool| {
+                    let files: Option<Retained<NSArray<NSURL>>> =
+                        agreed.then(|| msg_send![&picked, URLs]);
+                    done.call((files.as_deref().map_or(std::ptr::null_mut(), |f| {
+                        std::ptr::from_ref(f).cast_mut()
+                    }),));
+                });
+                self.ivars().question.ask(window.is_some(), answer, || {
+                    let this = self.retain();
+                    let ended = RcBlock::new(move |response: NSModalResponse| {
+                        this.ivars().question.answered(response == NSModalResponseOK);
+                    });
+                    let _: () = msg_send![
+                        &panel,
+                        beginSheetModalForWindow: window.as_deref(),
+                        completionHandler: &*ended
+                    ];
+                    Box::new(move || {
+                        let _: () = msg_send![&panel, cancel: std::ptr::null::<AnyObject>()];
+                    })
+                });
+            }
+        }
+
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn process_terminated(&self, _web: &AnyObject) {
             if !self.failed("the page crashed as it loaded") {
@@ -604,18 +720,95 @@ impl WebDelegate {
     fn new(
         mtm: MainThreadMarker,
         session: String,
+        name: String,
         surface: WebSurface,
         page: String,
         started: Started,
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(WebIvars {
             session,
+            name,
+            question: Question::default(),
             surface: RefCell::new(surface),
             page,
             started: RefCell::new(Some(started)),
         });
         // SAFETY: NSObject's designated initializer.
         unsafe { msg_send![super(this), init] }
+    }
+
+    /// Shows the page's own dialog on the window, as iOS shows it over the
+    /// app: from the App's own page while it is on show, one at a time.
+    /// `done` gets what was typed (nothing without a `field`), or `None`
+    /// when it was dismissed or never shown.
+    fn dialog(
+        &self,
+        web: &AnyObject,
+        frame: &AnyObject,
+        message: &NSString,
+        field: Option<&NSString>,
+        confirm: bool,
+        done: impl FnOnce(Option<String>) + 'static,
+    ) {
+        let mtm = self.mtm();
+        // SAFETY: WebKit's documented WKFrameInfo.
+        let (top, url) = unsafe {
+            let top: bool = msg_send![frame, isMainFrame];
+            let request: Option<Retained<AnyObject>> = msg_send![frame, request];
+            let url: Option<Retained<NSURL>> = request.and_then(|request| msg_send![&request, URL]);
+            (top, absolute(url))
+        };
+        let ivars = self.ivars();
+        let window = asks_on(web).filter(|_| ivars.surface.borrow().may_ask(&url, top));
+        let input = field.map(|text| {
+            let input = NSTextField::textFieldWithString(text, mtm);
+            input.setFrame(NSRect::new(
+                NSPoint::new(0.0, 0.0),
+                NSSize::new(ACCESSORY_WIDTH, input.fittingSize().height),
+            ));
+            input
+        });
+        let typed = input.clone();
+        let answer = Box::new(move |agreed: bool| {
+            done(agreed.then(|| typed.map_or_else(String::new, |t| t.stringValue().to_string())));
+        });
+        ivars.question.ask(window.is_some(), answer, || {
+            let window = window.expect("asked only with a window");
+            let alert = NSAlert::new(mtm);
+            alert.setMessageText(&NSString::from_str(&ivars.name));
+            let text = NSString::from_str(dialog_text(&message.to_string()));
+            let long = long_text(&text, mtm);
+            if long.is_none() {
+                alert.setInformativeText(&text);
+            }
+            alert.addButtonWithTitle(&NSString::from_str("OK"));
+            if confirm {
+                // Escape answers a button of this title.
+                alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+            }
+            let sheet = alert.window();
+            // A page that asks again and again cannot keep Hatch from
+            // quitting: the App stops, and its question with it.
+            sheet.setPreventsApplicationTerminationWhenModal(false);
+            if let Some(accessory) = accessory(long.as_deref(), input.as_deref(), mtm) {
+                alert.setAccessoryView(Some(&accessory));
+                alert.layout();
+            }
+            if let Some(input) = &input {
+                sheet.setInitialFirstResponder(Some(input));
+            }
+            let this = self.retain();
+            let shown = sheet.clone();
+            let ended = RcBlock::new(move |response: NSModalResponse| {
+                // Off the window before the page goes on: its next dialog
+                // finds the window free.
+                shown.orderOut(None);
+                let ok = response == NSAlertFirstButtonReturn;
+                this.ivars().question.answered(ok);
+            });
+            alert.beginSheetModalForWindow_completionHandler(&window, Some(&ended));
+            Box::new(move || window.endSheet_returnCode(&sheet, NSModalResponseCancel))
+        });
     }
 
     /// Does what `decision` says beyond loading; whether the view loads.
@@ -637,8 +830,15 @@ impl WebDelegate {
     }
 
     fn load_failed(&self, error: &NSError) {
-        if !given_up(&error.domain().to_string(), error.code() as i64) {
-            self.failed(&error.localizedDescription().to_string());
+        let domain = error.domain().to_string();
+        match LoadError::of(&domain, error.code() as i64) {
+            LoadError::Replaced => {}
+            LoadError::Refused => {
+                self.failed("The instance answered with another page than the App's.");
+            }
+            LoadError::Failed => {
+                self.failed(&error.localizedDescription().to_string());
+            }
         }
     }
 
@@ -651,6 +851,71 @@ impl WebDelegate {
         started(Err(OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, why)));
         true
     }
+}
+
+/// How wide a prompt's text field and a long text are.
+const ACCESSORY_WIDTH: f64 = 260.0;
+/// A dialog's text taller than this scrolls.
+const TEXT_HEIGHT: f64 = 240.0;
+
+/// A dialog's text in a view that scrolls, when it is taller than
+/// [`TEXT_HEIGHT`]: an alert grows with its text, and its buttons would
+/// leave the screen.
+fn long_text(text: &NSString, mtm: MainThreadMarker) -> Option<Retained<NSView>> {
+    let label = NSTextField::wrappingLabelWithString(text, mtm);
+    label.setPreferredMaxLayoutWidth(ACCESSORY_WIDTH);
+    if label.fittingSize().height <= TEXT_HEIGHT {
+        return None;
+    }
+    let scroll = NSTextView::scrollableTextView(mtm);
+    scroll.setFrame(NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(ACCESSORY_WIDTH, TEXT_HEIGHT),
+    ));
+    scroll.setDrawsBackground(false);
+    let view = scroll.documentView()?.downcast::<NSTextView>().ok()?;
+    view.setString(text);
+    // Neither lets it take the focus, which would scroll it to its middle.
+    view.setEditable(false);
+    view.setSelectable(false);
+    view.setDrawsBackground(false);
+    view.setFont(label.font().as_deref());
+    view.setTextColor(label.textColor().as_deref());
+    Some(Retained::into_super(scroll))
+}
+
+/// `long` above `input`, or the one there is.
+fn accessory(
+    long: Option<&NSView>,
+    input: Option<&NSTextField>,
+    mtm: MainThreadMarker,
+) -> Option<Retained<NSView>> {
+    const GAP: f64 = 8.0;
+    let (Some(long), Some(input)) = (long, input) else {
+        return long
+            .or(input.map(|input| -> &NSView { input }))
+            .map(NSView::retain);
+    };
+    let below = input.frame().size.height + GAP;
+    let size = long.frame().size;
+    long.setFrameOrigin(NSPoint::new(0.0, below));
+    let both = NSView::initWithFrame(
+        NSView::alloc(mtm),
+        NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(size.width, size.height + below),
+        ),
+    );
+    both.addSubview(long);
+    both.addSubview(input);
+    Some(both)
+}
+
+/// The window `web`'s questions show on, while the App is on show there
+/// and nothing else asks on that window. A window other apps cover counts:
+/// the question waits there for the user to come back, who has not said no.
+fn asks_on(web: &AnyObject) -> Option<Retained<NSWindow>> {
+    on_show(web.downcast_ref::<NSView>()?).filter(|window| window.attachedSheet().is_none())
 }
 
 fn class(name: &std::ffi::CStr) -> Option<&'static AnyClass> {
@@ -694,7 +959,7 @@ fn load(web: &AnyObject, address: &str, form: Option<&str>) {
 /// App's page. `started` hears when the page showed or failed.
 fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
     let surface = WebSurface::new(&start.origin, &start.target, &start.handoff);
-    let delegate = WebDelegate::new(mtm, start.session, surface, start.page, started);
+    let delegate = WebDelegate::new(mtm, start.session, start.name, surface, start.page, started);
     // SAFETY: WebKit's documented API, sent dynamically (WebKit is linked
     // above, so its classes are there); a WKWebView is an NSView.
     let web = unsafe {
@@ -721,10 +986,7 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
         &start.handoff.consume_url,
         Some(&start.handoff.body()),
     );
-    Shown::Web {
-        web,
-        _delegate: delegate,
-    }
+    Shown::Web { web, delegate }
 }
 
 #[cfg(test)]

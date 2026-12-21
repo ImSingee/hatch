@@ -1302,7 +1302,7 @@ fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
     let origin = stub.origin();
     let first = fx
         .runtime
-        .spawn(async move { host.read_theme(&origin, Some(engine)).await });
+        .spawn(async move { host.read_theme(&origin, Some((engine, Tell::Always))).await });
     gate.wait_reached();
     // A second change is read while the first is still under way, and
     // answers first.
@@ -1339,9 +1339,10 @@ fn a_theme_read_with_a_session_that_ended_is_dropped() {
     let engine = fx.engine();
     let host = fx.host.clone();
     let read_origin = origin.clone();
-    let read = fx
-        .runtime
-        .spawn(async move { host.read_theme(&read_origin, Some(engine)).await });
+    let read = fx.runtime.spawn(async move {
+        host.read_theme(&read_origin, Some((engine, Tell::Always)))
+            .await
+    });
     gate.wait_reached();
     // Signed out and in again, as another user, while it was read.
     fx.host
@@ -1436,6 +1437,35 @@ fn the_theme_is_the_signed_in_instances() {
         "#445566"
     );
     let _ = &fx.runtime;
+}
+
+/// The user may change the theme elsewhere while Hatch is in the
+/// background: it is read again on the way back, and sent only if it is
+/// another one.
+#[test]
+fn a_theme_changed_elsewhere_is_sent_when_the_app_comes_back() {
+    let stub = StubInstance::start();
+    stub.route("GET /api/theme/native", Answer::json(200, theme("#000001")));
+    let fx = fixture_with(signed_in(&stub.origin(), "t1"));
+    let engine = fx.engine();
+    fx.call(engine, THEME_GET, Value::Null).unwrap();
+    let reads = || {
+        let asked = stub.requests();
+        let reads = asked.iter().filter(|r| *r == "GET /api/theme/native");
+        reads.count()
+    };
+    fx.host.foreground();
+    fx.wait_until("the theme is read again", |_| reads() == 2);
+    stub.route("GET /api/theme/native", Answer::json(200, theme("#000002")));
+    fx.host.foreground();
+    fx.wait_until("the other theme", |f| !f.shell.sent(THEME_EVENT).is_empty());
+    let sent: Vec<_> = fx
+        .shell
+        .sent(THEME_EVENT)
+        .into_iter()
+        .map(|(to, sent)| (to, sent["theme"]["cssVars"]["light"]["primary"].clone()))
+        .collect();
+    assert_eq!(sent, vec![(engine, json!("#000002"))]);
 }
 
 #[test]
@@ -1698,6 +1728,8 @@ mod apps {
         /// Holds `settle` (stops still finishing) when set.
         hold: std::sync::atomic::AtomicBool,
         held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+        /// What each session was sent: its id, the event, the data.
+        sent: Mutex<Vec<(String, String, Value)>>,
     }
 
     impl Runner for FakeRunner {
@@ -1718,7 +1750,10 @@ mod apps {
         fn attach(&self, _: &str, _: &str, reply: Box<dyn FnOnce(bool) + Send>) {
             reply(true);
         }
-        fn send(&self, _: &str, _: &str, _: Value) {}
+        fn send(&self, session: &str, name: &str, data: Value) {
+            let sent = (session.to_owned(), name.to_owned(), data);
+            self.sent.lock().unwrap().push(sent);
+        }
         fn settle(&self, done: Box<dyn FnOnce() + Send>) {
             if self.hold.load(std::sync::atomic::Ordering::SeqCst) {
                 *self.held.lock().unwrap() = Some(done);
@@ -2195,6 +2230,111 @@ mod apps {
         assert!(saved.exists() && forgotten(&w).is_empty());
         let next = InstanceStore::load(Some(w.list.join("instances.json")), w.credentials.clone());
         assert_eq!(next.signed_out_storages(), vec![w.storage.clone()]);
+    }
+
+    /// Engines that do not stop and an instance that does not answer: the
+    /// sign-out still ends in its own time, which the UI waits out.
+    #[test]
+    fn a_sign_out_that_waited_on_the_engines_waits_less_on_the_instance() {
+        let secs = Duration::from_secs;
+        assert_eq!(revoke_deadline(SIGN_OUT_DEADLINE, secs(0)), REVOKE_DEADLINE);
+        assert_eq!(revoke_deadline(SIGN_OUT_DEADLINE, secs(10)), secs(15));
+        assert_eq!(revoke_deadline(SIGN_OUT_DEADLINE, secs(60)), secs(5));
+
+        let stub = instance();
+        let gate = Gate::new();
+        stub.route(
+            "POST /api/auth/sign-out",
+            Answer::json(200, json!({})).gated(&gate),
+        );
+        let w = with_apps(stub, Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        open(f, engine)["sessionId"].as_str().unwrap();
+        {
+            let mut state = f.host.state();
+            state.sign_out_deadline = Duration::from_millis(1000);
+            let sessions = &state.apps.as_ref().unwrap().1;
+            sessions.set_settle_deadline(Duration::from_millis(500));
+        }
+        w.runner
+            .hold
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let begun = Instant::now();
+        let answer = f.call(engine, SESSION_SIGN_OUT, Value::Null).unwrap();
+        assert_eq!(answer, json!({ "signedOut": true }));
+        // The instance was asked, and given up on.
+        gate.wait_reached();
+        assert!(begun.elapsed() < secs(8), "{:?}", begun.elapsed());
+        gate.open();
+    }
+
+    /// A theme the user picks reaches the native Apps that run, not only
+    /// the platform UI.
+    #[test]
+    fn a_new_theme_reaches_the_running_apps() {
+        use crate::apps::nsh_app_id;
+        use crate::instance::connect_envelope;
+        use base64::Engine as _;
+        let keys = crate::trust::tests::Keys::new();
+        let package = keys.package(&nsh_app_id("notes"), "1", 4, json!({}));
+        let sha256: String =
+            sha2::Digest::finalize(<sha2::Sha256 as sha2::Digest>::new_with_prefix(&package))
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+        let stub = instance();
+        let rpc = |method: &str| format!("POST /api/rpc/hatch.platform.v1.AppService/{method}");
+        stub.route(
+            &rpc("GetApp"),
+            Answer::json(
+                200,
+                json!({ "resource": { "view": {
+                    "id": "notes", "slug": "notes", "name": "Notes",
+                    "currentDeploymentId": "d1",
+                    "frontend": { "runtime": "native", "packageBuild": 4 },
+                } } }),
+            ),
+        );
+        let root = &keys.trust(None).roots[0];
+        stub.route(
+            &rpc("GetAppRuntimeTrust"),
+            Answer::json(
+                200,
+                json!({ "trust": { "initialized": true, "roots": [
+                    { "keyId": root.key_id, "publicKey": root.public_key },
+                ] } }),
+            ),
+        );
+        let mut stream = connect_envelope(&json!({ "package": {
+            "appId": "notes", "deploymentId": "d1", "build": 4,
+            "nshAppId": nsh_app_id("notes"), "sha256": sha256, "size": package.len(),
+        } }));
+        let chunk = base64::engine::general_purpose::STANDARD.encode(&package);
+        stream.extend(connect_envelope(&json!({ "chunk": chunk })));
+        stub.route(
+            &rpc("GetAppPackage"),
+            Answer::bytes(200, "application/connect+json", stream),
+        );
+        stub.route("GET /api/theme/native", Answer::json(200, theme("#445566")));
+        let w = with_apps(stub, Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        let opened = open(f, engine);
+        let session = opened["sessionId"].as_str().expect("the App opens");
+        f.call(engine, THEME_CHANGED, Value::Null).unwrap();
+        f.wait_until("the App hears of the theme", |_| {
+            w.runner
+                .sent
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(to, name, sent)| {
+                    to == session
+                        && name == THEME_EVENT
+                        && sent["theme"]["cssVars"]["light"]["primary"] == "#445566"
+                })
+        });
     }
 
     /// An app that stopped after its list said signed out, before or after
