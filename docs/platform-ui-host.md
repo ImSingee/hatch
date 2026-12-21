@@ -1910,6 +1910,12 @@ Not in this slice:
 - keeping each web widget's website data in its own view on Android
   (NSH's `incognito` does not there): the host clears WebView's default
   profile between accounts instead (see web widgets);
+- revoking the Expo app's sessions on Android: the Android app installs
+  beside it under an id and key of its own (the Expo app's Release was
+  signed with React Native's public debug key, which this app must not
+  share), so it cannot read the Expo app's tokens; users sign out in the
+  Expo app before uninstalling it (the iOS app revokes them, it replaces
+  the Expo app in place);
 - choosing or downloading files in a web App on Android: its web view
   opens no file chooser and starts no download;
 - navigations inside a frame of a web App on Android: WebView reports

@@ -8,18 +8,33 @@ plugins {
 
 def assets = rootProject.file('build/assets')
 
+// Release is signed with the key whose keystore these name, as Gradle
+// properties (`-P`, or ~/.gradle/gradle.properties) or as environment
+// variables; the key password defaults to the keystore's. The key is never in
+// the repository. Without them a Release build fails, unless
+// `hatch.android.release.unsigned=true` asks for an unsigned APK (CI).
+def releaseSigning = [
+    keystore: ['hatch.android.release.keystore', 'HATCH_ANDROID_KEYSTORE'],
+    storePassword: ['hatch.android.release.keystorePassword', 'HATCH_ANDROID_KEYSTORE_PASSWORD'],
+    keyAlias: ['hatch.android.release.keyAlias', 'HATCH_ANDROID_KEY_ALIAS'],
+    keyPassword: ['hatch.android.release.keyPassword', 'HATCH_ANDROID_KEY_PASSWORD'],
+].collectEntries { name, keys -> [(name): [keys: keys, value: project.findProperty(keys[0]) ?: System.getenv(keys[1]) ?: null]] }
+releaseSigning.keyPassword.value = releaseSigning.keyPassword.value ?: releaseSigning.storePassword.value
+def releaseUnsigned = project.findProperty('hatch.android.release.unsigned') == 'true'
+def releaseMissing = releaseSigning.findAll { name, entry -> !entry.value }.collect { name, entry -> "${entry.keys[0]} (or ${entry.keys[1]})" }
+
 android {
     namespace 'dev.hatch.client'
     compileSdk 37
 
     defaultConfig {
-        // Release replaces the Expo app under its identifier.
-        applicationId 'app.hatch.mobile'
+        // Not the Expo app's `app.hatch.mobile`: it is signed with another
+        // key, so this app could not update it anyway, and beside it the user
+        // signs out of the Expo app before uninstalling it.
+        applicationId 'app.hatch.mobile.next'
         minSdk 26
         targetSdk 37
-        // Android refuses an update with a lower version code than the
-        // installed app's: the locally built Expo app is 1, an EAS build may
-        // be higher, so a Release can be given one above it.
+        // Each Release given to devices needs a higher one than the last.
         versionCode((System.getenv('HATCH_ANDROID_VERSION_CODE') ?: '1') as int)
         versionName '0.1.0'
         // NSH ships no 32-bit x86 engine, and the 64-bit one is for
@@ -29,32 +44,24 @@ android {
     }
 
     signingConfigs {
-        // Release is signed ad hoc for now: with the keystore the
-        // environment names, else the debug key (the user tests Release on
-        // real devices).
-        release {
-            def keystore = System.getenv('HATCH_ANDROID_KEYSTORE')
-            if (keystore) {
-                storeFile file(keystore)
-                storePassword System.getenv('HATCH_ANDROID_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('HATCH_ANDROID_KEY_ALIAS')
-                keyPassword System.getenv('HATCH_ANDROID_KEY_PASSWORD') ?: System.getenv('HATCH_ANDROID_KEYSTORE_PASSWORD')
-            } else {
-                def debug = signingConfigs.debug
-                storeFile debug.storeFile
-                storePassword debug.storePassword
-                keyAlias debug.keyAlias
-                keyPassword debug.keyPassword
+        if (!releaseMissing) {
+            release {
+                storeFile file(releaseSigning.keystore.value)
+                storePassword releaseSigning.storePassword.value
+                keyAlias releaseSigning.keyAlias.value
+                keyPassword releaseSigning.keyPassword.value
             }
         }
     }
 
-    // Said where it matters: a Release signed with the debug key does not
-    // replace an app signed with another.
-    if (!System.getenv('HATCH_ANDROID_KEYSTORE')) {
+    // Never a Release signed with some other key: one the user's devices
+    // would take as an update from anyone holding that key.
+    if (releaseMissing && !releaseUnsigned) {
         gradle.taskGraph.whenReady { graph ->
-            if (graph.allTasks.any { it.project == project && it.name ==~ /(package|bundle)Release/ }) {
-                logger.warn('warning: HATCH_ANDROID_KEYSTORE is not set: the Release build is signed with the debug key.')
+            if (graph.allTasks.any { it.project == project && it.name ==~ /(package|bundle|sign)Release.*/ }) {
+                throw new GradleException(
+                    "The Release key is not set: ${releaseMissing.join(', ')}. See clients/android/README.md, \"Signing a Release\", " +
+                        'or pass -Phatch.android.release.unsigned=true for an unsigned APK.')
             }
         }
     }
@@ -62,17 +69,16 @@ android {
     buildTypes {
         debug {
             // A development build of its own, beside the Release app: its own
-            // scheme too, so it never takes the Expo app's `hatch:` links.
-            applicationIdSuffix '.next.dev'
+            // scheme too, so it never takes the `hatch:` links.
+            applicationIdSuffix '.dev'
             manifestPlaceholders = [hatchScheme: 'hatch-next-dev']
             buildConfigField 'String', 'URL_SCHEME', '"hatch-next-dev"'
         }
         release {
-            // Release replaces the Expo app on the device, links included.
             manifestPlaceholders = [hatchScheme: 'hatch']
             buildConfigField 'String', 'URL_SCHEME', '"hatch"'
             minifyEnabled false
-            signingConfig signingConfigs.release
+            if (!releaseMissing) signingConfig signingConfigs.release
         }
     }
 

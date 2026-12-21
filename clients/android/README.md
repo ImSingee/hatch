@@ -14,18 +14,22 @@ It opens `hatch:` links (`hatch-next-dev:` in a Debug build, so it never
 takes the Expo app's), for example
 `adb shell am start -a android.intent.action.VIEW -d 'hatch-next-dev://agent'`.
 
-Release builds use the Expo app's application id `app.hatch.mobile`; sessions
-are not carried over, and the user signs in once after updating. Android
-installs an update only when it is signed with the same key as the installed
-app: Release is signed with the keystore `HATCH_ANDROID_KEYSTORE` names
-(`HATCH_ANDROID_KEYSTORE_PASSWORD`, `HATCH_ANDROID_KEY_ALIAS`,
-`HATCH_ANDROID_KEY_PASSWORD`), else with this machine's debug key, which
-does not replace an Expo build signed with another key. It also needs a
-version code no lower than the installed app's: 1 by default (as the locally
-built Expo app), or `HATCH_ANDROID_VERSION_CODE`.
+Release builds are `app.hatch.mobile.next`, signed with a key of their own
+("Signing a Release" below). They install beside the Expo app
+(`app.hatch.mobile`) rather than over it: Android updates an app only with
+the key that signed it, and the Expo app's Android Release was signed with
+React Native's public debug key, which anyone can sign with, so this app
+does not take that key. Sessions are not carried over: the user signs in
+once in this app, then signs out in the Expo app before uninstalling it.
+Uninstalling the Expo app deletes its session tokens on the device without
+revoking them, and this app does not revoke them for it (as the iOS client
+does, `ExpoSessions`): it cannot read another app's data. While both are
+installed, Android asks which one opens a `hatch:` link. Each Release given
+to devices needs a higher version code than the last
+(`HATCH_ANDROID_VERSION_CODE`, 1 by default).
 Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with data of
-their own, so a development or acceptance build never replaces the Expo app
-on an emulator or device.
+their own, signed with this machine's debug key, so a development or
+acceptance build never replaces the Release app on an emulator or device.
 
 | Path                     | What it is                                                                                                                                                                                                                        |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -162,22 +166,42 @@ session, theme, the package's description) and the platform calls of the
 App runtime stop at 1 MiB, an App's package at the size of a 64 MiB
 package's stream, and an App's own RPC and data answers at 32 MiB.
 
+## Signing a Release
+
+The Release key is the user's: it is never in the repository, and a
+Release build without it fails, naming what is missing. The build reads it
+from Gradle properties (on the command line with `-P`, or in
+`~/.gradle/gradle.properties`) or from environment variables:
+
+| Gradle property                          | Environment variable              | What it is                                        |
+| ---------------------------------------- | --------------------------------- | ------------------------------------------------- |
+| `hatch.android.release.keystore`         | `HATCH_ANDROID_KEYSTORE`          | The keystore file's path.                         |
+| `hatch.android.release.keystorePassword` | `HATCH_ANDROID_KEYSTORE_PASSWORD` | Its password.                                     |
+| `hatch.android.release.keyAlias`         | `HATCH_ANDROID_KEY_ALIAS`         | The key's alias in it.                            |
+| `hatch.android.release.keyPassword`      | `HATCH_ANDROID_KEY_PASSWORD`      | The key's password; the keystore's when left out. |
+
+Create the key once, outside the repository:
+
+```bash
+keytool -genkeypair -keystore ~/hatch-android-release.p12 -storetype PKCS12 -alias hatch-release -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Hatch"
+```
+
+Back the keystore and its password up somewhere safe. Android installs an
+update only when it is signed with the same key: with the key lost, the
+next Release cannot update the app on any device, and every user has to
+uninstall it (losing what it saved on the device) to install the new one.
+Anyone who holds the key can sign an update the devices take.
+
+`-Phatch.android.release.unsigned=true` builds an unsigned Release APK
+instead (`app-release-unsigned.apk`), which no device installs; CI builds
+Release that way, since it holds no key.
+
 ## Before Release replaces the Expo app
 
-Release installs over the Expo app only once these are settled; until
-then the two stay apart (Debug is `app.hatch.mobile.next.dev`):
-
 - Push: no channel yet (see above).
-- The signing key. The Expo app's Android Release was built locally with
-  the keystore Expo's prebuild generates, React Native's public debug key
-  (SHA-256 `FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C`),
-  which anyone can sign with. Android installs an update over it only
-  with the same key: a Release signed with a key of its own needs the
-  Expo app uninstalled first, which deletes its sessions on the device
-  without revoking them (sign out in the Expo app first). Which way the
-  Release goes is not decided yet.
-- The Expo app's sessions: Release does not read or revoke them yet (the
-  iOS client does, `ExpoSessions`); this depends on the key above.
+- Signing out of the Expo app: users sign out in the Expo app before they
+  uninstall it, since this app cannot revoke the Expo app's sessions (see
+  above). Tell them so when the Release goes out.
 - Camera capture, and choosing or downloading files in a web App.
 - The real devices below.
 
@@ -192,7 +216,10 @@ foldable with its fold in the middle). Still to check on real devices:
   and unfolded with Apps open, and a tablet;
 - an instance on the local network from Android 17 (the nearby devices
   permission) and over a VPN;
-- a device from another maker than Google, whose WebView may be older.
+- a device from another maker than Google, whose WebView may be older;
+- a Release signed with the Release key installed beside the Expo app:
+  both open, Android asks which one opens a `hatch:` link, and signing out
+  in the Expo app before uninstalling it revokes its session on the instance.
 
 ## Tests
 
