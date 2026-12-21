@@ -544,6 +544,35 @@ final class RefreshScheduleTests: XCTestCase {
         schedule.stop()
     }
 
+    /// A failed check that asks for another (its trust update failed and
+    /// reported a newer revocation list) still waits before retrying.
+    func testAFailedCheckThatAsksForAnotherKeepsItsWait() async throws {
+        var checks = 0
+        var schedule: RefreshSchedule!
+        let waited = expectation(description: "retry wait")
+        let held = Gate()
+        schedule = RefreshSchedule(
+            check: {
+                checks += 1
+                if checks > 3 {
+                    // Retrying without a wait: end it rather than spin.
+                    schedule.stop()
+                    XCTFail("a failed check retried at once")
+                }
+                schedule.recheck()
+                return false
+            },
+            sleep: { wait in
+                XCTAssertEqual(wait, RefreshSchedule.firstRetry)
+                waited.fulfill()
+                try await held.wait()
+            })
+        schedule.now()
+        await fulfillment(of: [waited], timeout: 2)
+        XCTAssertEqual(checks, 1)
+        schedule.stop()
+    }
+
     func testANudgeChecksAtOnceAndAStoppedScheduleChecksNoMore() async {
         var checks = 0
         let first = expectation(description: "first wait"), second = expectation(description: "second wait")

@@ -33,7 +33,7 @@ public protocol InstanceHostDelegate: AnyObject {
     /// A sign-in the picker started ended: send `signIn.ended`.
     func instanceHost(signInEnded attemptId: String, outcome: String)
     /// Before a session is revoked by a sign-out or a removal: drop the
-    /// device's push registration there (step 1 of `session.signOut`).
+    /// device's push registration there (step 4 of `session.signOut`).
     /// `token` is nil when the stored session could not be read: the push
     /// key goes all the same.
     func instanceHost(willSignOut origin: String, token: String?) async

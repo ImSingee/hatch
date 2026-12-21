@@ -55,10 +55,10 @@ public enum AppStorage {
     /// Deletes what sign-outs moved aside (after the sign-out, or at the
     /// next launch when the app stopped first or the deletion failed), and
     /// nothing else. False when some of it is left.
+    /// It takes no lock: no account reaches what was moved aside, so a
+    /// sign-out's rename or an App's storage never waits for this.
     @discardableResult
     public static func deleteForgotten(_ instanceDirectory: URL) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
         let files = FileManager.default
         guard files.fileExists(atPath: instanceDirectory.path) else { return true }
         guard let names = try? files.contentsOfDirectory(atPath: instanceDirectory.path) else { return false }

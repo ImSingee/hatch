@@ -6,7 +6,8 @@ import Foundation
 /// minute apart while the engine runs, and at once when the app returns to
 /// the foreground or the network comes back. A check under way is never cut
 /// short; a nudge while one runs changes nothing, but a `recheck` while one
-/// runs checks once more after it.
+/// runs checks once more after it, at once if that check reached the
+/// instance (else after the retry wait, as any failed check).
 @MainActor
 public final class RefreshSchedule {
     /// One check: true when it reached the instance, false to try again.
@@ -57,8 +58,12 @@ public final class RefreshSchedule {
             checking = true
             let reached = await check()
             checking = false
-            if again, !stopped {
-                again = false
+            // A check that failed keeps its wait even if it asked for another
+            // (its own failed trust update does): the next one reads the
+            // change all the same, and a failing instance is not hammered.
+            let more = again
+            again = false
+            if more, reached, !stopped {
                 delay = Self.firstRetry
                 continue
             }
