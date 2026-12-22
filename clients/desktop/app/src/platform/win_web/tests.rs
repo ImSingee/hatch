@@ -259,6 +259,20 @@ fn a_page_downloads_files() {
             "const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['made']));a.download='report.txt';a.click();0",
         );
         holds("report (2).txt", "made");
+        // The same address again: at once, and later.
+        let saved = || {
+            let files = std::fs::read_dir(folder.path().join("Downloads")).unwrap();
+            files.count()
+        };
+        script(
+            &app,
+            "location.href='/api/app/plants/report';location.href='/api/app/plants/report';0",
+        );
+        until("the file is saved again", || saved() > 2);
+        pump(1000);
+        let before = saved();
+        script(&app, "location.href='/api/app/plants/report';0");
+        until("the file is saved once more", || saved() == before + 1);
         // A page, which would take the App's place.
         script(&app, "location.href='/api/app/plants/page';0");
         until("it is asked for", || instance.asked("/plants/page") > 0);
@@ -273,8 +287,7 @@ fn a_page_downloads_files() {
         pump(500);
         RELEASED.store(true, Ordering::SeqCst);
         holds("slow.csv", "halfhalf");
-        let saved = std::fs::read_dir(folder.path().join("Downloads")).unwrap();
-        assert_eq!(saved.count(), 3);
+        assert_eq!(saved(), before + 2);
     });
 }
 

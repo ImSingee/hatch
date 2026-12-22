@@ -721,9 +721,16 @@ impl WebApp {
             };
             match me.upgrade().filter(|app| !app.stopped.get()) {
                 Some(app) => app.asks_dialog(&web, args),
-                // Its page goes, whatever it asks.
-                // SAFETY: a WebView2 call on the event's live arguments.
-                None => unsafe { args.Accept() },
+                // The page may go; anything else it asks is dismissed.
+                // SAFETY: WebView2 calls on the event's live arguments.
+                None => unsafe {
+                    let mut kind = COREWEBVIEW2_SCRIPT_DIALOG_KIND::default();
+                    args.Kind(&mut kind)?;
+                    match kind {
+                        COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD => args.Accept(),
+                        _ => Ok(()),
+                    }
+                },
             }
         }));
         let permission = hear!(PermissionRequestedEventHandler, |_t, _s, args| {
