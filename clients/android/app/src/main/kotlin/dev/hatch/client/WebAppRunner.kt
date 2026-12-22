@@ -285,7 +285,11 @@ class WebAppRunner(
             if (stopped) return true
             val type = if (request.hasGesture()) NavigationType.Click else NavigationType.Other
             val decision = policy.decideLoad(request.url.toString(), request.isForMainFrame, type)
-            if (policy.refusalEndsOpen(decision, request.isForMainFrame, request.isRedirect)) refusedStart()
+            // Once the view is signed in, only the App's page asks to go
+            // somewhere by itself. The WebView may say so before it says
+            // that this page is there ([onPageStarted]).
+            val sentOn = request.isRedirect || !policy.signedIn
+            if (sentOn && policy.refusalEndsOpen(decision, request.isForMainFrame, request.isRedirect)) refusedStart()
             return !follow(decision)
         }
 
@@ -298,7 +302,8 @@ class WebAppRunner(
             if (!request.isForMainFrame) return null
             val decision = policy.decideLoad(request.url.toString(), true, NavigationType.Other)
             if (!stopped && decision == Decision.Load) return null
-            if (policy.refusalEndsOpen(decision, isTopFrame = true, isRedirect = false)) main.post(::refusedStart)
+            // Judged on the main thread, after the page this load came from was reported there.
+            main.post { if (policy.refusalEndsOpen(decision, isTopFrame = true, isRedirect = false)) refusedStart() }
             // A navigation with no content leaves the page as it was.
             return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
@@ -430,13 +435,23 @@ class WebAppRunner(
         val alert = builder.create()
         dialog = alert to { finish(false) }
         alert.show()
-        main.postDelayed(::checkDialog, DIALOG_CHECK_MILLIS)
+        checkLater(alert)
     }
 
-    /** Takes a waiting dialog away once its App left the UI, which says nothing (a surface hidden for a link). */
-    private fun checkDialog() {
-        if (dialog == null) return
-        if (isOnScreen) main.postDelayed(::checkDialog, DIALOG_CHECK_MILLIS) else cancelDialog()
+    /**
+     * Takes [alert] away once its App left the UI, which says nothing (a
+     * surface hidden for a link). The checks end with the dialog: one that
+     * follows it has its own.
+     */
+    private fun checkLater(alert: AlertDialog) {
+        main.postDelayed(
+            {
+                if (dialog?.first === alert) {
+                    if (isOnScreen) checkLater(alert) else cancelDialog()
+                }
+            },
+            DIALOG_CHECK_MILLIS,
+        )
     }
 
     companion object {
