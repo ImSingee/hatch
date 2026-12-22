@@ -36,6 +36,7 @@ import {
 import { PaneLayout, showLanguage, windowSides } from '@hatch/ui/surfaces';
 import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
+import { linkNotOpened } from '../core/errors';
 import type { Language } from '../core/account';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
@@ -547,7 +548,9 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   /** What opens a link of an announcement, once a host is there. */
   const openUrl = async (url: string) => {
     const current = state();
-    if (current.kind === 'ready') await current.host.openUrl(url);
+    // The sheet says so: an announcement stays when the host is lost.
+    if (current.kind !== 'ready') throw linkNotOpened();
+    await current.host.openUrl(url);
   };
   const identity = () => {
     const current = signedIn();

@@ -227,7 +227,7 @@ extension Announcement {
         var out: [String: String] = [:]
         for member in members {
             guard isLanguageTag(member.key), let text = member.value.text, (1...max).contains(text.utf8.count),
-                !oneLine || !text.utf8.contains(where: { $0 < 0x20 || $0 == 0x7f })
+                !oneLine || !text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
             else { return nil }
             out[member.key] = text
         }

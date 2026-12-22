@@ -127,6 +127,41 @@ test('shows in the picker, opens its text and web links only, and goes when the 
   expect(app.shows('text:On 1 March.')).toBe(false);
 });
 
+test('says so when no host is there to open a link', async () => {
+  let asked = 0;
+  let fail = () => {};
+  const app = await start('picker', {
+    host: {
+      handlers: {
+        ...host('picker')?.handlers,
+        // Never answers; the second time once an announcement is there.
+        'hatch.host.session.get': () => {
+          if (++asked === 1) throw new Error('no');
+          return new Promise((_, reject) => {
+            fail = () => reject(new Error('no'));
+          });
+        },
+      },
+    },
+  });
+  // Neither resolves before the host has answered.
+  const retried = app.press('label:Try again');
+  const until = async (done: () => boolean) => {
+    while (!done()) await new Promise((next) => setTimeout(next, 5));
+  };
+  await until(() => asked === 2);
+  const sent = app.host.send(CHANGED, { announcements: [SECURITY] });
+  await until(() => app.shows('label:Update Hatch now'));
+  fail();
+  await Promise.all([retried, sent]);
+  await app.waitFor('text:Could not start');
+  await app.press('label:Update Hatch now');
+  await app.waitFor('text:Get the update');
+  await app.press('text:Get the update');
+  await app.waitFor('text:Could not open the link');
+  expect(opened(app)).toEqual([]);
+});
+
 test('shows above the signed-in screens, which stay as they were', async () => {
   const app = await start('signed-in');
   await app.waitFor('label:Me');
