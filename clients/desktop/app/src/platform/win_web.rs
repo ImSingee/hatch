@@ -176,21 +176,6 @@ fn browser_stopped(environment: &ICoreWebView2Environment) {
     }
 }
 
-/// The status of an answer WebView2 has for a file of the MIME type `kind`,
-/// or one like it: WebView2 tells only `why` it does not save the answer.
-fn status(why: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON, kind: &str) -> i64 {
-    match why {
-        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE => 200,
-        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNAUTHORIZED => 401,
-        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FORBIDDEN => 403,
-        // Also what it has for an answer that is empty on purpose, which
-        // names no type.
-        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_BAD_CONTENT if kind.is_empty() => 204,
-        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_BAD_CONTENT => 404,
-        _ => 500,
-    }
-}
-
 /// Whether WebView2 shows what has the MIME type `kind` in the page, not as
 /// a file: Chromium's lists (`blink/common/mime_util/mime_util.cc` and
 /// `media/base/mime_util_internal.cc`). One that only some of its builds
@@ -1150,8 +1135,13 @@ impl WebApp {
             let surface = self.surface.borrow();
             // A page, not a file: it would have taken the App's place.
             let saves = || {
-                let (attachment, status) = (is_attachment(&header), status(why, &kind));
-                surface.answer(&url, true, status, attachment, shows(&kind)) == Loaded::Save
+                // WebView2 tells no status, only why it does not save the
+                // answer: the user hears that. It has one reason for a 404
+                // and for a 204, which would need no word.
+                let refused = why != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
+                let status = if refused { 404 } else { 200 };
+                let (attachment, shows) = (is_attachment(&header), shows(&kind));
+                surface.answer(&url, true, status, attachment, shows) == Loaded::Save
             };
             if asked && !saves() {
                 Decision::Block

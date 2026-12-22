@@ -169,7 +169,7 @@ fn reason(why: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> String {
             "The server does not allow it.".into()
         }
         COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_BAD_CONTENT => {
-            "The server does not have the file.".into()
+            "The server has no file there.".into()
         }
         COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FAILED => {
             "The server answered with an error.".into()

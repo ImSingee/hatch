@@ -133,16 +133,10 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
             "rows",
         ),
         "/api/app/plants/refused" => {
-            // `?<status>,<kind>`; without a kind there is nothing in it.
             let (status, kind) = to.split_once(',').unwrap();
-            let kind = match kind {
-                "" => String::new(),
-                kind => format!("Content-Type: {kind}\r\nContent-Length: 4\r\n"),
-            };
-            let text = if kind.is_empty() { "" } else { "none" };
             let _ = write!(
                 stream,
-                "HTTP/1.1 {status} X\r\n{kind}Connection: close\r\n\r\n{text}"
+                "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnone"
             );
             return;
         }
@@ -327,14 +321,13 @@ fn a_page_downloads_files() {
         script(&app, "location.href='/api/app/plants/report';0");
         until("the file is saved once more", || saved() == before + 1);
         // A page, which would take the App's place, clicked twice before it
-        // answers; and an answer with nothing in it.
+        // answers.
         script(&app, "location.href='/api/app/plants/page';0");
         until("it is asked for", || instance.asked("/plants/page") == 1);
         script(&app, "location.href='/api/app/plants/page';0");
         until("it is asked for again", || {
             instance.asked("/plants/page") == 2
         });
-        script(&app, "location.href='/api/app/plants/refused?204,';0");
         pump(1500);
         assert_eq!((saved(), told.load(Ordering::SeqCst)), (before + 1, 0));
         // The user hears why there is no file.
