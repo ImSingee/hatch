@@ -1578,6 +1578,7 @@ dependencies = [
  "log",
  "nsh-engine",
  "nsh-package",
+ "nsh-updater",
  "reqwest",
  "serde",
  "serde_json",

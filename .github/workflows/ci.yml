@@ -195,18 +195,11 @@ jobs:
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null
           "$sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
-      # Gradle sometimes fails to resolve its plugins from the plugin portal
-      # on a fresh runner: resolve them on their own, again after a failure,
-      # before anything is tested.
+      # Maven Central sometimes refuses a runner for a while: the script
+      # resolves the build before anything is tested, from a mirror after a
+      # failure.
       - name: Resolve the Gradle build
-        working-directory: mobile/native/android
-        run: |
-          for attempt in 1 2 3; do
-            ./gradlew --no-daemon :hatch-app-core:dependencies :hatch-app-glance:dependencies > /dev/null && exit 0
-            echo "Resolving the Gradle build failed (attempt $attempt)." >&2
-            sleep $((attempt * 15))
-          done
-          exit 1
+        run: .github/scripts/resolve-gradle.sh mobile/native/android :hatch-app-core:dependencies :hatch-app-glance:dependencies
       - name: Kotlin core and glance
         working-directory: mobile/native/android
         run: ./gradlew --no-daemon :hatch-app-core:test :hatch-app-glance:testDebugUnitTest

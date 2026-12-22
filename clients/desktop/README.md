@@ -11,7 +11,7 @@ keeps shipping until this host reaches parity.
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `crates/core` | `hatch-desktop-core`, platform-neutral: instance origins, the instance list, device sign-in, the session check, and which engine runs with which calls (`host`). |
 | `app`         | `hatch-desktop`, the binary: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                  |
-| `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy.                                                                                                        |
+| `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy; `bundle-macos.sh` and `package-update-macos.sh`, which make the macOS app and its updates.             |
 
 ## Building
 
@@ -180,5 +180,62 @@ Apps, `⌘4` Notifications, `⌘,` Settings), switches instance, signs out and o
 instance those are disabled. Closing the window (`⌘W`) hides it and the app
 goes on, as the Tauri app does: `⌘0` or the Dock shows it again.
 
-Not yet: the capabilities of `hatch.native.*`, updates and
-announcements, and a release package (`scripts/bundle-macos.sh` builds a development app).
+Not yet: the capabilities of `hatch.native.*`, announcements, and
+an installer.
+
+## Updates
+
+The macOS app updates itself from the central server, with `nsh-updater`.
+Both come with the build: `HATCH_CENTRAL_SERVER_URL` (an origin, `https:`
+or loopback) and `HATCH_UPDATE_PUBLIC_KEY`, together or not at all. Without
+them, which is the default, the app asks no server and its menu names no
+updates. Windows has no updates yet: they replace the app's whole directory,
+which needs the installed layout first.
+
+It asks for `<server>/v1/updates/desktop/latest.json` and its signature
+`latest.json.sig` 10 seconds after the launch, then once a day, and when the
+user chooses "Check for Updates…" in the Hatch menu. The request is the same
+for everyone (`User-Agent: Hatch`): it names no version, user or instance.
+An answer must be signed with the key and name a newer
+version; the archive must have the size and SHA-256 the manifest gives. A
+manifest's address is not redirected; an archive's may be, to `https:`.
+
+1. The app says that a version is available, with the manifest's notes.
+   "Later" puts that version off for a day; the menu offers it at any time.
+   A dialog that comes by itself waits until the window is in view and no
+   other dialog of the host shows, and Return does not agree to it. A link
+   for another instance that comes while it shows is asked about after it.
+2. After "Download and Install" it downloads in the background (a patch from
+   the running version if the manifest has one that fits, else the whole
+   archive), unpacks it beside the app and checks its code signature.
+3. It asks again before it restarts. "When I Quit" installs the update as
+   the app quits. An update that fails there leaves the app as it was, and
+   the next start says why.
+
+An app that cannot be replaced where it is (on a disk image, or run by macOS
+from a read-only copy because it was never moved after its download) asks to
+be moved to the Applications folder. Every update is a new ad hoc signature,
+so macOS asks once more for the saved sessions.
+
+To release, set the version (`pnpm release:set-version <version>`) and pack
+the app with the secret key; publish the directory it prints at
+`<server>/v1/updates/desktop/`, the manifest and its signature last:
+
+```bash
+HATCH_CENTRAL_SERVER_URL=https://central.example.com \
+HATCH_UPDATE_PUBLIC_KEY="$(cat hatch-updates.pub)" \
+  clients/desktop/scripts/package-update-macos.sh --key hatch-updates.secret \
+  --previous Hatch-1.0.0-macos-aarch64.tar.gz --notes notes.txt
+```
+
+The script lets the packed app check its address and key
+(`HATCH_DESKTOP_CHECK_UPDATES=1`, which opens no window): an app released
+with a mistyped one could never be updated. With `--rotate`, compare the new
+public key yourself, since nothing here has the other half.
+
+The key pair is made once, before the first release
+(`nsh keygen hatch-updates`), and kept: an app takes only updates signed with
+the key it was built with. To replace the pair, build one release with the
+new public key and sign it with the old secret one (`--rotate`); from the
+next release on use the new pair alone. An app that skipped that release
+takes no later one, so leave it time.

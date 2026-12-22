@@ -25,6 +25,7 @@ use hatch_desktop_core::host::{Host, HostApps, HostInfo, START_TIMEOUT, UiPackag
 use hatch_desktop_core::instance::Instances;
 use hatch_desktop_core::store::{Credentials, InstanceStore, MemoryCredentials};
 use hatch_desktop_core::ui_packages::PlatformUiPackages;
+use hatch_desktop_core::updates::{Source, Updates};
 use paths::Paths;
 use shell::{DesktopShell, Smoke};
 use std::process::ExitCode;
@@ -33,7 +34,18 @@ use std::time::Duration;
 
 /// How the host names itself to people and instances.
 const PRODUCT: &str = "Hatch Desktop";
+/// The central server and the key its updates are signed with, given when
+/// the app is built (`build.rs`, `HATCH_CENTRAL_SERVER_URL` and
+/// `HATCH_UPDATE_PUBLIC_KEY`). Without them the app looks for no updates and
+/// says nothing about any.
+const CENTRAL_SERVER: Option<&str> = option_env!("HATCH_CENTRAL_SERVER_URL");
+const UPDATE_KEY: Option<&str> = option_env!("HATCH_UPDATE_PUBLIC_KEY");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SMOKE_DEADLINE: Duration = Duration::from_secs(60);
+
+/// Set to 1, the app only says whether it can find its updates
+/// ([`check_updates`]) and shows nothing.
+const CHECK_UPDATES: &str = "HATCH_DESKTOP_CHECK_UPDATES";
 
 fn main() -> ExitCode {
     env_logger::Builder::from_env(
@@ -42,6 +54,9 @@ fn main() -> ExitCode {
             .write_style("HATCH_DESKTOP_LOG_STYLE"),
     )
     .init();
+    if std::env::var(CHECK_UPDATES).is_ok_and(|v| v == "1") {
+        return check_updates();
+    }
     let smoke = std::env::var("HATCH_DESKTOP_SMOKE").is_ok_and(|v| v == "1");
     match run(smoke) {
         Ok(code) => code,
@@ -51,6 +66,35 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The app's updates, for an app that has a server for them and can be
+/// replaced.
+fn updates(root: std::path::PathBuf) -> Result<Option<Updates>, String> {
+    let server = CENTRAL_SERVER.unwrap_or_default();
+    let (Some(id), Some(installation)) = (platform::bundle_id(), platform::installation()) else {
+        return Ok(None);
+    };
+    let source = Source {
+        server,
+        public_key: UPDATE_KEY.unwrap_or_default(),
+        id: &id,
+        version: VERSION,
+    };
+    Updates::new(source, installation, root)
+}
+
+/// For `scripts/package-update-macos.sh`: an app released with a mistyped
+/// address or key would never find an update again, not even the one that
+/// corrects it.
+fn check_updates() -> ExitCode {
+    // Nothing is written there: only a download would be.
+    match updates(std::env::temp_dir()) {
+        Ok(Some(_)) => return ExitCode::SUCCESS,
+        Ok(None) => eprintln!("this app has no updates"),
+        Err(why) => eprintln!("this app would find no updates: {why}"),
+    }
+    ExitCode::FAILURE
 }
 
 fn run(smoke: bool) -> Result<ExitCode, String> {
@@ -92,7 +136,6 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         .enable_all()
         .build()
         .map_err(|e| format!("the I/O runtime did not start: {e}"))?;
-    let version = env!("CARGO_PKG_VERSION");
     // The credential store is asked once the window shows (`Host::launch`).
     let store = InstanceStore::open(Some(paths.instances_file()), credentials);
     // Only a list read whole names all the storage in use: one that could
@@ -102,10 +145,10 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     } else {
         log::warn!("hatch: the saved instances were not read whole; no storage is cleaned up");
     }
-    let instances = Instances::new(&format!("{PRODUCT}/{version} ({})", platform::NAME));
+    let instances = Instances::new(&format!("{PRODUCT}/{VERSION} ({})", platform::NAME));
     let info = HostInfo {
         name: PRODUCT.into(),
-        version: version.into(),
+        version: VERSION.into(),
         platform: platform::NAME.into(),
         links: platform::LINKS,
         notifications: platform::notifications(),
@@ -117,13 +160,14 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         paths.trust_root(),
         builtin::terms(),
         platform::host_profile(),
-        version,
+        VERSION,
         &builtin::build_parts(),
         Duration::from_secs(5),
     );
     let root = paths.root().to_owned();
     let (app_data, app_packages) = (paths.app_data_root(), paths.app_packages_root());
     let staging = paths.downloads_root();
+    let updates_root = paths.updates_root();
     let host = Host::new(
         DesktopShell::new(paths, smoke.clone()),
         instances,
@@ -146,15 +190,34 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
             packages: app_packages,
         });
     }
+    if smoke.is_none() {
+        match updates(updates_root) {
+            Ok(Some(updates)) => host.serve_updates(updates),
+            Ok(None) => {}
+            Err(why) => log::error!("hatch: no updates: {why}"),
+        }
+    }
+    let updated = host.clone();
     let scratch = smoke.is_some().then_some(root);
     let mut code = platform::run(
         host,
         Box::new(move || {
             // Tasks still under way may write the list: they end before the
             // lock goes, and the lock before its directory (Windows removes
-            // no open file).
+            // no open file). It also keeps the next process, which clears
+            // what an update left, from starting before the update is done.
             runtime.shutdown_timeout(Duration::from_secs(1));
+            let program = std::env::current_exe();
+            let ending = updated.finish_update();
             drop(lock);
+            if ending.restart
+                && let Err(e) = ending
+                    .updated
+                    .map_or(program, Ok)
+                    .and_then(|program| platform::start_again(&program))
+            {
+                log::error!("hatch: the app does not start again: {e}");
+            }
             if let Some(scratch) = scratch {
                 let _ = std::fs::remove_dir_all(scratch);
             }

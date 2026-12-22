@@ -154,4 +154,8 @@ impl Shell for DesktopShell {
     fn withdraw(&self, which: Withdraw) {
         platform::withdraw(which);
     }
+
+    fn quit(&self) {
+        platform::quit(0);
+    }
 }

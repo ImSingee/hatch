@@ -8,6 +8,8 @@ use crate::store::{Credentials, MemoryCredentials};
 use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
 
+mod updates;
+
 #[derive(Default)]
 struct Recorded {
     starts: Vec<EngineStart>,
@@ -20,6 +22,7 @@ struct Recorded {
     downloaded: Vec<PathBuf>,
     notices: Vec<Notice>,
     withdrawn: Vec<Withdraw>,
+    quit: bool,
     /// Dialogs the host asked for, with the answers they wait for.
     asked: Vec<(Question, Option<Agreed>)>,
 }
@@ -66,6 +69,10 @@ impl Shell for FakeShell {
     }
     fn withdraw(&self, which: Withdraw) {
         self.0.lock().unwrap().withdrawn.push(which);
+    }
+
+    fn quit(&self) {
+        self.0.lock().unwrap().quit = true;
     }
 }
 

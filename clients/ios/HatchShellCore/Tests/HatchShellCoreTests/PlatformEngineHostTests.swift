@@ -382,9 +382,14 @@ final class PlatformEngineHostTests: XCTestCase {
             try await send(request)
         }
 
+        /// Waits until `count` reads were asked for.
+        func asked(_ count: Int) async {
+            while lock.withLock({ held.count < count }) { await Task.yield() }
+        }
+
         /// Answers the read asked for as number `index`, once it was.
         func answer(_ index: Int, primary: String?) async {
-            while lock.withLock({ held.count <= index }) { await Task.yield() }
+            await asked(index + 1)
             let read = lock.withLock { held[index] }
             read.resume(returning: primary.map { json(200, ["theme": PlatformEngineHostTests.theme($0)]) })
         }
@@ -401,8 +406,10 @@ final class PlatformEngineHostTests: XCTestCase {
         func primary(_ value: Any?) -> String? {
             (((value as? [String: Any])?["theme"] as? [String: Any])?["cssVars"] as? [String: [String: String]])?["light"]?["primary"]
         }
-        /// Asks for the theme, then has it change before the answer came.
-        func getAcrossAChange() async throws -> Task<String?, Error> {
+        /// Asks for the theme, then has it change before the answer came,
+        /// once the `reads` before that are with the instance: each read
+        /// leaves on its own, and the newest must be the last to arrive.
+        func getAcrossAChange(after reads: Int) async throws -> Task<String?, Error> {
             var asked = false
             let get = Task {
                 asked = true
@@ -410,11 +417,12 @@ final class PlatformEngineHostTests: XCTestCase {
             }
             // The engine shares this test's actor: it has the call by then.
             while !asked { await Task.yield() }
+            await themes.asked(reads)
             _ = try await engine.answer(.themeChanged, nil)
             return get
         }
         engine.start()
-        let first = try await getAcrossAChange()
+        let first = try await getAcrossAChange(after: 1)
         await themes.answer(1, primary: "#222222")
         for _ in 0..<1000 where events.sent.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
         await themes.answer(0, primary: "#111111")
@@ -423,7 +431,7 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(events.sent.map { primary($0.1) }, ["#222222"])
 
         _ = try await engine.answer(.themeChanged, nil)
-        let second = try await getAcrossAChange()
+        let second = try await getAcrossAChange(after: 3)
         await themes.answer(3, primary: nil)
         await themes.answer(2, primary: "#333333")
         let read = try await second.value
