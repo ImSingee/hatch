@@ -160,6 +160,43 @@ test('adds the first instance once the host checked it, then signs in through th
   await app.waitFor('text:a.example.test');
 });
 
+test('shows no page before it knows which comes first', async () => {
+  for (const [instances, first] of [
+    [[], 'Add an instance'],
+    [[{ origin: A, user: null, expired: true }], 'Sign in'],
+  ] as [Saved[], string][]) {
+    const opened: { app: App | null } = { app: null };
+    const looks: boolean[] = [];
+    // The picker comes up in an app that is open already: a test only gets
+    // one to look at once the host has answered everything.
+    const app = await openPicker(
+      picker(
+        { instances, current: A },
+        {
+          'hatch.host.session.get': {
+            origin: A,
+            token: 'test-token',
+            user: AVERY,
+          },
+          'hatch.host.instances.list': async () => {
+            const { app: shown } = opened;
+            // The signed-in screens are gone; is a page of the picker there?
+            looks.push(
+              await whileHeld(() => !shown?.shows('text:Desk')),
+              shown?.shows('text:Instances') ?? true,
+            );
+            return { instances, current: A };
+          },
+        },
+      ),
+    );
+    opened.app = app;
+    await app.host.send('hatch.host.session.changed', null);
+    await app.waitFor(`text:${first}`);
+    expect(looks).toEqual([true, false]);
+  }
+});
+
 test('says why a sign-in did not get the user in, and gives up one they leave', async () => {
   const app = await openPicker(
     picker({ instances: [{ origin: A, user: null }], current: null }),
@@ -309,22 +346,29 @@ test('switches to an instance signed in, signs in to another, and removes one', 
 });
 
 test('offers to read the list again when the host could not', async () => {
-  let reads = 0;
-  const app = await openPicker(
-    picker(
-      { instances: [], current: null },
-      {
-        'hatch.host.instances.list': () => {
-          if (++reads === 1) throw new Error('The host is busy.');
-          return { instances: [{ origin: A, user: AVERY }], current: A };
+  // The first list it gets picks the page, however late it comes.
+  for (const [instances, first] of [
+    [[{ origin: A, user: AVERY }], 'Avery Example'],
+    [[], 'Instance address'],
+    [[{ origin: A, user: null, expired: true }], 'Your session ended'],
+  ] as [Saved[], string][]) {
+    let reads = 0;
+    const app = await openPicker(
+      picker(
+        { instances: [], current: null },
+        {
+          'hatch.host.instances.list': () => {
+            if (++reads === 1) throw new Error('The host is busy.');
+            return { instances, current: A };
+          },
         },
-      },
-    ),
-  );
-  await app.waitFor('text:Try again');
-  await app.press('text:Try again');
-  await app.waitFor('text:Avery Example');
-  expect(app.shows('text:Try again')).toBe(false);
+      ),
+    );
+    await app.waitFor('text:Try again');
+    await app.press('text:Try again');
+    await app.waitFor(`text:${first}`);
+    expect(app.shows('text:Try again')).toBe(false);
+  }
 });
 
 test('keeps the rows waiting while the host switches or removes', async () => {
