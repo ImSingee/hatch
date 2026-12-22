@@ -123,8 +123,9 @@ Tests:
   removal), as `test/apps-state.test.ts` does for Apps.
 - `nsh test app/announcements.test.tsx` plays a 1.9 host: the strip above
   the picker and above a signed-in engine's sections, the sheet with every
-  announcement in the UI's language, its links, a withdrawal, and a host
-  without `announcements`.
+  announcement in the user's language, scrolled to its last link, every kind
+  of body the protocol allows, its links, a withdrawal, and a host without
+  `announcements`.
 - `nsh test app/notifications.test.tsx` plays a host and a stubbed
   instance with its event stream, whose read state counts from a read
   position as `GetNotificationReadState` does: the stream and its unread
@@ -1118,9 +1119,17 @@ an unknown `severity` as `important`.
 - **No dismissal.** Neither the strip nor the sheet offers it: the user
   closes the sheet, and the strip stays until the host leaves the
   announcement out.
-- **Language.** The host sends every language. The UI picks its own: the
-  exact tag, else the base language (`zh` for `zh-TW`), else another region
-  of it, else `en`. It follows a change of the language at once.
+- **The whole text.** The sheet scrolls. A body has only the protocol's
+  limit, none of a notification card's; one that cannot be drawn (nested past
+  a phone's width, or without any words to draw) shows as its source, never
+  as nothing. An action's label takes as many lines as it needs.
+- **Language.** The host sends every language. The UI takes the first of the
+  user's that a text has: the one the signed-in user picked, then the
+  device's in their order. A language matches by the exact tag, else the same
+  region, else without one (`pt` for `pt-AO`), else by another region of it;
+  the Chinese scripts count as different languages (`zh-Hant-HK` is `zh-TW`
+  before `zh-CN`). Without any it is another script of one of them, else
+  `en`. It follows a change of the language at once.
 - **Links.** An action, and a link in a body, opens as any link of the UI
   does (`url.open` in the browser, or NSH's `openURL` without that
   capability), and only an `http://` or `https://` one in printable ASCII

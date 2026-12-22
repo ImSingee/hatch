@@ -8,16 +8,19 @@
     /// `URLSessionTransport` against a server on this machine.
     final class TransportTests: XCTestCase {
         /// Answers every request with a body of `size` bytes, or without
-        /// `size` one that never ends, and counts what it sent.
+        /// `size` one that never ends, and counts what it sent. With
+        /// `trickle`, a byte at a time, that many seconds apart.
         private final class Server: @unchecked Sendable {
             private let listener: NWListener
             private let lock = NSLock()
             private var _sent = 0
             private let size: Int?
+            private let trickle: TimeInterval?
             var sent: Int { lock.withLock { _sent } }
 
-            init(size: Int?) throws {
+            init(size: Int?, trickle: TimeInterval? = nil) throws {
                 self.size = size
+                self.trickle = trickle
                 let parameters = NWParameters.tcp
                 parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
                 listener = try NWListener(using: parameters)
@@ -47,12 +50,14 @@
             }
 
             private func sendBody(_ connection: NWConnection) {
-                let count = min(16_384, size.map { $0 - sent } ?? .max)
+                let count = min(trickle == nil ? 16_384 : 1, size.map { $0 - sent } ?? .max)
                 guard count > 0 else { return connection.cancel() }
                 connection.send(content: Data(repeating: 0x20, count: count), completion: .contentProcessed { [weak self] error in
                     guard let self, error == nil else { return connection.cancel() }
                     self.lock.withLock { self._sent += count }
-                    self.sendBody(connection)
+                    DispatchQueue.global().asyncAfter(deadline: .now() + (self.trickle ?? 0)) {
+                        self.sendBody(connection)
+                    }
                 })
             }
 
@@ -69,6 +74,22 @@
             } catch {
                 XCTAssertEqual(error as? TransportError, .bodyTooLarge)
             }
+        }
+
+        func testGivesUpOnAnAnswerThatTrickles() async throws {
+            let slow = try Server(size: nil, trickle: 0.2)
+            defer { slow.stop() }
+            let request = HTTPRequest(method: "GET", url: await slow.start(), timeout: 1, maxBody: 100_000)
+            let began = Date()
+            do {
+                _ = try await URLSessionTransport().send(request)
+                XCTFail("an endless answer ended")
+            } catch {
+                XCTAssertEqual((error as? URLError)?.code, .timedOut)
+            }
+            // A byte came every 0.2 seconds, so it never stood still.
+            XCTAssertGreaterThan(slow.sent, 1)
+            XCTAssertLessThan(Date().timeIntervalSince(began), 10)
         }
 
         func testReadsAnAnswerOfTheLargestSize() async throws {

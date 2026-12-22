@@ -22,3 +22,10 @@ export const StackedActionsContext = context(false);
  * label in the accent.
  */
 export const BarActionsContext = context(false);
+
+/**
+ * True where a button's label is another's text of any length, which must be
+ * read whole: it takes as many lines as it needs. For a shell UI
+ * (`@hatch/ui/surfaces`), not for Apps.
+ */
+export const WrapLabelsContext = context(false);

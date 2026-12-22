@@ -27,6 +27,8 @@ import {
   cleanup,
   computed,
   effect,
+  locale,
+  localeSettings,
   platform,
   untracked,
   windowSize,
@@ -34,6 +36,7 @@ import {
 import { PaneLayout, windowSides } from '@hatch/ui/surfaces';
 import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
+import type { Language } from '../core/account';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
@@ -99,6 +102,9 @@ function Signed(props: {
   fold: () => PaneFold | null;
   announcements: () => readonly HostAnnouncement[];
   openUrl: (url: string) => Promise<void>;
+  languages: () => readonly string[];
+  /** Shows the UI in a language; `null` follows the device. */
+  showIn: (language: Language | null) => void;
 }) {
   const { host, session } = props;
   const expired = oncePerToken((token) =>
@@ -128,7 +134,7 @@ function Signed(props: {
     platform.desktop ? 'desktop' : 'mobile',
   );
   // The user's language on every client; the device's until it is read.
-  const language = createLanguage(ctx, (picked) => setLocale(picked));
+  const language = createLanguage(ctx, props.showIn);
   void language.load();
   cleanup(language.dispose);
   void notifications.reload();
@@ -310,6 +316,7 @@ function Signed(props: {
       <BelowAnnouncements
         announcements={props.announcements}
         openUrl={props.openUrl}
+        languages={props.languages}
         appShown={() => section() === 'apps' && appShown()}
         beside={() => split() !== null}
       >
@@ -434,6 +441,12 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   /** The announcements to show, as the host last sent them (1.9): kept for
    * the engine's life, as the folds are. */
   const announcements = signal<readonly HostAnnouncement[]>([]);
+  /** The language the signed-in user picked, over the device's. */
+  const picked = signal<Language | null>(null);
+  const languages = () => {
+    const own = picked();
+    return [...(own ? [own] : []), ...localeSettings().languages, locale()];
+  };
   // The screens lay out between the window's left and right safe area (a
   // phone's camera held sideways, a display's status bar along its side),
   // in a pane of their own: `@hatch/ui`'s layouts and the fold read its
@@ -567,6 +580,11 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 fold={fold}
                 announcements={announcements}
                 openUrl={openUrl}
+                languages={languages}
+                showIn={(language) => {
+                  picked.set(language);
+                  setLocale(language);
+                }}
                 token={() => {
                   // A new token for the same user and instance only: once
                   // the host switches, this instance never sees another's.
@@ -585,7 +603,11 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
       {/* The other screens, in one frame while no one is signed in. */}
       <If when={identity() === null}>
         <PaneLayout width={width} fold={fold} corner>
-          <BelowAnnouncements announcements={announcements} openUrl={openUrl}>
+          <BelowAnnouncements
+            announcements={announcements}
+            openUrl={openUrl}
+            languages={languages}
+          >
             <If when={state().kind === 'connecting'}>
               <Page title={t('app.connecting')} hideTitle>
                 <Stack gap="md">

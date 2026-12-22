@@ -65,7 +65,8 @@ the system would otherwise fill in the device's model and languages. The
 server sees the sender's IP address, as every server does.
 
 The request carries no cookie and no credential, follows no redirect (a 3xx is
-a failure) and gives up after 15 seconds.
+a failure) and gives up 15 seconds after it was sent, whether or not the answer
+is still coming in.
 
 ### Answer
 
@@ -261,6 +262,13 @@ The client follows the clock itself: an announcement shows and goes at its
 - It can sign ahead of time: every combination of parameters that gets the same
   announcements for the same `client` can share one signed payload, so the
   signing key need not be on the machine that answers.
+- `issued_at` keeps **one order for all payloads of one `client` value**,
+  whatever their other parameters. A user who updates moves from one
+  combination of parameters to another, and refuses the new one's payload as
+  `older` if it was signed before the last one they accepted. So when the
+  payload of one combination is signed again, sign those of every other
+  combination of that `client` again too, with the same `issued_at` or a later
+  one, and publish them together.
 - It should keep what it logs of the parameters no longer than it needs to
   count versions.
 

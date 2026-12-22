@@ -4,7 +4,7 @@
  * or in the instance picker, that opens their text. The user cannot dismiss
  * it: the host takes an announcement away when it ends or is withdrawn.
  */
-import { Text as NshText, View, computed, effect, locale, safeArea } from 'nsh';
+import { Scroll, Text as NshText, View, computed, effect, safeArea } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
@@ -26,6 +26,7 @@ import {
   ListTopContext,
   MarkdownDocument,
   PaneLayout,
+  WrapLabelsContext,
   currentPane,
   windowSides,
 } from '@hatch/ui/surfaces';
@@ -38,6 +39,11 @@ type Links = {
   openUrl: (url: string) => Promise<void>;
 };
 
+type Languages = {
+  /** The user's languages, most preferred first. */
+  languages: () => readonly string[];
+};
+
 /** Opens a link of an announcement: a web page, and nothing else. */
 function open(props: Links, url: string): void {
   if (!isWebLink(url)) return;
@@ -48,22 +54,27 @@ function open(props: Links, url: string): void {
 }
 
 /** One announcement in the sheet: its title, its Markdown and its links. */
-function Announcement(props: Links & { announcement: () => HostAnnouncement }) {
+function Announcement(
+  props: Links & Languages & { announcement: () => HostAnnouncement },
+) {
   return (
     <Stack gap="sm">
       <Heading level={3}>
-        {announcementText(props.announcement().title, locale())}
+        {announcementText(props.announcement().title, props.languages())}
       </Heading>
       <MarkdownDocument onLinkPress={(href) => open(props, href)}>
-        {announcementText(props.announcement().body, locale())}
+        {announcementText(props.announcement().body, props.languages())}
       </MarkdownDocument>
       <Each of={props.announcement().actions}>
         {(action) => (
-          <Button
-            fullWidth
-            label={announcementText(action().label, locale())}
-            onPress={() => open(props, action().url)}
-          />
+          // The whole label: the protocol allows more than one line.
+          <WrapLabelsContext.Provider value>
+            <Button
+              fullWidth
+              label={announcementText(action().label, props.languages())}
+              onPress={() => open(props, action().url)}
+            />
+          </WrapLabelsContext.Provider>
         )}
       </Each>
     </Stack>
@@ -72,13 +83,15 @@ function Announcement(props: Links & { announcement: () => HostAnnouncement }) {
 
 /** The strip: the most urgent announcement's title, over the window's top
  * inset and level with an iPad window's controls. */
-function Strip(props: {
-  announcements: () => readonly HostAnnouncement[];
-  onPress: () => void;
-  /** The sides on which the pane ends at the window's edge margin
-   * (`Root`), which the strip then covers too. */
-  bleed?: () => { left: boolean; right: boolean };
-}) {
+function Strip(
+  props: Languages & {
+    announcements: () => readonly HostAnnouncement[];
+    onPress: () => void;
+    /** The sides on which the pane ends at the window's edge margin
+     * (`Root`), which the strip then covers too. */
+    bleed?: () => { left: boolean; right: boolean };
+  },
+) {
   const pane = currentPane();
   const left = () => (props.bleed?.().left ? windowSides().left : 0);
   const right = () => (props.bleed?.().right ? windowSides().right : 0);
@@ -91,7 +104,7 @@ function Strip(props: {
   const text = () => {
     const [first, ...rest] = props.announcements();
     if (!first) return '';
-    const title = announcementText(first.title, locale());
+    const title = announcementText(first.title, props.languages());
     return rest.length === 0
       ? title
       : t('announcements.more', { title, count: String(rest.length) });
@@ -149,14 +162,15 @@ function Strip(props: {
  * a gap below it.
  */
 export function BelowAnnouncements(
-  props: Links & {
-    announcements: () => readonly HostAnnouncement[];
-    /** The screens show an App itself. */
-    appShown?: () => boolean;
-    /** An App has the window's right side, beside the screens. */
-    beside?: () => boolean;
-    children?: JSX.Element;
-  },
+  props: Links &
+    Languages & {
+      announcements: () => readonly HostAnnouncement[];
+      /** The screens show an App itself. */
+      appShown?: () => boolean;
+      /** An App has the window's right side, beside the screens. */
+      beside?: () => boolean;
+      children?: JSX.Element;
+    },
 ) {
   const pane = currentPane();
   const any = computed(() => props.announcements().length > 0);
@@ -172,6 +186,7 @@ export function BelowAnnouncements(
       <If when={over()}>
         <Strip
           announcements={props.announcements}
+          languages={props.languages}
           onPress={() => reading.set(true)}
           bleed={() => ({ left: true, right: !props.beside?.() })}
         />
@@ -186,6 +201,7 @@ export function BelowAnnouncements(
             content: () => (
               <Strip
                 announcements={props.announcements}
+                languages={props.languages}
                 onPress={() => reading.set(true)}
               />
             ),
@@ -201,13 +217,25 @@ export function BelowAnnouncements(
         onOpenChange={(shown) => reading.set(shown)}
         title={t('announcements.title')}
       >
-        <Stack gap="xl">
-          <Each of={props.announcements()} key={(item) => item.id}>
-            {(item) => (
-              <Announcement announcement={item} openUrl={props.openUrl} />
-            )}
-          </Each>
-        </Stack>
+        {/* As tall as the text while it fits, then the sheet's height; to
+            the sheet's bottom edge, over its padding. */}
+        <Scroll class="-mb-6 min-h-0 shrink grow-0 self-stretch">
+          <View class="pb-[env(safe-area-inset-bottom)]">
+            <View class="pb-6">
+              <Stack gap="xl">
+                <Each of={props.announcements()} key={(item) => item.id}>
+                  {(item) => (
+                    <Announcement
+                      announcement={item}
+                      languages={props.languages}
+                      openUrl={props.openUrl}
+                    />
+                  )}
+                </Each>
+              </Stack>
+            </View>
+          </View>
+        </Scroll>
       </Sheet>
     </View>
   );

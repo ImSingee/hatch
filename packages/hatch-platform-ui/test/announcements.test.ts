@@ -71,13 +71,43 @@ describe('announcements', () => {
     );
   });
 
-  it("speaks the UI's language, or the nearest there is", () => {
+  it('speaks the first language it has, or the nearest there is', () => {
     const text = { en: 'Hello', 'zh-CN': '你好', pt: 'Olá', 'pt-BR': 'Oi' };
-    expect(announcementText(text, 'zh-CN')).toBe('你好');
-    expect(announcementText(text, 'zh_cn')).toBe('你好');
-    expect(announcementText(text, 'zh-TW')).toBe('你好');
-    expect(announcementText(text, 'pt-PT')).toBe('Olá');
-    expect(announcementText(text, 'pt-BR')).toBe('Oi');
-    expect(announcementText(text, 'fr')).toBe('Hello');
+    const says = (...languages: string[]) => announcementText(text, languages);
+    expect(says('zh-CN')).toBe('你好');
+    expect(says('zh_cn')).toBe('你好');
+    expect(says('zh-TW')).toBe('你好');
+    expect(says('pt-PT')).toBe('Olá');
+    expect(says('pt-BR')).toBe('Oi');
+    expect(says('fr')).toBe('Hello');
+    expect(says()).toBe('Hello');
+    // The list decides, as it does for the UI's own words.
+    expect(says('fr-FR', 'zh-CN', 'en-US')).toBe('你好');
+    expect(says('fr-FR', 'en-US', 'zh-CN')).toBe('Hello');
+    // Another script only once no language of the list is there.
+    expect(says('zh-TW', 'en-US')).toBe('Hello');
+  });
+
+  it('tells the Chinese scripts apart, however the system writes them', () => {
+    const regions = [
+      { en: 'Hello', 'zh-CN': '简', 'zh-TW': '繁' },
+      { 'zh-TW': '繁', 'zh-CN': '简', en: 'Hello' },
+      { 'zh-Hant': '繁', en: 'Hello', 'zh-Hans': '简' },
+      { zh: '简', 'zh-HK': '繁', en: 'Hello' },
+    ];
+    const read = (tags: string[]) =>
+      regions.map((text) => tags.map((tag) => announcementText(text, [tag])));
+    const hant = ['zh-Hant-TW', 'zh-TW', 'zh-Hant-HK', 'zh-HK', 'zh-Hant'];
+    const hans = ['zh-Hans-CN', 'zh-CN', 'zh-Hans-HK', 'zh-SG', 'zh'];
+    expect(read(hant)).toEqual(regions.map(() => hant.map(() => '繁')));
+    expect(read(hans)).toEqual(regions.map(() => hans.map(() => '简')));
+  });
+
+  it('does not depend on the order of the keys', () => {
+    const one = { 'pt-PT': 'Olá', 'pt-BR': 'Oi', en: 'Hello' };
+    const other = { en: 'Hello', 'pt-BR': 'Oi', 'pt-PT': 'Olá' };
+    expect(announcementText(one, ['pt-AO'])).toBe(
+      announcementText(other, ['pt-AO']),
+    );
   });
 });

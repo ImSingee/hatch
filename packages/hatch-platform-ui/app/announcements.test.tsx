@@ -150,6 +150,28 @@ test("follows the UI's language", async () => {
   await app.waitFor('text:获取更新');
 });
 
+test('speaks the language the signed-in user picked, over the device one', async () => {
+  const app = await start('signed-in', {
+    network: {
+      [`POST ${ORIGIN}/*`]: ({ url }) =>
+        url.endsWith('/GetInterfacePreferences')
+          ? { body: { preferences: { language: 'zh-CN' } } }
+          : { status: 501, body: { code: 'unimplemented' } },
+    },
+  });
+  await app.host.send(CHANGED, { announcements: [SECURITY] });
+  await app.waitFor('label:请立即更新 Hatch');
+});
+
+test('takes the first of the preferred languages it has', async () => {
+  const app = await start('picker', {
+    locale: 'fr-FR',
+    localeSettings: { languages: ['fr-FR', 'zh-Hans-CN', 'en-US'] },
+  });
+  await app.host.send(CHANGED, { announcements: [SECURITY] });
+  await app.waitFor('label:请立即更新 Hatch');
+});
+
 test("starts after an iPad window's controls, and the page below needs no room for them", async () => {
   const app = await start('picker', {
     width: 600,
@@ -167,6 +189,155 @@ test("starts after an iPad window's controls, and the page below needs no room f
   const strip = app.layout('label:Update Hatch now')!;
   expect(strip.x).toBeGreaterThanOrEqual(66);
   expect(strip.y + strip.height).toBeGreaterThanOrEqual(43);
-  // The page's own margin, as without the controls.
-  expect(app.layout('text:Instances')!.x).toBeLessThan(66);
+  // The page's own margin and its place under the strip, as in a window
+  // without the controls.
+  const plain = await start('picker', {
+    width: 600,
+    height: 950,
+    safeArea: { top: 10, bottom: 10 },
+  });
+  await plain.host.send(CHANGED, { announcements: [SECURITY] });
+  await plain.waitFor('label:Update Hatch now');
+  const other = plain.layout('label:Update Hatch now')!;
+  const title = app.layout('text:Instances')!;
+  const plainTitle = plain.layout('text:Instances')!;
+  expect(title.x).toBe(plainTitle.x);
+  expect(title.y - (strip.y + strip.height)).toBe(
+    plainTitle.y - (other.y + other.height),
+  );
+});
+
+test('draws none on a host that does not list the capability', async () => {
+  const options = host('picker')!;
+  const hello = options.handlers!['hatch.host.hello'] as {
+    capabilities: string[];
+  };
+  hello.capabilities = hello.capabilities.filter(
+    (name) => name !== 'announcements',
+  );
+  const app = await start('picker', { host: options });
+  await app.waitFor('text:hatch.example.test');
+  const before = app.layout('text:hatch.example.test')!;
+  await app.host.send(CHANGED, { announcements: [SECURITY] });
+  await app.wait(300);
+  expect(app.shows('label:Update Hatch now')).toBe(false);
+  expect(app.layout('text:hatch.example.test')!).toEqual(before);
+});
+
+/** Opens the sheet on `announcements` in the picker. */
+async function reading(announcements: readonly unknown[]): Promise<App> {
+  const app = await start('picker');
+  await app.host.send(CHANGED, { announcements });
+  await app.waitFor('text:/^Update Hatch now/');
+  await app.press('text:/^Update Hatch now/');
+  await app.waitFor('text:Cancel');
+  return app;
+}
+const announced = (en: string) => ({ ...SECURITY, body: { en } });
+
+test('scrolls to the last link of a long text, above the home indicator', async () => {
+  const app = await reading([
+    announced(
+      Array.from(
+        { length: 40 },
+        (_, at) => `Paragraph ${at + 1} says what happened and what to do.`,
+      ).join('\n\n'),
+    ),
+  ]);
+  await app.scroll('text:Paragraph 1 says what happened and what to do.', 9999);
+  const button = app.layout('label:Get the update')!;
+  expect(button.y + button.height).toBeLessThanOrEqual(844 - 34);
+  await app.press('label:Get the update');
+  expect(opened(app)).toEqual([
+    { url: 'https://news.example.test/update', mode: 'browser' },
+  ]);
+});
+
+test('scrolls through eight announcements', async () => {
+  const app = await reading(
+    Array.from({ length: 8 }, (_, at) => ({
+      ...SECURITY,
+      id: `a${at}`,
+      body: { en: `Text ${at + 1}, **with** a few words.\n\nAnd some more.` },
+      actions: [
+        {
+          label: { en: `Read ${at + 1}` },
+          url: `https://news.example.test/${at + 1}`,
+        },
+      ],
+    })),
+  );
+  await app.scroll('label:Read 1', 9999);
+  await app.press('label:Read 8');
+  expect(opened(app)).toEqual([
+    { url: 'https://news.example.test/8', mode: 'browser' },
+  ]);
+});
+
+test('draws every body the protocol allows, or its source, and never nothing', async () => {
+  const bodies: Record<string, { body: string; shows: string }> = {
+    'a long paragraph': {
+      body: `Start ${'word '.repeat(1_000)}end.`,
+      shows: 'Start word',
+    },
+    'a long heading': {
+      body: `# Head ${'word '.repeat(80)}\n\nText.`,
+      shows: 'Head word',
+    },
+    'a list of five levels': {
+      body: [0, 1, 2, 3, 4]
+        .map((level) => `${'  '.repeat(level)}- Level ${level + 1}`)
+        .join('\n'),
+      shows: 'Level 5',
+    },
+    'many blocks': {
+      body: Array.from({ length: 300 }, (_, at) => `Line ${at + 1}.`).join(
+        '\n\n',
+      ),
+      shows: 'Line 300.',
+    },
+    'a long code block': {
+      body: `\`\`\`\n${'code();\n'.repeat(700)}last();\n\`\`\``,
+      shows: 'last();',
+    },
+    'the largest body': { body: `Top ${'a'.repeat(16_380)}`, shows: 'Top aaa' },
+    // Nothing of these can be drawn: their source shows.
+    'quotes nested past drawing': {
+      body: `${'>'.repeat(9_000)} Deep`,
+      shows: '>>>>',
+    },
+    'a definition alone': {
+      body: '[news]: https://news.example.test/',
+      shows: '[news]: https://news.example.test/',
+    },
+    'a rule alone': { body: '***', shows: '***' },
+  };
+  for (const [name, { body, shows }] of Object.entries(bodies)) {
+    const app = await reading([announced(body)]);
+    const drawn = app.texts().some((text) => text.includes(shows));
+    if (!drawn) throw new Error(`${name} is not drawn`);
+  }
+}, 120_000);
+
+test('shows the whole label of an action', async () => {
+  const label =
+    'Read how to move your data to the new version before the first of March';
+  const app = await reading([
+    {
+      ...SECURITY,
+      actions: [
+        { label: { en: 'Go' }, url: 'https://news.example.test/go' },
+        { label: { en: label }, url: 'https://news.example.test/move' },
+      ],
+    },
+  ]);
+  const text = app.layout(`text:${label}`)!;
+  const button = app.layout(`label:${label}`)!;
+  expect(text.x).toBeGreaterThan(button.x);
+  expect(text.x + text.width).toBeLessThan(button.x + button.width);
+  // Two lines, in a taller button.
+  expect(button.height).toBeGreaterThan(app.layout('label:Go')!.height);
+  expect(text.height).toBeGreaterThan(app.layout('text:Go')!.height);
+  expect(text.y).toBeGreaterThan(button.y);
+  expect(text.y + text.height).toBeLessThan(button.y + button.height);
 });

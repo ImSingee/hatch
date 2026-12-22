@@ -582,14 +582,42 @@ export function Markdown(props: MarkdownProps): JSX.Element {
   return <View class="gap-2.5">{renderBlocks(blocks())}</View>;
 }
 
+/** Blocks in each other past this (8 lists, 16 quotes) leave a phone no
+ * width to draw the text in. */
+const MAX_DOCUMENT_DEPTH = 16;
+
+/** The blocks of a document that is shown whatever it holds; `null` when
+ * they would leave it blank or are nested past drawing. */
+function documentBlocks(source: string): ContentNode[] | null {
+  const blocks = markdownToBlocks(source);
+  let words = false;
+  let level = blocks;
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth === MAX_DOCUMENT_DEPTH) return null;
+    const children = level.flatMap(nodeChildren);
+    words ||= children.some(
+      (child) => typeof child === 'string' && child.trim() !== '',
+    );
+    level = children.filter(isNode);
+  }
+  return words ? blocks : null;
+}
+
 /** Markdown on its own, without a card's frame around it: level with the
- * text beside it. For a shell UI (`@hatch/ui/surfaces`), not for Apps. */
+ * text beside it. Unlike a card's it has none of the card's limits, and
+ * where it cannot be drawn its source shows: never nothing. For a shell UI
+ * (`@hatch/ui/surfaces`), not for Apps. */
 export function MarkdownDocument(
   props: MarkdownProps & Pick<CardAnswerProps, 'onLinkPress'>,
 ): JSX.Element {
+  const drawn = () => {
+    const source = props.children ?? '';
+    const blocks = documentBlocks(source);
+    return blocks ? renderBlocks(blocks) : <Text>{source}</Text>;
+  };
   return (
     <CardFrame onLinkPress={props.onLinkPress} compiled={null} framed={false}>
-      <Markdown>{props.children}</Markdown>
+      {drawn()}
     </CardFrame>
   );
 }
