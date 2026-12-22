@@ -40,7 +40,12 @@ const PRODUCT: &str = "Hatch Desktop";
 /// says nothing about any.
 const CENTRAL_SERVER: Option<&str> = option_env!("HATCH_CENTRAL_SERVER_URL");
 const UPDATE_KEY: Option<&str> = option_env!("HATCH_UPDATE_PUBLIC_KEY");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SMOKE_DEADLINE: Duration = Duration::from_secs(60);
+
+/// Set to 1, the app only says whether it can find its updates
+/// ([`check_updates`]) and shows nothing.
+const CHECK_UPDATES: &str = "HATCH_DESKTOP_CHECK_UPDATES";
 
 fn main() -> ExitCode {
     env_logger::Builder::from_env(
@@ -49,6 +54,9 @@ fn main() -> ExitCode {
             .write_style("HATCH_DESKTOP_LOG_STYLE"),
     )
     .init();
+    if std::env::var(CHECK_UPDATES).is_ok_and(|v| v == "1") {
+        return check_updates();
+    }
     let smoke = std::env::var("HATCH_DESKTOP_SMOKE").is_ok_and(|v| v == "1");
     match run(smoke) {
         Ok(code) => code,
@@ -62,19 +70,31 @@ fn main() -> ExitCode {
 
 /// The app's updates, for an app that has a server for them and can be
 /// replaced.
-fn updates(root: std::path::PathBuf, version: &str) -> Option<Updates> {
+fn updates(root: std::path::PathBuf) -> Result<Option<Updates>, String> {
     let server = CENTRAL_SERVER.unwrap_or_default();
-    let (id, installation) = (platform::bundle_id()?, platform::installation()?);
+    let (Some(id), Some(installation)) = (platform::bundle_id(), platform::installation()) else {
+        return Ok(None);
+    };
     let source = Source {
         server,
         public_key: UPDATE_KEY.unwrap_or_default(),
         id: &id,
-        version,
+        version: VERSION,
     };
-    Updates::new(source, installation, root).unwrap_or_else(|why| {
-        log::error!("hatch: no updates: {why}");
-        None
-    })
+    Updates::new(source, installation, root)
+}
+
+/// For `scripts/package-update-macos.sh`: an app released with a mistyped
+/// address or key would never find an update again, not even the one that
+/// corrects it.
+fn check_updates() -> ExitCode {
+    // Nothing is written there: only a download would be.
+    match updates(std::env::temp_dir()) {
+        Ok(Some(_)) => return ExitCode::SUCCESS,
+        Ok(None) => eprintln!("this app has no updates"),
+        Err(why) => eprintln!("this app would find no updates: {why}"),
+    }
+    ExitCode::FAILURE
 }
 
 fn run(smoke: bool) -> Result<ExitCode, String> {
@@ -116,7 +136,6 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         .enable_all()
         .build()
         .map_err(|e| format!("the I/O runtime did not start: {e}"))?;
-    let version = env!("CARGO_PKG_VERSION");
     // The credential store is asked once the window shows (`Host::launch`).
     let store = InstanceStore::open(Some(paths.instances_file()), credentials);
     // Only a list read whole names all the storage in use: one that could
@@ -126,10 +145,10 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     } else {
         log::warn!("hatch: the saved instances were not read whole; no storage is cleaned up");
     }
-    let instances = Instances::new(&format!("{PRODUCT}/{version} ({})", platform::NAME));
+    let instances = Instances::new(&format!("{PRODUCT}/{VERSION} ({})", platform::NAME));
     let info = HostInfo {
         name: PRODUCT.into(),
-        version: version.into(),
+        version: VERSION.into(),
         platform: platform::NAME.into(),
         links: platform::LINKS,
     };
@@ -140,7 +159,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         paths.trust_root(),
         builtin::terms(),
         platform::host_profile(),
-        version,
+        VERSION,
         &builtin::build_parts(),
         Duration::from_secs(5),
     );
@@ -170,10 +189,12 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
             packages: app_packages,
         });
     }
-    if smoke.is_none()
-        && let Some(updates) = updates(updates_root, version)
-    {
-        host.serve_updates(updates);
+    if smoke.is_none() {
+        match updates(updates_root) {
+            Ok(Some(updates)) => host.serve_updates(updates),
+            Ok(None) => {}
+            Err(why) => log::error!("hatch: no updates: {why}"),
+        }
     }
     let updated = host.clone();
     let scratch = smoke.is_some().then_some(root);

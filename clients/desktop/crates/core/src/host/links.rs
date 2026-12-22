@@ -58,6 +58,15 @@ struct Waiting {
     since: Instant,
 }
 
+/// Whose dialog shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Asking {
+    /// About a link, or something else the user just did.
+    User,
+    /// About the app's update: it came by itself and may stand for hours.
+    Update,
+}
+
 /// The one link waiting for an engine that listens; a newer one replaces
 /// it.
 #[derive(Default)]
@@ -65,8 +74,11 @@ pub(super) struct Opens {
     waiting: Option<Waiting>,
     /// A link that came before the first engine started.
     early: Option<Link>,
-    /// A dialog about a link shows: another one is not stacked on it.
-    pub(super) asking: bool,
+    /// A dialog of the host shows: another one is not stacked on it.
+    pub(super) asking: Option<Asking>,
+    /// The last link that needs a dialog of its own and came while the one
+    /// about the update showed.
+    pub(super) later: Option<Link>,
 }
 
 impl Opens {
@@ -165,6 +177,13 @@ impl<S: Shell> Host<S> {
             .store
             .listed(&origin)
             .is_some_and(|listed| listed.user.is_some() && !listed.expired);
+        if state.opens.asking == Some(Asking::Update) {
+            state.opens.later = Some(Link {
+                instance: Some(origin),
+                path,
+            });
+            return;
+        }
         drop(state);
         if !signed_in {
             self.not_signed_in(&origin);
@@ -217,24 +236,23 @@ impl<S: Shell> Host<S> {
         question: Question,
         answered: impl FnOnce(bool) + Send + 'static,
     ) {
-        if std::mem::replace(&mut self.state().opens.asking, true) {
-            log::warn!("hatch: ignored a link while a dialog about another shows");
-            return;
+        {
+            let asking = &mut self.state().opens.asking;
+            if asking.is_some() {
+                log::warn!("hatch: ignored a link while a dialog about another shows");
+                return;
+            }
+            *asking = Some(Asking::User);
         }
         let host = self.clone();
         self.shell.ask(
             question,
             Box::new(move |agreed| {
-                host.end_turn();
+                host.state().opens.asking = None;
+                host.settled.notify_waiters();
                 answered(agreed);
             }),
         );
-    }
-
-    /// The dialog that had the turn ([`State::take_turn`]) ended.
-    pub(super) fn end_turn(&self) {
-        self.state().opens.asking = false;
-        self.settled.notify_waiters();
     }
 
     /// Hands the waiting link to the running engine, if it is one the link

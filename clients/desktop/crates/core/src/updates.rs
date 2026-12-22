@@ -130,18 +130,6 @@ impl Updates {
         });
         // Without a key nothing would be signed: `url` requires one.
         let config = Config::parse(config.to_string().as_bytes()).map_err(|e| e.to_string())?;
-        let archives = client_builder(USER_AGENT)
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() > REDIRECTS {
-                    attempt.error("too many redirects")
-                } else if attempt.url().scheme() != "https" {
-                    attempt.error("a redirect to an address without https")
-                } else {
-                    attempt.follow()
-                }
-            }))
-            .build()
-            .map_err(|e| e.to_string())?;
         Ok(Some(Self {
             config,
             installation,
@@ -149,7 +137,7 @@ impl Updates {
             timing: Timing::default(),
             remote: http_client(USER_AGENT),
             direct: direct_client(USER_AGENT),
-            archives,
+            archives: archive_client().map_err(|e| e.to_string())?,
         }))
     }
 
@@ -398,6 +386,20 @@ impl Updates {
     }
 }
 
+fn archive_client() -> reqwest::Result<reqwest::Client> {
+    client_builder(USER_AGENT)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() > REDIRECTS {
+                attempt.error("too many redirects")
+            } else if attempt.url().scheme() != "https" {
+                attempt.error("a redirect to an address without https")
+            } else {
+                attempt.follow()
+            }
+        }))
+        .build()
+}
+
 fn answered(
     answer: Result<reqwest::Result<reqwest::Response>, tokio::time::error::Elapsed>,
 ) -> Result<reqwest::Response, String> {
@@ -424,4 +426,24 @@ fn text(e: nsh_updater::Error) -> String {
 
 fn unsaved(e: std::io::Error) -> String {
     format!("It could not be saved: {e}.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_server::{Reply, StubInstance};
+
+    /// What the app downloads from a server on this machine takes no
+    /// redirect at all, so the client is asked itself.
+    #[tokio::test]
+    async fn an_archive_is_not_fetched_over_plain_http() {
+        let server = StubInstance::start();
+        let elsewhere = format!("{}/elsewhere", server.origin());
+        server.route("GET /archive", Reply::redirect(&elsewhere));
+        server.route("GET /elsewhere", Reply::bytes(200, "text/plain", vec![1]));
+        let archive = format!("{}/archive", server.origin());
+        let answer = archive_client().unwrap().get(archive).send().await;
+        assert!(answer.unwrap_err().is_redirect());
+        assert_eq!(server.requests(), ["GET /archive"]);
+    }
 }

@@ -198,7 +198,8 @@ manifest's address is not redirected; an archive's may be, to `https:`.
 1. The app says that a version is available, with the manifest's notes.
    "Later" puts that version off for a day; the menu offers it at any time.
    A dialog that comes by itself waits until the window is in view and no
-   other dialog of the host shows, and Return does not agree to it.
+   other dialog of the host shows, and Return does not agree to it. A link
+   for another instance that comes while it shows is asked about after it.
 2. After "Download and Install" it downloads in the background (a patch from
    the running version if the manifest has one that fits, else the whole
    archive), unpacks it beside the app and checks its code signature.
@@ -221,6 +222,11 @@ HATCH_UPDATE_PUBLIC_KEY="$(cat hatch-updates.pub)" \
   clients/desktop/scripts/package-update-macos.sh --key hatch-updates.secret \
   --previous Hatch-1.0.0-macos-aarch64.tar.gz --notes notes.txt
 ```
+
+The script lets the packed app check its address and key
+(`HATCH_DESKTOP_CHECK_UPDATES=1`, which opens no window): an app released
+with a mistyped one could never be updated. With `--rotate`, compare the new
+public key yourself, since nothing here has the other half.
 
 The key pair is made once, before the first release
 (`nsh keygen hatch-updates`), and kept: an app takes only updates signed with

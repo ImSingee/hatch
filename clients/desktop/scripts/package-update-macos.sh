@@ -77,6 +77,8 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 app="$("$here/scripts/bundle-macos.sh" --release --out "$work" ${bundle_args[@]+"${bundle_args[@]}"} | tail -n 1)"
+# The address and the key as the app itself reads them. This opens no window.
+HATCH_DESKTOP_CHECK_UPDATES=1 "$app/Contents/MacOS/hatch-desktop"
 info="$app/Contents/Info.plist"
 id="$(plutil -extract CFBundleIdentifier raw "$info")"
 version="$(plutil -extract CFBundleShortVersionString raw "$info")"

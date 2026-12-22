@@ -64,6 +64,13 @@ impl Released {
     }
 
     fn offer(&self, secret: &str, version: &str, deltas: Vec<Delta>) {
+        let (manifest, signature) = self.manifest(secret, version, deltas);
+        self.serve(&format!("{MANIFEST}.sig"), signature);
+        self.serve(MANIFEST, manifest);
+    }
+
+    /// The manifest and its signature.
+    fn manifest(&self, secret: &str, version: &str, deltas: Vec<Delta>) -> (Vec<u8>, Vec<u8>) {
         let manifest = json!({
             "id": "test.hatch",
             "version": version,
@@ -76,11 +83,8 @@ impl Released {
             }},
         });
         let manifest = manifest.to_string().into_bytes();
-        self.serve(
-            &format!("{MANIFEST}.sig"),
-            sign(secret, &manifest).unwrap().into_bytes(),
-        );
-        self.serve(MANIFEST, manifest);
+        let signature = sign(secret, &manifest).unwrap().into_bytes();
+        (manifest, signature)
     }
 
     fn installed(&self) -> String {
@@ -159,8 +163,11 @@ fn an_update_installs_after_a_yes_and_restarts_after_another() {
     assert!(ready.sudden);
     assert_eq!(released.installed(), "1.0.0", "replaced while it runs");
     assert!(!fixture.shell.0.lock().unwrap().quit);
+    let link = format!("hatch://agent/c1?instance={B}");
+    fixture.host.open_link(&link);
     fixture.answer(true);
     fixture.wait_until("the app to quit", |f| f.shell.0.lock().unwrap().quit);
+    assert_eq!(fixture.asked().len(), 2, "a dialog holds up the restart");
     let ending = fixture.host.finish_update();
     assert!(ending.restart, "it starts again");
     let program = released.dir.path().join("Hatch/bin/hatch.exe");
@@ -392,4 +399,74 @@ fn what_an_earlier_run_left_goes_before_an_update_can_come() {
     let fixture = fixture_unlaunched(|_| {});
     fixture.host.serve_updates(released.updates());
     assert!(!left.exists());
+}
+
+#[test]
+fn a_link_that_comes_during_the_updates_dialog_is_asked_about_after_it() {
+    let released = released();
+    let fixture = fixture_unlaunched(two_instances);
+    fixture.host.serve_updates(released.updates());
+    fixture.host.launch();
+    fixture.hello();
+    assert_eq!(fixture.dialog(1).title, "Hatch 2.0.0 is available");
+    let engine = fixture.engine();
+    let link = |page: &str| {
+        let link = format!("hatch://agent/{page}?instance={B}");
+        fixture.host.open_link(&link);
+    };
+    link("c1");
+    link("c2");
+    assert_eq!(fixture.asked().len(), 1);
+    fixture.answer(false);
+    assert_eq!(fixture.dialog(2).title, "Open on b.example.com?");
+    fixture.answer(true);
+    fixture.wait_until("the switch", |f| f.engine() != engine);
+    fixture.hello();
+    // The latest one, and only it.
+    assert_eq!(fixture.links(), [(fixture.engine(), "/agent/c2".into())]);
+    assert_eq!(fixture.asked().len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_app_that_cannot_be_replaced_says_where_to_move_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let released = released();
+    let updates = released.updates();
+    let allow = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(released.dir.path(), mode).unwrap();
+    };
+    std::fs::create_dir(released.dir.path().join("kept")).unwrap();
+    allow(0o555);
+    let fixture = fixture_unlaunched(|_| {});
+    fixture.host.serve_updates(updates);
+    fixture.host.launch();
+    let told = fixture.dialog(1);
+    allow(0o755);
+    assert_eq!(told.title, "Hatch 2.0.0 is available");
+    assert!(told.message.contains("Applications folder"), "{told:?}");
+    assert_eq!(told.accept, None, "nothing to agree to");
+    // Not even an answer that agrees starts a download.
+    fixture.answer(true);
+    fixture.idle();
+    assert!(!released.fetched(ARCHIVE));
+    assert_eq!(released.installed(), "1.0.0");
+}
+
+#[test]
+fn a_redirected_manifest_is_refused() {
+    let released = released();
+    // To a good one, so only the redirect speaks against it.
+    let elsewhere = released.manifest(SECRET, "2.0.0", Vec::new()).0;
+    released.serve("/elsewhere", elsewhere);
+    let redirect = Answer::redirect(&format!("{}/elsewhere", released.server.origin()));
+    let manifest = format!("GET {MANIFEST}");
+    released.server.route(&manifest, redirect);
+    let fixture = released.start();
+    fixture.wait_until("the check", |_| released.fetched(MANIFEST));
+    fixture.idle();
+    fixture.host.update_pressed();
+    assert_eq!(fixture.dialog(1).title, "Could not check for updates");
+    assert!(!released.fetched("/elsewhere"));
 }

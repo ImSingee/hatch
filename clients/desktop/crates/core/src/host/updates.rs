@@ -3,6 +3,7 @@
 //! Hatch restarts only on a second one; without it, the update that is ready
 //! takes the app's place as the user quits.
 
+use super::links::Asking;
 use super::{Host, Question, Shell, State, now_ms};
 use crate::updates::{Offer, Staged, Updates};
 use std::path::PathBuf;
@@ -81,12 +82,13 @@ fn offer_question(offer: &Offer, current: &str, sudden: bool) -> Question {
 }
 
 impl State {
-    /// Takes the turn to show a dialog, which [`Host::end_turn`] gives back;
-    /// `false` while the window is out of view or another dialog of the host
-    /// shows.
+    /// Takes the turn to show a dialog; `false` while the window is out of
+    /// view or another dialog of the host shows.
     fn take_turn(&mut self) -> bool {
-        let free = !self.files.hidden && !self.files.telling && !self.opens.asking;
-        self.opens.asking |= free;
+        let free = !self.files.hidden && !self.files.telling && self.opens.asking.is_none();
+        if free {
+            self.opens.asking = Some(Asking::Update);
+        }
         free
     }
 }
@@ -263,7 +265,7 @@ impl<S: Shell> Host<S> {
             message.push_str(" macOS may then ask once whether Hatch may use its saved sign-ins.");
         }
         let agreed = self
-            .ask_in_turn(Question {
+            .ask_alone(Question {
                 title: format!("Hatch {version} is ready"),
                 message,
                 accept: Some("Restart Now".into()),
@@ -279,7 +281,10 @@ impl<S: Shell> Host<S> {
             update.restart |= agreed;
         }
         if agreed {
+            // Without the link that waits: its dialog would hold that up.
             self.shell.quit();
+        } else {
+            self.open_later();
         }
     }
 
@@ -316,9 +321,23 @@ impl<S: Shell> Host<S> {
         self.state().update.step = step;
     }
 
+    /// [`Self::ask_alone`], and then opens the link that came meanwhile.
+    async fn ask_in_turn(self: &Arc<Self>, question: Question) -> bool {
+        let agreed = self.ask_alone(question).await;
+        self.open_later();
+        agreed
+    }
+
+    fn open_later(self: &Arc<Self>) {
+        let later = self.state().opens.later.take();
+        if let Some(link) = later {
+            self.open(link);
+        }
+    }
+
     /// Asks once the window is in view and no other dialog of the host
     /// shows, and returns whether the user agreed.
-    async fn ask_in_turn(self: &Arc<Self>, question: Question) -> bool {
+    async fn ask_alone(self: &Arc<Self>, question: Question) -> bool {
         loop {
             let settled = self.settled.notified();
             if self.state().take_turn() {
@@ -334,7 +353,8 @@ impl<S: Shell> Host<S> {
             }),
         );
         let agreed = rx.await.unwrap_or(false);
-        self.end_turn();
+        self.state().opens.asking = None;
+        self.settled.notify_waiters();
         agreed
     }
 }
