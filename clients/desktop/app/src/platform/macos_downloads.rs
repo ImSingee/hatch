@@ -4,7 +4,7 @@
 //! App's session ends, as in a browser whose tab closed.
 
 use crate::shell::DesktopHost;
-use block2::Block;
+use block2::{Block, RcBlock};
 use hatch_desktop_core::host::Download;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol};
@@ -24,8 +24,8 @@ use std::sync::{Arc, Weak};
 /// (which WebKit does not keep) and the store its page's session lives in.
 struct Running {
     download: Retained<AnyObject>,
-    _delegate: Retained<DownloadDelegate>,
-    _store: Option<Retained<AnyObject>>,
+    delegate: Retained<DownloadDelegate>,
+    store: Option<Retained<AnyObject>>,
 }
 
 thread_local! {
@@ -123,8 +123,23 @@ pub fn take(
     let stop = Box::new(move || {
         super::on_main(Box::new(move || {
             let running = RUNNING.with_borrow_mut(|running| running.remove(&key));
-            if let Some(running) = running {
-                cancel(&running.download);
+            let Some(Running {
+                download,
+                delegate,
+                store,
+            }) = running
+            else {
+                return;
+            };
+            // The host deletes what it wrote so far, once WebKit is done
+            // with the file: WebKit tells the delegate of no cancelled one.
+            let done = RcBlock::new(move |_: *mut NSData| {
+                let _ = &store;
+                delegate.ended(Err("It was stopped.".into()));
+            });
+            // SAFETY: WebKit's documented WKDownload.
+            unsafe {
+                let _: () = msg_send![&download, cancel: &*done];
             }
         }));
     });
@@ -149,8 +164,8 @@ pub fn take(
     };
     let running = Running {
         download,
-        _delegate: delegate,
-        _store: store,
+        delegate,
+        store,
     };
     RUNNING.with_borrow_mut(|all| all.insert(key, running));
 }

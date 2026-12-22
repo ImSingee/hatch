@@ -11,7 +11,7 @@ use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
-    Decision, LoadError, NavigationType, Question, WebSurface, dialog_text, is_attachment,
+    Decision, LoadError, Loaded, NavigationType, Question, WebSurface, dialog_text, is_attachment,
 };
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
 use nsh_engine::HostChannel;
@@ -592,7 +592,7 @@ define_class!(
         ) {
             // SAFETY: WebKit's documented WKNavigationResponse; only an
             // NSHTTPURLResponse has a status.
-            let (top, status, attachment, shows) = unsafe {
+            let (top, url, status, attachment, shows) = unsafe {
                 let top: bool = msg_send![response, isForMainFrame];
                 let shows: bool = msg_send![response, canShowMIMEType];
                 let answer: Retained<NSURLResponse> = msg_send![response, response];
@@ -602,25 +602,27 @@ define_class!(
                 });
                 (
                     top,
+                    absolute(msg_send![&answer, URL]),
                     http.map_or(0, |http| http.statusCode()) as i64,
                     disposition.is_some_and(|value| is_attachment(&value.to_string())),
                     shows,
                 )
             };
-            let (refused, saves) = {
+            let (refused, answer) = {
                 let surface = self.ivars().surface.borrow();
                 (
                     surface.refused(top, status),
-                    surface.saves_answer(status, attachment, shows),
+                    surface.answer(&url, top, status, attachment, shows),
                 )
             };
             // Before the App's page showed, an error page ends the open.
             let failed = refused.is_some_and(|why| self.failed(&why));
             // WKNavigationResponsePolicyCancel = 0, Allow = 1, Download = 2.
-            decide.call((match (failed, saves) {
-                (true, _) => 0,
-                (_, true) => 2,
-                _ => 1,
+            decide.call((match answer {
+                _ if failed => 0,
+                Loaded::Drop => 0,
+                Loaded::Save => 2,
+                Loaded::Show => 1,
             },));
         }
 

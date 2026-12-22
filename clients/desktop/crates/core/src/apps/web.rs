@@ -83,6 +83,15 @@ pub enum Decision {
     Link(String),
 }
 
+/// What the view does with the answer to a load it allowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Loaded {
+    Show,
+    /// As a download, which tells the user when the instance refused it.
+    Save,
+    Drop,
+}
+
 /// What started a navigation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavigationType {
@@ -189,6 +198,9 @@ impl WebSurface {
             kind == NavigationType::Click || (kind == NavigationType::Other && self.ready);
         match own {
             Some(own) if self.in_target(&own) => Decision::Load,
+            // It may be a file: its answer says so (`answer`), and never
+            // takes the page's place.
+            Some(own) if self.ready && serves_files(&own) => Decision::Load,
             Some(own) if own == "/login" => Decision::Expired,
             Some(_) => Decision::Block,
             None if followed => self.leave(value),
@@ -217,11 +229,33 @@ impl WebSurface {
         }
     }
 
-    /// Whether an answer to a load the view allowed is saved as a file
-    /// instead of shown: the instance says so (`attachment`), or the view
-    /// cannot show it.
-    pub fn saves_answer(&self, status: i64, attachment: bool, shows: bool) -> bool {
-        self.ready && status < 400 && (attachment || !shows)
+    /// What becomes of the answer `value` gave to a load the view allowed:
+    /// one the instance calls a file (`attachment`), or that the view cannot
+    /// show (`shows`), is saved. The App's page gives way to nothing else.
+    pub fn answer(
+        &self,
+        value: &str,
+        top_frame: bool,
+        status: i64,
+        attachment: bool,
+        shows: bool,
+    ) -> Loaded {
+        if !self.ready {
+            return Loaded::Show;
+        }
+        let file = attachment || !shows;
+        let stays = top_frame
+            && self
+                .own_path(value)
+                .is_some_and(|own| !self.in_target(&own));
+        match (stays, status) {
+            (true, 204 | 205) => Loaded::Drop,
+            (true, 400..) => Loaded::Save,
+            (true, _) if !file => Loaded::Drop,
+            (false, 400..) => Loaded::Show,
+            _ if file => Loaded::Save,
+            _ => Loaded::Show,
+        }
     }
 
     /// Why an answer to a load ends the opening of the App: the instance
@@ -343,6 +377,12 @@ impl WebSurface {
         }
         Some(url.to_string())
     }
+}
+
+/// Whether an App serves files under a decoded path: its backend's routes,
+/// and its archive.
+fn serves_files(path: &str) -> bool {
+    path.starts_with("/api/app/")
 }
 
 /// Whether a decoded path is a sign-in handoff's.
@@ -568,17 +608,48 @@ mod tests {
             page.decide_download("https://elsewhere.example/a.zip"),
             Decision::External("https://elsewhere.example/a.zip".into())
         );
-        assert!(page.saves_answer(200, true, true));
-        assert!(page.saves_answer(200, false, false));
-        assert!(!page.saves_answer(200, false, true));
-        assert!(!page.saves_answer(404, true, true), "an error page");
+        let shown = own("/app/notes/embed/report");
+        let answer = |url: &str, status, attachment, shows| {
+            page.answer(url, true, status, attachment, shows)
+        };
+        assert_eq!(answer(&shown, 200, true, true), Loaded::Save);
+        assert_eq!(answer(&shown, 200, false, false), Loaded::Save);
+        assert_eq!(answer(&shown, 200, false, true), Loaded::Show);
+        assert_eq!(answer(&shown, 404, true, true), Loaded::Show);
         // While the App opens, an answer that is no page is a failure.
         let opening = surface(false);
         let blob = format!("blob:{ORIGIN}/1f0e");
         assert_eq!(opening.decide_download(&blob), Decision::Block);
-        assert!(!opening.saves_answer(200, true, true));
+        assert_eq!(opening.answer(&shown, true, 200, true, true), Loaded::Show);
         assert!(is_attachment("Attachment; filename=a.csv"));
         assert!(!is_attachment("inline; filename=attachment"));
+    }
+
+    /// `<a href="/api/app/…">` without `download`: only the answer says
+    /// whether it is a file, and nothing else replaces the App's page.
+    #[test]
+    fn a_link_to_the_apps_backend_saves_a_file_or_leaves_the_page() {
+        let page = surface(true);
+        let file = format!("{ORIGIN}/api/app/a1/app/export");
+        let load =
+            |page: &WebSurface, url: &str| page.decide_load(url, true, NavigationType::Click);
+        assert_eq!(load(&page, &file), Decision::Load);
+        let answer =
+            |status, attachment, shows| page.answer(&file, true, status, attachment, shows);
+        assert_eq!(answer(200, true, true), Loaded::Save);
+        assert_eq!(answer(200, false, false), Loaded::Save);
+        assert_eq!(answer(404, false, true), Loaded::Save, "it says why not");
+        assert_eq!(answer(200, false, true), Loaded::Drop);
+        assert_eq!(answer(204, false, false), Loaded::Drop);
+        // A frame inside the page shows what it loads.
+        assert_eq!(page.answer(&file, false, 200, false, true), Loaded::Show);
+        for blocked in ["/settings", "/api/auth/x", "/api/app/../auth/x"] {
+            let url = format!("{ORIGIN}{blocked}");
+            assert_eq!(load(&page, &url), Decision::Block, "{blocked}");
+        }
+        let mut opening = surface(true);
+        opening.ready = false;
+        assert_eq!(load(&opening, &file), Decision::Block);
     }
 
     #[test]

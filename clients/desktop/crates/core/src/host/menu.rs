@@ -10,7 +10,6 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuCommand {
     Desk,
-    /// The Agent section, on a new chat.
     Agent,
     Apps,
     Notifications,
