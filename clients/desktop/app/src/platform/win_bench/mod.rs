@@ -7,7 +7,8 @@ use super::{on_main, win, win_apps};
 use nsh_engine::{Bundle, HostChannel};
 use nsh_platform_windows::{AppOptions, AppView};
 use serde_json::Value;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind, set_hook, take_hook};
 use std::rc::Rc;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -43,10 +44,21 @@ const TEST_LIMIT: Duration = Duration::from_secs(120);
 
 type Job = Box<dyn FnOnce() + Send>;
 
+thread_local! {
+    /// What failed on this thread. A panic there prints to the test that
+    /// started the thread, whichever failed.
+    static FAILED: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
 /// Runs a test on the UI thread.
 pub fn on_ui(test: impl FnOnce() + Send + 'static) {
     static UI: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
     let ui = UI.get_or_init(|| {
+        let print = take_hook();
+        set_hook(Box::new(move |why| {
+            FAILED.set(why.to_string());
+            print(why);
+        }));
         let (tx, rx) = channel::<Job>();
         std::thread::spawn(move || {
             // SAFETY: process and thread setup, before any window.
@@ -68,14 +80,14 @@ pub fn on_ui(test: impl FnOnce() + Send + 'static) {
         .unwrap()
         .send(Box::new(move || {
             let _ = starts.send(());
-            let _ = tx.send(catch_unwind(AssertUnwindSafe(test)));
+            let _ = tx.send(catch_unwind(AssertUnwindSafe(test)).map_err(|_| FAILED.take()));
         }))
         .unwrap();
     started
         .recv_timeout(TEST_LIMIT * 3)
         .expect("another test hangs");
     if let Err(why) = rx.recv_timeout(TEST_LIMIT).expect("the UI thread hangs") {
-        resume_unwind(why);
+        panic!("{why}");
     }
 }
 
