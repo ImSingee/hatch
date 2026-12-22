@@ -62,7 +62,7 @@ fn main() -> ExitCode {
 
 /// The app's updates, for an app that has a server for them and can be
 /// replaced.
-fn updates(root: std::path::PathBuf, version: &str, user_agent: &str) -> Option<Updates> {
+fn updates(root: std::path::PathBuf, version: &str) -> Option<Updates> {
     let server = CENTRAL_SERVER.unwrap_or_default();
     let (id, installation) = (platform::bundle_id()?, platform::installation()?);
     let source = Source {
@@ -71,7 +71,7 @@ fn updates(root: std::path::PathBuf, version: &str, user_agent: &str) -> Option<
         id: &id,
         version,
     };
-    Updates::new(source, installation, root, user_agent).unwrap_or_else(|why| {
+    Updates::new(source, installation, root).unwrap_or_else(|why| {
         log::error!("hatch: no updates: {why}");
         None
     })
@@ -126,8 +126,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     } else {
         log::warn!("hatch: the saved instances were not read whole; no storage is cleaned up");
     }
-    let user_agent = format!("{PRODUCT}/{version} ({})", platform::NAME);
-    let instances = Instances::new(&user_agent);
+    let instances = Instances::new(&format!("{PRODUCT}/{version} ({})", platform::NAME));
     let info = HostInfo {
         name: PRODUCT.into(),
         version: version.into(),
@@ -172,7 +171,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         });
     }
     if smoke.is_none()
-        && let Some(updates) = updates(updates_root, version, &user_agent)
+        && let Some(updates) = updates(updates_root, version)
     {
         host.serve_updates(updates);
     }

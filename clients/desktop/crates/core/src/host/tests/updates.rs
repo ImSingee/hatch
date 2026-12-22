@@ -108,7 +108,6 @@ impl Released {
             source,
             Installation::directory(&root, &root.join("bin/hatch.exe")).unwrap(),
             self.dir.path().join("kept"),
-            "HatchDesktopTest/0",
         )
         .unwrap()
         .unwrap();
@@ -350,7 +349,7 @@ fn an_app_built_without_a_server_has_no_updates() {
             version: "1.0.0",
         };
         let installation = Installation::directory(root, &root.join("hatch.exe")).unwrap();
-        Updates::new(source, installation, "kept".into(), "HatchDesktopTest/0")
+        Updates::new(source, installation, "kept".into())
     };
     assert!(without("", "").unwrap().is_none());
     // Never without signatures, nor from an address anyone on the network

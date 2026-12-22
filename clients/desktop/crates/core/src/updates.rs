@@ -26,6 +26,8 @@ pub use nsh_updater::install::{Installation, Staged};
 /// under the same name and `.sig`.
 pub const MANIFEST: &str = "/v1/updates/desktop/latest.json";
 
+/// The same for everyone: the server needs to know nothing about who asks.
+const USER_AGENT: &str = "Hatch";
 const MAX_MANIFEST: usize = 256 * 1024;
 const MAX_SIGNATURE: usize = 1024;
 const MAX_ARCHIVE: u64 = 2 * 1024 * 1024 * 1024;
@@ -113,7 +115,6 @@ impl Updates {
         source: Source,
         installation: Installation,
         root: PathBuf,
-        user_agent: &str,
     ) -> Result<Option<Self>, String> {
         if source.server.is_empty() {
             return Ok(None);
@@ -129,7 +130,7 @@ impl Updates {
         });
         // Without a key nothing would be signed: `url` requires one.
         let config = Config::parse(config.to_string().as_bytes()).map_err(|e| e.to_string())?;
-        let archives = client_builder(user_agent)
+        let archives = client_builder(USER_AGENT)
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
                 if attempt.previous().len() > REDIRECTS {
                     attempt.error("too many redirects")
@@ -146,8 +147,8 @@ impl Updates {
             installation,
             root,
             timing: Timing::default(),
-            remote: http_client(user_agent),
-            direct: direct_client(user_agent),
+            remote: http_client(USER_AGENT),
+            direct: direct_client(USER_AGENT),
             archives,
         }))
     }
@@ -170,8 +171,8 @@ impl Updates {
         self.installation.remove_leftovers();
     }
 
-    /// Asks the server for a newer version. The request says which version
-    /// asks, and carries nothing about the user or their instances.
+    /// Asks the server for a newer version. The request says nothing about
+    /// the app, the user or their instances.
     pub async fn check(&self) -> Result<Option<Offer>, String> {
         let signature = self.config.signature_url();
         let signature = signature.ok_or("updates are not signed")?;

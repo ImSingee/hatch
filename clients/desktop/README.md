@@ -189,9 +189,9 @@ which needs the installed layout first.
 
 It asks for `<server>/v1/updates/desktop/latest.json` and its signature
 `latest.json.sig` 10 seconds after the launch, then once a day, and when the
-user chooses "Check for Updates…" in the Hatch menu. The request carries the
-app's version and platform (its `User-Agent`), nothing about the user or
-their instances. An answer must be signed with the key and name a newer
+user chooses "Check for Updates…" in the Hatch menu. The request is the same
+for everyone (`User-Agent: Hatch`): it names no version, user or instance.
+An answer must be signed with the key and name a newer
 version; the archive must have the size and SHA-256 the manifest gives. A
 manifest's address is not redirected; an archive's may be, to `https:`.
 
