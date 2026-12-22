@@ -23,6 +23,7 @@ on:
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - '.github/workflows/android-client.yml'
+      - '.github/scripts/**'
 
 permissions:
   contents: read
@@ -83,20 +84,12 @@ jobs:
       - name: Prepare the built-in platform UI
         run: clients/android/scripts/build.sh prepare
 
-      # Gradle sometimes fails to resolve its plugins from the plugin portal
-      # on a fresh runner: configure the build on its own, again after a
-      # failure, before anything is tested. (`dependencies` lists a
-      # dependency it cannot resolve without failing: that fails the steps
-      # below.)
+      # Maven Central sometimes refuses a runner for a while: the script
+      # resolves the build before anything is tested, from a mirror after a
+      # failure. (`dependencies` lists a dependency it cannot resolve without
+      # failing: that fails the steps below.)
       - name: Resolve the Gradle build
-        working-directory: clients/android
-        run: |
-          for attempt in 1 2 3; do
-            ./gradlew --no-daemon :shell-core:dependencies :app:dependencies > /dev/null && exit 0
-            echo "Resolving the Gradle build failed (attempt $attempt)." >&2
-            sleep $((attempt * 15))
-          done
-          exit 1
+        run: .github/scripts/resolve-gradle.sh clients/android :shell-core:dependencies :app:dependencies
 
       # The host logic: saved instances, the native sign-in, which calls
       # each engine may make (against the grant just built) and the origins

@@ -1,0 +1,11 @@
+// Asks Google's mirror of Maven Central wherever a build's settings name
+// Maven Central. resolve-gradle.sh installs it after Central refused.
+beforeSettings { settings ->
+    def mirror = { repository ->
+        if (repository instanceof MavenArtifactRepository && repository.url?.host == 'repo.maven.apache.org') {
+            repository.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+        }
+    }
+    settings.pluginManagement.repositories.configureEach(mirror)
+    settings.dependencyResolutionManagement.repositories.configureEach(mirror)
+}
