@@ -1,4 +1,5 @@
 use super::*;
+use crate::platform::on_main;
 use crate::platform::win_apps::{ENDED, LEFT, show_web, stop_session};
 use crate::platform::win_bench::{Desk, key, mouse, on_ui, pump, send, until};
 use hatch_desktop_core::apps::web::WebHandoff;
@@ -9,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use webview2_com::ExecuteScriptCompletedHandler;
 use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetDlgItem, IDCANCEL, IDOK, SetWindowTextW, WM_COMMAND,
+    FindWindowW, GetDlgItem, IDCANCEL, IDOK, MESSAGEBOX_RESULT, SetWindowTextW, WM_COMMAND,
 };
 
 const TICKET: &str = "ticket-0123456789abcdef";
@@ -171,6 +172,33 @@ fn dialog() -> Option<HWND> {
     unsafe { FindWindowW(w!("#32770"), w!("Plants")) }.ok()
 }
 
+type Step = Box<dyn FnOnce(HWND) + Send>;
+
+fn press(button: MESSAGEBOX_RESULT) -> Step {
+    Box::new(move |dialog| send(dialog, WM_COMMAND, button.0 as usize, 0))
+}
+
+/// Runs each step in a dialog of its own, on the UI thread: a dialog runs a
+/// message loop itself, so the test goes on only once it closed.
+fn in_dialogs(steps: Vec<Step>) {
+    std::thread::spawn(move || {
+        let mut last = 0;
+        for step in steps {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            last = loop {
+                // SAFETY: a plain query.
+                let shows = dialog().filter(|d| unsafe { IsWindowVisible(*d) }.as_bool());
+                match shows.map(|d| d.0 as isize) {
+                    Some(next) if next != last => break next,
+                    _ => assert!(std::time::Instant::now() < end, "no dialog shows"),
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            };
+            on_main(Box::new(move || step(HWND(last as *mut _))));
+        }
+    });
+}
+
 /// A web App signs in with its handoff alone, shows in its surface under
 /// the platform UI's dialog, and hears the mouse and the keyboard.
 #[test]
@@ -330,53 +358,47 @@ fn a_page_asks_the_user() {
 
         super::super::win_apps::attach("web", "v1");
         desk.shows(400, 330, "#00ff00");
-        let press = |id: i32| {
-            until("the dialog shows", || dialog().is_some());
-            send(dialog().unwrap(), WM_COMMAND, id as usize, 0);
-        };
-        let given = |script: &str, answer: &dyn Fn()| {
+        let given = |script: &str, steps: Vec<Step>| {
             let given = run_script(&app, script);
-            answer();
+            in_dialogs(steps);
             until("the page went on", || given.borrow().is_some());
             given.take().unwrap()
         };
-        assert_eq!(given("confirm('Sure?')", &|| press(IDOK.0)), "true");
-        assert_eq!(given("confirm('Sure?')", &|| press(IDCANCEL.0)), "false");
-        assert_eq!(
-            given("alert('One');alert('Two');7", &|| {
-                press(IDOK.0);
-                press(IDOK.0);
-            }),
-            "7"
+        assert_eq!(given("confirm('Sure?')", vec![press(IDOK)]), "true");
+        assert_eq!(given("confirm('Sure?')", vec![press(IDCANCEL)]), "false");
+        let two = given(
+            "alert('One');alert('Two');7",
+            vec![press(IDOK), press(IDOK)],
         );
-        let name = given("prompt('Name?','Fern')", &|| press(IDOK.0));
+        assert_eq!(two, "7");
+        let name = given("prompt('Name?','Fern')", vec![press(IDOK)]);
         assert_eq!(name, "\"Fern\"");
-        let name = given("prompt('Name?')", &|| {
-            until("the dialog shows", || dialog().is_some());
-            let window = dialog().unwrap();
+        let types: Step = Box::new(|dialog| {
             // SAFETY: a window of this thread.
             unsafe {
-                let field = GetDlgItem(Some(window), win_dialog::FIELD).unwrap();
+                let field = GetDlgItem(Some(dialog), win_dialog::FIELD).unwrap();
                 SetWindowTextW(field, w!("Moss")).unwrap();
             }
-            press(IDOK.0);
+            press(IDOK)(dialog);
         });
-        assert_eq!(name, "\"Moss\"");
-        assert_eq!(given("prompt('Name?')", &|| press(IDCANCEL.0)), "null");
+        assert_eq!(given("prompt('Name?')", vec![types]), "\"Moss\"");
+        assert_eq!(given("prompt('Name?')", vec![press(IDCANCEL)]), "null");
 
         // The App left the screen while its page asked.
-        let left = given("confirm('Sure?')", &|| {
-            until("the dialog shows", || dialog().is_some());
-            desk.channel.send("views", json!([])).unwrap();
-        });
-        assert_eq!(left, "false");
-        until("the dialog goes", || dialog().is_none());
+        let channel = desk.channel.clone();
+        let leaves: Step = Box::new(move |_| channel.send("views", json!([])).unwrap());
+        assert_eq!(given("confirm('Sure?')", vec![leaves]), "false");
+        assert!(dialog().is_none());
         // And stopped while it did.
         desk.channel.send("views", json!(["v1"])).unwrap();
         desk.shows(400, 330, "#00ff00");
         let _asks = run_script(&app, "confirm('Sure?')");
-        until("the dialog shows", || dialog().is_some());
-        stop_session("web");
+        let (stops, stopped) = std::sync::mpsc::channel();
+        in_dialogs(vec![Box::new(move |_| {
+            stop_session("web");
+            stops.send(()).unwrap();
+        })]);
+        until("the session stops", || stopped.try_recv().is_ok());
         until("the dialog goes", || dialog().is_none());
         assert!(win_dialog::free());
     });

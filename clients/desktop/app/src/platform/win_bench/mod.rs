@@ -84,16 +84,11 @@ pub fn wait(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + limit;
     let mut msg = MSG::default();
     loop {
-        // One turn takes 50 ms at most: some messages come without end.
-        let turn = Instant::now() + Duration::from_millis(50);
         // SAFETY: the message loop of this thread.
         unsafe {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
-                if Instant::now() >= turn {
-                    break;
-                }
             }
         }
         if done() {

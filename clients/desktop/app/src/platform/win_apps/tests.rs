@@ -4,7 +4,7 @@ use crate::platform::win_bench::{
 };
 use serde_json::json;
 use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A};
-use windows::Win32::UI::WindowsAndMessaging::GetParent;
+use windows::Win32::UI::WindowsAndMessaging::{GetParent, SetForegroundWindow};
 
 fn start(session: &str) -> (Rc<NativeApp>, Said) {
     let (options, channel, bundle, said) = bench::app(&format!("com.example.{session}"));
@@ -74,11 +74,15 @@ fn an_app_hears_the_mouse_and_the_keyboard() {
 
         // Another window comes to the front and goes again.
         let front = desk.other_window();
-        until("the App lost the keyboard", || said.has("blur"));
-        // SAFETY: a window of this thread.
-        unsafe { DestroyWindow(front).unwrap() };
+        until("the App lost the keyboard", || focus() != app.hwnd());
+        // SAFETY: windows of this thread.
+        unsafe {
+            let _ = SetForegroundWindow(desk.window);
+            DestroyWindow(front).unwrap();
+        }
         until("the App has the keyboard again", || focus() == app.hwnd());
-        assert_eq!(said.take(), ["blur", "focus"]);
+        key(VK_A);
+        assert_eq!(said.take(), ["key a"]);
 
         // A press stays the App's until it is let go.
         mouse(MOUSEEVENTF_LEFTDOWN, 0);
@@ -189,9 +193,12 @@ fn the_mouse_goes_from_one_app_to_another() {
         assert_eq!(first.take(), ["in", "focus", "press"]);
         assert!(second.take().is_empty());
         desk.click(600, 330);
-        assert_eq!(first.take(), ["out", "blur"]);
+        assert_eq!(first.take(), ["out"]);
         assert_eq!(second.take(), ["in", "focus", "press"]);
         assert_eq!(focus(), right.hwnd());
+        key(VK_A);
+        assert!(first.take().is_empty());
+        assert_eq!(second.take(), ["key a"]);
 
         // A button held down keeps the mouse with the App it was pressed in.
         mouse(MOUSEEVENTF_LEFTDOWN, 0);
