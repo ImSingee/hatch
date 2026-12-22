@@ -19,6 +19,7 @@ tempfile.workspace = true
 sha2 = "0.11"
 nsh-engine.workspace = true
 nsh-package.workspace = true
+nsh-updater.workspace = true
 base64 = "0.22"
 
 [lints]

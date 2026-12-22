@@ -8,6 +8,7 @@ use block2::RcBlock;
 use hatch_desktop_core::host::{Agreed, EngineStart, MenuCommand, Question, Role};
 use hatch_desktop_core::links;
 use hatch_desktop_core::store::Credentials;
+use hatch_desktop_core::updates::Installation;
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::{AnyObject, NSObject, ProtocolObject, Sel};
@@ -28,8 +29,10 @@ use nsh_platform_macos::objc2_foundation::{
 use nsh_platform_macos::{AppOptions, AppView};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
-use std::path::PathBuf;
-use std::process::ExitCode;
+use std::io::ErrorKind;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -92,6 +95,41 @@ pub fn development_run() -> bool {
     bundle_id().is_none()
 }
 
+/// The app bundle the binary runs from; `None` for a bare binary.
+pub fn installation() -> Option<Installation> {
+    bundle_id()?;
+    let bundle = NSBundle::mainBundle();
+    let root = PathBuf::from(bundle.bundlePath().to_string());
+    let executable = PathBuf::from(bundle.executablePath()?.to_string());
+    if root.extension().is_none_or(|extension| extension != "app") {
+        return None;
+    }
+    Installation::directory(&root, &executable)
+}
+
+/// As `nsh_core::restart::spawn_after_exit` does it, which starts only the
+/// path this process ran from: an update may have given the app its own
+/// name back.
+pub fn start_again(executable: &Path) -> std::io::Result<()> {
+    // <app>/Contents/MacOS/<executable>
+    let app = executable.ancestors().nth(3).ok_or(ErrorKind::NotFound)?;
+    // At most ten seconds, should this process hang as it exits.
+    let wait = "i=0; while kill -0 \"$0\" 2>/dev/null && [ $i -lt 100 ]; \
+                do sleep 0.1; i=$((i+1)); done; exec /usr/bin/open -n \"$@\"";
+    Command::new("/bin/sh")
+        .args(["-c", wait, &std::process::id().to_string()])
+        .arg(app)
+        .arg("--args")
+        .args(std::env::args_os().skip(1))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // A Ctrl+C meant for this process does not stop the wait.
+        .process_group(0)
+        .spawn()
+        .map(drop)
+}
+
 /// The id of the app bundle the binary runs from; `None` for a bare binary
 /// (`cargo run`).
 pub fn bundle_id() -> Option<String> {
@@ -120,9 +158,16 @@ pub fn ask(question: Question, answer: Agreed) {
         alert.setInformativeText(&NSString::from_str(&question.message));
         match &question.accept {
             Some(accept) => {
-                alert.addButtonWithTitle(&NSString::from_str(accept));
-                // Escape answers a button of this title.
-                alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+                let accept = alert.addButtonWithTitle(&NSString::from_str(accept));
+                if question.sudden {
+                    // Return, which it answers otherwise, may be meant for
+                    // what the user is typing.
+                    accept.setKeyEquivalent(&NSString::from_str(""));
+                }
+                let decline = question.decline.as_deref().unwrap_or("Cancel");
+                let decline = alert.addButtonWithTitle(&NSString::from_str(decline));
+                // Escape, which only a button named Cancel answers by itself.
+                decline.setKeyEquivalent(&NSString::from_str("\u{1b}"));
             }
             None => {
                 alert.addButtonWithTitle(&NSString::from_str("OK"));
@@ -193,10 +238,26 @@ define_class!(
             show_window();
         }
 
-        /// The menu's own items need an instance.
+        #[unsafe(method(hatchUpdate:))]
+        fn update(&self, _item: &NSMenuItem) {
+            // Its dialogs are on the window.
+            show_window();
+            self.ivars().host.update_pressed();
+        }
+
+        /// The menu's own items need an instance, but for the one about
+        /// updates, which says how far they are.
         #[unsafe(method(validateMenuItem:))]
         fn validate(&self, item: &NSMenuItem) -> bool {
-            item.action() != Some(sel!(hatchMenu:)) || self.ivars().host.takes_menu()
+            if item.action() == Some(sel!(hatchUpdate:)) {
+                let update = self.ivars().host.update_item();
+                if let Some(update) = &update {
+                    item.setTitle(&NSString::from_str(&update.title));
+                }
+                update.is_some_and(|update| update.enabled)
+            } else {
+                item.action() != Some(sel!(hatchMenu:)) || self.ivars().host.takes_menu()
+            }
         }
     }
 
@@ -396,8 +457,9 @@ fn submenu(
 /// The menu bar: the app, the instance's sections, editing (so text fields
 /// take the standard shortcuts) and the window, with the Tauri app's
 /// shortcuts. The app delegate answers for the items of its own, at the end
-/// of the responder chain.
-fn menu_bar(mtm: MainThreadMarker) -> (Retained<NSMenu>, Retained<NSMenu>) {
+/// of the responder chain. Only an app with `updates` has an item about
+/// them.
+fn menu_bar(mtm: MainThreadMarker, updates: bool) -> (Retained<NSMenu>, Retained<NSMenu>) {
     let bar = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
     let hide_others = item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h");
     hide_others
@@ -406,37 +468,33 @@ fn menu_bar(mtm: MainThreadMarker) -> (Retained<NSMenu>, Retained<NSMenu>) {
     let offered = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("Services"));
     services.setSubmenu(Some(&offered));
     NSApplication::sharedApplication(mtm).setServicesMenu(Some(&offered));
-    submenu(
-        mtm,
-        &bar,
-        "Hatch",
-        vec![
-            item(
-                mtm,
-                "About Hatch",
-                Some(sel!(orderFrontStandardAboutPanel:)),
-                "",
-            ),
-            NSMenuItem::separatorItem(mtm),
-            command(mtm, "Settings\u{2026}", MenuCommand::Settings, ","),
-            NSMenuItem::separatorItem(mtm),
-            command(
-                mtm,
-                "Switch Instance\u{2026}",
-                MenuCommand::ChooseInstance,
-                "",
-            ),
-            command(mtm, "Sign Out\u{2026}", MenuCommand::SignOut, ""),
-            NSMenuItem::separatorItem(mtm),
-            services,
-            NSMenuItem::separatorItem(mtm),
-            item(mtm, "Hide Hatch", Some(sel!(hide:)), "h"),
-            hide_others,
-            item(mtm, "Show All", Some(sel!(unhideAllApplications:)), ""),
-            NSMenuItem::separatorItem(mtm),
-            item(mtm, "Quit Hatch", Some(sel!(terminate:)), "q"),
-        ],
-    );
+    let about = sel!(orderFrontStandardAboutPanel:);
+    let mut app = vec![item(mtm, "About Hatch", Some(about), "")];
+    if updates {
+        let title = "Check for Updates\u{2026}";
+        app.push(item(mtm, title, Some(sel!(hatchUpdate:)), ""));
+    }
+    app.extend([
+        NSMenuItem::separatorItem(mtm),
+        command(mtm, "Settings\u{2026}", MenuCommand::Settings, ","),
+        NSMenuItem::separatorItem(mtm),
+        command(
+            mtm,
+            "Switch Instance\u{2026}",
+            MenuCommand::ChooseInstance,
+            "",
+        ),
+        command(mtm, "Sign Out\u{2026}", MenuCommand::SignOut, ""),
+        NSMenuItem::separatorItem(mtm),
+        services,
+        NSMenuItem::separatorItem(mtm),
+        item(mtm, "Hide Hatch", Some(sel!(hide:)), "h"),
+        hide_others,
+        item(mtm, "Show All", Some(sel!(unhideAllApplications:)), ""),
+        NSMenuItem::separatorItem(mtm),
+        item(mtm, "Quit Hatch", Some(sel!(terminate:)), "q"),
+    ]);
+    submenu(mtm, &bar, "Hatch", app);
     submenu(
         mtm,
         &bar,
@@ -550,7 +608,7 @@ pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
     let mtm = MainThreadMarker::new().expect("the app starts on the main thread");
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
-    let (bar, windows) = menu_bar(mtm);
+    let (bar, windows) = menu_bar(mtm, host.update_item().is_some());
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&windows));
     // The app does not keep its delegate: this does, until `run` returns.

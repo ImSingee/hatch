@@ -1,7 +1,8 @@
 //! Finds the built-in platform UI (`pnpm desktop:platform-ui`) the binary
 //! embeds: `HATCH_PLATFORM_UI_DIR`, else `clients/desktop/target/platform-ui`.
 //! A copy another NSH release compiled is refused, because QuickJS does not
-//! check bytecode: it would load and corrupt memory.
+//! check bytecode: it would load and corrupt memory. Also checks what the
+//! app's updates are built with.
 
 use std::path::PathBuf;
 
@@ -9,7 +10,21 @@ use std::path::PathBuf;
 const NSH_VERSION: &str = "0.10.1";
 const FILES: [&str; 3] = ["bundle.nshc", "capabilities.json", "nsh-version"];
 
+/// Where the app's updates come from and who signs them: both or neither, or
+/// the app would be released without the updates it was meant to have.
+fn check_update_source() {
+    let given = ["HATCH_CENTRAL_SERVER_URL", "HATCH_UPDATE_PUBLIC_KEY"].map(|name| {
+        println!("cargo:rerun-if-env-changed={name}");
+        std::env::var(name).is_ok_and(|value| !value.is_empty())
+    });
+    assert_eq!(
+        given[0], given[1],
+        "HATCH_CENTRAL_SERVER_URL and HATCH_UPDATE_PUBLIC_KEY go together"
+    );
+}
+
 fn main() {
+    check_update_source();
     println!("cargo:rerun-if-env-changed=HATCH_PLATFORM_UI_DIR");
     let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"));
     let dir = std::env::var_os("HATCH_PLATFORM_UI_DIR")

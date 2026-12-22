@@ -12,9 +12,11 @@
 mod downloads;
 mod links;
 mod menu;
+mod updates;
 pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
+pub use updates::{Ending, UpdateItem};
 
 use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
 use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Runner};
@@ -28,6 +30,7 @@ use crate::origin::instance_origin;
 use crate::store::{InstanceStore, Session};
 use crate::ui_package::PackageInfo;
 use crate::ui_packages::{ChosenPackage, InstanceSource, PlatformUiPackages, Refreshed};
+use crate::updates::Updates;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -120,6 +123,9 @@ pub trait Shell: Send + Sync + 'static {
     /// A download is in the Downloads folder, as `file`: the system hears of
     /// it, as of a browser's.
     fn downloaded(&self, file: &Path);
+    /// Quits the app, as the user would from its menu. It must not wait for
+    /// that.
+    fn quit(&self);
 }
 
 /// The answer to a call: a value, or a refusal with its message.
@@ -228,6 +234,7 @@ struct State {
     listening: Option<EngineId>,
     opens: links::Opens,
     files: downloads::Running,
+    update: updates::Update,
     /// The checks of the signed-in engine's package and trust.
     checks: Option<Arc<Checks>>,
     /// The App sessions of the signed-in engine, once it opened one.
@@ -248,6 +255,10 @@ pub struct Host<S: Shell> {
     packages: Option<UiPackages>,
     apps: OnceLock<HostApps>,
     downloads: OnceLock<Folders>,
+    updates: OnceLock<Arc<Updates>>,
+    /// The window came into view, or a dialog of the host ended: the next
+    /// one may show.
+    settled: Notify,
     state: Mutex<State>,
 }
 
@@ -307,6 +318,8 @@ impl<S: Shell> Host<S> {
             packages,
             apps: OnceLock::new(),
             downloads: OnceLock::new(),
+            updates: OnceLock::new(),
+            settled: Notify::new(),
             state: Mutex::new(State {
                 store,
                 engine: None,
@@ -324,6 +337,7 @@ impl<S: Shell> Host<S> {
                 listening: None,
                 opens: links::Opens::default(),
                 files: downloads::Running::default(),
+                update: updates::Update::default(),
                 checks: None,
                 apps: None,
                 signing_out: None,
@@ -400,6 +414,7 @@ impl<S: Shell> Host<S> {
         };
         self.start(role);
         self.open_early();
+        self.follow_updates();
     }
 
     /// Stops the running engine and starts one for `role`.

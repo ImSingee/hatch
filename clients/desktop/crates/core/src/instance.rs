@@ -65,7 +65,7 @@ pub fn direct_client(user_agent: &str) -> reqwest::Client {
         .expect("the HTTP client builds")
 }
 
-fn client_builder(user_agent: &str) -> reqwest::ClientBuilder {
+pub(crate) fn client_builder(user_agent: &str) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .user_agent(user_agent)
         .timeout(REQUEST_TIMEOUT)

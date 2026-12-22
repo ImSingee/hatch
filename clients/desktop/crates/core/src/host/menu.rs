@@ -68,12 +68,11 @@ impl<S: Shell> Host<S> {
                 self.start_from(Some(engine), Role::Picker);
             }
             MenuCommand::SignOut => {
-                let question = Question {
-                    title: format!("Sign out of {}?", super::links::name(&origin)),
-                    message: "You will be signed out on this device, and every open App closes."
-                        .into(),
-                    accept: Some("Sign Out".into()),
-                };
+                let question = Question::confirm(
+                    format!("Sign out of {}?", super::links::name(&origin)),
+                    "You will be signed out on this device, and every open App closes.".into(),
+                    "Sign Out",
+                );
                 let host = self.clone();
                 self.ask(question, move |agreed| {
                     if agreed {

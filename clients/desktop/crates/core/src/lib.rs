@@ -17,6 +17,7 @@ pub mod trust;
 pub mod ui_grant;
 pub mod ui_package;
 pub mod ui_packages;
+pub mod updates;
 
 #[cfg(test)]
 mod test_server;

@@ -17,9 +17,35 @@ const LIFETIME: Duration = Duration::from_secs(300);
 pub struct Question {
     pub title: String,
     pub message: String,
-    /// The button that agrees, beside Cancel; `None` tells and asks
-    /// nothing.
+    /// The button that agrees, beside the one that does not; `None` tells
+    /// and asks nothing.
     pub accept: Option<String>,
+    /// The other button (`None`: Cancel).
+    pub decline: Option<String>,
+    /// It comes while the user does something else, so no key they are
+    /// typing may agree to it.
+    pub sudden: bool,
+}
+
+impl Question {
+    /// Tells `message`, and asks nothing.
+    pub fn tell(title: String, message: String) -> Self {
+        Self {
+            title,
+            message,
+            accept: None,
+            decline: None,
+            sudden: false,
+        }
+    }
+
+    /// Asks what the user just asked for, beside Cancel.
+    pub fn confirm(title: String, message: String, accept: &str) -> Self {
+        Self {
+            accept: Some(accept.into()),
+            ..Self::tell(title, message)
+        }
+    }
 }
 
 /// Called with whether the user agreed, on any thread.
@@ -32,6 +58,15 @@ struct Waiting {
     since: Instant,
 }
 
+/// Whose dialog shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Asking {
+    /// About a link, or something else the user just did.
+    User,
+    /// About the app's update: it came by itself and may stand for hours.
+    Update,
+}
+
 /// The one link waiting for an engine that listens; a newer one replaces
 /// it.
 #[derive(Default)]
@@ -39,8 +74,11 @@ pub(super) struct Opens {
     waiting: Option<Waiting>,
     /// A link that came before the first engine started.
     early: Option<Link>,
-    /// A dialog about a link shows: another one is not stacked on it.
-    asking: bool,
+    /// A dialog of the host shows: another one is not stacked on it.
+    pub(super) asking: Option<Asking>,
+    /// The last link that needs a dialog of its own and came while the one
+    /// about the update showed.
+    pub(super) later: Option<Link>,
 }
 
 impl Opens {
@@ -139,16 +177,23 @@ impl<S: Shell> Host<S> {
             .store
             .listed(&origin)
             .is_some_and(|listed| listed.user.is_some() && !listed.expired);
+        if state.opens.asking == Some(Asking::Update) {
+            state.opens.later = Some(Link {
+                instance: Some(origin),
+                path,
+            });
+            return;
+        }
         drop(state);
         if !signed_in {
             self.not_signed_in(&origin);
             return;
         }
-        let question = Question {
-            title: format!("Open on {}?", name(&origin)),
-            message: "This link is for another instance you're signed in to.".into(),
-            accept: Some("Open".into()),
-        };
+        let question = Question::confirm(
+            format!("Open on {}?", name(&origin)),
+            "This link is for another instance you're signed in to.".into(),
+            "Open",
+        );
         let host = self.clone();
         self.ask(question, move |agreed| {
             if agreed {
@@ -181,12 +226,7 @@ impl<S: Shell> Host<S> {
     }
 
     pub(super) fn tell(self: &Arc<Self>, title: String, message: &str) {
-        let question = Question {
-            title,
-            message: message.into(),
-            accept: None,
-        };
-        self.ask(question, |_| {});
+        self.ask(Question::tell(title, message.into()), |_| {});
     }
 
     /// Asks, unless a dialog about another link still shows: a page that
@@ -196,15 +236,20 @@ impl<S: Shell> Host<S> {
         question: Question,
         answered: impl FnOnce(bool) + Send + 'static,
     ) {
-        if std::mem::replace(&mut self.state().opens.asking, true) {
-            log::warn!("hatch: ignored a link while a dialog about another shows");
-            return;
+        {
+            let asking = &mut self.state().opens.asking;
+            if asking.is_some() {
+                log::warn!("hatch: ignored a link while a dialog about another shows");
+                return;
+            }
+            *asking = Some(Asking::User);
         }
         let host = self.clone();
         self.shell.ask(
             question,
             Box::new(move |agreed| {
-                host.state().opens.asking = false;
+                host.state().opens.asking = None;
+                host.settled.notify_waiters();
                 answered(agreed);
             }),
         );
