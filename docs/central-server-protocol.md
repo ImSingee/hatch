@@ -13,7 +13,7 @@ address or session.
 | -------------------------------------------------------------- | -------------------------------------------------- |
 | This protocol                                                  | version 1                                          |
 | iOS and Android apps                                           | built (`docs/platform-ui-host.md`, contract 1.9)   |
-| Announcements in the macOS and Windows apps                    | not built                                          |
+| Announcements in the macOS and Windows apps                    | built (`clients/desktop/README.md`, contract 1.9)  |
 | The server                                                     | not built; its domain is not chosen                |
 | An instance's own polling and `/api/announcements` for the Web | not built; specified in "Instances and the Web UI" |
 

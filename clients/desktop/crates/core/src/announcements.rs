@@ -352,7 +352,7 @@ fn words(json: &Json, max: usize, one_line: bool) -> Option<Map<String, Value>> 
         let value = text(value)?;
         if !is_language(language)
             || !(1..=max).contains(&value.len())
-            || (one_line && value.bytes().any(|b| b < 0x20 || b == 0x7f))
+            || (one_line && value.chars().any(char::is_control))
         {
             return None;
         }
