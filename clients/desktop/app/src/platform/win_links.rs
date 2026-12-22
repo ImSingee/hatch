@@ -42,8 +42,9 @@ thread_local! {
 
 /// The link the system started the app with.
 pub fn launch_link() -> Option<String> {
-    std::env::args()
+    std::env::args_os()
         .nth(1)
+        .and_then(|link| link.into_string().ok())
         .filter(|link| links::is_link(&links::from_system(link)))
 }
 
