@@ -713,11 +713,12 @@ surfaces change and every second). Windows does not tell whether other apps'
 windows cover Hatch's, so there a covered one counts as seen.
 
 On Windows the UI's own sheets, dialogs and toasts are drawn over an App as
-elsewhere: the host shows an App's window through a DirectComposition visual
-in the UI's own composition, and passes the mouse, touches and the wheel on to
-it where the UI's hit test ends at the surface. NSH takes the mouse's Back
-button before that test, so pressed over an App it also goes back in the UI's
-sections beside it.
+elsewhere: the host shows an App's window through a DirectComposition visual in
+the UI's own composition, and passes the mouse, touches and the wheel on to it
+where the UI's hit test ends at the surface. NSH takes the mouse's Back button
+before that test, so pressed over an App it also goes back in the UI's sections
+beside it. The Tab key stays among a native App's controls once it is in the
+App: NSH tells no host that the last one was passed. A web App hands it on.
 
 Signing out keeps the order of "Signing out" below, and moves the Apps' data
 aside only once their engines stopped (a stopping NSH engine writes its

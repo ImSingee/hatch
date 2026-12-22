@@ -352,6 +352,16 @@ fn a_web_app_stays_on_its_page() {
             assert!(LEFT.take().is_empty());
         }
         assert_eq!(asked("/leaves"), 2);
+        // Frames that go to one address at once.
+        script(
+            &app,
+            &format!(
+                "for(let i=0;i<4;i++){{const f=document.createElement('iframe');f.src='{out}/c';document.body.append(f)}}0"
+            ),
+        );
+        stays(&app);
+        assert!(LEFT.take().is_empty());
+        assert!(other.heard.lock().unwrap().is_empty());
         script(&app, &format!("open('{out}/b');0"));
         until("the window opens outside", || {
             LEFT.with_borrow(|l| !l.is_empty())
