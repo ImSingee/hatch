@@ -6,9 +6,17 @@
  * moment is too early differs from run to run, so there are many stacks. A
  * page says how many pages the app counts, which the user's back changes too.
  */
-import { createNavStack, Each, mount, NavStack, Page, Text } from '@hatch/ui';
+import {
+  createNavStack,
+  Each,
+  If,
+  mount,
+  NavStack,
+  Page,
+  Text,
+} from '@hatch/ui';
 import type { NavStackState } from '@hatch/ui';
-import { View } from 'nsh';
+import { signal, View } from 'nsh';
 
 type Route = { name: string };
 
@@ -25,24 +33,42 @@ const changes: ReadonlyArray<
   },
 ];
 
+/** Later than the App's start, when its window is long on screen. */
+const LATER = 300;
+const later = signal(false);
+setTimeout(() => later.set(true), LATER);
+
+// The third row is rendered hidden and shown after its changes, as a section
+// is; the last row is rendered later.
 const stacks = Array.from({ length: 12 }, (_, index) => {
   const nav = createNavStack<Route>([{ name: 'first' }]);
-  setTimeout(() => changes[index % changes.length]?.(nav, index), index);
-  return nav;
+  setTimeout(
+    () => changes[index % changes.length]?.(nav, index),
+    index < 9 ? index : LATER + index - 9,
+  );
+  return {
+    nav,
+    rendered: () => index < 9 || later(),
+    hidden: () => index >= 6 && index < 9 && !later(),
+  };
 });
 
 mount(() => (
   <View class="flex-1 flex-row flex-wrap">
-    <Each of={stacks} key={(nav) => stacks.indexOf(nav)}>
-      {(nav) => (
-        <View class="h-1/4 w-1/3">
-          <NavStack stack={nav()}>
-            {(route) => (
-              <Page title={route.name}>
-                <Text>{`${route.name} of ${nav().routes().length}`}</Text>
-              </Page>
-            )}
-          </NavStack>
+    <Each of={stacks} key="index">
+      {(stack) => (
+        <View class="h-1/4 w-1/3" classList={{ hidden: stack().hidden() }}>
+          <If when={stack().rendered()}>
+            <NavStack stack={stack().nav}>
+              {(route) => (
+                <Page title={route.name}>
+                  <Text>
+                    {`${route.name} of ${stack().nav.routes().length}`}
+                  </Text>
+                </Page>
+              )}
+            </NavStack>
+          </If>
         </View>
       )}
     </Each>

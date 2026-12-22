@@ -27,7 +27,7 @@ final class EarlyPagesTests: XCTestCase {
 
         // A slide that waits to start looks like one that is over: past the
         // last change, and the slides it can start.
-        try await Task.sleep(nanoseconds: 1_000_000_000)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
         let arrived = try await Self.states(in: app, until: Self.last) { failure != nil }
         XCTAssertNil(failure)
         XCTAssertEqual(arrived, Self.last)
