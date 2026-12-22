@@ -105,6 +105,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #endif
     }
 
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        shell?.enteredBackground()
+    }
+
     func sceneWillEnterForeground(_ scene: UIScene) {
         guard launched else {
             launched = true

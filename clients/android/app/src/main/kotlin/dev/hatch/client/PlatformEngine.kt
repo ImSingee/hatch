@@ -139,7 +139,7 @@ class NshStore(directory: File) : PackageStore {
 class PlatformEngine(private val activity: Activity, role: Role, private val shell: Shell) : EngineEvents {
     val view = NshView(activity)
     val host =
-        PlatformEngineHost(role, shell.instances, shell.client, this, shell, BuildConfig.VERSION_NAME, shell.scope)
+        PlatformEngineHost(role, shell.instances, shell.client, this, shell, BuildConfig.VERSION_NAME, shell.scope, shell.announcements)
 
     val role: Role
         get() = host.role

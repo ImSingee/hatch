@@ -107,6 +107,21 @@ final class PlatformEngineHostTests: XCTestCase {
             services: services, hostVersion: "1.0")
     }
 
+    /// A build without a central server lists no `announcements`; one with
+    /// it lists them to the picker too.
+    func testListsAnnouncementsOnlyWithACentralServer() async throws {
+        for role in [HostContract.Role.picker, .signedIn(origin: origin)] {
+            for served in [false, true] {
+                let engine = PlatformEngineHost(
+                    role: role, instances: instances, client: InstanceClient(transport: transport), events: events,
+                    services: services, hostVersion: "1.0", announcements: served)
+                let hello = try await object(engine, .hello, ["contract": ["major": 1, "minor": 9]])
+                let listed = try XCTUnwrap(hello["capabilities"] as? [String])
+                XCTAssertEqual(listed.contains("announcements"), served)
+            }
+        }
+    }
+
     func testASignInDiesWithThePickerThatBeganIt() async throws {
         let picker = engine(.picker)
         picker.start()

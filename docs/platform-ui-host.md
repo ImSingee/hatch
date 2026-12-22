@@ -23,18 +23,19 @@ validators are in `app/host/contract.ts`; keep the two in step.
 
 ## Layout
 
-| Path                     | What it is                                                                                                                                     |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app/main.tsx`           | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                                   |
-| `app/dev.tsx`            | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.                      |
-| `app/host/`              | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                                             |
-| `app/core/`              | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                               |
-| `app/screens/`           | `Root` (host and sign-in state, the sections), `Instances` (the picker), `Desk`, `Agent`, `Chat`, `Apps`, `AppDetails`, `Notifications`, `Me`. |
-| `locales/`               | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                                   |
-| `scripts/prepare.ts`     | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored).                 |
-| `scripts/dev-sign-in.ts` | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                                        |
-| `scripts/identity.ts`    | The package's NSH id and the version string that signs its host contract (see "The instance's package").                                       |
-| `origin-vectors.json`    | Addresses and the origin each names (or `null`), as `instanceOrigin` writes them; the UI's tests and every native host read them.              |
+| Path                        | What it is                                                                                                                                     |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/main.tsx`              | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                                   |
+| `app/dev.tsx`               | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.                      |
+| `app/host/`                 | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                                             |
+| `app/core/`                 | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                               |
+| `app/screens/`              | `Root` (host and sign-in state, the sections), `Instances` (the picker), `Desk`, `Agent`, `Chat`, `Apps`, `AppDetails`, `Notifications`, `Me`. |
+| `locales/`                  | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                                   |
+| `scripts/prepare.ts`        | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored).                 |
+| `scripts/dev-sign-in.ts`    | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                                        |
+| `scripts/identity.ts`       | The package's NSH id and the version string that signs its host contract (see "The instance's package").                                       |
+| `announcement-vectors.json` | Answers of the central server signed with test keys, and what a host makes of each (`docs/central-server-protocol.md`).                        |
+| `origin-vectors.json`       | Addresses and the origin each names (or `null`), as `instanceOrigin` writes them; the UI's tests and every native host read them.              |
 
 The package is an NSH app root, not a pnpm workspace member. Each entry
 picks its host adapter, so the harness's credential code never reaches the
@@ -72,7 +73,7 @@ to run it on a simulator. The UI takes plain `http://` only on loopback, so
 on the Android emulator forward the port (`adb reverse tcp:3000 tcp:3000`)
 and keep `localhost` as the origin.
 
-The harness plays a 1.8 host (`app/dev/harness.ts`). It keeps the instances
+The harness plays a 1.9 host (`app/dev/harness.ts`). It keeps the instances
 and their session tokens in the harness's own NSH storage, as a host keeps
 them in the Keychain; the first time it takes the instance
 `pnpm platform-ui:sign-in` wrote. It starts signed in to the instance it
@@ -120,6 +121,10 @@ Tests:
   the instance's (a session approved during a cancel, a cancel during the
   contract check or while the sign-in starts, the seed after the last
   removal), as `test/apps-state.test.ts` does for Apps.
+- `nsh test app/announcements.test.tsx` plays a 1.9 host: the strip above
+  the picker and above a signed-in engine's sections, the sheet with every
+  announcement in the UI's language, its links, a withdrawal, and a host
+  without `announcements`.
 - `nsh test app/notifications.test.tsx` plays a host and a stubbed
   instance with its event stream, whose read state counts from a read
   position as `GetNotificationReadState` does: the stream and its unread
@@ -154,7 +159,7 @@ host come from `app/dev.tsx` against a local instance.
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements.
 
-- **Major 1**, minor 7. **Minor 1** finalized the App session calls
+- **Major 1**, minor 9. **Minor 1** finalized the App session calls
   (`apps.*`). It added fields to `apps.open`'s request, its error answer
   and `presentation`, all readable by a host written for 1.0. It also
   redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
@@ -212,6 +217,11 @@ majors it serves and the optional calls it implements.
   mode `download`, with which the host saves a file of the instance (below,
   marked 1.8). It adds a field's value and no call, so a 1.7 host runs a
   1.8 instance package; it lists no `downloads`, and the UI offers none.
+- **Minor 9** added announcements: the `announcements` capability and the
+  `announcements.changed` event, with which the host shows what the central
+  server announces (below, marked 1.9). It adds no call, so a 1.8 host runs
+  a 1.9 instance package; it lists no `announcements`, and the UI shows
+  none.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so a host that lacks one keeps
   working. A minor that adds a call name also adds it to the grant, so a
@@ -1061,6 +1071,65 @@ bottom at 435 points (`[width]`, default 20; `--state halfOpened`;
 harness sends it each time it starts, so run it before `nsh run` (or
 while it reloads).
 
+#### Announcements: `hatch.host.announcements.changed` (1.9)
+
+Capability `announcements`. The central server
+(`docs/central-server-protocol.md`) tells every user of the app something
+very important. The host asks it, checks the answer's signature, keeps it
+and decides what shows now; the UI only draws it. A host lists the
+capability to **every** engine, the picker too, so an announcement shows
+without a signed-in instance. A build without the server's URL, or without a
+key to check its answers with, lists none and asks nobody.
+
+The host sends the event once after `hello`, to a UI of contract minor 9 or
+later, and again whenever what shows changes: an announcement came, started,
+ended or was withdrawn. It is always the whole list, the most urgent first,
+and an empty one clears it:
+
+```ts
+{
+  announcements: {
+    id: string; // 1 to 100 characters
+    severity: 'important' | 'critical';
+    title: Record<string, string>; // by language tag, always with `en`
+    body: Record<string, string>; // Markdown
+    actions: {
+      label: Record<string, string>;
+      url: string;
+    }
+    []; // at most 3
+  }
+  []; // at most 8
+}
+```
+
+The host has checked every field (the protocol's "Answer"); the UI reads the
+payload again as it reads any, leaves out an entry it cannot show and reads
+an unknown `severity` as `important`.
+
+- **What shows.** A strip above every screen, the picker's and a signed-in
+  engine's alike, with the first one's title and how many more there are. It
+  opens a sheet with all of them. Neither offers to dismiss one: the user
+  closes the sheet, and the strip stays until the host leaves the
+  announcement out.
+- **Language.** The host sends every language. The UI picks its own: the
+  exact tag, else the base language (`zh` for `zh-TW`), else another region
+  of it, else `en`. It follows a change of the language at once.
+- **Links.** An action, and a link in a body, opens as any link of the UI
+  does (`url.open` in the browser, or NSH's `openURL` without that
+  capability), and only an `http://` or `https://` one in printable ASCII
+  without a user name in front of its host. An action does nothing else.
+- **Not the instance's.** What the central server announces is about the
+  app. Its record is the app's: signing out, switching or removing an
+  instance keeps it. The instance learns nothing of it from the host, but an
+  instance's own package draws the strip, as it draws everything else.
+
+The iOS and Android hosts have a URL, a list of keys and a release channel as
+build settings (their READMEs), all empty but the channel. The mock host
+lists the capability and sends what `pnpm platform-ui:announcements` wrote:
+an example, or a JSON file's payload (`<file>`, `-` for standard input);
+`--clear` sends an empty list. Run it before `nsh run` (or while it reloads).
+
 #### Signing out, the theme, the language and licenses (1.4)
 
 These serve the Me section (see "Navigation"). Each has a capability of
@@ -1362,19 +1431,20 @@ per-instance storage to clear on a removal.
 
 ### Events
 
-| Event                                  | Payload                                                                                                                                                                                                        |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hatch.host.session.changed`           | The `session.get` answer: a new token for the same user keeps the screens; another user of the same instance rebuilds them; `null` signs out. Never another instance (see "One instance per engine").          |
-| `hatch.host.apps.closed`               | `{ sessionId: string; reason: string }`: a session ended. `reason` is `closed`, `crashed`, `evicted` (the host stopped it to run another) or `signed_out`; the UI reads a reason it does not know as `closed`. |
-| `hatch.host.apps.navigate` (1.2)       | `{ sessionId: string; slug: string; route: string }`: an App session asked to open the App `slug` at `route` (`hatch.nav.open`).                                                                               |
-| `hatch.host.widgets.started` (1.2)     | `{ sessionId: string }`: the widget's entry module ran.                                                                                                                                                        |
-| `hatch.host.widgets.refreshable` (1.2) | `{ sessionId: string; supported: boolean }`: the widget said whether it refreshes.                                                                                                                             |
-| `hatch.host.widgets.refreshed` (1.2)   | `{ sessionId: string; requestId: string; ok: boolean }`: the widget finished the refresh `requestId`.                                                                                                          |
-| `hatch.host.push.changed` (1.3)        | The `push.get` answer: push turned on or off (also when a `push.set` ends), or the system's permission changed outside the UI.                                                                                 |
-| `hatch.host.push.opened` (1.3)         | `{ notificationId: string }`: the user opened this notification's push; the UI shows its detail.                                                                                                               |
-| `hatch.host.link.open` (1.6)           | `{ path: string }`: the user opened a `hatch:` link to this page of the instance (see "Links").                                                                                                                |
-| `hatch.host.window.changed` (1.7)      | `{ folds: HostFold[] }`: where the display folds across the engine, sent after `hello` and on every change (see "Folds").                                                                                      |
-| `hatch.host.signIn.ended` (1.5)        | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
+| Event                                    | Payload                                                                                                                                                                                                        |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hatch.host.session.changed`             | The `session.get` answer: a new token for the same user keeps the screens; another user of the same instance rebuilds them; `null` signs out. Never another instance (see "One instance per engine").          |
+| `hatch.host.apps.closed`                 | `{ sessionId: string; reason: string }`: a session ended. `reason` is `closed`, `crashed`, `evicted` (the host stopped it to run another) or `signed_out`; the UI reads a reason it does not know as `closed`. |
+| `hatch.host.apps.navigate` (1.2)         | `{ sessionId: string; slug: string; route: string }`: an App session asked to open the App `slug` at `route` (`hatch.nav.open`).                                                                               |
+| `hatch.host.widgets.started` (1.2)       | `{ sessionId: string }`: the widget's entry module ran.                                                                                                                                                        |
+| `hatch.host.widgets.refreshable` (1.2)   | `{ sessionId: string; supported: boolean }`: the widget said whether it refreshes.                                                                                                                             |
+| `hatch.host.widgets.refreshed` (1.2)     | `{ sessionId: string; requestId: string; ok: boolean }`: the widget finished the refresh `requestId`.                                                                                                          |
+| `hatch.host.push.changed` (1.3)          | The `push.get` answer: push turned on or off (also when a `push.set` ends), or the system's permission changed outside the UI.                                                                                 |
+| `hatch.host.push.opened` (1.3)           | `{ notificationId: string }`: the user opened this notification's push; the UI shows its detail.                                                                                                               |
+| `hatch.host.link.open` (1.6)             | `{ path: string }`: the user opened a `hatch:` link to this page of the instance (see "Links").                                                                                                                |
+| `hatch.host.window.changed` (1.7)        | `{ folds: HostFold[] }`: where the display folds across the engine, sent after `hello` and on every change (see "Folds").                                                                                      |
+| `hatch.host.announcements.changed` (1.9) | `{ announcements: HostAnnouncement[] }`: every announcement to show now, sent after `hello` and on every change (see "Announcements").                                                                         |
+| `hatch.host.signIn.ended` (1.5)          | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
 
@@ -2124,7 +2194,7 @@ Not in this slice:
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
-- contracts 1.2 to 1.8 in every host: the dev harness's mock host plays
+- contracts 1.2 to 1.9 in every host: the dev harness's mock host plays
   them, the iOS host (`clients/ios`) serves them all but camera capture
   and downloads (1.8), the Android host (`clients/android`) all but those
   and push (1.3) so far, and the desktop host (`clients/desktop`) the

@@ -31,7 +31,7 @@ import {
   untracked,
   windowSize,
 } from 'nsh';
-import { PaneLayout, windowSides } from '@hatch/ui/surfaces';
+import { windowSides } from '@hatch/ui/surfaces';
 import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
 import type { AppTarget } from '../core/apps';
@@ -39,7 +39,8 @@ import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
 import type { HostApi } from '../host/api';
 import { HostContractError } from '../host/contract';
-import type { HostFold, HostSession } from '../host/contract';
+import type { HostAnnouncement, HostFold, HostSession } from '../host/contract';
+import { BelowAnnouncements } from './Announcements';
 import { Agent } from './Agent';
 import { Apps, appActions } from './Apps';
 import type { AppActions, BesideControl } from './Apps';
@@ -418,6 +419,9 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
    * kept for the engine's life, since the host reports them once after
    * `hello` and then only when they change. */
   const folds = signal<readonly HostFold[]>([]);
+  /** The announcements to show, as the host last sent them (1.9): kept for
+   * the engine's life, as the folds are. */
+  const announcements = signal<readonly HostAnnouncement[]>([]);
   // The screens lay out between the window's left and right safe area (a
   // phone's camera held sideways, a display's status bar along its side),
   // in a pane of their own: `@hatch/ui`'s layouts and the fold read its
@@ -452,8 +456,8 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   const connect = () => {
     attempt.stop();
     state.set({ kind: 'connecting' });
-    // The folds stay: the host reports them only after the engine's first
-    // `hello`, and then only their changes.
+    // The folds and the announcements stay: the host reports them only
+    // after the engine's first `hello`, and then only their changes.
     let current = true;
     let unlisten = () => undefined as void;
     attempt.stop = () => {
@@ -476,9 +480,14 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
           host.window?.onChanged((event) => {
             if (current) folds.set(event.folds);
           }) ?? (() => undefined);
+        const unannounce =
+          host.announcements?.onChanged((event) => {
+            if (current) announcements.set(event.announcements);
+          }) ?? (() => undefined);
         unlisten = () => {
           remove();
           unfold();
+          unannounce();
         };
         const session = await host.session();
         if (current && !changed) ready(host, session);
@@ -510,6 +519,11 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
     const current = state();
     return current.kind === 'ready' && !signedIn() ? current.host : null;
   };
+  /** What opens a link of an announcement, once a host is there. */
+  const openUrl = async (url: string) => {
+    const current = state();
+    if (current.kind === 'ready') await current.host.openUrl(url);
+  };
   const identity = () => {
     const current = signedIn();
     return current
@@ -526,7 +540,12 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
       class="flex-1 self-stretch bg-background"
       style={{ paddingLeft: sides().left, paddingRight: sides().right }}
     >
-      <PaneLayout width={width} fold={() => fold()} corner>
+      <BelowAnnouncements
+        announcements={announcements}
+        openUrl={openUrl}
+        width={width}
+        fold={() => fold()}
+      >
         {/* One `Signed` per user and instance, built once: a function child
           of `If` without a parameter is live content, rebuilt by every
           signal its build reads. */}
@@ -606,7 +625,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
             />
           </Page>
         </If>
-      </PaneLayout>
+      </BelowAnnouncements>
     </View>
   );
 }

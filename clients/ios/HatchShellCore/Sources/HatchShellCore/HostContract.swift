@@ -88,6 +88,8 @@ public enum HostContract {
         case linkOpen = "hatch.host.link.open"
         /// 1.7: where the display folds across the engine (`window`).
         case windowChanged = "hatch.host.window.changed"
+        /// 1.9: the central server's announcements (`announcements`).
+        case announcementsChanged = "hatch.host.announcements.changed"
         /// `@hatch/ui`'s theme event, as every App gets it.
         case theme = "hatch.theme"
     }
@@ -113,6 +115,9 @@ public enum HostContract {
         case window
         /// 1.8: `url.open` takes the mode `download`.
         case downloads
+        /// 1.9: the host sends `hatch.host.announcements.changed`, once after
+        /// `hello` and on every change. Both roles get it.
+        case announcements
     }
 
     /// What started an engine. Only the host's own record of it decides
