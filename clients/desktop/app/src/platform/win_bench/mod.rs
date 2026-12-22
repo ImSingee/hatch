@@ -35,7 +35,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-const INNER: &str = include_str!("inner.js");
+pub const INNER: &str = include_str!("inner.js");
 const OUTER: &str = include_str!("outer.js");
 
 /// A test that takes longer blocks the UI thread.

@@ -1,6 +1,6 @@
 use super::*;
 use crate::platform::on_main;
-use crate::platform::win_apps::{ENDED, LEFT, show_web, stop_session};
+use crate::platform::win_apps::{ENDED, LEFT, LOST, show_web, stop_session};
 use crate::platform::win_bench::{Desk, key, mouse, on_ui, pump, send, until};
 use hatch_desktop_core::apps::web::WebHandoff;
 use serde_json::json;
@@ -17,14 +17,14 @@ const TICKET: &str = "ticket-0123456789abcdef";
 
 /// A little instance: it signs a view in, and serves its page only to one
 /// signed in.
-struct Instance {
+pub(crate) struct Instance {
     origin: String,
     /// Each request's first line, its cookie, and its body.
     heard: Arc<Mutex<Vec<(String, String, String)>>>,
 }
 
 impl Instance {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let heard = Arc::<Mutex<Vec<_>>>::default();
@@ -38,7 +38,7 @@ impl Instance {
         Self { origin, heard }
     }
 
-    fn start(&self, page: &str) -> WebStart {
+    pub(crate) fn start(&self, page: &str) -> WebStart {
         let origin = &self.origin;
         WebStart {
             session: "web".into(),
@@ -123,7 +123,7 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
 
 type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
 
-fn folder() -> PathBuf {
+pub(crate) fn folder() -> PathBuf {
     std::env::temp_dir().join(format!("hatch-web-test-{}", std::process::id()))
 }
 
@@ -222,8 +222,10 @@ fn a_web_app_signs_in_and_shows() {
         until("the page has the keyboard", || app.focused.get());
         key(VK_A);
         assert_eq!(script(&app, "i.value"), "\"a\"");
+        LOST.take();
         desk.click(200, 132);
-        assert!(app.focused.get(), "a click takes no keyboard away");
+        assert!(app.focused.get());
+        assert_eq!(LOST.take(), 0, "a click takes no keyboard away");
         // Pressed in the page, let go outside it: the page hears both.
         script(
             &app,
@@ -297,21 +299,23 @@ fn a_web_app_stays_on_its_page() {
         });
         stays(&app);
         assert_eq!(LEFT.take(), ["https://example.com/b"]);
-        // A link in a frame.
+        // A link in a frame, and in a frame of that frame.
         script(
             &app,
-            "const g=document.createElement('iframe');g.srcdoc='<a href=https://example.com/d>d</a>';document.body.append(g);0",
+            "const g=document.createElement('iframe');g.srcdoc='<a href=https://example.com/d>d</a><iframe srcdoc=\"<a href=https://example.com/d>d</a>\"></iframe>';document.body.append(g);0",
         );
-        let link = "g.contentDocument?.querySelector('a')";
-        until("the frame shows", || {
-            script(&app, &format!("!!{link}")) == "true"
-        });
-        script(&app, &format!("{link}.click();0"));
-        until("the link opens outside", || {
-            LEFT.with_borrow(|l| !l.is_empty())
-        });
-        stays(&app);
-        assert_eq!(LEFT.take(), ["https://example.com/d"]);
+        for frame in ["g", "g.contentDocument?.querySelector('iframe')"] {
+            let link = format!("{frame}?.contentDocument?.querySelector('a')");
+            until("the frame shows", || {
+                script(&app, &format!("!!{link}")) == "true"
+            });
+            script(&app, &format!("{link}.click();0"));
+            until("the link opens outside", || {
+                LEFT.with_borrow(|l| !l.is_empty())
+            });
+            stays(&app);
+            assert_eq!(LEFT.take(), ["https://example.com/d"]);
+        }
         assert_eq!(instance.asked("/apps") + instance.asked("/api/app/"), 0);
         assert!(ENDED.take().is_empty());
         // Its sign-in ended.

@@ -2,7 +2,11 @@ use super::*;
 use crate::platform::win_bench::{
     self as bench, Desk, Said, key, mouse, on_ui, pump, settle, until,
 };
+use hatch_desktop_core::apps::bridge::{AppScope, Bridge, BridgeShell, WidgetReport};
+use hatch_desktop_core::apps::catalog::{self, NativeGrants};
 use serde_json::json;
+use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, channel};
 use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A};
 use windows::Win32::UI::WindowsAndMessaging::{GetParent, SetForegroundWindow};
 
@@ -64,8 +68,10 @@ fn an_app_hears_the_mouse_and_the_keyboard() {
         desk.click(300, 330);
         assert_eq!(said.take(), ["in", "focus", "press"]);
         assert_eq!(focus(), app.hwnd());
+        LOST.take();
         desk.click(350, 340);
-        assert_eq!(said.take(), ["press"], "no blur between two clicks");
+        assert_eq!(said.take(), ["press"]);
+        assert_eq!(LOST.take(), 0, "a click takes no keyboard away");
         key(VK_A);
         assert_eq!(said.take(), ["key a"]);
         desk.wheel(350, 340);
@@ -209,5 +215,145 @@ fn the_mouse_goes_from_one_app_to_another() {
         assert_eq!(first.take(), ["in"]);
         assert_eq!(second.take(), ["out"]);
         assert_ne!(focus(), left.hwnd());
+    });
+}
+
+/// What the Apps asked to open.
+#[derive(Default)]
+struct Asked(Mutex<Vec<String>>);
+
+impl BridgeShell for Asked {
+    fn theme(&self, _: Box<dyn FnOnce(Option<Value>) + Send>) {}
+    fn unauthorized(&self) {}
+    fn deployment_stale(&self) {}
+    fn navigate(&self, slug: &str, _: &str) -> bool {
+        self.0.lock().unwrap().push(slug.to_owned());
+        true
+    }
+    fn report(&self, _: WidgetReport) {}
+}
+
+/// A signed package of the test's App, which opens another App per click.
+fn package(id: &str, root: &std::path::Path) -> nsh_engine::LoadedPackage {
+    use nsh_package::{App, Contents, SecretKey, TrustStore, certify};
+    let keys = [(); 2].map(|()| SecretKey::generate().unwrap());
+    let certificate = certify(
+        &keys[0],
+        &keys[1].public(),
+        &["dev.hatch.app.*".to_owned()],
+        0,
+        u64::MAX / 2,
+    );
+    let code = bench::INNER.replace(
+        "host.post('said', what)",
+        "host.post('hatch.nav.open', { slug: what })",
+    );
+    let app = App {
+        id: id.into(),
+        name: "Plants".into(),
+        version: "1".into(),
+        build: 1,
+    };
+    let contents = Contents::new(app, code).capabilities(json!({ "host": ["hatch.nav.open"] }));
+    let bytes = nsh_package::build(&contents, &keys[1], &certificate).unwrap();
+    let mut trust = TrustStore::new();
+    trust.add_root(keys[0].public());
+    let profile = crate::platform::host_profile();
+    nsh_engine::load_package(&mut trust, &bytes, root, &profile).unwrap()
+}
+
+fn started() -> (Started, Receiver<Result<(), String>>) {
+    let (tx, rx) = channel();
+    let started: Started = Box::new(move |result| {
+        let _ = tx.send(result.map_err(|e| e.message));
+    });
+    (started, rx)
+}
+
+/// The host's own way to a session: started through the runner, a package's
+/// App calls its bridge and hears its events, and a web App signs in; both
+/// show where they are attached and are gone once stopped.
+#[test]
+fn the_runner_starts_shows_and_stops_both_kinds() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let folder = tempfile::tempdir().unwrap();
+        let io = tokio::runtime::Runtime::new().unwrap();
+        let instance = win_web::tests::Instance::new();
+        let runner = WinRunner {
+            host: Weak::new(),
+            web_data: win_web::tests::folder(),
+            runtimes: vec![Runtime::Native, Runtime::Web],
+        };
+        let asked = Arc::new(Asked::default());
+        let scope = AppScope::new("plants", "d1", NativeGrants::default()).unwrap();
+        let bridge = Bridge::new(
+            scope,
+            "http://127.0.0.1:1".into(),
+            "sample-token".into(),
+            Default::default(),
+            io.handle().clone(),
+            asked.clone(),
+        );
+        let id = "dev.hatch.app.plants";
+        let (tell, native) = started();
+        runner.start_native(
+            NativeStart {
+                session: "native".into(),
+                nsh_app_id: id.into(),
+                name: "Plants".into(),
+                loaded: package(id, folder.path()),
+                grant: catalog::grant(&NativeGrants::default(), false),
+                calls: catalog::host_calls(false).collect(),
+                params: Default::default(),
+                storage: folder.path().join("storage"),
+                cache: folder.path().join("cache"),
+                heap_bytes: 64 << 20,
+                bridge,
+            },
+            tell,
+        );
+        let (tell, web) = started();
+        runner.start_web(instance.start("?platform=windows"), tell);
+        for rx in [native, web] {
+            let mut result = None;
+            until("the App starts", || {
+                result = rx.try_recv().ok();
+                result.is_some()
+            });
+            assert_eq!(result, Some(Ok(())));
+        }
+
+        desk.channel.send("views", json!(["v1", "v2"])).unwrap();
+        let attached = Arc::new(Mutex::new(Vec::new()));
+        for (session, view) in [("native", "v1"), ("web", "v2"), ("none", "v3")] {
+            let attached = attached.clone();
+            let reply = move |runs| attached.lock().unwrap().push(runs);
+            runner.attach(session, view, Box::new(reply));
+        }
+        desk.shows(200, 330, "#0000ff");
+        desk.shows(600, 330, "#00ff00");
+        assert_eq!(*attached.lock().unwrap(), [true, true, false]);
+        runner.send("native", "color", json!("#ff00ff"));
+        desk.shows(200, 330, "#ff00ff");
+        desk.click(200, 330);
+        until("the App asks", || {
+            asked.0.lock().unwrap().contains(&"press".to_owned())
+        });
+
+        runner.stop("native");
+        runner.stop("web");
+        let (tx, rx) = channel();
+        runner.settle(Box::new(move || {
+            let _ = tx.send(APPS.with_borrow(|apps| apps.sessions.len()));
+        }));
+        let mut left = None;
+        until("the queue runs", || {
+            left = rx.try_recv().ok();
+            left.is_some()
+        });
+        assert_eq!(left, Some(0));
+        desk.shows(200, 330, "#ffffff");
+        desk.shows(600, 330, "#ffffff");
     });
 }

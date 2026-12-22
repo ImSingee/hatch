@@ -1277,6 +1277,8 @@ unsafe extern "system" fn app_proc(
     // SAFETY: the next procedure of the same window's message.
     let answer = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
     match msg {
+        #[cfg(test)]
+        windows::Win32::UI::WindowsAndMessaging::WM_KILLFOCUS => LOST.set(LOST.get() + 1),
         // The press ended: the mouse may be anywhere by now.
         WM_CAPTURECHANGED => {
             let engine = slots()
@@ -1300,6 +1302,8 @@ unsafe extern "system" fn app_proc(
 thread_local! {
     /// The sessions that ended by themselves.
     pub(super) static ENDED: RefCell<Vec<(String, Ended)>> = const { RefCell::new(Vec::new()) };
+    /// How often an App's view lost the keyboard.
+    pub(super) static LOST: Cell<usize> = const { Cell::new(0) };
     /// The addresses that would have opened outside the app.
     pub(super) static LEFT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }

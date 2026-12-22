@@ -23,8 +23,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
-    DownloadStartingEventHandler, FocusChangedEventHandler, FrameContentLoadingEventHandler,
-    FrameCreatedEventHandler, FrameNavigationStartingEventHandler,
+    DownloadStartingEventHandler, FocusChangedEventHandler, FrameChildFrameCreatedEventHandler,
+    FrameContentLoadingEventHandler, FrameCreatedEventHandler, FrameNavigationStartingEventHandler,
     LaunchingExternalUriSchemeEventHandler, MoveFocusRequestedEventHandler,
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
     NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
@@ -731,9 +731,11 @@ impl WebApp {
         let got = hear!(FocusChangedEventHandler, |this, _s, _args| this
             .focused
             .set(true));
-        let lost = hear!(FocusChangedEventHandler, |this, _s, _args| this
-            .focused
-            .set(false));
+        let lost = hear!(FocusChangedEventHandler, |this, _s, _args| {
+            #[cfg(test)]
+            super::win_apps::LOST.set(super::win_apps::LOST.get() + 1);
+            this.focused.set(false);
+        });
         let tab_out = hear!(MoveFocusRequestedEventHandler, |this, _s, args| {
             if let Some(args) = args {
                 let mut reason = COREWEBVIEW2_MOVE_FOCUS_REASON::default();
@@ -785,7 +787,8 @@ impl WebApp {
 
     /// Links followed in a frame of the page leave the app. For seconds after
     /// a click WebView2 says of any load that the user began it, so those of
-    /// a frame that shows nothing yet are its own.
+    /// a frame that shows nothing yet are its own. The frames in a frame are
+    /// followed too, where the WebView2 runtime tells of them.
     fn follow(&self, frame: ICoreWebView2Frame) -> WinResult<()> {
         let shows = Rc::new(Cell::new(false));
         let shown = shows.clone();
@@ -811,9 +814,20 @@ impl WebApp {
             }
             Ok(())
         }));
+        let me = self.me.clone();
+        let inner = FrameChildFrameCreatedEventHandler::create(Box::new(move |_, args| {
+            match (me.upgrade(), args) {
+                // SAFETY: a WebView2 call on the event's live arguments.
+                (Some(app), Some(args)) => app.follow(unsafe { args.Frame()? }),
+                _ => Ok(()),
+            }
+        }));
         let mut token = 0i64;
         // SAFETY: WebView2 calls on the live frame.
         unsafe {
+            if let Ok(frame) = frame.cast::<ICoreWebView2Frame7>() {
+                frame.add_FrameCreated(&inner, &mut token)?;
+            }
             let frame = frame.cast::<ICoreWebView2Frame2>()?;
             frame.add_ContentLoading(&loading, &mut token)?;
             frame.add_NavigationStarting(&starts, &mut token)
@@ -1160,4 +1174,4 @@ fn navigation_type(args: &ICoreWebView2NavigationStartingEventArgs) -> Navigatio
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
