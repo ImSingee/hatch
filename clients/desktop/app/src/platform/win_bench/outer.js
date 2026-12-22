@@ -26,7 +26,12 @@ mount(() => {
   append(root, header);
   const row = element('view');
   prop(row, 'style', { flex: 1, flexDirection: 'row' });
-  const style = { flex: 1, margin: 40, borderRadius: 40 };
+  const style = {
+    flex: 1,
+    margin: 40,
+    borderRadius: 40,
+    overflow: 'hidden',
+  };
   insert(row, () =>
     views().map((viewId) => component(Surface, { viewId, style })),
   );

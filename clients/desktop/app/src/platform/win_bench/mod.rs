@@ -33,11 +33,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, WS_EX_TOPMOST, WS_POPUP,
     WS_VISIBLE,
 };
-
 use windows::core::w;
 
 const INNER: &str = include_str!("inner.js");
 const OUTER: &str = include_str!("outer.js");
+
+/// A test that takes longer blocks the UI thread.
+const TEST_LIMIT: Duration = Duration::from_secs(120);
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -60,14 +62,19 @@ pub fn on_ui(test: impl FnOnce() + Send + 'static) {
         });
         Mutex::new(tx)
     });
+    let (starts, started) = channel();
     let (tx, rx) = channel();
     ui.lock()
         .unwrap()
         .send(Box::new(move || {
+            let _ = starts.send(());
             let _ = tx.send(catch_unwind(AssertUnwindSafe(test)));
         }))
         .unwrap();
-    if let Err(why) = rx.recv().unwrap() {
+    started
+        .recv_timeout(TEST_LIMIT * 3)
+        .expect("another test hangs");
+    if let Err(why) = rx.recv_timeout(TEST_LIMIT).expect("the UI thread hangs") {
         resume_unwind(why);
     }
 }
@@ -77,11 +84,16 @@ pub fn wait(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + limit;
     let mut msg = MSG::default();
     loop {
+        // One turn takes 50 ms at most: some messages come without end.
+        let turn = Instant::now() + Duration::from_millis(50);
         // SAFETY: the message loop of this thread.
         unsafe {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
+                if Instant::now() >= turn {
+                    break;
+                }
             }
         }
         if done() {

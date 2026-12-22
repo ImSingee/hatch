@@ -1144,7 +1144,7 @@ unsafe extern "system" fn engine_proc(
     );
     if !mouse && !screen {
         match msg {
-            WM_MOUSELEAVE => mouse_left_engine(),
+            WM_MOUSELEAVE => mouse_left_engine(hwnd),
             WM_CAPTURECHANGED if !RELEASING.get() => {
                 // The App's own window took over, or the press is lost.
                 let pressed = ROUTE.with_borrow_mut(|route| route.pressed.take());
@@ -1236,11 +1236,20 @@ fn mouse_over(app: Option<Shown>) {
     }
 }
 
-/// The mouse left the engine's window. An App that holds it (a press began
-/// there) keeps following it.
-fn mouse_left_engine() {
+/// The mouse may have left the engine's window: the system says so too when a
+/// window of an App takes it, or lets go of it. An App that holds it (a press
+/// began there) keeps following it.
+fn mouse_left_engine(engine: HWND) {
+    let mut at = POINT::default();
+    // SAFETY: plain queries with a local out value. A cloaked window is still
+    // found at its place.
+    let there = unsafe {
+        let _ = GetCursorPos(&mut at);
+        let under = WindowFromPoint(at);
+        under == engine || IsChild(engine, under).as_bool()
+    };
     let over = ROUTE.with_borrow(|route| route.over.clone());
-    if over.is_some_and(|app| !app.holds_mouse()) {
+    if !there && over.is_some_and(|app| !app.holds_mouse()) {
         mouse_over(None);
     }
 }
@@ -1264,18 +1273,12 @@ unsafe extern "system" fn app_proc(
     match msg {
         // The press ended: the mouse may be anywhere by now.
         WM_CAPTURECHANGED => {
-            let mut at = POINT::default();
-            // SAFETY: plain queries with a local out value.
-            let under = unsafe {
-                let _ = GetCursorPos(&mut at);
-                WindowFromPoint(at)
-            };
             let engine = slots()
                 .into_iter()
                 .find(|slot| matches!(slot.shown(), Some(Shown::Native(app)) if app.hwnd() == hwnd))
                 .map(|slot| slot.engine);
-            if engine != Some(under) {
-                mouse_left_engine();
+            if let Some(engine) = engine {
+                mouse_left_engine(engine);
             }
         }
         WM_NCDESTROY => {
