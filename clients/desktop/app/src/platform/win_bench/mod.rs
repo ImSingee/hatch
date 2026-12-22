@@ -39,7 +39,7 @@ pub const INNER: &str = include_str!("inner.js");
 const OUTER: &str = include_str!("outer.js");
 
 /// A test that takes longer blocks the UI thread.
-const TEST_LIMIT: Duration = Duration::from_secs(120);
+const TEST_LIMIT: Duration = Duration::from_secs(180);
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -116,10 +116,11 @@ pub fn pump(ms: u64) {
     wait(Duration::from_millis(ms), || false);
 }
 
-/// Waits for `done` as long as a slow machine may need.
+/// Waits for `done` as long as a slow machine may need: the first web view on
+/// a new one of CI took 35 s to make.
 #[track_caller]
 pub fn until(what: &str, done: impl FnMut() -> bool) {
-    assert!(wait(Duration::from_secs(30), done), "{what}");
+    assert!(wait(Duration::from_secs(90), done), "{what}");
 }
 
 /// What a fixture said, in order.
