@@ -224,16 +224,19 @@ function blocks(
       case 'html':
         out.push(node('Text', undefined, [child.value]));
         break;
-      case 'footnoteDefinition':
+      case 'footnoteDefinition': {
+        // Its label goes before its first paragraph, or on a line of its own.
+        const [first, ...rest] = child.children;
+        const lead = first?.type === 'paragraph' ? first : undefined;
         out.push(
           node('Text', undefined, [
             `[^${child.label ?? child.identifier}]: `,
-            ...child.children.flatMap((part) =>
-              part.type === 'paragraph' ? inline(part.children, context) : [],
-            ),
+            ...(lead ? inline(lead.children, context) : []),
           ]),
+          ...blocks(lead ? rest : child.children, context),
         );
         break;
+      }
       case 'definition':
         break;
       default:

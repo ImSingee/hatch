@@ -181,6 +181,20 @@ describe('Markdown notifications', () => {
     ]);
   });
 
+  it('keep every block of a footnote', () => {
+    expect(
+      compileMarkdown(
+        'Noted[^n].\n\n[^n]: One.\n\n    Two.\n\n    ```\n    kept\n    ```\n\n    - a',
+      ).children,
+    ).toEqual([
+      { type: 'Text', children: ['Noted[^n].'] },
+      { type: 'Text', children: ['[^n]: One.'] },
+      { type: 'Text', children: ['Two.'] },
+      { type: 'Code', children: ['kept'] },
+      { type: 'List', children: [{ type: 'Item', children: ['a'] }] },
+    ]);
+  });
+
   it('reject empty and oversized sources', () => {
     expect(() => compileMarkdown('  \n')).toThrow(ContentError);
     expect(() => compileMarkdown('x'.repeat(16 * 1024 + 1))).toThrow(

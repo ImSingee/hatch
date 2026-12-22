@@ -339,6 +339,10 @@ test('draws every body the protocol allows, or its source, and never nothing', a
       shows: 'last();',
     },
     'the largest body': { body: `Top ${'a'.repeat(16_380)}`, shows: 'Top aaa' },
+    'code in a footnote': {
+      body: 'Read this[^n].\n\n[^n]: Note.\n\n    ```\n    Keep this warning.\n    ```',
+      shows: 'Keep this warning.',
+    },
     // Nothing of these can be drawn: their source shows.
     'quotes nested past drawing': {
       body: `${'>'.repeat(9_000)} Deep`,
