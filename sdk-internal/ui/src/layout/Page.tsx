@@ -2,7 +2,7 @@ import { Scroll, Text, View, effect, keyboardFrame, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { If } from '../core/control';
-import { byLook, currentPane, look, mobileLook } from '../core/env';
+import { byLook, currentPane, look, mobileLook, topInset } from '../core/env';
 import { BarActionsContext } from '../core/overlay';
 import { SurfaceContext } from '../core/surface';
 import { ShellScopeContext, claimTitle } from '../core/shell';
@@ -134,6 +134,7 @@ export function Page(props: PageProps): JSX.Element {
   const scope = ShellScopeContext();
   const own = { ...scope, depth: scope.depth + 1 };
   claimTitle(own, () => props.title);
+  const pane = currentPane();
   if (mobileLook) {
     effect(() => nav?.nameTitle?.(() => props.title));
     return (
@@ -153,7 +154,7 @@ export function Page(props: PageProps): JSX.Element {
     return (
       <ShellScopeContext.Provider value={own}>
         <View
-          class="flex-1 self-stretch bg-surface-window pt-[env(safe-area-inset-top)]"
+          class={`flex-1 self-stretch bg-surface-window ${topInset(pane)}`}
           accessibilityLabel={props.title}
         >
           {/* With its title hidden, the bar shows only for the sidebar's
@@ -176,7 +177,7 @@ export function Page(props: PageProps): JSX.Element {
     <ShellScopeContext.Provider value={own}>
       <Scroll
         class="flex-1 self-stretch bg-surface-window"
-        contentClass="grow pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+        contentClass={`grow ${topInset(pane)} pb-[env(safe-area-inset-bottom)]`}
         accessibilityLabel={props.title}
       >
         <View
@@ -389,7 +390,7 @@ function IosPage(props: PlatformPageProps): JSX.Element {
   return (
     <View class="flex-1 self-stretch bg-background">
       {bar() ? (
-        <View class="pt-[env(safe-area-inset-top)]">
+        <View class={topInset(pane)}>
           <View
             class="h-11 flex-row items-center px-2"
             style={{ paddingLeft: inset() }}
@@ -429,7 +430,7 @@ function IosPage(props: PlatformPageProps): JSX.Element {
         </View>
       ) : (
         <View
-          class={pane.corner() ? '' : 'pt-[env(safe-area-inset-top)]'}
+          class={pane.corner() ? '' : topInset(pane)}
           style={{ height: pane.corner()?.bottom }}
         />
       )}
@@ -472,10 +473,11 @@ function IosPage(props: PlatformPageProps): JSX.Element {
 }
 
 function AndroidPage(props: PlatformPageProps): JSX.Element {
+  const pane = currentPane();
   const pushed = () => props.nav?.canGoBack() === true;
   return (
     <View class="flex-1 self-stretch bg-background">
-      <View class="pt-[env(safe-area-inset-top)]">
+      <View class={topInset(pane)}>
         <View
           class={`h-16 flex-row items-center gap-1 pr-3 ${pushed() ? 'pl-1' : 'pl-5'}`}
         >

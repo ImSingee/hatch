@@ -1114,7 +1114,7 @@ test('keeps an announcement in the part beside an App', async () => {
   await announce(app, { announcements: [] });
   await app.waitUntil(() => !app.shows(STRIP));
   expect(view()).toEqual(app1);
-  expect(withIt - list()).toBe(strip.height);
+  expect(withIt - list()).toBe(strip.y + strip.height);
 
   // The same for an App beside the sections.
   await app.press('label:Desk');

@@ -93,10 +93,13 @@ test('shows in the picker, opens its text and web links only, and goes when the 
 
   await app.host.send(CHANGED, { announcements: [SECURITY] });
   await app.waitFor('label:Update Hatch now');
-  // It covers the top inset, and the page below keeps no second one.
+  // It covers the top inset, and the page starts where it ends. (A page in a
+  // navigation stack has no inset of its own in these tests.)
   const strip = app.layout('label:Update Hatch now')!;
   expect(strip.y).toBe(47);
-  expect(app.layout('text:hatch.example.test')!.y - before).toBe(strip.height);
+  expect(app.layout('text:hatch.example.test')!.y - before).toBe(
+    strip.y + strip.height,
+  );
 
   await app.press('label:Update Hatch now');
   await app.waitFor('text:Get the update');
@@ -125,6 +128,28 @@ test('shows in the picker, opens its text and web links only, and goes when the 
   await app.host.send(CHANGED, { announcements: [MAINTENANCE] });
   await app.waitFor('label:Support for iOS 16 ends');
   expect(app.shows('text:On 1 March.')).toBe(false);
+});
+
+// A page that reached under the strip would lose its top there on iOS: in a
+// native navigation stack the inset is only what still overlaps the page.
+test('starts the page below the strip, which has covered the inset', async () => {
+  const options = host('picker')!;
+  const hello = options.handlers!['hatch.host.hello'] as {
+    capabilities: string[];
+  };
+  hello.capabilities = ['announcements'];
+  const app = await start('picker', { platform: 'windows', host: options });
+  await app.waitFor('text:Signed out');
+  // This look's page scrolls from its very top, and keeps the inset inside.
+  const page = () => app.layout('label:Signed out')!.y;
+  const text = () => app.layout('text:Signed out')!.y;
+  const [top, before] = [page(), text()];
+  expect(top).toBe(0);
+  await app.host.send(CHANGED, { announcements: [SECURITY] });
+  await app.waitFor('label:Update Hatch now');
+  const strip = app.layout('label:Update Hatch now')!;
+  expect(page()).toBe(strip.y + strip.height);
+  expect(text() - before).toBe(strip.height);
 });
 
 test('shows above the signed-in screens, which stay as they were', async () => {

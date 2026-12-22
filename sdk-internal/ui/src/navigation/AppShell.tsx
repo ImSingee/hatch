@@ -7,6 +7,7 @@ import {
   SIDEBAR_MIN,
   byLook,
   currentPane,
+  topInset,
   look,
   touch,
 } from '../core/env';
@@ -68,7 +69,7 @@ function badgeLabel(item: TabItem): string {
 const WEB_SHELL: DeskShell = {
   root: 'bg-surface-window',
   sidebar:
-    'w-60 self-stretch border-r border-hairline bg-muted pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
+    'w-60 self-stretch border-r border-hairline bg-muted pb-[env(safe-area-inset-bottom)]',
   header: 'px-4 pb-2 pt-5',
   title: 'text-control font-heading text-foreground truncate',
   list: 'px-2.5 py-1',
@@ -207,7 +208,9 @@ function Sidebar(props: AppShellProps & { selected: Selected }): JSX.Element {
       : undefined;
   };
   return (
-    <View class={SHELL.sidebar}>
+    <View
+      class={`${SHELL.sidebar} ${SHELL === WEB_SHELL ? topInset(pane) : ''}`}
+    >
       <View class={SHELL.header} style={beside()}>
         <Text class={SHELL.title}>{props.title}</Text>
       </View>
