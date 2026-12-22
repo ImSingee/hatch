@@ -78,22 +78,30 @@ fn numbered(name: &str, n: u32) -> String {
 /// appears meanwhile.
 pub fn place(staged: &Path, folder: &Path, name: &str) -> io::Result<PathBuf> {
     fs::create_dir_all(folder)?;
+    let to = match first_free(folder, name, |to| fs::hard_link(staged, to)) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => copied(staged, folder, name)?,
+        placed => placed?,
+    };
+    if let Err(e) = fs::remove_file(staged) {
+        log::warn!("hatch: a downloaded file's staged copy stays: {e}");
+    }
+    Ok(to)
+}
+
+/// Puts the file at `name`, or at its first numbered copy that `put` does
+/// not find taken.
+fn first_free(
+    folder: &Path,
+    name: &str,
+    put: impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<PathBuf> {
     for n in 1..=COPIES {
         let to = folder.join(numbered(name, n));
-        match fs::hard_link(staged, &to) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            // Another volume, or one without links.
-            Err(_) => match copy(staged, &to) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
-            },
+        match put(&to) {
+            Ok(()) => return Ok(to),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
         }
-        if let Err(e) = fs::remove_file(staged) {
-            log::warn!("hatch: a downloaded file's staged copy stays: {e}");
-        }
-        return Ok(to);
     }
     Err(io::Error::new(
         io::ErrorKind::AlreadyExists,
@@ -101,17 +109,31 @@ pub fn place(staged: &Path, folder: &Path, name: &str) -> io::Result<PathBuf> {
     ))
 }
 
-/// Copies `from` to `to`, which must not exist; nothing is left of a copy
-/// that failed.
-fn copy(from: &Path, to: &Path) -> io::Result<()> {
-    let mut source = fs::File::open(from)?;
-    let mut target = fs::File::create_new(to)?;
-    let copied = io::copy(&mut source, &mut target).and_then(|_| target.sync_all());
+/// Copies `staged` into a `folder` that takes no link to it: on another
+/// volume, or one without links. The copy is written under a hidden name of
+/// its own and gets `name` once it is whole. Nothing is left of one that
+/// failed.
+fn copied(staged: &Path, folder: &Path, name: &str) -> io::Result<PathBuf> {
+    let mut source = fs::File::open(staged)?;
+    let own = staged.file_name().unwrap_or_default().to_string_lossy();
+    let partial = folder.join(format!(".{own}.hatch-part"));
+    let mut target = fs::File::create_new(&partial)?;
+    let written = io::copy(&mut source, &mut target).and_then(|_| target.sync_all());
     drop(target);
-    if copied.is_err() {
-        let _ = fs::remove_file(to);
+    let placed = written.and_then(|()| {
+        first_free(folder, name, |to| {
+            // A rename replaces what is there, so it goes over an empty
+            // file only this call can have made.
+            fs::File::create_new(to)?;
+            fs::rename(&partial, to).inspect_err(|_| {
+                let _ = fs::remove_file(to);
+            })
+        })
+    });
+    if placed.is_err() {
+        let _ = fs::remove_file(&partial);
     }
-    copied
+    placed
 }
 
 /// The address of a file `origin` serves to a signed-in user (`url.open`
@@ -249,12 +271,48 @@ mod tests {
         assert_eq!(place_one("three"), folder.join("report (3).pdf"));
         assert_eq!(fs::read(folder.join("report.pdf")).unwrap(), b"one");
         assert_eq!(fs::read(folder.join("report (2).pdf")).unwrap(), b"two");
-        // Also where the volume takes no link.
+    }
+
+    /// The staged file is a pipe, so that the copy waits half way.
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_gets_its_name_once_it_is_whole() {
+        use std::io::Write;
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("Downloads");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("report.pdf"), "one").unwrap();
         let staged = root.path().join("staged");
-        fs::write(&staged, "four").unwrap();
-        let taken = copy(&staged, &folder.join("report.pdf")).unwrap_err();
-        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        let made = std::process::Command::new("mkfifo").arg(&staged).status();
+        assert!(made.unwrap().success());
+        let copy = std::thread::spawn({
+            let (staged, folder) = (staged.clone(), folder.clone());
+            move || copied(&staged, &folder, "report.pdf")
+        });
+        let mut pipe = fs::OpenOptions::new().write(true).open(&staged).unwrap();
+        pipe.write_all(b"half").unwrap();
+        let names = || {
+            let mut names: Vec<String> = fs::read_dir(&folder)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        let started = std::time::Instant::now();
+        while names().len() < 2 && started.elapsed().as_secs() < 10 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(names(), [".staged.hatch-part", "report.pdf"]);
+        pipe.write_all(b" and half").unwrap();
+        drop(pipe);
+        assert_eq!(copy.join().unwrap().unwrap(), folder.join("report (2).pdf"));
+        assert_eq!(names(), ["report (2).pdf", "report.pdf"]);
         assert_eq!(fs::read(folder.join("report.pdf")).unwrap(), b"one");
+        assert_eq!(
+            fs::read(folder.join("report (2).pdf")).unwrap(),
+            b"half and half"
+        );
     }
 
     #[test]
