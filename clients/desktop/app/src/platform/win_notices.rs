@@ -396,7 +396,8 @@ mod tests {
         let (tell, told) = mpsc::channel();
         let pressed = Arc::new(move |tag| tell.send(tag).unwrap());
         let mut toasts = Toasts::new(&id, "Hatch test", None, pressed).unwrap();
-        let (first, second) = (notice("n1", "First"), notice("n2", "Second"));
+        let (first, mut second) = (notice("n1", "First"), notice("n2", "Second"));
+        second.tag.position.at = "2026-12-22T03:00:00.000Z".into();
         toasts.show(first.clone());
         toasts.show(second.clone());
         // A newer version takes the place of the one before.
