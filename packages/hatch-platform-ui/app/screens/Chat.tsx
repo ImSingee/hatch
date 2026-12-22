@@ -5,7 +5,7 @@
  * and the model. It fills its pane (`ListDetailPage`'s
  * `detailScroll={false}`).
  */
-import { Each, View } from 'nsh';
+import { View } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AskCard,
@@ -14,6 +14,7 @@ import {
   ChatMessage,
   ChatThread,
   Composer,
+  Each,
   EmptyState,
   IconAlertTriangle,
   IconCamera,
