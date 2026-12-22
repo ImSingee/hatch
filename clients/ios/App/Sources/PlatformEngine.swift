@@ -74,12 +74,13 @@ final class PlatformEngine: EngineEvents {
     /// `launcher` starts the App sessions of a signed-in engine.
     init(
         role: HostContract.Role, instances: InstanceHost, client: InstanceClient, services: ShellServices,
-        directories: InstanceDirectories, launcher: AppLauncher?
+        directories: InstanceDirectories, launcher: AppLauncher?, announcements: Bool
     ) {
         self.directories = directories
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         host = PlatformEngineHost(
-            role: role, instances: instances, client: client, events: self, services: services, hostVersion: version)
+            role: role, instances: instances, client: client, events: self, services: services, hostVersion: version,
+            announcements: announcements)
         guard let launcher, case .signedIn = role else { return }
         let limit = UIDevice.current.userInterfaceIdiom == .pad ? RunLedger.tabletLimit : RunLedger.phoneLimit
         let apps = AppSessions(

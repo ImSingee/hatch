@@ -7,13 +7,14 @@
  * Pure: no `nsh` import, so the validators run in unit tests.
  */
 
+import { isWebLink } from '../core/announcements';
 import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
 
 /** The contract's major version: a host that serves no range including it
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 8;
+export const HOST_CONTRACT_MINOR = 9;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -100,6 +101,9 @@ export const HOST_EVENTS = {
   /** 1.7: where the display folds across the engine's surface, once after
    * `hello` and again on every change. */
   windowChanged: 'hatch.host.window.changed',
+  /** 1.9: the announcements to show, once after `hello` and again on every
+   * change. */
+  announcementsChanged: 'hatch.host.announcements.changed',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -170,7 +174,10 @@ export type HostCapability =
   | 'window'
   /** 1.8: `url.open` takes the mode `download`: the host saves a file of
    * the instance to the user's Downloads folder, with the session. */
-  | 'downloads';
+  | 'downloads'
+  /** 1.9: the host gets announcements from the central server and sends
+   * `announcements.changed`. Every engine lists it, the picker too. */
+  | 'announcements';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -189,6 +196,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'links',
   'window',
   'downloads',
+  'announcements',
 ];
 
 /** What the UI sends with `hello`. */
@@ -931,6 +939,82 @@ export function readWindowChanged(value: unknown): WindowChangedEvent {
       .map(readFold)
       .filter((fold): fold is HostFold => fold !== null),
   };
+}
+
+/** Text of an announcement by language tag, always with `en`. */
+export type AnnouncementText = Readonly<Record<string, string>>;
+
+/** A link an announcement offers; the UI only opens it. */
+export type AnnouncementAction = { label: AnnouncementText; url: string };
+
+/** An announcement of the central server (1.9,
+ * `docs/central-server-protocol.md`). The user cannot dismiss it: it goes
+ * when the host leaves it out. */
+export type HostAnnouncement = {
+  id: string;
+  severity: 'important' | 'critical';
+  title: AnnouncementText;
+  /** Markdown. */
+  body: AnnouncementText;
+  actions: AnnouncementAction[];
+};
+
+/** `announcements.changed`'s payload (1.9): every announcement to show now,
+ * the most urgent first; none while there is nothing to say. */
+export type AnnouncementsChangedEvent = { announcements: HostAnnouncement[] };
+
+/** The most announcements the UI shows, and actions of one. */
+export const MAX_ANNOUNCEMENTS = 8;
+const MAX_ANNOUNCEMENT_ACTIONS = 3;
+
+function readAnnouncementText(
+  value: unknown,
+  max: number,
+): AnnouncementText | null {
+  if (!record(value) || !text(value.en, max)) return null;
+  const out: Record<string, string> = {};
+  for (const [language, words] of Object.entries(value))
+    if (text(words, max)) out[language] = words;
+  return out;
+}
+
+function readAnnouncement(value: unknown): HostAnnouncement | null {
+  if (!record(value) || !text(value.id, 100)) return null;
+  const title = readAnnouncementText(value.title, 400);
+  const body = readAnnouncementText(value.body, 16_384);
+  if (!title || !body) return null;
+  const actions: AnnouncementAction[] = [];
+  for (const action of Array.isArray(value.actions) ? value.actions : []) {
+    if (!record(action) || typeof action.url !== 'string') continue;
+    const label = readAnnouncementText(action.label, 120);
+    if (label && isWebLink(action.url))
+      actions.push({ label, url: action.url });
+  }
+  return {
+    id: value.id,
+    severity: value.severity === 'critical' ? 'critical' : 'important',
+    title,
+    body,
+    actions: actions.slice(0, MAX_ANNOUNCEMENT_ACTIONS),
+  };
+}
+
+/** Reads `announcements.changed`'s payload (1.9). One the UI cannot show
+ * is left out, so it does not hide the others. */
+export function readAnnouncementsChanged(
+  value: unknown,
+): AnnouncementsChangedEvent {
+  if (!record(value) || !Array.isArray(value.announcements))
+    throw invalid('announcements.changed');
+  const seen = new Set<string>();
+  const announcements: HostAnnouncement[] = [];
+  for (const entry of value.announcements) {
+    const announcement = readAnnouncement(entry);
+    if (!announcement || seen.has(announcement.id)) continue;
+    seen.add(announcement.id);
+    announcements.push(announcement);
+  }
+  return { announcements: announcements.slice(0, MAX_ANNOUNCEMENTS) };
 }
 
 /** Reads `push.set`'s answer (1.3). A `null` error is absent. */

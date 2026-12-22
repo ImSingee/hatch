@@ -58,7 +58,9 @@ matches the engine) and NSH's notice into `build/assets/notices`. The
 build adds the notice of every library the APK bundles: it lists the
 modules of the Release runtime classpath with the license their POM names,
 and fails on a license it does not know, so a new dependency never ships
-without one (all are Apache-2.0 today, whose text NSH's notice carries).
+without one (all are Apache-2.0 today, whose text NSH's notice carries). The
+notice of code copied into a library, such as Tink's Protocol Buffers, is
+committed in `app/src/main/assets/notices`.
 Open
 `clients/android` in Android Studio, or run `clients/android/scripts/build.sh`
 to build the debug APK (`HATCH_ANDROID_VARIANT=release` builds Release). Run
@@ -140,6 +142,23 @@ the fold. A UI from before contract 1.7 gets no fold.
 The web view keeps a web App on its own pages: other pages of the instance
 are blocked and other sites open in the browser. A web App cannot choose or
 download files yet.
+
+## Announcements
+
+The app asks the central server (`docs/central-server-protocol.md`) for
+announcements while it is in the foreground, checks their signature, and
+shows them in the picker and above a signed-in instance's sections. Three
+Gradle properties name it, in `gradle.properties` or with `-P`:
+
+| Property                           | Value                                                                              |
+| ---------------------------------- | ---------------------------------------------------------------------------------- |
+| `hatch.android.centralServer.url`  | Its URL. Empty, as committed: the app asks nobody and lists no `announcements`.    |
+| `hatch.android.centralServer.keys` | The public keys its answers may be signed with, in base64, separated by spaces.    |
+| `hatch.android.releaseChannel`     | `stable` or `beta`, which the server is told with the app's and Android's version. |
+
+Tink verifies the signature, since Android itself has Ed25519 only from
+API 33. The last answer is kept in `no_backup/announcements.json`, which
+signing out and removing an instance leave alone.
 
 ## The instance's package
 

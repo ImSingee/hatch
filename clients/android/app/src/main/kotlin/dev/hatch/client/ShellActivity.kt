@@ -23,7 +23,7 @@ class ShellActivity : ComponentActivity() {
     private val shell: Shell
         get() = (application as HatchApplication).shell
 
-    private lateinit var root: FrameLayout
+    private lateinit var root: ShellRoot
     private lateinit var failure: TextView
 
     private val localNetwork =
@@ -44,13 +44,13 @@ class ShellActivity : ComponentActivity() {
                 visibility = View.GONE
                 setPadding(padding, padding, padding, padding)
             }
-        root = FrameLayout(this).apply { addView(failure, FrameLayout.LayoutParams(MATCH, MATCH)) }
+        root = ShellRoot(this).apply { addView(failure, FrameLayout.LayoutParams(MATCH, MATCH)) }
         setContentView(root)
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    // The platform UI's own back first (a dialog, a page), else the app leaves the screen.
+                    // The engines' own back first (an App's page, a dialog; see `ShellRoot`), else the app leaves the screen.
                     if (!shell.back()) moveTaskToBack(true)
                 }
             },

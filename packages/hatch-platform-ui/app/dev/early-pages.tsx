@@ -3,7 +3,8 @@
  * stacks that change their first page in the first milliseconds, as the
  * instance picker does on a cold start and a deep link does in an App. A
  * slide that starts before UIKit has shown the first page never ends. Which
- * moment is too early differs from run to run, so there are many stacks.
+ * moment is too early differs from run to run, so there are many stacks. A
+ * page says how many pages the app counts, which the user's back changes too.
  */
 import { createNavStack, Each, mount, NavStack, Page, Text } from '@hatch/ui';
 import type { NavStackState } from '@hatch/ui';
@@ -16,8 +17,8 @@ const changes: ReadonlyArray<
 > = [
   (nav) => nav.setRoutes([{ name: 'last' }]),
   (nav) => nav.push({ name: 'last' }),
-  // Two in a row, further apart in each stack: a page that slides in before
-  // UIKit has shown the second leaves again.
+  // Two in a row, further apart in each stack: a page pushed before UIKit
+  // has shown the second is lost.
   (nav, index) => {
     nav.setRoutes([{ name: 'second' }]);
     setTimeout(() => nav.push({ name: 'last' }), 6 + index * 5);
@@ -38,7 +39,7 @@ mount(() => (
           <NavStack stack={nav()}>
             {(route) => (
               <Page title={route.name}>
-                <Text>{route.name}</Text>
+                <Text>{`${route.name} of ${nav().routes().length}`}</Text>
               </Page>
             )}
           </NavStack>

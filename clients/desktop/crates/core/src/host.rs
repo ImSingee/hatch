@@ -12,6 +12,7 @@
 mod downloads;
 mod links;
 mod menu;
+mod notifications;
 mod updates;
 pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
@@ -26,13 +27,14 @@ use crate::apps::{
 use crate::contract::*;
 use crate::downloads::Folders;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
+use crate::notices::{Followed, Notice, Withdraw};
 use crate::origin::instance_origin;
 use crate::store::{InstanceStore, Session};
 use crate::ui_package::PackageInfo;
 use crate::ui_packages::{ChosenPackage, InstanceSource, PlatformUiPackages, Refreshed};
 use crate::updates::Updates;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
@@ -123,6 +125,15 @@ pub trait Shell: Send + Sync + 'static {
     /// A download is in the Downloads folder, as `file`: the system hears of
     /// it, as of a browser's.
     fn downloaded(&self, file: &Path);
+    /// Shows `notice` in the system's notifications, in place of one of the
+    /// same notification, asking the user's permission if nobody did yet. A
+    /// press of it comes back as [`Host::notice_pressed`], also in a later
+    /// run. Called, as [`Self::withdraw`] is, in the order of the changes
+    /// while the host holds its state: it must not call the host back.
+    fn notify(&self, notice: Notice);
+    /// Takes away the notices `which` names, those of earlier runs and
+    /// those that still wait for the permission included.
+    fn withdraw(&self, which: Withdraw);
     /// Quits the app, as the user would from its menu. It must not wait for
     /// that.
     fn quit(&self);
@@ -157,6 +168,9 @@ pub struct HostInfo {
     pub platform: String,
     /// Whether the system hands this app `hatch:` links (contract 1.6).
     pub links: bool,
+    /// Whether [`Shell::notify`] shows anything: the host then follows the
+    /// signed-in instance's notifications.
+    pub notifications: bool,
 }
 
 /// A cancellation a sleeping task wakes up for.
@@ -201,6 +215,9 @@ impl Cancel {
 struct Checks {
     cancel: Cancel,
     nudge: Notify,
+    /// The network changed: a connection made before may be dead without
+    /// having ended.
+    network: Notify,
 }
 
 struct Attempt {
@@ -237,6 +254,13 @@ struct State {
     update: updates::Update,
     /// The checks of the signed-in engine's package and trust.
     checks: Option<Arc<Checks>>,
+    /// The signed-in engine's follower of the notifications.
+    follower: Option<Arc<Checks>>,
+    /// What was shown of each instance's notifications, by origin, while
+    /// the user stays signed in there.
+    followed: HashMap<String, Followed>,
+    /// [`notifications::SETTLE`], shorter in tests.
+    settle: Duration,
     /// The App sessions of the signed-in engine, once it opened one.
     apps: Option<(EngineId, Arc<AppSessions>)>,
     /// The instance a sign-out is under way for: until it forgot the
@@ -339,6 +363,9 @@ impl<S: Shell> Host<S> {
                 files: downloads::Running::default(),
                 update: updates::Update::default(),
                 checks: None,
+                follower: None,
+                followed: HashMap::new(),
+                settle: notifications::SETTLE,
                 apps: None,
                 signing_out: None,
                 sign_out_deadline: SIGN_OUT_DEADLINE,
@@ -478,7 +505,10 @@ impl<S: Shell> Host<S> {
                 (Some(storage), Some(packages)) => packages.cache.choose(storage),
                 _ => None,
             };
-            if let Some(checks) = state.checks.take() {
+            for checks in [state.checks.take(), state.follower.take()]
+                .into_iter()
+                .flatten()
+            {
                 checks.cancel.cancel();
             }
             // Every App session ends with the engine that opened them.
@@ -507,6 +537,9 @@ impl<S: Shell> Host<S> {
                 storage: storage.clone(),
                 package: package.clone(),
             });
+            if let Role::SignedIn { origin } = &role {
+                self.follow_notifications(state, id, origin);
+            }
             if let (Role::SignedIn { origin }, Some(storage), Some(packages)) =
                 (role, storage, &self.packages)
             {
@@ -720,14 +753,14 @@ impl<S: Shell> Host<S> {
             }
             (SESSION_EXPIRED, Role::SignedIn { origin }) => {
                 reply(Ok(Value::Null));
-                self.session_refused(engine, origin, &data);
+                self.session_refused(origin, &data);
             }
             (URL_OPEN, Role::SignedIn { .. })
                 if data.get("mode").and_then(Value::as_str) == Some(DOWNLOAD_MODE)
                     && self.downloads.get().is_some() =>
             {
                 let url = data.get("url").and_then(Value::as_str).unwrap_or_default();
-                self.download_file(engine, self.session_of(&role), url, reply);
+                self.download_file(self.session_of(&role), url, reply);
             }
             (URL_OPEN, _) => reply(self.open_url(&data)),
             (THEME_GET, Role::SignedIn { origin }) => self.theme_get(origin.clone(), reply),
@@ -856,7 +889,7 @@ impl<S: Shell> Host<S> {
     // ---- sessions ----
 
     /// The instance refused `data.token` (a post, or the foreground check).
-    fn session_refused(self: &Arc<Self>, engine: EngineId, origin: &str, data: &Value) {
+    fn session_refused(self: &Arc<Self>, origin: &str, data: &Value) {
         let Some(token) = data.get("token").and_then(Value::as_str) else {
             return;
         };
@@ -870,15 +903,13 @@ impl<S: Shell> Host<S> {
         {
             return;
         }
-        self.expire(engine, origin, token);
+        self.expire(origin, token);
     }
 
-    fn expire(self: &Arc<Self>, engine: EngineId, origin: &str, token: &str) {
-        {
+    /// `origin` refused `token`: that session ends, whichever instance shows.
+    fn expire(self: &Arc<Self>, origin: &str, token: &str) {
+        let shown = {
             let mut state = self.state();
-            if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
-                return;
-            }
             if state.refused.iter().any(|refused| refused == token) {
                 return;
             }
@@ -886,8 +917,18 @@ impl<S: Shell> Host<S> {
                 return;
             }
             state.refused.push(token.to_owned());
-        }
-        log::warn!("hatch: {origin} refused the session; showing the picker");
+            self.forget_notices(&mut state, origin);
+            // Also when what asked is an engine the user left: they may
+            // have come back to the instance.
+            match &state.engine {
+                Some((shown, Role::SignedIn { origin: its })) if its == origin => Some(*shown),
+                _ => None,
+            }
+        };
+        log::warn!("hatch: {origin} refused the session");
+        let Some(engine) = shown else {
+            return;
+        };
         // The engine hears its session ended, then gives way to the picker:
         // unless the user went elsewhere meanwhile.
         self.shell.send(engine, SESSION_CHANGED, Value::Null);
@@ -898,8 +939,10 @@ impl<S: Shell> Host<S> {
     /// rather than at their next retry, so a revocation applies as soon as
     /// the instance can be reached ("Revocation"). Any thread.
     pub fn network_changed(&self) {
-        if let Some(checks) = &self.state().checks {
-            checks.nudge.notify_one();
+        let state = self.state();
+        state.nudge();
+        if let Some(follower) = &state.follower {
+            follower.network.notify_waiters();
         }
     }
 
@@ -910,10 +953,9 @@ impl<S: Shell> Host<S> {
             let mut state = self.state();
             // A list write that failed is tried again.
             state.store.flush();
-            // So are the package and trust checks.
-            if let Some(checks) = &state.checks {
-                checks.nudge.notify_one();
-            }
+            // So are the package and trust checks, and a lost connection to
+            // the platform events.
+            state.nudge();
         }
         self.check_session();
         self.refresh_theme();
@@ -923,9 +965,9 @@ impl<S: Shell> Host<S> {
     /// most once per [`FOREGROUND_CHECK_GAP`], and ends it if refused; the
     /// check under way, if one started.
     fn check_session(self: &Arc<Self>) -> Option<tokio::task::JoinHandle<()>> {
-        let (engine, session) = {
+        let session = {
             let mut state = self.state();
-            let Some((engine, Role::SignedIn { origin })) = state.engine.clone() else {
+            let Some((_, Role::SignedIn { origin })) = state.engine.clone() else {
                 return None;
             };
             if state
@@ -935,8 +977,7 @@ impl<S: Shell> Host<S> {
                 return None;
             }
             state.last_check = Some(Instant::now());
-            let session = state.store.session(&origin)?;
-            (engine, session)
+            state.store.session(&origin)?
         };
         let host = self.clone();
         Some(self.runtime.spawn(async move {
@@ -945,7 +986,7 @@ impl<S: Shell> Host<S> {
                 .session_user(&session.origin, &session.token)
                 .await;
             if answer == Err(StatusError::Unauthorized) {
-                host.expire(engine, &session.origin, &session.token);
+                host.expire(&session.origin, &session.token);
             }
         }))
     }
@@ -971,6 +1012,7 @@ impl<S: Shell> Host<S> {
                 return;
             }
             state.signing_out = Some(origin.clone());
+            self.forget_notices(&mut state, &origin);
             state.apps.take().map(|(_, sessions)| sessions)
         };
         self.stop_downloads(&origin);
@@ -1018,6 +1060,11 @@ impl<S: Shell> Host<S> {
                     let mut state = host.state();
                     state.store.restore(forgotten);
                     state.signing_out = None;
+                    // The follower may have looked for the session meanwhile,
+                    // and ended.
+                    if matches!(&state.engine, Some((id, _)) if *id == engine) {
+                        host.follow_notifications(&mut state, engine, &origin);
+                    }
                     drop(state);
                     host.deliver_link();
                     reply(Ok(error(
@@ -1414,6 +1461,7 @@ impl<S: Shell> Host<S> {
             if state.theme.as_ref().is_some_and(|(o, _, _)| *o == origin) {
                 state.theme = None;
             }
+            self.forget_notices(&mut state, &origin);
             (token, storage)
         };
         self.stop_downloads(&origin);
@@ -1860,7 +1908,7 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
     /// UI reports it.
     fn unauthorized(&self) {
         if let Some(host) = self.host.upgrade() {
-            host.expire(self.engine, &self.origin, &self.token);
+            host.expire(&self.origin, &self.token);
         }
     }
 }

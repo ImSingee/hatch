@@ -8,7 +8,7 @@ use block2::RcBlock;
 use hatch_desktop_core::host::{Agreed, EngineStart, MenuCommand, Question, Role};
 use hatch_desktop_core::links;
 use hatch_desktop_core::store::Credentials;
-use hatch_desktop_core::updates::Installation;
+use hatch_desktop_core::updates::App;
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::{AnyObject, NSObject, ProtocolObject, Sel};
@@ -52,6 +52,8 @@ struct MainWindow {
 
 thread_local! {
     static WINDOW: RefCell<Option<MainWindow>> = const { RefCell::new(None) };
+    /// The window closes once it left full screen.
+    static CLOSING: Cell<bool> = const { Cell::new(false) };
 }
 
 static EXIT_CODE: AtomicU8 = AtomicU8::new(0);
@@ -96,7 +98,7 @@ pub fn development_run() -> bool {
 }
 
 /// The app bundle the binary runs from; `None` for a bare binary.
-pub fn installation() -> Option<Installation> {
+pub fn installation() -> Option<App> {
     bundle_id()?;
     let bundle = NSBundle::mainBundle();
     let root = PathBuf::from(bundle.bundlePath().to_string());
@@ -104,7 +106,7 @@ pub fn installation() -> Option<Installation> {
     if root.extension().is_none_or(|extension| extension != "app") {
         return None;
     }
-    Installation::directory(&root, &executable)
+    Some(App { root, executable })
 }
 
 /// As `nsh_core::restart::spawn_after_exit` does it, which starts only the
@@ -188,7 +190,9 @@ pub fn ask(question: Question, answer: Agreed) {
 }
 
 /// Shows the window, wherever it was: closed, or in the Dock.
-fn show_window() {
+pub(super) fn show_window() {
+    // Also while it leaves full screen to close.
+    CLOSING.set(false);
     if let Some(window) = window() {
         if window.isMiniaturized() {
             window.deminiaturize(None);
@@ -203,8 +207,6 @@ fn window() -> Option<Retained<NSWindow>> {
 
 struct AppIvars {
     host: Arc<DesktopHost>,
-    /// The window closes once it left full screen.
-    closing: Cell<bool>,
 }
 
 define_class!(
@@ -268,7 +270,7 @@ define_class!(
         fn should_close(&self, window: &NSWindow) -> bool {
             if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
                 // Its space would stay, and black.
-                self.ivars().closing.set(true);
+                CLOSING.set(true);
                 window.toggleFullScreen(None);
             } else {
                 window.orderOut(None);
@@ -289,7 +291,7 @@ define_class!(
 
         #[unsafe(method(windowDidExitFullScreen:))]
         fn left_full_screen(&self, _: &NSNotification) {
-            if self.ivars().closing.take()
+            if CLOSING.take()
                 && let Some(window) = window()
             {
                 window.orderOut(None);
@@ -321,10 +323,7 @@ define_class!(
 
 impl AppDelegate {
     fn new(mtm: MainThreadMarker, host: Arc<DesktopHost>) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(AppIvars {
-            host,
-            closing: Cell::new(false),
-        });
+        let this = Self::alloc(mtm).set_ivars(AppIvars { host });
         // SAFETY: `NSObject`'s `init`.
         unsafe { msg_send![super(this), init] }
     }
@@ -624,6 +623,8 @@ pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
     window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
     watch_network(host.clone());
+    // Before the app finishes launching: a press may be what started it.
+    super::macos_notices::listen(host.clone());
 
     let center = NSNotificationCenter::defaultCenter();
     // Back in the foreground: check the session ("The session").

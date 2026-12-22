@@ -34,6 +34,11 @@ impl MenuCommand {
             Self::OpenOnWeb | Self::ChooseInstance | Self::SignOut => return None,
         })
     }
+
+    /// The minor contract version whose UI opens [`Self::page`].
+    fn since(self) -> u32 {
+        if self == Self::Settings { 8 } else { 6 }
+    }
 }
 
 impl<S: Shell> Host<S> {
@@ -44,16 +49,28 @@ impl<S: Shell> Host<S> {
 
     /// Does what a menu item asks, on the instance shown. Any thread.
     pub fn menu(self: &Arc<Self>, command: MenuCommand) {
-        let (engine, origin) = {
+        let (engine, origin, ui) = {
             let state = self.state();
             let (Some((engine, Role::SignedIn { .. })), Some(origin)) =
                 (state.engine.clone(), state.shown())
             else {
                 return;
             };
-            (engine, origin)
+            // `None`: the built-in copy, which is as new as the host.
+            let ui = state.running.as_ref().map(|running| running.host_api.1);
+            (engine, origin, ui)
         };
         if let Some(page) = command.page() {
+            if ui.is_some_and(|minor| minor < command.since()) {
+                // The Web has its settings elsewhere.
+                let page = if command == MenuCommand::Settings {
+                    "/settings"
+                } else {
+                    page
+                };
+                self.shell.open_url(&format!("{origin}{page}"));
+                return;
+            }
             self.open(Link {
                 instance: None,
                 path: page.into(),

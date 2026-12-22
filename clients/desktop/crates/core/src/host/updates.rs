@@ -203,16 +203,9 @@ impl<S: Shell> Host<S> {
         };
         log::info!("hatch: {} is available", offer.version);
         self.step(Step::Offered(offer.version.clone()));
-        let agreed = if updates.can_install() {
-            self.ask_in_turn(offer_question(&offer, updates.version(), !asked))
-                .await
-        } else {
-            let message = "Hatch cannot replace itself where it is now. Move it to your Applications folder, open it from there, and choose \u{201c}Check for Updates\u{2026}\u{201d} in the Hatch menu.";
-            let title = format!("Hatch {} is available", offer.version);
-            self.ask_in_turn(Question::tell(title, message.into()))
-                .await;
-            false
-        };
+        let agreed = self
+            .ask_in_turn(offer_question(&offer, updates.version(), !asked))
+            .await;
         if !agreed {
             updates.put_off(&offer.version, now_ms());
             self.step(Step::Idle);
@@ -229,6 +222,18 @@ impl<S: Shell> Host<S> {
             });
         };
         progress(0);
+        // Not before the yes: macOS may ask the user whether the app may
+        // use the folder it is in.
+        if !updates.can_install().await {
+            log::warn!("hatch: the app cannot be replaced where it is");
+            updates.put_off(&offer.version, now_ms());
+            self.step(Step::Idle);
+            let message = "Hatch cannot replace itself where it is now. Move it to your Applications folder, open it from there, and choose \u{201c}Check for Updates\u{2026}\u{201d} in the Hatch menu.";
+            let title = "Could not update Hatch".into();
+            self.ask_in_turn(Question::tell(title, message.into()))
+                .await;
+            return;
+        }
         match updates.prepare(&offer, progress).await {
             Ok(staged) => {
                 log::info!("hatch: {} is ready", offer.version);
@@ -304,7 +309,10 @@ impl<S: Shell> Host<S> {
         let mut updated = None;
         if let (Step::Ready { staged, .. }, Some(updates)) = (update.step, self.updates.get()) {
             match staged.finish() {
-                Ok(executable) => updated = Some(executable),
+                Ok(executable) => {
+                    updates.installed();
+                    updated = Some(executable);
+                }
                 Err(e) => {
                     log::warn!("hatch: the update was not put in place");
                     updates.failed(crate::updates::text(e));
@@ -330,8 +338,8 @@ impl<S: Shell> Host<S> {
 
     fn open_later(self: &Arc<Self>) {
         let later = self.state().opens.later.take();
-        if let Some(link) = later {
-            self.open(link);
+        if let Some((link, asks)) = later {
+            self.open_link_from(link, asks);
         }
     }
 

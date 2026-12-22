@@ -2,7 +2,7 @@
  * The platform UI: it connects to its host, then shows the signed-in
  * user's instance. Each entry (`main.tsx`, `dev.tsx`) passes its host.
  */
-import { setLocale, t } from 'nsh/i18n';
+import { t } from 'nsh/i18n';
 import {
   AppShell,
   Each,
@@ -27,19 +27,24 @@ import {
   cleanup,
   computed,
   effect,
+  locale,
+  localeSettings,
   platform,
   untracked,
   windowSize,
 } from 'nsh';
-import { PaneLayout, windowSides } from '@hatch/ui/surfaces';
+import { PaneLayout, showLanguage, windowSides } from '@hatch/ui/surfaces';
 import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
+import { linkNotOpened } from '../core/errors';
+import type { Language } from '../core/account';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
 import type { HostApi } from '../host/api';
 import { HostContractError } from '../host/contract';
-import type { HostFold, HostSession } from '../host/contract';
+import type { HostAnnouncement, HostFold, HostSession } from '../host/contract';
+import { BelowAnnouncements } from './Announcements';
 import { Agent } from './Agent';
 import { Apps, appActions } from './Apps';
 import type { AppActions, BesideControl } from './Apps';
@@ -96,6 +101,11 @@ function Signed(props: {
   /** The window's width, and the fold across it (1.7). */
   width: () => number;
   fold: () => PaneFold | null;
+  announcements: () => readonly HostAnnouncement[];
+  openUrl: (url: string) => Promise<void>;
+  languages: () => readonly string[];
+  /** Shows the UI in a language; `null` follows the device. */
+  showIn: (language: Language | null) => void;
 }) {
   const { host, session } = props;
   const expired = oncePerToken((token) =>
@@ -125,7 +135,7 @@ function Signed(props: {
     platform.desktop ? 'desktop' : 'mobile',
   );
   // The user's language on every client; the device's until it is read.
-  const language = createLanguage(ctx, (picked) => setLocale(picked));
+  const language = createLanguage(ctx, props.showIn);
   void language.load();
   cleanup(language.dispose);
   void notifications.reload();
@@ -287,6 +297,8 @@ function Signed(props: {
     if (external || gone) untracked(() => besideId.set(null));
   });
   const unread = () => notifications.unread();
+  /** Apps shows an App itself, as it does while another section is open. */
+  const appShown = signal(false);
   // A tab bar on phones, a sidebar on wide panes, as each platform has it;
   // an App beside them where the window has room.
   return (
@@ -302,80 +314,89 @@ function Signed(props: {
         />
       )}
     >
-      <AppShell
-        title={t('app.name')}
-        value={section()}
-        onChange={(id) => section.set(id)}
-        sections={[
-          {
-            id: 'desk',
-            label: t('desk.title'),
-            icon: IconDashboard,
-            content: () => (
-              <Desk
-                ctx={ctx}
-                openApp={openApp}
-                opening={dashboardOpening}
-                onOpening={() => dashboardOpening.set(null)}
-              />
-            ),
-          },
-          {
-            id: 'agent',
-            label: t('agent.title'),
-            icon: IconMessages,
-            content: () => (
-              <Agent
-                ctx={ctx}
-                opening={chatOpening}
-                onOpening={() => chatOpening.set(null)}
-              />
-            ),
-          },
-          {
-            id: 'apps',
-            label: t('apps.title'),
-            icon: IconApps,
-            content: () => (
-              <Apps
-                ctx={ctx}
-                apps={appsOf}
-                beside={beside}
-                request={request}
-                details={appDetails}
-                onDetails={() => appDetails.set(null)}
-              />
-            ),
-          },
-          {
-            id: 'notifications',
-            label: t('notifications.title'),
-            icon: IconBell,
-            // The count every device shares; more than 99 shows as 99+.
-            badge:
-              unread() > 99
-                ? '99+'
-                : unread() > 0
-                  ? String(unread())
-                  : undefined,
-            content: () => (
-              <Notifications
-                ctx={ctx}
-                state={notifications}
-                openApp={openApp}
-                opening={pushOpened}
-                onOpening={() => pushOpened.set(null)}
-              />
-            ),
-          },
-          {
-            id: 'me',
-            label: t('me.title'),
-            icon: IconUser,
-            content: () => <Me ctx={ctx} language={language} />,
-          },
-        ]}
-      />
+      <BelowAnnouncements
+        announcements={props.announcements}
+        openUrl={props.openUrl}
+        languages={props.languages}
+        appShown={() => section() === 'apps' && appShown()}
+        beside={() => split() !== null}
+      >
+        <AppShell
+          title={t('app.name')}
+          value={section()}
+          onChange={(id) => section.set(id)}
+          sections={[
+            {
+              id: 'desk',
+              label: t('desk.title'),
+              icon: IconDashboard,
+              content: () => (
+                <Desk
+                  ctx={ctx}
+                  openApp={openApp}
+                  opening={dashboardOpening}
+                  onOpening={() => dashboardOpening.set(null)}
+                />
+              ),
+            },
+            {
+              id: 'agent',
+              label: t('agent.title'),
+              icon: IconMessages,
+              content: () => (
+                <Agent
+                  ctx={ctx}
+                  opening={chatOpening}
+                  onOpening={() => chatOpening.set(null)}
+                />
+              ),
+            },
+            {
+              id: 'apps',
+              label: t('apps.title'),
+              icon: IconApps,
+              content: () => (
+                <Apps
+                  ctx={ctx}
+                  apps={appsOf}
+                  beside={beside}
+                  onAppShown={(shown) => appShown.set(shown)}
+                  request={request}
+                  details={appDetails}
+                  onDetails={() => appDetails.set(null)}
+                />
+              ),
+            },
+            {
+              id: 'notifications',
+              label: t('notifications.title'),
+              icon: IconBell,
+              // The count every device shares; more than 99 shows as 99+.
+              badge:
+                unread() > 99
+                  ? '99+'
+                  : unread() > 0
+                    ? String(unread())
+                    : undefined,
+              content: () => (
+                <Notifications
+                  ctx={ctx}
+                  state={notifications}
+                  openApp={openApp}
+                  opening={pushOpened}
+                  onOpening={() => pushOpened.set(null)}
+                />
+              ),
+            },
+            {
+              id: 'me',
+              label: t('me.title'),
+              icon: IconUser,
+              content: () => <Me ctx={ctx} language={language} />,
+            },
+          ]}
+        />
+      </BelowAnnouncements>
     </BesideLayout>
   );
 }
@@ -418,6 +439,15 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
    * kept for the engine's life, since the host reports them once after
    * `hello` and then only when they change. */
   const folds = signal<readonly HostFold[]>([]);
+  /** The announcements to show, as the host last sent them (1.9): kept for
+   * the engine's life, as the folds are. */
+  const announcements = signal<readonly HostAnnouncement[]>([]);
+  /** The language the signed-in user picked, over the device's. */
+  const picked = signal<Language | null>(null);
+  const languages = () => {
+    const own = picked();
+    return [...(own ? [own] : []), ...localeSettings().languages, locale()];
+  };
   // The screens lay out between the window's left and right safe area (a
   // phone's camera held sideways, a display's status bar along its side),
   // in a pane of their own: `@hatch/ui`'s layouts and the fold read its
@@ -452,8 +482,8 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   const connect = () => {
     attempt.stop();
     state.set({ kind: 'connecting' });
-    // The folds stay: the host reports them only after the engine's first
-    // `hello`, and then only their changes.
+    // The folds and the announcements stay: the host reports them only
+    // after the engine's first `hello`, and then only their changes.
     let current = true;
     let unlisten = () => undefined as void;
     attempt.stop = () => {
@@ -476,9 +506,14 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
           host.window?.onChanged((event) => {
             if (current) folds.set(event.folds);
           }) ?? (() => undefined);
+        const unannounce =
+          host.announcements?.onChanged((event) => {
+            if (current) announcements.set(event.announcements);
+          }) ?? (() => undefined);
         unlisten = () => {
           remove();
           unfold();
+          unannounce();
         };
         const session = await host.session();
         if (current && !changed) ready(host, session);
@@ -510,6 +545,13 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
     const current = state();
     return current.kind === 'ready' && !signedIn() ? current.host : null;
   };
+  /** What opens a link of an announcement, once a host is there. */
+  const openUrl = async (url: string) => {
+    const current = state();
+    // The sheet says so: an announcement stays when the host is lost.
+    if (current.kind !== 'ready') throw linkNotOpened();
+    await current.host.openUrl(url);
+  };
   const identity = () => {
     const current = signedIn();
     return current
@@ -526,87 +568,107 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
       class="flex-1 self-stretch bg-background"
       style={{ paddingLeft: sides().left, paddingRight: sides().right }}
     >
-      <PaneLayout width={width} fold={() => fold()} corner>
-        {/* One `Signed` per user and instance, built once: a function child
+      {/* One `Signed` per user and instance, built once: a function child
           of `If` without a parameter is live content, rebuilt by every
           signal its build reads. */}
-        <Each of={identity() === null ? [] : [identity() as string]}>
-          {() =>
-            untracked(() => {
-              const current = signedIn();
-              return current ? (
-                <Signed
-                  host={current.host}
-                  session={current.session}
-                  width={width}
-                  fold={fold}
-                  token={() => {
-                    // A new token for the same user and instance only: once
-                    // the host switches, this instance never sees another's.
-                    const now = signedIn()?.session;
-                    return now &&
-                      now.origin === current.session.origin &&
-                      now.user.id === current.session.user.id
-                      ? now.token
-                      : current.session.token;
-                  }}
-                />
-              ) : undefined;
-            })
-          }
-        </Each>
-        <If when={state().kind === 'connecting'}>
-          <Page title={t('app.connecting')} hideTitle>
-            <Stack gap="md">
-              <Skeleton />
-              <Skeleton />
-              <Skeleton />
-            </Stack>
-          </Page>
-        </If>
-        {/* Signed out: the instance picker where the host started this
+      <Each of={identity() === null ? [] : [identity() as string]}>
+        {() =>
+          untracked(() => {
+            const current = signedIn();
+            return current ? (
+              <Signed
+                host={current.host}
+                session={current.session}
+                width={width}
+                fold={fold}
+                announcements={announcements}
+                openUrl={openUrl}
+                languages={languages}
+                showIn={(language) => {
+                  picked.set(language);
+                  showLanguage(language);
+                }}
+                token={() => {
+                  // A new token for the same user and instance only: once
+                  // the host switches, this instance never sees another's.
+                  const now = signedIn()?.session;
+                  return now &&
+                    now.origin === current.session.origin &&
+                    now.user.id === current.session.user.id
+                    ? now.token
+                    : current.session.token;
+                }}
+              />
+            ) : undefined;
+          })
+        }
+      </Each>
+      {/* The other screens, in one frame while no one is signed in. */}
+      <If when={identity() === null}>
+        <PaneLayout width={width} fold={fold} corner>
+          <BelowAnnouncements
+            announcements={announcements}
+            openUrl={openUrl}
+            languages={languages}
+          >
+            <If when={state().kind === 'connecting'}>
+              <Page title={t('app.connecting')} hideTitle>
+                <Stack gap="md">
+                  <Skeleton />
+                  <Skeleton />
+                  <Skeleton />
+                </Stack>
+              </Page>
+            </If>
+            {/* Signed out: the instance picker where the host started this
           engine for it (1.5), else the way to it, else a note. Built once
           per answer, as the signed-in screens are. */}
-        <Each of={signedOut() ? ['signed-out'] : []}>
-          {() =>
-            untracked(() => {
-              const host = signedOut();
-              if (!host) return undefined;
-              if (host.instances)
-                return <Instances host={host} instances={host.instances} />;
-              if (host.chooseInstance)
-                return <ChooseInstance choose={host.chooseInstance} />;
-              return (
-                <Page title={t('app.signedOutTitle')} hideTitle>
-                  <EmptyState
-                    icon={IconLogin}
-                    title={t('app.signedOutTitle')}
-                    description={t('app.signedOutDescription')}
-                  />
-                </Page>
-              );
-            })
-          }
-        </Each>
-        <If when={state().kind === 'incompatible' || state().kind === 'failed'}>
-          <Page title={t('app.hostErrorTitle')} hideTitle>
-            <EmptyState
-              icon={IconAlertTriangle}
-              title={
-                state().kind === 'incompatible'
-                  ? t('app.incompatibleTitle')
-                  : t('app.hostErrorTitle')
+            <Each of={signedOut() ? ['signed-out'] : []}>
+              {() =>
+                untracked(() => {
+                  const host = signedOut();
+                  if (!host) return undefined;
+                  if (host.instances)
+                    return <Instances host={host} instances={host.instances} />;
+                  if (host.chooseInstance)
+                    return <ChooseInstance choose={host.chooseInstance} />;
+                  return (
+                    <Page title={t('app.signedOutTitle')} hideTitle>
+                      <EmptyState
+                        icon={IconLogin}
+                        title={t('app.signedOutTitle')}
+                        description={t('app.signedOutDescription')}
+                      />
+                    </Page>
+                  );
+                })
               }
-              description={
-                state().kind === 'incompatible'
-                  ? t('app.incompatibleDescription')
-                  : t('app.hostErrorDescription')
+            </Each>
+            <If
+              when={
+                state().kind === 'incompatible' || state().kind === 'failed'
               }
-              action={{ label: t('app.retry'), onPress: connect }}
-            />
-          </Page>
-        </If>
-      </PaneLayout>
+            >
+              <Page title={t('app.hostErrorTitle')} hideTitle>
+                <EmptyState
+                  icon={IconAlertTriangle}
+                  title={
+                    state().kind === 'incompatible'
+                      ? t('app.incompatibleTitle')
+                      : t('app.hostErrorTitle')
+                  }
+                  description={
+                    state().kind === 'incompatible'
+                      ? t('app.incompatibleDescription')
+                      : t('app.hostErrorDescription')
+                  }
+                  action={{ label: t('app.retry'), onPress: connect }}
+                />
+              </Page>
+            </If>
+          </BelowAnnouncements>
+        </PaneLayout>
+      </If>
     </View>
   );
 }

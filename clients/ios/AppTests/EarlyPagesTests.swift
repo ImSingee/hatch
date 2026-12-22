@@ -9,7 +9,8 @@ import XCTest
 final class EarlyPagesTests: XCTestCase {
     /// Every stack ends on its last page, with the page's content in it. A
     /// slide that starts too early never ends: its stack keeps a transition
-    /// for good, and the page before it, empty if that one was replaced.
+    /// for good, and the page before it, empty if that one was replaced. The
+    /// app then hears of the user's back.
     func testPagesChangedAtTheStartArrive() async throws {
         let bundle = try XCTUnwrap(
             Bundle(for: Self.self).url(forResource: "early-pages", withExtension: "js", subdirectory: "TestFixtures"))
@@ -27,18 +28,33 @@ final class EarlyPagesTests: XCTestCase {
         // A slide that waits to start looks like one that is over: past the
         // last change, and the slides it can start.
         try await Task.sleep(nanoseconds: 1_000_000_000)
-        var stacks: [String] = []
+        let arrived = try await Self.states(in: app, until: Self.last) { failure != nil }
+        XCTAssertNil(failure)
+        XCTAssertEqual(arrived, Self.last)
+
+        for navigation in Self.navigations(in: app) { navigation.popViewController(animated: true) }
+        let back = try await Self.states(in: app, until: Self.below) { failure != nil }
+        XCTAssertNil(failure)
+        XCTAssertEqual(back, Self.below)
+    }
+
+    /// What the stacks show, once it is `expected`, or after five seconds.
+    private static func states(
+        in app: UIView, until expected: [String], or stop: () -> Bool
+    ) async throws -> [String] {
+        var states: [String] = []
         for _ in 0..<50 {
-            stacks = Self.navigations(in: app).map(Self.state)
-            if stacks == Self.expected || failure != nil { break }
+            states = navigations(in: app).map(state)
+            if states == expected || stop() { break }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        XCTAssertNil(failure)
-        XCTAssertEqual(stacks, Self.expected)
+        return states
     }
 
     /// Replaced, pushed on, both; twelve stacks.
-    private static let expected = Array(repeating: ["1 last", "2 last", "2 last"], count: 4).flatMap { $0 }
+    private static let last = Array(repeating: ["1 last of 1", "2 last of 2", "2 last of 2"], count: 4).flatMap { $0 }
+    /// One page back, where there is one.
+    private static let below = Array(repeating: ["1 last of 1", "1 first of 1", "1 second of 1"], count: 4).flatMap { $0 }
 
     /// How many pages a stack has, and the content of the one on the screen:
     /// its last text, after the back button and the title.

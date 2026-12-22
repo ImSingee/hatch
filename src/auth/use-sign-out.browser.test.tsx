@@ -98,9 +98,11 @@ async function renderAccountMenu({ withOtherExit = false } = {}) {
     </MantineProvider>,
   );
   const menuItem = screen.getByRole('menuitem', { name: 'Sign out' });
+  const account = screen.getByRole('button', { name: 'Account menu' });
   const openMenu = async () => {
-    if (!menuItem.query()) {
-      await screen.getByRole('button', { name: 'Account menu' }).click();
+    // Not by its items: they stay for a moment while the menu closes.
+    if (account.element().getAttribute('aria-expanded') !== 'true') {
+      await account.click();
     }
     await expect.element(menuItem).toBeVisible();
     return menuItem;

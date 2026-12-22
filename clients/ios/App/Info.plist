@@ -37,6 +37,12 @@
 	<string>$(HATCH_URL_SCHEME)</string>
 	<key>HatchSharedKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(HATCH_SHARED_KEYCHAIN_GROUP)</string>
+	<key>HatchCentralServerUrl</key>
+	<string>$(HATCH_CENTRAL_SERVER_URL)</string>
+	<key>HatchCentralServerKeys</key>
+	<string>$(HATCH_CENTRAL_SERVER_KEYS)</string>
+	<key>HatchReleaseChannel</key>
+	<string>$(HATCH_RELEASE_CHANNEL)</string>
 	<key>HatchApnsEnvironment</key>
 	<string>$(HATCH_APS_ENVIRONMENT)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

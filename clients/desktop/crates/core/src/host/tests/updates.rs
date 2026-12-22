@@ -2,8 +2,10 @@
 //! place: when the user is asked, and what happens only after a yes.
 
 use super::*;
-use crate::updates::{Installation, MANIFEST, Source, Timing, Updates};
+use crate::notices::{Position, Tag};
+use crate::updates::{App, MANIFEST, Source, Timing, Updates};
 use nsh_updater::{Delta, delta, platform, sha256, sign};
+use std::process::Stdio;
 
 /// A pair made for these tests (`nsh keygen`), and the key of another.
 const SECRET: &str = "rlgzzmSdGR+Hb79/zUVODaFlhbpSW4dYEB4I33M5wwc=";
@@ -110,7 +112,10 @@ impl Released {
         };
         let mut updates = Updates::new(
             source,
-            Installation::directory(&root, &root.join("bin/hatch.exe")).unwrap(),
+            App {
+                executable: root.join("bin/hatch.exe"),
+                root,
+            },
             self.dir.path().join("kept"),
         )
         .unwrap()
@@ -121,6 +126,26 @@ impl Released {
             tick: Duration::from_secs(3600),
         };
         updates
+    }
+
+    /// An update that a run which ended without installing it unpacked.
+    fn left_by_an_ended_run(&self) -> PathBuf {
+        let mut ended = std::process::Command::new(std::env::current_exe().unwrap());
+        let mut ended = ended.arg("--list").stdout(Stdio::null()).spawn().unwrap();
+        ended.wait().unwrap();
+        let left = format!(".nsh-updater-staged-{}.1-Hatch", ended.id());
+        let left = self.dir.path().join(left);
+        std::fs::create_dir(&left).unwrap();
+        left
+    }
+
+    /// What the app may do in the folder it is in, for tests of an app that
+    /// may not do everything.
+    #[cfg(unix)]
+    fn allow(&self, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(self.dir.path(), mode).unwrap();
     }
 
     fn fetched(&self, path: &str) -> bool {
@@ -357,7 +382,6 @@ fn an_update_that_did_not_take_the_apps_place_is_told_at_the_next_start() {
 
 #[test]
 fn an_app_built_without_a_server_has_no_updates() {
-    let root = Path::new("Hatch");
     let without = |server, public_key| {
         let source = Source {
             server,
@@ -365,8 +389,11 @@ fn an_app_built_without_a_server_has_no_updates() {
             id: "test.hatch",
             version: "1.0.0",
         };
-        let installation = Installation::directory(root, &root.join("hatch.exe")).unwrap();
-        Updates::new(source, installation, "kept".into())
+        let app = App {
+            root: "Hatch".into(),
+            executable: "Hatch/hatch.exe".into(),
+        };
+        Updates::new(source, app, "kept".into())
     };
     assert!(without("", "").unwrap().is_none());
     // Never without signatures, nor from an address anyone on the network
@@ -405,6 +432,55 @@ fn what_an_earlier_run_left_goes_before_an_update_can_come() {
     assert!(!left.exists());
 }
 
+/// macOS asks the user before the app reads some folders it may be in
+/// (Downloads, the desktop), so a launch reads it only for a reason.
+#[test]
+fn a_launch_looks_beside_the_app_only_after_an_update_was_unpacked_there() {
+    let released = released();
+    let left = released.left_by_an_ended_run();
+    let fixture = released.start();
+    fixture.dialog(1);
+    assert!(left.exists(), "looked without a reason");
+    fixture.answer(true);
+    assert_eq!(fixture.dialog(2).title, "Hatch 2.0.0 is ready");
+
+    // The run above ended here, say.
+    let next = released.start();
+    next.wait_until("the clean-up", |_| !left.exists());
+
+    // An update that took the app's place leaves nothing to look for, but
+    // on Windows the old executable.
+    next.dialog(1);
+    next.answer(true);
+    next.dialog(2);
+    let unpacked = released.dir.path().join("kept/unpacked");
+    assert!(unpacked.exists());
+    assert!(next.host.finish_update().updated.is_some());
+    assert_eq!(unpacked.exists(), cfg!(windows));
+}
+
+/// The user told macOS that the app may not read the folder it is in.
+#[cfg(unix)]
+#[test]
+fn a_clean_up_that_may_not_look_says_nothing_and_is_tried_again() {
+    let released = released();
+    let left = released.left_by_an_ended_run();
+    let unpacked = released.dir.path().join("kept/unpacked");
+    std::fs::create_dir(unpacked.parent().unwrap()).unwrap();
+    std::fs::write(&unpacked, "").unwrap();
+    released.allow(0o300);
+    let fixture = released.start();
+    assert_eq!(fixture.dialog(1).title, "Hatch 2.0.0 is available");
+    std::thread::sleep(Duration::from_millis(200));
+    released.allow(0o700);
+    assert!(left.exists() && unpacked.exists());
+    assert_eq!(fixture.asked().len(), 1);
+
+    let _next = released.start();
+    fixture.wait_until("the clean-up", |_| !unpacked.exists());
+    assert!(!left.exists());
+}
+
 #[test]
 fn a_link_that_comes_during_the_updates_dialog_is_asked_about_after_it() {
     let released = released();
@@ -431,27 +507,60 @@ fn a_link_that_comes_during_the_updates_dialog_is_asked_about_after_it() {
     assert_eq!(fixture.asked().len(), 2);
 }
 
+#[test]
+fn a_notice_pressed_during_the_updates_dialog_opens_after_it() {
+    let press = |url: Option<String>| {
+        let released = released();
+        let fixture = fixture_unlaunched(two_instances);
+        fixture.host.serve_updates(released.updates());
+        fixture.host.launch();
+        fixture.hello();
+        assert_eq!(fixture.dialog(1).title, "Hatch 2.0.0 is available");
+        let engine = fixture.engine();
+        assert!(fixture.host.notice_pressed(&Tag {
+            origin: B.into(),
+            position: Position {
+                at: "2026-12-22T00:00:00.000Z".into(),
+                id: "n1".into(),
+            },
+            url,
+        }));
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(fixture.engine(), engine, "switched under the dialog");
+        fixture.answer(false);
+        (fixture, engine)
+    };
+    // The user pressed that instance's notice: nothing more to ask.
+    let (fixture, engine) = press(None);
+    fixture.wait_until("the switch", |f| f.engine() != engine);
+    fixture.hello();
+    let opened = [(fixture.engine(), "/notifications/log/n1".into())];
+    assert_eq!(fixture.links(), opened);
+    assert_eq!(fixture.asked().len(), 1);
+    // An instance its sender chose is asked about, as without the dialog.
+    let (fixture, _) = press(Some(format!("hatch://agent/c1?instance={B}")));
+    assert_eq!(fixture.dialog(2).title, "Open on b.example.com?");
+}
+
 #[cfg(unix)]
 #[test]
 fn an_app_that_cannot_be_replaced_says_where_to_move_it() {
-    use std::os::unix::fs::PermissionsExt;
     let released = released();
     let updates = released.updates();
-    let allow = |mode| {
-        let mode = std::fs::Permissions::from_mode(mode);
-        std::fs::set_permissions(released.dir.path(), mode).unwrap();
-    };
     std::fs::create_dir(released.dir.path().join("kept")).unwrap();
-    allow(0o555);
+    released.allow(0o555);
     let fixture = fixture_unlaunched(|_| {});
     fixture.host.serve_updates(updates);
     fixture.host.launch();
-    let told = fixture.dialog(1);
-    allow(0o755);
-    assert_eq!(told.title, "Hatch 2.0.0 is available");
+    // Only then: to find out, it writes where macOS may ask the user first.
+    let offer = fixture.dialog(1);
+    assert_eq!(offer.accept.as_deref(), Some("Download and Install"));
+    fixture.answer(true);
+    let told = fixture.dialog(2);
+    released.allow(0o755);
+    assert_eq!(told.title, "Could not update Hatch");
     assert!(told.message.contains("Applications folder"), "{told:?}");
     assert_eq!(told.accept, None, "nothing to agree to");
-    // Not even an answer that agrees starts a download.
     fixture.answer(true);
     fixture.idle();
     assert!(!released.fetched(ARCHIVE));

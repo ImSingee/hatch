@@ -4,8 +4,13 @@ import { Mention } from '@tiptap/extension-mention';
 import { Placeholder } from '@tiptap/extension-placeholder';
 import { Slice } from '@tiptap/pm/model';
 import { closeHistory } from '@tiptap/pm/history';
-import { PluginKey } from '@tiptap/pm/state';
-import { EditorContent, ReactRenderer, useEditor } from '@tiptap/react';
+import { PluginKey, Selection } from '@tiptap/pm/state';
+import {
+  EditorContent,
+  ReactRenderer,
+  useEditor,
+  type Editor,
+} from '@tiptap/react';
 import { StarterKit } from '@tiptap/starter-kit';
 import { exitSuggestion, type SuggestionProps } from '@tiptap/suggestion';
 import {
@@ -13,6 +18,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -266,6 +272,18 @@ export type ComposerEditorHandle = {
   getSnapshot: () => ComposerEditorSnapshot;
   clearIfRevision: (revision: number) => void;
 };
+
+/**
+ * Puts the caret at the end, now. Tiptap's own `focus` command waits for the
+ * next frame, while the draft already shows: what is typed until then is lost.
+ */
+function focusAtEnd(editor: Editor) {
+  const { state, view } = editor;
+  view.dispatch(
+    state.tr.setSelection(Selection.atEnd(state.doc)).scrollIntoView(),
+  );
+  view.focus();
+}
 
 export const ComposerEditor = forwardRef<
   ComposerEditorHandle,
@@ -559,7 +577,8 @@ export const ComposerEditor = forwardRef<
   // replace what the user typed since.
   const seedContentRef = useRef(seedContent);
   seedContentRef.current = seedContent;
-  useEffect(() => {
+  // Layout effects: the editor has the focus before the browser shows it.
+  useLayoutEffect(() => {
     if (!editor || seedNonce === undefined) return;
     const content = seedContentRef.current;
     editor.commands.setContent(
@@ -567,11 +586,11 @@ export const ComposerEditor = forwardRef<
         ? composerDocumentFromParts(content)
         : plainTextComposerDocument(seedText ?? ''),
     );
-    editor.commands.focus('end');
+    focusAtEnd(editor);
   }, [editor, seedNonce, seedText]);
 
-  useEffect(() => {
-    if (focusOnMount) editor?.commands.focus('end');
+  useLayoutEffect(() => {
+    if (focusOnMount && editor) focusAtEnd(editor);
   }, [editor, focusOnMount]);
 
   useEffect(() => {

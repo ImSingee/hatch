@@ -43,7 +43,8 @@ public final class PlatformEngineHost {
         public init(message: String) { self.message = message }
     }
 
-    /// The optional capabilities this host implements.
+    /// The optional capabilities this host implements in every build;
+    /// `announcements` only in one with a central server.
     public static let implemented: Set<HostContract.Capability> = [
         .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .sessionSignOut, .theme, .language, .licenses,
         .instances, .instancesChoose, .links, .window,
@@ -59,6 +60,7 @@ public final class PlatformEngineHost {
     private weak var events: EngineEvents?
     private weak var services: ShellServices?
     private let hostVersion: String
+    private let announcements: Bool
     /// False once the engine stopped: its late calls change nothing.
     public private(set) var running = true
     /// The theme sent last, which read it came from, and the newest read.
@@ -72,7 +74,7 @@ public final class PlatformEngineHost {
 
     public init(
         role: HostContract.Role, instances: InstanceHost, client: InstanceClient, events: EngineEvents,
-        services: ShellServices, hostVersion: String
+        services: ShellServices, hostVersion: String, announcements: Bool = false
     ) {
         self.role = role
         self.instances = instances
@@ -80,6 +82,7 @@ public final class PlatformEngineHost {
         self.events = events
         self.services = services
         self.hostVersion = hostVersion
+        self.announcements = announcements
     }
 
     /// The calls the engine may make: the app registers handlers for these
@@ -141,7 +144,8 @@ public final class PlatformEngineHost {
                 contractMajor: (contract?["major"] as? NSNumber)?.intValue,
                 contractMinor: (contract?["minor"] as? NSNumber)?.intValue)
             return HostContract.hello(
-                role: role, implemented: Self.implemented, hostName: "Hatch", hostVersion: hostVersion)
+                role: role, implemented: announcements ? Self.implemented.union([.announcements]) : Self.implemented,
+                hostName: "Hatch", hostVersion: hostVersion)
         case .sessionGet:
             return origin.map { instances.sessionAnswer(for: $0) } ?? NSNull()
         case .sessionExpired:

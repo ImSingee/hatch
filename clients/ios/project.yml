@@ -20,6 +20,13 @@ settings:
     # Signing stays ad hoc or development; set DEVELOPMENT_TEAM to sign for a
     # device.
     CODE_SIGN_STYLE: Automatic
+    # The central server the app asks for announcements
+    # (docs/central-server-protocol.md): its URL, the public keys that sign
+    # its answers (base64, separated by spaces) and this build's release
+    # channel (stable or beta). An empty URL or no key: the app asks nobody.
+    HATCH_CENTRAL_SERVER_URL: ''
+    HATCH_CENTRAL_SERVER_KEYS: ''
+    HATCH_RELEASE_CHANNEL: stable
     DEVELOPMENT_TEAM: ${HATCH_IOS_TEAM}
   configs:
     # TestFlight builds get production APNs tokens, development-signed and

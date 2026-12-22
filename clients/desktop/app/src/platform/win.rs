@@ -94,6 +94,15 @@ pub fn mark_download(_file: &std::path::Path) {}
 
 pub fn downloaded(_file: &std::path::Path) {}
 
+/// The instance's notifications do not show on Windows yet.
+pub fn notifications() -> bool {
+    false
+}
+
+pub fn notify(_notice: hatch_desktop_core::notices::Notice) {}
+
+pub fn withdraw(_which: hatch_desktop_core::notices::Withdraw) {}
+
 pub fn on_main(f: Work) {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(f);
     if let Some(hwnd) = main_hwnd() {
@@ -186,7 +195,7 @@ pub fn bundle_id() -> Option<String> {
 
 /// `None`: the app has no installed layout on Windows yet, and an update
 /// replaces the whole directory of the executable.
-pub fn installation() -> Option<hatch_desktop_core::updates::Installation> {
+pub fn installation() -> Option<hatch_desktop_core::updates::App> {
     None
 }
 

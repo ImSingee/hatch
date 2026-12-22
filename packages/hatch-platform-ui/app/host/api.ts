@@ -5,6 +5,7 @@
  */
 import type { JSX } from 'nsh';
 import type {
+  AnnouncementsChangedEvent,
   AppsClosedEvent,
   AppsNavigateEvent,
   AppsOpenRequest,
@@ -104,6 +105,15 @@ export interface HostWindow {
   onChanged(listener: (event: WindowChangedEvent) => void): () => void;
 }
 
+/** Announcements of the central server (1.9, capability `announcements`),
+ * in every engine, the picker too. */
+export interface HostAnnouncements {
+  /** The announcements to show: the host sends them once after `hello` and
+   * again whenever they change; what it sent before anything listened
+   * reaches the first listener. */
+  onChanged(listener: (event: AnnouncementsChangedEvent) => void): () => void;
+}
+
 /** The instance picker (1.5, capability `instances`): only in an engine
  * the host started, signed out, from its built-in copy. */
 export interface HostInstances {
@@ -156,6 +166,9 @@ export interface HostApi {
   /** The display's folds (1.7); `null` where the host reports none (no
    * `window`): the UI then lays out as on a display that does not fold. */
   readonly window: HostWindow | null;
+  /** The central server's announcements (1.9); `null` where the host gets
+   * none (no `announcements`). */
+  readonly announcements: HostAnnouncements | null;
   /** Signs out (1.4): the host ends every App session and sends
    * `session.changed` with `null`. Whether it signed out, or why it could
    * not; `null` where the host offers no sign-out here (no

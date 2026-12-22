@@ -9,16 +9,23 @@ public struct HTTPRequest: Sendable, Equatable {
     public var url: URL
     public var headers: [String: String]
     public var body: Data?
+    /// How long the answer may stand still. With `maxBody`, how long the whole
+    /// request may take: a server cannot hold it open byte by byte.
     public var timeout: TimeInterval
+    /// The most bytes `send` reads of the answer; more fails with
+    /// `TransportError.bodyTooLarge` without reading on. Nil: any number.
+    public var maxBody: Int?
 
     public init(
-        method: String, url: URL, headers: [String: String] = [:], body: Data? = nil, timeout: TimeInterval = 30
+        method: String, url: URL, headers: [String: String] = [:], body: Data? = nil, timeout: TimeInterval = 30,
+        maxBody: Int? = nil
     ) {
         self.method = method
         self.url = url
         self.headers = headers
         self.body = body
         self.timeout = timeout
+        self.maxBody = maxBody
     }
 }
 
@@ -49,6 +56,8 @@ public enum TransportError: Error, Equatable {
     case notHTTP
     /// A streamed line longer than `URLSessionTransport.maxLine`.
     case lineTooLong
+    /// An answer longer than the request's `maxBody`.
+    case bodyTooLarge
 }
 
 /// The instance over URLSession: no cookies, no cache, no redirects that keep
@@ -88,10 +97,44 @@ public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionTaskD
     }
 
     public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+        #if !canImport(FoundationNetworking)
+            if let maxBody = request.maxBody { return try await send(request, maxBody: maxBody) }
+        #endif
         let (data, response) = try await session.data(for: urlRequest(request))
         guard let http = response as? HTTPURLResponse else { throw TransportError.notHTTP }
+        // Linux has no byte streams: the body is measured once read.
+        guard data.count <= request.maxBody ?? .max else { throw TransportError.bodyTooLarge }
         return HTTPResponse(status: http.statusCode, headers: Self.headers(http), body: data)
     }
+
+    #if !canImport(FoundationNetworking)
+        private func send(_ request: HTTPRequest, maxBody: Int) async throws -> HTTPResponse {
+            try await withThrowingTaskGroup(of: HTTPResponse.self) { group in
+                defer { group.cancelAll() }
+                group.addTask { try await self.read(request, maxBody: maxBody) }
+                group.addTask {
+                    try await Task.sleep(nanoseconds: UInt64(request.timeout * 1_000_000_000))
+                    throw URLError(.timedOut)
+                }
+                guard let first = try await group.next() else { throw CancellationError() }
+                return first
+            }
+        }
+
+        private func read(_ request: HTTPRequest, maxBody: Int) async throws -> HTTPResponse {
+            let (bytes, response) = try await session.bytes(for: urlRequest(request))
+            guard let http = response as? HTTPURLResponse else { throw TransportError.notHTTP }
+            var body = Data()
+            for try await byte in bytes {
+                guard body.count < maxBody else {
+                    bytes.task.cancel()
+                    throw TransportError.bodyTooLarge
+                }
+                body.append(byte)
+            }
+            return HTTPResponse(status: http.statusCode, headers: Self.headers(http), body: body)
+        }
+    #endif
 
     public func lines(_ request: HTTPRequest, _ line: @Sendable (String) -> Bool) async throws -> HTTPResponse {
         #if canImport(FoundationNetworking)

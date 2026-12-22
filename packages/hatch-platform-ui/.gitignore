@@ -10,5 +10,7 @@
 /app/dev/link-open.gen.ts
 # The fold the dev harness reports (scripts/dev-fold.ts).
 /app/dev/fold.gen.ts
+# The announcements the dev harness shows (scripts/dev-announcements.ts).
+/app/dev/announcements.gen.ts
 # NSH's own output.
 .nsh/

@@ -31,6 +31,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     private let folds = FoldProbe()
     /// What the running engine hears of the folds.
     private var foldReports = WindowFolds.Reporter()
+    /// The central server's announcements, for every engine; nil in a build
+    /// without one.
+    private var announcements: AnnouncementFeed?
     /// Where each instance's files are kept.
     private let directories: InstanceDirectories
     private var packages: PlatformUiPackages?
@@ -74,6 +77,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             client: client, allowLoopbackHTTP: Self.loopbackHTTP)
         super.init(nibName: nil, bundle: nil)
         instances.delegate = self
+        announcements = makeAnnouncements(support)
         // Before anything opens an instance's files.
         directories.migrate(instances.origins)
         // What a sign-out moved aside and did not delete (the app stopped
@@ -114,6 +118,30 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             DispatchQueue.main.async { self?.networkChanged(online: online) }
         }
         network.start(queue: .global(qos: .utility))
+    }
+
+    /// The feed of the central server this build names, if any. Its record
+    /// is the app's, not an instance's: removing one keeps it.
+    private func makeAnnouncements(_ support: URL) -> AnnouncementFeed? {
+        func setting(_ key: String) -> String { Bundle.main.infoDictionary?[key] as? String ?? "" }
+        guard
+            let server = CentralServer(
+                url: setting("HatchCentralServerUrl"),
+                keys: setting("HatchCentralServerKeys").split(separator: " ").map(String.init),
+                allowLoopbackHTTP: Self.loopbackHTTP)
+        else { return nil }
+        let feed = AnnouncementFeed(
+            server: server,
+            client: AnnouncementClient(
+                name: "ios", version: setting("CFBundleShortVersionString"), build: setting("CFBundleVersion"),
+                channel: setting("HatchReleaseChannel"), osVersion: UIDevice.current.systemVersion),
+            transport: transport,
+            store: FileAnnouncementStore(file: support.appendingPathComponent("Announcements/record.json")))
+        feed.onChange = { [weak self] payload in
+            self?.engine?.send(HostContract.Event.announcementsChanged.rawValue, payload)
+        }
+        feed.onFailure = { Self.log.error("announcements: \($0, privacy: .public)") }
+        return feed
     }
 
     /// The instance's one trust store, shared by everything started for it.
@@ -217,6 +245,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         // An engine runs while its view is in a window.
         if starts == 0 {
             start(instances.launchRole)
+            announcements?.setActive(true)
             refreshPush(token: nil)
             PushTokens.shared.changed = { [weak self] token in self?.refreshPush(token: token) }
         }
@@ -257,6 +286,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         engine?.stop()
         engine = nil
         foldReports.engineStopped()
+        announcements?.engineStopped()
     }
 
     /// What a device reports, for telling a layout problem from a probe
@@ -272,7 +302,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     private func run(_ role: HostContract.Role, _ choice: PlatformUiChoice) {
         let next = PlatformEngine(
             role: role, instances: instances, client: client, services: self, directories: directories,
-            launcher: launcher(for: role))
+            launcher: launcher(for: role), announcements: announcements != nil)
         next.view.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(next.view, aboveSubview: folds)
         NSLayoutConstraint.activate([
@@ -286,6 +316,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             guard let self, let next, self.engine === next else { return }
             if let payload = self.foldReports.hello(contractMinor: contractMinor) {
                 next.send(HostContract.Event.windowChanged.rawValue, payload)
+            }
+            if let payload = self.announcements?.hello(contractMinor: contractMinor) {
+                next.send(HostContract.Event.announcementsChanged.rawValue, payload)
             }
             self.deliverOpen()
         }
@@ -352,7 +385,12 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
 
     /// The app is back in front: the session may have ended meanwhile, and
     /// the theme may have changed.
+    func enteredBackground() {
+        announcements?.setActive(false)
+    }
+
     func enteredForeground() {
+        announcements?.setActive(true)
         schedule?.now()
         guard let engine else { return }
         let host = engine.host!

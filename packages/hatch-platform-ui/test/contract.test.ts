@@ -12,6 +12,7 @@ import {
   HOST_EVENTS,
   HostContractError,
   instanceOrigin,
+  readAnnouncementsChanged,
   readAppsAttach,
   readAppsClosed,
   readAppsNavigate,
@@ -592,6 +593,66 @@ describe('host contract', () => {
       outcome: 'failed',
     });
     expect(readSignInEnded({ outcome: 'signed_in' })).toBeNull();
+  });
+
+  it('reads announcements, leaving out what it cannot show', () => {
+    const entry = {
+      id: 'a',
+      severity: 'critical',
+      title: { en: 'Update now' },
+      body: { en: 'Text' },
+      actions: [{ label: { en: 'Open' }, url: 'https://example.test/a' }],
+    };
+    expect(readAnnouncementsChanged({ announcements: [] })).toEqual({
+      announcements: [],
+    });
+    expect(
+      readAnnouncementsChanged({
+        announcements: [
+          entry,
+          // The same one twice, and three nobody could read.
+          { ...entry, title: { en: 'Again' } },
+          { ...entry, id: 'b', title: { 'zh-CN': '更新' } },
+          { ...entry, id: 'c', body: null },
+          null,
+          {
+            ...entry,
+            id: 'd',
+            severity: 'dire',
+            actions: [
+              { label: { en: 'Run' }, url: 'javascript:alert(1)' },
+              { label: { en: 'Settings' }, url: 'hatch://settings' },
+              { label: {}, url: 'https://example.test/' },
+              { label: { en: 'Page' }, url: 'http://example.test/' },
+            ],
+          },
+          { ...entry, id: 'e', actions: undefined },
+        ],
+      }),
+    ).toEqual({
+      announcements: [
+        entry,
+        {
+          ...entry,
+          id: 'd',
+          severity: 'important',
+          actions: [{ label: { en: 'Page' }, url: 'http://example.test/' }],
+        },
+        { ...entry, id: 'e', actions: [] },
+      ],
+    });
+    const many = Array.from({ length: 20 }, (_, i) => ({
+      ...entry,
+      id: `m${i}`,
+      actions: Array(5).fill(entry.actions[0]),
+    }));
+    const read = readAnnouncementsChanged({ announcements: many });
+    expect(read.announcements.map(({ id }) => id)).toEqual(
+      many.slice(0, 8).map(({ id }) => id),
+    );
+    expect(read.announcements[0]?.actions).toHaveLength(3);
+    for (const bad of [null, [], {}, { announcements: {} }])
+      expect(() => readAnnouncementsChanged(bad)).toThrow(HostContractError);
   });
 
   it('grants every host call the UI and @hatch/ui make', () => {

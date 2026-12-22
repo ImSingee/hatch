@@ -8,8 +8,10 @@ import {
   currentPane,
   look,
   mobileLook,
+  topInset,
 } from '../core/env';
 import { splitAtFold } from '../core/fold';
+import { ListTopContext } from '../core/list-top';
 import { SurfaceContext } from '../core/surface';
 import { ShellScopeContext, claimTitle } from '../core/shell';
 import type { ShellScope } from '../core/shell';
@@ -33,6 +35,7 @@ import { TextField } from '../input/TextField';
 import { Card } from '../layout/Card';
 import { Page, SidebarToggleButton } from '../layout/Page';
 import { Grid, Row } from '../layout/Stack';
+import { BackScopeContext, closeOnBack } from '../navigation/back';
 import { PageNavContext } from '../navigation/nav-context';
 import { label } from '../core/labels';
 
@@ -164,6 +167,8 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     },
   });
   const nav = PageNavContext();
+  const top = ListTopContext();
+  const topShown = () => top?.shown() ?? false;
   // Wide, the list column draws the page title itself: it names the App's
   // title until an item's page (one level deeper) is shown beside it.
   const scope = ShellScopeContext();
@@ -173,6 +178,12 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     active: () => scope.active() && wide(),
   };
   claimTitle(column, () => props.title);
+  // One column shows the item's page over the list: Android's back closes
+  // it, as the arrow in its title row does.
+  const backScope = closeOnBack(
+    () => scope.active() && !wide() && selected() !== null,
+    () => select(null),
+  );
   const searchLabel = () =>
     props.search?.label ?? `${label('search')} ${props.title.toLowerCase()}`;
 
@@ -303,11 +314,13 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     width: () => folded()?.leading ?? pane.width(),
     fold: () => (folded() ? null : pane.fold()),
     corner: pane.corner,
+    belowTop: pane.belowTop,
   };
   const detailPane = {
     width: () => folded()?.trailing ?? pane.width(),
     fold: () => (folded() ? null : pane.fold()),
     corner: () => null,
+    belowTop: pane.belowTop,
   };
 
   // `If`, not a ternary: a ternary would rebuild the layout (and lose the
@@ -337,7 +350,9 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
                 backLabel: () => props.title,
               }}
             >
-              {detail()}
+              <BackScopeContext.Provider value={backScope}>
+                {detail()}
+              </BackScopeContext.Provider>
             </PageNavContext.Provider>
           </If>
         }
@@ -350,11 +365,17 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
             >
               <PaneContext.Provider value={listPane}>
                 {/* Below the window controls, clear of what scrolls. */}
-                <View style={{ height: pane.corner()?.bottom ?? 0 }} />
+                <If
+                  when={topShown()}
+                  else={<View style={{ height: pane.corner()?.bottom ?? 0 }} />}
+                >
+                  {top?.content()}
+                </If>
                 <Scroll
                   class="flex-1"
+                  // `top` covers the inset.
                   contentClass={
-                    pane.corner() ? '' : 'pt-[env(safe-area-inset-top)]'
+                    pane.corner() || topShown() ? '' : topInset(pane)
                   }
                 >
                   <View class="gap-4 p-5">

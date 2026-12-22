@@ -32,6 +32,7 @@ export const MARKDOWN_SOURCES: readonly string[] = [
   '![a picture](https://example.com/p.png)',
   'Some <b>raw html</b> here',
   '---\n\nAfter a rule',
+  'Noted[^n], twice[^list].\n\n[^n]: One.\n\n    Two.\n\n    ```\n    kept\n    ```\n\n[^list]:\n    - a\n    - b',
 ];
 
 export function writeCardCases(appDir: string): void {

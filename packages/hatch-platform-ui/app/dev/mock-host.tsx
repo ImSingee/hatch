@@ -10,8 +10,13 @@ import { Stack, Text, signal } from '@hatch/ui';
 import { applyHostTheme } from '@hatch/ui/surfaces';
 import { linkNotOpened } from '../core/errors';
 import type { HostApi, HostWidgets } from '../host/api';
-import { HOST_CONTRACT_MAJOR, readWindowChanged } from '../host/contract';
+import {
+  HOST_CONTRACT_MAJOR,
+  readAnnouncementsChanged,
+  readWindowChanged,
+} from '../host/contract';
 import type {
+  AnnouncementsChangedEvent,
   AppsClosedEvent,
   HostSession,
   LinkOpenEvent,
@@ -27,6 +32,7 @@ import { pickFiles, pickPhotos } from '../host/picker';
 import type { DevEngine, Harness } from './harness';
 import { REVOKE_DEADLINE_MS } from './harness';
 import { revokeSession } from './instance-host';
+import { DEV_ANNOUNCEMENTS } from './announcements.gen';
 import { DEV_FOLD } from './fold.gen';
 import { DEV_LINK_OPEN } from './link-open.gen';
 import { DEV_PUSH_OPENED } from './push-opened.gen';
@@ -77,6 +83,23 @@ function devFold(): WindowChangedEvent {
     return { folds: [] };
   }
 }
+
+/** The announcements `pnpm platform-ui:announcements` wrote, for as long as
+ * there are any. */
+function devAnnouncements(): AnnouncementsChangedEvent {
+  if (DEV_ANNOUNCEMENTS === null) return { announcements: [] };
+  try {
+    return readAnnouncementsChanged(DEV_ANNOUNCEMENTS);
+  } catch {
+    console.warn(
+      'dev harness: announcements.gen.ts holds none the contract takes',
+    );
+    return { announcements: [] };
+  }
+}
+
+/** The engines the announcements were sent to: once each, as the folds. */
+const announcementsSent = new WeakSet<DevEngine>();
 
 /** The engines the folds were reported to: once each, however many times
  * the UI connects (a mock host is made for each `connect`). */
@@ -232,7 +255,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
       // The picker gets the instance calls and no session; a signed-in
       // engine gets the rest, and the way back to the picker.
       capabilities: picker
-        ? ['url.open', 'instances', 'window']
+        ? ['url.open', 'instances', 'window', 'announcements']
         : [
             'url.open',
             'apps.open',
@@ -248,6 +271,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
             'links',
             'window',
             'downloads',
+            'announcements',
           ],
     },
     window: {
@@ -259,6 +283,15 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
         if (foldsReported.has(engine)) return () => undefined;
         foldsReported.add(engine);
         const event = devFold();
+        void Promise.resolve().then(() => listener(event));
+        return () => undefined;
+      },
+    },
+    announcements: {
+      onChanged(listener) {
+        if (announcementsSent.has(engine)) return () => undefined;
+        announcementsSent.add(engine);
+        const event = devAnnouncements();
         void Promise.resolve().then(() => listener(event));
         return () => undefined;
       },

@@ -15,6 +15,9 @@ export type PaneLayoutProps = {
   /** The pane is at the top left of the one around it, so the window
    * controls over that corner are over this pane's too. */
   corner?: boolean;
+  /** Something above the pane covers the window's top inset: its pages do
+   * not keep clear of it. As the pane around it by default. */
+  belowTop?: boolean;
   children?: JSX.Element;
 };
 
@@ -30,6 +33,7 @@ export function PaneLayout(props: PaneLayoutProps): JSX.Element {
         width: props.width,
         fold: fold ?? (() => null),
         corner: () => (props.corner ? around.corner() : null),
+        belowTop: () => props.belowTop ?? around.belowTop(),
       }}
     >
       {props.children}
