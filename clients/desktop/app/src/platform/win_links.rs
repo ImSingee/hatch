@@ -131,7 +131,7 @@ pub(super) fn received(lparam: LPARAM) -> bool {
     ours
 }
 
-fn show_window() {
+pub(super) fn show_window() {
     let Some(window) = super::main_hwnd() else {
         return;
     };

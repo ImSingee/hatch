@@ -106,6 +106,16 @@ impl Paths {
         &self.root
     }
 
+    /// The id the system knows this copy by, and the name it shows.
+    #[cfg(windows)]
+    pub fn app_id(&self) -> (String, String) {
+        let name = match &self.profile {
+            Some(profile) => format!("Hatch ({profile})"),
+            None => "Hatch".into(),
+        };
+        (id(self.profile.as_deref()), name)
+    }
+
     /// The service name the credentials are kept under.
     pub fn credentials_service(&self) -> String {
         format!("{}.credentials", id(self.profile.as_deref()))

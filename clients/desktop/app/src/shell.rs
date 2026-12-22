@@ -74,6 +74,13 @@ impl DesktopShell {
         self.paths.root()
     }
 
+    /// The id and the name the system's notifications are sent under; a
+    /// smoke run sends none.
+    #[cfg(windows)]
+    pub fn notifies_as(&self) -> Option<(String, String)> {
+        self.smoke.is_none().then(|| self.paths.app_id())
+    }
+
     /// Where WebView2 keeps its own files.
     #[cfg(windows)]
     pub fn web_data(&self) -> std::path::PathBuf {

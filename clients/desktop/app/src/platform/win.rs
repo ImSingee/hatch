@@ -3,7 +3,7 @@
 //! app is activated. Work for the UI thread is queued and the window is
 //! posted a message to run it.
 
-use super::{win_apps, win_links, win_menu};
+use super::{win_apps, win_links, win_menu, win_notices};
 use crate::builtin;
 use crate::shell::DesktopHost;
 use hatch_desktop_core::chunks;
@@ -78,15 +78,6 @@ pub(super) fn main_hwnd() -> Option<HWND> {
         raw => Some(HWND(raw as *mut c_void)),
     }
 }
-
-/// The instance's notifications do not show on Windows yet.
-pub fn notifications() -> bool {
-    false
-}
-
-pub fn notify(_notice: hatch_desktop_core::notices::Notice) {}
-
-pub fn withdraw(_which: hatch_desktop_core::notices::Withdraw) {}
 
 /// The window the queue wakes.
 #[cfg(test)]
@@ -595,6 +586,7 @@ fn run_window(host: Arc<DesktopHost>) -> ExitCode {
             log::warn!("hatch: OLE: {error}");
         }
     }
+    win_notices::listen(host.clone());
     let hwnd = match make_window() {
         Ok(hwnd) => hwnd,
         Err(error) => {

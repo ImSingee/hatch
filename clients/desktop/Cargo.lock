@@ -1565,10 +1565,13 @@ dependencies = [
  "security-framework",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "webview2-com",
  "windows",
+ "windows-core",
+ "windows-registry",
 ]
 
 [[package]]
