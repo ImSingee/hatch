@@ -876,6 +876,49 @@ sends `push.opened` for it if it starts within the next minute, as for a
 push that launched the app. `pnpm platform-ui:push-opened --clear` forgets
 it.
 
+#### Notifications on the desktop
+
+The desktop host on macOS shows the notifications of the instance its
+signed-in engine runs in the system's own, while the app runs, its window
+open or closed. It asks nothing of the UI and lists no `push`: no device is
+registered with the instance, so routes do not apply, and it shows what
+every member's history gets. The system's settings turn it off; it asks for
+the permission when the first notification arrives, and the newest 5 wait for
+the user's answer. macOS asks once, and takes quitting the app before the
+answer as a no.
+
+The host follows `/api/events` over a connection of its own and connects
+again when it ends, 5 seconds later and then up to a minute apart, or at once
+when the network or the app comes back. About 2 seconds after a change it
+reads the 20 newest notifications (`ListNotifications` by `activity`) and the
+user's read position, and shows those that are:
+
+- new since it last read them, each version of a notification once. What was
+  there when the app started to follow the instance shows nothing. After a
+  time without a connection, or a burst, only the newest 5 show;
+- unread, on every device. This is what keeps one the user is looking at from
+  showing: the Notifications section marks it read first, and only while the
+  app is in use (`lifecycle()` is `active`), so what arrives behind other
+  windows, or with the window closed, still shows;
+- neither recalled nor answered, not the user's own, and above the lowest
+  priority.
+
+The words are a phone push's. Low priority and every edit go to the list
+without a banner or a sound: the instance does not say which edits asked to
+be silent. An edit takes the place of the version that shows. One that is
+deleted, recalled, answered or read anywhere leaves, those of an earlier run
+of the app too, and one deleted while the app was not connected leaves as it
+connects again; a sign-out, a refused session or a removal takes away all of
+the instance's before anything else.
+
+Pressing one brings the window up and opens the notification, as a link the
+user opened (1.6, `/notifications/log/<id>`), switching to its instance
+without asking. With `autoOpenUrl` it opens the notification's link: a page
+the UI has a screen for in the app, any other `http`, `https`, `mailto` or
+`tel` address through the system. A link of another scheme opens the
+notification instead, and one that names another instance asks first. Windows
+shows none yet.
+
 #### Links: `hatch.host.link.open` (1.6)
 
 Capability `links`. The host owns the `hatch:` URL scheme and the links
@@ -1725,7 +1768,8 @@ time it shows counts from where the reader has read by then.
 Cards and Markdown are
 drawn by `@hatch/ui`'s `ContentTree`, and a reply form below the content by
 its `ReplyCard`, from the same shared modules the Web and the phone use. The
-newest shown for a moment marks the stream read on every device, and the
+newest shown for a moment while the app is in use (`lifecycle()` is `active`)
+marks the stream read on every device, and the
 section's entry shows the unread count. A notification opens its detail
 (states, answer, link, summary, source and deliveries), its versions, and
 the section's settings (push, above) on a stack. A link to an App on the

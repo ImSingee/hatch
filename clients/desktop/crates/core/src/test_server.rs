@@ -54,6 +54,54 @@ impl Gate {
     }
 }
 
+/// What a [`Reply::fed`] sends after its body, as the test pushes it, to
+/// the connections open then.
+#[derive(Default)]
+pub struct Feed {
+    /// (sent so far, connections begun, ended by the test)
+    state: Mutex<(Vec<Vec<u8>>, usize, usize)>,
+}
+
+impl Feed {
+    pub fn new() -> Arc<Self> {
+        Arc::default()
+    }
+
+    pub fn push(&self, bytes: &str) {
+        self.state.lock().unwrap().0.push(bytes.into());
+    }
+
+    /// Ends the connections open now.
+    pub fn hang_up(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.2 = state.1;
+    }
+
+    fn serve(&self, stream: &mut TcpStream) {
+        let (mut sent, me) = {
+            let mut state = self.state.lock().unwrap();
+            state.1 += 1;
+            (state.0.len(), state.1)
+        };
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_secs(30) {
+            let more = {
+                let state = self.state.lock().unwrap();
+                if state.2 >= me {
+                    return;
+                }
+                let more = state.0[sent..].concat();
+                sent = state.0.len();
+                more
+            };
+            if stream.write_all(&more).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Reply {
     status: u16,
@@ -66,6 +114,8 @@ pub struct Reply {
     /// Announces more than `body` and hangs up after it.
     cut_short: bool,
     gate: Option<Arc<Gate>>,
+    /// Sends no length and stays open for what the feed sends.
+    feed: Option<Arc<Feed>>,
 }
 
 impl Reply {
@@ -86,6 +136,7 @@ impl Reply {
             endless: false,
             cut_short: false,
             gate: None,
+            feed: None,
         }
     }
 
@@ -103,6 +154,11 @@ impl Reply {
     /// Answers once `gate` opens.
     pub fn gated(mut self, gate: &Arc<Gate>) -> Self {
         self.gate = Some(gate.clone());
+        self
+    }
+
+    pub fn fed(mut self, feed: &Arc<Feed>) -> Self {
+        self.feed = Some(feed.clone());
         self
     }
 
@@ -281,7 +337,7 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
         "HTTP/1.1 {} X\r\ncontent-type: {}\r\nconnection: close\r\n",
         reply.status, reply.content_type,
     );
-    if !reply.endless {
+    if !reply.endless && reply.feed.is_none() {
         let length = reply.body.len() + usize::from(reply.cut_short);
         response.push_str(&format!("content-length: {length}\r\n"));
     }
@@ -291,6 +347,9 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
     response.push_str("\r\n");
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.write_all(&reply.body);
+    if let Some(feed) = &reply.feed {
+        feed.serve(&mut stream);
+    }
     if reply.endless {
         let started = std::time::Instant::now();
         let more = vec![b' '; 64 * 1024];

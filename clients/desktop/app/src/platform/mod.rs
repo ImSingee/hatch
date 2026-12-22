@@ -27,6 +27,10 @@
 //!   thread.
 //! - `downloaded(file)`: tells the system of a download there, from any
 //!   thread.
+//! - `notifications()`: whether the system shows this app's notifications
+//!   (`false`: the host follows none).
+//! - `notify(notice)`, `withdraw(which)`: shows one, and takes some away,
+//!   from any thread and in the order called.
 //! - `credentials(service)`: the system's credential store.
 //! - `quit(code)`: ends the run loop; `run` returns `code`.
 //! - `fatal(message)`: tells the person the app cannot start.
@@ -42,9 +46,13 @@ mod macos_apps;
 #[cfg(target_os = "macos")]
 mod macos_downloads;
 #[cfg(target_os = "macos")]
+mod macos_notices;
+#[cfg(target_os = "macos")]
 pub use macos_apps::apps_runner;
 #[cfg(target_os = "macos")]
 pub use macos_downloads::{downloaded, downloads_folder, mark_download};
+#[cfg(target_os = "macos")]
+pub use macos_notices::{notifications, notify, withdraw};
 
 #[cfg(windows)]
 mod win;

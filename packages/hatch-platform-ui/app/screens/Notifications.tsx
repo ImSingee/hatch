@@ -6,7 +6,7 @@
  * notification opens its detail (its answers, deliveries and source), its
  * versions, and the section's settings (this device's push) on a stack.
  */
-import { View, effect, untracked } from 'nsh';
+import { View, effect, lifecycle, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
@@ -345,6 +345,10 @@ function Stream(props: {
     return last !== undefined && viewable().includes(last);
   };
 
+  /** Someone may be looking: the page is on screen, and the app in use. A
+   * desktop window stays open behind others, or closed, with this section
+   * selected; what arrives then is still to be read. */
+  const watched = () => shown() && lifecycle() === 'active';
   // The newest on screen for a moment marks the stream read through it. A
   // mark that failed is asked again a few times, waiting longer each time,
   // while that newest one still shows; once they run out, the stream
@@ -362,7 +366,7 @@ function Stream(props: {
   effect(() => {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
-    if (!shown() || !atEnd()) {
+    if (!watched() || !atEnd()) {
       untracked(noFailures);
       return;
     }
@@ -376,7 +380,7 @@ function Stream(props: {
     timer = setTimeout(
       () => {
         timer = undefined;
-        if (!untracked(atEnd) || !untracked(shown)) return;
+        if (!untracked(atEnd) || !untracked(watched)) return;
         void state.markRead(newest).then((marked) => {
           if (!marked) failedMarks.set({ key, count: failures + 1 });
         });

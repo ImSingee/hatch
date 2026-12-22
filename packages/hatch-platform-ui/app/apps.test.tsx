@@ -1024,14 +1024,10 @@ test("downloads an App's source and repository where the host saves files", asyn
   await app.press('text:Source code');
   await app.press('text:Git repository');
   await app.waitUntil(() => calls(app, 'url.open').length === 2);
-  const id = calls(app, 'url.open')[0].data as { url: string };
   expect(calls(app, 'url.open').map((call) => call.data)).toEqual([
-    { url: id.url.replace(/mode=.*/, 'mode=source'), mode: 'download' },
-    { url: id.url.replace(/mode=.*/, 'mode=repo'), mode: 'download' },
+    { url: `${ORIGIN}/api/app/a2/download?mode=source`, mode: 'download' },
+    { url: `${ORIGIN}/api/app/a2/download?mode=repo`, mode: 'download' },
   ]);
-  expect(id.url).toMatch(
-    new RegExp(`^${ORIGIN}/api/app/[^/]+/download\\?mode=source$`),
-  );
 });
 
 const ANNOUNCED = {

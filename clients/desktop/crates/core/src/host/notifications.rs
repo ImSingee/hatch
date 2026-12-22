@@ -1,0 +1,252 @@
+//! The signed-in instance's notifications as the system's
+//! (`docs/platform-ui-host.md`, "Notifications on the desktop"): follows the
+//! platform events while its engine runs, and opens what the user presses.
+
+use super::{Checks, EngineId, FIRST_RETRY, Host, LONGEST_RETRY, Role, Shell, State};
+use crate::contract::{MAX_URL, OPENABLE_SCHEMES};
+use crate::instance::StatusError;
+use crate::links::{self, Link};
+use crate::notices::{Changes, EventLines, Followed, LISTED, Reader, Tag, Withdraw, read_position};
+use crate::store::Session;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// How long a change waits before it is dealt with: long enough for the UI
+/// to say the user is reading it, and for a burst to come together.
+pub(super) const SETTLE: Duration = Duration::from_secs(2);
+/// A connection that says nothing for this long is given up: the instance
+/// sends a heartbeat every 20 seconds.
+const IDLE: Duration = Duration::from_secs(50);
+
+impl State {
+    /// What waits to try again does so now.
+    pub(super) fn nudge(&self) {
+        for checks in [&self.checks, &self.follower].into_iter().flatten() {
+            checks.nudge.notify_one();
+        }
+    }
+}
+
+impl<S: Shell> Host<S> {
+    /// Follows `origin`'s notifications while `engine` runs.
+    pub(super) fn follow_notifications(
+        self: &Arc<Self>,
+        state: &mut State,
+        engine: EngineId,
+        origin: &str,
+    ) {
+        if !self.info.notifications {
+            return;
+        }
+        let checks = Arc::new(Checks::default());
+        state.follower = Some(checks.clone());
+        let host = self.clone();
+        let origin = origin.to_owned();
+        self.runtime.spawn(async move {
+            tokio::select! {
+                biased;
+                _ = checks.cancel.cancelled() => {}
+                _ = host.keep_following(engine, &origin, &checks) => {}
+            }
+        });
+    }
+
+    /// The user leaves `origin`: nothing of it stays on the screen, and a
+    /// later sign-in begins anew.
+    pub(super) fn forget_notices(&self, state: &mut State, origin: &str) {
+        state.followed.remove(origin);
+        if self.info.notifications {
+            self.shell.withdraw(Withdraw::Instance(origin.to_owned()));
+        }
+    }
+
+    /// Connects again whenever the connection ends, waiting longer each
+    /// time it fails, until the session is refused.
+    async fn keep_following(self: &Arc<Self>, engine: EngineId, origin: &str, checks: &Checks) {
+        let mut delay = FIRST_RETRY;
+        // Outlives a connection: what it said and was not dealt with yet.
+        let mut changes = Changes::default();
+        loop {
+            let Some(session) = self.state().store.session(origin) else {
+                return;
+            };
+            match self.follow_once(engine, &session, &mut changes).await {
+                Err(StatusError::Unauthorized) => {
+                    self.expire(origin, &session.token);
+                    return;
+                }
+                Err(_) => {}
+                // It worked until it ended.
+                Ok(()) => delay = FIRST_RETRY,
+            }
+            tokio::select! {
+                _ = checks.nudge.notified() => {}
+                _ = tokio::time::sleep(delay) => {}
+            }
+            delay = (delay * 2).min(LONGEST_RETRY);
+        }
+    }
+
+    /// One connection, until it ends; an error when nothing came of it.
+    async fn follow_once(
+        self: &Arc<Self>,
+        engine: EngineId,
+        session: &Session,
+        changes: &mut Changes,
+    ) -> Result<(), StatusError> {
+        let settle = self.state().settle;
+        let mut events = self.instances.events(session).await?;
+        let mut lines = EventLines::default();
+        let mut heard = Instant::now();
+        let mut due: Option<Instant> = None;
+        let mut dealt = false;
+        loop {
+            let wait = due.unwrap_or(heard + IDLE).min(heard + IDLE);
+            tokio::select! {
+                chunk = events.chunk() => {
+                    let Some(new) = chunk.ok().flatten().and_then(|chunk| lines.push(&chunk)) else {
+                        break;
+                    };
+                    heard = Instant::now();
+                    for event in &new {
+                        changes.take(event, &session.user.id);
+                    }
+                    if due.is_none() && !changes.is_empty() {
+                        due = Some(heard + settle);
+                    }
+                }
+                _ = tokio::time::sleep_until(wait) => {
+                    if due.take_if(|due| *due <= Instant::now()).is_none() {
+                        // Silent for too long.
+                        break;
+                    }
+                    self.deal(engine, session, changes).await?;
+                    *changes = Changes::default();
+                    dealt = true;
+                    // The stream waited meanwhile.
+                    heard = Instant::now();
+                }
+            }
+        }
+        if dealt {
+            Ok(())
+        } else {
+            Err(StatusError::Unavailable)
+        }
+    }
+
+    /// Shows and takes away what `changes` call for.
+    async fn deal(
+        &self,
+        engine: EngineId,
+        session: &Session,
+        changes: &Changes,
+    ) -> Result<(), StatusError> {
+        let list = if changes.needs_list() {
+            Some(self.instances.notifications(session, LISTED).await?)
+        } else {
+            None
+        };
+        // Read after the list, so what the user read meanwhile counts.
+        let read = self.instances.notifications_read(session).await?;
+        let read = read_position(&read).ok_or(StatusError::Unavailable)?;
+        // Under the lock: a sign-out that begins now takes away what shows
+        // here, and one that began before keeps it from showing.
+        let mut state = self.state();
+        let runs = matches!(&state.engine, Some((id, Role::SignedIn { .. })) if *id == engine);
+        if !runs || state.shown().as_deref() != Some(&session.origin) {
+            return Ok(());
+        }
+        let reader = Reader {
+            origin: &session.origin,
+            user: &session.user.id,
+        };
+        let (after, outcome) = Followed::deal(
+            state.followed.get(&session.origin),
+            changes,
+            list.as_deref(),
+            &read,
+            &reader,
+        );
+        if let Some(after) = after {
+            state.followed.insert(session.origin.clone(), after);
+        }
+        for which in outcome.withdraw {
+            self.shell.withdraw(which);
+        }
+        for notice in outcome.show {
+            self.shell.notify(notice);
+        }
+        Ok(())
+    }
+
+    /// The user pressed the notice `tag` names, which may have started the
+    /// app: opens its link, or the notification itself. Whether it shows in
+    /// the app's window. Any thread.
+    pub fn notice_pressed(self: &Arc<Self>, tag: &Tag) -> bool {
+        match press(tag) {
+            Press::Page(link, named) => {
+                self.open_link_from(link, named);
+                true
+            }
+            Press::Outside(url) => {
+                self.shell.open_url(&url);
+                false
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Press {
+    /// A page, and whether the notification's own link names an instance:
+    /// its sender's word, so another one than shown asks first.
+    Page(Link, bool),
+    Outside(String),
+}
+
+/// What pressing `tag`'s notice opens (`notificationUrlAction` in
+/// `mobile/src/core/deep-link.ts`), except that only the schemes the platform
+/// UI opens leave the app: the link is its sender's.
+fn press(tag: &Tag) -> Press {
+    let on_instance = |path: String| {
+        Press::Page(
+            Link {
+                instance: Some(tag.origin.clone()),
+                path,
+            },
+            false,
+        )
+    };
+    let itself = || on_instance(format!("/notifications/log/{}", tag.position.id));
+    let Some(url) = tag.url.as_deref().filter(|url| url.len() <= MAX_URL) else {
+        return itself();
+    };
+    if links::is_link(url) {
+        return match links::parse(url) {
+            Some(Link {
+                instance: None,
+                path,
+            }) => on_instance(path),
+            Some(link) => Press::Page(link, true),
+            None => itself(),
+        };
+    }
+    let Ok(parsed) = url::Url::parse(url) else {
+        return itself();
+    };
+    if !OPENABLE_SCHEMES.contains(&parsed.scheme()) {
+        return itself();
+    }
+    // The instance's own address: in the app where the UI has the page.
+    if parsed.origin().ascii_serialization() == tag.origin
+        && let Some(link) =
+            links::parse(&format!("hatch:/{}", &parsed[url::Position::BeforePath..]))
+        && link.instance.is_none()
+        && links::has_screen(&link.path)
+    {
+        return on_instance(link.path);
+    }
+    Press::Outside(parsed.into())
+}
