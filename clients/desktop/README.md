@@ -168,7 +168,7 @@ On macOS downloads (`url.open` with `download`, and what a web App's page
 starts) are written under `downloads/` in the app's data, which each launch
 empties, and move to the user's Downloads folder once whole: numbered beside
 a file of the same name, never over it, and marked as coming from the
-network. A failure shows on the window. Windows lists no `downloads` yet.
+network. A failure shows on the window, once that is in view. Windows lists no `downloads` yet.
 
 The macOS menu shows the instance's sections (`⌘1` Desk, `⌘2` Agent, `⌘3` All
 Apps, `⌘4` Notifications, `⌘,` Settings), switches instance, signs out and opens the instance on the web; without a signed-in

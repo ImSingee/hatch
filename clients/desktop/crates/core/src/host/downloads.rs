@@ -38,6 +38,9 @@ pub(super) struct Running {
     /// A dialog about failures shows: the next ones wait for it, and are
     /// told together.
     telling: bool,
+    /// The window is closed, in the Dock or covered whole. A dialog would
+    /// bring it back over what the user does, so failures wait for it.
+    hidden: bool,
 }
 
 #[cfg(test)]
@@ -129,6 +132,7 @@ impl<S: Shell> Host<S> {
                     &download.staged,
                     &folders.downloads,
                     name.as_deref().unwrap_or("download"),
+                    |file| host.shell.mark_download(file),
                 )
                 .map_err(|e| format!("It could not be saved to the Downloads folder: {e}.")),
                 (false, Err(why), _) => Err(why),
@@ -154,10 +158,17 @@ impl<S: Shell> Host<S> {
         self.tell_failed();
     }
 
+    /// The app's window came into view, or left it: the user hears now of
+    /// the downloads that failed meanwhile.
+    pub fn window_shown(self: &Arc<Self>, shown: bool) {
+        self.state().files.hidden = !shown;
+        self.tell_failed();
+    }
+
     fn tell_failed(self: &Arc<Self>) {
         let question = {
             let files = &mut self.state().files;
-            if files.telling || files.failed.is_empty() {
+            if files.telling || files.hidden || files.failed.is_empty() {
                 return;
             }
             files.telling = true;

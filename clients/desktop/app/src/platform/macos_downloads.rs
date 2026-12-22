@@ -200,10 +200,9 @@ pub fn downloads_folder() -> Option<PathBuf> {
     Some(PathBuf::from(path.to_string()))
 }
 
-/// A download is in the Downloads folder: it is marked as one from the
-/// network, so the system checks what it opens, and the Dock's Downloads
-/// stack shows it arrive. Any thread.
-pub fn downloaded(file: &Path) {
+/// Marks a file as one from the network (`com.apple.quarantine`), so the
+/// system checks what it opens. Any thread.
+pub fn mark_download(file: &Path) {
     let kind = NSString::from_str("LSQuarantineTypeOtherDownload");
     let properties = NSDictionary::<NSString, AnyObject>::from_slices(
         &[&*NSString::from_str("LSQuarantineType")],
@@ -219,6 +218,11 @@ pub fn downloaded(file: &Path) {
     if let Err(e) = marked {
         log::warn!("hatch: a download was not marked as one: {e}");
     }
+}
+
+/// A download is in the Downloads folder: the Dock's Downloads stack shows
+/// it arrive. Any thread.
+pub fn downloaded(file: &Path) {
     // SAFETY: the notification the system's browsers post; its object is
     // the file's path.
     unsafe {

@@ -935,8 +935,11 @@ error:
 It answers `{ opened: true }` as the download begins. The name is the one
 the instance's `Content-Disposition` gives, reduced to one plain file name.
 A file of that name stays, and the new one is numbered (`beds (2).csv`). The
-file shows in the folder only once it is whole. The host itself says when a
-download fails, and why; the UI hears nothing more of it. Signing out of the
+file shows in the folder only once it is whole, already marked as one from
+the network. The host itself says when a download fails, and why; the UI
+hears nothing more of it. While its window is out of view (closed, in the
+Dock, covered whole) the failures wait, and are told together once it shows.
+Signing out of the
 instance, or removing it, stops its downloads without a word.
 
 The UI offers a chat's files (a button per file on the message) and, in an

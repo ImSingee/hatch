@@ -19,7 +19,7 @@ use nsh_platform_macos::objc2_app_kit::{
     NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
     NSApplicationWillTerminateNotification, NSBackingStoreType, NSEvent, NSEventModifierFlags,
     NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSWindow, NSWindowDelegate,
-    NSWindowStyleMask, NSWorkspace,
+    NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint, NSRect,
@@ -213,6 +213,17 @@ define_class!(
                 window.orderOut(None);
             }
             false
+        }
+
+        /// In view, or closed, in the Dock or covered whole.
+        #[unsafe(method(windowDidChangeOcclusionState:))]
+        fn view_changed(&self, _: &NSNotification) {
+            if let Some(window) = window() {
+                let shown = window
+                    .occlusionState()
+                    .contains(NSWindowOcclusionState::Visible);
+                self.ivars().host.window_shown(shown);
+            }
         }
 
         #[unsafe(method(windowDidExitFullScreen:))]

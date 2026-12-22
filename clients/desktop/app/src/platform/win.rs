@@ -90,6 +90,8 @@ pub fn downloads_folder() -> Option<PathBuf> {
     None
 }
 
+pub fn mark_download(_file: &std::path::Path) {}
+
 pub fn downloaded(_file: &std::path::Path) {}
 
 pub fn on_main(f: Work) {

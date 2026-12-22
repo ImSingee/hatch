@@ -14,6 +14,7 @@ struct Recorded {
     sent: Vec<(EngineId, String, Value)>,
     opened: Vec<String>,
     forgotten: Vec<String>,
+    marked: Vec<PathBuf>,
     downloaded: Vec<PathBuf>,
     /// Dialogs the host asked for, with the answers they wait for.
     asked: Vec<(Question, Option<Agreed>)>,
@@ -42,6 +43,9 @@ impl Shell for FakeShell {
     }
     fn forget_instance(&self, storage: &str) {
         self.0.lock().unwrap().forgotten.push(storage.to_owned());
+    }
+    fn mark_download(&self, file: &Path) {
+        self.0.lock().unwrap().marked.push(file.to_owned());
     }
     fn downloaded(&self, file: &Path) {
         self.0.lock().unwrap().downloaded.push(file.to_owned());
@@ -2125,15 +2129,24 @@ mod apps {
     }
 
     /// The session is still in the store while the engines stop, and
-    /// reaches no one: not the UI, not an App, not another engine.
+    /// reaches no one: not the UI, not an App, not another engine, not a
+    /// download.
     #[test]
     fn the_session_reaches_no_one_while_the_engines_stop() {
         let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
         let f = &w.fixture;
         let engine = f.engine();
+        let root = tempfile::tempdir().unwrap();
+        f.host.serve_downloads(Folders {
+            downloads: root.path().join("Downloads"),
+            staging: root.path().join("staging"),
+        });
+        let begin = || f.host.begin_download(&w.origin, Box::new(|| {}));
+        assert!(begin().is_some());
         assert!(open(f, engine)["sessionId"].is_string());
         let (answer, stopped) = sign_out_waiting(&w, engine);
         assert!(f.host.state().store.session(&w.origin).is_some());
+        assert!(begin().is_none(), "no download begins");
 
         assert_eq!(
             f.call(engine, SESSION_GET, Value::Null).unwrap(),
@@ -2892,6 +2905,7 @@ fn the_ui_downloads_the_instances_files_with_the_session() {
         ["résumé (2).pdf", "résumé.pdf"]
     );
     assert_eq!(files_in(&root, "staging"), [""; 0]);
+    assert_eq!(f.shell.0.lock().unwrap().marked.len(), 2);
     assert_eq!(
         stub.header_of(FILE, "authorization").as_deref(),
         Some("Bearer t1")
@@ -2932,6 +2946,30 @@ fn a_failed_download_says_so_and_leaves_nothing() {
     );
     assert_eq!(files_in(&root, "Downloads"), [""; 0]);
     assert_eq!(files_in(&root, "staging"), [""; 0]);
+}
+
+#[test]
+fn failures_wait_for_the_window_and_are_told_together() {
+    let stub = StubInstance::start();
+    let (f, _root) = with_downloads(&stub);
+    let fail = |name: &str| {
+        f.host
+            .download_failed(Some(name.into()), "It broke off.".into())
+    };
+    f.host.window_shown(false);
+    fail("a.zip");
+    fail("b.zip");
+    assert!(f.asked().is_empty());
+    f.host.window_shown(true);
+    assert_eq!(f.asked().len(), 1);
+    assert_eq!(f.asked()[0].title, "Could not download 2 files");
+    // One that fails with the dialog up, the window closed at the answer.
+    fail("c.zip");
+    f.host.window_shown(false);
+    f.answer(false);
+    assert_eq!(f.asked().len(), 1);
+    f.host.window_shown(true);
+    assert_eq!(f.asked().len(), 2);
 }
 
 #[test]
