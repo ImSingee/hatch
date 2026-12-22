@@ -1,7 +1,8 @@
 //! Where Apps keep what they save on this device, and how a sign-out lets
 //! go of it (`docs/platform-ui-host.md`, "Signing out"):
-//! `<root>/<instance storage>/accounts/<account>/<App id>/`, so one rename
-//! of `accounts` moves every account's App data for an instance aside.
+//! `<root>/<instance storage>/accounts/<account>/<App id>/`, and beside it
+//! [`WIDGETS`] for the Desk's widgets, so one rename of `accounts` moves
+//! every account's App data for an instance aside.
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -13,6 +14,11 @@ const FORGOTTEN: &str = "accounts-forgotten-";
 /// directory, so a sign-out's one rename takes it too): a name no App id
 /// takes ([`super::is_app_id`]).
 pub const CACHE: &str = ".cache";
+
+/// Where the Desk's widgets keep what they save, `<App id>/<placement>/`
+/// each: NSH writes an engine's storage back whole, so no two engines share
+/// a directory. A name no App id takes, as [`CACHE`].
+pub const WIDGETS: &str = ".widgets";
 
 /// The directory of the account `user_id` signs in as on the instance
 /// whose storage name is `storage`: its Apps' storage, `<App id>/` each,

@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use super::{AppDescription, AppPackageInfo, OpenFailure, Runtime, is_app_id, nsh_app_id};
 use crate::instance::{Instances, MAX_PACKAGE, PackageError};
@@ -82,6 +82,13 @@ fn too_large() -> OpenFailure {
 pub struct Opened {
     pub loaded: nsh_engine::LoadedPackage,
     pub app: AppDescription,
+    pub in_use: InUse,
+}
+
+/// The assets of a package an engine runs: no later open of the App deletes
+/// them while this is held.
+pub struct InUse {
+    _assets: Arc<PathBuf>,
 }
 
 pub struct AppPackages {
@@ -91,6 +98,8 @@ pub struct AppPackages {
     ui: Arc<PlatformUiPackages>,
     /// One load per App at a time: a load prunes the App's directory.
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// The assets engines run with ([`InUse`]).
+    running: Mutex<Vec<Weak<PathBuf>>>,
 }
 
 fn unavailable(why: impl std::fmt::Display) -> OpenFailure {
@@ -104,7 +113,22 @@ impl AppPackages {
             key: key.to_owned(),
             ui,
             turns: Mutex::new(HashMap::new()),
+            running: Mutex::new(Vec::new()),
         }
+    }
+
+    /// `package`, verified from `file`, is about to run: it stays with
+    /// those that run, and the App's others go.
+    fn use_only(&self, dir: &Path, file: &Path, package: &nsh_engine::LoadedPackage) -> InUse {
+        let assets = Arc::new(package.assets.clone());
+        let running: Vec<Arc<PathBuf>> = {
+            let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
+            running.retain(|assets| assets.strong_count() > 0);
+            running.push(Arc::downgrade(&assets));
+            running.iter().filter_map(Weak::upgrade).collect()
+        };
+        prune(dir, file, &running);
+        InUse { _assets: assets }
     }
 
     fn turn(&self, app_id: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -135,6 +159,13 @@ impl AppPackages {
                 "The instance described another App.",
             ));
         }
+        // A newer revocation list applies before any package opens. Before
+        // the App's turn, so that a Desk opening many of an App's widgets
+        // at once shares the answer rather than asking for each in turn.
+        self.ui
+            .update_trust(&self.key, source.runtime_trust())
+            .await
+            .map_err(unavailable)?;
         let turn = self.turn(app_id);
         let _turn = turn.lock().await;
         let dir = self.root.join(app_id);
@@ -144,11 +175,6 @@ impl AppPackages {
         {
             return Err(too_large());
         }
-        // A newer revocation list applies before any package opens.
-        self.ui
-            .update_trust(&self.key, source.runtime_trust())
-            .await
-            .map_err(unavailable)?;
         let expected = nsh_app_id(app_id);
         // A cached package the store refuses now (its key was revoked, a
         // newer build was accepted, the file was damaged) is replaced by
@@ -160,10 +186,11 @@ impl AppPackages {
                     Ok(loaded) => {
                         // The first time it was verified may have failed
                         // for now, with other builds still beside it.
-                        prune(&dir, &cached, &loaded.assets);
+                        let in_use = self.use_only(&dir, &cached, &loaded);
                         return Ok(Opened {
                             loaded,
                             app: app.clone(),
+                            in_use,
                         });
                     }
                     Err(why) => {
@@ -212,8 +239,12 @@ impl AppPackages {
         let kept = std::fs::read(&file).map_err(unavailable)?;
         match self.verify(&dir, &kept, &expected) {
             Ok(loaded) => {
-                prune(&dir, &file, &loaded.assets);
-                Ok(Opened { loaded, app: live })
+                let in_use = self.use_only(&dir, &file, &loaded);
+                Ok(Opened {
+                    loaded,
+                    app: live,
+                    in_use,
+                })
             }
             Err(Unverified::Refused(why)) => {
                 let _ = std::fs::remove_file(&file);
@@ -260,11 +291,11 @@ impl AppPackages {
     }
 }
 
-/// Leaves package `file` and its `assets` as the App's only ones in `dir`,
-/// once the package passed: one the store refuses costs no build cached
-/// before it. The App's session ended before it opens again, so nothing of
-/// another build is in use.
-fn prune(dir: &Path, file: &Path, assets: &Path) {
+/// Leaves package `file` as the App's only one in `dir`, and the assets that
+/// are `running` (its own among them), once the package passed: one the
+/// store refuses costs no build cached before it. The App and its widgets
+/// open apart, so an engine may still run another build.
+fn prune(dir: &Path, file: &Path, running: &[Arc<PathBuf>]) {
     let entries = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten();
     for old in entries(dir).map(|entry| entry.path()) {
         if old != file && old.is_file() {
@@ -274,7 +305,7 @@ fn prune(dir: &Path, file: &Path, assets: &Path) {
     // `assets/<NSH app id>/<package hash>/`, one for each package.
     for app in entries(&dir.join("assets")).map(|entry| entry.path()) {
         for old in entries(&app).map(|entry| entry.path()) {
-            if !assets.starts_with(&old) {
+            if !running.iter().any(|assets| assets.starts_with(&old)) {
                 let _ = std::fs::remove_dir_all(old);
             }
         }
@@ -342,6 +373,8 @@ mod tests {
         archived: bool,
         /// The package is larger than this app takes: the App it is of.
         too_large: Mutex<Option<&'static str>>,
+        /// How often the trust material was asked for.
+        trusted: Mutex<u32>,
     }
 
     impl AppSource for Fake {
@@ -352,6 +385,8 @@ mod tests {
             })
         }
         async fn runtime_trust(&self) -> Result<RuntimeTrust, String> {
+            *self.trusted.lock().unwrap() += 1;
+            tokio::task::yield_now().await;
             Ok(self.keys.trust(None))
         }
         async fn download(
@@ -426,6 +461,7 @@ mod tests {
             deployment: "d1".into(),
             archived: false,
             too_large: Mutex::new(None),
+            trusted: Mutex::new(0),
         };
         let opened = block(packages.open(APP, &description(Some("d1"), Some(4)), &fake)).unwrap();
         assert_eq!(opened.loaded.app.build, 4);
@@ -598,6 +634,7 @@ mod tests {
             deployment: "d1".into(),
             archived: false,
             too_large: Mutex::new(None),
+            trusted: Mutex::new(0),
         };
         let open = |build| block(packages.open(APP, &description(Some("d1"), Some(build)), &fake));
         let old = open(4).unwrap().loaded.assets;
@@ -635,6 +672,44 @@ mod tests {
         assert_eq!(kept, ["6.nshpkg", "assets"]);
     }
 
+    /// A Desk opens many widgets of one App at once, and beside the App:
+    /// they share the trust material asked for since they came, and a build
+    /// an engine still runs keeps its assets as a newer one opens.
+    #[test]
+    fn opens_at_once_share_the_trust_request_and_a_running_build_keeps_its_assets() {
+        let dir = tempfile::tempdir().unwrap();
+        let packages = cache(dir.path());
+        let keys = Keys::new();
+        let package = |build| (keys.package(&nsh_app_id(APP), "1", build, json!({})), build);
+        let (first, second) = (package(4), package(5));
+        let fake = Fake {
+            keys,
+            package: Mutex::new(first),
+            downloads: Mutex::new(0),
+            deployment: "d1".into(),
+            archived: false,
+            too_large: Mutex::new(None),
+            trusted: Mutex::new(0),
+        };
+        let four = description(Some("d1"), Some(4));
+        let open = || packages.open(APP, &four, &fake);
+        let (one, two, three, _) = block(async { tokio::join!(open(), open(), open(), open()) });
+        assert_eq!(*fake.trusted.lock().unwrap(), 2);
+        assert_eq!(*fake.downloads.lock().unwrap(), 1);
+        drop((two, three));
+
+        let running = one.unwrap();
+        *fake.package.lock().unwrap() = second;
+        let five = description(Some("d1"), Some(5));
+        let open = || block(packages.open(APP, &five, &fake)).unwrap();
+        let newer = open();
+        assert!(running.loaded.assets.exists() && newer.loaded.assets.exists());
+        let old = running.loaded.assets.clone();
+        drop(running);
+        open();
+        assert!(!old.exists() && newer.loaded.assets.exists());
+    }
+
     /// An App redeployed and archived while its package downloads does not
     /// open: the description that counts is the package's deployment's.
     #[test]
@@ -650,6 +725,7 @@ mod tests {
             deployment: "d2".into(),
             archived: true,
             too_large: Mutex::new(None),
+            trusted: Mutex::new(0),
         };
         let open = |fake: &Fake| {
             block(packages.open(APP, &description(Some("d1"), Some(3)), fake))

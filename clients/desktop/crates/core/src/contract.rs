@@ -27,6 +27,12 @@ pub const APPS_OPEN: &str = "hatch.host.apps.open";
 pub const APPS_ATTACH: &str = "hatch.host.apps.attach";
 pub const APPS_CLOSE: &str = "hatch.host.apps.close";
 pub const APPS_CLOSED: &str = "hatch.host.apps.closed";
+pub const APPS_NAVIGATE: &str = "hatch.host.apps.navigate";
+pub const WIDGETS_UNITS: &str = "hatch.host.widgets.units";
+pub const WIDGETS_REFRESH: &str = "hatch.host.widgets.refresh";
+pub const WIDGETS_STARTED: &str = "hatch.host.widgets.started";
+pub const WIDGETS_REFRESHABLE: &str = "hatch.host.widgets.refreshable";
+pub const WIDGETS_REFRESHED: &str = "hatch.host.widgets.refreshed";
 pub const LINK_OPEN: &str = "hatch.host.link.open";
 
 /// `@hatch/ui`'s own calls (not versioned), which every engine may make.
@@ -68,7 +74,7 @@ pub const PICKER_HANDLED: [&str; 13] = [
 /// The calls the host answers for a signed-in engine, as above. The App
 /// calls are refused where the host runs no Apps (it lists them in `hello`
 /// only where it does).
-pub const SIGNED_IN_HANDLED: [&str; 15] = [
+pub const SIGNED_IN_HANDLED: [&str; 17] = [
     HELLO,
     SESSION_GET,
     SESSION_EXPIRED,
@@ -84,6 +90,8 @@ pub const SIGNED_IN_HANDLED: [&str; 15] = [
     APPS_OPEN,
     APPS_ATTACH,
     APPS_CLOSE,
+    WIDGETS_UNITS,
+    WIDGETS_REFRESH,
 ];
 
 /// The optional capabilities (`hello`'s `capabilities`) of the picker engine.
@@ -100,6 +108,10 @@ pub const SIGNED_IN_CAPABILITIES: [&str; 5] = [
 
 /// The capabilities a signed-in engine gets where the host runs Apps.
 pub const APPS_CAPABILITIES: [&str; 3] = ["apps.open", "apps.attach", "apps.close"];
+
+/// The capability a signed-in engine gets where the host runs native Apps:
+/// it runs their Desk widgets too (1.2).
+pub const WIDGETS_CAPABILITY: &str = "widgets";
 
 /// The capability a signed-in engine gets where the system hands the app
 /// `hatch:` links.

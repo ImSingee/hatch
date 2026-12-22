@@ -14,6 +14,7 @@
 
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::catalog::{self, NativeGrants};
@@ -30,10 +31,30 @@ const MAX_SLUG_LENGTH: usize = 64;
 const DATA_DEPLOYMENT_HEADER: &str = "x-hatch-data-deployment";
 const NATIVE_PREFIX: &str = "hatch.native.";
 
+/// The longest route `hatch.nav.open` passes on, in UTF-16 units: the
+/// platform UI drops an `apps.navigate` with a longer one.
+const MAX_NAVIGATE_ROUTE: usize = 2048;
+/// The longest refresh id a widget answers ([`WidgetReport::Refreshed`]).
+pub const MAX_REQUEST_ID: usize = 200;
+
 /// Events the host sends a native App.
 pub const THEME_EVENT: &str = "hatch.theme";
 pub const VISIBILITY_EVENT: &str = "hatch.visibility";
 pub const UPDATE_EVENT: &str = "hatch.update";
+/// Events the host sends a Desk widget's engine.
+pub const WIDGET_UNITS_EVENT: &str = "hatch.widget.units";
+pub const WIDGET_REFRESH_EVENT: &str = "hatch.widget.refresh";
+
+/// What a Desk widget's engine says, for the `widgets.*` events (1.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WidgetReport {
+    /// Its entry module ran.
+    Started,
+    /// `hatch.widget.refreshable`.
+    Refreshable(bool),
+    /// `hatch.widget.refreshed`.
+    Refreshed { request_id: String, ok: bool },
+}
 
 /// The App a session runs: what every request of its bridge is scoped to,
 /// and the native capabilities it holds.
@@ -42,6 +63,8 @@ pub struct AppScope {
     pub app_id: String,
     pub deployment_id: String,
     pub native_grants: NativeGrants,
+    /// Whether the session runs one of the App's Desk widgets.
+    pub widget: bool,
 }
 
 /// An answer that never reached the network.
@@ -100,6 +123,10 @@ pub enum Planned {
     Answer(Value),
     /// The current theme (`hatch.theme.get`).
     Theme,
+    /// The platform UI opens another App (`hatch.nav.open`).
+    Navigate { slug: String, route: String },
+    /// What a widget posted.
+    Report(WidgetReport),
     /// A request to the instance.
     Instance(InstanceRequest),
 }
@@ -147,7 +174,16 @@ impl AppScope {
             app_id: app_id.to_owned(),
             deployment_id: deployment_id.to_owned(),
             native_grants,
+            widget: false,
         })
+    }
+
+    /// The scope of an engine that runs one of the App's Desk widgets.
+    pub fn for_widget(self) -> Self {
+        Self {
+            widget: true,
+            ..self
+        }
     }
 
     fn base(&self) -> String {
@@ -197,23 +233,54 @@ impl AppScope {
                     "hatch.nav.setRoute needs { route }: a fragment without \"#\".",
                 )),
             },
-            // Opening another App goes through the platform UI
-            // (`apps.navigate`, contract 1.2), which this host does not
-            // serve yet.
-            "hatch.nav.open" => match (input.get("slug"), input.get("route")) {
-                (Some(Value::String(slug)), None | Some(Value::Null) | Some(Value::String(_)))
-                    if is_slug(slug) =>
-                {
-                    Err(Refusal::new(
-                        "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
-                        "Opening another App is not available in this app yet.",
-                    ))
+            // The platform UI opens the App (`apps.navigate`, 1.2).
+            "hatch.nav.open" => {
+                let route = match input.get("route") {
+                    None | Some(Value::Null) => Some(""),
+                    Some(route) => route.as_str(),
+                };
+                match (input.get("slug").and_then(Value::as_str), route) {
+                    (Some(slug), Some(route))
+                        if is_slug(slug) && route.encode_utf16().count() <= MAX_NAVIGATE_ROUTE =>
+                    {
+                        Ok(Planned::Navigate {
+                            slug: slug.to_owned(),
+                            route: route.to_owned(),
+                        })
+                    }
+                    _ => Err(Refusal::new(
+                        "invalid_argument",
+                        format!(
+                            "hatch.nav.open needs {{ slug, route? }}, the route at most {MAX_NAVIGATE_ROUTE} characters."
+                        ),
+                    )),
                 }
-                _ => Err(Refusal::new(
-                    "invalid_argument",
-                    "hatch.nav.open needs { slug, route? }.",
-                )),
-            },
+            }
+            "hatch.widget.refreshable" if self.widget => {
+                match input.get("supported").and_then(Value::as_bool) {
+                    Some(supported) => Ok(Planned::Report(WidgetReport::Refreshable(supported))),
+                    None => Err(Refusal::new(
+                        "invalid_argument",
+                        "hatch.widget.refreshable needs { supported }.",
+                    )),
+                }
+            }
+            "hatch.widget.refreshed" if self.widget => {
+                let request_id = input
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .filter(|id| (1..=MAX_REQUEST_ID).contains(&id.len()));
+                match (request_id, input.get("ok").and_then(Value::as_bool)) {
+                    (Some(request_id), Some(ok)) => Ok(Planned::Report(WidgetReport::Refreshed {
+                        request_id: request_id.to_owned(),
+                        ok,
+                    })),
+                    _ => Err(Refusal::new(
+                        "invalid_argument",
+                        "hatch.widget.refreshed needs { requestId, ok }.",
+                    )),
+                }
+            }
             "hatch.native.supports" => Ok(Planned::Answer(catalog::supports(&self.native_grants))),
             _ if name.starts_with(NATIVE_PREFIX) => Err(self.native(name)),
             _ => Err(Refusal::new(
@@ -436,6 +503,11 @@ pub trait BridgeShell: Send + Sync {
     fn unauthorized(&self);
     /// The Data API says the deployment is no longer live (HTTP 409).
     fn deployment_stale(&self);
+    /// The App asked to open the App `slug` at `route`; `false` when its
+    /// session ended.
+    fn navigate(&self, slug: &str, route: &str) -> bool;
+    /// What the session's widget says of itself.
+    fn report(&self, report: WidgetReport);
 }
 
 /// One native session's bridge: its calls, scoped to its App, on the
@@ -448,6 +520,8 @@ pub struct Bridge {
     runtime: tokio::runtime::Handle,
     /// Holds the session weakly: a bridge outlives nothing.
     shell: Arc<dyn BridgeShell>,
+    /// Its widget has reported [`WidgetReport::Started`].
+    started: AtomicBool,
 }
 
 impl Bridge {
@@ -466,6 +540,7 @@ impl Bridge {
             http,
             runtime,
             shell,
+            started: AtomicBool::new(false),
         })
     }
 
@@ -474,12 +549,33 @@ impl Bridge {
         match self.scope.plan(name, args) {
             Err(refusal) => reply(refusal.envelope()),
             Ok(Planned::Answer(answer)) => reply(answer),
-            Ok(Planned::Theme) => self.shell.theme(Box::new(move |theme| {
-                reply(match theme {
-                    Some(theme) => json!({ "ok": true, "theme": theme }),
-                    None => Refusal::new("unavailable", "The theme could not be read.").envelope(),
-                })
-            })),
+            Ok(Planned::Theme) => {
+                // `@hatch/ui` reads the theme before it draws anything, on
+                // every surface: a widget's first read says its module ran
+                // (NSH has no hook for that).
+                if self.scope.widget && !self.started.swap(true, Ordering::SeqCst) {
+                    self.shell.report(WidgetReport::Started);
+                }
+                self.shell.theme(Box::new(move |theme| {
+                    reply(match theme {
+                        Some(theme) => json!({ "ok": true, "theme": theme }),
+                        None => {
+                            Refusal::new("unavailable", "The theme could not be read.").envelope()
+                        }
+                    })
+                }));
+            }
+            Ok(Planned::Navigate { slug, route }) => {
+                reply(if self.shell.navigate(&slug, &route) {
+                    json!({ "ok": true })
+                } else {
+                    Refusal::new("unavailable", "The App's session ended.").envelope()
+                });
+            }
+            Ok(Planned::Report(report)) => {
+                self.shell.report(report);
+                reply(json!({}));
+            }
             Ok(Planned::Instance(request)) => {
                 let bridge = self.clone();
                 self.runtime.spawn(async move {
@@ -728,6 +824,10 @@ mod tests {
             fn theme(&self, _: Box<dyn FnOnce(Option<Value>) + Send>) {}
             fn unauthorized(&self) {}
             fn deployment_stale(&self) {}
+            fn navigate(&self, _: &str, _: &str) -> bool {
+                false
+            }
+            fn report(&self, _: WidgetReport) {}
         }
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let stub = StubInstance::start();

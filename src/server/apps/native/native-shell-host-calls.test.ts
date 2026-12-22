@@ -16,6 +16,10 @@ import { NATIVE_HOST_CALLS } from './nsh-config';
 
 const native = new URL('../../../../mobile/native/', import.meta.url);
 const desktop = new URL('../../../../desktop/src-tauri/src/', import.meta.url);
+const nshDesktop = new URL(
+  '../../../../clients/desktop/crates/core/src/apps/',
+  import.meta.url,
+);
 
 /**
  * Every item of the list from `start` to the first `end` after it, which
@@ -112,6 +116,30 @@ describe('phone runtime host calls', () => {
         ')',
       ),
     ).toEqual([...NATIVE_HOST_CALLS]);
+  });
+});
+
+describe('NSH desktop host calls', () => {
+  const catalog = 'catalog.rs';
+
+  it('grants Apps and widget engines exactly the platform lists', () => {
+    expect(
+      namesIn(catalog, 'pub const HOST_CALLS: [&str; 9] = [', '];', nshDesktop),
+    ).toEqual([...NATIVE_HOST_CALLS]);
+    expect(
+      namesIn(
+        catalog,
+        'pub const WIDGET_HOST_CALLS: [&str; 2] = [',
+        '];',
+        nshDesktop,
+      ),
+    ).toEqual([...NATIVE_WIDGET_HOST_CALLS]);
+  });
+
+  it('knows the platform catalog', () => {
+    expect(
+      namesIn(catalog, 'pub const IDS: [&str; 11] = [', '];', nshDesktop),
+    ).toEqual([...NATIVE_CAPABILITY_IDS]);
   });
 });
 

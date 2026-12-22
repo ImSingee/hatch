@@ -12,8 +12,11 @@
 mod links;
 pub use links::{Agreed, Question};
 
+use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
 use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Runner};
-use crate::apps::{OpenFailure, OpenRequest, data as app_data, packages::AppPackages};
+use crate::apps::{
+    OpenFailure, OpenRequest, Runtime, WidgetUnits, data as app_data, packages::AppPackages,
+};
 use crate::contract::*;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
 use crate::origin::instance_origin;
@@ -743,6 +746,10 @@ impl<S: Shell> Host<S> {
                 }
                 reply(Ok(Value::Null));
             }
+            (WIDGETS_UNITS | WIDGETS_REFRESH, Role::SignedIn { .. }) => {
+                self.widgets_post(engine, name, &data);
+                reply(Ok(Value::Null));
+            }
             (SIGN_IN_BEGIN, _) => self.begin_sign_in(engine, data, reply),
             (SIGN_IN_CANCEL, _) => {
                 reply(Ok(Value::Null));
@@ -759,8 +766,13 @@ impl<S: Shell> Host<S> {
             Role::Picker => PICKER_CAPABILITIES.to_vec(),
             Role::SignedIn { .. } => SIGNED_IN_CAPABILITIES.to_vec(),
         };
-        if matches!(role, Role::SignedIn { .. }) && self.apps.get().is_some() {
+        if matches!(role, Role::SignedIn { .. })
+            && let Some(apps) = self.apps.get()
+        {
             capabilities.extend(APPS_CAPABILITIES);
+            if apps.runner.runtimes().contains(&Runtime::Native) {
+                capabilities.push(WIDGETS_CAPABILITY);
+            }
         }
         if matches!(role, Role::SignedIn { .. }) && self.info.links {
             capabilities.push(LINKS_CAPABILITY);
@@ -1126,6 +1138,28 @@ impl<S: Shell> Host<S> {
             view,
             Box::new(move |attached| reply(Ok(json!({ "attached": attached })))),
         );
+    }
+
+    /// `widgets.units` and `widgets.refresh`, posts: one that names no
+    /// running widget session changes nothing.
+    fn widgets_post(&self, engine: EngineId, name: &str, data: &Value) {
+        let (Some(sessions), Some(session)) = (
+            self.apps_of(engine),
+            data.get("sessionId").and_then(Value::as_str),
+        ) else {
+            return;
+        };
+        if name == WIDGETS_UNITS {
+            if let Some(units) = data.get("units").and_then(WidgetUnits::read) {
+                sessions.widget_units(session, units);
+            }
+        } else if let Some(id) = data
+            .get("requestId")
+            .and_then(Value::as_str)
+            .filter(|id| (1..=MAX_REQUEST_ID).contains(&id.len()))
+        {
+            sessions.widget_refresh(session, id);
+        }
     }
 
     /// The platform ended App session `session` itself (its page crashed,
@@ -1750,6 +1784,34 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
             Some(host) => host.theme_of(self.origin.clone(), reply),
             None => reply(None),
         }
+    }
+
+    fn navigate(&self, session: &str, slug: &str, route: &str) {
+        if let Some(host) = self.host.upgrade() {
+            host.shell.send(
+                self.engine,
+                APPS_NAVIGATE,
+                json!({ "sessionId": session, "slug": slug, "route": route }),
+            );
+        }
+    }
+
+    fn widget(&self, session: &str, report: WidgetReport) {
+        let Some(host) = self.host.upgrade() else {
+            return;
+        };
+        let (event, data) = match report {
+            WidgetReport::Started => (WIDGETS_STARTED, json!({ "sessionId": session })),
+            WidgetReport::Refreshable(supported) => (
+                WIDGETS_REFRESHABLE,
+                json!({ "sessionId": session, "supported": supported }),
+            ),
+            WidgetReport::Refreshed { request_id, ok } => (
+                WIDGETS_REFRESHED,
+                json!({ "sessionId": session, "requestId": request_id, "ok": ok }),
+            ),
+        };
+        host.shell.send(self.engine, event, data);
     }
 
     /// An App's call was refused with 401: the session ended, as when the

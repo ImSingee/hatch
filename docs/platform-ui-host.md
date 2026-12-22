@@ -14,8 +14,8 @@ The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
 session check, `url.open`, `theme.changed`, `language.changed` and
 `instances.choose`, answers `@hatch/ui`'s own `hatch.theme.get` and
 `hatch.nav.*` on every engine (as iOS does), and runs the instance's
-package, Apps (1.1) and `links` (1.6) on macOS so far; the Desk's widgets
-and the rest of 1.1 to 1.7 come in later changes, and it lists what it
+package, Apps (1.1), the Desk's widgets (1.2) and `links` (1.6) on macOS so
+far; the rest of 1.1 to 1.7 comes in later changes, and it lists what it
 serves in `hello`'s capabilities.
 
 This document is the contract for anyone writing a host. The types and
@@ -630,7 +630,20 @@ gets a 96 MB JS heap, a channel that answers only the App's bridge, and
 the account named by its user id's SHA-256). It takes no package larger than 64
 MiB, as Android does: the open answers `incompatible_package` as soon as the
 package's description says its size, and that build is not downloaded again. The
-builds cached before a new one are deleted only once that one passed.
+builds cached before a new one are deleted only once that one passed, and the
+assets of one an engine still runs only at a later open, once it stopped.
+
+It runs `native` widgets on macOS as the iOS host does: an engine of their own
+each, with a 32 MB heap and a `Storage` per placement
+(`accounts/<account>/.widgets/<App id>/<placement>`, beside the Apps' and moved
+aside with them at a sign-out), up to 12 at once apart from the Apps' limit
+(`too_many` past them, counting widgets still starting), never evicted and never
+ended by the background minutes; `widgets.started` when a widget first reads the
+theme; `apps.navigate` for a `native` App's or widget's `hatch.nav.open`;
+`unsupported_runtime` for a `web` App's widget surface. The widgets a Desk opens
+at once share the requests for the trust material, those of one App too. Its
+`apps.open` answers `not_found` for a widget surface without a placement of a
+plain name and units on the grid.
 
 A `web` App gets a `WKWebView` with a store nothing keeps
 (`nonPersistentDataStore`), signs in with a handoff of its own (it POSTs the

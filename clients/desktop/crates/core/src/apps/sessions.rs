@@ -3,6 +3,11 @@
 //! place or an App waited off screen long enough, and what each is made of.
 //! The platform layer ([`Runner`]) runs and shows them; every session ends
 //! with the engine that opened it ([`AppSessions::end_all`]).
+//!
+//! The Desk's widgets (1.2) run as sessions of their own, one per placement,
+//! counted apart from the Apps: the UI runs them only while the Desk shows,
+//! so none takes an App's place or waits off screen, and they end only when
+//! the UI closes them or the engine stops.
 
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -12,15 +17,23 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Instant;
 use tokio::sync::Notify;
 
-use super::bridge::{AppScope, Bridge, BridgeShell, THEME_EVENT, UPDATE_EVENT, VISIBILITY_EVENT};
+use super::bridge::{
+    AppScope, Bridge, BridgeShell, THEME_EVENT, UPDATE_EVENT, VISIBILITY_EVENT,
+    WIDGET_REFRESH_EVENT, WIDGET_UNITS_EVENT, WidgetReport,
+};
 use super::ledger::{LIMIT, RunLedger};
-use super::packages::{AppPackages, InstanceAppSource, describe};
+use super::packages::{AppPackages, InUse, InstanceAppSource, describe};
 use super::web::{WebHandoff, app_page};
-use super::{OpenFailure, OpenRequest, Runtime, catalog, nsh_app_id};
+use super::{OpenFailure, OpenRequest, Runtime, WidgetUnits, catalog, data, nsh_app_id};
 use crate::instance::Instances;
 
 /// The JS heap of an App's engine, as on iOS (`EngineSetup`).
 pub const NATIVE_HEAP_BYTES: usize = 96 * 1024 * 1024;
+/// The JS heap of a widget's engine: a Desk runs up to [`WIDGET_LIMIT`].
+pub const WIDGET_HEAP_BYTES: usize = 32 * 1024 * 1024;
+
+/// The most widget sessions that run at once, those starting among them.
+pub const WIDGET_LIMIT: usize = 12;
 
 /// How long a runner has to start a session once its package or handoff
 /// is in hand (a web App's page to load): within the two minutes the UI
@@ -71,9 +84,12 @@ pub struct NativeStart {
     pub loaded: nsh_engine::LoadedPackage,
     /// NSH's capabilities JSON ([`catalog::grant`]).
     pub grant: Value,
-    /// `host.params`: `platform`, `route`, `packageBuild`.
+    /// The calls its bridge answers ([`catalog::host_calls`]).
+    pub calls: Vec<&'static str>,
+    /// `host.params`: `platform`, `route`, `packageBuild`, and a widget's
+    /// `surface` and `units`.
     pub params: Map<String, Value>,
-    /// The App's own storage (NSH's data directory).
+    /// The App's or the placement's own storage (NSH's data directory).
     pub storage: PathBuf,
     /// Where its engine keeps caches (downloaded images).
     pub cache: PathBuf,
@@ -128,13 +144,18 @@ pub trait AccountEvents: Send + Sync + 'static {
     fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>);
     /// The instance refused the session.
     fn unauthorized(&self);
+    /// `session`'s App asked to open the App `slug` (`apps.navigate`).
+    fn navigate(&self, session: &str, slug: &str, route: &str);
+    /// What a widget session says (`widgets.*`).
+    fn widget(&self, session: &str, report: WidgetReport);
 }
 
 /// The signed-in account the sessions run for.
 pub struct Account {
     pub origin: String,
     pub token: String,
-    /// The account's App storage on this instance: `<App id>/` each.
+    /// The account's App storage on this instance: `<App id>/` each, and
+    /// the widgets' ([`data::WIDGETS`]).
     pub storage: PathBuf,
     /// The engines' caches.
     pub cache: PathBuf,
@@ -142,9 +163,37 @@ pub struct Account {
     pub platform: String,
 }
 
-struct Running {
+/// What runs in one session at a time: an App, or one Desk placement of
+/// one of its widgets.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Runs {
     app_id: String,
+    /// The widget's id in the App's manifest, and the placement.
+    widget: Option<(String, String)>,
+}
+
+impl Runs {
+    fn of(request: &OpenRequest) -> Self {
+        Self {
+            app_id: request.app_id.clone(),
+            widget: request
+                .widget
+                .as_ref()
+                .map(|w| (w.widget_id.clone(), w.instance_id.clone())),
+        }
+    }
+
+    /// The App it takes a place as in the ledger; a widget takes none.
+    fn app(&self) -> Option<&str> {
+        self.widget.is_none().then_some(&*self.app_id)
+    }
+}
+
+struct Running {
+    runs: Runs,
     runtime: Runtime,
+    /// A native session's package assets, kept while it runs.
+    _assets: Option<InUse>,
     /// The live build a native session runs.
     build: Option<u64>,
     /// False until its start ended well.
@@ -154,23 +203,23 @@ struct Running {
 /// An open's result, once it has one.
 type Opening = tokio::sync::watch::Receiver<Option<Result<String, OpenFailure>>>;
 
-/// The open under way for an App, which later opens of it share: listed
-/// until this drops.
+/// The open under way for an App or a widget, which later opens of it
+/// share: listed until this drops.
 struct Shared<'a> {
     sessions: &'a AppSessions,
-    app_id: &'a str,
+    runs: &'a Runs,
 }
 
 impl Drop for Shared<'_> {
     fn drop(&mut self) {
-        self.sessions.state().opening.remove(self.app_id);
+        self.sessions.state().opening.remove(self.runs);
     }
 }
 
 struct State {
     running: HashMap<String, Running>,
-    /// The Apps being opened, by App id.
-    opening: HashMap<String, Opening>,
+    /// The Apps and widgets being opened.
+    opening: HashMap<Runs, Opening>,
     /// The Apps that started, and which of them goes first.
     ledger: RunLedger,
     visible: HashSet<String>,
@@ -206,12 +255,44 @@ fn random_suffix() -> String {
 }
 
 impl State {
-    /// The session `app_id` runs.
-    fn session_of(&self, app_id: &str) -> Option<String> {
+    /// The session `runs` runs in.
+    fn session_of(&self, runs: &Runs) -> Option<String> {
         self.running
             .iter()
-            .find(|(_, r)| r.app_id == app_id && r.started)
+            .find(|(_, r)| r.runs == *runs && r.started)
             .map(|(id, _)| id.clone())
+    }
+
+    /// The widgets that run or are being opened.
+    fn widgets(&self) -> usize {
+        let opening = self.opening.keys();
+        let running = self.running.values().map(|r| &r.runs);
+        opening
+            .chain(running.filter(|runs| !self.opening.contains_key(runs)))
+            .filter(|runs| runs.widget.is_some())
+            .count()
+    }
+
+    /// Takes `session` off the list, and its App from the ledger.
+    fn remove(&mut self, session: &str) -> bool {
+        let removed = self.running.remove(session);
+        if let Some(app) = removed.as_ref().and_then(|r| r.runs.app()) {
+            self.ledger.stop(app);
+        }
+        removed.is_some()
+    }
+
+    /// The sessions of the Apps in `apps`, none of their widgets'.
+    fn sessions_of(&self, apps: &[String]) -> Vec<String> {
+        self.running
+            .iter()
+            .filter(|(_, r)| {
+                r.runs
+                    .app()
+                    .is_some_and(|app| apps.iter().any(|a| a == app))
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
     }
 }
 
@@ -284,23 +365,31 @@ impl AppSessions {
         if self.is_ended() {
             return Err(OpenFailure::signed_out());
         }
-        if request.surface != "app" {
+        if request.surface != "app" && request.widget.is_none() {
             return Err(OpenFailure::new(
                 OpenFailure::UNSUPPORTED_RUNTIME,
-                "This app does not show widgets yet.",
+                format!("This app shows no {} surface.", request.surface),
             ));
         }
-        // Open is idempotent: the App's running session, or the start of
-        // it under way.
+        let runs = Runs::of(&request);
+        // Open is idempotent: the running session, or the start of it under
+        // way. A widget is admitted as it is asked for: of a Desk that
+        // opens more than the limit at once, the extra ones are refused.
         let (opened, shared) = tokio::sync::watch::channel(None);
         let under_way = {
             let mut state = self.state();
-            if let Some(session) = state.session_of(&request.app_id) {
+            if let Some(session) = state.session_of(&runs) {
                 return Ok(session);
             }
-            let under_way = state.opening.get(&request.app_id).cloned();
+            let under_way = state.opening.get(&runs).cloned();
             if under_way.is_none() {
-                state.opening.insert(request.app_id.clone(), shared);
+                if runs.widget.is_some() && state.widgets() >= WIDGET_LIMIT {
+                    return Err(OpenFailure::new(
+                        OpenFailure::TOO_MANY,
+                        "Too many widgets run at once.",
+                    ));
+                }
+                state.opening.insert(runs.clone(), shared);
             }
             under_way
         };
@@ -316,9 +405,9 @@ impl AppSessions {
         }
         let listed = Shared {
             sessions: self,
-            app_id: &request.app_id,
+            runs: &runs,
         };
-        let result = self.start_session(&request).await;
+        let result = self.start_session(&request, &runs).await;
         // Off the list first: an open that comes now finds the session, or
         // starts anew.
         drop(listed);
@@ -326,8 +415,12 @@ impl AppSessions {
         result
     }
 
-    /// Starts a session of the App `request` names.
-    async fn start_session(self: &Arc<Self>, request: &OpenRequest) -> Result<String, OpenFailure> {
+    /// Starts a session of the App or widget `request` names.
+    async fn start_session(
+        self: &Arc<Self>,
+        request: &OpenRequest,
+        runs: &Runs,
+    ) -> Result<String, OpenFailure> {
         let (origin, token) = (&self.account.origin, &self.account.token);
         let app = describe(&self.instances, origin, token, &request.app_id).await?;
         if app.app_id != request.app_id {
@@ -343,7 +436,12 @@ impl AppSessions {
                 "This app cannot show this App's frontend.",
             ));
         }
+        let widget = request.widget.as_ref();
         match runtime {
+            Runtime::Web if widget.is_some() => Err(OpenFailure::new(
+                OpenFailure::UNSUPPORTED_RUNTIME,
+                "The platform UI shows a web App's widget itself.",
+            )),
             Runtime::Native => {
                 let source = InstanceAppSource {
                     instances: &self.instances,
@@ -357,8 +455,13 @@ impl AppSessions {
                     .ok_or_else(|| {
                         OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id.")
                     })?;
+                let scope = match widget {
+                    Some(_) => scope.for_widget(),
+                    None => scope,
+                };
                 let build = opened.loaded.app.build;
-                let session = self.reserve(&live.app_id, Runtime::Native, Some(build))?;
+                let native = Some((build, opened.in_use));
+                let session = self.reserve(runs, Runtime::Native, native)?;
                 let _starting = Starting(self);
                 let shell: Arc<dyn BridgeShell> = Arc::new(SessionShell {
                     sessions: Arc::downgrade(self),
@@ -376,18 +479,33 @@ impl AppSessions {
                 );
                 let mut params = Map::new();
                 params.insert("platform".into(), json!(self.account.platform));
-                params.insert("route".into(), json!(request.route));
                 params.insert("packageBuild".into(), json!(build));
+                let (route, storage, heap_bytes) = match widget {
+                    None => (
+                        request.route.as_str(),
+                        self.account.storage.join(&live.app_id),
+                        NATIVE_HEAP_BYTES,
+                    ),
+                    Some(widget) => {
+                        params.insert("surface".into(), json!(request.surface));
+                        params.insert("units".into(), widget.units.json());
+                        let widgets = self.account.storage.join(data::WIDGETS);
+                        let storage = widgets.join(&live.app_id).join(&widget.instance_id);
+                        ("", storage, WIDGET_HEAP_BYTES)
+                    }
+                };
+                params.insert("route".into(), json!(route));
                 let start = NativeStart {
                     session: session.clone(),
                     nsh_app_id: nsh_app_id(&live.app_id),
                     name: request.name.clone().unwrap_or(live.name.clone()),
                     loaded: opened.loaded,
-                    grant: catalog::grant(&live.native_grants),
+                    grant: catalog::grant(&live.native_grants, widget.is_some()),
+                    calls: catalog::host_calls(widget.is_some()).collect(),
                     params,
-                    storage: self.account.storage.join(&live.app_id),
+                    storage,
                     cache: self.account.cache.clone(),
-                    heap_bytes: NATIVE_HEAP_BYTES,
+                    heap_bytes,
                     bridge,
                 };
                 let (tx, rx) = tokio::sync::oneshot::channel();
@@ -415,7 +533,7 @@ impl AppSessions {
                         .ok_or_else(|| {
                             OpenFailure::new(OpenFailure::NOT_FOUND, "The App has no plain slug.")
                         })?;
-                let session = self.reserve(&app.app_id, Runtime::Web, None)?;
+                let session = self.reserve(runs, Runtime::Web, None)?;
                 let _starting = Starting(self);
                 let start = WebStart {
                     session: session.clone(),
@@ -437,13 +555,13 @@ impl AppSessions {
         }
     }
 
-    /// Lists a session of `app_id` that is about to start, under a new id.
+    /// Lists a session of `runs` that is about to start, under a new id.
     /// It takes no other App's place until it runs ([`Self::started`]).
     fn reserve(
         &self,
-        app_id: &str,
+        runs: &Runs,
         runtime: Runtime,
-        build: Option<u64>,
+        native: Option<(u64, InUse)>,
     ) -> Result<String, OpenFailure> {
         let mut state = self.state();
         if self.is_ended() {
@@ -452,11 +570,13 @@ impl AppSessions {
         state.next += 1;
         let session = format!("s{}-{}", state.next, random_suffix());
         state.starts += 1;
+        let (build, assets) = native.unzip();
         state.running.insert(
             session.clone(),
             Running {
-                app_id: app_id.to_owned(),
+                runs: runs.clone(),
                 runtime,
+                _assets: assets,
                 build,
                 started: false,
             },
@@ -539,7 +659,7 @@ impl AppSessions {
 
     /// The start of `session` ended with `result`: it runs, unless the
     /// engine signed out or the UI closed it meanwhile. Only an App that
-    /// runs takes a place, and the Apps the limit stops for it end now: a
+    /// runs (never a widget) takes a place, and the Apps the limit stops for it end now: a
     /// start that failed cost no other App its session.
     async fn started(
         &self,
@@ -562,13 +682,11 @@ impl AppSessions {
         let result = match (result, listed) {
             (Ok(()), Some(running)) => {
                 running.started = true;
-                let victims = state.ledger.start(&running.app_id, Instant::now());
-                let evicted: Vec<String> = state
-                    .running
-                    .iter()
-                    .filter(|(_, r)| victims.contains(&r.app_id))
-                    .map(|(id, _)| id.clone())
-                    .collect();
+                let victims = match running.runs.app() {
+                    Some(app) => state.ledger.start(app, Instant::now()),
+                    None => vec![],
+                };
+                let evicted = state.sessions_of(&victims);
                 for id in &evicted {
                     state.running.remove(id);
                 }
@@ -606,16 +724,31 @@ impl AppSessions {
 
     /// `apps.close`: ends a session the UI closed (no `apps.closed`).
     pub fn close(&self, session: &str) {
-        let removed = {
-            let mut state = self.state();
-            let removed = state.running.remove(session);
-            if let Some(running) = &removed {
-                state.ledger.stop(&running.app_id);
-            }
-            removed
-        };
-        if removed.is_some() {
+        let removed = self.state().remove(session);
+        if removed {
             self.runner.stop(session);
+        }
+    }
+
+    /// `widgets.units`: a widget session's card spans `units` now.
+    pub fn widget_units(&self, session: &str, units: WidgetUnits) {
+        self.tell_widget(session, WIDGET_UNITS_EVENT, units.json());
+    }
+
+    /// `widgets.refresh`: the user refreshed a widget session.
+    pub fn widget_refresh(&self, session: &str, request_id: &str) {
+        let data = json!({ "requestId": request_id });
+        self.tell_widget(session, WIDGET_REFRESH_EVENT, data);
+    }
+
+    fn tell_widget(&self, session: &str, event: &str, data: Value) {
+        let runs = self
+            .state()
+            .running
+            .get(session)
+            .is_some_and(|r| r.started && r.runs.widget.is_some());
+        if runs {
+            self.runner.send(session, event, data);
         }
     }
 
@@ -623,15 +756,8 @@ impl AppSessions {
 
     /// The host ends `session` for `reason`, and tells the UI.
     pub fn end(&self, session: &str, reason: Ended) {
-        let removed = {
-            let mut state = self.state();
-            let removed = state.running.remove(session);
-            if let Some(running) = &removed {
-                state.ledger.stop(&running.app_id);
-            }
-            removed
-        };
-        if removed.is_some() {
+        let removed = self.state().remove(session);
+        if removed {
             self.tell_ended(session, reason);
         }
     }
@@ -666,7 +792,7 @@ impl AppSessions {
                 .running
                 .iter()
                 .filter(|(id, _)| sessions.contains(*id))
-                .map(|(_, r)| r.app_id.clone())
+                .filter_map(|(_, r)| r.runs.app().map(str::to_owned))
                 .collect();
             state.ledger.set_visible(&apps, Instant::now());
             let changed = state
@@ -734,13 +860,7 @@ impl AppSessions {
             let (expired, next) = {
                 let mut state = this.state();
                 let (apps, next) = state.ledger.stop_waiting(Instant::now());
-                let expired: Vec<String> = state
-                    .running
-                    .iter()
-                    .filter(|(_, r)| apps.contains(&r.app_id))
-                    .map(|(id, _)| id.clone())
-                    .collect();
-                (expired, next)
+                (state.sessions_of(&apps), next)
             };
             for session in expired {
                 this.end(&session, Ended::Closed);
@@ -768,6 +888,21 @@ struct SessionShell {
     build: u64,
 }
 
+impl SessionShell {
+    /// Runs `tell` while the session is listed, whether or not its open has
+    /// answered yet; `false` once it ended.
+    fn tell(&self, tell: impl FnOnce(&AppSessions)) -> bool {
+        let Some(sessions) = self.sessions.upgrade() else {
+            return false;
+        };
+        let listed = sessions.state().running.contains_key(&self.session);
+        if listed {
+            tell(&sessions);
+        }
+        listed
+    }
+}
+
 impl BridgeShell for SessionShell {
     fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
         match self.sessions.upgrade() {
@@ -780,6 +915,14 @@ impl BridgeShell for SessionShell {
         if let Some(sessions) = self.sessions.upgrade() {
             sessions.events.unauthorized();
         }
+    }
+
+    fn navigate(&self, slug: &str, route: &str) -> bool {
+        self.tell(|sessions| sessions.events.navigate(&self.session, slug, route))
+    }
+
+    fn report(&self, report: WidgetReport) {
+        self.tell(|sessions| sessions.events.widget(&self.session, report));
     }
 
     /// The App hears of a newer build, once one is live.
@@ -826,6 +969,7 @@ mod tests {
     #[derive(Default)]
     struct HeldRunner {
         starts: Mutex<Vec<(String, Started)>>,
+        natives: Mutex<Vec<(NativeStart, Started)>>,
         stopped: Mutex<Vec<String>>,
         drops_settle: AtomicBool,
     }
@@ -837,10 +981,10 @@ mod tests {
             }
         }
         fn runtimes(&self) -> &[Runtime] {
-            &[Runtime::Web]
+            &[Runtime::Web, Runtime::Native]
         }
-        fn start_native(&self, _: NativeStart, _: Started) {
-            unreachable!("a web App")
+        fn start_native(&self, start: NativeStart, started: Started) {
+            self.natives.lock().unwrap().push((start, started));
         }
         fn start_web(&self, start: WebStart, started: Started) {
             self.starts.lock().unwrap().push((start.session, started));
@@ -858,6 +1002,7 @@ mod tests {
     struct Events {
         closed: Mutex<Vec<(String, Ended)>>,
         unauthorized: AtomicBool,
+        reports: Mutex<Vec<(String, WidgetReport)>>,
     }
 
     impl AccountEvents for Events {
@@ -870,6 +1015,11 @@ mod tests {
         }
         fn unauthorized(&self) {
             self.unauthorized.store(true, Ordering::SeqCst);
+        }
+        fn navigate(&self, _: &str, _: &str, _: &str) {}
+        fn widget(&self, session: &str, report: WidgetReport) {
+            let mut reports = self.reports.lock().unwrap();
+            reports.push((session.to_owned(), report));
         }
     }
 
@@ -1023,7 +1173,12 @@ mod tests {
                     } } }),
                 ),
             );
-            let request = OpenRequest::read(&json!({ "appId": id })).unwrap();
+            self.ask(json!({ "appId": id }))
+        }
+
+        /// Asks to open `request`: what the open answers.
+        fn ask(&self, request: Value) -> mpsc::Receiver<Value> {
+            let request = OpenRequest::read(&request).unwrap();
             let (tx, rx) = mpsc::channel();
             let sessions = self.sessions.clone();
             self.runtime.spawn(async move {
@@ -1040,6 +1195,28 @@ mod tests {
                     return start;
                 }
                 assert!(Instant::now() < deadline, "the App did not start");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        /// Asks to open placement `placement` of App `id`'s widget `todo`.
+        fn widget(&self, id: &str, placement: &str) -> mpsc::Receiver<Value> {
+            self.ask(json!({
+                "appId": id, "surface": "widget:todo", "route": "/ignored",
+                "widget": { "instanceId": placement, "units": { "w": 4, "h": 2 } },
+            }))
+        }
+
+        /// Ends the next native start well: what it was given.
+        fn start_native(&self) -> NativeStart {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                let next = self.runner.natives.lock().unwrap().pop();
+                if let Some((start, started)) = next {
+                    started(Ok(()));
+                    return start;
+                }
+                assert!(Instant::now() < deadline, "nothing started");
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
@@ -1170,5 +1347,131 @@ mod tests {
         let again = OpenRequest::read(&json!({ "appId": "notes" })).unwrap();
         let answer = runtime.block_on(sessions.open(again));
         assert_eq!(answer["error"]["code"], OpenFailure::PACKAGE_UNAVAILABLE);
+    }
+
+    /// The Desk's widgets run beside the Apps: one session and one storage
+    /// per placement, a limit of their own, and no end of an App ends one.
+    #[test]
+    fn widgets_run_apart_from_the_apps_and_from_each_other() {
+        let fx = fixture();
+        let keys = crate::trust::tests::Keys::new();
+        keys.serve_app(&fx.stub, "notes", 4);
+        let session = |answer: Value| answer["sessionId"].as_str().expect("runs").to_owned();
+        let opened = fx.ask(json!({ "appId": "notes", "route": "/a" }));
+        let started = fx.start_native();
+        let app = session(answer(&opened));
+        assert_eq!(started.heap_bytes, NATIVE_HEAP_BYTES);
+        assert_eq!(started.params["route"], "/a");
+        assert!(!started.params.contains_key("surface"));
+        assert_eq!(started.calls, catalog::HOST_CALLS);
+        let app_storage = started.storage;
+
+        // As many as run at once, all asked for together.
+        let asked: Vec<_> = (0..WIDGET_LIMIT)
+            .map(|n| fx.widget("notes", &format!("p{n}")))
+            .collect();
+        // The first is asked for twice: the two share one session.
+        let again = fx.widget("notes", "p0");
+        let mut storages = HashSet::new();
+        for _ in 0..WIDGET_LIMIT {
+            let start = fx.start_native();
+            assert_eq!(start.heap_bytes, WIDGET_HEAP_BYTES);
+            assert_eq!(start.params["surface"], "widget:todo");
+            assert_eq!(start.params["units"], json!({ "w": 4, "h": 2 }));
+            assert_eq!(start.params["route"], "");
+            let host = start.grant["host"].as_array().unwrap();
+            for call in catalog::WIDGET_HOST_CALLS {
+                assert!(start.calls.contains(&call) && host.contains(&json!(call)));
+            }
+            storages.insert(start.storage);
+        }
+        assert_eq!(storages.len(), WIDGET_LIMIT);
+        // Inside the account's directory, which a sign-out moves aside.
+        let account = app_storage.parent().unwrap();
+        assert!(storages.iter().all(|s| s.starts_with(account)));
+        assert!(storages.iter().all(|s| !s.starts_with(&app_storage)));
+        let widgets: Vec<String> = asked.iter().map(|rx| session(answer(rx))).collect();
+        assert_eq!(session(answer(&again)), widgets[0]);
+
+        let refused = answer(&fx.widget("notes", "more"));
+        assert_eq!(refused["error"]["code"], OpenFailure::TOO_MANY);
+        // Apps still open, and one that takes another's place, or whose
+        // time off screen ran out, takes no widget with it. A widget on
+        // screen does not put its App there.
+        fx.sessions.set_visible(&widgets.iter().cloned().collect());
+        for n in 1..=LIMIT {
+            let opened = fx.open(&format!("app{n}"));
+            fx.start().1(Ok(()));
+            session(answer(&opened));
+        }
+        assert_eq!(
+            *fx.events.closed.lock().unwrap(),
+            [(app.clone(), Ended::Evicted)]
+        );
+        keys.serve_app(&fx.stub, "notes", 4);
+        let opened = fx.ask(json!({ "appId": "notes" }));
+        fx.start_native();
+        let app = session(answer(&opened));
+        fx.sessions.close(&widgets[0]);
+        assert_eq!(fx.places(&["notes".into()]), ["notes"]);
+        fx.sessions.end(&app, Ended::Closed);
+        let running = fx.sessions.sessions();
+        assert!(widgets[1..].iter().all(|w| running.contains(w)));
+
+        // The one closed left room; opens that fail take none, and a web
+        // App's widget is the platform UI's to show.
+        fx.stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+            Answer::json(
+                200,
+                json!({ "resource": { "view": {
+                    "id": "site", "slug": "site", "name": "Site",
+                    "currentDeploymentId": "d1", "frontend": { "runtime": "web" },
+                } } }),
+            ),
+        );
+        let handoffs = || {
+            let requests = fx.stub.requests();
+            requests
+                .iter()
+                .filter(|r| r.ends_with("CreateHandoff"))
+                .count()
+        };
+        let before = handoffs();
+        for _ in 0..2 {
+            let refused = answer(&fx.widget("site", "web"));
+            assert_eq!(refused["error"]["code"], OpenFailure::UNSUPPORTED_RUNTIME);
+        }
+        assert_eq!(handoffs(), before);
+        keys.serve_app(&fx.stub, "notes", 4);
+        let opened = fx.widget("notes", "more");
+        fx.start_native();
+        session(answer(&opened));
+    }
+
+    /// A widget may say it started before its open has answered: the UI
+    /// keeps what it hears until then.
+    #[test]
+    fn a_widget_that_starts_before_its_open_answers_is_heard() {
+        let fx = fixture();
+        crate::trust::tests::Keys::new().serve_app(&fx.stub, "notes", 4);
+        let opened = fx.widget("notes", "p1");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let (start, started) = loop {
+            if let Some(start) = fx.runner.natives.lock().unwrap().pop() {
+                break start;
+            }
+            assert!(Instant::now() < deadline, "nothing started");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        start
+            .bridge
+            .call("hatch.theme.get", &Value::Null, Box::new(|_| {}));
+        assert_eq!(
+            *fx.events.reports.lock().unwrap(),
+            [(start.session.clone(), WidgetReport::Started)]
+        );
+        started(Ok(()));
+        assert_eq!(answer(&opened)["sessionId"], json!(start.session));
     }
 }
