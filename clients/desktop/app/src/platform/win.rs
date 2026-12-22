@@ -519,6 +519,7 @@ unsafe extern "system" fn main_proc(
             LRESULT(0)
         }
         WM_DESTROY => {
+            win_links::leave();
             // While the windows their views are in are still there.
             win_apps::stop_all();
             if let Some(engine) = with_window(|shown| shown.engine.take()).flatten() {

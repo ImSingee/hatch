@@ -97,6 +97,12 @@ pub(super) fn serve(data: &Path, opens: Opens) {
     SERVES.set(Some((data.to_string_lossy().into_owned(), opens)));
 }
 
+/// The window goes, which may take a moment. Nothing is taken any more: a
+/// start that comes now waits for this copy's end and takes its place.
+pub(super) fn leave() {
+    SERVES.take();
+}
+
 /// A `WM_COPYDATA` of the window; whether it was for this copy.
 pub(super) fn received(lparam: LPARAM) -> bool {
     // SAFETY: the message's own structure, whose bytes the system copied
@@ -183,8 +189,8 @@ mod tests {
                     .is_ok_and(|link| link == "hatch://agent?q=ü")
             });
             assert!(opened.try_recv().is_err());
-            SERVES.take();
-            assert!(!ask(own, None), "a window that serves no copy");
+            leave();
+            assert!(!ask(own, None), "a window on its way out");
         });
     }
 }
