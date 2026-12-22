@@ -179,6 +179,11 @@ impl Paths {
     pub fn downloads_root(&self) -> PathBuf {
         self.root.join("downloads")
     }
+    /// What the app's updates keep, and their downloads
+    /// ([`hatch_desktop_core::updates`]).
+    pub fn updates_root(&self) -> PathBuf {
+        self.root.join("updates")
+    }
     fn instances_storage(&self) -> PathBuf {
         self.root.join("ui").join("instances")
     }
