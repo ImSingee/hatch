@@ -3,7 +3,7 @@
 //! App's page starts, which the platform layer's web view fetches. Both end
 //! in the user's Downloads folder, or with a dialog that says why not.
 
-use super::{Agreed, Cancel, EngineId, Host, Question, Reply, Shell, State};
+use super::{Agreed, Cancel, Host, Question, Reply, Shell, State};
 use crate::downloads::{self, Folders};
 use crate::instance::FileError;
 use crate::store::Session;
@@ -24,6 +24,8 @@ pub struct Download {
 }
 
 struct Failed {
+    /// The instance it was of.
+    origin: String,
     name: Option<String>,
     why: String,
 }
@@ -53,7 +55,7 @@ impl Running {
 /// The failures as one dialog.
 fn question(failed: &[Failed]) -> Question {
     let (title, message) = match failed {
-        [Failed { name, why }] => (
+        [Failed { name, why, .. }] => (
             match name {
                 Some(name) => format!("Could not download \u{201c}{name}\u{201d}"),
                 None => "Could not download the file".into(),
@@ -62,13 +64,13 @@ fn question(failed: &[Failed]) -> Question {
         ),
         many => {
             const SHOWN: usize = 5;
-            let mut lines: Vec<&str> = many
+            let mut lines: Vec<String> = many
                 .iter()
                 .take(SHOWN)
-                .map(|f| f.name.as_deref().unwrap_or("A file"))
+                .map(|f| format!("{}: {}", f.name.as_deref().unwrap_or("A file"), f.why))
                 .collect();
             if many.len() > SHOWN {
-                lines.push("\u{2026}");
+                lines.push("\u{2026}".into());
             }
             (
                 format!("Could not download {} files", many.len()),
@@ -139,9 +141,10 @@ impl<S: Shell> Host<S> {
                 .map_err(|e| format!("It could not be saved to the Downloads folder: {e}."))
             });
             let ran = host.state().files.running.remove(&download.id);
-            let stopped = ran.is_none();
+            // `None`: it was stopped.
+            let origin = ran.map(|(origin, _)| origin);
             match placed {
-                Ok(file) if stopped => {
+                Ok(file) if origin.is_none() => {
                     if let Err(e) = std::fs::remove_file(&file) {
                         log::warn!("hatch: a stopped download stays in the folder: {e}");
                     }
@@ -149,18 +152,24 @@ impl<S: Shell> Host<S> {
                 Ok(file) => host.shell.downloaded(&file),
                 Err(why) => {
                     let _ = std::fs::remove_file(&download.staged);
-                    if !stopped {
+                    if let Some(origin) = origin {
                         log::warn!("hatch: a download failed: {why}");
-                        host.download_failed(name, why);
+                        host.download_failed(origin, name, why);
                     }
                 }
             }
         });
     }
 
-    /// Tells the user a download failed.
-    pub fn download_failed(self: &Arc<Self>, name: Option<String>, why: String) {
-        self.state().files.failed.push(Failed { name, why });
+    /// Tells the user a download from `origin` failed.
+    pub(super) fn download_failed(
+        self: &Arc<Self>,
+        origin: String,
+        name: Option<String>,
+        why: String,
+    ) {
+        let failed = Failed { origin, name, why };
+        self.state().files.failed.push(failed);
         self.tell_failed();
     }
 
@@ -194,7 +203,7 @@ impl<S: Shell> Host<S> {
     pub(super) fn stop_downloads(&self, origin: &str) {
         let stopped: Vec<Stop> = {
             let files = &mut self.state().files;
-            files.failed.clear();
+            files.failed.retain(|failed| failed.origin != origin);
             files
                 .running
                 .extract_if(|_, (from, _)| from == origin)
@@ -210,7 +219,6 @@ impl<S: Shell> Host<S> {
     /// session of `engine`'s instance. Answered as it begins.
     pub(super) fn download_file(
         self: &Arc<Self>,
-        engine: EngineId,
         session: Option<Session>,
         url: &str,
         reply: Reply,
@@ -242,7 +250,7 @@ impl<S: Shell> Host<S> {
                 Ok(name) => (name, Ok(())),
                 Err(FileError { name, why, refused }) => {
                     if refused {
-                        host.expire(engine, &session.origin, &session.token);
+                        host.expire(&session.origin, &session.token);
                     }
                     (name, Err(why))
                 }
@@ -268,6 +276,7 @@ mod tests {
     #[test]
     fn failures_that_wait_are_told_together() {
         let failed = |name: &str| Failed {
+            origin: "https://a.example.com".into(),
             name: Some(name.into()),
             why: "The instance answered 404.".into(),
         };
@@ -277,6 +286,9 @@ mod tests {
         let many: Vec<Failed> = (1..=7).map(|n| failed(&format!("{n}.pdf"))).collect();
         let many = question(&many);
         assert_eq!(many.title, "Could not download 7 files");
-        assert_eq!(many.message, "1.pdf\n2.pdf\n3.pdf\n4.pdf\n5.pdf\n\u{2026}");
+        let lines: Vec<&str> = many.message.lines().collect();
+        assert_eq!(lines.len(), 6);
+        assert_eq!(lines[4], "5.pdf: The instance answered 404.");
+        assert_eq!(lines[5], "\u{2026}");
     }
 }

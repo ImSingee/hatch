@@ -2,6 +2,7 @@
 //! place: when the user is asked, and what happens only after a yes.
 
 use super::*;
+use crate::notices::{Position, Tag};
 use crate::updates::{Installation, MANIFEST, Source, Timing, Updates};
 use nsh_updater::{Delta, delta, platform, sha256, sign};
 
@@ -429,6 +430,41 @@ fn a_link_that_comes_during_the_updates_dialog_is_asked_about_after_it() {
     // The latest one, and only it.
     assert_eq!(fixture.links(), [(fixture.engine(), "/agent/c2".into())]);
     assert_eq!(fixture.asked().len(), 2);
+}
+
+#[test]
+fn a_notice_pressed_during_the_updates_dialog_opens_after_it() {
+    let press = |url: Option<String>| {
+        let released = released();
+        let fixture = fixture_unlaunched(two_instances);
+        fixture.host.serve_updates(released.updates());
+        fixture.host.launch();
+        fixture.hello();
+        assert_eq!(fixture.dialog(1).title, "Hatch 2.0.0 is available");
+        let engine = fixture.engine();
+        assert!(fixture.host.notice_pressed(&Tag {
+            origin: B.into(),
+            position: Position {
+                at: "2026-12-22T00:00:00.000Z".into(),
+                id: "n1".into(),
+            },
+            url,
+        }));
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(fixture.engine(), engine, "switched under the dialog");
+        fixture.answer(false);
+        (fixture, engine)
+    };
+    // The user pressed that instance's notice: nothing more to ask.
+    let (fixture, engine) = press(None);
+    fixture.wait_until("the switch", |f| f.engine() != engine);
+    fixture.hello();
+    let opened = [(fixture.engine(), "/notifications/log/n1".into())];
+    assert_eq!(fixture.links(), opened);
+    assert_eq!(fixture.asked().len(), 1);
+    // An instance its sender chose is asked about, as without the dialog.
+    let (fixture, _) = press(Some(format!("hatch://agent/c1?instance={B}")));
+    assert_eq!(fixture.dialog(2).title, "Open on b.example.com?");
 }
 
 #[cfg(unix)]

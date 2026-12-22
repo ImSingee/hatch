@@ -6,6 +6,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use url::Url;
 
 /// The longest file name the systems take, in bytes, with room for the
@@ -132,6 +133,9 @@ impl<R: io::Read, F: Fn() -> bool> io::Read for While<R, F> {
     }
 }
 
+/// How the name of a copy under way ends.
+const PARTIAL: &str = ".hatch-part";
+
 /// Copies `staged` into a `folder` that takes no link to it: on another
 /// volume, or one without links. The copy is written under a hidden name of
 /// its own and gets `name` once it is whole. A copy has none of the marks
@@ -143,27 +147,51 @@ fn copied(
     mark: impl Fn(&Path),
     goes_on: impl Fn() -> bool,
 ) -> io::Result<PathBuf> {
+    clear_partials(folder);
     let mut source = While(fs::File::open(staged)?, goes_on);
     let own = staged.file_name().unwrap_or_default().to_string_lossy();
-    let partial = folder.join(format!(".{own}.hatch-part"));
+    let partial = folder.join(format!(".{own}{PARTIAL}"));
     let mut target = fs::File::create_new(&partial)?;
     let written = io::copy(&mut source, &mut target).and_then(|_| target.sync_all());
     drop(target);
     let placed = written.and_then(|()| {
         mark(&partial);
-        first_free(folder, name, |to| {
-            // A rename replaces what is there, so it goes over an empty
-            // file only this call can have made.
-            fs::File::create_new(to)?;
-            fs::rename(&partial, to).inspect_err(|_| {
-                let _ = fs::remove_file(to);
-            })
-        })
+        match first_free(folder, name, |to| fs::hard_link(&partial, to)) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => renamed(&partial, folder, name),
+            linked => linked,
+        }
     });
-    if placed.is_err() {
-        let _ = fs::remove_file(&partial);
-    }
+    let _ = fs::remove_file(&partial);
     placed
+}
+
+/// Renames `whole` in its `folder`, on a volume without links. A rename
+/// replaces what is there, so it goes over an empty file only this call can
+/// have made.
+fn renamed(whole: &Path, folder: &Path, name: &str) -> io::Result<PathBuf> {
+    first_free(folder, name, |to| {
+        fs::File::create_new(to)?;
+        fs::rename(whole, to).inspect_err(|_| {
+            let _ = fs::remove_file(to);
+        })
+    })
+}
+
+/// Deletes the copies a run that stopped left in `folder`. One under way,
+/// also another profile's, was written to a moment ago.
+fn clear_partials(folder: &Path) {
+    const LEFT: Duration = Duration::from_secs(60 * 60);
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let left = || {
+            let written = entry.metadata().and_then(|file| file.modified());
+            written.is_ok_and(|at| at.elapsed().is_ok_and(|since| since > LEFT))
+        };
+        if name.starts_with('.') && name.ends_with(PARTIAL) && left() {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// The address of a file `origin` serves to a signed-in user (`url.open`
@@ -366,6 +394,43 @@ mod tests {
         assert_eq!(names(), ["report (2).pdf", "report.pdf"]);
         assert_eq!(fs::read(folder.join("report.pdf")).unwrap(), b"one");
         assert_eq!(fs::read(folder.join("report (2).pdf")).unwrap(), b"marked");
+    }
+
+    #[test]
+    fn a_copy_clears_what_a_stopped_run_left() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("Downloads");
+        fs::create_dir(&folder).unwrap();
+        let staged = root.path().join("staged");
+        fs::write(&staged, "whole").unwrap();
+        let hours_ago = std::time::SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        for (name, old) in [
+            (".1-a.hatch-part", true),
+            (".2-b.hatch-part", false),
+            ("mine.hatch-part", true),
+        ] {
+            let file = fs::File::create_new(folder.join(name)).unwrap();
+            if old {
+                file.set_modified(hours_ago).unwrap();
+            }
+        }
+        copied(&staged, &folder, "a.txt", |_| {}, || true).unwrap();
+        assert!(!folder.join(".1-a.hatch-part").exists());
+        assert!(folder.join(".2-b.hatch-part").exists());
+        assert!(folder.join("mine.hatch-part").exists());
+    }
+
+    #[test]
+    fn a_volume_without_links_keeps_what_is_there_too() {
+        let root = tempfile::tempdir().unwrap();
+        let whole = root.path().join("whole");
+        fs::write(&whole, "new").unwrap();
+        fs::write(root.path().join("a.txt"), "old").unwrap();
+        let placed = renamed(&whole, root.path(), "a.txt").unwrap();
+        assert_eq!(placed, root.path().join("a (2).txt"));
+        assert_eq!(fs::read(placed).unwrap(), b"new");
+        assert_eq!(fs::read(root.path().join("a.txt")).unwrap(), b"old");
+        assert!(!whole.exists());
     }
 
     #[test]

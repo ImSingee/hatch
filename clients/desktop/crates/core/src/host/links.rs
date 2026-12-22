@@ -72,13 +72,14 @@ pub(super) enum Asking {
 #[derive(Default)]
 pub(super) struct Opens {
     waiting: Option<Waiting>,
-    /// A link that came before the first engine started.
-    early: Option<Link>,
+    /// A link that came before the first engine started, and whether
+    /// another instance than shown asks first.
+    early: Option<(Link, bool)>,
     /// A dialog of the host shows: another one is not stacked on it.
     pub(super) asking: Option<Asking>,
-    /// The last link that needs a dialog of its own and came while the one
-    /// about the update showed.
-    pub(super) later: Option<Link>,
+    /// The last link that opens on another instance and came while the
+    /// dialog about the update showed, and whether it asks first.
+    pub(super) later: Option<(Link, bool)>,
 }
 
 impl Opens {
@@ -143,15 +144,21 @@ impl<S: Shell> Host<S> {
     /// A link that came before the first engine, once it started.
     pub(super) fn open_early(self: &Arc<Self>) {
         let early = self.state().opens.early.take();
-        if let Some(link) = early {
-            self.open(link);
+        if let Some((link, asks)) = early {
+            self.open_link_from(link, asks);
         }
     }
 
     pub(super) fn open(self: &Arc<Self>, link: Link) {
+        self.open_link_from(link, true);
+    }
+
+    /// Opens `link`; one for another instance than shown `asks` first,
+    /// unless it is the host's own word that the user means that one.
+    pub(super) fn open_link_from(self: &Arc<Self>, link: Link, asks: bool) {
         let mut state = self.state();
         if state.engine.is_none() {
-            state.opens.early = Some(link);
+            state.opens.early = Some((link, asks));
             return;
         }
         let shown = state.shown();
@@ -178,10 +185,11 @@ impl<S: Shell> Host<S> {
             .listed(&origin)
             .is_some_and(|listed| listed.user.is_some() && !listed.expired);
         if state.opens.asking == Some(Asking::Update) {
-            state.opens.later = Some(Link {
+            let link = Link {
                 instance: Some(origin),
                 path,
-            });
+            };
+            state.opens.later = Some((link, asks));
             return;
         }
         drop(state);
@@ -189,16 +197,24 @@ impl<S: Shell> Host<S> {
             self.not_signed_in(&origin);
             return;
         }
+        let host = self.clone();
+        let to = origin.clone();
+        let switch = move || {
+            let runtime = host.runtime.clone();
+            runtime.spawn_blocking(move || host.open_on(&to, path));
+        };
+        if !asks {
+            switch();
+            return;
+        }
         let question = Question::confirm(
             format!("Open on {}?", name(&origin)),
             "This link is for another instance you're signed in to.".into(),
             "Open",
         );
-        let host = self.clone();
         self.ask(question, move |agreed| {
             if agreed {
-                let runtime = host.runtime.clone();
-                runtime.spawn_blocking(move || host.open_on(&origin, path));
+                switch();
             }
         });
     }

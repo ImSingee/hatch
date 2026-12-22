@@ -330,8 +330,8 @@ impl<S: Shell> Host<S> {
 
     fn open_later(self: &Arc<Self>) {
         let later = self.state().opens.later.take();
-        if let Some(link) = later {
-            self.open(link);
+        if let Some((link, asks)) = later {
+            self.open_link_from(link, asks);
         }
     }
 

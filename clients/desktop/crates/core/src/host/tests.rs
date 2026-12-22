@@ -20,6 +20,8 @@ struct Recorded {
     /// What happens while a downloaded file is on its way to the folder.
     at_mark: Option<Box<dyn FnOnce() + Send>>,
     downloaded: Vec<PathBuf>,
+    notices: Vec<Notice>,
+    withdrawn: Vec<Withdraw>,
     quit: bool,
     /// Dialogs the host asked for, with the answers they wait for.
     asked: Vec<(Question, Option<Agreed>)>,
@@ -62,6 +64,13 @@ impl Shell for FakeShell {
     fn downloaded(&self, file: &Path) {
         self.0.lock().unwrap().downloaded.push(file.to_owned());
     }
+    fn notify(&self, notice: Notice) {
+        self.0.lock().unwrap().notices.push(notice);
+    }
+    fn withdraw(&self, which: Withdraw) {
+        self.0.lock().unwrap().withdrawn.push(which);
+    }
+
     fn quit(&self) {
         self.0.lock().unwrap().quit = true;
     }
@@ -116,6 +125,14 @@ fn fixture_unlaunched(store: impl FnOnce(&mut InstanceStore)) -> Fixture {
 }
 
 fn unlaunched(saved: InstanceStore, credentials: Arc<MemoryCredentials>) -> Fixture {
+    unlaunched_with(saved, credentials, false)
+}
+
+fn unlaunched_with(
+    saved: InstanceStore,
+    credentials: Arc<MemoryCredentials>,
+    notifications: bool,
+) -> Fixture {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -132,6 +149,7 @@ fn unlaunched(saved: InstanceStore, credentials: Arc<MemoryCredentials>) -> Fixt
             version: "0.0.0".into(),
             platform: "test".into(),
             links: true,
+            notifications,
         },
         None,
     );
@@ -694,6 +712,7 @@ fn selecting_asks_the_credential_store_without_the_lock() {
             version: "0.0.0".into(),
             platform: "test".into(),
             links: true,
+            notifications: false,
         },
         None,
     );
@@ -770,6 +789,7 @@ fn a_selection_that_outlasts_its_picker_saves_nothing() {
             version: "0.0.0".into(),
             platform: "test".into(),
             links: true,
+            notifications: false,
         },
         None,
     );
@@ -831,6 +851,7 @@ fn launching_asks_the_credential_store_without_the_lock() {
             version: "0.0.0".into(),
             platform: "test".into(),
             links: true,
+            notifications: false,
         },
         None,
     );
@@ -907,6 +928,7 @@ fn launching_asks_the_credential_store_once() {
             version: "0.0.0".into(),
             platform: "test".into(),
             links: true,
+            notifications: false,
         },
         None,
     );
@@ -1629,6 +1651,7 @@ mod packages {
                 version: "0.0.0".into(),
                 platform: "test".into(),
                 links: true,
+                notifications: false,
             },
             Some(UiPackages {
                 cache,
@@ -1927,6 +1950,7 @@ mod apps {
                 version: "0.0.0".into(),
                 platform: "macos".into(),
                 links: false,
+                notifications: false,
             },
             Some(UiPackages {
                 cache: Arc::new(packages(root)),
@@ -2806,6 +2830,20 @@ fn a_link_that_launches_the_app_opens_once_it_started() {
 
 // ---- the menu ----
 
+/// A platform UI package built for contract 1.`minor`.
+fn ui_of_contract(minor: u32) -> PackageInfo {
+    PackageInfo {
+        nsh_app_id: "dev.hatch.platform".into(),
+        version: format!("0.0.1+hostapi.1.{minor}.dev"),
+        build: 1,
+        host_api: (1, minor),
+        nsh_version: "0.10.1".into(),
+        sha256: "0".repeat(64),
+        size: 1,
+        key_id: "k1".into(),
+    }
+}
+
 #[test]
 fn the_menu_shows_the_sections_of_the_instance_shown() {
     let picker = fixture();
@@ -2837,8 +2875,41 @@ fn the_menu_shows_the_sections_of_the_instance_shown() {
     );
     signed.host.menu(MenuCommand::OpenOnWeb);
     assert_eq!(signed.shell.0.lock().unwrap().opened, vec![format!("{A}/")]);
+    // An older instance's UI has no page for Settings: the browser has.
+    signed.host.state().running = Some(ui_of_contract(7));
+    signed.host.menu(MenuCommand::Settings);
+    assert_eq!(signed.links().len(), 5);
+    assert_eq!(
+        signed.shell.0.lock().unwrap().opened.last(),
+        Some(&format!("{A}/more"))
+    );
     signed.host.menu(MenuCommand::ChooseInstance);
     assert_eq!(signed.shell.last_start().role, Role::Picker);
+}
+
+#[test]
+fn a_session_refused_after_the_user_left_the_instance_ends_too() {
+    const B: &str = "https://b.example.com";
+    let f = fixture_with(|store| {
+        for (origin, token) in [(B, "t2"), (A, "t1")] {
+            store.add(origin).unwrap();
+            store.set_session(origin, token, user("u1")).unwrap();
+        }
+    });
+    let select = |origin: &str| {
+        f.call(f.engine(), INSTANCES_SELECT, json!({ "origin": origin }))
+            .unwrap()
+    };
+    select(B);
+    let shown = f.shell.last_start();
+    assert_eq!(shown.role, Role::SignedIn { origin: B.into() });
+    f.host.expire(A, "t1");
+    assert_eq!(f.engine(), shown.id, "the other instance stays");
+    assert_eq!(f.shell.sent(SESSION_CHANGED), vec![]);
+    assert!(f.host.state().store.session(A).is_none());
+    // The one shown gives way.
+    f.host.expire(B, "t2");
+    assert_eq!(f.shell.last_start().role, Role::Picker);
 }
 
 #[test]
@@ -2993,8 +3064,9 @@ fn failures_wait_for_the_window_and_are_told_together() {
     let stub = StubInstance::start();
     let (f, _root) = with_downloads(&stub);
     let fail = |name: &str| {
+        let origin = stub.origin();
         f.host
-            .download_failed(Some(name.into()), "It broke off.".into())
+            .download_failed(origin, Some(name.into()), "It broke off.".into())
     };
     f.host.window_shown(false);
     fail("a.zip");
@@ -3010,6 +3082,19 @@ fn failures_wait_for_the_window_and_are_told_together() {
     assert_eq!(f.asked().len(), 1);
     f.host.window_shown(true);
     assert_eq!(f.asked().len(), 2);
+    f.answer(false);
+    // Leaving an instance drops its own alone.
+    f.host.window_shown(false);
+    fail("d.zip");
+    f.host
+        .download_failed(A.into(), Some("e.zip".into()), "It broke off.".into());
+    f.host.stop_downloads(&stub.origin());
+    f.host.window_shown(true);
+    assert_eq!(f.asked().len(), 3);
+    assert_eq!(
+        f.asked()[2].title,
+        "Could not download \u{201c}e.zip\u{201d}"
+    );
 }
 
 #[test]
@@ -3041,4 +3126,459 @@ fn signing_out_stops_the_downloads() {
             .begin_download(&stub.origin(), Box::new(|| {}))
             .is_none()
     );
+}
+
+mod notifications {
+    //! The instance's notifications as the system's.
+
+    use super::*;
+    use crate::notices::{Position, Tag};
+    use crate::test_server::Feed;
+
+    const LIST: &str = "POST /api/rpc/hatch.platform.v1.NotificationService/ListNotifications";
+    const READ: &str =
+        "POST /api/rpc/hatch.platform.v1.NotificationService/GetNotificationReadState";
+    const EVENTS: &str = "GET /api/events";
+
+    fn at(minute: u32) -> String {
+        format!("2026-01-02T03:{minute:02}:00.000Z")
+    }
+
+    fn item(id: &str, minute: u32) -> Value {
+        json!({
+            "id": id,
+            "sourceType": "app",
+            "sourceId": "app1",
+            "sourceName": "Garden",
+            "kind": "water",
+            "kindName": "Watering",
+            "title": format!("Water {id}"),
+            "body": "The basil is dry.",
+            "activityAt": at(minute),
+        })
+    }
+
+    struct Timeline {
+        stub: StubInstance,
+        feed: Arc<Feed>,
+        fixture: Fixture,
+    }
+
+    impl Timeline {
+        /// Signed in to an instance with `items` (the oldest first).
+        fn with(items: &[Value]) -> Self {
+            let stub = StubInstance::start();
+            let feed = Feed::new();
+            stub.route(
+                EVENTS,
+                Answer::bytes(
+                    200,
+                    "text/event-stream",
+                    b"event: resync\ndata: {}\n\n".to_vec(),
+                )
+                .fed(&feed),
+            );
+            let credentials = Arc::new(MemoryCredentials::default());
+            let mut saved = InstanceStore::load(None, credentials.clone());
+            signed_in(&stub.origin(), "t1")(&mut saved);
+            let fixture = unlaunched_with(saved, credentials, true);
+            fixture.host.state().settle = Duration::from_millis(50);
+            let timeline = Self {
+                stub,
+                feed,
+                fixture,
+            };
+            timeline.read_through(0);
+            timeline.list(items);
+            timeline.fixture.host.launch();
+            timeline.wait_deals(1);
+            timeline
+        }
+
+        fn list(&self, items: &[Value]) {
+            let items: Vec<&Value> = items.iter().rev().collect();
+            self.stub
+                .route(LIST, Answer::json(200, json!({ "notifications": items })));
+        }
+
+        fn read_through(&self, minute: u32) {
+            self.stub.route(
+                READ,
+                Answer::json(200, json!({ "state": { "readThroughAt": at(minute) } })),
+            );
+        }
+
+        fn event(&self, kind: &str, id: &str) {
+            let event = json!({ "type": format!("notification.{kind}"), "notificationId": id });
+            self.feed
+                .push(&format!("event: platform\ndata: {event}\n\n"));
+        }
+
+        /// How often changes were dealt with: each ends with what was read.
+        fn deals(&self) -> usize {
+            let recorded = self.fixture.shell.0.lock().unwrap();
+            recorded
+                .withdrawn
+                .iter()
+                .filter(|which| matches!(which, Withdraw::ReadThrough { .. }))
+                .count()
+        }
+
+        fn wait_deals(&self, count: usize) {
+            self.fixture
+                .wait_until("the changes to be dealt with", |_| self.deals() >= count);
+        }
+
+        /// Runs `change` and waits until what it caused was dealt with.
+        fn after(&self, change: impl FnOnce()) {
+            let before = self.deals();
+            change();
+            self.wait_deals(before + 1);
+        }
+
+        fn shown(&self) -> Vec<(String, bool)> {
+            let recorded = self.fixture.shell.0.lock().unwrap();
+            recorded
+                .notices
+                .iter()
+                .map(|n| (n.tag.position.id.clone(), n.quiet))
+                .collect()
+        }
+
+        /// Whether the last change that was dealt with takes away `id` of
+        /// `minute`.
+        fn withdrawn(&self, id: &str, minute: u32) -> bool {
+            let tag = Tag {
+                origin: self.stub.origin(),
+                position: Position {
+                    at: at(minute),
+                    id: id.into(),
+                },
+                url: None,
+            };
+            let recorded = self.fixture.shell.0.lock().unwrap();
+            let read = |which: &Withdraw| matches!(which, Withdraw::ReadThrough { .. });
+            let mut last = recorded.withdrawn.iter().rev().peekable();
+            assert!(last.next_if(|which| read(which)).is_some());
+            last.take_while(|which| !read(which))
+                .any(|which| which.takes(&tag))
+        }
+    }
+
+    #[test]
+    fn a_new_notification_shows_once_and_the_old_ones_do_not() {
+        let timeline = Timeline::with(&[item("n1", 1)]);
+        timeline.list(&[item("n1", 1), item("n2", 2)]);
+        timeline.after(|| timeline.event("created", "n2"));
+        // Its deliveries, an answer elsewhere, and a new connection.
+        timeline.after(|| timeline.event("updated", "n2"));
+        timeline.after(|| {
+            timeline.feed.hang_up();
+            timeline.fixture.host.network_changed();
+        });
+        assert_eq!(timeline.shown(), [("n2".into(), false)]);
+        let recorded = timeline.fixture.shell.0.lock().unwrap();
+        let notice = &recorded.notices[0];
+        assert_eq!(notice.title, "Water n2");
+        assert_eq!(notice.subtitle, "Garden \u{b7} Watering");
+        assert_eq!(notice.body, "The basil is dry.");
+        assert_eq!(
+            timeline.stub.header_of(EVENTS, "authorization").as_deref(),
+            Some("Bearer t1")
+        );
+    }
+
+    #[test]
+    fn what_came_without_a_connection_shows_the_newest_few() {
+        let old = item("n01", 1);
+        let timeline = Timeline::with(std::slice::from_ref(&old));
+        timeline.feed.hang_up();
+        let mut items = vec![old];
+        items.extend((2..=9).map(|n| item(&format!("n{n:02}"), n)));
+        // Read on another device meanwhile.
+        timeline.read_through(9);
+        items.extend((10..=12).map(|n| item(&format!("n{n}"), n)));
+        timeline.list(&items);
+        timeline.after(|| timeline.fixture.host.network_changed());
+        let ids: Vec<String> = timeline.shown().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["n09", "n10", "n11", "n12"]);
+
+        items.extend((13..=22).map(|n| item(&format!("n{n}"), n)));
+        timeline.list(&items[2..]);
+        timeline.after(|| {
+            timeline.feed.hang_up();
+            timeline.fixture.host.network_changed();
+        });
+        let ids: Vec<String> = timeline.shown().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids[4..], ["n18", "n19", "n20", "n21", "n22"]);
+    }
+
+    #[test]
+    fn what_was_deleted_without_a_connection_leaves() {
+        let timeline = Timeline::with(&[]);
+        // The newest 20: n1 is older than all of them.
+        let items: Vec<Value> = (3..=22).map(|n| item(&format!("n{n}"), n)).collect();
+        timeline.list(&items);
+        timeline.after(|| {
+            timeline.feed.hang_up();
+            timeline.fixture.host.network_changed();
+        });
+        for (id, minute, gone) in [
+            ("n1", 1, false),
+            ("n3", 3, false),
+            ("deleted", 4, true),
+            ("n22", 22, false),
+            // The last one shown was the one deleted.
+            ("newest", 23, true),
+            // Shown before an edit moved it.
+            ("n22", 5, false),
+        ] {
+            assert_eq!(timeline.withdrawn(id, minute), gone, "{id}");
+        }
+        // While connected, a deletion is told.
+        timeline.after(|| timeline.event("created", "n22"));
+        assert!(!timeline.withdrawn("deleted", 4));
+    }
+
+    #[test]
+    fn an_old_one_a_deletion_brings_into_the_list_does_not_show() {
+        let items: Vec<Value> = (1..=21).map(|n| item(&format!("n{n:02}"), n)).collect();
+        let timeline = Timeline::with(&items[1..]);
+        let mut left = items[..20].to_vec();
+        left.push(item("n22", 22));
+        left.remove(5);
+        timeline.list(&left);
+        timeline.after(|| {
+            timeline.event("deleted", "n06");
+            timeline.event("created", "n22");
+        });
+        assert_eq!(timeline.shown(), [("n22".into(), false)]);
+    }
+
+    #[test]
+    fn one_the_user_reads_as_it_arrives_does_not_show() {
+        let timeline = Timeline::with(&[]);
+        timeline.list(&[item("n1", 1)]);
+        timeline.read_through(1);
+        // The same minute: the id decides.
+        timeline.stub.route(
+            READ,
+            Answer::json(
+                200,
+                json!({ "state": { "readThroughAt": at(1), "readThroughId": "n1" } }),
+            ),
+        );
+        timeline.after(|| timeline.event("created", "n1"));
+        assert_eq!(timeline.shown(), []);
+    }
+
+    #[test]
+    fn low_priority_edits_and_own_sends_stay_quiet() {
+        let timeline = Timeline::with(&[]);
+        let mut lowest = item("n1", 1);
+        lowest["priority"] = json!(-2);
+        let mut low = item("n2", 2);
+        low["priority"] = json!(-1);
+        let mut own = item("n3", 3);
+        own["sourceType"] = json!("user");
+        own["sourceId"] = json!("u1");
+        let mut elses = own.clone();
+        elses["id"] = json!("n4");
+        elses["activityAt"] = json!(at(4));
+        elses["sourceId"] = json!("u2");
+        timeline.list(&[lowest, low, own, elses]);
+        timeline.after(|| timeline.event("created", "n4"));
+        assert_eq!(
+            timeline.shown(),
+            [("n2".into(), true), ("n4".into(), false)]
+        );
+
+        let mut edited = item("n4", 5);
+        edited["editedAt"] = json!(at(5));
+        timeline.list(&[edited]);
+        timeline.after(|| timeline.event("updated", "n4"));
+        assert_eq!(timeline.shown()[2..], [("n4".into(), true)]);
+    }
+
+    #[test]
+    fn what_is_gone_answered_or_read_leaves() {
+        let timeline = Timeline::with(&[]);
+        let mut recalled = item("n1", 1);
+        recalled["recalledAt"] = json!(at(6));
+        let mut answered = item("n2", 2);
+        answered["respondedAt"] = json!(at(6));
+        // What came of the answer.
+        let mut outcome = item("n3", 7);
+        outcome["respondedAt"] = json!(at(6));
+        outcome["editedAt"] = json!(at(7));
+        timeline.list(&[recalled, answered, outcome]);
+        timeline.after(|| {
+            timeline.event("updated", "n1");
+            timeline.event("updated", "n0");
+            timeline.event("deleted", "n5");
+        });
+        assert_eq!(timeline.shown(), [("n3".into(), true)]);
+        for (id, gone) in [
+            ("n0", true),
+            ("n1", true),
+            ("n2", true),
+            ("n3", false),
+            ("n5", true),
+        ] {
+            assert_eq!(timeline.withdrawn(id, 59), gone, "{id}");
+        }
+        // Another reader's position says nothing about this user's.
+        timeline.read_through(8);
+        let read = |reader: &str| {
+            let event = json!({ "type": "notification.read", "reader": reader });
+            timeline.feed.push(&format!("data: {event}\n\n"));
+        };
+        read("agent");
+        read("user:u2");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(timeline.deals(), 2);
+        timeline.after(|| read("user:u1"));
+        let through = Withdraw::ReadThrough {
+            origin: timeline.stub.origin(),
+            position: Position {
+                at: at(8),
+                id: String::new(),
+            },
+        };
+        let recorded = timeline.fixture.shell.0.lock().unwrap();
+        assert_eq!(recorded.withdrawn.last(), Some(&through));
+    }
+
+    #[test]
+    fn a_sign_out_takes_all_away_and_nothing_shows_after_it() {
+        let timeline = Timeline::with(&[]);
+        timeline.list(&[item("n1", 1)]);
+        // The notification is being read as the user signs out.
+        let gate = Gate::new();
+        timeline.stub.route(
+            READ,
+            Answer::json(200, json!({ "state": { "readThroughAt": at(0) } })).gated(&gate),
+        );
+        timeline.event("created", "n1");
+        gate.wait_reached();
+        let host = &timeline.fixture.host;
+        let engine = timeline.fixture.engine();
+        host.sign_out(engine, timeline.stub.origin(), Box::new(|_| {}));
+        gate.open();
+        timeline
+            .fixture
+            .wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(timeline.shown(), []);
+        let recorded = timeline.fixture.shell.0.lock().unwrap();
+        assert_eq!(
+            recorded.withdrawn.last(),
+            Some(&Withdraw::Instance(timeline.stub.origin()))
+        );
+    }
+
+    #[test]
+    fn a_refused_session_ends_the_following() {
+        let timeline = Timeline::with(&[]);
+        timeline.stub.route(
+            EVENTS,
+            Answer::json(401, json!({ "code": "unauthenticated" })),
+        );
+        timeline.feed.hang_up();
+        timeline.fixture.host.network_changed();
+        timeline
+            .fixture
+            .wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+        let recorded = timeline.fixture.shell.0.lock().unwrap();
+        assert_eq!(
+            recorded.withdrawn.last(),
+            Some(&Withdraw::Instance(timeline.stub.origin()))
+        );
+    }
+
+    fn pressed(url: Option<&str>) -> Tag {
+        Tag {
+            origin: "https://a.example.com".into(),
+            position: Position {
+                at: at(1),
+                id: "n1".into(),
+            },
+            url: url.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_press_opens_the_notification_or_its_link() {
+        let fixture = fixture_with(signed_in("https://a.example.com", "t1"));
+        fixture.call(fixture.engine(), HELLO, json!({})).unwrap();
+        let press = |url: Option<&str>| {
+            let before = fixture.shell.sent(LINK_OPEN).len();
+            let shows = fixture.host.notice_pressed(&pressed(url));
+            let sent = fixture.shell.sent(LINK_OPEN);
+            let path = sent[before..].first().map(|(_, data)| data["path"].clone());
+            (
+                shows,
+                path.and_then(|path| path.as_str().map(str::to_owned)),
+            )
+        };
+        let itself = (true, Some("/notifications/log/n1".to_owned()));
+        assert_eq!(press(None), itself);
+        assert_eq!(
+            press(Some("hatch://agent/c1")),
+            (true, Some("/agent/c1".into()))
+        );
+        assert_eq!(
+            press(Some("https://a.example.com/app/garden?bed=2#top")),
+            (true, Some("/app/garden?bed=2#top".into()))
+        );
+        // Nothing but a page, a mail or a call leaves the app.
+        for refused in [
+            "file:///Applications/Calculator.app",
+            "javascript:1",
+            "hatch://api/x",
+        ] {
+            assert_eq!(press(Some(refused)), itself, "{refused}");
+        }
+        assert!(fixture.shell.0.lock().unwrap().opened.is_empty());
+        for outside in ["https://example.com/a", "https://a.example.com/settings"] {
+            assert_eq!(press(Some(outside)), (false, None));
+            assert_eq!(
+                fixture
+                    .shell
+                    .0
+                    .lock()
+                    .unwrap()
+                    .opened
+                    .last()
+                    .map(String::as_str),
+                Some(outside)
+            );
+        }
+    }
+
+    #[test]
+    fn a_press_switches_to_its_instance_unless_the_sender_chose_another() {
+        let fixture = fixture_unlaunched(|store| {
+            signed_in("https://a.example.com", "t1")(store);
+            signed_in("https://b.example.com", "t2")(store);
+        });
+        // The press that started the app comes before the first engine.
+        fixture.host.notice_pressed(&pressed(None));
+        fixture.host.launch();
+        fixture.wait_until("the notification's instance", |f| {
+            f.shell.last_start().role
+                == Role::SignedIn {
+                    origin: "https://a.example.com".into(),
+                }
+        });
+        fixture.call(fixture.engine(), HELLO, json!({})).unwrap();
+        assert_eq!(fixture.shell.sent(LINK_OPEN).len(), 1);
+        assert!(fixture.shell.0.lock().unwrap().asked.is_empty());
+
+        let elsewhere = "hatch://agent/c1?instance=https%3A%2F%2Fb.example.com";
+        fixture.host.notice_pressed(&pressed(Some(elsewhere)));
+        let recorded = fixture.shell.0.lock().unwrap();
+        assert_eq!(recorded.asked.len(), 1);
+        assert_eq!(recorded.asked[0].0.title, "Open on b.example.com?");
+    }
 }
