@@ -411,9 +411,9 @@ fn a_web_app_stays_on_its_page() {
         );
         for frame in ["g", "g.contentDocument?.querySelector('iframe')"] {
             let link = format!("{frame}?.contentDocument?.querySelector('a')");
-            until("the frame shows", || {
-                script(&app, &format!("!!{link}")) == "true"
-            });
+            // Loaded whole: a click earlier stops the rest of its load.
+            let shows = format!("{frame}?.contentDocument?.readyState=='complete'&&!!{link}");
+            until(&format!("{frame} shows"), || script(&app, &shows) == "true");
             script(&app, &format!("{link}.click();0"));
             until("the link opens outside", || {
                 LEFT.with_borrow(|l| !l.is_empty())
