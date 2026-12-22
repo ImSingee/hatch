@@ -80,6 +80,8 @@ mod win_menu;
 #[cfg(windows)]
 mod win_notices;
 #[cfg(windows)]
+mod win_open;
+#[cfg(windows)]
 mod win_web;
 #[cfg(windows)]
 pub use win_apps::apps_runner;
@@ -91,6 +93,8 @@ pub use win_install::{begin, bundle_id, development_run, installation, start_aga
 pub use win_links::{HAND_OVER, hand_over, launch_link};
 #[cfg(windows)]
 pub use win_notices::{notifications, notify, withdraw};
+#[cfg(windows)]
+pub use win_open::open_url;
 
 /// Starts the first engine off the UI thread ([`hatch_desktop_core::host::Host::launch`]):
 /// it reads the credential store, which may wait on the user.

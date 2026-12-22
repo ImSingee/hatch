@@ -116,11 +116,13 @@ pub fn pump(ms: u64) {
     wait(Duration::from_millis(ms), || false);
 }
 
-/// Waits for `done` as long as a slow machine may need: the first web view on
-/// a new one of CI took 35 s to make.
+/// As long as a slow machine may need: the first web view on a new one of CI
+/// took 35 s to make.
+const LIMIT: Duration = Duration::from_secs(90);
+
 #[track_caller]
 pub fn until(what: &str, done: impl FnMut() -> bool) {
-    assert!(wait(Duration::from_secs(90), done), "{what}");
+    assert!(wait(LIMIT, done), "{what}");
 }
 
 /// What a fixture said, in order.
@@ -130,6 +132,12 @@ pub struct Said(Arc<Mutex<Vec<String>>>);
 impl Said {
     pub fn take(&self) -> Vec<String> {
         std::mem::take(&mut *self.0.lock().unwrap())
+    }
+    /// Waits for as much as `expected`, which is then all of it.
+    #[track_caller]
+    pub fn hears(&self, expected: &[&str]) {
+        wait(LIMIT, || self.0.lock().unwrap().len() >= expected.len());
+        assert_eq!(self.take(), expected);
     }
     pub fn has(&self, what: &str) -> bool {
         self.0.lock().unwrap().iter().any(|said| said == what)

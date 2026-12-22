@@ -693,10 +693,16 @@ the page or the frame stays as it is. WebView2 shows what an address answers
 before the host can look at it, so one of the instance that may be a file
 (`/api/app/`) is asked for as a file and never shows. A form sent with
 GET counts as a followed link, and so does any address a frame that already
-shows something goes to within seconds of a click. A page may ask the user to read the clipboard;
-its other permission requests are denied, but it may save several files. Its
-`alert`, `confirm` and `prompt` are dialogs on the window under the same rules
-as macOS's sheets, and WebView2 opens its own panel for `<input type="file">`.
+shows something goes to within seconds of a click. An address for another app
+opens only when an app registered its scheme for links and it is none of the
+system's own (`shell:`, `search-ms:`, every `ms-` one and those Chromium
+refuses): Windows would start programs with the rest. A page may ask the user
+to read the clipboard; its other permission requests are denied, but it may save
+several files. Its `alert`, `confirm` and `prompt` are dialogs on the window
+under the same rules as macOS's sheets, but for one: the window does not close
+while a dialog shows, so a page that asks without end keeps Hatch open until
+the user ends it in the Task Manager. WebView2 opens its own panel for
+`<input type="file">`.
 
 A session shows in the `HatchAppSurface` the UI attached it to last; a surface
 that goes away only takes its view out of the window, and a session counts as
@@ -708,7 +714,9 @@ windows cover Hatch's, so there a covered one counts as seen.
 On Windows the UI's own sheets, dialogs and toasts are drawn over an App as
 elsewhere: the host shows an App's window through a DirectComposition visual
 in the UI's own composition, and passes the mouse, touches and the wheel on to
-it where the UI's hit test ends at the surface.
+it where the UI's hit test ends at the surface. NSH takes the mouse's Back
+button before that test, so pressed over an App it also goes back in the UI's
+sections beside it.
 
 Signing out keeps the order of "Signing out" below, and moves the Apps' data
 aside only once their engines stopped (a stopping NSH engine writes its
