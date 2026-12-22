@@ -1123,6 +1123,8 @@ an unknown `severity` as `important`.
   app. Its record is the app's: signing out, switching or removing an
   instance keeps it. The instance learns nothing of it from the host, but an
   instance's own package draws the strip, as it draws everything else.
+  A package older than contract 1.9 therefore draws none: until that
+  instance is updated, its announcements show in the picker only.
 
 The iOS and Android hosts have a URL, a list of keys and a release channel as
 build settings (their READMEs), all empty but the channel. The mock host
