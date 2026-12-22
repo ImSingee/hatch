@@ -90,6 +90,8 @@ pub fn downloads_folder() -> Option<PathBuf> {
     None
 }
 
+pub fn mark_download(_file: &std::path::Path) {}
+
 pub fn downloaded(_file: &std::path::Path) {}
 
 /// The instance's notifications do not show on Windows yet.

@@ -116,6 +116,9 @@ pub trait Shell: Send + Sync + 'static {
     /// longer names it, so what stays is deleted at the next start. (The
     /// host forgets the instance's packages and trust itself.)
     fn forget_instance(&self, storage: &str);
+    /// Marks `file` as one from the network, so the system checks what it
+    /// opens. It is not in the Downloads folder under its name yet.
+    fn mark_download(&self, file: &Path);
     /// A download is in the Downloads folder, as `file`: the system hears of
     /// it, as of a browser's.
     fn downloaded(&self, file: &Path);

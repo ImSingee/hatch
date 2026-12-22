@@ -168,7 +168,7 @@ On macOS downloads (`url.open` with `download`, and what a web App's page
 starts) are written under `downloads/` in the app's data, which each launch
 empties, and move to the user's Downloads folder once whole: numbered beside
 a file of the same name, never over it, and marked as coming from the
-network. A failure shows on the window. Windows lists no `downloads` yet.
+network. A failure shows on the window, once that is in view. Windows lists no `downloads` yet.
 
 On macOS the signed-in instance's new notifications show in the system's while
 the app runs ("Notifications on the desktop" in `docs/platform-ui-host.md`).

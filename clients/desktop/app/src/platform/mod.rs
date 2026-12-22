@@ -18,6 +18,8 @@
 //!   and answers whether the user agreed.
 //! - `downloads_folder()`: the user's Downloads folder, where the platform
 //!   saves downloads (`None`: the host lists no `downloads`).
+//! - `mark_download(file)`: marks a file as one from the network, from any
+//!   thread.
 //! - `downloaded(file)`: tells the system of a download there, from any
 //!   thread.
 //! - `notifications()`: whether the system shows this app's notifications
@@ -43,7 +45,7 @@ mod macos_notices;
 #[cfg(target_os = "macos")]
 pub use macos_apps::apps_runner;
 #[cfg(target_os = "macos")]
-pub use macos_downloads::{downloaded, downloads_folder};
+pub use macos_downloads::{downloaded, downloads_folder, mark_download};
 #[cfg(target_os = "macos")]
 pub use macos_notices::{notifications, notify, withdraw};
 

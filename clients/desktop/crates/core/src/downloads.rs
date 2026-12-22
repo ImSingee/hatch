@@ -75,11 +75,18 @@ fn numbered(name: &str, n: u32) -> String {
 
 /// Moves `staged` into `folder` as `name`, or as the first numbered copy of
 /// it that is free: a file already there is never replaced, also by one that
-/// appears meanwhile.
-pub fn place(staged: &Path, folder: &Path, name: &str) -> io::Result<PathBuf> {
+/// appears meanwhile. `mark` gets the file (as a download, for the system)
+/// before it has a name there.
+pub fn place(
+    staged: &Path,
+    folder: &Path,
+    name: &str,
+    mark: impl Fn(&Path),
+) -> io::Result<PathBuf> {
     fs::create_dir_all(folder)?;
+    mark(staged);
     let to = match first_free(folder, name, |to| fs::hard_link(staged, to)) {
-        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => copied(staged, folder, name)?,
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => copied(staged, folder, name, mark)?,
         placed => placed?,
     };
     if let Err(e) = fs::remove_file(staged) {
@@ -111,9 +118,9 @@ fn first_free(
 
 /// Copies `staged` into a `folder` that takes no link to it: on another
 /// volume, or one without links. The copy is written under a hidden name of
-/// its own and gets `name` once it is whole. Nothing is left of one that
-/// failed.
-fn copied(staged: &Path, folder: &Path, name: &str) -> io::Result<PathBuf> {
+/// its own and gets `name` once it is whole. A copy has none of the marks
+/// `staged` has. Nothing is left of one that failed.
+fn copied(staged: &Path, folder: &Path, name: &str, mark: impl Fn(&Path)) -> io::Result<PathBuf> {
     let mut source = fs::File::open(staged)?;
     let own = staged.file_name().unwrap_or_default().to_string_lossy();
     let partial = folder.join(format!(".{own}.hatch-part"));
@@ -121,6 +128,7 @@ fn copied(staged: &Path, folder: &Path, name: &str) -> io::Result<PathBuf> {
     let written = io::copy(&mut source, &mut target).and_then(|_| target.sync_all());
     drop(target);
     let placed = written.and_then(|()| {
+        mark(&partial);
         first_free(folder, name, |to| {
             // A rename replaces what is there, so it goes over an empty
             // file only this call can have made.
@@ -234,6 +242,7 @@ fn percent_decoded(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
     #[test]
     fn a_file_is_saved_under_a_plain_visible_name() {
@@ -262,7 +271,14 @@ mod tests {
         let place_one = |text: &str| {
             let staged = root.path().join("staged");
             fs::write(&staged, text).unwrap();
-            let placed = place(&staged, &folder, "report.pdf").unwrap();
+            let marked = Cell::new(None);
+            let placed = place(&staged, &folder, "report.pdf", |file| {
+                assert_eq!(file, staged);
+                marked.set(Some(fs::read_dir(&folder).unwrap().count()));
+            })
+            .unwrap();
+            let there = fs::read_dir(&folder).unwrap().count();
+            assert_eq!(marked.get(), Some(there - 1), "marked before it is there");
             assert!(!staged.exists());
             placed
         };
@@ -287,7 +303,13 @@ mod tests {
         assert!(made.unwrap().success());
         let copy = std::thread::spawn({
             let (staged, folder) = (staged.clone(), folder.clone());
-            move || copied(&staged, &folder, "report.pdf")
+            move || {
+                copied(&staged, &folder, "report.pdf", |file| {
+                    assert_eq!(fs::read(file).unwrap(), b"half and half");
+                    assert_eq!(file, folder.join(".staged.hatch-part"));
+                    fs::write(file, "marked").unwrap();
+                })
+            }
         });
         let mut pipe = fs::OpenOptions::new().write(true).open(&staged).unwrap();
         pipe.write_all(b"half").unwrap();
@@ -309,10 +331,7 @@ mod tests {
         assert_eq!(copy.join().unwrap().unwrap(), folder.join("report (2).pdf"));
         assert_eq!(names(), ["report (2).pdf", "report.pdf"]);
         assert_eq!(fs::read(folder.join("report.pdf")).unwrap(), b"one");
-        assert_eq!(
-            fs::read(folder.join("report (2).pdf")).unwrap(),
-            b"half and half"
-        );
+        assert_eq!(fs::read(folder.join("report (2).pdf")).unwrap(), b"marked");
     }
 
     #[test]
