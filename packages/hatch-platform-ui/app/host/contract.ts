@@ -13,7 +13,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 7;
+export const HOST_CONTRACT_MINOR = 8;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -167,7 +167,10 @@ export type HostCapability =
   | 'links'
   /** 1.7: the host reports where the display folds across the engine's
    * surface (`window.changed`). */
-  | 'window';
+  | 'window'
+  /** 1.8: `url.open` takes the mode `download`: the host saves a file of
+   * the instance to the user's Downloads folder, with the session. */
+  | 'downloads';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -185,6 +188,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'instances.choose',
   'links',
   'window',
+  'downloads',
 ];
 
 /** What the UI sends with `hello`. */
@@ -221,7 +225,11 @@ export type SessionExpired = { origin: string; token: string };
 
 /** `url.open`. `inApp`: the host's web view, where it has one; else the
  * browser. */
-export type UrlOpenRequest = { url: string; mode: 'browser' | 'inApp' };
+export type UrlOpenRequest = {
+  url: string;
+  /** `download` (1.8): only where the host lists `downloads`. */
+  mode: 'browser' | 'inApp' | 'download';
+};
 export type UrlOpenResponse = { opened: boolean };
 
 /** How an App's live deployment shows its frontend: on the host's NSH

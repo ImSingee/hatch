@@ -1009,3 +1009,27 @@ test('keeps an App beside only while it shows there', async () => {
   await app.waitUntil(() => !app.shows('label:Hide Harvest log'));
   failClose = false;
 });
+
+test("downloads an App's source and repository where the host saves files", async () => {
+  const app = await openApps({
+    width: 1100,
+    height: 1100,
+    host: host(['url.open', 'links', 'downloads'], {
+      'hatch.host.url.open': { opened: true },
+    }),
+  });
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/harvest-log/manage',
+  });
+  await app.press('text:Source code');
+  await app.press('text:Git repository');
+  await app.waitUntil(() => calls(app, 'url.open').length === 2);
+  const id = calls(app, 'url.open')[0].data as { url: string };
+  expect(calls(app, 'url.open').map((call) => call.data)).toEqual([
+    { url: id.url.replace(/mode=.*/, 'mode=source'), mode: 'download' },
+    { url: id.url.replace(/mode=.*/, 'mode=repo'), mode: 'download' },
+  ]);
+  expect(id.url).toMatch(
+    new RegExp(`^${ORIGIN}/api/app/[^/]+/download\\?mode=source$`),
+  );
+});

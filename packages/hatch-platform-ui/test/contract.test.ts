@@ -389,6 +389,12 @@ describe('host contract', () => {
       expect(() => readLinkOpen(bad)).toThrow(HostContractError);
   });
 
+  it('reads the 1.8 downloads capability', () => {
+    expect(
+      readHello(hello({ min: 1, max: 1 }, ['downloads'])).capabilities,
+    ).toEqual(['downloads']);
+  });
+
   it('reads the 1.7 folds, and drops the ones it cannot lay out around', () => {
     expect(
       readHello(hello({ min: 1, max: 1 }, ['window'])).capabilities,

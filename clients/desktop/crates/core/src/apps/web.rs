@@ -72,6 +72,8 @@ pub fn app_page(origin: &str, slug: &str, route: &str, platform: &str) -> Option
 pub enum Decision {
     Load,
     Block,
+    /// The view saves it as a file.
+    Download,
     /// The view's browser session ended (the page went to sign-in).
     Expired,
     /// Only this address goes to the system, which opens the browser or the
@@ -79,6 +81,15 @@ pub enum Decision {
     External(String),
     /// A `hatch:` link to a page the app has a screen for: the app opens it.
     Link(String),
+}
+
+/// What the view does with the answer to a load it allowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Loaded {
+    Show,
+    /// As a download, which tells the user when the instance refused it.
+    Save,
+    Drop,
 }
 
 /// What started a navigation.
@@ -187,10 +198,63 @@ impl WebSurface {
             kind == NavigationType::Click || (kind == NavigationType::Other && self.ready);
         match own {
             Some(own) if self.in_target(&own) => Decision::Load,
+            // It may be a file: its answer says so (`answer`), and never
+            // takes the page's place.
+            Some(own) if self.ready && serves_files(&own) => Decision::Load,
             Some(own) if own == "/login" => Decision::Expired,
             Some(_) => Decision::Block,
             None if followed => self.leave(value),
             None => Decision::Block,
+        }
+    }
+
+    /// A download the page starts (`<a download>`): a file its page made
+    /// (`blob:`, `data:`), or one of the instance's, whichever frame asks.
+    /// A link elsewhere leaves the app as any other: the browser downloads
+    /// it. Nothing downloads before the App's page showed.
+    pub fn decide_download(&self, value: &str) -> Decision {
+        if !self.ready {
+            return Decision::Block;
+        }
+        let url = value.strip_prefix("blob:").unwrap_or(value);
+        match self.own_path(url) {
+            // A hidden escape names no page.
+            Some(own) if own.is_empty() || is_handoff(&own) => Decision::Block,
+            Some(_) => Decision::Download,
+            // A sandboxed frame's own files have no origin.
+            None if value.starts_with("data:") || value.starts_with("blob:null/") => {
+                Decision::Download
+            }
+            None => self.leave(value),
+        }
+    }
+
+    /// What becomes of the answer `value` gave to a load the view allowed:
+    /// one the instance calls a file (`attachment`), or that the view cannot
+    /// show (`shows`), is saved. The App's page gives way to nothing else.
+    pub fn answer(
+        &self,
+        value: &str,
+        top_frame: bool,
+        status: i64,
+        attachment: bool,
+        shows: bool,
+    ) -> Loaded {
+        if !self.ready {
+            return Loaded::Show;
+        }
+        let file = attachment || !shows;
+        let stays = top_frame
+            && self
+                .own_path(value)
+                .is_some_and(|own| !self.in_target(&own));
+        match (stays, status) {
+            (true, 204 | 205) => Loaded::Drop,
+            (true, 400..) => Loaded::Save,
+            (true, _) if !file => Loaded::Drop,
+            (false, 400..) => Loaded::Show,
+            _ if file => Loaded::Save,
+            _ => Loaded::Show,
         }
     }
 
@@ -304,10 +368,7 @@ impl WebSurface {
             && same_machine(host, instance.host_str().unwrap_or_default())
         {
             let path = decode_ascii(url.path())?;
-            let normalized = normalize_path(&path).to_ascii_lowercase();
-            if normalized == HANDOFF_PREFIX.trim_end_matches('/')
-                || normalized.starts_with(HANDOFF_PREFIX)
-            {
+            if is_handoff(&path) {
                 return None;
             }
         }
@@ -316,6 +377,18 @@ impl WebSurface {
         }
         Some(url.to_string())
     }
+}
+
+/// Whether an App serves files under a decoded path: its backend's routes,
+/// and its archive.
+fn serves_files(path: &str) -> bool {
+    path.starts_with("/api/app/")
+}
+
+/// Whether a decoded path is a sign-in handoff's.
+fn is_handoff(path: &str) -> bool {
+    let normalized = normalize_path(path).to_ascii_lowercase();
+    normalized == HANDOFF_PREFIX.trim_end_matches('/') || normalized.starts_with(HANDOFF_PREFIX)
 }
 
 /// Whether two hosts, as the URL standard writes them, name one machine:
@@ -401,6 +474,14 @@ fn normalize_path(path: &str) -> String {
         }
     }
     format!("/{}", segments.join("/"))
+}
+
+/// Whether a `content-disposition` header has the answer saved.
+pub fn is_attachment(header: &str) -> bool {
+    header
+        .split(';')
+        .next()
+        .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("attachment"))
 }
 
 /// How much of a page's dialog text shows.
@@ -498,6 +579,77 @@ mod tests {
         surface.signed_in = signed_in;
         surface.ready = signed_in;
         surface
+    }
+
+    #[test]
+    fn a_page_saves_its_own_files_and_the_instances() {
+        let page = surface(true);
+        let own = |path: &str| format!("{ORIGIN}{path}");
+        for saved in [
+            format!("blob:{ORIGIN}/1f0e"),
+            "blob:null/1f0e".into(),
+            "data:text/csv,a%2Cb".into(),
+            own("/app/notes/embed/report.csv"),
+            own("/api/agent/attachments/at_1"),
+        ] {
+            assert_eq!(page.decide_download(&saved), Decision::Download, "{saved}");
+        }
+        for blocked in [
+            "blob:https://elsewhere.example/1f0e".into(),
+            "file:///etc/passwd".into(),
+            "javascript:alert(1)".into(),
+            own(CONSUME_PATH),
+            own("/api/auth/%2568andoffs/complete"),
+            own("/%25252525252568"),
+        ] {
+            assert_eq!(page.decide_download(&blocked), Decision::Block, "{blocked}");
+        }
+        assert_eq!(
+            page.decide_download("https://elsewhere.example/a.zip"),
+            Decision::External("https://elsewhere.example/a.zip".into())
+        );
+        let shown = own("/app/notes/embed/report");
+        let answer = |url: &str, status, attachment, shows| {
+            page.answer(url, true, status, attachment, shows)
+        };
+        assert_eq!(answer(&shown, 200, true, true), Loaded::Save);
+        assert_eq!(answer(&shown, 200, false, false), Loaded::Save);
+        assert_eq!(answer(&shown, 200, false, true), Loaded::Show);
+        assert_eq!(answer(&shown, 404, true, true), Loaded::Show);
+        // While the App opens, an answer that is no page is a failure.
+        let opening = surface(false);
+        let blob = format!("blob:{ORIGIN}/1f0e");
+        assert_eq!(opening.decide_download(&blob), Decision::Block);
+        assert_eq!(opening.answer(&shown, true, 200, true, true), Loaded::Show);
+        assert!(is_attachment("Attachment; filename=a.csv"));
+        assert!(!is_attachment("inline; filename=attachment"));
+    }
+
+    /// `<a href="/api/app/…">` without `download`: only the answer says
+    /// whether it is a file, and nothing else replaces the App's page.
+    #[test]
+    fn a_link_to_the_apps_backend_saves_a_file_or_leaves_the_page() {
+        let page = surface(true);
+        let file = format!("{ORIGIN}/api/app/a1/app/export");
+        let load =
+            |page: &WebSurface, url: &str| page.decide_load(url, true, NavigationType::Click);
+        assert_eq!(load(&page, &file), Decision::Load);
+        let answer =
+            |status, attachment, shows| page.answer(&file, true, status, attachment, shows);
+        assert_eq!(answer(200, true, true), Loaded::Save);
+        assert_eq!(answer(200, false, false), Loaded::Save);
+        assert_eq!(answer(404, false, true), Loaded::Save, "it says why not");
+        assert_eq!(answer(200, false, true), Loaded::Drop);
+        assert_eq!(answer(204, false, false), Loaded::Drop);
+        // A frame inside the page shows what it loads.
+        assert_eq!(page.answer(&file, false, 200, false, true), Loaded::Show);
+        for blocked in ["/settings", "/api/auth/x", "/api/app/../auth/x"] {
+            let url = format!("{ORIGIN}{blocked}");
+            assert_eq!(load(&page, &url), Decision::Block, "{blocked}");
+        }
+        let mut opening = surface(true);
+        opening.ready = false;
+        assert_eq!(load(&opening, &file), Decision::Block);
     }
 
     #[test]

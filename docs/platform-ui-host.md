@@ -14,9 +14,9 @@ The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
 session check, `url.open`, `theme.changed`, `language.changed` and
 `instances.choose`, answers `@hatch/ui`'s own `hatch.theme.get` and
 `hatch.nav.*` on every engine (as iOS does), and runs the instance's
-package, Apps (1.1), the Desk's widgets (1.2) and `links` (1.6) on macOS so
-far; the rest of 1.1 to 1.7 comes in later changes, and it lists what it
-serves in `hello`'s capabilities.
+package, Apps (1.1), the Desk's widgets (1.2), `links` (1.6) and
+`downloads` (1.8) on macOS so far; the rest of 1.1 to 1.8 comes in later
+changes, and it lists what it serves in `hello`'s capabilities.
 
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
@@ -72,7 +72,7 @@ to run it on a simulator. The UI takes plain `http://` only on loopback, so
 on the Android emulator forward the port (`adb reverse tcp:3000 tcp:3000`)
 and keep `localhost` as the origin.
 
-The harness plays a 1.7 host (`app/dev/harness.ts`). It keeps the instances
+The harness plays a 1.8 host (`app/dev/harness.ts`). It keeps the instances
 and their session tokens in the harness's own NSH storage, as a host keeps
 them in the Keychain; the first time it takes the instance
 `pnpm platform-ui:sign-in` wrote. It starts signed in to the instance it
@@ -208,6 +208,10 @@ majors it serves and the optional calls it implements.
   display folds across it (below, marked 1.7). It adds no call either, so
   a 1.6 host runs a 1.7 instance package; it lists no `window`, and the UI
   lays out as on a display that does not fold.
+- **Minor 8** added downloads: the `downloads` capability and `url.open`'s
+  mode `download`, with which the host saves a file of the instance (below,
+  marked 1.8). It adds a field's value and no call, so a 1.7 host runs a
+  1.8 instance package; it lists no `downloads`, and the UI offers none.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so a host that lacks one keeps
   working. A minor that adds a call name also adds it to the grant, so a
@@ -313,8 +317,8 @@ mock host does not: it has no foreground of its own to come back to.
 
 #### `hatch.host.url.open` (capability `url.open`)
 
-Request: `{ url: string; mode: 'browser' | 'inApp' }`. Answer:
-`{ opened: boolean }`. Without the capability, the UI opens links with NSH
+Request: `{ url: string; mode: 'browser' | 'inApp' | 'download' }`
+(`download` is 1.8, see "Downloads"). Answer: `{ opened: boolean }`. Without the capability, the UI opens links with NSH
 `openUrl` (schemes `https`, `http`, `mailto`).
 
 The UI asks only for links a chat may open (`app/core/links.ts`, as the
@@ -900,6 +904,7 @@ The UI shows these pages, by the same table as the Mobile app
 | `/app/<slug>/manage`                                         | the App's details                                                                                                                                                                            |
 | `/agent`                                                     | the Agent                                                                                                                                                                                    |
 | `/agent/<chat id>`                                           | that chat, read on through the list until it shows, then the first page again for a chat made since; the list alone if none has it, and a chat the user picks or starts meanwhile stays      |
+| `/more`                                                      | Me (the Mobile app's own page for it)                                                                                                                                                        |
 | `/notifications`, `/notifications/log`                       | Notifications                                                                                                                                                                                |
 | `/notifications/log/<id>`, `/more/notification-history/<id>` | that notification's detail, as an opened push shows it                                                                                                                                       |
 
@@ -924,6 +929,44 @@ engine. To play an opened link, run
 while `nsh run` reloads it); the harness sends `link.open` for it if it
 starts within the next minute. `pnpm platform-ui:link-open --clear`
 forgets it.
+
+#### Downloads: `url.open` with `download` (1.8)
+
+Capability `downloads`. The UI asks the host to save a file of the
+instance: `url.open` with `{ url, mode: 'download' }`. The host fetches it
+with the instance's session, which it holds, and saves it to the user's
+Downloads folder; the UI never sees the bytes. It takes only the instance's
+own files, on the instance's origin, and refuses any other address with an
+error:
+
+| Address                                       | File                                     |
+| --------------------------------------------- | ---------------------------------------- |
+| `/api/agent/attachments/<id>`                 | a file sent with a chat message          |
+| `/api/app/<id>/download?mode=source\|repo\|…` | an App's files, its Git repository, etc. |
+
+It answers `{ opened: true }` as the download begins. The name is the one
+the instance's `Content-Disposition` gives, reduced to one plain file name.
+A file of that name stays, and the new one is numbered (`beds (2).csv`). The
+file shows in the folder only once it is whole, already marked as one from
+the network. The host itself says when a download fails, and why; the UI
+hears nothing more of it. While its window is out of view (closed, in the
+Dock, covered whole) the failures wait, and are told together once it shows.
+Signing out of the
+instance, or removing it, stops its downloads without a word, also one whose
+file is on its way to the folder.
+
+The UI offers a chat's files (a button per file on the message) and, in an
+App's details, its source and its Git repository. Without the capability a
+message only names its files and the details offer no download, as before
+1.8. The iOS and Android hosts do not list it.
+
+What a web App's page downloads (`<a download>`, or an answer that is an
+attachment or that the page cannot show) ends in the same folder by the same
+rules. The page may save what it made itself (`blob:`, `data:`) and the
+instance's files; a link to another site opens in the browser. A plain link
+to the App's backend (`/api/app/…`) saves a file, says when the instance
+refused it, and otherwise leaves the page as it is. Such a download goes on
+after the App closes. An App whose page has not shown yet downloads nothing.
 
 #### Folds: `hatch.host.window.changed` (1.7)
 
@@ -1507,7 +1550,8 @@ An App's details, as the Mobile app's App page shows them, are pushed from
 a pinned App's menu on the Desk and from an App's row menu: its icon, name
 and description, a Pinned mark, Open, its status, when it was updated and
 created, Manage on the web (the App's management page on the instance:
-data, schedules, webhooks, API and deployments) and its slug and id.
+data, schedules, webhooks, API and deployments), its source and Git
+repository to download on a host with `downloads`, and its slug and id.
 Open from the details opens the App in the Apps section, even one with
 nothing deployed, where Apps says why it does not run; the Desk returns
 to its tiles. Refresh reads the App again, and a failed refresh keeps the
@@ -2080,13 +2124,13 @@ Not in this slice:
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
-- contracts 1.2 to 1.7 in the desktop and Android hosts: the dev
-  harness's mock host plays them, the iOS host (`clients/ios`) serves them
-  all but camera capture, the Android host (`clients/android`) all but
-  push (1.3) and camera capture so far, and the desktop host
-  (`clients/desktop`) the picker, sign-in, the instance's package, and App
-  sessions and links on macOS (the Expo and Tauri apps will not host the platform
-  UI);
+- contracts 1.2 to 1.8 in every host: the dev harness's mock host plays
+  them, the iOS host (`clients/ios`) serves them all but camera capture
+  and downloads (1.8), the Android host (`clients/android`) all but those
+  and push (1.3) so far, and the desktop host (`clients/desktop`) the
+  picker, sign-in, the instance's package, and App sessions, widgets,
+  links and downloads on macOS (the Expo and Tauri apps will not host the
+  platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose
   release key is revoked keeps running until it closes (the next open

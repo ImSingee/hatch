@@ -6,6 +6,7 @@
 pub mod apps;
 pub mod chunks;
 pub mod contract;
+pub mod downloads;
 pub mod host;
 pub mod instance;
 pub mod links;

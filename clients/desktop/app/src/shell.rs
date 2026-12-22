@@ -137,4 +137,12 @@ impl Shell for DesktopShell {
     fn forget_instance(&self, storage: &str) {
         self.paths.forget_storage(storage);
     }
+
+    fn mark_download(&self, file: &std::path::Path) {
+        platform::mark_download(file);
+    }
+
+    fn downloaded(&self, file: &std::path::Path) {
+        platform::downloaded(file);
+    }
 }

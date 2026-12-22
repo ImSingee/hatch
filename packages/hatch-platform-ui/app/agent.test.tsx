@@ -2903,3 +2903,44 @@ test('says a save failed when the run took the message meanwhile', async () => {
     app.shows('text:The chat changed meanwhile. Check it and try again.'),
   ).toBe(true);
 });
+
+test('saves a file of a message where the host downloads', async () => {
+  const chat = quietChat();
+  chat.messages?.unshift({
+    role: 'user',
+    content: [{ type: 'text', text: 'Read this.' }],
+    attachments: [
+      { id: 'at_1', name: 'beds.csv', mimeType: 'text/csv', size: 12 },
+    ],
+  });
+  const show = async (capabilities: string[]) => {
+    const on = host();
+    on.handlers['hatch.host.hello'].capabilities = capabilities;
+    const app = await open('./main.tsx', {
+      platform: 'macos',
+      width: 1100,
+      height: 760,
+      network: instance([chat]).network,
+      host: {
+        ...on,
+        handlers: { ...on.handlers, 'hatch.host.url.open': { opened: true } },
+      },
+    });
+    await app.press('text:Seed swap');
+    await app.waitFor('text:Swapped.');
+    return app;
+  };
+  const app = await show(['url.open', 'downloads']);
+  await app.press('text:Download beds.csv');
+  const opened = () =>
+    app.host.calls().filter((call) => call.name === 'hatch.host.url.open');
+  await app.waitUntil(() => opened().length === 1);
+  expect(opened()[0].data).toEqual({
+    url: `${ORIGIN}/api/agent/attachments/at_1`,
+    mode: 'download',
+  });
+  // An older host only shows its name.
+  const older = await show(['url.open']);
+  await older.waitFor('text:beds.csv');
+  expect(older.shows('text:Download beds.csv')).toBe(false);
+});

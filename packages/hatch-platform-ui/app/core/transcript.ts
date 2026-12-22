@@ -46,13 +46,16 @@ export type NoticeKind =
   /** The live reply's connection broke; it resumes where it stopped. */
   | 'reconnecting';
 
+/** A file of a sent message; `id` names it on the instance. */
+export type SentFile = { id: string | null; name: string };
+
 export type ChatItem =
   | {
       kind: 'user';
       key: string;
       text: string;
-      /** Names of the files sent with it. */
-      files: string[];
+      /** The files sent with it. */
+      files: SentFile[];
       images: number;
     }
   | { kind: 'agent'; key: string; text: string; streaming: boolean }
@@ -160,10 +163,17 @@ function userText(message: Record<string, JsonValue>): string {
   return withoutAttachmentNote(stored, fileRefs(message.attachments)).trim();
 }
 
-function fileNames(value: JsonValue | undefined): string[] {
+function sentFiles(value: JsonValue | undefined): SentFile[] {
   return Array.isArray(value)
     ? value.flatMap((item) =>
-        record(item) && typeof item.name === 'string' ? [item.name] : [],
+        record(item) && typeof item.name === 'string'
+          ? [
+              {
+                id: typeof item.id === 'string' ? item.id : null,
+                name: item.name,
+              },
+            ]
+          : [],
       )
     : [];
 }
@@ -276,7 +286,7 @@ export function storedItems(
         (part) => record(part) && part.type === 'image',
       ).length;
       const text = userText(message);
-      const files = fileNames(message.attachments);
+      const files = sentFiles(message.attachments);
       if (text || files.length || images)
         rows.push(`${index}`, { kind: 'user', text, files, images });
       const ended = starts ? unanswered.get(turn) : undefined;
@@ -393,7 +403,7 @@ export function liveItems(
         rows.push(id, {
           kind: 'user',
           text: block.text,
-          files: block.attachments.map((file) => file.name),
+          files: sentFiles(block.attachments),
           images: block.imageCount,
         });
         break;

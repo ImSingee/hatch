@@ -117,6 +117,12 @@ pub const WIDGETS_CAPABILITY: &str = "widgets";
 /// `hatch:` links.
 pub const LINKS_CAPABILITY: &str = "links";
 
+/// The capability a signed-in engine gets where the host saves the
+/// instance's files to the user's Downloads folder (1.8): `url.open` takes
+/// the mode [`DOWNLOAD_MODE`].
+pub const DOWNLOADS_CAPABILITY: &str = "downloads";
+pub const DOWNLOAD_MODE: &str = "download";
+
 /// Schemes `url.open` opens: those the UI asks for (`app/core/links.ts`).
 pub const OPENABLE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "tel"];
 

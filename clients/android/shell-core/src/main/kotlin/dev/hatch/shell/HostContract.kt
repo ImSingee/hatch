@@ -61,6 +61,7 @@ object HostContract {
             Capability.Theme,
             Capability.CameraCapture,
             Capability.Links,
+            Capability.Downloads,
         )
 }
 
@@ -91,6 +92,8 @@ enum class Capability(val wire: String) {
     Links("links"),
     /** 1.7: the host sends `hatch.host.window.changed` with the display's folds. */
     Window("window"),
+    /** 1.8: `url.open` takes the mode `download`. */
+    Downloads("downloads"),
 }
 
 /**

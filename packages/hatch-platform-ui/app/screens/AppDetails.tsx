@@ -2,7 +2,8 @@
  * An App's details, as the Mobile app's App page shows them: its icon,
  * name and description, whether it is pinned, Open, its status and dates,
  * and a link to manage it on the web (its data, schedules, webhooks, API
- * and deployments). Reached from a Desk pin and from the Apps list. Open
+ * and deployments), with the App's files to download where the host saves
+ * them. Reached from a Desk pin and from the Apps list. Open
  * works for an App with nothing deployed too: Apps then says why it does
  * not run.
  */
@@ -15,7 +16,9 @@ import {
   EmptyState,
   IconAlertTriangle,
   IconButton,
+  IconDownload,
   IconExternalLink,
+  IconHistory,
   IconPlayerPlay,
   IconRefresh,
   If,
@@ -145,6 +148,15 @@ export function AppDetails(props: {
           Toast.error(t('appDetails.manageFailed'), errorText(error));
       });
 
+  const { download } = ctx.host;
+  const save = (current: AppSummary, mode: 'source' | 'repo') =>
+    void download?.(
+      `${ctx.instance.origin}/api/app/${encodeURIComponent(current.id)}/download?mode=${mode}`,
+    ).catch((error) => {
+      if (!isCancelled(error))
+        Toast.error(t('appDetails.downloadFailed'), errorText(error));
+    });
+
   return (
     <Page
       title={app()?.name ?? t('appDetails.title')}
@@ -239,6 +251,24 @@ export function AppDetails(props: {
                 />
               </List>
             </Section>
+            {download ? (
+              <Section title={t('appDetails.download')}>
+                <List>
+                  <ListItem
+                    icon={IconDownload}
+                    title={t('appDetails.downloadSource')}
+                    description={t('appDetails.downloadSourceDescription')}
+                    onPress={() => save(current(), 'source')}
+                  />
+                  <ListItem
+                    icon={IconHistory}
+                    title={t('appDetails.downloadRepo')}
+                    description={t('appDetails.downloadRepoDescription')}
+                    onPress={() => save(current(), 'repo')}
+                  />
+                </List>
+              </Section>
+            ) : null}
             <Text size="sm" tone="muted" mono selectable>
               {`${current().slug} · ${current().id}`}
             </Text>

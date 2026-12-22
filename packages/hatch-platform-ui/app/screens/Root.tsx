@@ -206,6 +206,9 @@ function Signed(props: {
             pushOpened.set({ notificationId: target.notificationId ?? null });
             section.set('notifications');
             return;
+          case 'me':
+            section.set('me');
+            return;
           case 'url':
             host.openUrl(target.url).catch((error: unknown) => {
               console.warn(

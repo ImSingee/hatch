@@ -247,6 +247,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
             'instances.choose',
             'links',
             'window',
+            'downloads',
           ],
     },
     window: {
@@ -443,6 +444,12 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
     async openUrl(url) {
       if (!(await openUrl(url)).opened) throw linkNotOpened();
     },
+    // The browser saves it, with a session of its own.
+    download: picker
+      ? null
+      : async (url) => {
+          if (!(await openUrl(url)).opened) throw linkNotOpened();
+        },
     sources() {
       return ['photos', 'files'];
     },
