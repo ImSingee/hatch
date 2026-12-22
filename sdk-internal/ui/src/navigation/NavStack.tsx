@@ -1,4 +1,4 @@
-import { effect, signal, untracked } from 'nsh';
+import { cleanup, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import {
   NavPage,
@@ -45,6 +45,9 @@ export type NavStackProps<R> = {
   routes?: NavRoutes<R>;
 };
 
+/** Frames without a change after which UIKit has shown a stack's page. */
+const SETTLE_FRAMES = 4;
+
 /** `''` or a path starting with `/`. */
 function stackPath(path: string): RoutePath {
   const normalized = normalizeRoute(path);
@@ -74,13 +77,34 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     });
   };
 
-  // On iOS a change of pages that slides must not start before UIKit has
-  // shown the stack's first page: `UINavigationController` then never ends
-  // the transition, and NSH (0.10.1) holds every later change back until it
-  // does, so the stack stays as it is, blank if its page was replaced. Until
-  // then pages change at once. Other hosts have no such state, and Android's
-  // first page never reports its transition.
+  // On iOS pages must not slide before UIKit has shown the ones before them.
+  // A slide that starts before the stack's first page is shown never ends,
+  // and NSH (0.10.1) holds every later change back until it does: the stack
+  // stays as it is, blank if its page was replaced. A slide that starts
+  // before UIKit has told of the last change is taken for the user going
+  // back, and its page leaves again. So pages change at once until a page
+  // was shown and nothing changed for a few frames: a page changed at once
+  // reports its end before UIKit shows it. Then every change slides, and
+  // UIKit keeps them apart itself. Other hosts have no such state, and
+  // Android's first page never reports its transition.
   const settled = signal(hostPlatform !== 'ios');
+  const reports = signal(0);
+  let frame: number | undefined;
+  const settleIn = (frames: number) => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
+      if (frames > 1) settleIn(frames - 1);
+      else settled.set(true);
+    });
+  };
+  effect(() => {
+    props.stack.routes();
+    if (reports() > 0 && !untracked(settled)) settleIn(SETTLE_FRAMES);
+  });
+  cleanup(() => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+  });
 
   // Each page's title, by its index, for the back button above it.
   const titles = signal<ReadonlyMap<number, () => string>>(new Map());
@@ -126,7 +150,9 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
           headerVisible={false}
           class="flex-1 bg-surface-window"
           animation={settled() ? 'default' : 'none'}
-          onTransitionEnd={() => settled.set(true)}
+          onTransitionEnd={() => {
+            if (!settled()) reports.set(reports() + 1);
+          }}
         >
           <ShellScopeContext.Provider
             value={{

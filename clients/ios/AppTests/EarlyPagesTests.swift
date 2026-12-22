@@ -24,7 +24,8 @@ final class EarlyPagesTests: XCTestCase {
         defer { app.removeFromSuperview() }
         try app.loadBundle(at: bundle)
 
-        // The first pages look alike to `state`: past the last change.
+        // A slide that waits to start looks like one that is over: past the
+        // last change, and the slides it can start.
         try await Task.sleep(nanoseconds: 1_000_000_000)
         var stacks: [String] = []
         for _ in 0..<50 {
@@ -37,13 +38,20 @@ final class EarlyPagesTests: XCTestCase {
     }
 
     /// Replaced, pushed on, both; twelve stacks.
-    private static let expected = Array(repeating: ["1 shown", "2 shown", "2 shown"], count: 4).flatMap { $0 }
+    private static let expected = Array(repeating: ["1 last", "2 last", "2 last"], count: 4).flatMap { $0 }
 
+    /// How many pages a stack has, and the content of the one on the screen:
+    /// its last text, after the back button and the title.
     private static func state(_ navigation: UINavigationController) -> String {
         let pages = navigation.viewControllers.count
         if navigation.transitionCoordinator != nil { return "\(pages) changing" }
-        let page = navigation.topViewController?.viewIfLoaded
-        return page?.window != nil && page?.subviews.isEmpty == false ? "\(pages) shown" : "\(pages) empty"
+        guard let page = navigation.topViewController?.viewIfLoaded, page.window != nil else { return "\(pages) away" }
+        return "\(pages) \(texts(in: page).last ?? "empty")"
+    }
+
+    /// The texts under `view`, as a screen reader is told them.
+    private static func texts(in view: UIView) -> [String] {
+        (view.accessibilityLabel.map { [$0] } ?? []) + view.subviews.flatMap(texts)
     }
 
     /// The stacks under `view`, in the order the UI has them.

@@ -11,19 +11,22 @@ import { View } from 'nsh';
 
 type Route = { name: string };
 
-const changes: ReadonlyArray<(nav: NavStackState<Route>) => void> = [
+const changes: ReadonlyArray<
+  (nav: NavStackState<Route>, index: number) => void
+> = [
   (nav) => nav.setRoutes([{ name: 'last' }]),
   (nav) => nav.push({ name: 'last' }),
-  // Two in a row: the second must not slide too early either.
-  (nav) => {
+  // Two in a row, further apart in each stack: a page that slides in before
+  // UIKit has shown the second leaves again.
+  (nav, index) => {
     nav.setRoutes([{ name: 'second' }]);
-    setTimeout(() => nav.push({ name: 'last' }), 6);
+    setTimeout(() => nav.push({ name: 'last' }), 6 + index * 5);
   },
 ];
 
 const stacks = Array.from({ length: 12 }, (_, index) => {
   const nav = createNavStack<Route>([{ name: 'first' }]);
-  setTimeout(() => changes[index % changes.length]?.(nav), index);
+  setTimeout(() => changes[index % changes.length]?.(nav, index), index);
   return nav;
 });
 
