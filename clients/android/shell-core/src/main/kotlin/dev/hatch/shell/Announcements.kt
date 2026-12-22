@@ -138,7 +138,7 @@ data class Announcement(
             for ((tag, value) in members) {
                 val text = value.text ?: return null
                 if (!tag.matches(LANGUAGE_TAG) || text.toByteArray().size !in 1..max) return null
-                if (oneLine && text.any { it.code < 0x20 || it.code == 0x7f }) return null
+                if (oneLine && text.any(Char::isISOControl)) return null
                 out[tag] = text
             }
             return out.takeIf { "en" in it }

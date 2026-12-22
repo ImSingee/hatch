@@ -38,7 +38,12 @@ fun release(view: View) {
 }
 
 /** The view of a `HatchAppSurface`: it tells the sessions whenever what it shows may have appeared or gone. */
-private class AppSurfaceView(context: Context, private val changed: () -> Unit) : FrameLayout(context) {
+class AppSurfaceView(context: Context, private val shownChanged: () -> Unit) : FrameLayout(context) {
+    private fun changed() {
+        generateSequence(parent) { it.parent }.filterIsInstance<ShellRoot>().firstOrNull()?.surfacesChanged()
+        shownChanged()
+    }
+
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         changed()

@@ -202,13 +202,14 @@ export function markdownToBlocks(source: string): ContentNode[] {
   // Footnotes, which the platform's reader keeps where they are written,
   // come at the end here.
   for (const note of document.footnotes ?? []) {
+    const [first, ...rest] = note.children;
+    const lead = first?.type === 'paragraph' ? first : undefined;
     out.push(
       node('Text', undefined, [
         `[^${note.label}]: `,
-        ...note.children.flatMap((part) =>
-          part.type === 'paragraph' ? inline(part.content) : [],
-        ),
+        ...(lead ? inline(lead.content) : []),
       ]),
+      ...blocks(lead ? rest : note.children),
     );
   }
   return out;

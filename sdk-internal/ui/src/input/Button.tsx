@@ -420,7 +420,9 @@ export function Button(props: ButtonProps): JSX.Element {
     props.onPress?.();
   };
   return (
-    <View class={fullWidth() ? 'flex-row self-stretch' : 'flex-row'}>
+    // No wider than its place, so a long label ends in an ellipsis; beside
+    // other content it keeps its width and leaves the shrinking to that.
+    <View class={`max-w-full flex-row ${fullWidth() ? 'self-stretch' : ''}`}>
       <BaseButton
         onPress={press}
         disabled={
@@ -434,13 +436,13 @@ export function Button(props: ButtonProps): JSX.Element {
             ? `${STYLE.kind[kind()]} ${iosDefaultFill(surface)}`
             : STYLE.kind[kind()],
           STYLE.size[size()],
-          fullWidth() ? 'flex-1' : '',
+          fullWidth() ? 'flex-1' : 'min-w-0 shrink',
           wrap ? 'min-h-11 py-2.5' : '',
         ].join(' ')}
         style={wrap ? { height: 'auto' } : undefined}
       >
         <View
-          class={`flex-row items-center justify-center ${INNER_GAP[size()]} ${wrap ? 'min-w-0 shrink' : ''}`}
+          class={`flex-row items-center justify-center min-w-0 shrink ${INNER_GAP[size()]}`}
           classList={{ invisible: busy() }}
         >
           {props.icon ? (
@@ -451,7 +453,7 @@ export function Button(props: ButtonProps): JSX.Element {
             />
           ) : null}
           <Text
-            class={`${STYLE.label[size()]} ${STYLE.labelColor[kind()]} ${wrap ? 'min-w-0 shrink text-center' : 'truncate'}`}
+            class={`${STYLE.label[size()]} ${STYLE.labelColor[kind()]} min-w-0 shrink ${wrap ? 'text-center' : 'truncate'}`}
           >
             {props.label}
           </Text>

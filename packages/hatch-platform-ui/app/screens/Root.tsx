@@ -2,7 +2,7 @@
  * The platform UI: it connects to its host, then shows the signed-in
  * user's instance. Each entry (`main.tsx`, `dev.tsx`) passes its host.
  */
-import { setLocale, t } from 'nsh/i18n';
+import { t } from 'nsh/i18n';
 import {
   AppShell,
   Each,
@@ -33,9 +33,10 @@ import {
   untracked,
   windowSize,
 } from 'nsh';
-import { PaneLayout, windowSides } from '@hatch/ui/surfaces';
+import { PaneLayout, showLanguage, windowSides } from '@hatch/ui/surfaces';
 import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
+import { linkNotOpened } from '../core/errors';
 import type { Language } from '../core/account';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
@@ -547,7 +548,9 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   /** What opens a link of an announcement, once a host is there. */
   const openUrl = async (url: string) => {
     const current = state();
-    if (current.kind === 'ready') await current.host.openUrl(url);
+    // The sheet says so: an announcement stays when the host is lost.
+    if (current.kind !== 'ready') throw linkNotOpened();
+    await current.host.openUrl(url);
   };
   const identity = () => {
     const current = signedIn();
@@ -583,7 +586,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 languages={languages}
                 showIn={(language) => {
                   picked.set(language);
-                  setLocale(language);
+                  showLanguage(language);
                 }}
                 token={() => {
                   // A new token for the same user and instance only: once

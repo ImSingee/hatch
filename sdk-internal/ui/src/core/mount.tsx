@@ -5,6 +5,7 @@ import { AlertDialogHost } from '../feedback/Dialog';
 import { ToastRegion } from '../feedback/Toast';
 import builtInTheme from '../theme.json';
 import { look } from './env';
+import { followLanguage } from './language';
 import { platformTheme } from './platform';
 import { followTitle } from './shell';
 
@@ -195,7 +196,9 @@ function MissingWidget(props: { id: string }): JSX.Element {
 /**
  * Starts the App: renders `app` into the shell, follows the shell's theme,
  * keeps the shell's title on the shown page's and hosts toasts. Call it
- * once, in `app/main.tsx`.
+ * once, in `app/main.tsx`. An App with translations (`nsh/i18n`) shows in the
+ * user's language also where the device's tag names a script the App's does
+ * not (`zh-Hans-CN` finds `zh-CN`), until the App sets one (`setLocale`).
  *
  * A host that shows one of the App's widgets starts the same bundle with
  * `host.params.surface` set to `widget:<id>`: `mount` then renders that
@@ -215,6 +218,7 @@ function show(app: Component | undefined): (() => void) | undefined {
   // the first frame draws with the platform's already.
   if (look !== 'web') applyTheme(builtInTheme);
   followHostTheme();
+  followLanguage();
   return surface.kind === 'widget'
     ? nshMount(WidgetRoot, { id: surface.id })
     : nshMount(Root, { app: app! });

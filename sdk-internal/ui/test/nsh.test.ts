@@ -8,7 +8,8 @@
  * the shell's theme and the App's words for its own, sections and stack
  * pages keep the shell's route and
  * title, notification cards draw what the platform compiles on every look
- * and take answers, composers send only outside a composition, list rows
+ * and take answers, an App shows in the device's language, Android's back
+ * closes a list page's detail, a long button label ends in its button, composers send only outside a composition, list rows
  * swipe, open menus and page, a page that does not scroll fills its pane,
  * and the gallery builds for release with every class
  * resolved.
@@ -122,6 +123,24 @@ describe.skipIf(!nsh)('with NSH', () => {
     ).toMatch(/^ok\n[\s\S]*1 passed/);
   }, 240_000);
 
+  it("shows an App in the language of the device's tag, whatever script it names", () => {
+    expect(run(['test', 'app/language.test.tsx'], fixture('language'))).toMatch(
+      /^ok\n[\s\S]*6 passed/,
+    );
+  }, 240_000);
+
+  it("closes a list page's detail on Android's back", () => {
+    expect(run(['test', 'app/back.test.tsx'], fixture('back'))).toMatch(
+      /^ok\n[\s\S]*4 passed/,
+    );
+  }, 240_000);
+
+  it('ends a long button label inside its button', () => {
+    expect(run(['test', 'app/buttons.test.tsx'], fixture('buttons'))).toMatch(
+      /^ok\n[\s\S]*1 passed/,
+    );
+  }, 240_000);
+
   it('runs toast actions, never disabled ones', () => {
     expect(run(['test', 'app/toast.test.tsx'], fixture('toast'))).toMatch(
       /^ok\n[\s\S]*2 passed/,
@@ -159,7 +178,7 @@ describe.skipIf(!nsh)('with NSH', () => {
     const root = fixture('card');
     writeCardCases(path.join(root, 'app'));
     expect(run(['test', 'app/card.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*27 passed/,
+      /^ok\n[\s\S]*28 passed/,
     );
   }, 240_000);
 
