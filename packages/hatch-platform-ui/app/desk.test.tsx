@@ -594,6 +594,20 @@ test('shows why a widget stopped, and starts it again', async () => {
   expect(calls(app, 'apps.attach')[1].data).toMatchObject({ sessionId: 'w2' });
 });
 
+test('says that too many widgets run when the host refuses one more', async () => {
+  const { network } = instance();
+  const app = await openDesk({
+    network,
+    host: host(ALL, {
+      'hatch.host.apps.open': {
+        error: { code: 'too_many', message: 'At most 12 widgets.' },
+      },
+    }),
+  });
+  await app.waitFor('text:Too many widgets run at once.');
+  expect(app.shows('text:Try again')).toBe(true);
+});
+
 test('runs no native widget on a host without widgets', async () => {
   const { network } = instance();
   const app = await openDesk({
