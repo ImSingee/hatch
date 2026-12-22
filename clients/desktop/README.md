@@ -171,8 +171,7 @@ a file of the same name, never over it, and marked as coming from the
 network. A failure shows on the window. Windows lists no `downloads` yet.
 
 The macOS menu shows the instance's sections (`⌘1` Desk, `⌘2` Agent, `⌘3` All
-Apps, `⌘4` Notifications, `⌘,` Settings, `⌘N` New Agent Session), switches
-instance, signs out and opens the instance on the web; without a signed-in
+Apps, `⌘4` Notifications, `⌘,` Settings), switches instance, signs out and opens the instance on the web; without a signed-in
 instance those are disabled. Closing the window (`⌘W`) hides it and the app
 goes on, as the Tauri app does: `⌘0` or the Dock shows it again.
 

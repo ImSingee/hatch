@@ -430,11 +430,7 @@ fn menu_bar(mtm: MainThreadMarker) -> (Retained<NSMenu>, Retained<NSMenu>) {
         mtm,
         &bar,
         "File",
-        vec![
-            command(mtm, "New Agent Session", MenuCommand::Agent, "n"),
-            NSMenuItem::separatorItem(mtm),
-            item(mtm, "Close Window", Some(sel!(performClose:)), "w"),
-        ],
+        vec![item(mtm, "Close Window", Some(sel!(performClose:)), "w")],
     );
     let redo = item(mtm, "Redo", Some(sel!(redo:)), "z");
     redo.setKeyEquivalentModifierMask(NSEventModifierFlags::Shift | NSEventModifierFlags::Command);

@@ -98,6 +98,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   $url_types
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Hatch saves the files you download to your Downloads folder.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
