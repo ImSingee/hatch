@@ -203,7 +203,7 @@ impl<S: Shell> Host<S> {
         };
         log::info!("hatch: {} is available", offer.version);
         self.step(Step::Offered(offer.version.clone()));
-        let agreed = if updates.can_install() {
+        let agreed = if updates.can_install().await {
             self.ask_in_turn(offer_question(&offer, updates.version(), !asked))
                 .await
         } else {
@@ -304,7 +304,10 @@ impl<S: Shell> Host<S> {
         let mut updated = None;
         if let (Step::Ready { staged, .. }, Some(updates)) = (update.step, self.updates.get()) {
             match staged.finish() {
-                Ok(executable) => updated = Some(executable),
+                Ok(executable) => {
+                    updates.installed();
+                    updated = Some(executable);
+                }
                 Err(e) => {
                     log::warn!("hatch: the update was not put in place");
                     updates.failed(crate::updates::text(e));

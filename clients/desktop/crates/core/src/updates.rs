@@ -17,7 +17,7 @@ use serde_json::json;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub use nsh_updater::install::{Installation, Staged};
@@ -98,6 +98,9 @@ struct Memory {
 pub struct Updates {
     config: Config,
     installation: Installation,
+    /// Held while the folder the app is in changes: the clean-up of an
+    /// earlier run may wait there for the user to answer macOS.
+    folder: Arc<Mutex<()>>,
     /// Holds [`Memory`] and, under `files`, what is being downloaded.
     root: PathBuf,
     pub timing: Timing,
@@ -133,6 +136,7 @@ impl Updates {
         Ok(Some(Self {
             config,
             installation,
+            folder: Arc::default(),
             root,
             timing: Timing::default(),
             remote: http_client(USER_AGENT),
@@ -148,15 +152,37 @@ impl Updates {
 
     /// Whether the app can be replaced where it is: not from a disk image,
     /// nor from the read-only copy macOS runs a downloaded app from.
-    pub fn can_install(&self) -> bool {
-        self.installation.can_install()
+    /// It writes there to find out, which macOS may ask the user about.
+    pub async fn can_install(&self) -> bool {
+        let installation = self.installation.clone();
+        let can = tokio::task::spawn_blocking(move || installation.can_install());
+        can.await.unwrap_or(false)
     }
 
     /// Deletes what an earlier run left: part of a download, and an update
-    /// it unpacked but never put in place.
+    /// it unpacked but never put in place. That one is beside the app, in a
+    /// folder macOS may ask the user about (Downloads, the desktop), so the
+    /// host looks there only if there is something, and does not wait.
     pub fn clear(&self) {
         let _ = fs::remove_dir_all(self.files());
-        self.installation.remove_leftovers();
+        let unpacked = self.unpacked();
+        if !unpacked.exists() {
+            return;
+        }
+        let (installation, folder) = (self.installation.clone(), self.folder.clone());
+        std::thread::spawn(move || {
+            let _folder = folder.lock();
+            installation.remove_leftovers();
+            let _ = fs::remove_file(unpacked);
+        });
+    }
+
+    /// The update took the app's place. On Windows the old executable, which
+    /// still runs, is left for the next run.
+    pub fn installed(&self) {
+        if !cfg!(windows) {
+            let _ = fs::remove_file(self.unpacked());
+        }
     }
 
     /// Asks the server for a newer version. The request says nothing about
@@ -258,8 +284,15 @@ impl Updates {
     }
 
     async fn stage(&self, archive: PathBuf) -> Result<Staged, String> {
-        let installation = self.installation.clone();
-        blocking(move || installation.stage(&archive).map_err(text)).await
+        let (installation, folder) = (self.installation.clone(), self.folder.clone());
+        let unpacked = self.unpacked();
+        blocking(move || {
+            let _folder = folder.lock();
+            // Before the first file: this run may end at any point.
+            fs::write(unpacked, "").map_err(unsaved)?;
+            installation.stage(&archive).map_err(text)
+        })
+        .await
     }
 
     async fn fetch(
@@ -325,6 +358,11 @@ impl Updates {
 
     fn files(&self) -> PathBuf {
         self.root.join("files")
+    }
+
+    /// Is there while an update may be unpacked beside the app.
+    fn unpacked(&self) -> PathBuf {
+        self.root.join("unpacked")
     }
 
     // ---- What one run tells the next ----

@@ -4,6 +4,7 @@
 use super::*;
 use crate::updates::{Installation, MANIFEST, Source, Timing, Updates};
 use nsh_updater::{Delta, delta, platform, sha256, sign};
+use std::process::Stdio;
 
 /// A pair made for these tests (`nsh keygen`), and the key of another.
 const SECRET: &str = "rlgzzmSdGR+Hb79/zUVODaFlhbpSW4dYEB4I33M5wwc=";
@@ -403,6 +404,39 @@ fn what_an_earlier_run_left_goes_before_an_update_can_come() {
     let fixture = fixture_unlaunched(|_| {});
     fixture.host.serve_updates(released.updates());
     assert!(!left.exists());
+}
+
+/// macOS asks the user before the app reads some folders it may be in
+/// (Downloads, the desktop), so a launch reads it only for a reason.
+#[test]
+fn a_launch_looks_beside_the_app_only_after_an_update_was_unpacked_there() {
+    let released = released();
+    let mut ended = std::process::Command::new(std::env::current_exe().unwrap());
+    let mut ended = ended.arg("--list").stdout(Stdio::null()).spawn().unwrap();
+    ended.wait().unwrap();
+    let left = format!(".nsh-updater-staged-{}.1-Hatch", ended.id());
+    let left = released.dir.path().join(left);
+    std::fs::create_dir(&left).unwrap();
+
+    let fixture = released.start();
+    fixture.dialog(1);
+    assert!(left.exists(), "looked without a reason");
+    fixture.answer(true);
+    assert_eq!(fixture.dialog(2).title, "Hatch 2.0.0 is ready");
+
+    // The run above ended here, say.
+    let next = released.start();
+    next.wait_until("the clean-up", |_| !left.exists());
+
+    // An update that took the app's place leaves nothing to look for, but
+    // on Windows the old executable.
+    next.dialog(1);
+    next.answer(true);
+    next.dialog(2);
+    let unpacked = released.dir.path().join("kept/unpacked");
+    assert!(unpacked.exists());
+    assert!(next.host.finish_update().updated.is_some());
+    assert_eq!(unpacked.exists(), cfg!(windows));
 }
 
 #[test]
