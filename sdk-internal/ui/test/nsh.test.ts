@@ -131,7 +131,7 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it("closes a list page's detail on Android's back", () => {
     expect(run(['test', 'app/back.test.tsx'], fixture('back'))).toMatch(
-      /^ok\n[\s\S]*3 passed/,
+      /^ok\n[\s\S]*4 passed/,
     );
   }, 240_000);
 

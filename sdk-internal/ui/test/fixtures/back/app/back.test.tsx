@@ -49,3 +49,15 @@ test('closes the detail of the section on screen only', async () => {
   await app.back();
   await app.waitFor('text:Second beds');
 });
+
+test('closes the innermost of nested details, also once the outer list is read again', async () => {
+  const app = await open('./nested.tsx', phone);
+  await app.press('text:North');
+  await app.press('text:Basil');
+  await app.press('label:Refresh beds');
+  await app.back();
+  await app.waitFor('text:Thyme');
+  expect(app.shows('label:Refresh beds')).toBe(false);
+  await app.back();
+  await app.waitFor('text:South');
+});

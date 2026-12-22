@@ -9,14 +9,11 @@ import { missedTranslation } from './language-match';
 
 /** The translation this module had NSH show. */
 let shown: string | null = null;
-/** The user picked a language in the shell UI (`showLanguage`). */
-let picked = false;
 
 function followDevice(): void {
   const now = locale();
   const available = availableLocales();
   let { languages } = localeSettings();
-  if (picked) return;
   if (now !== shown && available.includes(now)) {
     // The App chose it, or it is the device's and NSH finds it.
     shown = null;
@@ -40,8 +37,7 @@ export function followLanguage(): void {
 /** Shows a shell UI in the language its user picked, whatever the device's
  * is or becomes; `null` follows the device again. */
 export function showLanguage(language: string | null): void {
-  picked = language !== null;
   shown = null;
   setLocale(language);
-  if (!picked) untracked(followDevice);
+  untracked(followDevice);
 }
