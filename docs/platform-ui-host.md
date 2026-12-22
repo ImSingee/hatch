@@ -1184,8 +1184,8 @@ an unknown `severity` as `important`.
   A package older than contract 1.9 therefore draws none: until that
   instance is updated, its announcements show in the picker only.
 
-The iOS and Android hosts have a URL, a list of keys and a release channel as
-build settings (their READMEs), all empty but the channel. The mock host
+The iOS, Android and desktop hosts have a URL, a list of keys and a release
+channel as build settings (their READMEs), all empty but the channel. The mock host
 lists the capability and sends what `pnpm platform-ui:announcements` wrote:
 an example, or a JSON file's payload (`<file>`, `-` for standard input);
 `--clear` sends an empty list. Run it before `nsh run` (or while it reloads).
@@ -2259,9 +2259,9 @@ Not in this slice:
   them, the iOS host (`clients/ios`) serves them all but camera capture
   and downloads (1.8), the Android host (`clients/android`) all but those
   and push (1.3) so far, and the desktop host (`clients/desktop`) the
-  picker, sign-in, the instance's package, and App sessions, widgets,
-  links and downloads on macOS (the Expo and Tauri apps will not host the
-  platform UI);
+  picker, sign-in, the instance's package, announcements, and App
+  sessions, widgets, links, downloads and notifications on macOS (the Expo
+  and Tauri apps will not host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose
   release key is revoked keeps running until it closes (the next open

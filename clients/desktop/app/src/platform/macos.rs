@@ -23,8 +23,8 @@ use nsh_platform_macos::objc2_app_kit::{
     NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
-    NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint, NSRect,
-    NSSize, NSString, NSURL,
+    NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint,
+    NSProcessInfo, NSRect, NSSize, NSString, NSURL,
 };
 use nsh_platform_macos::{AppOptions, AppView};
 use std::cell::{Cell, RefCell};
@@ -41,6 +41,16 @@ use std::sync::atomic::{AtomicU8, Ordering};
 pub const NAME: &str = "macos";
 /// The app bundle registers the scheme (`scripts/bundle-macos.sh`).
 pub const LINKS: bool = true;
+
+/// `15.2`, or `15.2.1`.
+pub fn os_version() -> String {
+    let version = NSProcessInfo::processInfo().operatingSystemVersion();
+    let (major, minor) = (version.majorVersion, version.minorVersion);
+    match version.patchVersion {
+        0 => format!("{major}.{minor}"),
+        patch => format!("{major}.{minor}.{patch}"),
+    }
+}
 
 /// errSecItemNotFound.
 const NOT_FOUND: i32 = -25300;
@@ -205,6 +215,13 @@ fn window() -> Option<Retained<NSWindow>> {
     WINDOW.with_borrow(|shown| shown.as_ref().map(|shown| shown.window.clone()))
 }
 
+/// Whether any of the window can be seen.
+fn in_view(window: &NSWindow) -> bool {
+    window
+        .occlusionState()
+        .contains(NSWindowOcclusionState::Visible)
+}
+
 struct AppIvars {
     host: Arc<DesktopHost>,
 }
@@ -282,10 +299,7 @@ define_class!(
         #[unsafe(method(windowDidChangeOcclusionState:))]
         fn view_changed(&self, _: &NSNotification) {
             if let Some(window) = window() {
-                let shown = window
-                    .occlusionState()
-                    .contains(NSWindowOcclusionState::Visible);
-                self.ivars().host.window_shown(shown);
+                self.ivars().host.window_shown(in_view(&window));
             }
         }
 
@@ -659,6 +673,9 @@ pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
     };
 
     window.makeKeyAndOrderFront(None);
+    // macOS tells of changes only, and there is none for a window that opens
+    // behind others and stays there.
+    host.window_shown(in_view(&window));
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);
     // The window first: the first engine waits on the Keychain, which may
