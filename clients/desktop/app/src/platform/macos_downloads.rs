@@ -133,8 +133,10 @@ pub fn take(
             };
             // The host deletes what it wrote so far, once WebKit is done
             // with the file: WebKit tells the delegate of no cancelled one.
+            let kept = (download.clone(), store);
             let done = RcBlock::new(move |_: *mut NSData| {
-                let _ = &store;
+                let _ = &kept;
+                log::info!("hatch: a web App's download was stopped");
                 delegate.ended(Err("It was stopped.".into()));
             });
             // SAFETY: WebKit's documented WKDownload.
