@@ -237,10 +237,12 @@ class AnnouncementFeedTest {
         val old = answer(issued = start - 86_400_000)
         http.answer = { old }
         pass(120_000)
-        http.answer = { HttpResponse(404, emptyMap(), ByteArray(0)) }
+        // Nor does an error, whatever its body says.
+        val error = HttpResponse(500, emptyMap(), answer(issued = now()).body)
+        http.answer = { error }
         pass(240_000)
         assertEquals(6, http.requests.size)
-        assertEquals(listOf("malformed", "too_large", "older", "java.io.IOException: HTTP 404"), failures)
+        assertEquals(listOf("malformed", "too_large", "older", "java.io.IOException: HTTP 500"), failures)
         assertEquals<Any?>(listOf(listOf("a")), heard)
 
         val withdrawn = answer(issued = now())
@@ -269,6 +271,11 @@ class AnnouncementFeedTest {
         pass(600_000)
         assertEquals<Any?>(emptyList<Any?>(), heard.last())
         assertEquals(4, heard.size)
+        assertEquals(1, http.requests.size)
+        // It asks for a whole one next: a 304 would bring nothing back.
+        pass(2_400_000)
+        assertEquals(2, http.requests.size)
+        assertNull(http.requests[1].headers["If-None-Match"])
         feed.setActive(false)
     }
 

@@ -271,7 +271,8 @@ final class AnnouncementFeedTests: XCTestCase {
         next.answer = answer([], issued: time.now - 86_400_000)
         await advance(60_000)
         XCTAssertEqual(transport.requests.count, 4)
-        next.answer = HTTPResponse(status: 404)
+        // Nor does an error, whatever its body says.
+        next.answer = HTTPResponse(status: 500, body: answer([]).body)
         await advance(120_000)
         XCTAssertEqual(transport.requests.count, 5)
         XCTAssertEqual(heard, [["a"]])
@@ -301,6 +302,10 @@ final class AnnouncementFeedTests: XCTestCase {
         await advance(600_000)
         XCTAssertEqual(heard.last, [])
         XCTAssertEqual(transport.requests.count, 1)
+        // It asks for a whole one next: a 304 would bring nothing back.
+        await advance(2_400_000)
+        XCTAssertEqual(transport.requests.count, 2)
+        XCTAssertNil(transport.requests[1].headers["If-None-Match"])
     }
 
     func testWaitsLongerAfterEachFailureAndAsksOnlyInTheForeground() async {
