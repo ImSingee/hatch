@@ -1,12 +1,20 @@
 use super::*;
+use crate::paths::Paths;
 use crate::platform::on_main;
-use crate::platform::win_apps::{ENDED, LEFT, LOST, show_web, stop_session};
+use crate::platform::win_apps::{ENDED, LEFT, LOST, show_web, stop_session, take_host};
 use crate::platform::win_bench::{Desk, key, mouse, on_ui, pump, send, until};
+use crate::shell::{DesktopHost, DesktopShell};
 use hatch_desktop_core::apps::web::WebHandoff;
+use hatch_desktop_core::downloads::Folders;
+use hatch_desktop_core::host::{Host, HostInfo};
+use hatch_desktop_core::instance::{Instances, User};
+use hatch_desktop_core::store::{InstanceStore, MemoryCredentials};
 use serde_json::json;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use webview2_com::ExecuteScriptCompletedHandler;
 use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -110,6 +118,20 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
             "",
             "<body style='margin:0;background:#00ff00'><input id=i style='position:fixed;left:20px;top:20px;width:200px'><script>if(location.search=='?opens')open('https://example.com/a0')</script>",
         ),
+        "/api/app/plants/report" => (
+            "200 OK",
+            "Content-Disposition: attachment; filename=\"report.txt\"\r\n",
+            "rows",
+        ),
+        "/api/app/plants/slow" => {
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/csv\r\nContent-Length: 8\r\n\r\nhalf";
+            let _ = stream.write_all(head.as_bytes());
+            while !RELEASED.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let _ = stream.write_all(b"half");
+            return;
+        }
         "/app/plants/embed/missing" => ("404 Not Found", "", "none"),
         "/app/plants/embed/away" => ("302 Found", "Location: /apps\r\n", ""),
         _ => ("200 OK", "", "<body style='background:#ff0000'>"),
@@ -170,6 +192,83 @@ fn script(app: &WebApp, text: &str) -> String {
 fn dialog() -> Option<HWND> {
     // SAFETY: a plain query; the dialog class and the App's name.
     unsafe { FindWindowW(w!("#32770"), w!("Plants")) }.ok()
+}
+
+/// Lets the instance's slow file go on.
+static RELEASED: AtomicBool = AtomicBool::new(false);
+
+/// A host signed in to `origin`, which saves downloads in `folder`.
+fn host_in(folder: &Path, origin: &str, io: &tokio::runtime::Runtime) -> Arc<DesktopHost> {
+    let mut store = InstanceStore::open(None, Arc::new(MemoryCredentials::default()));
+    let user = User {
+        id: "u1".into(),
+        name: "Ada".into(),
+        email: None,
+    };
+    store.add(origin).unwrap();
+    store.set_session(origin, "sample-token", user).unwrap();
+    let info = HostInfo {
+        name: "test".into(),
+        version: "1".into(),
+        platform: "windows".into(),
+        links: true,
+        notifications: false,
+    };
+    let shell = DesktopShell::new(Paths::at(folder.join("data")), None);
+    let runtime = io.handle().clone();
+    let host = Host::new(shell, Instances::new("test"), runtime, store, info, None);
+    DesktopShell::bind(&host);
+    host.serve_downloads(Folders {
+        downloads: folder.join("Downloads"),
+        staging: folder.join("staging"),
+    });
+    host
+}
+
+/// What the page downloads comes to the Downloads folder, marked as from
+/// the network, and goes on when its App stops; the page stays where it is.
+#[test]
+fn a_page_downloads_files() {
+    on_ui(|| {
+        let _desk = Desk::new();
+        let instance = Instance::new();
+        let folder = tempfile::tempdir().unwrap();
+        let io = tokio::runtime::Runtime::new().unwrap();
+        let host = host_in(folder.path(), &instance.origin, &io);
+        take_host(Arc::downgrade(&host));
+        let (app, _) = open(instance.start(""));
+        let file = |name: &str| folder.path().join("Downloads").join(name);
+        let holds = |name: &str, text: &str| {
+            until("the file is saved", || {
+                std::fs::read_to_string(file(name)).is_ok_and(|found| found == text)
+            });
+        };
+        script(&app, "location.href='/api/app/plants/report';0");
+        holds("report.txt", "rows");
+        let zone = std::fs::read_to_string(file("report.txt:Zone.Identifier")).unwrap();
+        assert!(zone.contains("ZoneId=3"), "{zone}");
+        script(
+            &app,
+            "const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['made']));a.download='report.txt';a.click();0",
+        );
+        holds("report (2).txt", "made");
+        // A page, which would take the App's place.
+        script(&app, "location.href='/api/app/plants/page';0");
+        until("it is asked for", || instance.asked("/plants/page") > 0);
+        pump(1000);
+        let page = format!("\"{}/app/plants/embed/\"", instance.origin);
+        assert_eq!(script(&app, "location.href"), page);
+
+        script(&app, "location.href='/api/app/plants/slow';0");
+        until("it is asked for", || instance.asked("/plants/slow") > 0);
+        pump(1000);
+        stop_session("web");
+        pump(500);
+        RELEASED.store(true, Ordering::SeqCst);
+        holds("slow.csv", "halfhalf");
+        let saved = std::fs::read_dir(folder.path().join("Downloads")).unwrap();
+        assert_eq!(saved.count(), 3);
+    });
 }
 
 type Step = Box<dyn FnOnce(HWND) + Send>;
@@ -283,7 +382,8 @@ fn a_web_app_stays_on_its_page() {
         until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
         assert_eq!(LEFT.take(), ["hatch://agent"]);
         stays(&app);
-        // Another page of the instance, and one that may be a file.
+        // Another page of the instance, and one that may be a file, for
+        // which no host saves it here.
         script(&app, "location.href='/apps';0");
         stays(&app);
         script(&app, "location.href='/api/app/plants/report';0");
@@ -320,7 +420,7 @@ fn a_web_app_stays_on_its_page() {
             stays(&app);
             assert_eq!(LEFT.take(), ["https://example.com/d"]);
         }
-        assert_eq!(instance.asked("/apps") + instance.asked("/api/app/"), 0);
+        assert_eq!(instance.asked("/apps"), 0);
         assert!(ENDED.take().is_empty());
         // Its sign-in ended.
         script(&app, "location.href='/login';0");
