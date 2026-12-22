@@ -22,8 +22,12 @@ import {
   Toast,
   signal,
 } from '@hatch/ui';
-import * as CardUi from '@hatch/ui/card';
-import { PaneLayout, windowCorner, windowSides } from '@hatch/ui/surfaces';
+import {
+  MarkdownDocument,
+  PaneLayout,
+  windowCorner,
+  windowSides,
+} from '@hatch/ui/surfaces';
 import type { PaneFold } from '@hatch/ui/surfaces';
 import { announcementText, isWebLink } from '../core/announcements';
 import type { HostAnnouncement } from '../host/contract';
@@ -50,11 +54,9 @@ function Announcement(props: Links & { announcement: () => HostAnnouncement }) {
       <Heading level={3}>
         {announcementText(props.announcement().title, locale())}
       </Heading>
-      <CardUi.Card onLinkPress={(href) => open(props, href)}>
-        <CardUi.Markdown>
-          {announcementText(props.announcement().body, locale())}
-        </CardUi.Markdown>
-      </CardUi.Card>
+      <MarkdownDocument onLinkPress={(href) => open(props, href)}>
+        {announcementText(props.announcement().body, locale())}
+      </MarkdownDocument>
       <Each of={props.announcement().actions}>
         {(action) => (
           <Button

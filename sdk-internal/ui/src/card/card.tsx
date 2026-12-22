@@ -582,6 +582,18 @@ export function Markdown(props: MarkdownProps): JSX.Element {
   return <View class="gap-2.5">{renderBlocks(blocks())}</View>;
 }
 
+/** Markdown on its own, without a card's frame around it: level with the
+ * text beside it. For a shell UI (`@hatch/ui/surfaces`), not for Apps. */
+export function MarkdownDocument(
+  props: MarkdownProps & Pick<CardAnswerProps, 'onLinkPress'>,
+): JSX.Element {
+  return (
+    <CardFrame onLinkPress={props.onLinkPress} compiled={null} framed={false}>
+      <Markdown>{props.children}</Markdown>
+    </CardFrame>
+  );
+}
+
 /** Compiles card markup or a tree as the platform does: the tree and its
  * form, or the problems that make it unusable (`line:column` for markup,
  * a path for a tree). */
