@@ -231,10 +231,10 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
               <Each of={saved} key={(file) => file.id}>
                 {(file) => (
                   <Button
-                    label={t('chat.download', { name: file.name })}
+                    label={t('chat.download', { name: file().name })}
                     icon={IconDownload}
                     size="sm"
-                    onPress={() => save(file.id)}
+                    onPress={() => save(file().id)}
                   />
                 )}
               </Each>
