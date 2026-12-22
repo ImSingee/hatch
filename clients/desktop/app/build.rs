@@ -23,6 +23,17 @@ fn check_update_source() {
     );
 }
 
+/// Embeds `app.manifest`, in the tests' binaries too: without it a layered
+/// child window has no content.
+fn embed_manifest(dir: &std::path::Path) {
+    let manifest = dir.join("app.manifest");
+    println!("cargo:rerun-if-changed={}", manifest.display());
+    if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
+        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+    }
+}
+
 /// The announcements' keys and the channel the server is told. Keys without a
 /// server are a mistake; a server without keys has no announcements.
 fn check_announcements() {
@@ -51,6 +62,7 @@ fn main() {
     check_announcements();
     println!("cargo:rerun-if-env-changed=HATCH_PLATFORM_UI_DIR");
     let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"));
+    embed_manifest(&manifest);
     let dir = std::env::var_os("HATCH_PLATFORM_UI_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| manifest.join("../target/platform-ui"));

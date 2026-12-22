@@ -1,0 +1,63 @@
+// The platform UI's part: a yellow header over surfaces with round corners,
+// side by side, and a red dialog over them all.
+import { target } from 'nsh:rt';
+import { append, component, element, insert, prop, setup } from 'nsh:rt';
+import { host, mount, nativeComponent, signal } from 'nsh';
+import { Dialog } from 'nsh/base';
+
+target?.('0.10.1');
+setup(null, null, null, null, '{"id":"com.example.outer","name":"outer"}');
+
+const Surface = nativeComponent('HatchAppSurface', { props: ['viewId'] });
+
+mount(() => {
+  const views = signal(['v1']);
+  const open = signal(false);
+  host.on('views', (v) => views.set(v));
+  host.on('dialog', (o) => open.set(o));
+  const say = (what) => host.post('said', what);
+
+  const root = element('view');
+  prop(root, 'class', 'flex-1');
+  prop(root, 'style', { backgroundColor: '#ffffff' });
+  const header = element('view');
+  prop(header, 'style', { height: 60, backgroundColor: '#ffff00' });
+  prop(header, 'onPress', () => say('header'));
+  append(root, header);
+  const row = element('view');
+  prop(row, 'style', { flex: 1, flexDirection: 'row' });
+  const style = {
+    flex: 1,
+    margin: 40,
+    borderRadius: 40,
+    overflow: 'hidden',
+  };
+  insert(row, () =>
+    views().map((viewId) => component(Surface, { viewId, style })),
+  );
+  append(root, row);
+  insert(root, [
+    component(Dialog, {
+      get open() {
+        return open();
+      },
+      onOpenChange: (e) => {
+        open.set(e.open);
+        say(e.open ? 'opened' : 'closed');
+      },
+      backdropClass: 'bg-black/50',
+      class: 'm-auto w-80 h-40',
+      get children() {
+        const box = element('view');
+        prop(box, 'style', {
+          width: 320,
+          height: 160,
+          backgroundColor: '#ff0000',
+        });
+        prop(box, 'onPress', () => say('dialog'));
+        return box;
+      },
+    }),
+  ]);
+  return root;
+});

@@ -68,6 +68,12 @@ impl DesktopShell {
         }
     }
 
+    /// Where WebView2 keeps its own files.
+    #[cfg(windows)]
+    pub fn web_data(&self) -> std::path::PathBuf {
+        self.paths.web_data_root()
+    }
+
     /// Ties the shell to the host that owns it, before the first engine.
     pub fn bind(host: &Arc<DesktopHost>) {
         let _ = host.shell().host.set(Arc::downgrade(host));

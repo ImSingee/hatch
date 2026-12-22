@@ -3,10 +3,11 @@
 //! app is activated. Work for the UI thread is queued and the window is
 //! posted a message to run it.
 
+use super::win_apps;
 use crate::builtin;
 use crate::shell::DesktopHost;
 use hatch_desktop_core::chunks;
-use hatch_desktop_core::host::{Agreed, EngineStart, Question};
+use hatch_desktop_core::host::{Agreed, EngineStart, Question, Role};
 use hatch_desktop_core::store::Credentials;
 use nsh_engine::HostChannel;
 use nsh_platform_windows::{AppOptions, AppView};
@@ -33,18 +34,17 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
-use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
     DispatchMessageW, GetClientRect, GetMessageW, IDC_ARROW, IDOK, LoadCursorW, MB_DEFBUTTON2,
     MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MINMAXINFO, MSG,
     MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SIZE_MINIMIZED,
-    SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
-    ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_DESTROY,
-    WM_DPICHANGED, WM_GETMINMAXINFO, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN,
+    SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
+    TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_DESTROY,
+    WM_DPICHANGED, WM_GETMINMAXINFO, WM_MOVE, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN,
     WS_OVERLAPPEDWINDOW,
 };
-use windows::core::{HSTRING, PCWSTR, PWSTR, w};
+use windows::core::{HSTRING, PWSTR, w};
 
 pub const NAME: &str = "windows";
 /// Nothing registers the scheme here yet.
@@ -88,19 +88,11 @@ thread_local! {
     static WINDOW: RefCell<Option<MainWindow>> = const { RefCell::new(None) };
 }
 
-fn main_hwnd() -> Option<HWND> {
+pub(super) fn main_hwnd() -> Option<HWND> {
     match MAIN.load(Ordering::SeqCst) {
         0 => None,
         raw => Some(HWND(raw as *mut c_void)),
     }
-}
-
-/// App sessions are not shown on Windows yet: the host lists no App
-/// capability here.
-pub fn apps_runner(
-    _host: &Arc<DesktopHost>,
-) -> Option<Arc<dyn hatch_desktop_core::apps::sessions::Runner>> {
-    None
 }
 
 /// Downloads are not saved on Windows yet.
@@ -120,6 +112,12 @@ pub fn notifications() -> bool {
 pub fn notify(_notice: hatch_desktop_core::notices::Notice) {}
 
 pub fn withdraw(_which: hatch_desktop_core::notices::Withdraw) {}
+
+/// The window the queue wakes.
+#[cfg(test)]
+pub(super) fn set_main(window: Option<HWND>) {
+    MAIN.store(window.map_or(0, |w| w.0 as isize), Ordering::SeqCst);
+}
 
 pub fn on_main(f: Work) {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(f);
@@ -147,7 +145,7 @@ fn with_window<R>(f: impl FnOnce(&mut MainWindow) -> R) -> Option<R> {
 }
 
 /// Fits `view` to the client area of `parent`.
-fn fit(parent: HWND, view: HWND) {
+pub(super) fn fit(parent: HWND, view: HWND) {
     let mut r = RECT::default();
     // SAFETY: plain calls on windows of this thread.
     unsafe {
@@ -163,6 +161,8 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
         return;
     };
     if let Some(old) = old {
+        // Its window takes its children along: the App sessions leave it.
+        win_apps::leave_engine();
         old.stop();
         // SAFETY: the old view's window is a child of ours.
         let _ = unsafe { DestroyWindow(old.hwnd()) };
@@ -191,6 +191,10 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
             return;
         }
     };
+    // Only a signed-in engine shows App sessions.
+    if matches!(start.role, Role::SignedIn { .. }) {
+        win_apps::register_surface(&view);
+    }
     fit(parent, view.hwnd());
     view.load(bundle.into());
     // SAFETY: plain calls on windows of this thread.
@@ -228,23 +232,6 @@ pub fn start_again(_executable: &std::path::Path) -> std::io::Result<()> {
 /// the released data.
 pub fn development_run() -> bool {
     cfg!(debug_assertions)
-}
-
-pub fn open_url(url: &str) -> bool {
-    // SAFETY: plain call with strings that live through it. The host passes
-    // only http, https, mailto and tel URLs (`contract::OPENABLE_SCHEMES`).
-    let result = unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            &HSTRING::from(url),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    // Above 32: it started.
-    result.0 as isize > 32
 }
 
 pub fn quit(code: u8) {
@@ -451,9 +438,17 @@ unsafe extern "system" fn main_proc(
             }
             LRESULT(0)
         }
+        WM_ACTIVATE if wparam.0 & 0xffff == 0 => {
+            win_apps::keep_keyboard();
+            // SAFETY: the default handling of the message.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
         WM_SETFOCUS => {
-            // Keyboard focus belongs in the platform UI.
-            if let Some(view) = engine_hwnd() {
+            // Keyboard focus belongs in the App that had it, or the
+            // platform UI.
+            if !win_apps::take_keyboard()
+                && let Some(view) = engine_hwnd()
+            {
                 // SAFETY: a child window of this thread.
                 let _ = unsafe { SetFocus(Some(view)) };
             }
@@ -513,7 +508,13 @@ unsafe extern "system" fn main_proc(
             let _ = unsafe { DestroyWindow(hwnd) };
             LRESULT(0)
         }
+        WM_MOVE => {
+            win_apps::window_moved();
+            LRESULT(0)
+        }
         WM_DESTROY => {
+            // While the windows their views are in are still there.
+            win_apps::stop_all();
             if let Some(engine) = with_window(|shown| shown.engine.take()).flatten() {
                 engine.stop();
             }
@@ -527,7 +528,7 @@ unsafe extern "system" fn main_proc(
     }
 }
 
-fn make_window() -> Result<HWND, String> {
+pub(super) fn make_window() -> Result<HWND, String> {
     // SAFETY: registering a class and creating a window of this process.
     unsafe {
         let instance = GetModuleHandleW(None).map_err(|e| format!("the module handle: {e}"))?;

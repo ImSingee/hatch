@@ -14,9 +14,9 @@ The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
 session check, `url.open`, `theme.changed`, `language.changed` and
 `instances.choose`, answers `@hatch/ui`'s own `hatch.theme.get` and
 `hatch.nav.*` on every engine (as iOS does), and runs the instance's
-package, Apps (1.1), the Desk's widgets (1.2), `links` (1.6) and
-`downloads` (1.8) on macOS so far; the rest of 1.1 to 1.8 comes in later
-changes, and it lists what it serves in `hello`'s capabilities.
+package, Apps (1.1), the Desk's widgets (1.2) and, on macOS so far, `links`
+(1.6) and `downloads` (1.8). The rest of 1.1 to 1.8 comes in later changes,
+and it lists what it serves in `hello`'s capabilities.
 
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
@@ -619,12 +619,13 @@ the host list `push` to a signed-in engine, grant and serve its calls,
 drop the device's registration before each sign-out, and send
 `push.opened` through the same kept open as a link.
 
-The desktop host (`clients/desktop`) runs `native` and `web` Apps `embedded`
-on macOS, up to 12 at once, with the same ends: `evicted`, `closed` after the
+The desktop host (`clients/desktop`) runs `native` and `web` Apps `embedded`,
+up to 12 at once, with the same ends: `evicted`, `closed` after the
 background minutes off screen, `signed_out` (also when its engine stops for
 another: the picker, another instance), and `closed` for a `web` App whose
 page lands on the sign-in page or `crashed` for one whose page process dies.
-On Windows it lists no App capability yet. An App past the limit ends another
+On Windows without the WebView2 runtime it runs `native` Apps only, and a `web`
+one answers `unsupported_runtime`. An App past the limit ends another
 only once it runs itself, so an open that fails costs no session, and an open
 of an App that is still starting waits for that start and answers its session.
 A runner that ends before its start finished never becomes a session: the open
@@ -660,7 +661,7 @@ package's description says its size, and that build is not downloaded again. The
 builds cached before a new one are deleted only once that one passed, and the
 assets of one an engine still runs only at a later open, once it stopped.
 
-It runs `native` widgets on macOS as the iOS host does: an engine of their own
+It runs `native` widgets as the iOS host does: an engine of their own
 each, with a 32 MB heap and a `Storage` per placement
 (`accounts/<account>/.widgets/<App id>/<placement>`, beside the Apps' and moved
 aside with them at a sign-out), up to 12 at once apart from the Apps' limit
@@ -683,11 +684,39 @@ UI while one waits, the page gets the answer of one dismissed. A sheet does not 
 quitting. `<input type="file">` opens the system's panel on the window
 (several files, or folders, as the page asks), which ends the same way.
 
+On Windows a `web` App gets a WebView2 in an InPrivate profile of its own,
+which is deleted when the session ends (what stays of WebView2's files,
+because a browser still held them, goes at a later launch), and loads its page
+with `platform=windows`. An address that does not load is asked of no one, and
+the page or the frame stays as it is. WebView2 shows what an address answers
+before the host can look at it, so one of the instance that may be a file
+(`/api/app/`) does not load either. A form sent with
+GET counts as a followed link, and so does any address a frame that already
+shows something goes to within seconds of a click. An address for another app
+opens only when an app registered its scheme for links and it is none of the
+system's own (`shell:`, `search-ms:`, every `ms-` one and those Chromium
+refuses): Windows would start programs with the rest. A page may ask the user
+to read the clipboard; its other permission requests are denied. Its downloads
+are not saved yet. Its `alert`, `confirm` and `prompt` are dialogs on the window
+under the same rules as macOS's sheets, but for one: the window does not close
+while a dialog shows, so a page that asks without end keeps Hatch open until
+the user ends it in the Task Manager. WebView2 opens its own panel for
+`<input type="file">`.
+
 A session shows in the `HatchAppSurface` the UI attached it to last; a surface
 that goes away only takes its view out of the window, and a session counts as
 on screen while a surface shows it that the person can see (a window on
 screen, not minimized or covered whole, no hidden view above it; checked as
-surfaces change and every second).
+surfaces change and every second). Windows does not tell whether other apps'
+windows cover Hatch's, so there a covered one counts as seen.
+
+On Windows the UI's own sheets, dialogs and toasts are drawn over an App as
+elsewhere: the host shows an App's window through a DirectComposition visual in
+the UI's own composition, and passes the mouse, touches and the wheel on to it
+where the UI's hit test ends at the surface. NSH takes the mouse's Back button
+before that test, so pressed over an App it also goes back in the UI's sections
+beside it. The Tab key stays among a native App's controls once it is in the
+App: NSH tells no host that the last one was passed. A web App hands it on.
 
 Signing out keeps the order of "Signing out" below, and moves the Apps' data
 aside only once their engines stopped (a stopping NSH engine writes its
@@ -2259,9 +2288,9 @@ Not in this slice:
   them, the iOS host (`clients/ios`) serves them all but camera capture
   and downloads (1.8), the Android host (`clients/android`) all but those
   and push (1.3) so far, and the desktop host (`clients/desktop`) the
-  picker, sign-in, the instance's package, announcements, and App
-  sessions, widgets, links, downloads and notifications on macOS (the Expo
-  and Tauri apps will not host the platform UI);
+  picker, sign-in, the instance's package, announcements, App sessions and
+  widgets, and links, downloads and notifications on macOS (the Expo and
+  Tauri apps will not host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose
   release key is revoked keeps running until it closes (the next open
