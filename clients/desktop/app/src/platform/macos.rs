@@ -23,8 +23,8 @@ use nsh_platform_macos::objc2_app_kit::{
     NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
-    NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint, NSRect,
-    NSSize, NSString, NSURL,
+    NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint,
+    NSProcessInfo, NSRect, NSSize, NSString, NSURL,
 };
 use nsh_platform_macos::{AppOptions, AppView};
 use std::cell::{Cell, RefCell};
@@ -41,6 +41,16 @@ use std::sync::atomic::{AtomicU8, Ordering};
 pub const NAME: &str = "macos";
 /// The app bundle registers the scheme (`scripts/bundle-macos.sh`).
 pub const LINKS: bool = true;
+
+/// `15.2`, or `15.2.1`.
+pub fn os_version() -> String {
+    let version = NSProcessInfo::processInfo().operatingSystemVersion();
+    let (major, minor) = (version.majorVersion, version.minorVersion);
+    match version.patchVersion {
+        0 => format!("{major}.{minor}"),
+        patch => format!("{major}.{minor}.{patch}"),
+    }
+}
 
 /// errSecItemNotFound.
 const NOT_FOUND: i32 = -25300;

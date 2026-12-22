@@ -21,6 +21,8 @@ nsh-engine.workspace = true
 nsh-package.workspace = true
 nsh-updater.workspace = true
 base64 = "0.22"
+# The release NSH verifies its packages with.
+ed25519-dalek = { version = "3", default-features = false }
 
 [lints]
 workspace = true

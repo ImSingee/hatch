@@ -8,6 +8,7 @@ use crate::store::{Credentials, MemoryCredentials};
 use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
 
+mod announcements;
 mod updates;
 
 #[derive(Default)]

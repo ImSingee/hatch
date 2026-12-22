@@ -2,6 +2,7 @@
 //! module offers the same functions:
 //!
 //! - `NAME`: the platform `hello` names.
+//! - `os_version()`: the system's version, as the central server is told it.
 //! - `LINKS`: whether the system hands the app `hatch:` links.
 //! - `run(host, ended)`: makes the window, starts the first engine once it
 //!   shows ([`spawn_launch`]) and runs the UI thread until the app quits.

@@ -121,6 +121,8 @@ impl Reply {
 pub struct Request {
     /// `METHOD /path`.
     pub key: String,
+    /// What follows the `?`.
+    pub query: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
 }
@@ -238,13 +240,9 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
     let mut lines = head.split("\r\n");
     let mut first = lines.next().unwrap_or_default().split(' ');
     let method = first.next().unwrap_or_default().to_owned();
-    let path = first
-        .next()
-        .unwrap_or_default()
-        .split('?')
-        .next()
-        .unwrap_or_default()
-        .to_owned();
+    let target = first.next().unwrap_or_default();
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let (path, query) = (path.to_owned(), query.to_owned());
     let headers: Vec<(String, String)> = lines
         .filter_map(|line| line.split_once(':'))
         .map(|(n, v)| (n.trim().to_ascii_lowercase(), v.trim().to_owned()))
@@ -266,6 +264,7 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
         let mut shared = shared.lock().unwrap();
         shared.requests.push(Request {
             key: key.clone(),
+            query,
             headers,
             body,
         });

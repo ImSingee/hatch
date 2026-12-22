@@ -184,6 +184,12 @@ impl Paths {
     pub fn updates_root(&self) -> PathBuf {
         self.root.join("updates")
     }
+
+    /// The central server's last announcements: the app's own, which signing
+    /// out and removing an instance leave alone.
+    pub fn announcements_file(&self) -> PathBuf {
+        self.root.join("announcements.json")
+    }
     fn instances_storage(&self) -> PathBuf {
         self.root.join("ui").join("instances")
     }

@@ -1141,8 +1141,8 @@ an unknown `severity` as `important`.
   A package older than contract 1.9 therefore draws none: until that
   instance is updated, its announcements show in the picker only.
 
-The iOS and Android hosts have a URL, a list of keys and a release channel as
-build settings (their READMEs), all empty but the channel. The mock host
+The iOS, Android and desktop hosts have a URL, a list of keys and a release
+channel as build settings (their READMEs), all empty but the channel. The mock host
 lists the capability and sends what `pnpm platform-ui:announcements` wrote:
 an example, or a JSON file's payload (`<file>`, `-` for standard input);
 `--clear` sends an empty list. Run it before `nsh run` (or while it reloads).

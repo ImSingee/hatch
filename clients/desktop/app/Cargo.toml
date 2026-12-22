@@ -45,12 +45,14 @@ block2 = "0.6"
 nsh-platform-windows = "=0.10.1"
 # The release NSH uses, with the Win32 parts the host calls itself.
 windows = { version = "0.62", features = [
+  "Wdk_System_SystemServices",
   "Win32_Foundation",
   "Win32_NetworkManagement_IpHelper",
   "Win32_Networking_WinSock",
   "Win32_Security_Credentials",
   "Win32_System_LibraryLoader",
   "Win32_System_Ole",
+  "Win32_System_SystemInformation",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
