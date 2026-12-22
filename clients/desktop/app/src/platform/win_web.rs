@@ -1319,7 +1319,6 @@ impl View {
         }
     }
 
-    /// Ends the view, and deletes what its profile left on disk.
     /// The session ended. What its page downloads goes on without the page.
     fn close(&self) {
         if self.saves.get() == 0 {
@@ -1341,6 +1340,7 @@ impl View {
         }
     }
 
+    /// Ends the view, and deletes what its profile left on disk.
     fn shut(&self) {
         // SAFETY: WebView2 calls on the live view, not used afterwards.
         unsafe {
