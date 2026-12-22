@@ -34,6 +34,7 @@ pub const WIDGETS_STARTED: &str = "hatch.host.widgets.started";
 pub const WIDGETS_REFRESHABLE: &str = "hatch.host.widgets.refreshable";
 pub const WIDGETS_REFRESHED: &str = "hatch.host.widgets.refreshed";
 pub const LINK_OPEN: &str = "hatch.host.link.open";
+pub const ANNOUNCEMENTS_CHANGED: &str = "hatch.host.announcements.changed";
 
 /// `@hatch/ui`'s own calls (not versioned), which every engine may make.
 pub const THEME_GET: &str = "hatch.theme.get";
@@ -122,6 +123,12 @@ pub const LINKS_CAPABILITY: &str = "links";
 /// the mode [`DOWNLOAD_MODE`].
 pub const DOWNLOADS_CAPABILITY: &str = "downloads";
 pub const DOWNLOAD_MODE: &str = "download";
+
+/// The capability every engine gets, the picker too, where the app was built
+/// with a central server; and the first contract minor whose UI reads
+/// [`ANNOUNCEMENTS_CHANGED`].
+pub const ANNOUNCEMENTS_CAPABILITY: &str = "announcements";
+pub const ANNOUNCEMENTS_MINOR: u64 = 9;
 
 /// Schemes `url.open` opens: those the UI asks for (`app/core/links.ts`).
 pub const OPENABLE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "tel"];

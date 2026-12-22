@@ -197,8 +197,24 @@ goes on, as the Tauri app does: `⌘0` or the Dock shows it again. On Windows th
 same commands are in the window's own menu (its icon, or Alt+Space) with
 `Ctrl+1` to `Ctrl+4` and `Ctrl+,`, and closing the window quits.
 
-Not yet: the capabilities of `hatch.native.*`, announcements, and
-an installer.
+Not yet: the capabilities of `hatch.native.*`, and an installer.
+
+## Announcements
+
+The app asks the central server (`docs/central-server-protocol.md`) for
+announcements while its window is in view, checks their signature, and shows
+them in the picker and above a signed-in instance's sections
+(`announcements`, contract 1.9), on macOS and Windows. Three variables name
+the server when the app is built:
+
+| Variable                    | Value                                                                                                                                                                                          |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HATCH_CENTRAL_SERVER_URL`  | Its URL, the same one as for the updates, which also need their own key. Empty, the default: the app asks nobody and lists no `announcements`. `http:` to this computer only in a debug build. |
+| `HATCH_CENTRAL_SERVER_KEYS` | The public keys its answers may be signed with, in base64, separated by spaces. Without one the app has no announcements. Never the updates' key.                                              |
+| `HATCH_RELEASE_CHANNEL`     | `stable` (the default) or `beta`, which the server is told with the app's and the system's version.                                                                                            |
+
+The last answer is kept in `announcements.json` in the app's data, which
+signing out and removing an instance leave alone. A smoke run asks nobody.
 
 ## Updates
 
@@ -252,11 +268,12 @@ HATCH_UPDATE_PUBLIC_KEY="$(cat hatch-updates.pub)" \
 
 The script lets the packed app check its address and key
 (`HATCH_DESKTOP_CHECK_UPDATES=1`, which opens no window): an app released
-with a mistyped one could never be updated. With `--rotate`, compare the new
+with a mistyped one could never be updated. It checks the announcements' keys
+too, and says so when there are none. With `--rotate`, compare the new
 public key yourself, since nothing here has the other half.
 
 One manifest names both systems. Build the Windows app of the same version
-first, with the same two variables, and give its archive to the script:
+first, with the same variables, and give its archive to the script:
 `--with Hatch-<version>-windows-x86_64.zip` (and its predecessor with a second
 `--previous`). A manifest without it offers Windows nothing.
 
