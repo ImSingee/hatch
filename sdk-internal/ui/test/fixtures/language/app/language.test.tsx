@@ -33,6 +33,7 @@ test("follows the App's own language, and the device's as it changes", async () 
   await app.waitFor('text:你好');
   for (const [choice, text] of [
     ['English', 'Hello'],
+    ['American', 'Hello'],
     ['Traditional', '您好'],
   ]) {
     await app.press(`label:${choice}`);
@@ -46,4 +47,33 @@ test("follows the App's own language, and the device's as it changes", async () 
   await app.waitFor('text:Hello');
   await app.setLocaleSettings({ languages: ['zh-Hans-SG'] });
   await app.waitFor('text:你好');
+});
+
+test("keeps the App's choice whichever way its tag is written", async () => {
+  // Saved by the App, and set before it draws.
+  const saved = await open('./main.tsx', {
+    locale: 'zh-Hans-CN',
+    localeSettings: { languages: ['zh-Hans-CN', 'en-US'] },
+    host: { params: { saved: 'en-US' } },
+  });
+  await saved.waitFor('text:Hello');
+  await saved.wait(50);
+  expect(saved.shows('text:Hello')).toBe(true);
+
+  const app = await open('./main.tsx', { locale: 'en-US' });
+  await app.press('label:Simplified');
+  await app.waitFor('text:你好');
+  await app.wait(50);
+  expect(app.shows('text:你好')).toBe(true);
+  await app.press('label:Device');
+  await app.waitFor('text:Hello');
+});
+
+test('takes its own choice at the front of the list for no language of the device', async () => {
+  const app = await open('./main.tsx', { locale: 'zh-Hans-CN' });
+  await app.waitFor('text:in zh-CN');
+  // As NSH lists them: the language it was told to show, then the device's.
+  await app.setLocaleSettings({ languages: ['zh-CN', 'zh-Hans-SG', 'en-US'] });
+  await app.wait(50);
+  expect(app.shows('text:in zh-CN')).toBe(true);
 });

@@ -125,7 +125,7 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it("shows an App in the language of the device's tag, whatever script it names", () => {
     expect(run(['test', 'app/language.test.tsx'], fixture('language'))).toMatch(
-      /^ok\n[\s\S]*4 passed/,
+      /^ok\n[\s\S]*6 passed/,
     );
   }, 240_000);
 
