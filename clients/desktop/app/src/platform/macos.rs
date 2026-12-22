@@ -88,6 +88,8 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
     });
 }
 
+pub fn begin() {}
+
 /// A link that launches the app comes to its delegate, as every other.
 pub fn launch_link() -> Option<String> {
     None

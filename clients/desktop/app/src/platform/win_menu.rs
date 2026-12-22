@@ -2,7 +2,7 @@
 //! the title bar, or Alt+Space), and its shortcuts. An App that has the
 //! keyboard does not get them.
 
-use hatch_desktop_core::host::MenuCommand;
+use hatch_desktop_core::host::{MenuCommand, UpdateItem};
 use std::cell::{Cell, RefCell};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -11,7 +11,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     ACCEL, AppendMenuW, CreateAcceleratorTableW, DispatchMessageW, EnableMenuItem, FCONTROL,
     FVIRTKEY, GetSystemMenu, HACCEL, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, MF_SEPARATOR, MF_STRING,
-    MSG, PostMessageW, TranslateAcceleratorW, TranslateMessage, WM_SYSCOMMAND,
+    MSG, ModifyMenuW, PostMessageW, TranslateAcceleratorW, TranslateMessage, WM_SYSCOMMAND,
 };
 use windows::core::{HSTRING, PCWSTR};
 
@@ -35,11 +35,17 @@ const ITEMS: [(MenuCommand, &str, Option<VIRTUAL_KEY>); 8] = [
     (MenuCommand::SignOut, "Sign Out\u{2026}", None),
 ];
 
-/// What the commands are for.
-struct Serves {
-    does: Box<dyn Fn(MenuCommand)>,
-    /// Whether an instance shows that takes them.
-    takes: Box<dyn Fn() -> bool>,
+/// The number of the item about updates, after the commands'.
+const UPDATE: usize = ITEMS.len();
+
+/// What the items are for.
+pub(super) struct Serves {
+    pub does: Box<dyn Fn(MenuCommand)>,
+    /// Whether an instance shows that takes the commands.
+    pub takes: Box<dyn Fn() -> bool>,
+    /// The item about updates; `None` for an app without any.
+    pub update: Box<dyn Fn() -> Option<UpdateItem>>,
+    pub updates: Box<dyn Fn()>,
 }
 
 thread_local! {
@@ -54,15 +60,9 @@ fn number(index: usize) -> usize {
 }
 
 /// Adds the items to the window's menu.
-pub(super) fn serve(
-    window: HWND,
-    does: impl Fn(MenuCommand) + 'static,
-    takes: impl Fn() -> bool + 'static,
-) {
-    SERVES.set(Some(Serves {
-        does: Box::new(does),
-        takes: Box::new(takes),
-    }));
+pub(super) fn serve(window: HWND, serves: Serves) {
+    let update = (serves.update)();
+    SERVES.set(Some(serves));
     let keys: Vec<ACCEL> = ITEMS
         .iter()
         .enumerate()
@@ -82,6 +82,11 @@ pub(super) fn serve(
         for (index, (_, title, _)) in ITEMS.iter().enumerate() {
             let _ = AppendMenuW(menu, MF_STRING, number(index), &HSTRING::from(*title));
         }
+        if let Some(update) = update {
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+            let title = HSTRING::from(update.title);
+            let _ = AppendMenuW(menu, MF_STRING, number(UPDATE), &title);
+        }
         match CreateAcceleratorTableW(&keys) {
             Ok(table) => KEYS.set(Some((window, table))),
             Err(error) => log::warn!("hatch: the shortcuts do not work: {error}"),
@@ -91,8 +96,26 @@ pub(super) fn serve(
 
 /// The window's menu is about to show.
 pub(super) fn opens(window: HWND) {
-    let takes = SERVES.with_borrow(|serves| serves.as_ref().is_some_and(|s| (s.takes)()));
-    let how = if takes { MF_ENABLED } else { MF_GRAYED };
+    let (takes, update) = SERVES.with_borrow(|serves| match serves {
+        Some(serves) => ((serves.takes)(), (serves.update)()),
+        None => (false, None),
+    });
+    let state = |on: bool| if on { MF_ENABLED } else { MF_GRAYED };
+    let how = state(takes);
+    if let Some(update) = update {
+        // SAFETY: plain calls on our own window's menu, with a string they
+        // copy.
+        unsafe {
+            let menu = GetSystemMenu(window, false);
+            let _ = ModifyMenuW(
+                menu,
+                number(UPDATE) as u32,
+                MF_BYCOMMAND | MF_STRING | state(update.enabled),
+                number(UPDATE),
+                &HSTRING::from(update.title),
+            );
+        }
+    }
     for index in 0..ITEMS.len() {
         // SAFETY: plain calls on our own window's menu.
         unsafe {
@@ -105,6 +128,14 @@ pub(super) fn opens(window: HWND) {
 /// An item was chosen or its keys pressed; whether it is one of ours.
 pub(super) fn chosen(wparam: WPARAM) -> bool {
     let chosen = wparam.0 & 0xfff0;
+    if chosen == number(UPDATE) {
+        SERVES.with_borrow(|serves| {
+            if let Some(serves) = serves {
+                (serves.updates)();
+            }
+        });
+        return true;
+    }
     let item = ITEMS
         .iter()
         .enumerate()
@@ -177,10 +208,21 @@ mod tests {
             let done = Rc::new(RefCell::new(Vec::new()));
             let shows = Rc::new(Cell::new(true));
             let (does, takes) = (done.clone(), shows.clone());
+            let updates = Rc::new(Cell::new(0));
+            let checks = updates.clone();
             serve(
                 desk.window,
-                move |command| does.borrow_mut().push(command),
-                move || takes.get(),
+                Serves {
+                    does: Box::new(move |command| does.borrow_mut().push(command)),
+                    takes: Box::new(move || takes.get()),
+                    update: Box::new(|| {
+                        Some(UpdateItem {
+                            title: "Check for Updates\u{2026}".into(),
+                            enabled: true,
+                        })
+                    }),
+                    updates: Box::new(move || checks.set(checks.get() + 1)),
+                },
             );
             let state = || {
                 send(desk.window, WM_INITMENU, 0, 0);
@@ -194,6 +236,8 @@ mod tests {
             shows.set(false);
             assert_ne!(state(), 0);
             shows.set(true);
+            send(desk.window, WM_SYSCOMMAND, number(UPDATE), 0);
+            assert_eq!((updates.get(), done.borrow().len()), (1, 0));
 
             desk.click(400, 30);
             chord(VK_CONTROL, VK_2);

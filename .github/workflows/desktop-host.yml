@@ -138,6 +138,22 @@ jobs:
         working-directory: clients/desktop
         run: cargo build --locked --release -p hatch-desktop
 
+      # Laid out as an installed app, with a key made for this run: the app
+      # itself says whether it would find its updates.
+      - name: Release bundle (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = Join-Path $env:RUNNER_TEMP 'update'
+          & $env:HATCH_DESKTOP_NSH_BIN keygen $key
+          $env:HATCH_CENTRAL_SERVER_URL = 'https://updates.example.com'
+          $env:HATCH_UPDATE_PUBLIC_KEY = (Get-Content "$key.pub" -Raw).Trim()
+          $out = Join-Path $env:RUNNER_TEMP 'release'
+          clients\desktop\scripts\bundle-windows.ps1 -Release -Profile ci -Out $out
+          $names = Get-Content (Join-Path $out 'Hatch Next (ci)\hatch.json') -Raw | ConvertFrom-Json
+          if ($names.id -ne 'app.hatch.desktop.next.ci') { throw "the app is $($names.id)" }
+          if (-not (Test-Path (Join-Path $out 'Hatch-*-windows-x86_64.zip'))) { throw 'no archive' }
+
       # A release build laid out as an app and signed ad hoc, packed as an
       # update with a key made for this run.
       - name: Release bundle and update (macOS)

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Makes a release of the macOS app and what the installed ones need to update
-# to it: the archive, the signed manifest and, with --previous, a patch.
+# to it: the archive, the signed manifest and, with --previous, a patch. With
+# --with, the manifest names the Windows app of the same version too.
 #
 #   HATCH_CENTRAL_SERVER_URL=<origin> HATCH_UPDATE_PUBLIC_KEY=<key> \
 #     clients/desktop/scripts/package-update-macos.sh --key <file.secret> \
-#     [--profile <name>] [--previous <archive>] [--notes <file>] [--out <dir>]
-#     [--rotate]
+#     [--profile <name>] [--with <archive>] [--previous <archive>]...
+#     [--notes <file>] [--out <dir>] [--rotate]
 #
 # The key pair is `nsh keygen`'s, made once: the public one goes in the app,
 # the secret one signs the manifest and never leaves the machine that
@@ -14,8 +15,9 @@
 # trust --key, and the app they get trusts the new one. Publish
 # everything in the output directory at <origin>/v1/updates/desktop/, the
 # manifest and its signature last. The version is clients/desktop/Cargo.toml's
-# (`pnpm release:set-version`). --previous is the archive of the release
-# before. --profile is for acceptance, as in bundle-macos.sh.
+# (`pnpm release:set-version`). --with is the archive scripts/bundle-windows.ps1
+# made with the same two variables; --previous an archive of the release
+# before, one for each system. --profile is for acceptance, as in bundle-macos.sh.
 # Output: clients/desktop/target/update.
 set -euo pipefail
 
@@ -23,6 +25,7 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 key=
 out="$here/target/update"
 rotate=false
+windows=
 bundle_args=()
 manifest_args=()
 while [ $# -gt 0 ]; do
@@ -34,6 +37,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --key) key="${2-}" ;;
     --profile) bundle_args+=(--profile "${2-}") ;;
+    --with) windows="${2-}" ;;
     --previous) manifest_args+=(--previous "${2-}") ;;
     --notes) manifest_args+=(--notes "${2-}") ;;
     --out) out="${2-}" ;;
@@ -44,6 +48,10 @@ while [ $# -gt 0 ]; do
 done
 if [ ! -f "$key" ]; then
   echo "--key names no secret key" >&2
+  exit 2
+fi
+if [ -n "$windows" ] && [ ! -f "$windows" ]; then
+  echo "--with names no archive" >&2
   exit 2
 fi
 # The build checks that they go together; here both are needed.
@@ -91,6 +99,22 @@ case "$arch" in
 esac
 
 mkdir -p "$out"
+archives=()
+if [ -n "$windows" ]; then
+  # An archive of another version or copy would never be offered, or would
+  # take this one's place.
+  python3 -I - "$windows" "$id" "$version" <<'PY'
+import json, sys, zipfile
+archive, *expected = sys.argv[1:]
+files = zipfile.ZipFile(archive)
+names = [n for n in files.namelist() if n.count("/") == 1 and n.endswith("/hatch.json")]
+app = json.loads(files.read(names[0])) if len(names) == 1 else {}
+if [app.get("id"), app.get("version")] != expected:
+    sys.exit(f"{archive} is not {' '.join(expected)}: {app}")
+PY
+  cp "$windows" "$out/Hatch-$version-windows-x86_64.zip"
+  archives+=("$out/Hatch-$version-windows-x86_64.zip")
+fi
 archive="$out/Hatch-$version-macos-$arch.tar.gz"
 COPYFILE_DISABLE=1 tar -czf "$archive" -C "$work" "$(basename "$app")"
 
@@ -112,5 +136,5 @@ print(json.dumps({
 }))
 PY
 "$nsh" update-manifest --entry "$work/entry" --key "$key" -o "$out" \
-  ${manifest_args[@]+"${manifest_args[@]}"} "$archive"
+  ${manifest_args[@]+"${manifest_args[@]}"} "$archive" ${archives[@]+"${archives[@]}"}
 echo "$out"

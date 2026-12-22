@@ -228,7 +228,11 @@ impl<S: Shell> Host<S> {
             log::warn!("hatch: the app cannot be replaced where it is");
             updates.put_off(&offer.version, now_ms());
             self.step(Step::Idle);
-            let message = "Hatch cannot replace itself where it is now. Move it to your Applications folder, open it from there, and choose \u{201c}Check for Updates\u{2026}\u{201d} in the Hatch menu.";
+            let message = if self.info.platform == "windows" {
+                "Hatch may not change the folder it is installed in. Install the new version yourself."
+            } else {
+                "Hatch cannot replace itself where it is now. Move it to your Applications folder, open it from there, and choose \u{201c}Check for Updates\u{2026}\u{201d} in the Hatch menu."
+            };
             let title = "Could not update Hatch".into();
             self.ask_in_turn(Question::tell(title, message.into()))
                 .await;

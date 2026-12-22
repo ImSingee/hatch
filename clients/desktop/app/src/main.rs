@@ -58,6 +58,7 @@ fn main() -> ExitCode {
     if std::env::var(CHECK_UPDATES).is_ok_and(|v| v == "1") {
         return check_updates();
     }
+    platform::begin();
     let smoke = std::env::var("HATCH_DESKTOP_SMOKE").is_ok_and(|v| v == "1");
     match run(smoke) {
         Ok(code) => code,
@@ -85,7 +86,7 @@ fn updates(root: std::path::PathBuf) -> Result<Option<Updates>, String> {
     Updates::new(source, app, root)
 }
 
-/// For `scripts/package-update-macos.sh`: an app released with a mistyped
+/// For `scripts/package-update-macos.sh` and `scripts/bundle-windows.ps1`: an app released with a mistyped
 /// address or key would never find an update again, not even the one that
 /// corrects it.
 fn check_updates() -> ExitCode {

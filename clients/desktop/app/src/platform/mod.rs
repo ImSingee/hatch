@@ -2,6 +2,7 @@
 //! module offers the same functions:
 //!
 //! - `NAME`: the platform `hello` names.
+//! - `begin()`: what a run does before anything else.
 //! - `run(host, ended)`: makes the window, starts the first engine once it
 //!   shows ([`spawn_launch`]) and runs the UI thread until the app quits.
 //!   Then stops every engine and calls `ended`, once. macOS may end the
@@ -13,11 +14,12 @@
 //! - `on_main(f)`: runs `f` on the UI thread, from any thread.
 //! - `show_engine(start, channel, storage)`: on the UI thread, stops the
 //!   engine the window shows and shows a new one.
-//! - `bundle_id()`: the id of the app bundle the binary runs from, if any.
+//! - `bundle_id()`: the id of the app the binary runs from, if it is laid out
+//!   as one (macOS: a bundle).
 //! - `installation()`: what an update of the app replaces (`None`: the app
 //!   cannot be updated).
-//! - `start_again(executable)`: opens the app `executable` is in, with this
-//!   run's arguments, once this process exited: the last call of a run.
+//! - `start_again(executable)`: opens the app `executable` is in once this
+//!   process exited: the last call of a run.
 //! - `development_run()`: whether this is a development run (`cargo run`),
 //!   which never takes the released app's data and credentials.
 //! - `open_url(url)`: hands a URL to the system.
@@ -69,6 +71,8 @@ mod win_dialog;
 #[cfg(windows)]
 mod win_downloads;
 #[cfg(windows)]
+mod win_install;
+#[cfg(windows)]
 mod win_links;
 #[cfg(windows)]
 mod win_menu;
@@ -80,6 +84,8 @@ mod win_web;
 pub use win_apps::apps_runner;
 #[cfg(windows)]
 pub use win_downloads::{downloaded, downloads_folder, mark_download};
+#[cfg(windows)]
+pub use win_install::{begin, bundle_id, development_run, installation, start_again};
 #[cfg(windows)]
 pub use win_links::{HAND_OVER, hand_over, launch_link};
 #[cfg(windows)]
