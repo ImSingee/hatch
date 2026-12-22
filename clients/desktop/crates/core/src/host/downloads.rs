@@ -37,10 +37,10 @@ pub(super) struct Running {
     failed: Vec<Failed>,
     /// A dialog about failures shows: the next ones wait for it, and are
     /// told together.
-    telling: bool,
+    pub(super) telling: bool,
     /// The window is closed, in the Dock or covered whole. A dialog would
     /// bring it back over what the user does, so failures wait for it.
-    hidden: bool,
+    pub(super) hidden: bool,
 }
 
 #[cfg(test)]
@@ -76,11 +76,7 @@ fn question(failed: &[Failed]) -> Question {
             )
         }
     };
-    Question {
-        title,
-        message,
-        accept: None,
-    }
+    Question::tell(title, message)
 }
 
 impl<S: Shell> Host<S> {
@@ -172,6 +168,7 @@ impl<S: Shell> Host<S> {
     /// the downloads that failed meanwhile.
     pub fn window_shown(self: &Arc<Self>, shown: bool) {
         self.state().files.hidden = !shown;
+        self.settled.notify_waiters();
         self.tell_failed();
     }
 
@@ -187,6 +184,7 @@ impl<S: Shell> Host<S> {
         let host = self.clone();
         let heard: Agreed = Box::new(move |_| {
             host.state().files.telling = false;
+            host.settled.notify_waiters();
             host.tell_failed();
         });
         self.shell.ask(question, heard);

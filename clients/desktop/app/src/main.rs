@@ -25,6 +25,7 @@ use hatch_desktop_core::host::{Host, HostApps, HostInfo, START_TIMEOUT, UiPackag
 use hatch_desktop_core::instance::Instances;
 use hatch_desktop_core::store::{Credentials, InstanceStore, MemoryCredentials};
 use hatch_desktop_core::ui_packages::PlatformUiPackages;
+use hatch_desktop_core::updates::{Source, Updates};
 use paths::Paths;
 use shell::{DesktopShell, Smoke};
 use std::process::ExitCode;
@@ -33,6 +34,12 @@ use std::time::Duration;
 
 /// How the host names itself to people and instances.
 const PRODUCT: &str = "Hatch Desktop";
+/// The central server and the key its updates are signed with, given when
+/// the app is built (`build.rs`, `HATCH_CENTRAL_SERVER_URL` and
+/// `HATCH_UPDATE_PUBLIC_KEY`). Without them the app looks for no updates and
+/// says nothing about any.
+const CENTRAL_SERVER: Option<&str> = option_env!("HATCH_CENTRAL_SERVER_URL");
+const UPDATE_KEY: Option<&str> = option_env!("HATCH_UPDATE_PUBLIC_KEY");
 const SMOKE_DEADLINE: Duration = Duration::from_secs(60);
 
 fn main() -> ExitCode {
@@ -51,6 +58,23 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The app's updates, for an app that has a server for them and can be
+/// replaced.
+fn updates(root: std::path::PathBuf, version: &str, user_agent: &str) -> Option<Updates> {
+    let server = CENTRAL_SERVER.unwrap_or_default();
+    let (id, installation) = (platform::bundle_id()?, platform::installation()?);
+    let source = Source {
+        server,
+        public_key: UPDATE_KEY.unwrap_or_default(),
+        id: &id,
+        version,
+    };
+    Updates::new(source, installation, root, user_agent).unwrap_or_else(|why| {
+        log::error!("hatch: no updates: {why}");
+        None
+    })
 }
 
 fn run(smoke: bool) -> Result<ExitCode, String> {
@@ -102,7 +126,8 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     } else {
         log::warn!("hatch: the saved instances were not read whole; no storage is cleaned up");
     }
-    let instances = Instances::new(&format!("{PRODUCT}/{version} ({})", platform::NAME));
+    let user_agent = format!("{PRODUCT}/{version} ({})", platform::NAME);
+    let instances = Instances::new(&user_agent);
     let info = HostInfo {
         name: PRODUCT.into(),
         version: version.into(),
@@ -123,6 +148,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     let root = paths.root().to_owned();
     let (app_data, app_packages) = (paths.app_data_root(), paths.app_packages_root());
     let staging = paths.downloads_root();
+    let updates_root = paths.updates_root();
     let host = Host::new(
         DesktopShell::new(paths, smoke.clone()),
         instances,
@@ -145,6 +171,12 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
             packages: app_packages,
         });
     }
+    if smoke.is_none()
+        && let Some(updates) = updates(updates_root, version, &user_agent)
+    {
+        host.serve_updates(updates);
+    }
+    let updated = host.clone();
     let scratch = smoke.is_some().then_some(root);
     let mut code = platform::run(
         host,
@@ -154,6 +186,14 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
             // no open file).
             runtime.shutdown_timeout(Duration::from_secs(1));
             drop(lock);
+            // While the path is still this build's: a restart starts what
+            // is there by then.
+            nsh_core::restart::remember_program();
+            if updated.finish_update()
+                && let Err(e) = nsh_core::restart::spawn_after_exit()
+            {
+                log::error!("hatch: the app does not start again: {e}");
+            }
             if let Some(scratch) = scratch {
                 let _ = std::fs::remove_dir_all(scratch);
             }

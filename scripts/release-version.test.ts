@@ -34,7 +34,8 @@ describe('setReleaseVersion', () => {
     const result = await setReleaseVersion(root, 'v2.3.4-rc.1');
 
     const paths = VERSION_FILES.map(({ path }) => path);
-    // Each file changes exactly one line, and that line holds the version.
+    // Each file changes one line per package of ours, and that line holds
+    // the version.
     const changedLines: Record<string, string[]> = {};
     const expectedLines: Record<string, unknown> = {};
     for (const path of paths) {
@@ -45,7 +46,8 @@ describe('setReleaseVersion', () => {
       // iOS takes the core version; everything else takes the full one.
       const version = path === 'mobile/app.config.ts' ? '2.3.4' : '2.3.4-rc.1';
       const quoted = new RegExp(`['"]${version.replaceAll('.', '\\.')}['"]`);
-      expectedLines[path] = [expect.stringMatching(quoted)];
+      const ours = path === 'clients/desktop/Cargo.lock' ? 2 : 1;
+      expectedLines[path] = Array(ours).fill(expect.stringMatching(quoted));
     }
 
     expect(result).toEqual({ version: '2.3.4-rc.1', changed: paths });

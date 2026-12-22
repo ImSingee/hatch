@@ -93,6 +93,33 @@ export const VERSION_FILES: VersionFile[] = [
         version,
       ),
   },
+  {
+    path: 'clients/desktop/Cargo.toml',
+    rewrite: (source, { version }) =>
+      replaceOnce(
+        'clients/desktop/Cargo.toml',
+        source,
+        /(\[workspace\.package\]\nversion = ")[^"]*(")/,
+        version,
+      ),
+  },
+  {
+    // The build is `--locked`, so its own packages follow.
+    path: 'clients/desktop/Cargo.lock',
+    rewrite: (source, { version }) =>
+      ['hatch-desktop', 'hatch-desktop-core'].reduce(
+        (lock, name) =>
+          replaceOnce(
+            'clients/desktop/Cargo.lock',
+            lock,
+            new RegExp(
+              `(\\[\\[package\\]\\]\\nname = "${name}"\\nversion = ")[^"]*(")`,
+            ),
+            version,
+          ),
+        source,
+      ),
+  },
   jsonVersion('mobile/package.json'),
   {
     // iOS CFBundleShortVersionString only accepts major.minor.patch.

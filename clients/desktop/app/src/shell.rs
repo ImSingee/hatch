@@ -145,4 +145,8 @@ impl Shell for DesktopShell {
     fn downloaded(&self, file: &std::path::Path) {
         platform::downloaded(file);
     }
+
+    fn quit(&self) {
+        platform::quit(0);
+    }
 }

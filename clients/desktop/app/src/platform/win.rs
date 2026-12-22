@@ -34,12 +34,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, GetClientRect, GetMessageW, IDC_ARROW, IDOK, LoadCursorW, MB_ICONERROR,
-    MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MINMAXINFO, MSG, MessageBoxW,
-    MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNORMAL,
-    SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
-    WINDOW_EX_STYLE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO,
-    WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
+    DispatchMessageW, GetClientRect, GetMessageW, IDC_ARROW, IDOK, LoadCursorW, MB_DEFBUTTON2,
+    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MINMAXINFO, MSG,
+    MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW,
+    SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
+    TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
+    WM_GETMINMAXINFO, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
@@ -184,6 +184,12 @@ pub fn bundle_id() -> Option<String> {
     None
 }
 
+/// `None`: the app has no installed layout on Windows yet, and an update
+/// replaces the whole directory of the executable.
+pub fn installation() -> Option<hatch_desktop_core::updates::Installation> {
+    None
+}
+
 /// A debug build (`cargo run`). Windows has no app bundle to tell a
 /// development copy by, and the released app is a release build; a release
 /// build run from the repository needs `HATCH_DESKTOP_PROFILE` to keep off
@@ -237,10 +243,13 @@ fn alert(text: &str) {
     }
 }
 
-/// A message box on the window; its buttons are the system's own.
+/// A message box on the window; its buttons are the system's own, whatever
+/// the question names them.
 pub fn ask(question: Question, answer: Agreed) {
     on_main(Box::new(move || {
         let style = match question.accept {
+            // Return presses the default button.
+            Some(_) if question.sudden => MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2,
             Some(_) => MB_OKCANCEL | MB_ICONQUESTION,
             None => MB_OK | MB_ICONINFORMATION,
         };

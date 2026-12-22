@@ -138,12 +138,21 @@ jobs:
         working-directory: clients/desktop
         run: cargo build --locked --release -p hatch-desktop
 
-      # A release build laid out as an app and signed ad hoc, as the
-      # acceptance copies are.
-      - name: Release bundle (macOS)
+      # A release build laid out as an app and signed ad hoc, packed as an
+      # update with a key made for this run.
+      - name: Release bundle and update (macOS)
         if: runner.os == 'macOS'
         run: |
-          app="$(clients/desktop/scripts/bundle-macos.sh --release --profile ci | tail -n 1)"
+          "$HATCH_DESKTOP_NSH_BIN" keygen "$RUNNER_TEMP/update"
+          HATCH_CENTRAL_SERVER_URL=https://updates.example.com \
+          HATCH_UPDATE_PUBLIC_KEY="$(cat "$RUNNER_TEMP/update.pub")" \
+            clients/desktop/scripts/package-update-macos.sh \
+            --key "$RUNNER_TEMP/update.secret" --profile ci --out "$RUNNER_TEMP/release"
+          test -f "$RUNNER_TEMP/release/latest.json"
+          test -f "$RUNNER_TEMP/release/latest.json.sig"
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$RUNNER_TEMP"/release/Hatch-*-macos-aarch64.tar.gz -C "$RUNNER_TEMP/unpacked"
+          app="$RUNNER_TEMP/unpacked/Hatch Next (ci).app"
           plutil -lint "$app/Contents/Info.plist"
           codesign --verify --strict "$app"
           test -f "$app/Contents/Resources/Hatch.icns"

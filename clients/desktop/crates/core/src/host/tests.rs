@@ -8,6 +8,8 @@ use crate::store::{Credentials, MemoryCredentials};
 use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
 
+mod updates;
+
 #[derive(Default)]
 struct Recorded {
     starts: Vec<EngineStart>,
@@ -18,6 +20,7 @@ struct Recorded {
     /// What happens while a downloaded file is on its way to the folder.
     at_mark: Option<Box<dyn FnOnce() + Send>>,
     downloaded: Vec<PathBuf>,
+    quit: bool,
     /// Dialogs the host asked for, with the answers they wait for.
     asked: Vec<(Question, Option<Agreed>)>,
 }
@@ -58,6 +61,9 @@ impl Shell for FakeShell {
     }
     fn downloaded(&self, file: &Path) {
         self.0.lock().unwrap().downloaded.push(file.to_owned());
+    }
+    fn quit(&self) {
+        self.0.lock().unwrap().quit = true;
     }
 }
 

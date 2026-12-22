@@ -34,6 +34,7 @@ nsh-engine = { version = "=0.10.1", default-features = false, features = [
   "js-core",
 ] }
 nsh-package = "=0.10.1"
+nsh-updater = "=0.10.1"
 tempfile = "3"
 
 [workspace.lints.rust]
