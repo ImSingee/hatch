@@ -120,8 +120,8 @@ pub(super) fn chosen(wparam: WPARAM) -> bool {
     true
 }
 
-/// A key a web App's page got, which this thread's messages do not carry;
-/// whether it is one of ours.
+/// A key a web App's page got; whether it is one of ours. Most reach
+/// [`dispatch`] first, but WebView2 promises only to tell of them.
 pub(super) fn pressed(key: u32) -> bool {
     // SAFETY: plain queries of the keyboard.
     let down = |key: VIRTUAL_KEY| unsafe { GetKeyState(key.0.into()) } < 0;

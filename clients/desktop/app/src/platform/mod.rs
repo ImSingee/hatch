@@ -72,11 +72,15 @@ mod win_links;
 #[cfg(windows)]
 mod win_menu;
 #[cfg(windows)]
+mod win_open;
+#[cfg(windows)]
 mod win_web;
 #[cfg(windows)]
 pub use win_apps::apps_runner;
 #[cfg(windows)]
 pub use win_links::{HAND_OVER, hand_over, launch_link};
+#[cfg(windows)]
+pub use win_open::open_url;
 
 /// Starts the first engine off the UI thread ([`hatch_desktop_core::host::Host::launch`]):
 /// it reads the credential store, which may wait on the user.

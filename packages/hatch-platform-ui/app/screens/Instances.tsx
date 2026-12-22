@@ -35,7 +35,11 @@ import {
 } from '@hatch/ui';
 import { instanceLabel, typedAddress } from '../core/instances';
 import type { HostApi, HostInstances } from '../host/api';
-import type { SavedInstance, SignInAttempt } from '../host/contract';
+import type {
+  InstancesListResponse,
+  SavedInstance,
+  SignInAttempt,
+} from '../host/contract';
 import { errorText, isCancelled } from './context';
 import { createInstanceList } from './instances-state';
 import type { InstanceList } from './instances-state';
@@ -127,12 +131,11 @@ export function Instances(props: { host: HostApi; instances: HostInstances }) {
   cleanup(list.dispose);
   const nav = createNavStack<Route>([{ name: 'list' }]);
 
-  /** Reads the list again; the first list read also picks the first page. */
-  const reads = { first: true };
-  const load = async () => {
-    const read = await list.load();
-    if (!read || !reads.first) return;
-    reads.first = false;
+  /** The first read ended. Only then is it known which page comes first, so
+   * none shows before; the host answers at once, from its own list. */
+  const ready = signal(false);
+
+  const showFirst = (read: InstancesListResponse) => {
     const current = read.instances.find(
       (instance) => instance.origin === read.current,
     );
@@ -141,6 +144,17 @@ export function Instances(props: { host: HostApi; instances: HostInstances }) {
     if (read.instances.length === 0) nav.setRoutes([{ name: 'add' }]);
     else if (current?.expired)
       nav.push({ name: 'signIn', origin: current.origin });
+  };
+
+  /** Reads the list again; the first list read also picks the first page. */
+  const reads = { first: true };
+  const load = async () => {
+    const read = await list.load();
+    if (read && reads.first) {
+      reads.first = false;
+      showFirst(read);
+    }
+    ready.set(true);
   };
   void load();
 
@@ -160,35 +174,37 @@ export function Instances(props: { host: HostApi; instances: HostInstances }) {
   };
 
   return (
-    <NavStack stack={nav}>
-      {(route) => {
-        switch (route.name) {
-          case 'add':
-            return <AddInstance instances={instances} onAdded={added} />;
-          case 'signIn':
-            return (
-              <SignIn
-                host={props.host}
-                instances={instances}
-                origin={route.origin}
-                saved={() => find(route.origin)}
-                onGone={() => {
-                  void load();
-                  nav.popToRoot();
-                }}
-              />
-            );
-          default:
-            return (
-              <InstanceList
-                list={list}
-                reload={load}
-                open={(route) => nav.push(route)}
-              />
-            );
-        }
-      }}
-    </NavStack>
+    <If when={ready()}>
+      <NavStack stack={nav}>
+        {(route) => {
+          switch (route.name) {
+            case 'add':
+              return <AddInstance instances={instances} onAdded={added} />;
+            case 'signIn':
+              return (
+                <SignIn
+                  host={props.host}
+                  instances={instances}
+                  origin={route.origin}
+                  saved={() => find(route.origin)}
+                  onGone={() => {
+                    void load();
+                    nav.popToRoot();
+                  }}
+                />
+              );
+            default:
+              return (
+                <InstanceList
+                  list={list}
+                  reload={load}
+                  open={(route) => nav.push(route)}
+                />
+              );
+          }
+        }}
+      </NavStack>
+    </If>
   );
 }
 

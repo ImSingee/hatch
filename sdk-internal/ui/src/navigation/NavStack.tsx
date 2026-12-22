@@ -1,4 +1,4 @@
-import { effect, signal, untracked } from 'nsh';
+import { effect, platform, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import {
   NavPage,
@@ -6,7 +6,6 @@ import {
   createNavStack as createBaseNavStack,
 } from 'nsh/base';
 import type { NavStackState } from 'nsh/base';
-import { hostPlatform } from '../core/env';
 import { ShellScopeContext, normalizeRoute } from '../core/shell';
 import type { RoutePath } from '../core/shell';
 import { claimBack } from './back';
@@ -46,6 +45,50 @@ export type NavStackProps<R> = {
   routes?: NavRoutes<R>;
 };
 
+/** UIKit shows the pages. NSH's headless tests also run as iOS, but have no
+ * version of it and never report a page shown; the web player in an iOS
+ * shell draws its own. */
+const uikit = platform.os === 'ios' && platform.version !== '0.0';
+
+/**
+ * `stack` as UIKit may see it: the pages it is rendered with, those effects
+ * set right after (an address the App opens at) among them, and every change
+ * once UIKit has shown these.
+ *
+ * A change before that goes wrong in NSH (0.10.1). One that slides never
+ * ends, and NSH holds every later change back until it does: the stack stays
+ * as it is, blank if its page was replaced. One made at once is over for NSH
+ * before UIKit has shown it: a page pushed meanwhile waits in UIKit, and NSH
+ * takes it for one the user swiped away. Once the first pages are shown,
+ * every change slides, and NSH keeps the next one back until it is over.
+ *
+ * Pages are compared by their route: `replace` with the very route object
+ * the top page has keeps that page, where NSH alone makes it again.
+ */
+function afterShown<R>(stack: NavStackState<R>): {
+  stack: NavStackState<R>;
+  /** A page of the stack is shown. */
+  onShown: () => void;
+} {
+  const given = createBaseNavStack([...untracked(stack.routes)]);
+  const shown = signal(false);
+  let rendering = true;
+  queueMicrotask(() => {
+    rendering = false;
+  });
+  effect(() => {
+    const routes = stack.routes();
+    if (!shown() && !rendering) return;
+    const current = untracked(given.routes);
+    if (
+      routes.length !== current.length ||
+      routes.some((route, index) => route !== current[index])
+    )
+      given.setRoutes([...routes]);
+  });
+  return { stack: given, onShown: () => shown.set(true) };
+}
+
 /** `''` or a path starting with `/`. */
 function stackPath(path: string): RoutePath {
   const normalized = normalizeRoute(path);
@@ -75,14 +118,6 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
         : route;
     });
   };
-
-  // On iOS a change of pages that slides must not start before UIKit has
-  // shown the stack's first page: `UINavigationController` then never ends
-  // the transition, and NSH (0.10.1) holds every later change back until it
-  // does, so the stack stays as it is, blank if its page was replaced. Until
-  // then pages change at once. Other hosts have no such state, and Android's
-  // first page never reports its transition.
-  const settled = signal(hostPlatform !== 'ios');
 
   // Each page's title, by its index, for the back button above it.
   const titles = signal<ReadonlyMap<number, () => string>>(new Map());
@@ -121,14 +156,19 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     scope.report(path);
   });
 
+  const native = uikit ? afterShown(props.stack) : null;
+
   return (
-    <BaseNavStack state={props.stack} class="flex-1 self-stretch">
+    <BaseNavStack
+      state={native?.stack ?? props.stack}
+      class="flex-1 self-stretch"
+    >
       {(route, index) => (
         <NavPage
           headerVisible={false}
           class="flex-1 bg-surface-window"
-          animation={settled() ? 'default' : 'none'}
-          onTransitionEnd={() => settled.set(true)}
+          onTransitionEnd={native?.onShown}
+          onDismiss={native ? () => props.stack.remove(route) : undefined}
         >
           <ShellScopeContext.Provider
             value={{

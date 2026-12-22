@@ -10,6 +10,7 @@ mount(() => {
   const color = signal('#0000ff');
   host.on('color', (c) => color.set(c));
   const say = (what) => host.post('said', what);
+  host.on('say', say);
   const view = element('view');
   prop(view, 'class', 'flex-1');
   bindProp(view, 'style', () => ({ backgroundColor: color() }));
