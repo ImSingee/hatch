@@ -208,6 +208,23 @@ class WebAppRunner(
     /** The rules refused a load the App's page could not come without. */
     private fun refusedStart() = failStart("The instance led to a page the App may not show.")
 
+    /**
+     * [decision] on a load of the view's own page, which ends the open when
+     * the App's page cannot come any more ([WebSurface.refusalEndsOpen]). A
+     * load that was sent on ([redirected]), or any before the view is signed
+     * in, ends it at once. One a page asked for by itself is judged a moment
+     * later: the App's page may be the one that asked, and the WebView may
+     * report that before it reports the page ([Client.onPageStarted]).
+     */
+    private fun judgeStart(decision: Decision, redirected: Boolean) {
+        if (!policy.refusalEndsOpen(decision, isTopFrame = true, isRedirect = redirected)) return
+        if (redirected || !policy.signedIn) return refusedStart()
+        main.postDelayed(
+            { if (policy.refusalEndsOpen(decision, isTopFrame = true, isRedirect = false)) refusedStart() },
+            PAGE_REPORT_MILLIS,
+        )
+    }
+
     private fun finishStart() {
         val started = started ?: return
         this.started = null
@@ -285,11 +302,7 @@ class WebAppRunner(
             if (stopped) return true
             val type = if (request.hasGesture()) NavigationType.Click else NavigationType.Other
             val decision = policy.decideLoad(request.url.toString(), request.isForMainFrame, type)
-            // Once the view is signed in, only the App's page asks to go
-            // somewhere by itself. The WebView may say so before it says
-            // that this page is there ([onPageStarted]).
-            val sentOn = request.isRedirect || !policy.signedIn
-            if (sentOn && policy.refusalEndsOpen(decision, request.isForMainFrame, request.isRedirect)) refusedStart()
+            if (request.isForMainFrame) judgeStart(decision, request.isRedirect)
             return !follow(decision)
         }
 
@@ -302,8 +315,7 @@ class WebAppRunner(
             if (!request.isForMainFrame) return null
             val decision = policy.decideLoad(request.url.toString(), true, NavigationType.Other)
             if (!stopped && decision == Decision.Load) return null
-            // Judged on the main thread, after the page this load came from was reported there.
-            main.post { if (policy.refusalEndsOpen(decision, isTopFrame = true, isRedirect = false)) refusedStart() }
+            main.post { judgeStart(decision, redirected = false) }
             // A navigation with no content leaves the page as it was.
             return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
@@ -311,7 +323,7 @@ class WebAppRunner(
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             policy.committed(url)
             // A POST sent on to another page (307) is reported only here, once that page is in the view.
-            if (policy.refusalEndsOpen(policy.decideLoad(url, true, NavigationType.Other), isTopFrame = true, isRedirect = true)) refusedStart()
+            judgeStart(policy.decideLoad(url, true, NavigationType.Other), redirected = true)
             landed(url)
         }
 
@@ -457,6 +469,9 @@ class WebAppRunner(
     companion object {
         /** How long signing in and loading the App's page may take. */
         const val START_LIMIT_MILLIS = 60_000L
+
+        /** How long after a page's own load the WebView may take to report that page. */
+        private const val PAGE_REPORT_MILLIS = 1_000L
 
         /** How often a waiting dialog checks that its App is still in the UI. */
         private const val DIALOG_CHECK_MILLIS = 500L

@@ -176,10 +176,13 @@ class WebAppRunnerTest {
 
     @Test
     fun anAppsPageWhoseScriptTriesToLeaveStillOpens() {
-        instance.answers[PAGE] =
-            Instance.Answer(200, body = "<p>The App<script>location.href='${instance.elsewhere}'</script><img src='/slow'>")
-        instance.answers["/slow"] = Instance.Answer(404, delayMillis = 500)
-        assertNull(open())
+        // The page is still loading when it asks. The WebView reports a form's POST by another callback.
+        for (script in listOf("location.href='${instance.elsewhere}'", "document.forms[0].submit()")) {
+            instance.answers[PAGE] =
+                Instance.Answer(200, body = "<p>The App<form method=post action='${instance.elsewhere}'></form><script>$script</script><img src='/slow'>")
+            instance.answers["/slow"] = Instance.Answer(404, delayMillis = 500)
+            assertNull(open(), script)
+        }
         assertEquals(emptyList(), instance.asked.filter { it == "/elsewhere" })
     }
 
