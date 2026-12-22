@@ -3,10 +3,11 @@
 //! app is activated. Work for the UI thread is queued and the window is
 //! posted a message to run it.
 
+use super::win_apps;
 use crate::builtin;
 use crate::shell::DesktopHost;
 use hatch_desktop_core::chunks;
-use hatch_desktop_core::host::{Agreed, EngineStart, Question};
+use hatch_desktop_core::host::{Agreed, EngineStart, Question, Role};
 use hatch_desktop_core::store::Credentials;
 use nsh_engine::HostChannel;
 use nsh_platform_windows::{AppOptions, AppView};
@@ -39,7 +40,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW,
     SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
     TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
-    WM_GETMINMAXINFO, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
+    WM_GETMINMAXINFO, WM_MOVE, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN,
+    WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
@@ -70,19 +72,11 @@ thread_local! {
     static WINDOW: RefCell<Option<MainWindow>> = const { RefCell::new(None) };
 }
 
-fn main_hwnd() -> Option<HWND> {
+pub(super) fn main_hwnd() -> Option<HWND> {
     match MAIN.load(Ordering::SeqCst) {
         0 => None,
         raw => Some(HWND(raw as *mut c_void)),
     }
-}
-
-/// App sessions are not shown on Windows yet: the host lists no App
-/// capability here.
-pub fn apps_runner(
-    _host: &Arc<DesktopHost>,
-) -> Option<Arc<dyn hatch_desktop_core::apps::sessions::Runner>> {
-    None
 }
 
 /// Downloads are not saved on Windows yet.
@@ -102,6 +96,12 @@ pub fn notifications() -> bool {
 pub fn notify(_notice: hatch_desktop_core::notices::Notice) {}
 
 pub fn withdraw(_which: hatch_desktop_core::notices::Withdraw) {}
+
+/// The window the queue wakes.
+#[cfg(test)]
+pub(super) fn set_main(window: Option<HWND>) {
+    MAIN.store(window.map_or(0, |w| w.0 as isize), Ordering::SeqCst);
+}
 
 pub fn on_main(f: Work) {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(f);
@@ -129,7 +129,7 @@ fn with_window<R>(f: impl FnOnce(&mut MainWindow) -> R) -> Option<R> {
 }
 
 /// Fits `view` to the client area of `parent`.
-fn fit(parent: HWND, view: HWND) {
+pub(super) fn fit(parent: HWND, view: HWND) {
     let mut r = RECT::default();
     // SAFETY: plain calls on windows of this thread.
     unsafe {
@@ -145,6 +145,8 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
         return;
     };
     if let Some(old) = old {
+        // Its window takes its children along: the App sessions leave it.
+        win_apps::leave_engine();
         old.stop();
         // SAFETY: the old view's window is a child of ours.
         let _ = unsafe { DestroyWindow(old.hwnd()) };
@@ -173,6 +175,10 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
             return;
         }
     };
+    // Only a signed-in engine shows App sessions.
+    if matches!(start.role, Role::SignedIn { .. }) {
+        win_apps::register_surface(&view);
+    }
     fit(parent, view.hwnd());
     view.load(bundle.into());
     // SAFETY: plain calls on windows of this thread.
@@ -491,7 +497,13 @@ unsafe extern "system" fn main_proc(
             let _ = unsafe { DestroyWindow(hwnd) };
             LRESULT(0)
         }
+        WM_MOVE => {
+            win_apps::window_moved();
+            LRESULT(0)
+        }
         WM_DESTROY => {
+            // While the windows their views are in are still there.
+            win_apps::stop_all();
             if let Some(engine) = with_window(|shown| shown.engine.take()).flatten() {
                 engine.stop();
             }
@@ -505,7 +517,7 @@ unsafe extern "system" fn main_proc(
     }
 }
 
-fn make_window() -> Result<HWND, String> {
+pub(super) fn make_window() -> Result<HWND, String> {
     // SAFETY: registering a class and creating a window of this process.
     unsafe {
         let instance = GetModuleHandleW(None).map_err(|e| format!("the module handle: {e}"))?;

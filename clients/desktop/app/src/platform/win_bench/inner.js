@@ -1,0 +1,25 @@
+// An App that fills its window with a color and says what it hears.
+import { target } from 'nsh:rt';
+import { bindProp, element, prop, setup } from 'nsh:rt';
+import { host, mount, signal } from 'nsh';
+
+target?.('0.10.1');
+setup(null, null, null, null, '{"id":"com.example.inner","name":"inner"}');
+
+mount(() => {
+  const color = signal('#0000ff');
+  host.on('color', (c) => color.set(c));
+  const say = (what) => host.post('said', what);
+  const view = element('view');
+  prop(view, 'class', 'flex-1');
+  bindProp(view, 'style', () => ({ backgroundColor: color() }));
+  prop(view, 'focusable', true);
+  prop(view, 'onPress', () => say('press'));
+  prop(view, 'onMouseEnter', () => say('in'));
+  prop(view, 'onMouseLeave', () => say('out'));
+  prop(view, 'onWheel', () => say('wheel'));
+  prop(view, 'onFocus', () => say('focus'));
+  prop(view, 'onBlur', () => say('blur'));
+  prop(view, 'onKeyDown', (e) => say(`key ${e.key}`));
+  return view;
+});

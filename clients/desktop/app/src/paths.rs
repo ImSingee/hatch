@@ -184,6 +184,11 @@ impl Paths {
     pub fn updates_root(&self) -> PathBuf {
         self.root.join("updates")
     }
+    /// WebView2's own files, for the web Apps of a run.
+    #[cfg(windows)]
+    pub fn web_data_root(&self) -> PathBuf {
+        self.root.join("webview2")
+    }
     fn instances_storage(&self) -> PathBuf {
         self.root.join("ui").join("instances")
     }

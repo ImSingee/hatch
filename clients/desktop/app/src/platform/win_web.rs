@@ -1,0 +1,1107 @@
+//! A web App on Windows: a WebView2 of its own, drawn in the visual of the
+//! surface that shows it ([`super::win_apps`]). Its cookies and storage are
+//! in memory (an InPrivate profile no other session shares), it signs in
+//! with the session's handoff, and [`WebSurface`] decides each address it
+//! asks for.
+//!
+//! WebView2 has no window of ours to give it the mouse, so the engine's
+//! window passes that on. The keyboard is its own once it has the focus.
+
+use super::main_hwnd;
+use super::win_apps::{Slot, ended, host, leave_app, origin, parked};
+use super::win_dialog::{self, Dialog};
+use hatch_desktop_core::apps::OpenFailure;
+use hatch_desktop_core::apps::sessions::{Ended, Started, WebStart};
+use hatch_desktop_core::apps::web::{
+    Decision, Loaded, NavigationType, Question, WebSurface, dialog_text,
+};
+use nsh_platform_windows::{ComponentContext, FocusDirection, Placement};
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use webview2_com::{
+    CreateCoreWebView2CompositionControllerCompletedHandler,
+    CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
+    DownloadStartingEventHandler, FocusChangedEventHandler, LaunchingExternalUriSchemeEventHandler,
+    MoveFocusRequestedEventHandler, NavigationCompletedEventHandler,
+    NavigationStartingEventHandler, NewWindowRequestedEventHandler,
+    PermissionRequestedEventHandler, ProcessFailedEventHandler, ScriptDialogOpeningEventHandler,
+    take_pwstr,
+};
+use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::DirectComposition::IDCompositionVisual2;
+use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Input::Pointer::{
+    GetPointerDeviceRects, GetPointerInfo, GetPointerPenInfo, GetPointerTouchInfo, POINTER_INFO,
+    POINTER_PEN_INFO, POINTER_TOUCH_INFO,
+};
+use windows::Win32::UI::Shell::SHCreateMemStream;
+use windows::Win32::UI::WindowsAndMessaging::{
+    HCURSOR, IsWindowVisible, PT_PEN, PT_TOUCH, SetCursor, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
+    WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_SETCURSOR,
+};
+use windows::core::{BOOL, HSTRING, IUnknown, Interface, PCWSTR, PWSTR, Result as WinResult, w};
+
+/// The WebView2 runtime this machine has, if any.
+pub fn runtime_version() -> Option<String> {
+    text(|out| {
+        // SAFETY: the loader fills `out` with a string `text` frees.
+        unsafe { GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), out) }
+    })
+    .ok()
+    .filter(|version| !version.is_empty())
+}
+
+/// The folder WebView2 keeps its own files in for this run: a browser that
+/// has not quit yet holds the folder of the run before. Those are deleted.
+pub fn data_folder(root: PathBuf) -> PathBuf {
+    let mine = root.join(std::process::id().to_string());
+    let keep = mine.clone();
+    std::thread::spawn(move || {
+        let others = std::fs::read_dir(&root).into_iter().flatten().flatten();
+        for old in others.map(|entry| entry.path()).filter(|p| *p != keep) {
+            if let Err(error) = std::fs::remove_dir_all(&old) {
+                log::info!(
+                    "hatch: {} is deleted at a later start: {error}",
+                    old.display()
+                );
+            }
+        }
+    });
+    mine
+}
+
+/// A string a WebView2 call fills in, freed here.
+fn text(get: impl FnOnce(*mut PWSTR) -> WinResult<()>) -> WinResult<String> {
+    let mut out = PWSTR::null();
+    get(&raw mut out)?;
+    Ok(take_pwstr(out))
+}
+
+fn flag(get: impl FnOnce(*mut BOOL) -> WinResult<()>) -> bool {
+    let mut out = BOOL(0);
+    get(&raw mut out).is_ok() && out.as_bool()
+}
+
+// ---- the browser the sessions share ----
+
+type EnvironmentReady = Box<dyn FnOnce(WinResult<ICoreWebView2Environment>)>;
+
+#[derive(Default)]
+enum Browser {
+    #[default]
+    None,
+    /// Asked for; who waits for it.
+    Starting(Vec<EnvironmentReady>),
+    Runs(ICoreWebView2Environment),
+}
+
+thread_local! {
+    static BROWSER: RefCell<Browser> = RefCell::default();
+}
+
+/// Calls `ready` with the environment every web App's view is made in.
+fn environment(folder: &Path, ready: EnvironmentReady) {
+    let ready = BROWSER.with_borrow_mut(|browser| match browser {
+        Browser::Runs(environment) => Some((ready, environment.clone())),
+        Browser::Starting(waiting) => {
+            waiting.push(ready);
+            None
+        }
+        Browser::None => {
+            *browser = Browser::Starting(vec![ready]);
+            None
+        }
+    });
+    if let Some((ready, environment)) = ready {
+        return ready(Ok(environment));
+    }
+    // The first to wait starts it.
+    let starts = BROWSER.with_borrow(|browser| match browser {
+        Browser::Starting(waiting) => waiting.len() == 1,
+        _ => false,
+    });
+    if !starts {
+        return;
+    }
+    let made = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(|result, made| {
+        environment_made(result.and_then(|()| made.ok_or_else(|| E_POINTER.into())));
+        Ok(())
+    }));
+    // SAFETY: a WebView2 call with strings that live through it.
+    let asked = unsafe {
+        CreateCoreWebView2EnvironmentWithOptions(
+            PCWSTR::null(),
+            &HSTRING::from(folder),
+            None,
+            &made,
+        )
+    };
+    if let Err(error) = asked {
+        environment_made(Err(error));
+    }
+}
+
+fn environment_made(made: WinResult<ICoreWebView2Environment>) {
+    let next = match &made {
+        Ok(environment) => Browser::Runs(environment.clone()),
+        Err(_) => Browser::None,
+    };
+    let Browser::Starting(waiting) = BROWSER.replace(next) else {
+        return;
+    };
+    for ready in waiting {
+        ready(made.clone());
+    }
+}
+
+// ---- a session's view ----
+
+struct View {
+    environment: ICoreWebView2Environment,
+    composition: ICoreWebView2CompositionController,
+    controller: ICoreWebView2Controller,
+    web: ICoreWebView2,
+}
+
+pub struct WebApp {
+    me: Weak<WebApp>,
+    session: String,
+    /// The App's name: its dialogs say whose they are.
+    name: String,
+    /// The dialog the page waits on.
+    question: Question,
+    surface: RefCell<WebSurface>,
+    page: String,
+    /// The sign-in's address and form.
+    sign_in: (String, String),
+    started: RefCell<Option<Started>>,
+    /// `None` until WebView2 made it, and once the session stopped.
+    view: RefCell<Option<Rc<View>>>,
+    stopped: Cell<bool>,
+    /// The window of the surface that shows it, and that surface's place in
+    /// it.
+    engine: Cell<Option<HWND>>,
+    ctx: RefCell<Option<ComponentContext>>,
+    visual: RefCell<Option<IDCompositionVisual2>>,
+    at: Cell<Option<Placement>>,
+    focused: Cell<bool>,
+    hovered: Cell<bool>,
+    pressed: Cell<bool>,
+    /// The page's.
+    cursor: Cell<HCURSOR>,
+}
+
+impl WebApp {
+    pub fn new(start: WebStart, started: Started) -> Rc<Self> {
+        Rc::new_cyclic(|me| Self {
+            me: me.clone(),
+            surface: RefCell::new(WebSurface::new(
+                &start.origin,
+                &start.target,
+                &start.handoff,
+            )),
+            session: start.session,
+            name: start.name,
+            question: Question::default(),
+            page: start.page,
+            sign_in: (start.handoff.consume_url.clone(), start.handoff.body()),
+            started: RefCell::new(Some(started)),
+            view: RefCell::new(None),
+            stopped: Cell::new(false),
+            engine: Cell::new(None),
+            ctx: RefCell::new(None),
+            visual: RefCell::new(None),
+            at: Cell::new(None),
+            focused: Cell::new(false),
+            hovered: Cell::new(false),
+            pressed: Cell::new(false),
+            cursor: Cell::new(HCURSOR::default()),
+        })
+    }
+
+    /// Makes the view and signs it in; `started` hears when the App's page
+    /// showed or failed.
+    pub fn open(self: &Rc<Self>, folder: &Path) {
+        let this = self.clone();
+        environment(
+            folder,
+            Box::new(move |environment| {
+                if let Err(error) = environment.and_then(|e| this.make(e)) {
+                    this.failed(&format!("WebView2 did not start: {error}"));
+                }
+            }),
+        );
+    }
+
+    fn make(self: &Rc<Self>, environment: ICoreWebView2Environment) -> WinResult<()> {
+        thread_local! {
+            static VIEWS: Cell<u64> = const { Cell::new(0) };
+        }
+        if self.stopped.get() {
+            return Ok(());
+        }
+        let parent = match self.engine.get() {
+            Some(engine) => engine,
+            None => parked().ok_or(E_POINTER)?,
+        };
+        VIEWS.set(VIEWS.get() + 1);
+        let this = self.clone();
+        let made_in = environment.clone();
+        let made = CreateCoreWebView2CompositionControllerCompletedHandler::create(Box::new(
+            move |result, composition| {
+                let made = result.and_then(|()| composition.ok_or_else(|| E_POINTER.into()));
+                if let Err(error) = made.and_then(|c| this.made(made_in, c)) {
+                    this.failed(&format!("The App's view was not made: {error}"));
+                }
+                Ok(())
+            },
+        ));
+        // SAFETY: WebView2 calls on the live environment, with strings that
+        // live through them.
+        unsafe {
+            let environment = environment.cast::<ICoreWebView2Environment10>()?;
+            let options = environment.CreateCoreWebView2ControllerOptions()?;
+            // Nothing it stores outlives it, or is another session's.
+            options.SetIsInPrivateModeEnabled(true)?;
+            options.SetProfileName(&HSTRING::from(format!("app-{}", VIEWS.get())))?;
+            environment.CreateCoreWebView2CompositionControllerWithOptions(parent, &options, &made)
+        }
+    }
+
+    fn made(
+        self: &Rc<Self>,
+        environment: ICoreWebView2Environment,
+        composition: ICoreWebView2CompositionController,
+    ) -> WinResult<()> {
+        let controller = composition.cast::<ICoreWebView2Controller>()?;
+        // SAFETY: WebView2 calls on the live controller and web view.
+        let web = unsafe { controller.CoreWebView2()? };
+        let view = Rc::new(View {
+            environment,
+            composition,
+            controller,
+            web,
+        });
+        if self.stopped.get() {
+            view.close();
+            return Ok(());
+        }
+        view.configure()?;
+        self.listen(&view)?;
+        self.view.replace(Some(view.clone()));
+        if let Some(engine) = self.engine.get() {
+            view.join(engine)?;
+        }
+        let visual = self.visual.borrow().clone();
+        self.draw_in(visual.as_ref())?;
+        self.arrange();
+        let (address, form) = &self.sign_in;
+        view.post(address, form)
+    }
+
+    pub fn stop(&self) {
+        self.stopped.set(true);
+        self.question.stop();
+        self.started.take();
+        self.ctx.take();
+        let view = self.view.take();
+        if let Some(view) = view {
+            view.close();
+        }
+    }
+
+    // ---- where it shows ----
+
+    pub fn enter(&self, slot: &Slot) {
+        self.engine.set(Some(slot.engine));
+        self.ctx.replace(Some(slot.ctx.clone()));
+        if let Some(view) = self.view()
+            && let Err(error) = view.join(slot.engine)
+        {
+            log::error!("hatch: a web App did not join the platform UI's window: {error}");
+        }
+    }
+
+    pub fn leave(&self, engine: HWND) {
+        self.yield_focus(engine);
+        self.mouse_left();
+        self.engine.set(None);
+        self.ctx.take();
+        self.at.set(None);
+        self.arrange();
+        if let Err(error) = self.draw_in(None) {
+            log::warn!("hatch: a web App's view did not leave: {error}");
+        }
+        if let (Some(view), Some(parked)) = (self.view(), parked())
+            && let Err(error) = view.join(parked)
+        {
+            log::error!("hatch: a web App's view did not leave: {error}");
+        }
+    }
+
+    /// Draws in `visual` from now on, or nowhere.
+    pub fn draw_in(&self, visual: Option<&IDCompositionVisual2>) -> WinResult<()> {
+        self.visual.replace(visual.cloned());
+        let Some(view) = self.view() else {
+            return Ok(());
+        };
+        let target = visual.map(|v| v.cast::<IUnknown>()).transpose()?;
+        // SAFETY: a WebView2 call on the live controller.
+        unsafe { view.composition.SetRootVisualTarget(target.as_ref()) }
+    }
+
+    pub fn place(&self, engine: HWND, at: Option<&Placement>) {
+        if at.is_none() {
+            self.yield_focus(engine);
+        }
+        self.at.set(at.copied());
+        self.arrange();
+    }
+
+    /// Gives the view the size and place of the surface, or hides it.
+    fn arrange(&self) {
+        let Some(view) = self.view() else { return };
+        let shown = self.engine.get().zip(self.at.get());
+        // SAFETY: WebView2 calls on the live controller, and a query of a
+        // window of this thread.
+        let done = unsafe {
+            match shown {
+                None => view.controller.SetIsVisible(false),
+                Some((engine, at)) => {
+                    let corner = origin(&at);
+                    let scale = f64::from(GetDpiForWindow(engine).max(96)) / 96.0;
+                    view.controller
+                        .cast::<ICoreWebView2Controller3>()
+                        .and_then(|c| c.SetRasterizationScale(scale))
+                        .and_then(|()| {
+                            view.controller.SetBounds(RECT {
+                                left: corner.x,
+                                top: corner.y,
+                                right: corner.x + at.size.0,
+                                bottom: corner.y + at.size.1,
+                            })
+                        })
+                        .and_then(|()| view.controller.SetIsVisible(true))
+                }
+            }
+        };
+        if let Err(error) = done {
+            log::warn!("hatch: a web App's view was not placed: {error}");
+        }
+    }
+
+    pub fn window_moved(&self) {
+        if let Some(view) = self.view() {
+            // SAFETY: a WebView2 call on the live controller.
+            let _ = unsafe { view.controller.NotifyParentWindowPositionChanged() };
+        }
+    }
+
+    /// Drawn in a surface now.
+    pub fn placed(&self) -> bool {
+        self.at.get().is_some()
+    }
+
+    fn view(&self) -> Option<Rc<View>> {
+        self.view.borrow().clone()
+    }
+
+    // ---- input ----
+
+    pub fn focus(&self, direction: FocusDirection) -> bool {
+        self.take_focus(match direction {
+            FocusDirection::Forward => COREWEBVIEW2_MOVE_FOCUS_REASON_NEXT,
+            FocusDirection::Backward => COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS,
+            _ => COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC,
+        })
+    }
+
+    fn take_focus(&self, reason: COREWEBVIEW2_MOVE_FOCUS_REASON) -> bool {
+        // SAFETY: a WebView2 call on the live controller.
+        self.view()
+            .is_some_and(|view| unsafe { view.controller.MoveFocus(reason) }.is_ok())
+    }
+
+    /// Gives the keyboard back to the platform UI when the page has it.
+    pub fn yield_focus(&self, engine: HWND) {
+        if self.focused.replace(false) {
+            // SAFETY: a window of this thread.
+            let _ = unsafe { SetFocus(Some(engine)) };
+        }
+    }
+
+    pub fn pressed(&self) -> bool {
+        self.pressed.get()
+    }
+
+    /// The press ends without its release: something else took the mouse.
+    pub fn press_lost(&self) {
+        if self.pressed.replace(false) {
+            self.mouse_left();
+        }
+    }
+
+    /// A mouse message at `point` in the engine's window: WebView2 names
+    /// its events, buttons and keys by the same numbers.
+    pub fn mouse(&self, msg: u32, wparam: WPARAM, point: POINT) {
+        let buttons = wparam.0 & super::win_apps::MOUSE_BUTTONS;
+        let began = buttons != 0 && !self.pressed.replace(buttons != 0);
+        self.pressed.set(buttons != 0);
+        self.hovered.set(true);
+        if began && !self.focused.get() {
+            self.take_focus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
+        // The high word says which of the extra buttons it is.
+        self.send_mouse(msg, wparam, (wparam.0 >> 16) as u32 & 0xffff, point);
+    }
+
+    pub fn mouse_left(&self) {
+        self.pressed.set(false);
+        if self.hovered.replace(false) {
+            self.send_mouse(WM_MOUSELEAVE, WPARAM(0), 0, POINT::default());
+        }
+    }
+
+    fn send_mouse(&self, event: u32, wparam: WPARAM, data: u32, point: POINT) {
+        let (Some(view), Some(at)) = (self.view(), self.at.get()) else {
+            return;
+        };
+        let corner = origin(&at);
+        let point = if event == WM_MOUSELEAVE {
+            point
+        } else {
+            POINT {
+                x: point.x - corner.x,
+                y: point.y - corner.y,
+            }
+        };
+        // SAFETY: a WebView2 call on the live controller.
+        let sent = unsafe {
+            view.composition.SendMouseInput(
+                COREWEBVIEW2_MOUSE_EVENT_KIND(event as i32),
+                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS(wparam.0 as i32 & 0xffff),
+                data,
+                point,
+            )
+        };
+        if let Err(error) = sent {
+            log::debug!("hatch: a web App did not get the mouse: {error}");
+        }
+    }
+
+    /// A message whose position is on the screen, or in the system's record
+    /// of a touch.
+    pub fn pass_on(&self, engine: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) {
+        match msg {
+            WM_SETCURSOR => {
+                let cursor = self.cursor.get();
+                if !cursor.is_invalid() {
+                    // SAFETY: the cursor WebView2 last gave.
+                    unsafe { SetCursor(Some(cursor)) };
+                }
+            }
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+                let mut point = POINT {
+                    x: i32::from(lparam.0 as i16),
+                    y: i32::from((lparam.0 >> 16) as i16),
+                };
+                // SAFETY: a window of this thread and a local point.
+                let _ = unsafe { ScreenToClient(engine, &mut point) };
+                let turned = i32::from((wparam.0 >> 16) as i16);
+                self.send_mouse(msg, wparam, turned as u32, point);
+            }
+            _ => {
+                if msg == WM_POINTERDOWN && !self.focused.get() {
+                    self.take_focus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                }
+                let id = wparam.0 as u32 & 0xffff;
+                if let Err(error) = self.touch(engine, msg, id) {
+                    log::debug!("hatch: a web App did not get a touch: {error}");
+                }
+            }
+        }
+    }
+
+    /// A touch or a pen: what the system says of it, from the window's place
+    /// to the page's.
+    fn touch(&self, engine: HWND, msg: u32, id: u32) -> WinResult<()> {
+        let (Some(view), Some(at)) = (self.view(), self.at.get()) else {
+            return Ok(());
+        };
+        let kind = match msg {
+            WM_POINTERCAPTURECHANGED => COREWEBVIEW2_POINTER_EVENT_KIND_LEAVE,
+            _ => COREWEBVIEW2_POINTER_EVENT_KIND(msg as i32),
+        };
+        // SAFETY: plain queries into locals, then WebView2 calls on live
+        // objects of this thread.
+        unsafe {
+            let mut info = POINTER_INFO::default();
+            GetPointerInfo(id, &mut info)?;
+            let mut corner = origin(&at);
+            let _ = windows::Win32::Graphics::Gdi::ClientToScreen(engine, &mut corner);
+            let mut device = RECT::default();
+            let mut display = RECT::default();
+            GetPointerDeviceRects(info.sourceDevice, &mut device, &mut display)?;
+            // A himetric position moves by the same distance.
+            let ratio = |device: i32, display: i32| match display {
+                0 => 0.0,
+                _ => f64::from(device) / f64::from(display),
+            };
+            let (rx, ry) = (
+                ratio(device.right - device.left, display.right - display.left),
+                ratio(device.bottom - device.top, display.bottom - display.top),
+            );
+            let pixels = |p: POINT| POINT {
+                x: p.x - corner.x,
+                y: p.y - corner.y,
+            };
+            let himetric = |p: POINT| POINT {
+                x: p.x - (f64::from(corner.x) * rx) as i32,
+                y: p.y - (f64::from(corner.y) * ry) as i32,
+            };
+            let p = view
+                .environment
+                .cast::<ICoreWebView2Environment3>()?
+                .CreateCoreWebView2PointerInfo()?;
+            p.SetPointerKind(info.pointerType.0 as u32)?;
+            p.SetPointerId(info.pointerId)?;
+            p.SetFrameId(info.frameId)?;
+            p.SetPointerFlags(info.pointerFlags.0)?;
+            p.SetPointerDeviceRect(device)?;
+            p.SetDisplayRect(display)?;
+            p.SetPixelLocation(pixels(info.ptPixelLocation))?;
+            p.SetHimetricLocation(himetric(info.ptHimetricLocation))?;
+            p.SetPixelLocationRaw(pixels(info.ptPixelLocationRaw))?;
+            p.SetHimetricLocationRaw(himetric(info.ptHimetricLocationRaw))?;
+            p.SetTime(info.dwTime)?;
+            p.SetHistoryCount(info.historyCount)?;
+            p.SetInputData(info.InputData)?;
+            p.SetKeyStates(info.dwKeyStates)?;
+            p.SetPerformanceCount(info.PerformanceCount)?;
+            p.SetButtonChangeKind(info.ButtonChangeType.0)?;
+            if info.pointerType == PT_TOUCH {
+                let mut touch = POINTER_TOUCH_INFO::default();
+                GetPointerTouchInfo(id, &mut touch)?;
+                let contact = |r: RECT| RECT {
+                    left: r.left - corner.x,
+                    top: r.top - corner.y,
+                    right: r.right - corner.x,
+                    bottom: r.bottom - corner.y,
+                };
+                p.SetTouchFlags(touch.touchFlags)?;
+                p.SetTouchMask(touch.touchMask)?;
+                p.SetTouchContact(contact(touch.rcContact))?;
+                p.SetTouchContactRaw(contact(touch.rcContactRaw))?;
+                p.SetTouchOrientation(touch.orientation)?;
+                p.SetTouchPressure(touch.pressure)?;
+            } else if info.pointerType == PT_PEN {
+                let mut pen = POINTER_PEN_INFO::default();
+                GetPointerPenInfo(id, &mut pen)?;
+                p.SetPenFlags(pen.penFlags)?;
+                p.SetPenMask(pen.penMask)?;
+                p.SetPenPressure(pen.pressure)?;
+                p.SetPenRotation(pen.rotation)?;
+                p.SetPenTiltX(pen.tiltX)?;
+                p.SetPenTiltY(pen.tiltY)?;
+            }
+            view.composition.SendPointerInput(kind, &p)
+        }
+    }
+
+    // ---- what the page does ----
+
+    /// Hears what the page asks for. The handlers hold the session weakly:
+    /// a view that is closing calls none of them on a stopped one.
+    fn listen(&self, view: &View) -> WinResult<()> {
+        macro_rules! hear {
+            ($handler:ident, |$this:ident, $sender:ident, $args:ident| $body:expr) => {{
+                let me = self.me.clone();
+                $handler::create(Box::new(move |$sender, $args| {
+                    if let Some($this) = me.upgrade().filter(|this| !this.stopped.get()) {
+                        $body
+                    }
+                    Ok(())
+                }))
+            }};
+        }
+        let top = hear!(NavigationStartingEventHandler, |this, _s, args| {
+            if let Some(args) = args {
+                this.navigates(&args, true)?;
+            }
+        });
+        let frame = hear!(NavigationStartingEventHandler, |this, _s, args| {
+            if let Some(args) = args {
+                this.navigates(&args, false)?;
+            }
+        });
+        let completed = hear!(NavigationCompletedEventHandler, |this, web, args| {
+            if let (Some(web), Some(args)) = (web, args) {
+                this.navigated(&web, &args)?;
+            }
+        });
+        let window = hear!(NewWindowRequestedEventHandler, |this, _s, args| {
+            if let Some(args) = args {
+                // SAFETY: WebView2 calls on the event's live arguments.
+                unsafe {
+                    args.SetHandled(true)?;
+                    let url = text(|out| args.Uri(out))?;
+                    // Only a click opens a window.
+                    if flag(|out| args.IsUserInitiated(out)) {
+                        let decision = this.surface.borrow().decide_new_window(&url);
+                        this.act(decision);
+                    }
+                }
+            }
+        });
+        let dialog = hear!(ScriptDialogOpeningEventHandler, |this, web, args| {
+            if let (Some(web), Some(args)) = (web, args) {
+                this.asks_dialog(&web, args)?;
+            }
+        });
+        let permission = hear!(PermissionRequestedEventHandler, |_t, _s, args| {
+            if let Some(args) = args {
+                let mut kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
+                // SAFETY: WebView2 calls on the event's live arguments.
+                unsafe {
+                    args.PermissionKind(&mut kind)?;
+                    // Reading the clipboard is asked of the user, by
+                    // WebView2 itself. The app offers Apps nothing else.
+                    if kind != COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ {
+                        args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+                    }
+                }
+            }
+        });
+        let failed = hear!(ProcessFailedEventHandler, |this, _s, args| {
+            if let Some(args) = args {
+                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                // SAFETY: a WebView2 call on the event's live arguments.
+                unsafe { args.ProcessFailedKind(&mut kind)? };
+                this.process_failed(kind);
+            }
+        });
+        let external = hear!(LaunchingExternalUriSchemeEventHandler, |_t, _s, args| {
+            // What may leave the app does as its navigation is decided.
+            if let Some(args) = args {
+                // SAFETY: a WebView2 call on the event's live arguments.
+                unsafe { args.SetCancel(true)? };
+            }
+        });
+        let download = hear!(DownloadStartingEventHandler, |_t, _s, args| {
+            if let Some(args) = args {
+                log::info!("hatch: a web App's download is not saved on Windows yet");
+                // SAFETY: WebView2 calls on the event's live arguments.
+                unsafe {
+                    args.SetCancel(true)?;
+                    args.SetHandled(true)?;
+                }
+            }
+        });
+        let cursor = hear!(CursorChangedEventHandler, |this, sender, _args| {
+            if let Some(sender) = sender {
+                let mut cursor = HCURSOR::default();
+                // SAFETY: a WebView2 call on the event's live sender, and
+                // the cursor it gave.
+                unsafe {
+                    sender.Cursor(&mut cursor)?;
+                    this.cursor.set(cursor);
+                    if this.hovered.get() && !cursor.is_invalid() {
+                        // The window asks for it only as the mouse moves.
+                        SetCursor(Some(cursor));
+                    }
+                }
+            }
+        });
+        let got = hear!(FocusChangedEventHandler, |this, _s, _args| this
+            .focused
+            .set(true));
+        let lost = hear!(FocusChangedEventHandler, |this, _s, _args| this
+            .focused
+            .set(false));
+        let tab_out = hear!(MoveFocusRequestedEventHandler, |this, _s, args| {
+            if let Some(args) = args {
+                let mut reason = COREWEBVIEW2_MOVE_FOCUS_REASON::default();
+                // SAFETY: WebView2 calls on the event's live arguments.
+                unsafe {
+                    args.Reason(&mut reason)?;
+                    args.SetHandled(true)?;
+                }
+                this.tab_out(reason);
+            }
+        });
+        let mut token = 0i64;
+        let web = &view.web;
+        // SAFETY: WebView2 calls on the live view.
+        unsafe {
+            web.add_NavigationStarting(&top, &mut token)?;
+            web.add_FrameNavigationStarting(&frame, &mut token)?;
+            web.add_NavigationCompleted(&completed, &mut token)?;
+            web.add_NewWindowRequested(&window, &mut token)?;
+            web.add_ScriptDialogOpening(&dialog, &mut token)?;
+            web.add_PermissionRequested(&permission, &mut token)?;
+            web.add_ProcessFailed(&failed, &mut token)?;
+            web.cast::<ICoreWebView2_18>()?
+                .add_LaunchingExternalUriScheme(&external, &mut token)?;
+            web.cast::<ICoreWebView2_4>()?
+                .add_DownloadStarting(&download, &mut token)?;
+            view.composition.add_CursorChanged(&cursor, &mut token)?;
+            view.controller.add_GotFocus(&got, &mut token)?;
+            view.controller.add_LostFocus(&lost, &mut token)?;
+            view.controller.add_MoveFocusRequested(&tab_out, &mut token)
+        }
+    }
+
+    /// Tab went past the page's last control, or back past its first.
+    fn tab_out(&self, reason: COREWEBVIEW2_MOVE_FOCUS_REASON) {
+        if let Some(engine) = self.engine.get() {
+            self.yield_focus(engine);
+        }
+        let ctx = self.ctx.borrow().clone();
+        if let Some(ctx) = ctx {
+            if reason == COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS {
+                ctx.focus_previous();
+            } else {
+                ctx.focus_next();
+            }
+        }
+    }
+
+    /// The page, or a frame in it, is about to load an address.
+    fn navigates(
+        &self,
+        args: &ICoreWebView2NavigationStartingEventArgs,
+        top: bool,
+    ) -> WinResult<()> {
+        // SAFETY: WebView2 calls on the event's live arguments.
+        let (url, kind, redirected) = unsafe {
+            (
+                text(|out| args.Uri(out))?,
+                navigation_type(args),
+                flag(|out| args.IsRedirected(out)),
+            )
+        };
+        let (decision, ready) = {
+            let surface = self.surface.borrow();
+            let decision = surface.decide_load(&url, top, kind);
+            // An address of the instance that may be a file: WebView2 shows
+            // what it answers before anyone can look at it, and the App's
+            // page gives way to nothing else.
+            let stays = top
+                && decision == Decision::Load
+                && surface.answer(&url, true, 200, false, true) == Loaded::Drop;
+            (
+                if stays { Decision::Block } else { decision },
+                surface.ready,
+            )
+        };
+        if self.act(decision) {
+            return Ok(());
+        }
+        // SAFETY: as above.
+        unsafe { args.SetCancel(true)? };
+        if top && redirected && !ready {
+            self.failed("The instance answered with another page than the App's.");
+        }
+        Ok(())
+    }
+
+    /// A load of the page ended.
+    fn navigated(
+        &self,
+        web: &ICoreWebView2,
+        args: &ICoreWebView2NavigationCompletedEventArgs,
+    ) -> WinResult<()> {
+        let mut status = 0;
+        let mut error = COREWEBVIEW2_WEB_ERROR_STATUS::default();
+        // SAFETY: WebView2 calls on the event's live arguments and sender.
+        let (done, url) = unsafe {
+            args.cast::<ICoreWebView2NavigationCompletedEventArgs2>()?
+                .HttpStatusCode(&mut status)?;
+            args.WebErrorStatus(&mut error)?;
+            (
+                flag(|out| args.IsSuccess(out)),
+                text(|out| web.Source(out))?,
+            )
+        };
+        let refused = self.surface.borrow().refused(true, i64::from(status));
+        if let Some(why) = refused {
+            self.failed(&why);
+            return Ok(());
+        }
+        if !done {
+            // Cancelled: refused in `navigates`, or a newer load replaced it.
+            if error != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+                self.failed(&format!("The page did not load (error {}).", error.0));
+            }
+            return Ok(());
+        }
+        let signing_in = {
+            let mut surface = self.surface.borrow_mut();
+            // The exact completion page: the session cookie is stored, and
+            // the App's page loads.
+            let now = !surface.signed_in && url == surface.completion_url;
+            surface.signed_in |= now;
+            now
+        };
+        if signing_in {
+            // SAFETY: a WebView2 call with a string that lives through it.
+            return unsafe { web.Navigate(&HSTRING::from(&self.page)) };
+        }
+        let decision = self.surface.borrow().decide_landed(&url);
+        if decision != Decision::Load {
+            self.act(decision);
+            return Ok(());
+        }
+        let ready = {
+            let mut surface = self.surface.borrow_mut();
+            let ready = surface.signed_in && !surface.ready;
+            surface.ready |= surface.signed_in;
+            ready
+        };
+        if ready {
+            let started = self.started.take();
+            if let Some(started) = started {
+                started(Ok(()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Does what `decision` says beyond loading; whether the view loads.
+    fn act(&self, decision: Decision) -> bool {
+        match decision {
+            Decision::Load => true,
+            Decision::Block | Decision::Download => false,
+            Decision::External(url) => {
+                leave_app(&url);
+                false
+            }
+            Decision::Link(link) => {
+                if let Some(host) = host() {
+                    host.open_link(&link);
+                }
+                false
+            }
+            Decision::Expired => {
+                // The page went to sign-in: the view's browser session
+                // ended, and so does the App's.
+                ended(&self.session, Ended::Closed);
+                false
+            }
+        }
+    }
+
+    /// A load failed: before the App's page showed, the open fails; whether
+    /// it was still opening.
+    fn failed(&self, why: &str) -> bool {
+        let started = self.started.take();
+        let Some(started) = started else {
+            return false;
+        };
+        started(Err(OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, why)));
+        true
+    }
+
+    fn process_failed(&self, kind: COREWEBVIEW2_PROCESS_FAILED_KIND) {
+        let browser = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+        if browser {
+            // The next web App starts another.
+            BROWSER.take();
+        }
+        // The other processes come back by themselves.
+        if (browser || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)
+            && !self.failed("the page crashed as it loaded")
+        {
+            ended(&self.session, Ended::Crashed);
+        }
+    }
+
+    // ---- the page's dialogs ----
+
+    pub fn asks(&self) -> bool {
+        self.question.waits()
+    }
+
+    pub fn dismiss_question(&self) {
+        self.question.dismiss();
+    }
+
+    /// Whether a dialog of the page may show: the App is on show in the
+    /// window (other apps may cover it: the dialog waits there), and
+    /// nothing else asks there.
+    fn may_show(&self) -> bool {
+        // SAFETY: a plain query.
+        self.placed()
+            && main_hwnd().is_some_and(|window| unsafe { IsWindowVisible(window) }.as_bool())
+            && win_dialog::free()
+    }
+
+    /// `alert`, `confirm` and `prompt`: the page waits until its dialog is
+    /// answered.
+    fn asks_dialog(
+        self: &Rc<Self>,
+        web: &ICoreWebView2,
+        args: ICoreWebView2ScriptDialogOpeningEventArgs,
+    ) -> WinResult<()> {
+        let mut kind = COREWEBVIEW2_SCRIPT_DIALOG_KIND::default();
+        // SAFETY: WebView2 calls on the event's live arguments and sender.
+        let (url, page, message, preset, waits) = unsafe {
+            args.Kind(&mut kind)?;
+            if kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD {
+                // A page does not hold up where its view goes.
+                return args.Accept();
+            }
+            (
+                text(|out| args.Uri(out))?,
+                text(|out| web.Source(out))?,
+                text(|out| args.Message(out))?,
+                text(|out| args.DefaultText(out))?,
+                args.GetDeferral()?,
+            )
+        };
+        let document = |url: &str| url.split('#').next().unwrap_or_default().to_owned();
+        let top = document(&url) == document(&page);
+        let can = self.may_show() && self.surface.borrow().may_ask(&url, top);
+        let typed = Rc::new(RefCell::new(String::new()));
+        let answer = {
+            let typed = typed.clone();
+            Box::new(move |agreed: bool| {
+                // SAFETY: WebView2 calls on the event's arguments, which its
+                // deferral keeps, and completed once.
+                let done = unsafe {
+                    let said = if agreed {
+                        args.SetResultText(&HSTRING::from(&*typed.borrow()))
+                            .and_then(|()| args.Accept())
+                    } else {
+                        Ok(())
+                    };
+                    said.and(waits.Complete())
+                };
+                if let Err(error) = done {
+                    log::warn!("hatch: a page did not hear its dialog's answer: {error}");
+                }
+            })
+        };
+        self.question.ask(can, answer, || {
+            let this = self.clone();
+            win_dialog::show(Dialog {
+                title: self.name.clone(),
+                text: dialog_text(&message).to_owned(),
+                field: (kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_PROMPT).then_some(preset),
+                cancels: kind != COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT,
+                done: Box::new(move |answer| {
+                    let agreed = answer.is_some();
+                    typed.replace(answer.unwrap_or_default());
+                    this.question.answered(agreed);
+                }),
+            })
+        });
+        Ok(())
+    }
+}
+
+impl View {
+    /// Nothing of a browser around the page.
+    fn configure(&self) -> WinResult<()> {
+        // SAFETY: WebView2 calls on the live view.
+        unsafe {
+            self.controller.SetIsVisible(false)?;
+            self.controller
+                .cast::<ICoreWebView2Controller3>()?
+                .SetShouldDetectMonitorScaleChanges(false)?;
+            let settings = self.web.Settings()?;
+            settings.SetAreDefaultScriptDialogsEnabled(false)?;
+            settings.SetAreDevToolsEnabled(false)?;
+            settings.SetIsStatusBarEnabled(false)?;
+            settings.SetIsZoomControlEnabled(false)?;
+            settings.SetAreHostObjectsAllowed(false)?;
+            settings.SetIsWebMessageEnabled(false)?;
+            settings
+                .cast::<ICoreWebView2Settings3>()?
+                .SetAreBrowserAcceleratorKeysEnabled(false)?;
+            let fills = settings.cast::<ICoreWebView2Settings4>()?;
+            fills.SetIsPasswordAutosaveEnabled(false)?;
+            fills.SetIsGeneralAutofillEnabled(false)?;
+            settings
+                .cast::<ICoreWebView2Settings6>()?
+                .SetIsSwipeNavigationEnabled(false)
+        }
+    }
+
+    fn join(&self, window: HWND) -> WinResult<()> {
+        // SAFETY: a WebView2 call on the live controller, with a window of
+        // this thread.
+        unsafe { self.controller.SetParentWindow(window) }
+    }
+
+    /// Loads `address` with a POST of `form`: the handoff's ticket goes in
+    /// the body, never in an address.
+    fn post(&self, address: &str, form: &str) -> WinResult<()> {
+        // SAFETY: WebView2 calls on live objects, with strings that live
+        // through them; the stream copies the form.
+        unsafe {
+            let body = SHCreateMemStream(Some(form.as_bytes())).ok_or(E_POINTER)?;
+            let request = self
+                .environment
+                .cast::<ICoreWebView2Environment2>()?
+                .CreateWebResourceRequest(
+                    &HSTRING::from(address),
+                    w!("POST"),
+                    &body,
+                    w!("Content-Type: application/x-www-form-urlencoded"),
+                )?;
+            self.web
+                .cast::<ICoreWebView2_2>()?
+                .NavigateWithWebResourceRequest(&request)
+        }
+    }
+
+    /// Ends the view, and deletes what its profile left on disk.
+    fn close(&self) {
+        // SAFETY: WebView2 calls on the live view, not used afterwards.
+        unsafe {
+            let deleted = self
+                .web
+                .cast::<ICoreWebView2_13>()
+                .and_then(|web| web.Profile())
+                .and_then(|profile| profile.cast::<ICoreWebView2Profile8>())
+                .and_then(|profile| profile.Delete());
+            if let Err(error) = deleted {
+                log::info!("hatch: a web App's profile goes at a later start: {error}");
+            }
+            // Deleting it closed the view already, where it did.
+            let _ = self.controller.Close();
+        }
+    }
+}
+
+/// What started a load.
+fn navigation_type(args: &ICoreWebView2NavigationStartingEventArgs) -> NavigationType {
+    let mut kind = COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
+    // SAFETY: WebView2 calls on the event's live arguments.
+    let (sends, clicked) = unsafe {
+        if let Ok(args) = args.cast::<ICoreWebView2NavigationStartingEventArgs3>() {
+            let _ = args.NavigationKind(&mut kind);
+        }
+        // Only a form's POST says what it sends.
+        let sends = args
+            .RequestHeaders()
+            .is_ok_and(|headers| flag(|out| headers.Contains(w!("Content-Type"), out)));
+        (sends, flag(|out| args.IsUserInitiated(out)))
+    };
+    match kind {
+        COREWEBVIEW2_NAVIGATION_KIND_RELOAD => NavigationType::Reload,
+        COREWEBVIEW2_NAVIGATION_KIND_BACK_OR_FORWARD => NavigationType::BackForward,
+        _ if sends => NavigationType::FormSubmit,
+        _ if clicked => NavigationType::Click,
+        _ => NavigationType::Other,
+    }
+}
+
+#[cfg(test)]
+mod tests;

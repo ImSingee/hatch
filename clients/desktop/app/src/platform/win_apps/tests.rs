@@ -1,0 +1,158 @@
+use super::*;
+use crate::platform::win_bench::{self as bench, Desk, Said, key, mouse, on_ui, pump, settle};
+use serde_json::json;
+use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A};
+use windows::Win32::UI::WindowsAndMessaging::GetParent;
+
+fn start(session: &str) -> (Rc<NativeApp>, Said) {
+    let (options, channel, bundle, said) = bench::app(&format!("com.example.{session}"));
+    let app = Rc::new(NativeApp::new(options, channel).unwrap());
+    app.view.load(bundle.into());
+    add_session(session.to_owned(), Shown::Native(app.clone()));
+    (app, said)
+}
+
+fn focus() -> HWND {
+    // SAFETY: a plain query.
+    unsafe { GetFocus() }
+}
+
+/// The App is drawn under the platform UI's dialog, not over it, and goes
+/// on drawing there.
+#[test]
+fn the_platform_uis_dialog_is_drawn_over_an_app() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (app, _said) = start("a");
+        desk.shows(400, 330, "#ffffff");
+        assert!(attach("a", "v1"));
+        desk.shows(400, 330, "#0000ff");
+        // The surface's round corner; the platform UI is behind it.
+        desk.shows(44, 104, "#ffffff");
+
+        desk.channel.send("dialog", json!(true)).unwrap();
+        desk.shows(400, 300, "#ff0000");
+        // Under the dimming, which halves the App's blue.
+        desk.shows(100, 330, "#00007f");
+        app.channel.send("color", json!("#00ff00")).unwrap();
+        desk.shows(100, 330, "#007f00");
+        desk.shows(400, 300, "#ff0000");
+        desk.channel.send("dialog", json!(false)).unwrap();
+        desk.shows(400, 300, "#00ff00");
+
+        desk.resize(1000, 700);
+        let (width, height) = desk.size();
+        desk.shows(width - 60, height - 100, "#00ff00");
+        desk.shows(width - 20, height - 100, "#ffffff");
+    });
+}
+
+/// Each click, key and turn of the wheel reaches what is drawn under it,
+/// once, and an App that has the keyboard keeps it as it is clicked.
+#[test]
+fn an_app_hears_the_mouse_and_the_keyboard() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (app, said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        desk.point_at(400, 30);
+        said.take();
+
+        desk.click(300, 330);
+        assert_eq!(said.take(), ["in", "focus", "press"]);
+        assert_eq!(focus(), app.hwnd());
+        desk.click(350, 340);
+        assert_eq!(said.take(), ["press"], "no blur between two clicks");
+        key(VK_A);
+        assert_eq!(said.take(), ["key a"]);
+        desk.wheel(350, 340);
+        assert_eq!(said.take(), ["wheel"]);
+        assert!(desk.said.take().is_empty());
+
+        // A press stays the App's until it is let go.
+        mouse(MOUSEEVENTF_LEFTDOWN, 0);
+        desk.point_at(400, 30);
+        mouse(MOUSEEVENTF_LEFTUP, 0);
+        pump(200);
+        assert_eq!(said.take(), ["out"]);
+        assert!(desk.said.take().is_empty());
+        // And the platform UI's its own.
+        mouse(MOUSEEVENTF_LEFTDOWN, 0);
+        desk.point_at(400, 330);
+        mouse(MOUSEEVENTF_LEFTUP, 0);
+        desk.point_at(400, 30);
+        assert!(!said.take().contains(&"press".to_owned()));
+        desk.click(400, 30);
+        assert_eq!(desk.said.take(), ["header"]);
+        said.take();
+
+        // The dialog and its dimming cover the App.
+        desk.channel.send("dialog", json!(true)).unwrap();
+        desk.shows(400, 300, "#ff0000");
+        said.take();
+        desk.click(400, 300);
+        desk.wheel(100, 330);
+        assert_eq!(desk.said.take(), ["dialog"]);
+        desk.click(100, 330);
+        assert_eq!(desk.said.take(), ["closed"]);
+        assert!(
+            !said.has("press") && !said.has("wheel"),
+            "{:?}",
+            said.take()
+        );
+    });
+}
+
+/// A session's view moves between surfaces and engines, and runs on while
+/// none shows it.
+#[test]
+fn a_session_outlives_the_surfaces_that_show_it() {
+    on_ui(|| {
+        let mut desk = Desk::new();
+        let (app, _said) = start("a");
+        assert!(!attach("b", "v1"));
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        desk.click(400, 330);
+        let shown = |app: &NativeApp| {
+            // SAFETY: plain queries.
+            unsafe {
+                (
+                    GetParent(app.hwnd()).ok() == parked(),
+                    IsWindowVisible(app.hwnd()).as_bool(),
+                )
+            }
+        };
+        assert_eq!(shown(&app), (false, true));
+
+        desk.channel.send("view", json!(null)).unwrap();
+        desk.shows(400, 330, "#ffffff");
+        assert_eq!(shown(&app), (true, false));
+        assert_eq!(focus(), desk.ui.hwnd(), "the keyboard goes back");
+
+        // Attached first, its surface mounts later.
+        app.channel.send("color", json!("#00ff00")).unwrap();
+        attach("a", "v2");
+        desk.channel.send("view", json!("v2")).unwrap();
+        desk.shows(400, 330, "#00ff00");
+
+        desk.next_engine();
+        assert!(bench::exists(app.hwnd()));
+        assert_eq!(shown(&app), (true, false));
+        attach("a", "v1");
+        desk.shows(400, 330, "#00ff00");
+
+        // Another session takes the surface.
+        let (other, _said) = start("b");
+        attach("b", "v1");
+        desk.shows(400, 330, "#0000ff");
+        assert_eq!((shown(&app), shown(&other)), ((true, false), (false, true)));
+
+        let window = other.hwnd();
+        stop_session("b");
+        settle();
+        assert!(!bench::exists(window));
+        desk.shows(400, 330, "#ffffff");
+    });
+}

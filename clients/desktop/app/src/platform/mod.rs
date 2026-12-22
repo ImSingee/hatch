@@ -57,6 +57,16 @@ pub use macos_notices::{notifications, notify, withdraw};
 mod win;
 #[cfg(windows)]
 pub use win::*;
+#[cfg(windows)]
+mod win_apps;
+#[cfg(all(windows, test))]
+mod win_bench;
+#[cfg(windows)]
+mod win_dialog;
+#[cfg(windows)]
+mod win_web;
+#[cfg(windows)]
+pub use win_apps::apps_runner;
 
 /// Starts the first engine off the UI thread ([`hatch_desktop_core::host::Host::launch`]):
 /// it reads the credential store, which may wait on the user.

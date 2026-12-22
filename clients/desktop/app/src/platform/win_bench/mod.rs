@@ -1,0 +1,371 @@
+//! Drives the real window code in tests: the main window on the desktop
+//! with a small platform UI in it ([`Desk`]), the mouse and keyboard, and
+//! pictures of the screen. All of it runs on one thread, one test at a
+//! time, as the app has one UI thread and the machine one mouse.
+
+use super::{on_main, win, win_apps};
+use nsh_engine::{Bundle, HostChannel};
+use nsh_platform_windows::{AppOptions, AppView};
+use serde_json::Value;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::rc::Rc;
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, ClientToScreen, CreateCompatibleBitmap,
+    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
+    SRCCOPY, SelectObject,
+};
+use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSE_EVENT_FLAGS,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
+    VIRTUAL_KEY,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DestroyWindow, DispatchMessageW, GetClientRect, HWND_TOPMOST, IsWindow, MSG,
+    MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, SW_SHOW, SetCursorPos,
+    SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
+};
+
+const INNER: &str = include_str!("inner.js");
+const OUTER: &str = include_str!("outer.js");
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Runs a test on the UI thread.
+pub fn on_ui(test: impl FnOnce() + Send + 'static) {
+    static UI: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
+    let ui = UI.get_or_init(|| {
+        let (tx, rx) = channel::<Job>();
+        std::thread::spawn(move || {
+            // SAFETY: process and thread setup, before any window.
+            unsafe {
+                let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+                OleInitialize(None).unwrap();
+            }
+            let _ = env_logger::builder().is_test(true).try_init();
+            super::host_profile();
+            for job in rx {
+                job();
+            }
+        });
+        Mutex::new(tx)
+    });
+    let (tx, rx) = channel();
+    ui.lock()
+        .unwrap()
+        .send(Box::new(move || {
+            let _ = tx.send(catch_unwind(AssertUnwindSafe(test)));
+        }))
+        .unwrap();
+    if let Err(why) = rx.recv().unwrap() {
+        resume_unwind(why);
+    }
+}
+
+/// Runs the message loop until `done`; whether it was in time.
+pub fn wait(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + limit;
+    let mut msg = MSG::default();
+    loop {
+        // SAFETY: the message loop of this thread.
+        unsafe {
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        if done() {
+            return true;
+        }
+        if Instant::now() >= end {
+            return false;
+        }
+        // SAFETY: waits for the next message, 10 ms at most.
+        unsafe { MsgWaitForMultipleObjects(None, false, 10, QS_ALLINPUT) };
+    }
+}
+
+pub fn pump(ms: u64) {
+    wait(Duration::from_millis(ms), || false);
+}
+
+/// Waits for `done` as long as a slow machine may need.
+#[track_caller]
+pub fn until(what: &str, done: impl FnMut() -> bool) {
+    assert!(wait(Duration::from_secs(30), done), "{what}");
+}
+
+/// What a fixture said, in order.
+#[derive(Clone, Default)]
+pub struct Said(Arc<Mutex<Vec<String>>>);
+
+impl Said {
+    pub fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+    pub fn has(&self, what: &str) -> bool {
+        self.0.lock().unwrap().iter().any(|said| said == what)
+    }
+    fn channel(&self) -> HostChannel {
+        let channel = HostChannel::new();
+        let said = self.clone();
+        channel.handle("said", move |call| {
+            let what = call.data().as_str().unwrap_or_default().to_owned();
+            said.0.lock().unwrap().push(what);
+            call.resolve(Value::Null);
+        });
+        channel
+    }
+}
+
+fn bundle(code: &str, id: &str) -> Bundle {
+    let may = serde_json::json!({ "host": ["said"] });
+    let may = nsh_core::access::Capabilities::from_json(&may).unwrap();
+    let mut bundle = Bundle::source(code.to_owned()).with_app_id(Some(id));
+    bundle.policy.declared = Some(may.clone());
+    bundle.policy.granted = Some(may);
+    bundle
+}
+
+/// The options, channel and code of an App that fills its window with a
+/// color (blue; the event `color` changes it).
+pub fn app(id: &str) -> (AppOptions, HostChannel, Bundle, Said) {
+    let said = Said::default();
+    let options = AppOptions {
+        app_id: id.into(),
+        ..AppOptions::default()
+    };
+    (options, said.channel(), bundle(INNER, id), said)
+}
+
+/// The main window with the platform UI in it, in front of everything.
+pub struct Desk {
+    pub window: HWND,
+    pub ui: Rc<AppView>,
+    pub channel: HostChannel,
+    pub said: Said,
+}
+
+impl Desk {
+    pub fn new() -> Self {
+        static WINDOW: OnceLock<isize> = OnceLock::new();
+        let window = HWND(*WINDOW.get_or_init(|| win::make_window().unwrap().0 as isize) as *mut _);
+        win::set_main(Some(window));
+        // SAFETY: plain calls on our own window.
+        unsafe {
+            let _ = ShowWindow(window, SW_SHOW);
+            SetWindowPos(
+                window,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                816,
+                639,
+                Default::default(),
+            )
+            .unwrap();
+            let _ = SetForegroundWindow(window);
+        }
+        let said = Said::default();
+        let channel = said.channel();
+        let ui = Self::ui(window, &channel);
+        let desk = Self {
+            window,
+            ui,
+            channel,
+            said,
+        };
+        until("the platform UI shows", || desk.color(400, 30) == "#ffff00");
+        desk
+    }
+
+    fn ui(window: HWND, channel: &HostChannel) -> Rc<AppView> {
+        let ui = AppView::new(
+            Some(window),
+            AppOptions {
+                app_id: "com.example.outer".into(),
+                host: channel.clone(),
+                ..AppOptions::default()
+            },
+        )
+        .unwrap();
+        win_apps::register_surface(&ui);
+        win::fit(window, ui.hwnd());
+        ui.load(bundle(OUTER, "com.example.outer").into());
+        // SAFETY: a window of this thread.
+        let _ = unsafe { ShowWindow(ui.hwnd(), SW_SHOW) };
+        ui
+    }
+
+    /// Another engine takes the window, as when the user signs in again.
+    pub fn next_engine(&mut self) {
+        win_apps::leave_engine();
+        self.ui.stop();
+        // SAFETY: a window of this thread.
+        unsafe { DestroyWindow(self.ui.hwnd()).unwrap() };
+        self.ui = Self::ui(self.window, &self.channel);
+    }
+
+    /// A point of the window's content, on the screen.
+    fn at(&self, x: i32, y: i32) -> POINT {
+        let mut point = POINT { x, y };
+        // SAFETY: plain call on our own window.
+        let _ = unsafe { ClientToScreen(self.window, &mut point) };
+        point
+    }
+
+    /// What the screen shows at a point of the window's content.
+    pub fn color(&self, x: i32, y: i32) -> String {
+        let point = self.at(x, y);
+        // SAFETY: plain GDI calls; what is made here is freed here.
+        unsafe {
+            let screen = GetDC(None);
+            let memory = CreateCompatibleDC(Some(screen));
+            let bitmap = CreateCompatibleBitmap(screen, 1, 1);
+            let before = SelectObject(memory, bitmap.into());
+            let how = SRCCOPY | CAPTUREBLT;
+            BitBlt(memory, 0, 0, 1, 1, Some(screen), point.x, point.y, how).unwrap();
+            SelectObject(memory, before);
+            let mut info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: 1,
+                    biHeight: -1,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut p = [0u8; 4];
+            let out = p.as_mut_ptr().cast();
+            GetDIBits(memory, bitmap, 0, 1, Some(out), &mut info, DIB_RGB_COLORS);
+            let _ = DeleteObject(bitmap.into());
+            let _ = DeleteDC(memory);
+            ReleaseDC(None, screen);
+            format!("#{:02x}{:02x}{:02x}", p[2], p[1], p[0])
+        }
+    }
+
+    #[track_caller]
+    pub fn shows(&self, x: i32, y: i32, color: &str) {
+        let mut seen = String::new();
+        let found = wait(Duration::from_secs(20), || {
+            seen = self.color(x, y);
+            seen == color
+        });
+        assert!(found, "{x},{y} is {seen}, not {color}");
+    }
+
+    pub fn point_at(&self, x: i32, y: i32) {
+        let point = self.at(x, y);
+        // SAFETY: moves the mouse of the test's desktop.
+        unsafe { SetCursorPos(point.x, point.y).unwrap() };
+        pump(150);
+    }
+
+    pub fn click(&self, x: i32, y: i32) {
+        self.point_at(x, y);
+        mouse(MOUSEEVENTF_LEFTDOWN, 0);
+        mouse(MOUSEEVENTF_LEFTUP, 0);
+        pump(200);
+    }
+
+    pub fn wheel(&self, x: i32, y: i32) {
+        self.point_at(x, y);
+        mouse(MOUSEEVENTF_WHEEL, -120);
+        pump(200);
+    }
+
+    pub fn resize(&self, width: i32, height: i32) {
+        // SAFETY: plain calls on our own windows.
+        unsafe {
+            SetWindowPos(self.window, None, 0, 0, width, height, Default::default()).unwrap();
+        }
+        win::fit(self.window, self.ui.hwnd());
+        pump(200);
+    }
+
+    pub fn size(&self) -> (i32, i32) {
+        let mut r = RECT::default();
+        // SAFETY: plain call on our own window.
+        unsafe { GetClientRect(self.window, &mut r).unwrap() };
+        (r.right, r.bottom)
+    }
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        win_apps::stop_all();
+        self.ui.stop();
+        // SAFETY: a window of this thread.
+        let _ = unsafe { DestroyWindow(self.ui.hwnd()) };
+        // What was queued for this window runs while it is there.
+        pump(50);
+        win::set_main(None);
+    }
+}
+
+pub fn mouse(flags: MOUSE_EVENT_FLAGS, data: i32) {
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: flags,
+                mouseData: data as u32,
+                ..Default::default()
+            },
+        },
+    };
+    // SAFETY: input for the test's own desktop.
+    unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
+    pump(60);
+}
+
+pub fn key(key: VIRTUAL_KEY) {
+    for flags in [Default::default(), KEYEVENTF_KEYUP] {
+        let input = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: key,
+                    dwFlags: flags,
+                    ..Default::default()
+                },
+            },
+        };
+        // SAFETY: input for the test's own desktop.
+        unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
+    }
+    pump(200);
+}
+
+pub fn exists(window: HWND) -> bool {
+    // SAFETY: a plain query.
+    unsafe { IsWindow(Some(window)) }.as_bool()
+}
+
+/// Runs what was queued for the UI thread so far.
+pub fn settle() {
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let set = done.clone();
+    on_main(Box::new(move || {
+        set.store(true, std::sync::atomic::Ordering::SeqCst)
+    }));
+    until("the queue runs", || {
+        done.load(std::sync::atomic::Ordering::SeqCst)
+    });
+}
+
+pub fn send(window: HWND, msg: u32, wparam: usize, lparam: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+    // SAFETY: a message of plain values to a window of this thread.
+    unsafe { SendMessageW(window, msg, Some(WPARAM(wparam)), Some(LPARAM(lparam))) };
+}

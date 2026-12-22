@@ -1,0 +1,383 @@
+use super::*;
+use crate::platform::win_apps::{ENDED, LEFT, show_web, stop_session};
+use crate::platform::win_bench::{Desk, key, mouse, on_ui, pump, send, until};
+use hatch_desktop_core::apps::web::WebHandoff;
+use serde_json::json;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use webview2_com::ExecuteScriptCompletedHandler;
+use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A};
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, GetDlgItem, IDCANCEL, IDOK, SetWindowTextW, WM_COMMAND,
+};
+
+const TICKET: &str = "ticket-0123456789abcdef";
+
+/// A little instance: it signs a view in, and serves its page only to one
+/// signed in.
+struct Instance {
+    origin: String,
+    /// Each request's first line, its cookie, and its body.
+    heard: Arc<Mutex<Vec<(String, String, String)>>>,
+}
+
+impl Instance {
+    fn new() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let heard = Arc::<Mutex<Vec<_>>>::default();
+        let log = heard.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let log = log.clone();
+                std::thread::spawn(move || answer(stream, &log));
+            }
+        });
+        Self { origin, heard }
+    }
+
+    fn start(&self, page: &str) -> WebStart {
+        let origin = &self.origin;
+        WebStart {
+            session: "web".into(),
+            name: "Plants".into(),
+            origin: origin.clone(),
+            handoff: WebHandoff {
+                consume_url: format!("{origin}/api/auth/handoffs/consume"),
+                completion_url: format!("{origin}/api/auth/handoffs/complete"),
+                ticket: TICKET.into(),
+            },
+            target: "/app/plants/embed/".into(),
+            page: format!("{origin}/app/plants/embed/{page}"),
+        }
+    }
+
+    fn asked(&self, path: &str) -> usize {
+        let heard = self.heard.lock().unwrap();
+        heard
+            .iter()
+            .filter(|(line, ..)| line.contains(path))
+            .count()
+    }
+}
+
+fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
+    let mut bytes = Vec::new();
+    let mut part = [0u8; 4096];
+    let head = loop {
+        match stream.read(&mut part) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => bytes.extend(&part[..n]),
+        }
+        if let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+            break end + 4;
+        }
+    };
+    let text = String::from_utf8_lossy(&bytes[..head]).into_owned();
+    let header = |name: &str| {
+        text.lines()
+            .filter_map(|line| line.split_once(": "))
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.to_owned())
+            .unwrap_or_default()
+    };
+    let length = header("content-length").parse().unwrap_or(0);
+    while bytes.len() < head + length {
+        match stream.read(&mut part) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => bytes.extend(&part[..n]),
+        }
+    }
+    let line = text.lines().next().unwrap_or_default().to_owned();
+    let cookie = header("cookie");
+    let body = String::from_utf8_lossy(&bytes[head..]).into_owned();
+    log.lock()
+        .unwrap()
+        .push((line.clone(), cookie.clone(), body.clone()));
+    let path = line.split(' ').nth(1).unwrap_or_default();
+    let (status, extra, page) = match path.split('?').next().unwrap_or_default() {
+        "/api/auth/handoffs/consume" if body == format!("ticket={TICKET}") => (
+            "303 See Other",
+            "Location: /api/auth/handoffs/complete\r\nSet-Cookie: s=1; HttpOnly; Path=/\r\n",
+            "",
+        ),
+        "/api/auth/handoffs/complete" => ("200 OK", "", "done"),
+        "/app/plants/embed/" if cookie != "s=1" => ("401 Unauthorized", "", "no"),
+        "/app/plants/embed/" => (
+            "200 OK",
+            "",
+            "<body style='margin:0;background:#00ff00'><input id=i style='position:fixed;left:20px;top:20px;width:200px'>",
+        ),
+        "/app/plants/embed/missing" => ("404 Not Found", "", "none"),
+        "/app/plants/embed/away" => ("302 Found", "Location: /apps\r\n", ""),
+        _ => ("200 OK", "", "<body style='background:#ff0000'>"),
+    };
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\n{extra}Content-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
+        page.len()
+    );
+}
+
+type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
+
+fn folder() -> PathBuf {
+    std::env::temp_dir().join(format!("hatch-web-test-{}", std::process::id()))
+}
+
+fn open(start: WebStart) -> (Rc<WebApp>, Outcome) {
+    let outcome = Outcome::default();
+    let set = outcome.clone();
+    let session = start.session.clone();
+    let app = WebApp::new(
+        start,
+        Box::new(move |result| {
+            *set.lock().unwrap() = Some(result.map_err(|e| e.message.clone()));
+        }),
+    );
+    show_web(&session, &app);
+    app.open(&folder());
+    until("the App opened or failed", || {
+        outcome.lock().unwrap().is_some()
+    });
+    (app, outcome)
+}
+
+/// Runs `script` in the page; what it gave, as JSON.
+fn run_script(app: &WebApp, script: &str) -> Rc<RefCell<Option<String>>> {
+    let given = Rc::new(RefCell::new(None));
+    let set = given.clone();
+    let done = ExecuteScriptCompletedHandler::create(Box::new(move |result, json| {
+        result?;
+        set.replace(Some(json));
+        Ok(())
+    }));
+    let web = app.view().unwrap().web.clone();
+    // SAFETY: a WebView2 call on the live view.
+    unsafe { web.ExecuteScript(&HSTRING::from(script), &done).unwrap() };
+    given
+}
+
+fn script(app: &WebApp, text: &str) -> String {
+    let given = run_script(app, text);
+    until("the script ran", || given.borrow().is_some());
+    given.take().unwrap()
+}
+
+/// The page's dialog on the screen.
+fn dialog() -> Option<HWND> {
+    // SAFETY: a plain query; the dialog class and the App's name.
+    unsafe { FindWindowW(w!("#32770"), w!("Plants")) }.ok()
+}
+
+/// A web App signs in with its handoff alone, shows in its surface under
+/// the platform UI's dialog, and hears the mouse and the keyboard.
+#[test]
+fn a_web_app_signs_in_and_shows() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let instance = Instance::new();
+        let (app, outcome) = open(instance.start("?platform=windows"));
+        assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+        desk.shows(400, 330, "#ffffff");
+        assert!(super::super::win_apps::attach("web", "v1"));
+        desk.shows(400, 330, "#00ff00");
+        desk.shows(44, 104, "#ffffff");
+        desk.channel.send("dialog", json!(true)).unwrap();
+        desk.shows(400, 300, "#ff0000");
+        desk.channel.send("dialog", json!(false)).unwrap();
+        desk.shows(400, 300, "#00ff00");
+
+        // Its text field, where the page has it.
+        desk.click(160, 132);
+        until("the page has the keyboard", || app.focused.get());
+        key(VK_A);
+        assert_eq!(script(&app, "i.value"), "\"a\"");
+        desk.click(200, 132);
+        assert!(app.focused.get(), "a click takes no keyboard away");
+        // Pressed in the page, let go outside it: the page hears both.
+        script(
+            &app,
+            "window.said=[];for(const t of ['mousedown','mouseup'])addEventListener(t,()=>said.push(t));0",
+        );
+        desk.point_at(400, 330);
+        mouse(MOUSEEVENTF_LEFTDOWN, 0);
+        desk.point_at(400, 30);
+        mouse(MOUSEEVENTF_LEFTUP, 0);
+        pump(200);
+        assert_eq!(script(&app, "said"), r#"["mousedown","mouseup"]"#);
+        assert!(desk.said.take().is_empty());
+
+        // Another session starts with no cookie of this one.
+        let mut other = instance.start("?platform=windows");
+        other.session = "other".into();
+        let (_other, outcome) = open(other);
+        assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+        let heard = instance.heard.lock().unwrap();
+        let consumes = heard.iter().filter(|(line, ..)| line.contains("/consume"));
+        assert!(consumes.clone().all(|(_, cookie, _)| cookie.is_empty()));
+        assert_eq!(consumes.count(), 2);
+        assert!(heard.iter().all(|(line, ..)| !line.contains(TICKET)));
+    });
+}
+
+/// The App's page gives way to nothing else: other addresses open outside
+/// the app or nowhere.
+#[test]
+fn a_web_app_stays_on_its_page() {
+    on_ui(|| {
+        let _desk = Desk::new();
+        let instance = Instance::new();
+        let (app, _) = open(instance.start(""));
+        super::super::win_apps::attach("web", "v1");
+        LEFT.take();
+        ENDED.take();
+        let stays = |app: &WebApp| {
+            pump(500);
+            let page = format!("\"{}/app/plants/embed/\"", instance.origin);
+            assert_eq!(script(app, "location.href"), page);
+        };
+        script(&app, "location.href='https://example.com/a';0");
+        until("the address opens outside", || {
+            LEFT.with_borrow(|l| !l.is_empty())
+        });
+        assert_eq!(LEFT.take(), ["https://example.com/a"]);
+        stays(&app);
+        script(&app, "location.href='mailto:someone@example.com';0");
+        until("the mail app opens", || LEFT.with_borrow(|l| !l.is_empty()));
+        assert_eq!(LEFT.take(), ["mailto:someone@example.com"]);
+        stays(&app);
+        // Another page of the instance, and one that may be a file.
+        script(&app, "location.href='/apps';0");
+        stays(&app);
+        script(&app, "location.href='/api/app/plants/report';0");
+        stays(&app);
+        // Only a click opens a window.
+        script(&app, "open('https://example.com/b');0");
+        stays(&app);
+        script(
+            &app,
+            "const f=document.createElement('iframe');f.src='https://example.com/c';document.body.append(f);0",
+        );
+        stays(&app);
+        assert!(LEFT.take().is_empty());
+        assert_eq!(instance.asked("/apps") + instance.asked("/api/app/"), 0);
+        assert!(ENDED.take().is_empty());
+        // Its sign-in ended.
+        script(&app, "location.href='/login';0");
+        until("the session ends", || ENDED.with_borrow(|e| !e.is_empty()));
+        assert_eq!(ENDED.take(), [("web".to_owned(), Ended::Closed)]);
+    });
+}
+
+/// An App whose page does not load does not open, and one whose page
+/// crashes ends.
+#[test]
+fn a_web_app_that_fails_says_so() {
+    on_ui(|| {
+        let _desk = Desk::new();
+        let instance = Instance::new();
+        let failure = |start: WebStart| {
+            let (_, outcome) = open(start);
+            stop_session("web");
+            let outcome = outcome.lock().unwrap().take().unwrap();
+            outcome.unwrap_err()
+        };
+        assert!(failure(instance.start("missing")).contains("404"));
+        assert!(failure(instance.start("away")).contains("another page"));
+        let mut refused = instance.start("");
+        refused.handoff.ticket = "another-ticket-0123456789".into();
+        // The instance answers a page of its own, which is not the
+        // completion page.
+        refused.handoff.consume_url = format!("{}/app/plants/embed/missing", instance.origin);
+        refused.handoff.completion_url = refused.handoff.consume_url.clone();
+        assert!(failure(refused).contains("sign in"));
+        ENDED.take();
+
+        let (app, outcome) = open(instance.start(""));
+        assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+        let web = app.view().unwrap().web.clone();
+        let done =
+            webview2_com::CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| {
+                Ok(())
+            }));
+        // SAFETY: a WebView2 call on the live view.
+        unsafe {
+            web.CallDevToolsProtocolMethod(w!("Page.crash"), w!("{}"), &done)
+                .unwrap();
+        }
+        until("the session ends", || ENDED.with_borrow(|e| !e.is_empty()));
+        assert_eq!(ENDED.take(), [("web".to_owned(), Ended::Crashed)]);
+        // Stopping what crashed, and starting over.
+        stop_session("web");
+        let (_app, outcome) = open(instance.start(""));
+        assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+    });
+}
+
+/// A page's dialogs: answered by the user while the App is on show, and
+/// dismissed when it is not.
+#[test]
+fn a_page_asks_the_user() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let instance = Instance::new();
+        let (app, _) = open(instance.start(""));
+        // Not on show: answered at once.
+        assert_eq!(script(&app, "confirm('Sure?')"), "false");
+        assert!(dialog().is_none());
+
+        super::super::win_apps::attach("web", "v1");
+        desk.shows(400, 330, "#00ff00");
+        let press = |id: i32| {
+            until("the dialog shows", || dialog().is_some());
+            send(dialog().unwrap(), WM_COMMAND, id as usize, 0);
+        };
+        let given = |script: &str, answer: &dyn Fn()| {
+            let given = run_script(&app, script);
+            answer();
+            until("the page went on", || given.borrow().is_some());
+            given.take().unwrap()
+        };
+        assert_eq!(given("confirm('Sure?')", &|| press(IDOK.0)), "true");
+        assert_eq!(given("confirm('Sure?')", &|| press(IDCANCEL.0)), "false");
+        assert_eq!(
+            given("alert('One');alert('Two');7", &|| {
+                press(IDOK.0);
+                press(IDOK.0);
+            }),
+            "7"
+        );
+        let name = given("prompt('Name?','Fern')", &|| press(IDOK.0));
+        assert_eq!(name, "\"Fern\"");
+        let name = given("prompt('Name?')", &|| {
+            until("the dialog shows", || dialog().is_some());
+            let window = dialog().unwrap();
+            // SAFETY: a window of this thread.
+            unsafe {
+                let field = GetDlgItem(Some(window), win_dialog::FIELD).unwrap();
+                SetWindowTextW(field, w!("Moss")).unwrap();
+            }
+            press(IDOK.0);
+        });
+        assert_eq!(name, "\"Moss\"");
+        assert_eq!(given("prompt('Name?')", &|| press(IDCANCEL.0)), "null");
+
+        // The App left the screen while its page asked.
+        let left = given("confirm('Sure?')", &|| {
+            until("the dialog shows", || dialog().is_some());
+            desk.channel.send("view", json!(null)).unwrap();
+        });
+        assert_eq!(left, "false");
+        until("the dialog goes", || dialog().is_none());
+        // And stopped while it did.
+        desk.channel.send("view", json!("v1")).unwrap();
+        desk.shows(400, 330, "#00ff00");
+        let _asks = run_script(&app, "confirm('Sure?')");
+        until("the dialog shows", || dialog().is_some());
+        stop_session("web");
+        until("the dialog goes", || dialog().is_none());
+        assert!(win_dialog::free());
+    });
+}

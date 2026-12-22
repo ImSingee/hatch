@@ -1,0 +1,343 @@
+//! The dialog a web App's page asks for (`alert`, `confirm`, `prompt`): the
+//! App's name, what the page says, and a field for a prompt, modal on the
+//! main window. One shows at a time.
+
+use super::{main_hwnd, on_main};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    DRAW_TEXT_FORMAT, DT_CALCRECT, DT_EDITCONTROL, DT_EXPANDTABS, DT_NOPREFIX, DT_WORDBREAK,
+    DrawTextW, GetDC, HFONT, HGDIOBJ, ReleaseDC, SelectObject,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemServices::SS_NOPREFIX;
+use windows::Win32::UI::Controls::EM_SETSEL;
+use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, SetFocus};
+use windows::Win32::UI::WindowsAndMessaging::{
+    BS_DEFPUSHBUTTON, DLGITEMTEMPLATE, DLGTEMPLATE, DS_MODALFRAME, DS_SETFONT,
+    DialogBoxIndirectParamW, ES_AUTOHSCROLL, ES_MULTILINE, ES_READONLY, EndDialog, GWLP_USERDATA,
+    GetDlgItem, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IDCANCEL,
+    IDOK, MapDialogRect, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW,
+    SetWindowPos, SetWindowTextW, ShowWindow, WM_COMMAND, WM_GETFONT, WM_INITDIALOG, WS_BORDER,
+    WS_CAPTION, WS_CHILD, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+};
+use windows::core::HSTRING;
+
+pub struct Dialog {
+    pub title: String,
+    pub text: String,
+    /// A field for the answer, with what it starts with.
+    pub field: Option<String>,
+    /// Whether it offers Cancel beside OK.
+    pub cancels: bool,
+    /// What was typed (nothing without a field), or `None` when it was
+    /// dismissed. Not called once the dialog was taken down.
+    pub done: Box<dyn FnOnce(Option<String>)>,
+}
+
+struct Open {
+    dialog: RefCell<Option<Dialog>>,
+    /// Its window while it shows.
+    window: Cell<Option<HWND>>,
+    typed: RefCell<String>,
+    taken_down: Cell<bool>,
+}
+
+thread_local! {
+    static OPEN: RefCell<Option<Rc<Open>>> = const { RefCell::new(None) };
+}
+
+/// Whether a dialog may show: the window answers no other question.
+pub fn free() -> bool {
+    OPEN.with_borrow(Option::is_none)
+        // SAFETY: a plain query.
+        && main_hwnd().is_some_and(|window| unsafe { IsWindowEnabled(window) }.as_bool())
+}
+
+/// Shows `dialog` once the caller is back in the message loop (a page's
+/// event must return first), when [`free`]. What it returns takes the
+/// dialog down.
+pub fn show(dialog: Dialog) -> Box<dyn FnOnce()> {
+    let open = Rc::new(Open {
+        dialog: RefCell::new(Some(dialog)),
+        window: Cell::new(None),
+        typed: RefCell::default(),
+        taken_down: Cell::new(false),
+    });
+    OPEN.set(Some(open.clone()));
+    on_main(Box::new(run));
+    Box::new(move || {
+        open.taken_down.set(true);
+        if let Some(window) = open.window.get() {
+            // SAFETY: the dialog's own window, on its thread.
+            let _ = unsafe { EndDialog(window, IDCANCEL.0 as isize) };
+        }
+    })
+}
+
+/// Runs the dialog that waits, until it is answered.
+fn run() {
+    let Some(open) = OPEN.with_borrow(Clone::clone) else {
+        return;
+    };
+    if open.window.get().is_some() {
+        return;
+    }
+    let mut agreed = false;
+    if !open.taken_down.get() {
+        let template = {
+            let dialog = open.dialog.borrow();
+            let Some(dialog) = &*dialog else { return };
+            template(dialog)
+        };
+        // SAFETY: a modal dialog from a template that lives through the
+        // call, with a pointer to `open`, which does too.
+        let ended = unsafe {
+            DialogBoxIndirectParamW(
+                GetModuleHandleW(None).ok().map(Into::into),
+                template.as_ptr().cast::<DLGTEMPLATE>(),
+                main_hwnd(),
+                Some(dialog_proc),
+                LPARAM(Rc::as_ptr(&open) as isize),
+            )
+        };
+        if ended == -1 {
+            let error = windows::core::Error::from_thread();
+            log::error!("hatch: a page's dialog did not show: {error}");
+        }
+        open.window.set(None);
+        agreed = ended == IDOK.0 as isize;
+    }
+    // The window is free before the page goes on to its next dialog.
+    OPEN.set(None);
+    let dialog = open.dialog.take();
+    if let Some(dialog) = dialog.filter(|_| !open.taken_down.get()) {
+        (dialog.done)(agreed.then(|| open.typed.take()));
+    }
+}
+
+const TEXT: i32 = 100;
+const LONG_TEXT: i32 = 101;
+pub(super) const FIELD: i32 = 102;
+
+// Sizes in dialog units, which follow the font.
+const WIDTH: i32 = 220;
+const MARGIN: i32 = 8;
+const GAP: i32 = 6;
+const FIELD_HEIGHT: i32 = 14;
+const BUTTON: (i32, i32) = (50, 14);
+/// Text taller than this scrolls: the buttons stay on the screen.
+const TEXT_HEIGHT: i32 = 150;
+
+/// The dialog as `DialogBoxIndirectParamW` reads it: a header and its
+/// items, each on a 4-byte boundary. [`lay_out`] places the items.
+fn template(dialog: &Dialog) -> Vec<u32> {
+    const BUTTON_CLASS: u16 = 0x80;
+    const EDIT_CLASS: u16 = 0x81;
+    const STATIC_CLASS: u16 = 0x82;
+    let mut words: Vec<u16> = Vec::new();
+    let dword = |words: &mut Vec<u16>, value: u32| {
+        words.extend([value as u16, (value >> 16) as u16]);
+    };
+    let shown = WS_CHILD.0 | WS_VISIBLE.0;
+    let read = shown | WS_VSCROLL.0 | WS_TABSTOP.0 | (ES_MULTILINE | ES_READONLY) as u32;
+    let types = shown | WS_BORDER.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32;
+    let press = shown | WS_TABSTOP.0;
+    let mut items = vec![
+        (TEXT, STATIC_CLASS, shown | SS_NOPREFIX.0, ""),
+        (LONG_TEXT, EDIT_CLASS, read, ""),
+    ];
+    if dialog.field.is_some() {
+        items.push((FIELD, EDIT_CLASS, types, ""));
+    }
+    let default = press | BS_DEFPUSHBUTTON as u32;
+    items.push((IDOK.0, BUTTON_CLASS, default, "OK"));
+    if dialog.cancels {
+        items.push((IDCANCEL.0, BUTTON_CLASS, press, "Cancel"));
+    }
+
+    let frame = WS_POPUP.0 | WS_CAPTION.0 | WS_SYSMENU.0;
+    dword(&mut words, frame | (DS_MODALFRAME | DS_SETFONT) as u32);
+    dword(&mut words, 0);
+    words.push(items.len() as u16);
+    words.extend([0, 0, WIDTH as u16, 0]);
+    // No menu, the dialog's own class, no title yet, and its font.
+    words.extend([0, 0, 0, 9]);
+    words.extend("Segoe UI".encode_utf16().chain([0]));
+    for (id, class, style, title) in items {
+        words.resize(words.len().next_multiple_of(2), 0);
+        dword(&mut words, style);
+        dword(&mut words, 0);
+        words.extend([0, 0, 0, 0, id as u16, 0xffff, class]);
+        words.extend(title.encode_utf16().chain([0]));
+        // No data of its own.
+        words.push(0);
+    }
+    words.resize(words.len().next_multiple_of(2), 0);
+    const { assert!(size_of::<DLGTEMPLATE>() == 18 && size_of::<DLGITEMTEMPLATE>() == 18) };
+    words
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[low, high]| u32::from(*low) | u32::from(*high) << 16)
+        .collect()
+}
+
+unsafe extern "system" fn dialog_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> isize {
+    match msg {
+        WM_INITDIALOG => {
+            // SAFETY: the pointer `run` gave, which outlives the dialog.
+            let open = unsafe { &*(lparam.0 as *const Open) };
+            open.window.set(Some(hwnd));
+            // SAFETY: the dialog's own slot.
+            unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, lparam.0) };
+            let dialog = open.dialog.borrow();
+            // 0: the focus is where `fill` put it.
+            isize::from(!dialog.as_ref().is_some_and(|dialog| fill(hwnd, dialog)))
+        }
+        WM_COMMAND => {
+            let id = wparam.0 as i32 & 0xffff;
+            if id != IDOK.0 && id != IDCANCEL.0 {
+                return 0;
+            }
+            // SAFETY: the pointer WM_INITDIALOG kept, which outlives the
+            // dialog, and calls on the dialog's own windows.
+            unsafe {
+                let open = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Open;
+                if let (Some(open), Ok(field)) = (open.as_ref(), GetDlgItem(Some(hwnd), FIELD)) {
+                    let mut typed = vec![0u16; GetWindowTextLengthW(field) as usize + 1];
+                    let length = GetWindowTextW(field, &mut typed) as usize;
+                    open.typed
+                        .replace(String::from_utf16_lossy(&typed[..length]));
+                }
+                let _ = EndDialog(hwnd, id as isize);
+            }
+            1
+        }
+        _ => 0,
+    }
+}
+
+/// Fills the dialog in and places it over the main window; whether it gave
+/// the field the focus.
+fn fill(hwnd: HWND, dialog: &Dialog) -> bool {
+    // An edit control breaks lines at CR LF only.
+    let text = dialog.text.replace("\r\n", "\n").replace('\n', "\r\n");
+    // SAFETY: calls on the dialog's own windows, with strings that live
+    // through them.
+    unsafe {
+        let _ = SetWindowTextW(hwnd, &HSTRING::from(&dialog.title));
+        let units = |x: i32, y: i32| {
+            let mut r = RECT {
+                right: x,
+                bottom: y,
+                ..RECT::default()
+            };
+            let _ = MapDialogRect(hwnd, &mut r);
+            (r.right, r.bottom)
+        };
+        let (margin_x, margin_y) = units(MARGIN, MARGIN);
+        let (width, tallest) = units(WIDTH - 2 * MARGIN, TEXT_HEIGHT);
+        let (_, gap) = units(0, GAP);
+        let place = |id: i32, x: i32, y: i32, w: i32, h: i32| {
+            if let Ok(item) = GetDlgItem(Some(hwnd), id) {
+                let _ = SetWindowPos(item, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        };
+
+        let height = text_height(hwnd, &text, width);
+        let (used, hidden) = match height > tallest {
+            true => (LONG_TEXT, TEXT),
+            false => (TEXT, LONG_TEXT),
+        };
+        let height = height.min(tallest);
+        let mut y = margin_y;
+        place(used, margin_x, y, width, height);
+        if let Ok(item) = GetDlgItem(Some(hwnd), used) {
+            let _ = SetWindowTextW(item, &HSTRING::from(&text));
+        }
+        if let Ok(item) = GetDlgItem(Some(hwnd), hidden) {
+            let _ = ShowWindow(item, SW_HIDE);
+        }
+        y += height + gap;
+
+        let mut focused = false;
+        if let (Some(preset), Ok(field)) = (&dialog.field, GetDlgItem(Some(hwnd), FIELD)) {
+            let (_, tall) = units(0, FIELD_HEIGHT);
+            place(FIELD, margin_x, y, width, tall);
+            let _ = SetWindowTextW(field, &HSTRING::from(preset));
+            SendMessageW(field, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+            focused = SetFocus(Some(field)).is_ok();
+            y += tall + gap;
+        }
+
+        let (button_x, button_y) = units(BUTTON.0, BUTTON.1);
+        let mut x = margin_x + width;
+        let buttons: &[_] = if dialog.cancels {
+            &[IDCANCEL, IDOK]
+        } else {
+            &[IDOK]
+        };
+        for id in buttons {
+            x -= button_x;
+            place(id.0, x, y, button_x, button_y);
+            x -= gap;
+        }
+        y += button_y + margin_y;
+        center(hwnd, width + 2 * margin_x, y);
+        focused
+    }
+}
+
+/// How tall `text` is, broken into lines of `width`, in the dialog's font.
+fn text_height(hwnd: HWND, text: &str, width: i32) -> i32 {
+    let mut wide: Vec<u16> = text.encode_utf16().collect();
+    let mut r = RECT {
+        right: width,
+        ..RECT::default()
+    };
+    let how: DRAW_TEXT_FORMAT =
+        DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX | DT_EXPANDTABS | DT_EDITCONTROL;
+    // SAFETY: the dialog's own device context and font, given back below.
+    unsafe {
+        let dc = GetDC(Some(hwnd));
+        let font = HFONT(SendMessageW(hwnd, WM_GETFONT, None, None).0 as *mut _);
+        let before = SelectObject(dc, HGDIOBJ(font.0));
+        DrawTextW(dc, &mut wide, &mut r, how);
+        SelectObject(dc, before);
+        ReleaseDC(Some(hwnd), dc);
+    }
+    r.bottom
+}
+
+/// Gives the dialog a client area of `width` by `height`, in the middle of
+/// the main window.
+fn center(hwnd: HWND, width: i32, height: i32) {
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+    let (mut outer, mut inner, mut over) = (RECT::default(), RECT::default(), RECT::default());
+    // SAFETY: plain calls on our own windows with local values.
+    unsafe {
+        let _ = GetWindowRect(hwnd, &mut outer);
+        let _ = GetClientRect(hwnd, &mut inner);
+        let width = width + (outer.right - outer.left) - inner.right;
+        let height = height + (outer.bottom - outer.top) - inner.bottom;
+        if let Some(window) = main_hwnd() {
+            let _ = GetWindowRect(window, &mut over);
+        }
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            (over.left + over.right - width) / 2,
+            (over.top + over.bottom - height) / 2,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
