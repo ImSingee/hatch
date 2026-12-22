@@ -141,17 +141,18 @@ WebSocket). A loopback instance is reached directly, never through a
 system proxy; others through the proxy the system names, trusting the
 system's certificate roots.
 
-On macOS a signed-in engine opens Apps (`apps.open`, `apps.attach`,
+A signed-in engine opens Apps (`apps.open`, `apps.attach`,
 `apps.close`): a `native` App in an NSH engine of its own, its package
 verified in the instance's trust store and cached under `apps/packages/`,
 its storage and NSH's caches under
 `apps/data/<instance>/accounts/<account>/`; a `web` App in a `WKWebView`
-whose store nothing keeps, signed in with a handoff of its own, whose
-`alert`, `confirm`, `prompt` and file inputs show on the window. Up to 12
+whose store nothing keeps (on Windows a WebView2 with an InPrivate profile of
+its own), signed in with a handoff of its own, whose `alert`, `confirm`, `prompt` and file inputs show on the window. Up to 12
 run at once: one more ends the one shown least recently, once it started.
 Signing out ends them and moves what they saved aside before the session is
 revoked, then deletes it; a launch deletes what a stopped sign-out left.
-Windows lists no App capability yet.
+Windows without the WebView2 runtime opens no `web` App, and a `web` App's
+downloads are not saved there yet.
 
 It runs the Desk's `native` widgets too (`apps.open` with a `widget:<id>`
 surface, `widgets.*`): each placement in an NSH engine of its own with a
