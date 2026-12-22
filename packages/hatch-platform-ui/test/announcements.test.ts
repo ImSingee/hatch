@@ -89,7 +89,7 @@ describe('announcements', () => {
   });
 
   it('tells the Chinese scripts apart, however the system writes them', () => {
-    const regions = [
+    const regions: Record<string, string>[] = [
       { en: 'Hello', 'zh-CN': '简', 'zh-TW': '繁' },
       { 'zh-TW': '繁', 'zh-CN': '简', en: 'Hello' },
       { 'zh-Hant': '繁', en: 'Hello', 'zh-Hans': '简' },

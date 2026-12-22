@@ -319,6 +319,19 @@ test('draws every body the protocol allows, or its source, and never nothing', a
   }
 }, 120_000);
 
+test('puts each level of a list on a line of its own, further in', async () => {
+  const app = await reading([
+    announced('- One\n  - Two\n    - Three\n\n> Quoted\n>\n> - Inside'),
+  ]);
+  const place = (text: string) => app.layout(`text:${text}`)!;
+  const levels = ['One', 'Two', 'Three'].map(place);
+  for (const at of [1, 2]) {
+    expect(levels[at].y).toBeGreaterThan(levels[at - 1].y);
+    expect(levels[at].x).toBeGreaterThan(levels[at - 1].x);
+  }
+  expect(place('Inside').y).toBeGreaterThan(place('Quoted').y);
+});
+
 test('shows the whole label of an action', async () => {
   const label =
     'Read how to move your data to the new version before the first of March';

@@ -315,9 +315,13 @@ function paragraph(children: readonly ContentChild[]): JSX.Element {
 
 /** Content of a flow part (a list item, quote or callout). */
 function renderFlow(children: readonly ContentChild[]): JSX.Element {
-  return children.every(isInline)
-    ? renderInline(children)
-    : renderBlocks(children);
+  return children.every(isInline) ? (
+    renderInline(children)
+  ) : (
+    // One view: a nested list's element is a function, which the part would
+    // take for text and set everything in one line.
+    <View class="gap-1.5">{renderBlocks(children)}</View>
+  );
 }
 
 function parts(node: ContentNode, type: string): ContentNode[] {
