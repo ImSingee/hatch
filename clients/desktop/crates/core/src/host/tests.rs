@@ -2881,7 +2881,7 @@ fn the_menu_shows_the_sections_of_the_instance_shown() {
     assert_eq!(signed.links().len(), 5);
     assert_eq!(
         signed.shell.0.lock().unwrap().opened.last(),
-        Some(&format!("{A}/more"))
+        Some(&format!("{A}/settings"))
     );
     signed.host.menu(MenuCommand::ChooseInstance);
     assert_eq!(signed.shell.last_start().role, Role::Picker);
@@ -3167,6 +3167,16 @@ mod notifications {
     impl Timeline {
         /// Signed in to an instance with `items` (the oldest first).
         fn with(items: &[Value]) -> Self {
+            let credentials = Arc::new(MemoryCredentials::default());
+            let saved = InstanceStore::load(None, credentials.clone());
+            Self::saved(items, saved, credentials)
+        }
+
+        fn saved(
+            items: &[Value],
+            mut saved: InstanceStore,
+            credentials: Arc<MemoryCredentials>,
+        ) -> Self {
             let stub = StubInstance::start();
             let feed = Feed::new();
             stub.route(
@@ -3178,8 +3188,6 @@ mod notifications {
                 )
                 .fed(&feed),
             );
-            let credentials = Arc::new(MemoryCredentials::default());
-            let mut saved = InstanceStore::load(None, credentials.clone());
             signed_in(&stub.origin(), "t1")(&mut saved);
             let fixture = unlaunched_with(saved, credentials, true);
             fixture.host.state().settle = Duration::from_millis(50);
@@ -3227,6 +3235,8 @@ mod notifications {
         fn wait_deals(&self, count: usize) {
             self.fixture
                 .wait_until("the changes to be dealt with", |_| self.deals() >= count);
+            // What they show comes last, under the host's lock.
+            drop(self.fixture.host.state());
         }
 
         /// Runs `change` and waits until what it caused was dealt with.
@@ -3475,6 +3485,69 @@ mod notifications {
             recorded.withdrawn.last(),
             Some(&Withdraw::Instance(timeline.stub.origin()))
         );
+    }
+
+    /// What is on its way when the instance refuses the session.
+    #[test]
+    fn nothing_shows_for_a_session_refused_meanwhile() {
+        let timeline = Timeline::with(&[]);
+        timeline.list(&[item("n1", 1)]);
+        let gate = Gate::new();
+        timeline.stub.route(
+            READ,
+            Answer::json(200, json!({ "state": { "readThroughAt": at(0) } })).gated(&gate),
+        );
+        timeline.event("created", "n1");
+        gate.wait_reached();
+        // Its engine gives way a moment later.
+        let origin = timeline.stub.origin();
+        assert!(timeline.fixture.host.state().store.expire(&origin, "t1"));
+        gate.open();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(timeline.shown(), []);
+    }
+
+    #[test]
+    fn a_network_change_replaces_a_connection_that_did_not_end() {
+        let timeline = Timeline::with(&[]);
+        // Said while the old connection was dead.
+        timeline.list(&[item("n1", 1)]);
+        timeline.after(|| timeline.fixture.host.network_changed());
+        assert_eq!(timeline.shown(), [("n1".into(), false)]);
+    }
+
+    #[test]
+    fn a_sign_out_that_is_undone_follows_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let list = dir.path().join("list");
+        std::fs::create_dir(&list).unwrap();
+        let undeletable = Arc::new(UndeletableCredentials::default());
+        let saved = InstanceStore::load(Some(list.join("instances.json")), undeletable);
+        let timeline = Timeline::saved(&[], saved, Arc::new(MemoryCredentials::default()));
+        let gate = Gate::new();
+        timeline.stub.route(
+            "POST /api/auth/sign-out",
+            Answer::json(500, json!({})).gated(&gate),
+        );
+        let lock = ListLock::new(&list);
+        let host = &timeline.fixture.host;
+        let (tx, answered) = std::sync::mpsc::channel();
+        host.sign_out(
+            timeline.fixture.engine(),
+            timeline.stub.origin(),
+            Box::new(move |answer| tx.send(answer).unwrap()),
+        );
+        gate.wait_reached();
+        // The connection ends while there is no session to connect with.
+        host.network_changed();
+        std::thread::sleep(Duration::from_millis(200));
+        timeline.after(|| gate.open());
+        drop(lock);
+        let answer = answered.recv().unwrap().unwrap();
+        assert_eq!(answer["error"]["code"], "not_signed_out");
+        timeline.list(&[item("n1", 1)]);
+        timeline.after(|| timeline.event("created", "n1"));
+        assert_eq!(timeline.shown(), [("n1".into(), false)]);
     }
 
     #[test]

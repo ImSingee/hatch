@@ -201,13 +201,21 @@ pub fn withdraw(which: Withdraw) {
         // And those of earlier runs.
         let delivered = RcBlock::new(move |list: NonNull<NSArray<UNNotification>>| {
             // SAFETY: the list the framework passes.
-            let ids = unsafe { list.as_ref() }
+            let ids: Vec<String> = unsafe { list.as_ref() }
                 .iter()
                 .map(|notification| notification.request())
                 .filter(|request| tag_of(&request.content()).is_some_and(|tag| which.takes(&tag)))
                 .map(|request| request.identifier().to_string())
                 .collect();
-            remove(&UNUserNotificationCenter::currentNotificationCenter(), ids);
+            let which = which.clone();
+            on_main(Box::new(move || {
+                // Not one that a newer version replaced since the list.
+                let ids = SHOWN.with_borrow(|shown| {
+                    let old = |id: &String| shown.get(id).is_none_or(|tag| which.takes(tag));
+                    ids.into_iter().filter(old).collect()
+                });
+                remove(&UNUserNotificationCenter::currentNotificationCenter(), ids);
+            }));
         });
         center.getDeliveredNotificationsWithCompletionHandler(&delivered);
     }));

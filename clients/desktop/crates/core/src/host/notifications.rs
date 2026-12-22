@@ -29,7 +29,8 @@ impl State {
 }
 
 impl<S: Shell> Host<S> {
-    /// Follows `origin`'s notifications while `engine` runs.
+    /// Follows `origin`'s notifications while `engine` runs, in place of
+    /// what followed them before.
     pub(super) fn follow_notifications(
         self: &Arc<Self>,
         state: &mut State,
@@ -40,7 +41,9 @@ impl<S: Shell> Host<S> {
             return;
         }
         let checks = Arc::new(Checks::default());
-        state.follower = Some(checks.clone());
+        if let Some(before) = state.follower.replace(checks.clone()) {
+            before.cancel.cancel();
+        }
         let host = self.clone();
         let origin = origin.to_owned();
         self.runtime.spawn(async move {
@@ -71,7 +74,14 @@ impl<S: Shell> Host<S> {
             let Some(session) = self.state().store.session(origin) else {
                 return;
             };
-            match self.follow_once(engine, &session, &mut changes).await {
+            let ended = tokio::select! {
+                biased;
+                // What the old connection would have said comes with the
+                // new one, as "anything may have changed".
+                _ = checks.network.notified() => continue,
+                ended = self.follow_once(engine, &session, &mut changes) => ended,
+            };
+            match ended {
                 Err(StatusError::Unauthorized) => {
                     self.expire(origin, &session.token);
                     return;
@@ -155,7 +165,10 @@ impl<S: Shell> Host<S> {
         // here, and one that began before keeps it from showing.
         let mut state = self.state();
         let runs = matches!(&state.engine, Some((id, Role::SignedIn { .. })) if *id == engine);
-        if !runs || state.shown().as_deref() != Some(&session.origin) {
+        // A refused session ends before its engine does.
+        let kept = state.store.session(&session.origin);
+        let held = kept.is_some_and(|kept| kept.token == session.token);
+        if !runs || !held || state.shown().as_deref() != Some(&session.origin) {
             return Ok(());
         }
         let reader = Reader {

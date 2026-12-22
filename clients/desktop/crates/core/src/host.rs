@@ -215,6 +215,9 @@ impl Cancel {
 struct Checks {
     cancel: Cancel,
     nudge: Notify,
+    /// The network changed: a connection made before may be dead without
+    /// having ended.
+    network: Notify,
 }
 
 struct Attempt {
@@ -936,7 +939,11 @@ impl<S: Shell> Host<S> {
     /// rather than at their next retry, so a revocation applies as soon as
     /// the instance can be reached ("Revocation"). Any thread.
     pub fn network_changed(&self) {
-        self.state().nudge();
+        let state = self.state();
+        state.nudge();
+        if let Some(follower) = &state.follower {
+            follower.network.notify_waiters();
+        }
     }
 
     /// Checks the signed-in session when the app comes back to the
@@ -1053,6 +1060,11 @@ impl<S: Shell> Host<S> {
                     let mut state = host.state();
                     state.store.restore(forgotten);
                     state.signing_out = None;
+                    // The follower may have looked for the session meanwhile,
+                    // and ended.
+                    if matches!(&state.engine, Some((id, _)) if *id == engine) {
+                        host.follow_notifications(&mut state, engine, &origin);
+                    }
                     drop(state);
                     host.deliver_link();
                     reply(Ok(error(
