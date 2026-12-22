@@ -167,7 +167,17 @@ cd clients/ios/HatchShellCore && swift test
 after `scripts/build.sh prepare`: one test checks the narrowed grants
 against the built-in UI's grant, which `prepare` builds.
 
-CI runs these and the Debug and Release Simulator builds on macOS
+```bash
+clients/ios/scripts/build.sh test
+```
+
+runs the tests that need the app itself (`AppTests`), inside it, on a
+Simulator (`HATCH_IOS_SIMULATOR` names one, else the first available
+iPhone): an App package that needs every optional runtime part NSH
+records (`plot`, `editor`, …) runs. An engine built without one would
+refuse every App that uses it.
+
+CI runs both, and the Release Simulator build, on macOS
 (`.github/workflows/ios-client.yml`), for changes to the client, the phone
 runtime it links and the platform UI it ships. `scripts/build.sh build`
 builds again without preparing; `HATCH_IOS_CONFIGURATION=Release` builds

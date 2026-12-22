@@ -1,6 +1,6 @@
 /**
- * Test fixture of the client's engine tests: a signed package that needs
- * every optional runtime part NSH 0.10.1 records (`nsh publish` lists them:
+ * Test fixture of the native clients' engine tests (clients/ios,
+ * clients/android): a signed package that needs every optional runtime part NSH 0.10.1 records (`nsh publish` lists them:
  * diff, editor, emoji-picker, plot, rich-editor, term). An engine without
  * one refuses the package ("it needs the runtime part `…`"); this one runs,
  * draws a plot, and says so.
@@ -26,4 +26,4 @@ mount(() => (
     </Plot>
   </View>
 ));
-void host.call('probe.ran', {});
+void host.call('hatch.theme.get', {});
