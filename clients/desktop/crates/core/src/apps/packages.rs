@@ -32,9 +32,9 @@ pub trait AppSource: Send + Sync {
 /// Why an App's package did not arrive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DownloadFailure {
-    /// It is larger than [`MAX_PACKAGE`]: the build its description named.
-    /// Downloading that build again would end the same way.
-    TooLarge(u64),
+    /// Its description says it is larger than [`MAX_PACKAGE`]:
+    /// downloading that build again would end the same way.
+    TooLarge(Box<AppPackageInfo>),
     Failed(OpenFailure),
 }
 
@@ -158,6 +158,9 @@ impl AppPackages {
             if let Ok(bytes) = std::fs::read(&cached) {
                 match self.verify(&dir, &bytes, &expected) {
                     Ok(loaded) => {
+                        // The first time it was verified may have failed
+                        // for now, with other builds still beside it.
+                        prune(&dir, &cached, &loaded.assets);
                         return Ok(Opened {
                             loaded,
                             app: app.clone(),
@@ -173,11 +176,8 @@ impl AppPackages {
             }
         }
         let (info, bytes) = match source.download(app_id).await {
-            Ok(downloaded) => downloaded,
-            Err(DownloadFailure::TooLarge(build)) => {
-                TooLarge::record(&dir, build);
-                return Err(too_large());
-            }
+            Ok((info, bytes)) => (info, Some(bytes)),
+            Err(DownloadFailure::TooLarge(info)) => (*info, None),
             Err(DownloadFailure::Failed(why)) => return Err(why),
         };
         if info.app_id != app_id || info.nsh_app_id != expected {
@@ -186,6 +186,11 @@ impl AppPackages {
                 info.nsh_app_id
             )));
         }
+        // Only now: another App's build says nothing about this one's.
+        let Some(bytes) = bytes else {
+            TooLarge::record(&dir, info.build);
+            return Err(too_large());
+        };
         // The package is the live one: describe that deployment.
         let live = if app.deployment_id.as_deref() == Some(info.deployment_id.as_str()) {
             app.clone()
@@ -335,8 +340,8 @@ mod tests {
         downloads: Mutex<u32>,
         deployment: String,
         archived: bool,
-        /// The package is larger than this app takes.
-        too_large: Mutex<bool>,
+        /// The package is larger than this app takes: the App it is of.
+        too_large: Mutex<Option<&'static str>>,
     }
 
     impl AppSource for Fake {
@@ -355,23 +360,23 @@ mod tests {
         ) -> Result<(AppPackageInfo, Vec<u8>), DownloadFailure> {
             *self.downloads.lock().unwrap() += 1;
             let (bytes, build) = self.package.lock().unwrap().clone();
-            if *self.too_large.lock().unwrap() {
-                return Err(DownloadFailure::TooLarge(build));
+            let too_large = *self.too_large.lock().unwrap();
+            let app_id = too_large.unwrap_or(app_id);
+            let info = AppPackageInfo {
+                app_id: app_id.into(),
+                deployment_id: self.deployment.clone(),
+                build,
+                nsh_app_id: nsh_app_id(app_id),
+                sha256: sha2::Sha256::digest(&bytes)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect(),
+                size: bytes.len() as u64,
+            };
+            match too_large {
+                Some(_) => Err(DownloadFailure::TooLarge(Box::new(info))),
+                None => Ok((info, bytes)),
             }
-            Ok((
-                AppPackageInfo {
-                    app_id: app_id.into(),
-                    deployment_id: self.deployment.clone(),
-                    build,
-                    nsh_app_id: nsh_app_id(app_id),
-                    sha256: sha2::Sha256::digest(&bytes)
-                        .iter()
-                        .map(|b| format!("{b:02x}"))
-                        .collect(),
-                    size: bytes.len() as u64,
-                },
-                bytes,
-            ))
         }
     }
 
@@ -420,7 +425,7 @@ mod tests {
             downloads: Mutex::new(0),
             deployment: "d1".into(),
             archived: false,
-            too_large: Mutex::new(false),
+            too_large: Mutex::new(None),
         };
         let opened = block(packages.open(APP, &description(Some("d1"), Some(4)), &fake)).unwrap();
         assert_eq!(opened.loaded.app.build, 4);
@@ -592,26 +597,34 @@ mod tests {
             downloads: Mutex::new(0),
             deployment: "d1".into(),
             archived: false,
-            too_large: Mutex::new(false),
+            too_large: Mutex::new(None),
         };
         let open = |build| block(packages.open(APP, &description(Some("d1"), Some(build)), &fake));
         let old = open(4).unwrap().loaded.assets;
         fake.package.lock().unwrap().1 = 5;
-        *fake.too_large.lock().unwrap() = true;
+        // Another App's description refuses nothing of this one.
+        *fake.too_large.lock().unwrap() = Some("app2");
+        assert!(open(5).is_err());
+        assert!(!dir.path().join("apps/app1").join(TOO_LARGE).exists());
+        *fake.too_large.lock().unwrap() = Some(APP);
         for _ in 0..2 {
             assert_eq!(
                 open(5).err().unwrap().code,
                 OpenFailure::INCOMPATIBLE_PACKAGE
             );
-            assert_eq!(*fake.downloads.lock().unwrap(), 2);
+            assert_eq!(*fake.downloads.lock().unwrap(), 3);
         }
         // The build before it still opens, and nothing it needs was lost.
         assert!(old.exists());
+        // One left from a check that failed for now goes with it.
+        let stale = dir.path().join("apps/app1/3.nshpkg");
+        std::fs::write(&stale, b"old").unwrap();
         open(4).unwrap();
-        assert_eq!(*fake.downloads.lock().unwrap(), 2);
+        assert_eq!(*fake.downloads.lock().unwrap(), 3);
+        assert!(!stale.exists());
 
         *fake.package.lock().unwrap() = last;
-        *fake.too_large.lock().unwrap() = false;
+        *fake.too_large.lock().unwrap() = None;
         let new = open(6).unwrap().loaded.assets;
         assert!(new.exists() && !old.exists());
         let mut kept: Vec<_> = std::fs::read_dir(dir.path().join("apps/app1"))
@@ -636,7 +649,7 @@ mod tests {
             downloads: Mutex::new(0),
             deployment: "d2".into(),
             archived: true,
-            too_large: Mutex::new(false),
+            too_large: Mutex::new(None),
         };
         let open = |fake: &Fake| {
             block(packages.open(APP, &description(Some("d1"), Some(3)), fake))
@@ -703,10 +716,10 @@ mod tests {
             "POST /api/rpc/hatch.platform.v1.AppService/GetAppPackage",
             Reply::bytes(200, "application/connect+json", described).endless(),
         );
-        assert_eq!(
-            runtime.block_on(source.download(APP)).err(),
-            Some(DownloadFailure::TooLarge(4))
-        );
+        let Err(DownloadFailure::TooLarge(info)) = runtime.block_on(source.download(APP)) else {
+            panic!("a package its description says is too large");
+        };
+        assert_eq!((info.app_id.as_str(), info.build), (APP, 4));
         // A refused session is told from any other failure.
         for (status, refused) in [(401, true), (503, false)] {
             stub.route(

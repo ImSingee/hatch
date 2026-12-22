@@ -1,26 +1,32 @@
 //! AppKit: one window whose content is the running engine's view, the
-//! standard menu bar, the Keychain and the session check on activation.
+//! standard menu bar, the Keychain, the links the system hands the app and
+//! the session check on activation.
 
 use crate::builtin;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
-use hatch_desktop_core::host::{EngineStart, Role};
+use hatch_desktop_core::host::{Agreed, EngineStart, Question, Role};
+use hatch_desktop_core::links;
 use hatch_desktop_core::store::Credentials;
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::Retained;
-use nsh_platform_macos::objc2::runtime::{AnyObject, Sel};
-use nsh_platform_macos::objc2::{MainThreadMarker, MainThreadOnly, sel};
+use nsh_platform_macos::objc2::runtime::{AnyObject, NSObject, ProtocolObject, Sel};
+use nsh_platform_macos::objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use nsh_platform_macos::objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDidBecomeActiveNotification,
+    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationActivationPolicy,
+    NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
     NSApplicationWillTerminateNotification, NSBackingStoreType, NSEvent, NSEventModifierFlags,
-    NSEventType, NSMenu, NSMenuItem, NSWindow, NSWindowStyleMask, NSWindowWillCloseNotification,
-    NSWorkspace,
+    NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSWindow, NSWindowStyleMask,
+    NSWindowWillCloseNotification, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
-    NSBundle, NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize, NSString, NSURL,
+    NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint, NSRect,
+    NSSize, NSString, NSURL,
 };
 use nsh_platform_macos::{AppOptions, AppView};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -30,6 +36,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 pub const NAME: &str = "macos";
+/// The app bundle registers the scheme (`scripts/bundle-macos.sh`).
+pub const LINKS: bool = true;
 
 /// errSecItemNotFound.
 const NOT_FOUND: i32 = -25300;
@@ -97,6 +105,84 @@ pub fn open_url(url: &str) -> bool {
         return false;
     };
     NSWorkspace::sharedWorkspace().openURL(&url)
+}
+
+/// A sheet on the window: one that shows already ends first.
+pub fn ask(question: Question, answer: Agreed) {
+    on_main(Box::new(move || {
+        let mtm = MainThreadMarker::new().expect("on the main thread");
+        let Some(window) = window() else {
+            answer(false);
+            return;
+        };
+        let alert = NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str(&question.title));
+        alert.setInformativeText(&NSString::from_str(&question.message));
+        match &question.accept {
+            Some(accept) => {
+                alert.addButtonWithTitle(&NSString::from_str(accept));
+                // Escape answers a button of this title.
+                alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+            }
+            None => {
+                alert.addButtonWithTitle(&NSString::from_str("OK"));
+            }
+        }
+        // It never keeps Hatch from quitting.
+        alert
+            .window()
+            .setPreventsApplicationTerminationWhenModal(false);
+        let answer = Cell::new(Some(answer));
+        let ended = RcBlock::new(move |response: NSModalResponse| {
+            if let Some(answer) = answer.take() {
+                answer(response == NSAlertFirstButtonReturn);
+            }
+        });
+        alert.beginSheetModalForWindow_completionHandler(&window, Some(&ended));
+    }));
+}
+
+fn window() -> Option<Retained<NSWindow>> {
+    WINDOW.with_borrow(|shown| shown.as_ref().map(|shown| shown.window.clone()))
+}
+
+define_class!(
+    /// The app's delegate: takes the `hatch:` links the system hands the
+    /// app, the one that launched it before the first engine starts.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Arc<DesktopHost>]
+    #[name = "HatchAppDelegate"]
+    struct AppDelegate;
+
+    unsafe impl NSObjectProtocol for AppDelegate {}
+
+    unsafe impl NSApplicationDelegate for AppDelegate {
+        #[unsafe(method(application:openURLs:))]
+        fn open_urls(&self, _app: &NSApplication, urls: &NSArray<NSURL>) {
+            // The system brings the app forward; a window in the Dock
+            // stays there.
+            if let Some(window) = window() {
+                if window.isMiniaturized() {
+                    window.deminiaturize(None);
+                }
+                window.makeKeyAndOrderFront(None);
+            }
+            for url in urls {
+                if let Some(url) = url.absoluteString() {
+                    self.ivars().open_link(&links::from_system(&url.to_string()));
+                }
+            }
+        }
+    }
+);
+
+impl AppDelegate {
+    fn new(mtm: MainThreadMarker, host: Arc<DesktopHost>) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(host);
+        // SAFETY: `NSObject`'s `init`.
+        unsafe { msg_send![super(this), init] }
+    }
 }
 
 pub fn quit(code: u8) {
@@ -304,6 +390,9 @@ pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
     let (bar, windows) = menu_bar(mtm);
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&windows));
+    // The app does not keep its delegate: this does, until `run` returns.
+    let delegate = AppDelegate::new(mtm, host.clone());
+    app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
     let window = main_window(mtm);
     WINDOW.set(Some(MainWindow {
@@ -366,6 +455,7 @@ pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
         unsafe { center.removeObserver(AsRef::<AnyObject>::as_ref(&*observer)) };
     }
     end(&ended);
+    app.setDelegate(None);
     ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))
 }
 

@@ -8,6 +8,7 @@ pub mod chunks;
 pub mod contract;
 pub mod host;
 pub mod instance;
+pub mod links;
 pub mod origin;
 pub mod store;
 pub mod strict_json;

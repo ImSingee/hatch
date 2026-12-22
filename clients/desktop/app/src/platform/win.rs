@@ -6,7 +6,7 @@
 use crate::builtin;
 use crate::shell::DesktopHost;
 use hatch_desktop_core::chunks;
-use hatch_desktop_core::host::EngineStart;
+use hatch_desktop_core::host::{Agreed, EngineStart, Question};
 use hatch_desktop_core::store::Credentials;
 use nsh_engine::HostChannel;
 use nsh_platform_windows::{AppOptions, AppView};
@@ -34,16 +34,18 @@ use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, GetClientRect, GetMessageW, IDC_ARROW, LoadCursorW, MB_ICONERROR, MB_OK,
-    MINMAXINFO, MSG, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW,
-    SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
-    ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_DESTROY,
-    WM_DPICHANGED, WM_GETMINMAXINFO, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN,
-    WS_OVERLAPPEDWINDOW,
+    DispatchMessageW, GetClientRect, GetMessageW, IDC_ARROW, IDOK, LoadCursorW, MB_ICONERROR,
+    MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MINMAXINFO, MSG, MessageBoxW,
+    MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNORMAL,
+    SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
+    WINDOW_EX_STYLE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO,
+    WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 pub const NAME: &str = "windows";
+/// Nothing registers the scheme here yet.
+pub const LINKS: bool = false;
 
 /// Runs the queued work on the UI thread.
 const WM_RUN: u32 = WM_APP + 1;
@@ -224,6 +226,26 @@ fn alert(text: &str) {
             MB_OK | MB_ICONERROR,
         );
     }
+}
+
+/// A message box on the window; its buttons are the system's own.
+pub fn ask(question: Question, answer: Agreed) {
+    on_main(Box::new(move || {
+        let style = match question.accept {
+            Some(_) => MB_OKCANCEL | MB_ICONQUESTION,
+            None => MB_OK | MB_ICONINFORMATION,
+        };
+        // SAFETY: a modal message box with strings that live through it.
+        let chosen = unsafe {
+            MessageBoxW(
+                main_hwnd(),
+                &HSTRING::from(question.message),
+                &HSTRING::from(question.title),
+                style,
+            )
+        };
+        answer(chosen == IDOK);
+    }));
 }
 
 /// The Credential Manager: a token in generic credentials named

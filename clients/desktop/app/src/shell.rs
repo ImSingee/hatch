@@ -6,7 +6,7 @@ use crate::builtin;
 use crate::paths::Paths;
 use crate::platform;
 use hatch_desktop_core::contract::{HELLO, INSTANCES_LIST};
-use hatch_desktop_core::host::{EngineId, EngineStart, Host, Shell};
+use hatch_desktop_core::host::{Agreed, EngineId, EngineStart, Host, Question, Shell};
 use nsh_engine::HostChannel;
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -128,6 +128,10 @@ impl Shell for DesktopShell {
 
     fn open_url(&self, url: &str) -> bool {
         platform::open_url(url)
+    }
+
+    fn ask(&self, question: Question, answer: Agreed) {
+        platform::ask(question, answer);
     }
 
     fn forget_instance(&self, storage: &str) {

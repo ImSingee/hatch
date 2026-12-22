@@ -9,6 +9,9 @@
 //! engine gets the session of its own instance alone ("One instance per
 //! engine").
 
+mod links;
+pub use links::{Agreed, Question};
+
 use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Runner};
 use crate::apps::{OpenFailure, OpenRequest, data as app_data, packages::AppPackages};
 use crate::contract::*;
@@ -94,6 +97,10 @@ pub trait Shell: Send + Sync + 'static {
     fn send(&self, engine: EngineId, name: &str, data: Value);
     /// Opens `url` in the system's browser (or mail, phone) app.
     fn open_url(&self, url: &str) -> bool;
+    /// Shows `question` in a dialog of the app, and answers whether the
+    /// user agreed (`false` when nothing could show). It must not wait for
+    /// the answer.
+    fn ask(&self, question: Question, answer: Agreed);
     /// Deletes what the host kept under a removed instance's storage name
     /// ([`EngineStart::storage`]): the platform UI's storage. The list no
     /// longer names it, so what stays is deleted at the next start. (The
@@ -128,6 +135,8 @@ pub struct HostInfo {
     pub name: String,
     pub version: String,
     pub platform: String,
+    /// Whether the system hands this app `hatch:` links (contract 1.6).
+    pub links: bool,
 }
 
 /// A cancellation a sleeping task wakes up for.
@@ -201,6 +210,9 @@ struct State {
     running: Option<PackageInfo>,
     /// The engine whose package has not called `hello` yet.
     watch: Option<EngineId>,
+    /// The engine that said `hello`, while it runs: events reach its UI.
+    listening: Option<EngineId>,
+    opens: links::Opens,
     /// The checks of the signed-in engine's package and trust.
     checks: Option<Arc<Checks>>,
     /// The App sessions of the signed-in engine, once it opened one.
@@ -292,6 +304,8 @@ impl<S: Shell> Host<S> {
                 refused: Vec::new(),
                 running: None,
                 watch: None,
+                listening: None,
+                opens: links::Opens::default(),
                 checks: None,
                 apps: None,
                 signing_out: None,
@@ -367,6 +381,7 @@ impl<S: Shell> Host<S> {
             }
         };
         self.start(role);
+        self.open_early();
     }
 
     /// Stops the running engine and starts one for `role`.
@@ -439,6 +454,10 @@ impl<S: Shell> Host<S> {
             }
             state.running = package.as_ref().map(|chosen| chosen.info.clone());
             state.watch = package.is_some().then_some(id);
+            state.listening = None;
+            if role == Role::Picker {
+                state.opens.left_instance();
+            }
             state.engine = Some((id, role.clone()));
             match &package {
                 Some(chosen) => log::info!(
@@ -585,19 +604,24 @@ impl<S: Shell> Host<S> {
         }
     }
 
-    /// The UI called `hello`: the instance's package started, unless it
-    /// asked for a contract this host does not serve (it refuses the host).
+    /// The UI called `hello`: it takes the link waiting for it. The
+    /// instance's package started, unless it asked for a contract this host
+    /// does not serve (it refuses the host).
     fn hello_received(self: &Arc<Self>, engine: EngineId, data: &Value) {
         let major = data.pointer("/contract/major").and_then(Value::as_u64);
         {
             let mut state = self.state();
-            if state.watch != Some(engine) {
+            if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
                 return;
             }
-            if major.is_some_and(|major| {
+            let served = major.is_some_and(|major| {
                 (u64::from(CONTRACT_MIN)..=u64::from(CONTRACT_MAX)).contains(&major)
-            }) {
+            });
+            if served || state.watch != Some(engine) {
                 state.watch = None;
+                state.listening = Some(engine);
+                drop(state);
+                self.deliver_link();
                 return;
             }
         }
@@ -737,6 +761,9 @@ impl<S: Shell> Host<S> {
         };
         if matches!(role, Role::SignedIn { .. }) && self.apps.get().is_some() {
             capabilities.extend(APPS_CAPABILITIES);
+        }
+        if matches!(role, Role::SignedIn { .. }) && self.info.links {
+            capabilities.push(LINKS_CAPABILITY);
         }
         json!({
             "contract": { "min": CONTRACT_MIN, "max": CONTRACT_MAX },
@@ -939,6 +966,7 @@ impl<S: Shell> Host<S> {
                     state.store.restore(forgotten);
                     state.signing_out = None;
                     drop(state);
+                    host.deliver_link();
                     reply(Ok(error(
                         "not_signed_out",
                         "Hatch could not forget the session on this device, and the instance did not answer.",
@@ -1184,8 +1212,9 @@ impl<S: Shell> Host<S> {
     /// Reads the user's theme, and sends it to the engine `to` names while
     /// that one runs, and to its App sessions. A read is kept and sent only
     /// if no read begun after it was: themes reach the engine in the order
-    /// they were asked for. One that ends after its session did is dropped:
-    /// it is not the user's now.
+    /// they were asked for, and one that comes too late gives the theme
+    /// kept since. One that ends after its session did is dropped: it is
+    /// not the user's now.
     async fn read_theme(&self, origin: &str, to: Option<(EngineId, Tell)>) -> Option<Value> {
         let (session, read) = {
             let mut state = self.state();
@@ -1201,24 +1230,38 @@ impl<S: Shell> Host<S> {
         if state.store.session(origin).map(|now| now.token) != Some(session.token.clone()) {
             return None;
         }
-        if read > state.theme_kept {
-            state.theme_kept = read;
-            let now = Some((origin.to_owned(), session.token, theme.clone()));
-            let changed = state.theme != now;
-            state.theme = now;
-            if let Some((engine, tell)) = to
-                && (changed || tell == Tell::Always)
-                && state.engine.as_ref().map(|(id, _)| *id) == Some(engine)
+        let had = state
+            .theme
+            .as_ref()
+            .filter(|(o, t, _)| o == origin && *t == session.token)
+            .map(|(_, _, theme)| theme.clone());
+        if read < state.theme_kept {
+            return had;
+        }
+        state.theme_kept = read;
+        let changed = had.as_ref() != Some(&theme);
+        state.theme = Some((origin.to_owned(), session.token, theme.clone()));
+        // An engine of the instance that started since may have been
+        // given the theme before this one: it hears of the change
+        // whichever engine this was read for.
+        let engine = match &state.engine {
+            Some((id, Role::SignedIn { origin: shown })) if shown == origin => Some(*id),
+            _ => None,
+        };
+        let told = match to {
+            Some((asked, Tell::Always)) if engine == Some(asked) => true,
+            Some(_) => changed,
+            None => changed && had.is_some(),
+        };
+        if let Some(engine) = engine.filter(|_| told) {
+            // Under the lock, so a later read cannot be sent first.
+            self.shell
+                .send(engine, THEME_EVENT, json!({ "theme": theme.clone() }));
+            // The engine's App sessions hear it too.
+            if let Some((id, sessions)) = &state.apps
+                && *id == engine
             {
-                // Under the lock, so a later read cannot be sent first.
-                self.shell
-                    .send(engine, THEME_EVENT, json!({ "theme": theme.clone() }));
-                // So do the engine's App sessions.
-                if let Some((id, sessions)) = &state.apps
-                    && *id == engine
-                {
-                    sessions.theme_changed(&theme);
-                }
+                sessions.theme_changed(&theme);
             }
         }
         Some(theme)
@@ -1330,16 +1373,30 @@ impl<S: Shell> Host<S> {
         });
     }
 
-    /// Makes a signed-in instance current and starts it in place of
-    /// `engine`, under one lock: a removal cannot come between the answer
-    /// and the switch it promises.
     fn select(self: &Arc<Self>, engine: EngineId, data: &Value) -> Value {
         let Some(origin) = origin_of(data) else {
             return error("not_found", "Not saved.");
         };
+        match self.switch_to(Some(engine), &origin, None) {
+            Ok(()) => json!({ "selected": true }),
+            Err(refused) => refused,
+        }
+    }
+
+    /// Makes a signed-in instance current and starts it in place of `from`
+    /// (`None`: whichever engine runs), under one lock: a removal cannot
+    /// come between the answer and the switch it promises. The engine gets
+    /// `link`, a path on the instance, once it listens; one that runs
+    /// already is not started again. Not on the UI thread.
+    fn switch_to(
+        self: &Arc<Self>,
+        from: Option<EngineId>,
+        origin: &str,
+        link: Option<String>,
+    ) -> Result<(), Value> {
         // An instance this run has not opened yet: its session is read
         // first, without the lock, since the read may wait on the user.
-        let read = self.state().store.session_read(&origin);
+        let read = self.state().store.session_read(origin);
         if let Some(read) = read {
             let done = read.run();
             self.state().store.keep_session_read(done);
@@ -1347,25 +1404,36 @@ impl<S: Shell> Host<S> {
         let mut state = self.state();
         // The read may have waited on the user while another engine took
         // the window: a stopped picker's choice saves nothing.
-        if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
-            return error("stopped", "This screen was replaced.");
+        if from.is_some() && state.engine.as_ref().map(|(id, _)| *id) != from {
+            return Err(error("stopped", "This screen was replaced."));
         }
-        if !state.store.contains(&origin) {
-            return error("not_found", "Not saved.");
+        if !state.store.contains(origin) {
+            return Err(error("not_found", "Not saved."));
         }
-        if state.signing_out.as_ref() == Some(&origin) {
-            return error("signed_out", "Sign in first.");
+        if state.signing_out.as_deref() == Some(origin) {
+            return Err(error("signed_out", "Sign in first."));
         }
         // Only what the read found: asking again would wait under the lock.
-        if !state.store.has_read_session(&origin) {
-            return error("signed_out", "Sign in first.");
+        if !state.store.has_read_session(origin) {
+            return Err(error("signed_out", "Sign in first."));
         }
-        if let Err(failure) = state.store.use_instance(&origin) {
+        if let Err(failure) = state.store.use_instance(origin) {
             log::warn!("hatch: {origin} could not be made the current instance: {failure}");
-            return error("not_saved", "Hatch could not save the instance list.");
+            return Err(error(
+                "not_saved",
+                "Hatch could not save the instance list.",
+            ));
         }
-        self.start_locked(&mut state, Some(engine), Role::SignedIn { origin });
-        json!({ "selected": true })
+        if let Some(path) = link
+            && Self::leave_link(&mut state, origin, path)
+        {
+            drop(state);
+            self.deliver_link();
+            return Ok(());
+        }
+        let origin = origin.to_owned();
+        self.start_locked(&mut state, from, Role::SignedIn { origin });
+        Ok(())
     }
 
     fn cancel_sign_in(&self, id: &str) {

@@ -27,6 +27,7 @@ pub const APPS_OPEN: &str = "hatch.host.apps.open";
 pub const APPS_ATTACH: &str = "hatch.host.apps.attach";
 pub const APPS_CLOSE: &str = "hatch.host.apps.close";
 pub const APPS_CLOSED: &str = "hatch.host.apps.closed";
+pub const LINK_OPEN: &str = "hatch.host.link.open";
 
 /// `@hatch/ui`'s own calls (not versioned), which every engine may make.
 pub const THEME_GET: &str = "hatch.theme.get";
@@ -99,6 +100,10 @@ pub const SIGNED_IN_CAPABILITIES: [&str; 5] = [
 
 /// The capabilities a signed-in engine gets where the host runs Apps.
 pub const APPS_CAPABILITIES: [&str; 3] = ["apps.open", "apps.attach", "apps.close"];
+
+/// The capability a signed-in engine gets where the system hands the app
+/// `hatch:` links.
+pub const LINKS_CAPABILITY: &str = "links";
 
 /// Schemes `url.open` opens: those the UI asks for (`app/core/links.ts`).
 pub const OPENABLE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "tel"];
