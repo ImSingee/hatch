@@ -105,7 +105,9 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
         .unwrap()
         .push((line.clone(), cookie.clone(), body.clone()));
     let path = line.split(' ').nth(1).unwrap_or_default();
-    let (status, extra, page) = match path.split('?').next().unwrap_or_default() {
+    let to = path.split_once('?').map_or("", |(_, to)| to);
+    let leaves = format!("Location: {to}\r\n");
+    let (status, extra, page): (_, &str, _) = match path.split('?').next().unwrap_or_default() {
         "/api/auth/handoffs/consume" if body == format!("ticket={TICKET}") => (
             "303 See Other",
             "Location: /api/auth/handoffs/complete\r\nSet-Cookie: s=1; HttpOnly; Path=/\r\n",
@@ -134,6 +136,7 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
         }
         "/app/plants/embed/missing" => ("404 Not Found", "", "none"),
         "/app/plants/embed/away" => ("302 Found", "Location: /apps\r\n", ""),
+        "/app/plants/embed/leaves" => ("302 Found", &leaves, ""),
         _ => ("200 OK", "", "<body style='background:#ff0000'>"),
     };
     let _ = write!(
@@ -358,21 +361,24 @@ fn a_web_app_stays_on_its_page() {
     on_ui(|| {
         let _desk = Desk::new();
         let instance = Instance::new();
+        let other = Instance::new();
+        let out = &other.origin;
         LEFT.take();
         // Its script opens a window as it loads, with no click.
         let (app, _) = open(instance.start("?opens"));
         super::super::win_apps::attach("web", "v1");
         ENDED.take();
+        let asked = |path: &str| instance.asked(path);
         let stays = |app: &WebApp| {
             pump(500);
             let page = format!("\"{}/app/plants/embed/?opens\"", instance.origin);
             assert_eq!(script(app, "location.href"), page);
         };
-        script(&app, "location.href='https://example.com/a';0");
+        script(&app, &format!("location.href='{out}/a';0"));
         until("the address opens outside", || {
             LEFT.with_borrow(|l| !l.is_empty())
         });
-        assert_eq!(LEFT.take(), ["https://example.com/a"]);
+        assert_eq!(LEFT.take(), [format!("{out}/a")]);
         stays(&app);
         script(&app, "location.href='mailto:someone@example.com';0");
         until("the mail app opens", || LEFT.with_borrow(|l| !l.is_empty()));
@@ -382,46 +388,62 @@ fn a_web_app_stays_on_its_page() {
         until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
         assert_eq!(LEFT.take(), ["hatch://agent"]);
         stays(&app);
-        // Another page of the instance, and one that may be a file, for
-        // which no host saves it here. (WebView2 may ask for them before it
-        // hears they are refused.)
+        // Another page of the instance, and one that may be a file: that one is
+        // asked for as a file, once, which no host saves here.
         script(&app, "location.href='/apps';0");
         stays(&app);
         script(&app, "location.href='/api/app/plants/report';0");
         stays(&app);
+        assert_eq!((asked("/apps"), asked("/api/app/")), (0, 1));
         // What a script run from here does counts as the user's, as after a
         // click: a window it opens is, a frame's own address is not.
         assert!(LEFT.take().is_empty());
-        script(
-            &app,
-            "const f=document.createElement('iframe');f.src='https://example.com/c';document.body.append(f);0",
-        );
-        stays(&app);
-        assert!(LEFT.take().is_empty());
-        script(&app, "open('https://example.com/b');0");
+        for (kind, to) in [
+            ("iframe", "src=url"),
+            ("object", "data=url"),
+            ("embed", "src=url"),
+            // The instance sends it on.
+            ("iframe", "src='/app/plants/embed/leaves?'+url"),
+        ] {
+            script(
+                &app,
+                &format!(
+                    "{{const url='{out}/c',f=document.createElement('{kind}');f.{to};document.body.append(f)}}0"
+                ),
+            );
+            stays(&app);
+            assert!(LEFT.take().is_empty());
+        }
+        assert_eq!(asked("/leaves"), 1);
+        script(&app, &format!("open('{out}/b');0"));
         until("the window opens outside", || {
             LEFT.with_borrow(|l| !l.is_empty())
         });
         stays(&app);
-        assert_eq!(LEFT.take(), ["https://example.com/b"]);
-        // A link in a frame, and in a frame of that frame.
+        assert_eq!(LEFT.take(), [format!("{out}/b")]);
+        // A link in a frame, and in a frame of that frame: both go on
+        // showing what they do.
         script(
             &app,
-            "const g=document.createElement('iframe');g.srcdoc='<a href=https://example.com/d>d</a><iframe srcdoc=\"<a href=https://example.com/d>d</a>\"></iframe>';document.body.append(g);0",
+            &format!(
+                "const g=document.createElement('iframe');g.srcdoc='<a href={out}/d>d</a><iframe srcdoc=\"<a href={out}/d>d</a>\"></iframe>';document.body.append(g);0"
+            ),
         );
         for frame in ["g", "g.contentDocument?.querySelector('iframe')"] {
             let link = format!("{frame}?.contentDocument?.querySelector('a')");
-            // Loaded whole: a click earlier stops the rest of its load.
-            let shows = format!("{frame}?.contentDocument?.readyState=='complete'&&!!{link}");
+            let shows = format!("!!{link}");
             until(&format!("{frame} shows"), || script(&app, &shows) == "true");
             script(&app, &format!("{link}.click();0"));
             until("the link opens outside", || {
                 LEFT.with_borrow(|l| !l.is_empty())
             });
             stays(&app);
-            assert_eq!(LEFT.take(), ["https://example.com/d"]);
+            assert_eq!(LEFT.take(), [format!("{out}/d")]);
+            assert_eq!(script(&app, &shows), "true");
         }
         assert!(ENDED.take().is_empty());
+        // Nothing asked for what was refused.
+        assert!(other.heard.lock().unwrap().is_empty());
         // Its sign-in ended.
         script(&app, "location.href='/login';0");
         until("the session ends", || ENDED.with_borrow(|e| !e.is_empty()));
