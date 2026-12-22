@@ -8,7 +8,7 @@ use block2::RcBlock;
 use hatch_desktop_core::host::{Agreed, EngineStart, MenuCommand, Question, Role};
 use hatch_desktop_core::links;
 use hatch_desktop_core::store::Credentials;
-use hatch_desktop_core::updates::Installation;
+use hatch_desktop_core::updates::App;
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::{AnyObject, NSObject, ProtocolObject, Sel};
@@ -96,7 +96,7 @@ pub fn development_run() -> bool {
 }
 
 /// The app bundle the binary runs from; `None` for a bare binary.
-pub fn installation() -> Option<Installation> {
+pub fn installation() -> Option<App> {
     bundle_id()?;
     let bundle = NSBundle::mainBundle();
     let root = PathBuf::from(bundle.bundlePath().to_string());
@@ -104,7 +104,7 @@ pub fn installation() -> Option<Installation> {
     if root.extension().is_none_or(|extension| extension != "app") {
         return None;
     }
-    Installation::directory(&root, &executable)
+    Some(App { root, executable })
 }
 
 /// As `nsh_core::restart::spawn_after_exit` does it, which starts only the
