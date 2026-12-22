@@ -115,7 +115,11 @@ fn an_announcement_ends_by_the_clock_and_a_kept_one_shows_at_the_next_launch() {
     let file = central.dir.path().join("announcements.json");
     f.wait_until("the record", |_| file.exists());
     hello(&f, 9);
-    wait_heard(&f, &[&["a", "b"], &["b"]]);
+    // Without another answer. On a busy machine it may have ended before
+    // `hello`.
+    f.wait_until("the end of the first", |f| {
+        heard(f).last().is_some_and(|shown| shown == &["b"])
+    });
     assert!(now_ms() >= ends);
     assert_eq!(central.server.requests().len(), 1);
     drop(f);
