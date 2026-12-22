@@ -72,6 +72,57 @@ impl Withdraw {
     }
 }
 
+/// What the system said to the question whether the app may show notices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Allowed {
+    Yes,
+    No,
+    /// The user has not answered it yet, also one an earlier run put.
+    Unanswered,
+}
+
+/// The notices that wait for that answer. One question is under way at a
+/// time: a system refuses a second at once, which says nothing about the
+/// user's answer to the first.
+#[derive(Debug, Default)]
+pub struct Waiting {
+    notices: Vec<Notice>,
+    asking: bool,
+}
+
+impl Waiting {
+    /// Keeps the notice, in the place of an earlier version of it. True to
+    /// put the question now.
+    pub fn add(&mut self, notice: Notice) -> bool {
+        self.notices.retain(|other| {
+            other.tag.origin != notice.tag.origin || other.tag.position.id != notice.tag.position.id
+        });
+        self.notices.push(notice);
+        if self.notices.len() > SHOWN_AT_ONCE {
+            self.notices.remove(0);
+        }
+        !std::mem::replace(&mut self.asking, true)
+    }
+
+    /// The notices to show now. Without the user's answer they go on
+    /// waiting, and the next notice asks again.
+    pub fn answered(&mut self, allowed: Allowed) -> Vec<Notice> {
+        self.asking = false;
+        match allowed {
+            Allowed::Yes => std::mem::take(&mut self.notices),
+            Allowed::No => {
+                self.notices.clear();
+                Vec::new()
+            }
+            Allowed::Unanswered => Vec::new(),
+        }
+    }
+
+    pub fn withdraw(&mut self, which: &Withdraw) {
+        self.notices.retain(|notice| !which.takes(&notice.tag));
+    }
+}
+
 /// Splits an event stream into its events' data as it arrives. The names of
 /// the events are not needed: a `resync` has no `type`.
 #[derive(Default)]
@@ -306,5 +357,50 @@ fn cut(text: &str) -> String {
     match text.char_indices().nth(MAX_TEXT) {
         Some((end, _)) => format!("{}\u{2026}", &text[..end]),
         None => text.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn notice(n: usize) -> Notice {
+        Notice {
+            tag: Tag {
+                origin: "https://hatch.example".into(),
+                position: Position {
+                    at: format!("2026-12-22T01:{n:02}:00.000Z"),
+                    id: format!("n{n}"),
+                },
+                url: None,
+            },
+            title: format!("Bed {n}"),
+            subtitle: String::new(),
+            body: String::new(),
+            thread: String::new(),
+            quiet: false,
+        }
+    }
+
+    #[test]
+    fn notices_wait_for_the_users_answer() {
+        let mut waiting = Waiting::default();
+        assert!(waiting.add(notice(1)));
+        assert!(!waiting.add(notice(2)), "a second question is refused");
+        waiting.withdraw(&Withdraw::These {
+            origin: "https://hatch.example".into(),
+            ids: vec!["n1".into()],
+        });
+        assert_eq!(waiting.answered(Allowed::Unanswered), []);
+        assert!(waiting.add(notice(3)), "asks again");
+        assert_eq!(waiting.answered(Allowed::Yes), [notice(2), notice(3)]);
+
+        assert!(waiting.add(notice(4)));
+        assert_eq!(waiting.answered(Allowed::No), []);
+        for n in 5..12 {
+            waiting.add(notice(n));
+        }
+        let newest: Vec<Notice> = (7..12).map(notice).collect();
+        assert_eq!(waiting.answered(Allowed::Yes), newest);
     }
 }

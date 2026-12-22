@@ -9,16 +9,17 @@
 use super::macos::{bundle_id, on_main, show_window};
 use crate::shell::DesktopHost;
 use block2::{DynBlock, RcBlock};
-use hatch_desktop_core::notices::{Notice, Tag, Withdraw};
+use hatch_desktop_core::notices::{Allowed, Notice, Tag, Waiting, Withdraw};
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use nsh_platform_macos::objc2::{AnyThread, DefinedClass, define_class, msg_send};
 use nsh_platform_macos::objc2_foundation::{NSArray, NSDictionary, NSError, NSString};
 use objc2_user_notifications::{
-    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationContent,
-    UNNotificationDefaultActionIdentifier, UNNotificationInterruptionLevel,
+    UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
+    UNNotificationContent, UNNotificationDefaultActionIdentifier, UNNotificationInterruptionLevel,
     UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
-    UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNNotificationSettings, UNNotificationSound, UNUserNotificationCenter,
+    UNUserNotificationCenterDelegate,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -30,7 +31,7 @@ const TAG: &str = "hatch";
 
 thread_local! {
     /// Those waiting for the user to answer the permission.
-    static WAITING: RefCell<Vec<Notice>> = const { RefCell::new(Vec::new()) };
+    static WAITING: RefCell<Waiting> = RefCell::default();
     /// Those of this run, by identifier: the center lists one only a
     /// moment after it was added.
     static SHOWN: RefCell<HashMap<String, Tag>> = RefCell::default();
@@ -126,35 +127,50 @@ fn identifier(tag: &Tag) -> String {
 pub fn notify(notice: Notice) {
     on_main(Box::new(move || {
         let Some(center) = center() else { return };
-        WAITING.with_borrow_mut(|waiting| {
-            let id = identifier(&notice.tag);
-            waiting.retain(|other| identifier(&other.tag) != id);
-            waiting.push(notice);
-        });
+        if !WAITING.with_borrow_mut(|waiting| waiting.add(notice)) {
+            return;
+        }
         // Asks the user only the first time ever; after that it answers at
         // once what they chose.
-        let answered = RcBlock::new(|granted: Bool, _: *mut NSError| {
-            let granted = granted.as_bool();
-            on_main(Box::new(move || answered(granted)));
+        let done = RcBlock::new(|granted: Bool, _: *mut NSError| {
+            if granted.as_bool() {
+                answered(Allowed::Yes);
+            } else {
+                why_not();
+            }
         });
         center.requestAuthorizationWithOptions_completionHandler(
             UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
-            &answered,
+            &done,
         );
     }));
 }
 
-fn answered(granted: bool) {
-    let waiting = WAITING.take();
-    if !granted {
-        if !waiting.is_empty() {
-            log::info!("hatch: the system's settings do not allow notifications");
+/// Tells a refusal from a question still on the screen, put by an earlier
+/// run: the center says no to both.
+fn why_not() {
+    let settings = RcBlock::new(|settings: NonNull<UNNotificationSettings>| {
+        // SAFETY: the settings the framework passes.
+        let status = unsafe { settings.as_ref() }.authorizationStatus();
+        answered(if status == UNAuthorizationStatus::NotDetermined {
+            Allowed::Unanswered
+        } else {
+            Allowed::No
+        });
+    });
+    UNUserNotificationCenter::currentNotificationCenter()
+        .getNotificationSettingsWithCompletionHandler(&settings);
+}
+
+fn answered(allowed: Allowed) {
+    if allowed != Allowed::Yes {
+        log::info!("hatch: the system shows no notifications: {allowed:?}");
+    }
+    on_main(Box::new(move || {
+        for notice in WAITING.with_borrow_mut(|waiting| waiting.answered(allowed)) {
+            add(notice);
         }
-        return;
-    }
-    for notice in waiting {
-        add(notice);
-    }
+    }));
 }
 
 fn add(notice: Notice) {
@@ -198,7 +214,7 @@ fn add(notice: Notice) {
 pub fn withdraw(which: Withdraw) {
     on_main(Box::new(move || {
         let Some(center) = center() else { return };
-        WAITING.with_borrow_mut(|waiting| waiting.retain(|notice| !which.takes(&notice.tag)));
+        WAITING.with_borrow_mut(|waiting| waiting.withdraw(&which));
         let ids: Vec<String> = SHOWN.with_borrow_mut(|shown| {
             shown
                 .extract_if(|_, tag| which.takes(tag))

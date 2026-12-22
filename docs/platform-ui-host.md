@@ -860,7 +860,8 @@ signed-in engine runs in the system's own, while the app runs, its window
 open or closed. It asks nothing of the UI and lists no `push`: no device is
 registered with the instance, so routes do not apply, and it shows what
 every member's history gets. The system's settings turn it off; it asks for
-the permission when the first notification arrives.
+the permission when the first notification arrives, and the newest 5 wait for
+the user's answer.
 
 The host follows `/api/events` over a connection of its own and connects
 again when it ends, 5 seconds later and then up to a minute apart, or at once
