@@ -4,14 +4,14 @@
 
 use hatch_desktop_core::host::MenuCommand;
 use std::cell::{Cell, RefCell};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VIRTUAL_KEY, VK_1, VK_2, VK_3, VK_4, VK_CONTROL, VK_MENU, VK_OEM_COMMA, VK_SHIFT,
+    VIRTUAL_KEY, VK_1, VK_2, VK_3, VK_4, VK_OEM_COMMA,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     ACCEL, AppendMenuW, CreateAcceleratorTableW, DispatchMessageW, EnableMenuItem, FCONTROL,
     FVIRTKEY, GetSystemMenu, HACCEL, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, MF_SEPARATOR, MF_STRING,
-    MSG, PostMessageW, TranslateAcceleratorW, TranslateMessage, WM_SYSCOMMAND,
+    MSG, TranslateAcceleratorW, TranslateMessage,
 };
 use windows::core::{HSTRING, PCWSTR};
 
@@ -120,33 +120,8 @@ pub(super) fn chosen(wparam: WPARAM) -> bool {
     true
 }
 
-/// A key a web App's page got; whether it is one of ours. Most reach
-/// [`dispatch`] first, but WebView2 promises only to tell of them.
-pub(super) fn pressed(key: u32) -> bool {
-    // SAFETY: plain queries of the keyboard.
-    let down = |key: VIRTUAL_KEY| unsafe { GetKeyState(key.0.into()) } < 0;
-    if !down(VK_CONTROL) || down(VK_MENU) || down(VK_SHIFT) {
-        return false;
-    }
-    let item = ITEMS
-        .iter()
-        .position(|(_, _, own)| own.is_some_and(|own| u32::from(own.0) == key));
-    let (Some(index), Some((window, _))) = (item, KEYS.get()) else {
-        return false;
-    };
-    // SAFETY: a message of plain values to our own window.
-    let _ = unsafe {
-        PostMessageW(
-            Some(window),
-            WM_SYSCOMMAND,
-            WPARAM(number(index)),
-            LPARAM(0),
-        )
-    };
-    true
-}
-
-/// Hands a message of this thread's queue on, unless it is a shortcut.
+/// Hands a message of this thread's queue on, unless it is a shortcut. The
+/// keys of a web App's page come this way too.
 pub(super) fn dispatch(msg: &MSG) {
     // SAFETY: the message loop of this thread.
     unsafe {
@@ -166,6 +141,7 @@ mod tests {
     use crate::platform::win_bench::{Desk, chord, on_ui, send, until};
     use crate::platform::{win_apps, win_web};
     use std::rc::Rc;
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL;
     use windows::Win32::UI::WindowsAndMessaging::{GetMenuState, WM_INITMENU};
 
     /// The shortcuts work wherever the keyboard is, the platform UI or a
