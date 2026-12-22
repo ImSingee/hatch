@@ -9,17 +9,16 @@
 use super::macos::{bundle_id, on_main, show_window};
 use crate::shell::DesktopHost;
 use block2::{DynBlock, RcBlock};
-use hatch_desktop_core::notices::{Allowed, Notice, Tag, Waiting, Withdraw};
+use hatch_desktop_core::notices::{Notice, Tag, Waiting, Withdraw};
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use nsh_platform_macos::objc2::{AnyThread, DefinedClass, define_class, msg_send};
 use nsh_platform_macos::objc2_foundation::{NSArray, NSDictionary, NSError, NSString};
 use objc2_user_notifications::{
-    UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
-    UNNotificationContent, UNNotificationDefaultActionIdentifier, UNNotificationInterruptionLevel,
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationContent,
+    UNNotificationDefaultActionIdentifier, UNNotificationInterruptionLevel,
     UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
-    UNNotificationSettings, UNNotificationSound, UNUserNotificationCenter,
-    UNUserNotificationCenterDelegate,
+    UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -131,45 +130,22 @@ pub fn notify(notice: Notice) {
             return;
         }
         // Asks the user only the first time ever; after that it answers at
-        // once what they chose.
+        // once what they chose, which is no when the app quit before they did.
         let done = RcBlock::new(|granted: Bool, _: *mut NSError| {
-            if granted.as_bool() {
-                answered(Allowed::Yes);
-            } else {
-                why_not();
+            let granted = granted.as_bool();
+            if !granted {
+                log::info!("hatch: the system's settings do not allow notifications");
             }
+            on_main(Box::new(move || {
+                for notice in WAITING.with_borrow_mut(|waiting| waiting.answered(granted)) {
+                    add(notice);
+                }
+            }));
         });
         center.requestAuthorizationWithOptions_completionHandler(
             UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
             &done,
         );
-    }));
-}
-
-/// Tells a refusal from a question still on the screen, put by an earlier
-/// run: the center says no to both.
-fn why_not() {
-    let settings = RcBlock::new(|settings: NonNull<UNNotificationSettings>| {
-        // SAFETY: the settings the framework passes.
-        let status = unsafe { settings.as_ref() }.authorizationStatus();
-        answered(if status == UNAuthorizationStatus::NotDetermined {
-            Allowed::Unanswered
-        } else {
-            Allowed::No
-        });
-    });
-    UNUserNotificationCenter::currentNotificationCenter()
-        .getNotificationSettingsWithCompletionHandler(&settings);
-}
-
-fn answered(allowed: Allowed) {
-    if allowed != Allowed::Yes {
-        log::info!("hatch: the system shows no notifications: {allowed:?}");
-    }
-    on_main(Box::new(move || {
-        for notice in WAITING.with_borrow_mut(|waiting| waiting.answered(allowed)) {
-            add(notice);
-        }
     }));
 }
 

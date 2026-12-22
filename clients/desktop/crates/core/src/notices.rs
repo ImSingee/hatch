@@ -72,18 +72,9 @@ impl Withdraw {
     }
 }
 
-/// What the system said to the question whether the app may show notices.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Allowed {
-    Yes,
-    No,
-    /// The user has not answered it yet, also one an earlier run put.
-    Unanswered,
-}
-
-/// The notices that wait for that answer. One question is under way at a
-/// time: a system refuses a second at once, which says nothing about the
-/// user's answer to the first.
+/// The notices that wait for the user to allow them. One question is under
+/// way at a time: macOS says no to a second at once, whatever the user
+/// answers to the first.
 #[derive(Debug, Default)]
 pub struct Waiting {
     notices: Vec<Notice>,
@@ -104,18 +95,12 @@ impl Waiting {
         !std::mem::replace(&mut self.asking, true)
     }
 
-    /// The notices to show now. Without the user's answer they go on
-    /// waiting, and the next notice asks again.
-    pub fn answered(&mut self, allowed: Allowed) -> Vec<Notice> {
+    /// The notices to show now: none where the answer is no.
+    pub fn answered(&mut self, allowed: bool) -> Vec<Notice> {
         self.asking = false;
-        match allowed {
-            Allowed::Yes => std::mem::take(&mut self.notices),
-            Allowed::No => {
-                self.notices.clear();
-                Vec::new()
-            }
-            Allowed::Unanswered => Vec::new(),
-        }
+        let mut notices = std::mem::take(&mut self.notices);
+        notices.retain(|_| allowed);
+        notices
     }
 
     pub fn withdraw(&mut self, which: &Withdraw) {
@@ -391,16 +376,15 @@ mod tests {
             origin: "https://hatch.example".into(),
             ids: vec!["n1".into()],
         });
-        assert_eq!(waiting.answered(Allowed::Unanswered), []);
-        assert!(waiting.add(notice(3)), "asks again");
-        assert_eq!(waiting.answered(Allowed::Yes), [notice(2), notice(3)]);
+        assert!(!waiting.add(notice(3)));
+        assert_eq!(waiting.answered(true), [notice(2), notice(3)]);
 
         assert!(waiting.add(notice(4)));
-        assert_eq!(waiting.answered(Allowed::No), []);
+        assert_eq!(waiting.answered(false), []);
         for n in 5..12 {
             waiting.add(notice(n));
         }
         let newest: Vec<Notice> = (7..12).map(notice).collect();
-        assert_eq!(waiting.answered(Allowed::Yes), newest);
+        assert_eq!(waiting.answered(true), newest);
     }
 }
