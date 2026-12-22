@@ -265,7 +265,9 @@ fn what_is_not_signed_or_not_whole_does_not_install() {
     fixture.idle();
     assert!(fixture.asked().is_empty(), "told without being asked");
     fixture.host.update_pressed();
-    assert_eq!(fixture.dialog(1).title, "Could not check for updates");
+    let told = fixture.dialog(1);
+    assert_eq!(told.title, "Could not check for updates");
+    assert!(!told.message.contains("publicKey"), "{told:?}");
     fixture.answer(true);
     fixture.idle();
 
@@ -276,7 +278,9 @@ fn what_is_not_signed_or_not_whole_does_not_install() {
     fixture.host.update_pressed();
     fixture.dialog(2);
     fixture.answer(true);
-    assert_eq!(fixture.dialog(3).title, "Could not update Hatch");
+    let told = fixture.dialog(3);
+    assert_eq!(told.title, "Could not update Hatch");
+    assert!(!told.message.contains("SHA"), "a digest: {told:?}");
     fixture.answer(true);
     fixture.idle();
 

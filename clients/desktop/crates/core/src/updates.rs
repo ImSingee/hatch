@@ -11,7 +11,7 @@
 
 use crate::instance::{client_builder, direct_client, http_client};
 use crate::origin::{instance_origin, is_loopback};
-use nsh_updater::{Available, Config, Download, delta, platform};
+use nsh_updater::{Available, Config, Download, Error, delta, platform};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::fs;
@@ -171,15 +171,15 @@ impl Updates {
         let found = self
             .config
             .check(&manifest, Some(&signature), &platform())
-            .map_err(|e| e.to_string())?;
+            .map_err(text)?;
         let Some(available) = found else {
             return Ok(None);
         };
         let (Some(sha256), Some(size)) = (available.sha256.clone(), available.size) else {
-            return Err("the update names no archive".into());
+            return Err("The update names no download.".into());
         };
         if size > MAX_ARCHIVE {
-            return Err("the update is too large".into());
+            return Err("The update is too large.".into());
         }
         Ok(Some(Offer {
             version: available.version.clone(),
@@ -420,8 +420,16 @@ async fn blocking<T: Send + 'static>(
         .map_err(|_| "The update stopped.".to_owned())?
 }
 
-fn text(e: nsh_updater::Error) -> String {
-    e.to_string()
+/// What the user is told of `e`; its own words, digests and the like, are
+/// for the log.
+pub(crate) fn text(e: Error) -> String {
+    log::warn!("hatch: {e}");
+    match e {
+        Error::Download(_) => "The download is damaged or was changed.".into(),
+        Error::Install(_) => "The new version cannot take this one's place.".into(),
+        Error::Io(e) => unsaved(e),
+        _ => "The update server's answer is not a genuine update of Hatch.".into(),
+    }
 }
 
 fn unsaved(e: std::io::Error) -> String {

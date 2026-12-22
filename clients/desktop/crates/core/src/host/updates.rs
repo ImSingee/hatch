@@ -306,8 +306,8 @@ impl<S: Shell> Host<S> {
             match staged.finish() {
                 Ok(executable) => updated = Some(executable),
                 Err(e) => {
-                    log::warn!("hatch: the update was not put in place: {e}");
-                    updates.failed(e.to_string());
+                    log::warn!("hatch: the update was not put in place");
+                    updates.failed(crate::updates::text(e));
                 }
             }
         }
