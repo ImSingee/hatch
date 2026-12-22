@@ -97,10 +97,27 @@ describe('announcements', () => {
     ];
     const read = (tags: string[]) =>
       regions.map((text) => tags.map((tag) => announcementText(text, [tag])));
-    const hant = ['zh-Hant-TW', 'zh-TW', 'zh-Hant-HK', 'zh-HK', 'zh-Hant'];
+    const hant = [
+      'zh-Hant-TW',
+      'zh-TW-u-nu-latn',
+      'zh-Hant-HK',
+      'zh-HK',
+      'zh-MO',
+      'zh-Hant',
+    ];
     const hans = ['zh-Hans-CN', 'zh-CN', 'zh-Hans-HK', 'zh-SG', 'zh'];
     expect(read(hant)).toEqual(regions.map(() => hant.map(() => '繁')));
     expect(read(hans)).toEqual(regions.map(() => hans.map(() => '简')));
+  });
+
+  it('takes the region, else the text for all of them, else English', () => {
+    const text = { de: 'Hallo', 'zh-CN': '中', 'zh-Hans': '简', en: 'Hello' };
+    expect(announcementText(text, ['zh-Hans-CN'])).toBe('中');
+    expect(announcementText(text, ['zh-SG'])).toBe('简');
+    expect(announcementText({ ...text, 'zh-SG': '新' }, ['zh-Hans-SG'])).toBe(
+      '新',
+    );
+    expect(announcementText(text, ['fr'])).toBe('Hello');
   });
 
   it('does not depend on the order of the keys', () => {

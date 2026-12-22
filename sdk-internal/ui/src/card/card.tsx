@@ -590,10 +590,16 @@ export function Markdown(props: MarkdownProps): JSX.Element {
  * width to draw the text in. */
 const MAX_DOCUMENT_DEPTH = 16;
 
-/** The blocks of a document that is shown whatever it holds; `null` when
- * they would leave it blank or are nested past drawing. */
+/** The blocks of a document that is shown whatever it holds; `null` when it
+ * cannot be read, or they would leave it blank or are nested past drawing. */
 function documentBlocks(source: string): ContentNode[] | null {
-  const blocks = markdownToBlocks(source);
+  let blocks: ContentNode[];
+  try {
+    blocks = markdownToBlocks(source);
+  } catch {
+    // The platform's reader fails on some texts (`- <!--`, then `1. a`).
+    return null;
+  }
   let words = false;
   let level = blocks;
   for (let depth = 0; level.length > 0; depth++) {

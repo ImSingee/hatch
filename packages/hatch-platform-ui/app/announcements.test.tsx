@@ -161,6 +161,9 @@ test('speaks the language the signed-in user picked, over the device one', async
   });
   await app.host.send(CHANGED, { announcements: [SECURITY] });
   await app.waitFor('label:请立即更新 Hatch');
+  // Signed out, it follows the device again.
+  await app.host.send('hatch.host.session.changed', null);
+  await app.waitFor('label:Update Hatch now');
 });
 
 test('takes the first of the preferred languages it has', async () => {
@@ -311,6 +314,11 @@ test('draws every body the protocol allows, or its source, and never nothing', a
       shows: '[news]: https://news.example.test/',
     },
     'a rule alone': { body: '***', shows: '***' },
+    // The platform's reader throws on this one.
+    'a comment between two kinds of list': {
+      body: '- <!-- old\n1. Update now',
+      shows: '1. Update now',
+    },
   };
   for (const [name, { body, shows }] of Object.entries(bodies)) {
     const app = await reading([announced(body)]);
