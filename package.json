@@ -15,6 +15,7 @@
     "platform-ui:push-opened": "tsx packages/hatch-platform-ui/scripts/dev-push-opened.ts",
     "platform-ui:link-open": "tsx packages/hatch-platform-ui/scripts/dev-link-open.ts",
     "platform-ui:fold": "tsx packages/hatch-platform-ui/scripts/dev-fold.ts",
+    "platform-ui:announcements": "tsx packages/hatch-platform-ui/scripts/dev-announcements.ts",
     "nshpkg:build": "cargo build --locked --release --manifest-path packages/hatch-nshpkg/Cargo.toml --target-dir packages/hatch-nshpkg/target && mkdir -p bin && cp packages/hatch-nshpkg/target/release/hatch-nshpkg bin/hatch-nshpkg",
     "tailscale:test": "cd packages/tailscale && go test ./...",
     "dev": "pnpm hatch-sdk:build && pnpm build:cli && concurrently --kill-others --names platform,runner --prefix-colors blue,magenta \"pnpm dev:platform:watch\" \"pnpm dev:runner:watch\"",

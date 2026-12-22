@@ -20,6 +20,8 @@ kotlin {
 dependencies {
     api project(':hatch-app-core')
     api 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2'
+    // Ed25519 for the central server's answers: Android itself has it from API 33.
+    implementation 'com.google.crypto.tink:tink-android:1.24.0'
     compileOnly 'org.json:json:20231013'
     testImplementation 'org.json:json:20231013'
     testImplementation 'org.jetbrains.kotlin:kotlin-test-junit'
@@ -38,6 +40,7 @@ tasks.named('test') {
     inputs.files(
         repo.resolve('packages/hatch-platform-ui/app/host/contract.ts').toFile(),
         repo.resolve('packages/hatch-platform-ui/origin-vectors.json').toFile(),
+        repo.resolve('packages/hatch-platform-ui/announcement-vectors.json').toFile(),
         repo.resolve('packages/hatch-platform-api/deep-link-vectors.json').toFile(),
         platformUi.resolve('capabilities.json').toFile(),
     ).withPropertyName('platformUiContract').withPathSensitivity(PathSensitivity.NAME_ONLY)

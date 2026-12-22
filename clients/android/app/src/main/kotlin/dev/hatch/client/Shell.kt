@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -20,9 +21,13 @@ import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
 import dev.hatch.shell.WaitingAlert
 import dev.hatch.shell.WidgetWebDataOwner
+import dev.hatch.shell.AnnouncementClient
+import dev.hatch.shell.AnnouncementFeed
 import dev.hatch.shell.AppPackages
 import dev.hatch.shell.BlockingHttp
 import dev.hatch.shell.CallScope
+import dev.hatch.shell.CentralServer
+import dev.hatch.shell.FileAnnouncementStore
 import dev.hatch.shell.HatchLinks
 import dev.hatch.shell.HostCall
 import dev.hatch.shell.HostContract
@@ -77,6 +82,29 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             // Plain http on loopback in development builds only.
             allowLoopbackHttp = BuildConfig.DEBUG,
         )
+
+    /** The central server's announcements, for every engine; null in a build without one. */
+    val announcements: AnnouncementFeed? =
+        CentralServer.of(
+                BuildConfig.CENTRAL_SERVER_URL,
+                BuildConfig.CENTRAL_SERVER_KEYS.split(' ').filter { it.isNotEmpty() },
+                allowLoopbackHttp = BuildConfig.DEBUG,
+            )
+            ?.let { server ->
+                AnnouncementFeed(
+                    server,
+                    AnnouncementClient(
+                        "android",
+                        BuildConfig.VERSION_NAME,
+                        BuildConfig.VERSION_CODE.toString(),
+                        BuildConfig.RELEASE_CHANNEL,
+                        Build.VERSION.RELEASE,
+                    ),
+                    BlockingHttp(transport, network),
+                    FileAnnouncementStore(File(app.noBackupFilesDir, "announcements.json")),
+                    scope,
+                )
+            }
     private val localNetwork = LocalNetwork()
     private val main = Handler(Looper.getMainLooper())
 
@@ -138,6 +166,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     init {
         instances.delegate = this
+        announcements?.onChange = { engine?.host?.announcementsChanged(it) }
+        announcements?.onFailure = { Log.w(TAG, "announcements: $it") }
         connectivity?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
@@ -155,10 +185,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 private var launched = false
 
                 override fun onStart(owner: LifecycleOwner) {
+                    announcements?.setActive(true)
                     if (launched) enteredForeground() else launched = true
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
+                    announcements?.setActive(false)
                     engine?.appActive(false)
                 }
             }

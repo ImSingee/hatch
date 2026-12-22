@@ -315,9 +315,13 @@ function paragraph(children: readonly ContentChild[]): JSX.Element {
 
 /** Content of a flow part (a list item, quote or callout). */
 function renderFlow(children: readonly ContentChild[]): JSX.Element {
-  return children.every(isInline)
-    ? renderInline(children)
-    : renderBlocks(children);
+  return children.every(isInline) ? (
+    renderInline(children)
+  ) : (
+    // One view: a nested list's element is a function, which the part would
+    // take for text and set everything in one line.
+    <View class="gap-1.5">{renderBlocks(children)}</View>
+  );
 }
 
 function parts(node: ContentNode, type: string): ContentNode[] {
@@ -580,6 +584,52 @@ export function Markdown(props: MarkdownProps): JSX.Element {
     }
   };
   return <View class="gap-2.5">{renderBlocks(blocks())}</View>;
+}
+
+/** Blocks in each other past this (8 lists, 16 quotes) leave a phone no
+ * width to draw the text in. */
+const MAX_DOCUMENT_DEPTH = 16;
+
+/** The blocks of a document that is shown whatever it holds; `null` when it
+ * cannot be read, or they would leave it blank or are nested past drawing. */
+function documentBlocks(source: string): ContentNode[] | null {
+  let blocks: ContentNode[];
+  try {
+    blocks = markdownToBlocks(source);
+  } catch {
+    // The platform's reader fails on some texts (`- <!--`, then `1. a`).
+    return null;
+  }
+  let words = false;
+  let level = blocks;
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth === MAX_DOCUMENT_DEPTH) return null;
+    const children = level.flatMap(nodeChildren);
+    words ||= children.some(
+      (child) => typeof child === 'string' && child.trim() !== '',
+    );
+    level = children.filter(isNode);
+  }
+  return words ? blocks : null;
+}
+
+/** Markdown on its own, without a card's frame around it: level with the
+ * text beside it. Unlike a card's it has none of the card's limits, and
+ * where it cannot be drawn its source shows: never nothing. For a shell UI
+ * (`@hatch/ui/surfaces`), not for Apps. */
+export function MarkdownDocument(
+  props: MarkdownProps & Pick<CardAnswerProps, 'onLinkPress'>,
+): JSX.Element {
+  const drawn = () => {
+    const source = props.children ?? '';
+    const blocks = documentBlocks(source);
+    return blocks ? renderBlocks(blocks) : <Text>{source}</Text>;
+  };
+  return (
+    <CardFrame onLinkPress={props.onLinkPress} compiled={null} framed={false}>
+      {drawn()}
+    </CardFrame>
+  );
 }
 
 /** Compiles card markup or a tree as the platform does: the tree and its

@@ -94,6 +94,8 @@ enum class Capability(val wire: String) {
     Window("window"),
     /** 1.8: `url.open` takes the mode `download`. */
     Downloads("downloads"),
+    /** 1.9: the host sends `hatch.host.announcements.changed` with the central server's announcements. */
+    Announcements("announcements"),
 }
 
 /**
@@ -150,6 +152,8 @@ enum class HostEvent(val wire: String) {
     SignInEnded("hatch.host.signIn.ended"),
     /** 1.7: where the display folds across the engine ([WindowFolds]). */
     WindowChanged("hatch.host.window.changed"),
+    /** 1.9: the announcements to show now ([AnnouncementFeed]). */
+    AnnouncementsChanged("hatch.host.announcements.changed"),
     /** `@hatch/ui`'s theme event, as every App gets it. */
     Theme("hatch.theme"),
 }

@@ -1024,12 +1024,116 @@ test("downloads an App's source and repository where the host saves files", asyn
   await app.press('text:Source code');
   await app.press('text:Git repository');
   await app.waitUntil(() => calls(app, 'url.open').length === 2);
-  const id = calls(app, 'url.open')[0].data as { url: string };
   expect(calls(app, 'url.open').map((call) => call.data)).toEqual([
-    { url: id.url.replace(/mode=.*/, 'mode=source'), mode: 'download' },
-    { url: id.url.replace(/mode=.*/, 'mode=repo'), mode: 'download' },
+    { url: `${ORIGIN}/api/app/a2/download?mode=source`, mode: 'download' },
+    { url: `${ORIGIN}/api/app/a2/download?mode=repo`, mode: 'download' },
   ]);
-  expect(id.url).toMatch(
-    new RegExp(`^${ORIGIN}/api/app/[^/]+/download\\?mode=source$`),
-  );
+});
+
+const ANNOUNCED = {
+  announcements: [
+    {
+      id: 'security',
+      severity: 'critical',
+      title: { en: 'Update Hatch now' },
+      body: { en: 'This version has a problem.' },
+      actions: [],
+    },
+  ],
+};
+const STRIP = 'label:Update Hatch now';
+
+/** Apps in a window of this size, on a host with announcements (1.9). */
+async function announcing(width: number, height: number): Promise<App> {
+  let sessions = 0;
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width,
+    height,
+    safeArea: { top: 47, bottom: 34 },
+    network: network(),
+    host: host(
+      ['apps.open', 'apps.attach', 'apps.close', 'window', 'announcements'],
+      {
+        'hatch.host.apps.open': () => ({
+          sessionId: `s${++sessions}`,
+          presentation: 'embedded',
+        }),
+        'hatch.host.apps.attach': { attached: true },
+        'hatch.host.apps.close': null,
+      },
+    ),
+  });
+  await app.waitFor('label:Apps');
+  await app.press('label:Apps');
+  await app.waitFor('text:Seed swap');
+  return app;
+}
+const announce = (app: App, event: unknown = ANNOUNCED) =>
+  app.host.send('hatch.host.announcements.changed', event);
+
+test('shows no announcement over an open App, and shows it again on leaving the App', async () => {
+  const app = await announcing(390, 844);
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  const place = () => app.layout(`id:${attached(app, 's1')[0]}`);
+  const before = place();
+  await announce(app);
+  await app.press('label:Agent');
+  await app.waitFor(STRIP);
+  await app.press('label:Apps');
+  await app.waitUntil(() => !app.shows(STRIP));
+  // The App has all the room it had, in the view it had.
+  expect(place()).toEqual(before);
+  expect(attached(app, 's1').length).toBe(1);
+  await app.press('label:Apps');
+  await app.press('label:Back');
+  await app.waitFor(STRIP);
+  expect(app.shows('text:Harvest log')).toBe(true);
+});
+
+test('keeps an announcement in the part beside an App', async () => {
+  const app = await announcing(1180, 820);
+  await announce(app);
+  await app.waitFor(STRIP);
+  // Without an App it goes across the window.
+  expect(app.layout(STRIP)!.width).toBe(1180);
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  const view = () => app.layout(`id:${attached(app, 's1')[0]}`)!;
+  await app.waitUntil(() => app.layout(STRIP)!.width < 1180);
+  const strip = app.layout(STRIP)!;
+  expect(strip.x + strip.width).toBeLessThanOrEqual(view().x);
+  // The list starts below it, the App where it does without one.
+  const list = () => app.layout('text:Harvest log')!.y;
+  const [withIt, app1] = [list(), view()];
+  await announce(app, { announcements: [] });
+  await app.waitUntil(() => !app.shows(STRIP));
+  expect(view()).toEqual(app1);
+  expect(withIt - list()).toBe(strip.y + strip.height);
+
+  // The same for an App beside the sections.
+  await app.press('label:Desk');
+  await app.press('label:Apps');
+  await app.longPress('text:Harvest log');
+  await app.press('label:Open beside');
+  await app.waitUntil(() => attached(app, 's2').length === 1);
+  await app.press('label:Agent');
+  const beside = () => app.layout(`id:${attached(app, 's2')[0]}`)!;
+  const place = beside();
+  await announce(app);
+  await app.waitFor(STRIP);
+  const over = app.layout(STRIP)!;
+  expect(over.x + over.width).toBeLessThanOrEqual(place.x);
+  expect(beside()).toEqual(place);
+});
+
+test('keeps an announcement on one side of a fold', async () => {
+  const app = await announcing(785, 900);
+  await app.host.send('hatch.host.window.changed', fold(382, 20));
+  await announce(app);
+  await app.waitFor(STRIP);
+  await app.waitUntil(() => app.layout(STRIP)!.width < 785);
+  const strip = app.layout(STRIP)!;
+  expect(strip.x + strip.width).toBeLessThanOrEqual(382);
 });

@@ -142,6 +142,37 @@ class PlatformEngineHostTest {
         assertTrue("hatch.host.window.changed" !in events.names())
     }
 
+    /**
+     * A build without a central server lists no `announcements`; one with it
+     * lists them to the picker too and tells every engine that reads them,
+     * at its `hello`, what to show.
+     */
+    @Test
+    fun listsAnnouncementsOnlyWithACentralServer() = runTest {
+        setUp()
+        val server = CentralServer.of("https://central.example", listOf("A".repeat(43) + "="), allowLoopbackHttp = false)!!
+        val store =
+            object : AnnouncementStore {
+                override fun load(): String? = null
+
+                override fun save(data: String) = Unit
+            }
+        val feed = AnnouncementFeed(server, AnnouncementClient("android", "1.0", "1", "stable", "15"), FakeHttp { null }, store, this)
+        for (role in listOf(Role.Picker, Role.SignedIn(origin))) {
+            for (announcements in listOf(null, feed)) {
+                for (minor in listOf(8, 9)) {
+                    events.sent.clear()
+                    val engine =
+                        PlatformEngineHost(role, instances, InstanceClient(http), events, services, "1.0", this, announcements)
+                    val hello = engine.obj(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to minor)))
+                    assertEquals(announcements != null, "announcements" in (hello["capabilities"] as List<*>))
+                    assertEquals(announcements != null && minor == 9, "hatch.host.announcements.changed" in events.names())
+                    engine.stop()
+                }
+            }
+        }
+    }
+
     @Test
     fun aSignInDiesWithThePickerThatBeganIt() = runTest {
         setUp()

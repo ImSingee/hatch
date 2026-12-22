@@ -11,6 +11,7 @@ import {
   HOST_CONTRACT_MINOR,
   HOST_EVENTS,
   HostContractError,
+  readAnnouncementsChanged,
   readAppsAttach,
   readAppsClosed,
   readAppsNavigate,
@@ -249,6 +250,21 @@ export async function connectHost(): Promise<HostApi> {
         },
       }
     : null;
+  const announcements: HostApi['announcements'] = can('announcements')
+    ? {
+        onChanged(listener) {
+          return host.on(HOST_EVENTS.announcementsChanged, (payload) => {
+            try {
+              listener(readAnnouncementsChanged(payload));
+            } catch (error) {
+              console.warn(
+                `platform-ui: ignored a change of announcements: ${String(error)}`,
+              );
+            }
+          });
+        },
+      }
+    : null;
   const call = async (name: string, request: unknown) =>
     host.call(name, request, { timeout: INSTANCE_CALL_TIMEOUT_MS });
   const instances: HostApi['instances'] = can('instances')
@@ -310,6 +326,7 @@ export async function connectHost(): Promise<HostApi> {
     push,
     links,
     window,
+    announcements,
     instances,
     chooseInstance: can('instances.choose')
       ? async () =>

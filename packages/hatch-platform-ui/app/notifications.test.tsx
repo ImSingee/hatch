@@ -824,6 +824,35 @@ test('marks read only once a new notification below has shown', async () => {
   });
 });
 
+test('marks nothing read while the app is not in use', async () => {
+  const server = instance(2);
+  const app = await openNotifications(server);
+  await app.waitUntil(() => server.rpc('MarkNotificationsRead').length === 1);
+  await app.setLifecycle('inactive');
+  server.items.push({
+    ...GARDEN,
+    id: 'n5',
+    kind: 'harvest',
+    kindName: 'Harvest',
+    format: 'text',
+    title: 'Harvest n5',
+    occurredAt: at(10),
+    activityAt: at(10),
+    status: 'delivered',
+    revision: 1,
+    replyRound: 1,
+  });
+  server.events.push(
+    JSON.stringify({ type: 'notification.created', notificationId: 'n5' }),
+  );
+  await app.wait(40_000);
+  await app.waitUntil(() => server.rpc('ListNotifications').length >= 2);
+  await app.wait(2_000);
+  expect(server.rpc('MarkNotificationsRead')).toHaveLength(1);
+  await app.setLifecycle('active');
+  await app.waitUntil(() => server.rpc('MarkNotificationsRead').length === 2);
+});
+
 test('marks the stream read once the newest has shown for a moment', async () => {
   const server = instance(2);
   const app = await openNotifications(server);
