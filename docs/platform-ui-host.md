@@ -941,15 +941,16 @@ instance, or removing it, stops its downloads without a word.
 
 The UI offers a chat's files (a button per file on the message) and, in an
 App's details, its source and its Git repository. Without the capability a
-message only names its files and the details offer no download.
+message only names its files and the details offer no download, as before
+1.8. The iOS and Android hosts do not list it.
 
 What a web App's page downloads (`<a download>`, or an answer that is an
 attachment or that the page cannot show) ends in the same folder by the same
 rules. The page may save what it made itself (`blob:`, `data:`) and the
 instance's files; a link to another site opens in the browser. A plain link
 to the App's backend (`/api/app/…`) saves a file, says when the instance
-refused it, and otherwise leaves the page as it is. Such a download goes on after the App
-closes. An App whose page has not shown yet downloads nothing.
+refused it, and otherwise leaves the page as it is. Such a download goes on
+after the App closes. An App whose page has not shown yet downloads nothing.
 
 #### Folds: `hatch.host.window.changed` (1.7)
 

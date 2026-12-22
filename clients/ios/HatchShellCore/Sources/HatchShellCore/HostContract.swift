@@ -111,6 +111,8 @@ public enum HostContract {
         /// 1.7: the host sends `hatch.host.window.changed` with the display's
         /// folds, once after `hello` and on every change.
         case window
+        /// 1.8: `url.open` takes the mode `download`.
+        case downloads
     }
 
     /// What started an engine. Only the host's own record of it decides
@@ -135,7 +137,7 @@ public enum HostContract {
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
                 (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.theme, .picker),
-                (.cameraCapture, .picker), (.links, .picker):
+                (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker):
                 return false
             default: return true
             }
