@@ -89,3 +89,17 @@ for (const platform of ['ios', 'android', 'web'] as const) {
       inside(app, `text:${name}`, `label:${name}`);
   });
 }
+
+test("large text starts above iOS's largest size without its accessibility sizes", async () => {
+  const under = async (fontScale: number) => {
+    const app = await open('./main.tsx', {
+      platform: 'ios',
+      ...PHONE,
+      fontScale,
+    });
+    const title = box(app, 'text:Language');
+    return box(app, 'text:Same as this device').y >= title.y + title.height;
+  };
+  expect(await under(23 / 17)).toBe(false);
+  expect(await under(28 / 17)).toBe(true);
+});
