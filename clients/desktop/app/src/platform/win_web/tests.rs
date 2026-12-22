@@ -53,14 +53,6 @@ impl Instance {
             page: format!("{origin}/app/plants/embed/{page}"),
         }
     }
-
-    fn asked(&self, path: &str) -> usize {
-        let heard = self.heard.lock().unwrap();
-        heard
-            .iter()
-            .filter(|(line, ..)| line.contains(path))
-            .count()
-    }
 }
 
 fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
