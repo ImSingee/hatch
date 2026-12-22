@@ -1836,7 +1836,8 @@ before it shows the UI:
 2. In the background it fetches the trust list and asks with
    `description_only: true`, within a short budget of its own (about
    5 seconds; the cores' 30-second request timeout is a ceiling, not the
-   budget). It applies the trust list first. If the new list refuses the
+   budget). The budget is for the instance's answers: a wait for an App's
+   open that asks for the trust list first comes on top. It applies the trust list first. If the new list refuses the
    running or cached package, it acts on the revocation (below) and asks
    for the description again, so that a package the instance re-signed
    after a rotation is downloaded even when the first description still
@@ -1854,8 +1855,9 @@ list, mid-session or not: a revoked package must not keep the user's
 session token. The host drops the cached package and starts the built-in
 copy, or a newly verified package. This is the one change that does not
 wait for a safe point. A revoked package can therefore run from a start
-until the background trust fetch lands, within the budget above while the
-instance is reachable. A trust fetch that fails is retried while the engine
+until the background trust fetch lands: while the instance is reachable,
+within the budget above plus the time an App's open under way takes to
+fetch and apply the list first. A trust fetch that fails is retried while the engine
 runs, 5 seconds after the failure and then at most a minute apart, and at
 once when the host sees the network come back or the app return to the
 foreground. So once the instance is reachable again, a revoked package runs

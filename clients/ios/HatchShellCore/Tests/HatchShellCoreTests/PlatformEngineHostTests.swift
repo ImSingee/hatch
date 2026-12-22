@@ -387,7 +387,6 @@ final class PlatformEngineHostTests: XCTestCase {
             while lock.withLock({ held.count <= index }) { await Task.yield() }
             let read = lock.withLock { held[index] }
             read.resume(returning: primary.map { json(200, ["theme": PlatformEngineHostTests.theme($0)]) })
-            try? await Task.sleep(nanoseconds: 50_000_000)
         }
     }
 
@@ -404,14 +403,20 @@ final class PlatformEngineHostTests: XCTestCase {
         }
         /// Asks for the theme, then has it change before the answer came.
         func getAcrossAChange() async throws -> Task<String?, Error> {
-            let get = Task { primary(try await engine.answer(.themeGet, nil)) }
-            try await Task.sleep(nanoseconds: 50_000_000)
+            var asked = false
+            let get = Task {
+                asked = true
+                return primary(try await engine.answer(.themeGet, nil))
+            }
+            // The engine shares this test's actor: it has the call by then.
+            while !asked { await Task.yield() }
             _ = try await engine.answer(.themeChanged, nil)
             return get
         }
         engine.start()
         let first = try await getAcrossAChange()
         await themes.answer(1, primary: "#222222")
+        for _ in 0..<1000 where events.sent.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
         await themes.answer(0, primary: "#111111")
         let newest = try await first.value
         XCTAssertEqual(newest, "#222222")

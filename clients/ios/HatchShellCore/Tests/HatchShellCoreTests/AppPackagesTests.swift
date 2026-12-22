@@ -162,6 +162,25 @@ final class AppPackagesTests: XCTestCase {
         XCTAssertEqual(others.flatMap(\.calls).filter { $0 == "trust" }.count, 1)
     }
 
+    func testARefreshCancelledJustBeforeItsTurnAsksNothingAndPassesTheTurnOn() async throws {
+        let trust: InstanceTrust = trust
+        let material = try await source.runtimeTrust()
+        var asked: [String] = []
+        var waiting: Task<Void, Error>?
+        try await trust.refresh({ material }) { _ in
+            waiting = Task { try await trust.refresh({ asked.append("cancelled"); return material }) { _ in } }
+            for _ in 0..<50 { await Task.yield() }
+            // Its turn comes before the cancellation could take it out of the line.
+            waiting?.cancel()
+        }
+        do {
+            try await waiting?.value
+            XCTFail("a cancelled refresh went on")
+        } catch is CancellationError {}
+        try await trust.refresh({ asked.append("next"); return material }) { _ in }
+        XCTAssertEqual(asked, ["next"])
+    }
+
     func testAnAppIdFromTheInstanceNeverBecomesAPathOutsideTheCache() async throws {
         // Something beside the cache that a prune must not reach.
         let victim = root.appendingPathComponent("victim")

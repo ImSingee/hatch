@@ -99,6 +99,8 @@ public final class InstanceTrust {
         let earlier = requests
         try await takeRefresh()
         defer { endRefresh() }
+        // Cancelled as its turn came: too late for `leaveRefresh`.
+        try Task.checkCancellation()
         if let answer, answer.request > earlier { return try await use(answer.material) }
         requests += 1
         let material = try await fetch()
