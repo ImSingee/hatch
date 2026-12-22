@@ -381,6 +381,15 @@ mod tests {
         }
     }
 
+    /// Waits until the system lists two, one of them `tag`'s.
+    fn shows(toasts: &Toasts, tag: &Tag) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !listed(toasts, 2).iter().any(|(_, listed)| listed == tag) {
+            assert!(Instant::now() < end, "the newer version does not show");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     #[test]
     fn a_toast_shows_hears_a_press_and_leaves() {
         let id = format!("app.hatch.desktop.test.{}", std::process::id());
@@ -394,11 +403,7 @@ mod tests {
         let mut newer = first.clone();
         newer.tag.position.at = "2026-12-22T01:00:00.000Z".into();
         toasts.show(newer.clone());
-        let end = Instant::now() + Duration::from_secs(20);
-        while !listed(&toasts, 2).iter().any(|(_, tag)| *tag == newer.tag) {
-            assert!(Instant::now() < end, "the newer version does not show");
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        shows(&toasts, &newer.tag);
 
         // As the system tells a press, in this run or a later one.
         let launch = serde_json::to_string(&second.tag).unwrap();
@@ -418,6 +423,17 @@ mod tests {
             origin: first.tag.origin.clone(),
             position: first.tag.position.clone(),
         });
+        assert_eq!(listed(&toasts, 2).len(), 2);
+        // The same as the next version is sent: the system may still list
+        // the one before.
+        let read = newer.tag.position.clone();
+        newer.tag.position.at = "2026-12-22T02:00:00.000Z".into();
+        toasts.show(newer.clone());
+        toasts.withdraw(&Withdraw::ReadThrough {
+            origin: first.tag.origin.clone(),
+            position: read,
+        });
+        shows(&toasts, &newer.tag);
         assert_eq!(listed(&toasts, 2).len(), 2);
         toasts.withdraw(&Withdraw::These {
             origin: second.tag.origin.clone(),
