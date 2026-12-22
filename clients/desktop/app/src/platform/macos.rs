@@ -143,7 +143,7 @@ pub fn ask(question: Question, answer: Agreed) {
 }
 
 /// Shows the window, wherever it was: closed, or in the Dock.
-fn show_window() {
+pub(super) fn show_window() {
     if let Some(window) = window() {
         if window.isMiniaturized() {
             window.deminiaturize(None);
@@ -555,6 +555,8 @@ pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
     window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
     watch_network(host.clone());
+    // Before the app finishes launching: a press may be what started it.
+    super::macos_notices::listen(host.clone());
 
     let center = NSNotificationCenter::defaultCenter();
     // Back in the foreground: check the session ("The session").

@@ -12,6 +12,7 @@
 mod downloads;
 mod links;
 mod menu;
+mod notifications;
 pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
@@ -24,12 +25,13 @@ use crate::apps::{
 use crate::contract::*;
 use crate::downloads::Folders;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
+use crate::notices::{Followed, Notice, Withdraw};
 use crate::origin::instance_origin;
 use crate::store::{InstanceStore, Session};
 use crate::ui_package::PackageInfo;
 use crate::ui_packages::{ChosenPackage, InstanceSource, PlatformUiPackages, Refreshed};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
@@ -117,6 +119,15 @@ pub trait Shell: Send + Sync + 'static {
     /// A download is in the Downloads folder, as `file`: the system hears of
     /// it, as of a browser's.
     fn downloaded(&self, file: &Path);
+    /// Shows `notice` in the system's notifications, in place of one of the
+    /// same notification, asking the user's permission if nobody did yet. A
+    /// press of it comes back as [`Host::notice_pressed`], also in a later
+    /// run. Called, as [`Self::withdraw`] is, in the order of the changes
+    /// while the host holds its state: it must not call the host back.
+    fn notify(&self, notice: Notice);
+    /// Takes away the notices `which` names, those of earlier runs and
+    /// those that still wait for the permission included.
+    fn withdraw(&self, which: Withdraw);
 }
 
 /// The answer to a call: a value, or a refusal with its message.
@@ -148,6 +159,9 @@ pub struct HostInfo {
     pub platform: String,
     /// Whether the system hands this app `hatch:` links (contract 1.6).
     pub links: bool,
+    /// Whether [`Shell::notify`] shows anything: the host then follows the
+    /// signed-in instance's notifications.
+    pub notifications: bool,
 }
 
 /// A cancellation a sleeping task wakes up for.
@@ -227,6 +241,13 @@ struct State {
     files: downloads::Running,
     /// The checks of the signed-in engine's package and trust.
     checks: Option<Arc<Checks>>,
+    /// The signed-in engine's follower of the notifications.
+    follower: Option<Arc<Checks>>,
+    /// What was shown of each instance's notifications, by origin, while
+    /// the user stays signed in there.
+    followed: HashMap<String, Followed>,
+    /// [`notifications::SETTLE`], shorter in tests.
+    settle: Duration,
     /// The App sessions of the signed-in engine, once it opened one.
     apps: Option<(EngineId, Arc<AppSessions>)>,
     /// The instance a sign-out is under way for: until it forgot the
@@ -322,6 +343,9 @@ impl<S: Shell> Host<S> {
                 opens: links::Opens::default(),
                 files: downloads::Running::default(),
                 checks: None,
+                follower: None,
+                followed: HashMap::new(),
+                settle: notifications::SETTLE,
                 apps: None,
                 signing_out: None,
                 sign_out_deadline: SIGN_OUT_DEADLINE,
@@ -460,7 +484,10 @@ impl<S: Shell> Host<S> {
                 (Some(storage), Some(packages)) => packages.cache.choose(storage),
                 _ => None,
             };
-            if let Some(checks) = state.checks.take() {
+            for checks in [state.checks.take(), state.follower.take()]
+                .into_iter()
+                .flatten()
+            {
                 checks.cancel.cancel();
             }
             // Every App session ends with the engine that opened them.
@@ -489,6 +516,9 @@ impl<S: Shell> Host<S> {
                 storage: storage.clone(),
                 package: package.clone(),
             });
+            if let Role::SignedIn { origin } = &role {
+                self.follow_notifications(state, id, origin);
+            }
             if let (Role::SignedIn { origin }, Some(storage), Some(packages)) =
                 (role, storage, &self.packages)
             {
@@ -868,6 +898,7 @@ impl<S: Shell> Host<S> {
                 return;
             }
             state.refused.push(token.to_owned());
+            self.forget_notices(&mut state, origin);
         }
         log::warn!("hatch: {origin} refused the session; showing the picker");
         // The engine hears its session ended, then gives way to the picker:
@@ -880,9 +911,7 @@ impl<S: Shell> Host<S> {
     /// rather than at their next retry, so a revocation applies as soon as
     /// the instance can be reached ("Revocation"). Any thread.
     pub fn network_changed(&self) {
-        if let Some(checks) = &self.state().checks {
-            checks.nudge.notify_one();
-        }
+        self.state().nudge();
     }
 
     /// Checks the signed-in session when the app comes back to the
@@ -892,10 +921,9 @@ impl<S: Shell> Host<S> {
             let mut state = self.state();
             // A list write that failed is tried again.
             state.store.flush();
-            // So are the package and trust checks.
-            if let Some(checks) = &state.checks {
-                checks.nudge.notify_one();
-            }
+            // So are the package and trust checks, and a lost connection to
+            // the platform events.
+            state.nudge();
         }
         self.check_session();
         self.refresh_theme();
@@ -953,6 +981,7 @@ impl<S: Shell> Host<S> {
                 return;
             }
             state.signing_out = Some(origin.clone());
+            self.forget_notices(&mut state, &origin);
             state.apps.take().map(|(_, sessions)| sessions)
         };
         self.stop_downloads(&origin);
@@ -1396,6 +1425,7 @@ impl<S: Shell> Host<S> {
             if state.theme.as_ref().is_some_and(|(o, _, _)| *o == origin) {
                 state.theme = None;
             }
+            self.forget_notices(&mut state, &origin);
             (token, storage)
         };
         self.stop_downloads(&origin);

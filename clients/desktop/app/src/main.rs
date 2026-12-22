@@ -108,6 +108,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         version: version.into(),
         platform: platform::NAME.into(),
         links: platform::LINKS,
+        notifications: platform::notifications(),
     };
     // About 5 seconds for the description and the trust material
     // ("Starting it"): the UI never waits for them.

@@ -32,6 +32,10 @@ const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// The longest answer read from a call that expects a small JSON body.
 const MAX_SMALL_BODY: usize = 1024 * 1024;
+/// The longest page of notifications, with what each says.
+const MAX_NOTIFICATIONS: usize = 8 * 1024 * 1024;
+/// A connection to the platform events is replaced after a day.
+const EVENTS_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 /// The longest answer read from a unary call: one App's description alone
 /// can pass 1 MiB (every host takes this much).
 const MAX_ANSWER: usize = 32 * 1024 * 1024;
@@ -197,16 +201,21 @@ fn rpc_url(origin: &str, method: &str) -> String {
 /// An answer's body, read piece by piece; `None` once it passes
 /// [`MAX_SMALL_BODY`] (stopping there, whatever length it gave or did not
 /// give) or fails.
-async fn small_body(mut response: reqwest::Response) -> Option<Vec<u8>> {
+async fn small_body(response: reqwest::Response) -> Option<Vec<u8>> {
+    body(response, MAX_SMALL_BODY).await
+}
+
+/// [`small_body`] with its own limit.
+async fn body(mut response: reqwest::Response, max: usize) -> Option<Vec<u8>> {
     if response
         .content_length()
-        .is_some_and(|length| length > MAX_SMALL_BODY as u64)
+        .is_some_and(|length| length > max as u64)
     {
         return None;
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.ok()? {
-        if body.len() + chunk.len() > MAX_SMALL_BODY {
+        if body.len() + chunk.len() > max {
             return None;
         }
         body.extend_from_slice(&chunk);
@@ -374,6 +383,80 @@ impl Instances {
         let status = response.status().as_u16();
         let body = small_json(response).await;
         read_poll(status, &body)
+    }
+
+    /// The instance's platform events (`/api/events`), as they come: the
+    /// caller watches over a connection that went quiet.
+    pub async fn events(&self, session: &Session) -> Result<reqwest::Response, StatusError> {
+        let request = self
+            .client(&session.origin)
+            .get(format!("{}/api/events", session.origin))
+            .header("accept", "text/event-stream")
+            .bearer_auth(&session.token)
+            .timeout(EVENTS_TIMEOUT)
+            .send();
+        let response = tokio::time::timeout(REQUEST_TIMEOUT, request)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or(StatusError::Unavailable)?;
+        match response.status().as_u16() {
+            200 => Ok(response),
+            401 => Err(StatusError::Unauthorized),
+            _ => Err(StatusError::Unavailable),
+        }
+    }
+
+    /// The newest `limit` notifications, the last pushed or edited first
+    /// (`NotificationService.ListNotifications`).
+    pub async fn notifications(
+        &self,
+        session: &Session,
+        limit: usize,
+    ) -> Result<Vec<Value>, StatusError> {
+        let answer = self
+            .notification_call(
+                session,
+                "ListNotifications",
+                json!({ "order": "activity", "limit": limit }),
+            )
+            .await?;
+        // An empty list is left out, as Connect does.
+        match answer.get("notifications") {
+            None => Ok(Vec::new()),
+            Some(Value::Array(items)) => Ok(items.clone()),
+            Some(_) => Err(StatusError::Unavailable),
+        }
+    }
+
+    /// How far the user has read (`NotificationService.GetNotificationReadState`).
+    pub async fn notifications_read(&self, session: &Session) -> Result<Value, StatusError> {
+        self.notification_call(session, "GetNotificationReadState", json!({}))
+            .await
+    }
+
+    async fn notification_call(
+        &self,
+        session: &Session,
+        method: &str,
+        request: Value,
+    ) -> Result<Value, StatusError> {
+        let method = format!("NotificationService/{method}");
+        let response = self
+            .connect(&session.origin, &method, Some(&session.token))
+            .body(request.to_string())
+            .send()
+            .await
+            .map_err(|_| StatusError::Unavailable)?;
+        match response.status().as_u16() {
+            200 => {}
+            401 => return Err(StatusError::Unauthorized),
+            _ => return Err(StatusError::Unavailable),
+        }
+        body(response, MAX_NOTIFICATIONS)
+            .await
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .ok_or(StatusError::Unavailable)
     }
 
     /// The user of `token`'s sign-in session (`AuthService.GetStatus`).

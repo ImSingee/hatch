@@ -37,8 +37,9 @@ struct Waiting {
 #[derive(Default)]
 pub(super) struct Opens {
     waiting: Option<Waiting>,
-    /// A link that came before the first engine started.
-    early: Option<Link>,
+    /// A link that came before the first engine started, and whether
+    /// another instance than shown asks first.
+    early: Option<(Link, bool)>,
     /// A dialog about a link shows: another one is not stacked on it.
     asking: bool,
 }
@@ -105,15 +106,21 @@ impl<S: Shell> Host<S> {
     /// A link that came before the first engine, once it started.
     pub(super) fn open_early(self: &Arc<Self>) {
         let early = self.state().opens.early.take();
-        if let Some(link) = early {
-            self.open(link);
+        if let Some((link, asks)) = early {
+            self.open_link_from(link, asks);
         }
     }
 
     pub(super) fn open(self: &Arc<Self>, link: Link) {
+        self.open_link_from(link, true);
+    }
+
+    /// Opens `link`; one for another instance than shown `asks` first,
+    /// unless it is the host's own word that the user means that one.
+    pub(super) fn open_link_from(self: &Arc<Self>, link: Link, asks: bool) {
         let mut state = self.state();
         if state.engine.is_none() {
-            state.opens.early = Some(link);
+            state.opens.early = Some((link, asks));
             return;
         }
         let shown = state.shown();
@@ -144,16 +151,24 @@ impl<S: Shell> Host<S> {
             self.not_signed_in(&origin);
             return;
         }
+        let title = format!("Open on {}?", name(&origin));
+        let host = self.clone();
+        let switch = move || {
+            let runtime = host.runtime.clone();
+            runtime.spawn_blocking(move || host.open_on(&origin, path));
+        };
+        if !asks {
+            switch();
+            return;
+        }
         let question = Question {
-            title: format!("Open on {}?", name(&origin)),
+            title,
             message: "This link is for another instance you're signed in to.".into(),
             accept: Some("Open".into()),
         };
-        let host = self.clone();
         self.ask(question, move |agreed| {
             if agreed {
-                let runtime = host.runtime.clone();
-                runtime.spawn_blocking(move || host.open_on(&origin, path));
+                switch();
             }
         });
     }

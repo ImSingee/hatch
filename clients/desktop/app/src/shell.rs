@@ -7,6 +7,7 @@ use crate::paths::Paths;
 use crate::platform;
 use hatch_desktop_core::contract::{HELLO, INSTANCES_LIST};
 use hatch_desktop_core::host::{Agreed, EngineId, EngineStart, Host, Question, Shell};
+use hatch_desktop_core::notices::{Notice, Withdraw};
 use nsh_engine::HostChannel;
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -140,5 +141,13 @@ impl Shell for DesktopShell {
 
     fn downloaded(&self, file: &std::path::Path) {
         platform::downloaded(file);
+    }
+
+    fn notify(&self, notice: Notice) {
+        platform::notify(notice);
+    }
+
+    fn withdraw(&self, which: Withdraw) {
+        platform::withdraw(which);
     }
 }

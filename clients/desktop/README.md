@@ -170,10 +170,15 @@ empties, and move to the user's Downloads folder once whole: numbered beside
 a file of the same name, never over it, and marked as coming from the
 network. A failure shows on the window. Windows lists no `downloads` yet.
 
+On macOS the signed-in instance's new notifications show in the system's while
+the app runs ("Notifications on the desktop" in `docs/platform-ui-host.md`).
+Only an app bundle can show them: `cargo run` follows none. Windows shows none
+yet.
+
 The macOS menu shows the instance's sections (`⌘1` Desk, `⌘2` Agent, `⌘3` All
 Apps, `⌘4` Notifications, `⌘,` Settings), switches instance, signs out and opens the instance on the web; without a signed-in
 instance those are disabled. Closing the window (`⌘W`) hides it and the app
 goes on, as the Tauri app does: `⌘0` or the Dock shows it again.
 
-Not yet: the capabilities of `hatch.native.*`, notifications, updates and
+Not yet: the capabilities of `hatch.native.*`, updates and
 announcements, and a release package (`scripts/bundle-macos.sh` builds a development app).
