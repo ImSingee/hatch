@@ -2,6 +2,7 @@
 //! module offers the same functions:
 //!
 //! - `NAME`: the platform `hello` names.
+//! - `os_version()`: the system's version, as the central server is told it.
 //! - `run(host, ended)`: makes the window, starts the first engine once it
 //!   shows ([`spawn_launch`]) and runs the UI thread until the app quits.
 //!   Then stops every engine and calls `ended`, once. macOS may end the

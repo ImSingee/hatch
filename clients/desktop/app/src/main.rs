@@ -20,6 +20,7 @@ mod paths;
 mod platform;
 mod shell;
 
+use hatch_desktop_core::announcements::{Announcements, CentralServer, Client};
 use hatch_desktop_core::downloads::Folders;
 use hatch_desktop_core::host::{Host, HostApps, HostInfo, START_TIMEOUT, UiPackages};
 use hatch_desktop_core::instance::Instances;
@@ -41,6 +42,11 @@ const PRODUCT: &str = "Hatch Desktop";
 /// says nothing about any.
 const CENTRAL_SERVER: Option<&str> = option_env!("HATCH_CENTRAL_SERVER_URL");
 const UPDATE_KEY: Option<&str> = option_env!("HATCH_UPDATE_PUBLIC_KEY");
+/// The keys the server signs its announcements with, and the channel it is
+/// told (`HATCH_CENTRAL_SERVER_KEYS`, `HATCH_RELEASE_CHANNEL`). Without a key
+/// the app asks for no announcements.
+const ANNOUNCEMENT_KEYS: Option<&str> = option_env!("HATCH_CENTRAL_SERVER_KEYS");
+const CHANNEL: Option<&str> = option_env!("HATCH_RELEASE_CHANNEL");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SMOKE_DEADLINE: Duration = Duration::from_secs(60);
 
@@ -85,10 +91,41 @@ fn updates(root: std::path::PathBuf) -> Result<Option<Updates>, String> {
     Updates::new(source, app, root)
 }
 
+/// The central server for the announcements, if the app was built with one
+/// and a key. Plain `http:` to this computer is a development build's.
+fn announcing_server() -> Result<Option<CentralServer>, String> {
+    CentralServer::new(
+        CENTRAL_SERVER.unwrap_or_default(),
+        ANNOUNCEMENT_KEYS.unwrap_or_default(),
+        cfg!(debug_assertions),
+    )
+}
+
+fn announcements(file: std::path::PathBuf) -> Result<Option<Announcements>, String> {
+    let client = Client {
+        name: platform::NAME,
+        version: VERSION,
+        // The app has no other build number (`CFBundleVersion`).
+        build: VERSION,
+        channel: CHANNEL.filter(|c| !c.is_empty()).unwrap_or("stable"),
+        os_version: &platform::os_version(),
+    };
+    let server = announcing_server()?;
+    Ok(server.map(|server| Announcements::new(server, &client, file)))
+}
+
 /// For `scripts/package-update-macos.sh`: an app released with a mistyped
 /// address or key would never find an update again, not even the one that
 /// corrects it.
 fn check_updates() -> ExitCode {
+    match announcing_server() {
+        Ok(Some(_)) => {}
+        Ok(None) => eprintln!("this app shows no announcements: it was built without a key"),
+        Err(why) => {
+            eprintln!("this app would show no announcements: {why}");
+            return ExitCode::FAILURE;
+        }
+    }
     // Nothing is written there: only a download would be.
     match updates(std::env::temp_dir()) {
         Ok(Some(_)) => return ExitCode::SUCCESS,
@@ -192,6 +229,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     let (app_data, app_packages) = (paths.app_data_root(), paths.app_packages_root());
     let staging = paths.downloads_root();
     let updates_root = paths.updates_root();
+    let announcements_file = paths.announcements_file();
     let host = Host::new(
         DesktopShell::new(paths, smoke.clone()),
         instances,
@@ -222,6 +260,11 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
             Ok(Some(updates)) => host.serve_updates(updates),
             Ok(None) => {}
             Err(why) => log::error!("hatch: no updates: {why}"),
+        }
+        match announcements(announcements_file) {
+            Ok(Some(announcements)) => host.serve_announcements(announcements),
+            Ok(None) => {}
+            Err(why) => log::error!("hatch: no announcements: {why}"),
         }
     }
     let updated = host.clone();

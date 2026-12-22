@@ -14,8 +14,10 @@
 # trust --key, and the app they get trusts the new one. Publish
 # everything in the output directory at <origin>/v1/updates/desktop/, the
 # manifest and its signature last. The version is clients/desktop/Cargo.toml's
-# (`pnpm release:set-version`). --previous is the archive of the release
-# before. --profile is for acceptance, as in bundle-macos.sh.
+# (`pnpm release:set-version`). HATCH_CENTRAL_SERVER_KEYS and
+# HATCH_RELEASE_CHANNEL (README.md, "Announcements") go in the app as well.
+# --previous is the archive of the release before. --profile is for
+# acceptance, as in bundle-macos.sh.
 # Output: clients/desktop/target/update.
 set -euo pipefail
 

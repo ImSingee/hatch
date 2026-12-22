@@ -2,7 +2,7 @@
 //! embeds: `HATCH_PLATFORM_UI_DIR`, else `clients/desktop/target/platform-ui`.
 //! A copy another NSH release compiled is refused, because QuickJS does not
 //! check bytecode: it would load and corrupt memory. Also checks what the
-//! app's updates are built with.
+//! app is told of the central server.
 
 use std::path::PathBuf;
 
@@ -34,8 +34,32 @@ fn embed_manifest(dir: &std::path::Path) {
     }
 }
 
+/// The announcements' keys and the channel the server is told. Keys without a
+/// server are a mistake; a server without keys has no announcements.
+fn check_announcements() {
+    let given = [
+        "HATCH_CENTRAL_SERVER_URL",
+        "HATCH_CENTRAL_SERVER_KEYS",
+        "HATCH_RELEASE_CHANNEL",
+    ]
+    .map(|name| {
+        println!("cargo:rerun-if-env-changed={name}");
+        std::env::var(name).unwrap_or_default()
+    });
+    let [server, keys, channel] = given;
+    assert!(
+        keys.is_empty() || !server.is_empty(),
+        "HATCH_CENTRAL_SERVER_KEYS needs HATCH_CENTRAL_SERVER_URL"
+    );
+    assert!(
+        matches!(channel.as_str(), "" | "stable" | "beta"),
+        "HATCH_RELEASE_CHANNEL is stable or beta"
+    );
+}
+
 fn main() {
     check_update_source();
+    check_announcements();
     println!("cargo:rerun-if-env-changed=HATCH_PLATFORM_UI_DIR");
     let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"));
     embed_manifest(&manifest);

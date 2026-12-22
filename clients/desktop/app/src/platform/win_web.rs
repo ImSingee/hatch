@@ -868,11 +868,10 @@ impl WebApp {
         }
     }
 
-    /// The page, or a frame in it, is about to load an address. WebView2
-    /// asks for one even while it hears that the load is cancelled, and that
-    /// empties a frame. So a refused address is answered in
-    /// [`Self::requests`], and what is cancelled here is only what cannot
-    /// empty anything or is asked of no one.
+    /// The page, or a frame in it, is about to load an address. Cancelling
+    /// it is not enough: WebView2 asks for the address all the same, and a
+    /// frame whose load is cancelled then is emptied. [`Self::requests`]
+    /// keeps both from happening.
     fn navigates(
         &self,
         args: &ICoreWebView2NavigationStartingEventArgs,
@@ -909,14 +908,9 @@ impl WebApp {
         if self.act(decision) {
             return Ok(());
         }
-        let asks = url.starts_with("http:") || url.starts_with("https:");
-        if asks {
-            self.refused.borrow_mut().push(url);
-        }
-        if top || !asks {
-            // SAFETY: as above.
-            unsafe { args.SetCancel(true)? };
-        }
+        self.refused.borrow_mut().push(url);
+        // SAFETY: as above.
+        unsafe { args.SetCancel(true)? };
         if top && redirected && !ready {
             self.failed("The instance answered with another page than the App's.");
         }

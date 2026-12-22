@@ -9,6 +9,7 @@
 //! engine gets the session of its own instance alone ("One instance per
 //! engine").
 
+mod announcements;
 mod downloads;
 mod links;
 mod menu;
@@ -106,7 +107,8 @@ pub trait Shell: Send + Sync + 'static {
     /// the engines' ids, while the host holds its state: it must not call
     /// the host back, and hands the work to the platform layer's UI thread.
     fn start_engine(&self, start: EngineStart);
-    /// Sends event `name` to `engine`, if it still runs.
+    /// Sends event `name` to `engine`, if it still runs. It must not call the
+    /// host back, which may hold its state.
     fn send(&self, engine: EngineId, name: &str, data: Value);
     /// Opens `url` in the system's browser (or mail, phone) app.
     fn open_url(&self, url: &str) -> bool;
@@ -252,6 +254,7 @@ struct State {
     opens: links::Opens,
     files: downloads::Running,
     update: updates::Update,
+    announced: announcements::Announced,
     /// The checks of the signed-in engine's package and trust.
     checks: Option<Arc<Checks>>,
     /// The signed-in engine's follower of the notifications.
@@ -280,13 +283,14 @@ pub struct Host<S: Shell> {
     apps: OnceLock<HostApps>,
     downloads: OnceLock<Folders>,
     updates: OnceLock<Arc<Updates>>,
+    announcements: OnceLock<Arc<crate::announcements::Source>>,
     /// The window came into view, or a dialog of the host ended: the next
     /// one may show.
     settled: Notify,
     state: Mutex<State>,
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -343,6 +347,7 @@ impl<S: Shell> Host<S> {
             apps: OnceLock::new(),
             downloads: OnceLock::new(),
             updates: OnceLock::new(),
+            announcements: OnceLock::new(),
             settled: Notify::new(),
             state: Mutex::new(State {
                 store,
@@ -362,6 +367,7 @@ impl<S: Shell> Host<S> {
                 opens: links::Opens::default(),
                 files: downloads::Running::default(),
                 update: updates::Update::default(),
+                announced: announcements::Announced::default(),
                 checks: None,
                 follower: None,
                 followed: HashMap::new(),
@@ -442,6 +448,7 @@ impl<S: Shell> Host<S> {
         self.start(role);
         self.open_early();
         self.follow_updates();
+        self.follow_announcements();
     }
 
     /// Stops the running engine and starts one for `role`.
@@ -518,6 +525,7 @@ impl<S: Shell> Host<S> {
             state.running = package.as_ref().map(|chosen| chosen.info.clone());
             state.watch = package.is_some().then_some(id);
             state.listening = None;
+            state.announced.engine = None;
             if role == Role::Picker {
                 state.opens.left_instance();
             }
@@ -670,11 +678,13 @@ impl<S: Shell> Host<S> {
         }
     }
 
-    /// The UI called `hello`: it takes the link waiting for it. The
+    /// The UI called `hello`: it hears of the announcements and takes the
+    /// link waiting for it. The
     /// instance's package started, unless it asked for a contract this host
     /// does not serve (it refuses the host).
     fn hello_received(self: &Arc<Self>, engine: EngineId, data: &Value) {
         let major = data.pointer("/contract/major").and_then(Value::as_u64);
+        let minor = data.pointer("/contract/minor").and_then(Value::as_u64);
         {
             let mut state = self.state();
             if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
@@ -686,6 +696,7 @@ impl<S: Shell> Host<S> {
             if served || state.watch != Some(engine) {
                 state.watch = None;
                 state.listening = Some(engine);
+                self.greet_announcements(&mut state, engine, minor.unwrap_or(0));
                 drop(state);
                 self.deliver_link();
                 return;
@@ -849,6 +860,9 @@ impl<S: Shell> Host<S> {
         }
         if matches!(role, Role::SignedIn { .. }) && self.downloads.get().is_some() {
             capabilities.push(DOWNLOADS_CAPABILITY);
+        }
+        if self.announcements.get().is_some() {
+            capabilities.push(ANNOUNCEMENTS_CAPABILITY);
         }
         json!({
             "contract": { "min": CONTRACT_MIN, "max": CONTRACT_MAX },
