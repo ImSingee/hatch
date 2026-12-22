@@ -14,9 +14,9 @@ The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
 session check, `url.open`, `theme.changed`, `language.changed` and
 `instances.choose`, answers `@hatch/ui`'s own `hatch.theme.get` and
 `hatch.nav.*` on every engine (as iOS does), and runs the instance's
-package, Apps (1.1), the Desk's widgets (1.2) and, on macOS so far, `links`
-(1.6) and `downloads` (1.8). The rest of 1.1 to 1.8 comes in later changes,
-and it lists what it serves in `hello`'s capabilities.
+package, Apps (1.1), the Desk's widgets (1.2), `links` (1.6) and, on macOS so
+far, `downloads` (1.8). The rest of 1.1 to 1.8 comes in later changes, and it
+lists what it serves in `hello`'s capabilities.
 
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
@@ -2289,8 +2289,8 @@ Not in this slice:
   them, the iOS host (`clients/ios`) serves them all but camera capture
   and downloads (1.8), the Android host (`clients/android`) all but those
   and push (1.3) so far, and the desktop host (`clients/desktop`) the
-  picker, sign-in, the instance's package, announcements, App sessions and
-  widgets, and links, downloads and notifications on macOS (the Expo and
+  picker, sign-in, the instance's package, announcements, App sessions,
+  widgets and links, and downloads and notifications on macOS (the Expo and
   Tauri apps will not host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose
