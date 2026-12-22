@@ -224,18 +224,21 @@ impl<S: Shell> Host<S> {
         progress(0);
         // Not before the yes: macOS may ask the user whether the app may
         // use the folder it is in.
-        if !updates.can_install().await {
+        let stays = if let Err(why) = updates.replaceable() {
+            Some(why)
+        } else if updates.can_install().await {
+            None
+        } else if self.info.platform == "windows" {
+            Some("Hatch may not change the folder it is installed in. Install the new version yourself.".into())
+        } else {
+            Some("Hatch cannot replace itself where it is now. Move it to your Applications folder, open it from there, and choose \u{201c}Check for Updates\u{2026}\u{201d} in the Hatch menu.".into())
+        };
+        if let Some(why) = stays {
             log::warn!("hatch: the app cannot be replaced where it is");
             updates.put_off(&offer.version, now_ms());
             self.step(Step::Idle);
-            let message = if self.info.platform == "windows" {
-                "Hatch may not change the folder it is installed in. Install the new version yourself."
-            } else {
-                "Hatch cannot replace itself where it is now. Move it to your Applications folder, open it from there, and choose \u{201c}Check for Updates\u{2026}\u{201d} in the Hatch menu."
-            };
             let title = "Could not update Hatch".into();
-            self.ask_in_turn(Question::tell(title, message.into()))
-                .await;
+            self.ask_in_turn(Question::tell(title, why)).await;
             return;
         }
         match updates.prepare(&offer, progress).await {
@@ -312,14 +315,17 @@ impl<S: Shell> Host<S> {
         let update = std::mem::take(&mut self.state().update);
         let mut updated = None;
         if let (Step::Ready { staged, .. }, Some(updates)) = (update.step, self.updates.get()) {
-            match staged.finish() {
+            let placed = updates
+                .replaceable()
+                .and_then(|()| staged.finish().map_err(crate::updates::text));
+            match placed {
                 Ok(executable) => {
                     updates.installed();
                     updated = Some(executable);
                 }
-                Err(e) => {
+                Err(why) => {
                     log::warn!("hatch: the update was not put in place");
-                    updates.failed(crate::updates::text(e));
+                    updates.failed(why);
                 }
             }
         }

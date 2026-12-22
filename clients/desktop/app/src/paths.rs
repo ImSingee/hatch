@@ -116,6 +116,14 @@ impl Paths {
         (id(self.profile.as_deref()), name)
     }
 
+    /// Whether an app with `bundle_id` runs this copy when no variable names
+    /// one.
+    #[cfg(any(windows, test))]
+    pub fn is_default_of(&self, bundle_id: Option<&str>, development: bool) -> bool {
+        let default = profile_for(bundle_id, Err(std::env::VarError::NotPresent), development);
+        default.is_ok_and(|profile| profile == self.profile)
+    }
+
     /// The service name the credentials are kept under.
     pub fn credentials_service(&self) -> String {
         format!("{}.credentials", id(self.profile.as_deref()))
@@ -392,5 +400,15 @@ mod tests {
             profile_for(Some("app.hatch.desktop.nextdoor"), unset(), false),
             Ok(None)
         );
+        // What the system starts, without the variable, for a press on a
+        // notification: the copy that sent it, or none.
+        let released = Paths::for_profile(None).unwrap();
+        let acc = Paths::for_profile(Some("acc".into())).unwrap();
+        let dev = Paths::for_profile(Some("dev".into())).unwrap();
+        assert!(released.is_default_of(Some(BUNDLE_ID), false));
+        assert!(!acc.is_default_of(Some(BUNDLE_ID), false));
+        assert!(acc.is_default_of(Some("app.hatch.desktop.next.acc"), false));
+        assert!(dev.is_default_of(None, true));
+        assert!(!acc.is_default_of(None, true));
     }
 }

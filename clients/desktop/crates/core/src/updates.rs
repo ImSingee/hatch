@@ -102,6 +102,9 @@ struct Memory {
 pub struct App {
     pub root: PathBuf,
     pub executable: PathBuf,
+    /// Whether all in `root` may go with the app, else why not. Asked right
+    /// before it goes: the folder may have changed while the app ran.
+    pub replaceable: fn(&App) -> Result<(), String>,
 }
 
 pub struct Updates {
@@ -185,6 +188,11 @@ impl Updates {
         let installation = self.installation.clone();
         let can = tokio::task::spawn_blocking(move || installation.can_install());
         can.await.unwrap_or(false)
+    }
+
+    /// Whether an update would replace nothing but the app, else why not.
+    pub fn replaceable(&self) -> Result<(), String> {
+        (self.app.replaceable)(&self.app)
     }
 
     /// Deletes what an earlier run left: part of a download, and an update

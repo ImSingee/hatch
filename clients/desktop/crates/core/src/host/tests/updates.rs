@@ -115,6 +115,10 @@ impl Released {
             App {
                 executable: root.join("bin/hatch.exe"),
                 root,
+                replaceable: |app| {
+                    let alone = !app.root.join("holiday.jpg").exists();
+                    alone.then_some(()).ok_or("A photo is there.".into())
+                },
             },
             self.dir.path().join("kept"),
         )
@@ -380,6 +384,40 @@ fn an_update_that_did_not_take_the_apps_place_is_told_at_the_next_start() {
     assert_eq!(next.dialog(2).title, "Hatch 2.0.0 is available");
 }
 
+/// On Windows the files beside the program go with the app.
+#[test]
+fn a_file_put_in_the_apps_folder_while_it_runs_stays() {
+    let released = released();
+    let fixture = released.start();
+    fixture.dialog(1);
+    fixture.answer(true);
+    fixture.dialog(2);
+    fixture.answer(false);
+    let photo = released.dir.path().join("Hatch/holiday.jpg");
+    std::fs::write(&photo, "a photo").unwrap();
+    assert_eq!(fixture.host.finish_update().updated, None);
+    assert_eq!(std::fs::read(&photo).unwrap(), b"a photo");
+    assert_eq!(released.installed(), "1.0.0");
+    drop(fixture);
+
+    let next = released.start();
+    let told = next.dialog(1);
+    assert_eq!(told.title, "Could not update Hatch");
+    assert!(told.message.starts_with("A photo is there."), "{told:?}");
+    next.answer(true);
+    // Nor is it fetched while the photo is there.
+    assert_eq!(next.dialog(2).title, "Hatch 2.0.0 is available");
+    next.answer(true);
+    assert_eq!(next.dialog(3).message, "A photo is there.");
+    std::fs::remove_file(&photo).unwrap();
+    next.answer(true);
+    next.idle();
+    next.host.update_pressed();
+    next.dialog(4);
+    next.answer(true);
+    assert_eq!(next.dialog(5).title, "Hatch 2.0.0 is ready");
+}
+
 #[test]
 fn an_app_built_without_a_server_has_no_updates() {
     let without = |server, public_key| {
@@ -392,6 +430,7 @@ fn an_app_built_without_a_server_has_no_updates() {
         let app = App {
             root: "Hatch".into(),
             executable: "Hatch/hatch.exe".into(),
+            replaceable: |_| Ok(()),
         };
         Updates::new(source, app, "kept".into())
     };

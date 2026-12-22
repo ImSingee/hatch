@@ -16,6 +16,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $here = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+# .NET resolves a relative path against the process's directory, not this one.
+$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 $id = 'app.hatch.desktop'
 $name = 'Hatch'
 # Only an absent -Profile builds the released identity.

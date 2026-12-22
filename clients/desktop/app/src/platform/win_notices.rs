@@ -77,10 +77,9 @@ pub(super) fn listen(host: Arc<DesktopHost>) {
     if let Err(error) = named {
         log::warn!("hatch: the app has no id for the system: {error}");
     }
-    // The profile a variable alone names is not the one of a run the system
-    // starts: then a press opens nothing once the app quit.
-    let named = std::env::var_os("HATCH_DESKTOP_PROFILE").is_some();
-    let starts = !named || super::bundle_id().is_some();
+    // The system starts the program without this run's variables: where that
+    // is another copy, a press opens nothing once this one quit.
+    let starts = host.shell().starts_by_itself();
     let program = std::env::current_exe().ok().filter(|_| starts);
     let pressed = Arc::new(move |tag: Tag| {
         let host = host.clone();

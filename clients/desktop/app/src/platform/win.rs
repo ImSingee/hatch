@@ -223,8 +223,7 @@ fn alert(text: &str) {
     }
 }
 
-/// A message box on the window; its buttons are the system's own, whatever
-/// the question names them.
+/// A dialog on the window.
 pub fn ask(question: Question, answer: Agreed) {
     on_main(Box::new(move || {
         let agreed = shown(&question).unwrap_or_else(|error| {

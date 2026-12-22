@@ -4,7 +4,6 @@
 
 use hatch_desktop_core::updates::App;
 use nsh_core::restart::{WAIT_FOR_ENV, WAIT_LIMIT, wait_for_pid};
-use std::ffi::OsStr;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -37,33 +36,54 @@ fn id_in(directory: &Path) -> Option<String> {
     Some(names.get("id")?.as_str()?.to_owned())
 }
 
-/// Whether `name` is of the app in its directory: its own files, those of
-/// its uninstaller, and what an update left.
-fn is_ours(name: &OsStr, program: &OsStr) -> bool {
-    let name = name.to_string_lossy().to_ascii_lowercase();
-    name == NAMES
-        || name == program.to_string_lossy().to_ascii_lowercase()
-        || name.starts_with(".nsh-updater-")
-        || name.starts_with("unins")
+/// Whether `name` is what an uninstaller put beside the app (`unins000.exe`):
+/// the names `nsh-updater` leaves in place.
+fn is_uninstaller(name: &str) -> bool {
+    let Some((stem, extension)) = name.rsplit_once('.') else {
+        return false;
+    };
+    matches!(extension, "exe" | "dat" | "msg")
+        && stem
+            .strip_prefix("unins")
+            .is_some_and(|number| number.len() == 3 && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// The app whose program is `program`. `None` where anything else is in its
-/// directory (one unpacked into Downloads, say): that would go with it.
+/// An update deletes everything in the app's directory but the
+/// uninstaller's files, so nothing else may be there (where the app was
+/// unpacked into Downloads, say).
+fn holds_only_the_app(app: &App) -> Result<(), String> {
+    let unread = |e: std::io::Error| format!("The folder Hatch is in could not be read: {e}.");
+    let program = app.executable.file_name().unwrap_or_default();
+    let program = program.to_string_lossy().to_ascii_lowercase();
+    for entry in std::fs::read_dir(&app.root).map_err(unread)? {
+        let entry = entry.map_err(unread)?.file_name();
+        let shown = entry.to_string_lossy();
+        let name = shown.to_ascii_lowercase();
+        // What an earlier update left goes in any case.
+        let ours = name == NAMES
+            || name == program
+            || name.contains(".nsh-updater-old-")
+            || is_uninstaller(&name);
+        if !ours {
+            return Err(format!(
+                "\u{201c}{shown}\u{201d} is in the folder Hatch is in ({}), and an update would delete it. Move it to another folder first.",
+                app.root.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The app whose program is `program`.
 fn installed(program: &Path) -> Option<App> {
-    let (root, name) = (program.parent()?, program.file_name()?);
+    let root = program.parent()?;
     id_in(root)?;
     // The directory needs one beside it, for the new app.
     root.parent()?;
-    for entry in std::fs::read_dir(root).ok()? {
-        let entry = entry.ok()?.file_name();
-        if !is_ours(&entry, name) {
-            log::warn!("hatch: the app has no updates: {entry:?} is in its folder too");
-            return None;
-        }
-    }
     Some(App {
         root: root.to_owned(),
         executable: program.to_owned(),
+        replaceable: holds_only_the_app,
     })
 }
 
@@ -109,11 +129,28 @@ mod tests {
         fs::write(&program, "").unwrap();
         assert!(installed(&program).is_none(), "a program of a build");
         fs::write(root.join(NAMES), r#"{"id":"app.hatch.desktop"}"#).unwrap();
-        fs::write(root.join("unins000.dat"), "").unwrap();
         let app = installed(&program).unwrap();
-        assert_eq!((app.root, app.executable), (root.clone(), program.clone()));
+        assert_eq!((&app.root, &app.executable), (&root, &program));
         assert_eq!(id_in(&root).as_deref(), Some("app.hatch.desktop"));
-        fs::write(root.join("holiday.jpg"), "").unwrap();
-        assert!(installed(&program).is_none(), "a photo would go too");
+        for name in [
+            "unins000.dat",
+            "UNINS001.EXE",
+            ".nsh-updater-old-7-hatch-desktop.exe",
+        ] {
+            fs::write(root.join(name), "").unwrap();
+        }
+        assert_eq!((app.replaceable)(&app), Ok(()));
+        // The updater deletes these.
+        for name in [
+            "holiday.jpg",
+            "uninstall-notes.txt",
+            "unins000.txt",
+            "unins1.exe",
+        ] {
+            fs::write(root.join(name), "").unwrap();
+            let why = (app.replaceable)(&app).unwrap_err();
+            assert!(why.contains(name), "{why}");
+            fs::remove_file(root.join(name)).unwrap();
+        }
     }
 }

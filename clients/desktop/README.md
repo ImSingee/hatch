@@ -161,8 +161,7 @@ its own), signed in with a handoff of its own, whose `alert`, `confirm`, `prompt
 run at once: one more ends the one shown least recently, once it started.
 Signing out ends them and moves what they saved aside before the session is
 revoked, then deletes it; a launch deletes what a stopped sign-out left.
-Windows without the WebView2 runtime opens no `web` App, and a `web` App's
-downloads are not saved there yet.
+Windows without the WebView2 runtime opens no `web` App.
 
 It runs the Desk's `native` widgets too (`apps.open` with a `widget:<id>`
 surface, `widgets.*`): each placement in an NSH engine of its own with a
@@ -222,8 +221,11 @@ The app updates itself from the central server, with `nsh-updater`.
 Both come with the build: `HATCH_CENTRAL_SERVER_URL` (an origin, `https:`
 or loopback) and `HATCH_UPDATE_PUBLIC_KEY`, together or not at all. Without
 them, which is the default, the app asks no server and its menu names no
-updates. On Windows an update replaces everything in the app's directory, so an
-app with anything else in there (unpacked into Downloads, say) has none.
+updates. On Windows an update replaces everything in the app's directory but
+the uninstaller's files (`unins000.exe`), so none installs while anything else
+is in there (where the app was unpacked into Downloads, say): the app looks
+before it downloads one and again right before it replaces the files, and
+names what is in the way.
 
 It asks for `<server>/v1/updates/desktop/latest.json` and its signature
 `latest.json.sig` 10 seconds after the launch, then once a day, and when the
@@ -244,7 +246,9 @@ manifest's address is not redirected; an archive's may be, to `https:`.
    archive), unpacks it beside the app and, on macOS, checks its code signature.
 3. It asks again before it restarts. "When I Quit" installs the update as
    the app quits. An update that fails there leaves the app as it was, and
-   the next start says why.
+   the next start says why. That holds for a quit of the app: when Windows
+   shuts down or the user signs out nothing is installed, since the system may
+   end the app halfway, and the version is offered again.
 
 An app that cannot be replaced where it is (on a disk image, or run by macOS
 from a read-only copy because it was never moved after its download) says so

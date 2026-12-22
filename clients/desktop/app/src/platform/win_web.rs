@@ -13,7 +13,7 @@ use super::win_downloads;
 use hatch_desktop_core::apps::OpenFailure;
 use hatch_desktop_core::apps::sessions::{Ended, Started, WebStart};
 use hatch_desktop_core::apps::web::{
-    Decision, Loaded, NavigationType, Question, WebSurface, dialog_text,
+    Decision, Loaded, NavigationType, Question, WebSurface, dialog_text, is_attachment,
 };
 use nsh_platform_windows::{ComponentContext, FocusDirection, Placement};
 use std::cell::{Cell, RefCell};
@@ -165,18 +165,114 @@ fn environment_made(made: WinResult<ICoreWebView2Environment>) {
     }
 }
 
+/// The browser process of `environment` is gone, as each of its views says:
+/// the next web App starts another.
+fn browser_stopped(environment: &ICoreWebView2Environment) {
+    let runs = BROWSER
+        .with_borrow(|browser| matches!(browser, Browser::Runs(running) if running == environment));
+    if runs {
+        BROWSER.take();
+        win_downloads::browser_stopped();
+    }
+}
+
+/// The status of an answer WebView2 has for a file of the MIME type `kind`,
+/// or one like it: WebView2 tells only `why` it does not save the answer.
+fn status(why: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON, kind: &str) -> i64 {
+    match why {
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE => 200,
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNAUTHORIZED => 401,
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FORBIDDEN => 403,
+        // Also what it has for an answer that is empty on purpose, which
+        // names no type.
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_BAD_CONTENT if kind.is_empty() => 204,
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_BAD_CONTENT => 404,
+        _ => 500,
+    }
+}
+
 /// Whether WebView2 shows what has the MIME type `kind` in the page, not as
-/// a file.
+/// a file: Chromium's lists (`blink/common/mime_util/mime_util.cc` and
+/// `media/base/mime_util_internal.cc`). One that only some of its builds
+/// show counts as a file, which is saved.
 fn shows(kind: &str) -> bool {
     let kind = kind.split(';').next().unwrap_or_default().trim();
     let kind = kind.to_ascii_lowercase();
     match kind.split_once('/') {
-        Some(("image" | "audio" | "video", _)) => true,
-        Some(("text", sub)) => !matches!(sub, "csv" | "calendar" | "vcard" | "x-vcard"),
+        Some(("image", sub)) => matches!(
+            sub,
+            "jpeg"
+                | "pjpeg"
+                | "jpg"
+                | "webp"
+                | "png"
+                | "apng"
+                | "gif"
+                | "bmp"
+                | "vnd.microsoft.icon"
+                | "x-icon"
+                | "x-xbitmap"
+                | "x-png"
+                | "avif"
+                | "svg+xml"
+        ),
+        Some(("audio", sub)) => matches!(
+            sub,
+            "wav"
+                | "x-wav"
+                | "webm"
+                | "ogg"
+                | "flac"
+                | "mpeg"
+                | "mp3"
+                | "x-mp3"
+                | "mp4"
+                | "aac"
+                | "x-m4a"
+        ),
+        Some(("video", sub)) => matches!(sub, "webm" | "mp4" | "x-m4v" | "3gpp"),
+        // Every other text is shown.
+        Some(("text", sub)) => !matches!(
+            sub,
+            "calendar"
+                | "x-calendar"
+                | "x-vcalendar"
+                | "vcalendar"
+                | "vcard"
+                | "x-vcard"
+                | "directory"
+                | "ldif"
+                | "qif"
+                | "x-qif"
+                | "x-csv"
+                | "x-vcf"
+                | "rtf"
+                | "comma-separated-values"
+                | "csv"
+                | "tab-separated-values"
+                | "tsv"
+                | "ofx"
+                | "vnd.sun.j2me.app-descriptor"
+                | "x-ms-iqy"
+                | "x-ms-odc"
+                | "x-ms-rqy"
+                | "x-ms-contact"
+        ),
         Some(("application", sub)) => {
-            matches!(sub, "json" | "pdf" | "xml" | "javascript")
-                || sub.ends_with("+json")
-                || sub.ends_with("+xml")
+            matches!(
+                sub,
+                "json"
+                    | "pdf"
+                    | "ogg"
+                    | "xml"
+                    | "atom+xml"
+                    | "rss+xml"
+                    | "xhtml+xml"
+                    | "ecmascript"
+                    | "javascript"
+                    | "x-ecmascript"
+                    | "x-javascript"
+            ) || sub.ends_with("+json")
         }
         _ => false,
     }
@@ -212,8 +308,9 @@ pub struct WebApp {
     started: RefCell<Option<Started>>,
     /// WebView2's own folder.
     folder: RefCell<PathBuf>,
-    /// The address asked for as a file, until its answer comes.
-    asked: RefCell<Option<String>>,
+    /// The addresses asked for as files, each until its answer comes: one
+    /// may be asked for twice.
+    asked: RefCell<Vec<String>>,
     /// `None` until WebView2 made it, and once the session stopped.
     view: RefCell<Option<Rc<View>>>,
     stopped: Cell<bool>,
@@ -247,7 +344,7 @@ impl WebApp {
             sign_in: (start.handoff.consume_url.clone(), start.handoff.body()),
             started: RefCell::new(Some(started)),
             folder: RefCell::default(),
-            asked: RefCell::new(None),
+            asked: RefCell::default(),
             view: RefCell::new(None),
             stopped: Cell::new(false),
             engine: Cell::new(None),
@@ -752,14 +849,26 @@ impl WebApp {
                 }
             }
         });
-        let failed = hear!(ProcessFailedEventHandler, |this, _s, args| {
-            if let Some(args) = args {
-                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
-                // SAFETY: a WebView2 call on the event's live arguments.
-                unsafe { args.ProcessFailedKind(&mut kind)? };
-                this.process_failed(kind);
+        let (me, environment) = (self.me.clone(), view.environment.clone());
+        let failed = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            // SAFETY: a WebView2 call on the event's live arguments.
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+            let browser = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+            // Also from the view of an App that closed, which waits for its
+            // download.
+            if browser {
+                browser_stopped(&environment);
             }
-        });
+            // The other processes come back by themselves.
+            if (browser || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)
+                && let Some(this) = me.upgrade().filter(|this| !this.stopped.get())
+            {
+                this.crashed();
+            }
+            Ok(())
+        }));
         let external = hear!(LaunchingExternalUriSchemeEventHandler, |_t, _s, args| {
             // What may leave the app does as its navigation is decided.
             if let Some(args) = args {
@@ -1010,7 +1119,7 @@ impl WebApp {
         let script = format!(
             "(()=>{{const a=document.createElement('a');a.href={address};a.download='';a.click()}})()"
         );
-        self.asked.replace(Some(url));
+        self.asked.borrow_mut().push(url);
         // SAFETY: a WebView2 call on the live view, with a string that lives
         // through it.
         if let Err(error) = unsafe { view.web.ExecuteScript(&HSTRING::from(script), None) } {
@@ -1021,28 +1130,30 @@ impl WebApp {
     /// A download begins; whether the host saves it.
     fn saves(&self, args: &ICoreWebView2DownloadStartingEventArgs) -> WinResult<bool> {
         // SAFETY: WebView2 calls on the event's live arguments.
-        let (url, header, kind) = unsafe {
+        let (url, header, kind, why) = unsafe {
             let operation = args.DownloadOperation()?;
+            let mut why = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+            operation.InterruptReason(&mut why)?;
             (
                 text(|out| operation.Uri(out))?,
                 text(|out| operation.ContentDisposition(out))?,
                 text(|out| operation.MimeType(out))?,
+                why,
             )
         };
-        let asked = self
-            .asked
-            .borrow_mut()
-            .take_if(|asked| document(asked) == document(&url));
+        let asked = {
+            let mut asked = self.asked.borrow_mut();
+            let at = asked.iter().position(|a| document(a) == document(&url));
+            at.map(|at| asked.swap_remove(at)).is_some()
+        };
         let decision = {
             let surface = self.surface.borrow();
-            let attachment = header
-                .trim_start()
-                .get(..10)
-                .is_some_and(|how| how.eq_ignore_ascii_case("attachment"));
             // A page, not a file: it would have taken the App's place.
-            if asked.is_some()
-                && surface.answer(&url, true, 200, attachment, shows(&kind)) != Loaded::Save
-            {
+            let saves = || {
+                let (attachment, status) = (is_attachment(&header), status(why, &kind));
+                surface.answer(&url, true, status, attachment, shows(&kind)) == Loaded::Save
+            };
+            if asked && !saves() {
                 Decision::Block
             } else {
                 surface.decide_download(&url)
@@ -1160,17 +1271,8 @@ impl WebApp {
         true
     }
 
-    fn process_failed(&self, kind: COREWEBVIEW2_PROCESS_FAILED_KIND) {
-        let browser = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
-        if browser {
-            // The next web App starts another.
-            BROWSER.take();
-            win_downloads::browser_stopped();
-        }
-        // The other processes come back by themselves.
-        if (browser || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)
-            && !self.failed("the page crashed as it loaded")
-        {
+    fn crashed(&self) {
+        if !self.failed("the page crashed as it loaded") {
             ended(&self.session, Ended::Crashed);
         }
     }
