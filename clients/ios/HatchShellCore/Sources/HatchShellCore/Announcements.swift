@@ -116,7 +116,8 @@ public struct AnnouncementPayload: Equatable, Sendable {
     /// The announcements to show at `now`, in the server's order.
     public func shown(at now: Int64) -> [Announcement] {
         guard now < expiresAt else { return [] }
-        return Array(announcements.filter { $0.startsAt <= now && now < $0.endsAt }.prefix(Self.maxShown))
+        let current = announcements.filter { $0.startsAt <= now && now < $0.endsAt }
+        return Array((current.filter(\.critical) + current.filter { !$0.critical }).prefix(Self.maxShown))
     }
 
     /// When `shown` next changes on its own.

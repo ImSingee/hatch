@@ -1083,8 +1083,8 @@ key to check its answers with, lists none and asks nobody.
 
 The host sends the event once after `hello`, to a UI of contract minor 9 or
 later, and again whenever what shows changes: an announcement came, started,
-ended or was withdrawn. It is always the whole list, the most urgent first,
-and an empty one clears it:
+ended or was withdrawn. It is always the whole list, the `critical` ones
+first and otherwise in the server's order, and an empty one clears it:
 
 ```ts
 {
@@ -1107,9 +1107,15 @@ The host has checked every field (the protocol's "Answer"); the UI reads the
 payload again as it reads any, leaves out an entry it cannot show and reads
 an unknown `severity` as `important`.
 
-- **What shows.** A strip above every screen, the picker's and a signed-in
+- **What shows.** One strip above every screen, the picker's and a signed-in
   engine's alike, with the first one's title and how many more there are. It
-  opens a sheet with all of them. Neither offers to dismiss one: the user
+  opens a sheet with all of them. The strip covers the window's top inset and
+  its text ends before a fold.
+- **Never over an App.** While an App has the whole pane there is no strip; it
+  is back on leaving the App. Where the App has a pane of its own (beside its
+  list, "Open beside", the far side of a fold), the strip is above the UI's
+  part only and the App's view neither moves nor shrinks.
+- **No dismissal.** Neither the strip nor the sheet offers it: the user
   closes the sheet, and the strip stays until the host leaves the
   announcement out.
 - **Language.** The host sends every language. The UI picks its own: the

@@ -13,7 +13,7 @@ address or session.
 | -------------------------------------------------------------- | -------------------------------------------------- |
 | This protocol                                                  | version 1                                          |
 | iOS and Android apps                                           | built (`docs/platform-ui-host.md`, contract 1.9)   |
-| macOS and Windows apps                                         | not built                                          |
+| Announcements in the macOS and Windows apps                    | not built                                          |
 | The server                                                     | not built; its domain is not chosen                |
 | An instance's own polling and `/api/announcements` for the Web | not built; specified in "Instances and the Web UI" |
 
@@ -118,16 +118,17 @@ signatures. The payload's bytes are UTF-8 JSON:
 ```
 
 Times are milliseconds since the epoch; every number is written as 1 to 15
-digits. A reader ignores a field it does not know.
+digits. A reader ignores a field it does not know, here, in the envelope and in
+an announcement, so the server can add to version 1.
 
-| Field           | Rule                                                                                                                                   |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `v`             | `1`. A change that an old client would misread takes another number and another path (`/v2/`).                                         |
-| `client`        | The `client` of the request. It keeps an answer for one client from being replayed to another.                                         |
-| `issued_at`     | When the server made this payload. It never goes back for a client: see "Never older".                                                 |
-| `expires_at`    | Until when the payload may be shown at all. The server signs again, with a new `ETag`, well before it; 30 days is a sensible lifetime. |
-| `poll_after_s`  | How long to wait before the next request. A client holds it between 60 and 86,400 seconds.                                             |
-| `announcements` | In the order to show them, the most urgent first. A client shows the first 8 of those that show now.                                   |
+| Field           | Rule                                                                                                                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `v`             | `1`. A change that an old client would misread takes another number and another path (`/v2/`).                                                                                                                                       |
+| `client`        | The `client` of the request. It keeps an answer for one client from being replayed to another.                                                                                                                                       |
+| `issued_at`     | When the server made this payload. It never goes back for a client: see "Never older".                                                                                                                                               |
+| `expires_at`    | Until when the payload may be shown at all, offline too: from then on a client shows none of its announcements, whatever their `ends_at`. The server signs again, with a new `ETag`, well before it; 30 days is a sensible lifetime. |
+| `poll_after_s`  | How long to wait before the next request. A client holds it between 60 and 86,400 seconds.                                                                                                                                           |
+| `announcements` | In the server's order. A client shows the `critical` ones first, each severity in that order, and of those that show now the first 8.                                                                                                |
 
 Of an announcement:
 
@@ -140,7 +141,7 @@ Of an announcement:
 | `starts_at`, `ends_at` | It shows from `starts_at` until just before `ends_at`. Both are required: every announcement ends.                                                                                                                                                                                                                              |
 
 A client leaves out an announcement that breaks a rule, and an action that
-breaks one, and shows the rest. (The payload is signed, so this is the
+breaks one, and shows the rest: one mistake never hides the others. (The payload is signed, so this is the
 server's mistake or a newer format, not an attack.) Without its `en` text, an
 announcement is left out.
 
@@ -315,17 +316,52 @@ hosts give the platform UI (`docs/platform-ui-host.md`, "Announcements"):
 
 ## Desktop updates
 
-`<server>/v1/updates/...` is where the desktop apps' update manifests live. The
-desktop host's updater defines what is under it and how it is signed; it is not
-specified here yet.
+The desktop app looks for a newer version of itself at two static files:
 
-What this document settles:
+```
+GET <server>/v1/updates/desktop/latest.json
+GET <server>/v1/updates/desktop/latest.json.sig
+```
 
-- the desktop app is compiled with one server URL for both, and an empty one
-  turns both off;
-- a manifest says that a version exists. That a user **must** update is an
-  announcement;
-- manifests are signed with a key pair of their own, never with the
+The requests have no parameters and say nothing about the version, the system
+or the user (`User-Agent: Hatch`, no cookie, no credential). One manifest serves
+every platform. Neither address may redirect.
+
+**The manifest** has the format of `nsh-updater` 0.10.1, and
+`nsh update-manifest` writes it: `id`, `version` (semantic), `notes`, and
+`platforms` by `<os>-<arch>` (`macos-aarch64`), each with a `url` (relative to
+the manifest, or absolute with `https://`), `sha256`, `size` and perhaps
+`deltas`. A manifest is at most 256 KiB, a signature 1 KiB, an archive 2 GiB.
+
+**The signature** is the base64 of an Ed25519 signature over these bytes:
+
+```
+"nsh-updater-manifest" 0x00 <the manifest's bytes>
+```
+
+`nsh keygen` makes its key pair. The app is compiled with **one** public key,
+not a list as for announcements: to change the key, publish an update signed
+with the old one whose app has the new one.
+
+**An archive** may redirect up to 5 times, to `https://` only. Its size and
+SHA-256 must be the manifest's, wherever it came from.
+
+**When it asks:** 10 seconds after the launch, then every 24 hours, an hour
+after a failure, and when the user chooses it in the menu. Only then does the
+user hear of a failure.
+
+**To publish**, put the archives and patches in place first, then the manifest
+and its signature.
+
+How this and the announcements go together:
+
+- The app is compiled with one server URL for both (`HATCH_CENTRAL_SERVER_URL`);
+  an empty one turns both off. Updates also need their public key
+  (`HATCH_UPDATE_PUBLIC_KEY`), and a build with only one of the two fails, so a
+  release cannot lose its updates unnoticed.
+- A manifest says that a version exists. That a user **must** update is an
+  announcement.
+- Manifests are signed with a key pair of their own, never with the
   announcements' keys: whoever can publish an announcement must not be able to
   publish an app.
 

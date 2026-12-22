@@ -166,7 +166,12 @@ data class AnnouncementPayload(
 ) {
     /** The announcements to show at [now], in the server's order. */
     fun shown(now: Long): List<Announcement> =
-        if (now >= expiresAt) emptyList() else announcements.filter { now in it.startsAt until it.endsAt }.take(MAX_SHOWN)
+        if (now >= expiresAt) {
+            emptyList()
+        } else {
+            // The sort is stable: the server's order within a severity.
+            announcements.filter { now in it.startsAt until it.endsAt }.sortedByDescending { it.critical }.take(MAX_SHOWN)
+        }
 
     /** When [shown] next changes on its own. */
     internal fun nextChange(now: Long): Long? =

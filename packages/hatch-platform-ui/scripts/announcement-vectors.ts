@@ -198,6 +198,29 @@ accept(
     later: true,
   }),
 );
+{
+  const { payload, signatures } = JSON.parse(
+    signed(
+      bytes({
+        ...PAYLOAD,
+        announcements: [
+          {
+            ...ANNOUNCEMENT,
+            later: null,
+            actions: ANNOUNCEMENT.actions.map((one) => ({ ...one, later: [] })),
+          },
+        ],
+      }),
+    ),
+  ) as { payload: string; signatures: Signature[] };
+  accept(
+    'fields a reader does not know in an announcement, an action and a signature',
+    JSON.stringify({
+      payload,
+      signatures: signatures.map((one) => ({ ...one, later: 1 })),
+    }),
+  );
+}
 refuse(
   'unknown_key',
   'signed with an unknown key',
@@ -416,6 +439,21 @@ const NINE = Array.from({ length: 10 }, (_, at) => ({
 accept('more than a client shows', announcing(...NINE), {
   shown: NINE.slice(1, 9).map(shown),
 });
+{
+  // Critical ones first, each severity in the server's order; an unknown
+  // severity is no more than important. Then the first eight.
+  const severities = 'important,later,critical,important,critical';
+  const mixed = [...severities.split(','), ...Array(5).fill('important')].map(
+    (severity: string, at) => ({ ...ANNOUNCEMENT, id: `m${at}`, severity }),
+  );
+  const show = (at: number) => ({
+    ...shown(mixed[at] as typeof ANNOUNCEMENT),
+    severity: at === 2 || at === 4 ? 'critical' : 'important',
+  });
+  accept('the critical ones come first', announcing(...mixed), {
+    shown: [2, 4, 0, 1, 3, 5, 6, 7].map(show),
+  });
+}
 accept(
   'a severity a client does not know',
   announcing({ ...ANNOUNCEMENT, severity: 'apocalyptic' }),

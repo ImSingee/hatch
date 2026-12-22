@@ -23,12 +23,12 @@ import {
   signal,
 } from '@hatch/ui';
 import {
+  ListTopContext,
   MarkdownDocument,
   PaneLayout,
-  windowCorner,
+  currentPane,
   windowSides,
 } from '@hatch/ui/surfaces';
-import type { PaneFold } from '@hatch/ui/surfaces';
 import { announcementText, isWebLink } from '../core/announcements';
 import type { HostAnnouncement } from '../host/contract';
 import { errorText, isCancelled } from './context';
@@ -75,7 +75,18 @@ function Announcement(props: Links & { announcement: () => HostAnnouncement }) {
 function Strip(props: {
   announcements: () => readonly HostAnnouncement[];
   onPress: () => void;
+  /** The sides on which the pane ends at the window's edge margin
+   * (`Root`), which the strip then covers too. */
+  bleed?: () => { left: boolean; right: boolean };
 }) {
+  const pane = currentPane();
+  const left = () => (props.bleed?.().left ? windowSides().left : 0);
+  const right = () => (props.bleed?.().right ? windowSides().right : 0);
+  /** The room past a fold: the text ends before it. */
+  const past = () => {
+    const fold = pane.fold();
+    return fold ? pane.width() - fold.x : 0;
+  };
   const critical = () => props.announcements()[0]?.severity === 'critical';
   const text = () => {
     const [first, ...rest] = props.announcements();
@@ -93,12 +104,12 @@ function Strip(props: {
       class={`z-10 self-stretch ${critical() ? 'bg-danger-tint' : 'bg-warning-tint'}`}
       style={{
         // To the window's edges, past the margins `Root` keeps at its sides.
-        marginLeft: -windowSides().left,
-        marginRight: -windowSides().right,
-        paddingLeft: windowSides().left + (windowCorner()?.right ?? 0),
-        paddingRight: windowSides().right,
+        marginLeft: -left(),
+        marginRight: -right(),
+        paddingLeft: left() + (pane.corner()?.right ?? 0),
+        paddingRight: right() + past(),
         paddingTop: safeArea().top,
-        minHeight: windowCorner()?.bottom ?? 0,
+        minHeight: pane.corner()?.bottom ?? 0,
       }}
     >
       <BaseButton
@@ -125,8 +136,12 @@ function Strip(props: {
 }
 
 /**
- * The window's screens (`children`), with the strip above them while there
+ * The screens of a pane (`children`), with the strip above them while there
  * is something announced. They stay as they are when it comes and goes.
+ *
+ * The strip is never over an App: while the screens show one (`appShown`)
+ * it is above the list beside the App, or nowhere where the App has the
+ * whole pane.
  *
  * Every page keeps clear of the window's top inset itself, by the root
  * view's inset, which the strip has already covered: the screens start that
@@ -136,13 +151,16 @@ function Strip(props: {
 export function BelowAnnouncements(
   props: Links & {
     announcements: () => readonly HostAnnouncement[];
-    /** The pane the screens lay out in. */
-    width: () => number;
-    fold: () => PaneFold | null;
+    /** The screens show an App itself. */
+    appShown?: () => boolean;
+    /** An App has the window's right side, beside the screens. */
+    beside?: () => boolean;
     children?: JSX.Element;
   },
 ) {
+  const pane = currentPane();
   const any = computed(() => props.announcements().length > 0);
+  const over = computed(() => any() && !props.appShown?.());
   const reading = signal(false);
   // The last one went while its text was open: so does the text, and the
   // next one does not open on its own.
@@ -151,19 +169,32 @@ export function BelowAnnouncements(
   });
   return (
     <View class="flex-1 self-stretch">
-      <If when={any()}>
+      <If when={over()}>
         <Strip
           announcements={props.announcements}
           onPress={() => reading.set(true)}
+          bleed={() => ({ left: true, right: !props.beside?.() })}
         />
       </If>
       <View
         class="flex-1 self-stretch"
-        style={{ marginTop: any() ? -safeArea().top : 0 }}
+        style={{ marginTop: over() ? -safeArea().top : 0 }}
       >
-        <PaneLayout width={props.width} fold={props.fold} corner={!any()}>
-          {props.children}
-        </PaneLayout>
+        <ListTopContext.Provider
+          value={{
+            shown: () => any() && !over(),
+            content: () => (
+              <Strip
+                announcements={props.announcements}
+                onPress={() => reading.set(true)}
+              />
+            ),
+          }}
+        >
+          <PaneLayout width={pane.width} fold={pane.fold} corner={!over()}>
+            {props.children}
+          </PaneLayout>
+        </ListTopContext.Provider>
       </View>
       <Sheet
         open={reading()}
