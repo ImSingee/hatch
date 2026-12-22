@@ -205,6 +205,26 @@ class WebAppRunner(
         started.resumeWithException(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, message))
     }
 
+    /** The rules refused a load the App's page could not come without. */
+    private fun refusedStart() = failStart("The instance led to a page the App may not show.")
+
+    /**
+     * [decision] on a load of the view's own page, which ends the open when
+     * the App's page cannot come any more ([WebSurface.refusalEndsOpen]). A
+     * load that was sent on ([redirected]), or any before the view is signed
+     * in, ends it at once. One a page asked for by itself is judged a moment
+     * later: the App's page may be the one that asked, and the WebView may
+     * report that before it reports the page ([Client.onPageStarted]).
+     */
+    private fun judgeStart(decision: Decision, redirected: Boolean) {
+        if (!policy.refusalEndsOpen(decision, isTopFrame = true, isRedirect = redirected)) return
+        if (redirected || !policy.signedIn) return refusedStart()
+        main.postDelayed(
+            { if (policy.refusalEndsOpen(decision, isTopFrame = true, isRedirect = false)) refusedStart() },
+            PAGE_REPORT_MILLIS,
+        )
+    }
+
     private fun finishStart() {
         val started = started ?: return
         this.started = null
@@ -281,7 +301,9 @@ class WebAppRunner(
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (stopped) return true
             val type = if (request.hasGesture()) NavigationType.Click else NavigationType.Other
-            return !follow(policy.decideLoad(request.url.toString(), request.isForMainFrame, type))
+            val decision = policy.decideLoad(request.url.toString(), request.isForMainFrame, type)
+            if (request.isForMainFrame) judgeStart(decision, request.isRedirect)
+            return !follow(decision)
         }
 
         /**
@@ -291,12 +313,17 @@ class WebAppRunner(
          */
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             if (!request.isForMainFrame) return null
-            if (!stopped && policy.decideLoad(request.url.toString(), true, NavigationType.Other) == Decision.Load) return null
+            val decision = policy.decideLoad(request.url.toString(), true, NavigationType.Other)
+            if (!stopped && decision == Decision.Load) return null
+            main.post { judgeStart(decision, redirected = false) }
             // A navigation with no content leaves the page as it was.
             return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            policy.committed(url)
+            // A POST sent on to another page (307) is reported only here, once that page is in the view.
+            judgeStart(policy.decideLoad(url, true, NavigationType.Other), redirected = true)
             landed(url)
         }
 
@@ -420,11 +447,34 @@ class WebAppRunner(
         val alert = builder.create()
         dialog = alert to { finish(false) }
         alert.show()
+        checkLater(alert)
+    }
+
+    /**
+     * Takes [alert] away once its App left the UI, which says nothing (a
+     * surface hidden for a link). The checks end with the dialog: one that
+     * follows it has its own.
+     */
+    private fun checkLater(alert: AlertDialog) {
+        main.postDelayed(
+            {
+                if (dialog?.first === alert) {
+                    if (isOnScreen) checkLater(alert) else cancelDialog()
+                }
+            },
+            DIALOG_CHECK_MILLIS,
+        )
     }
 
     companion object {
         /** How long signing in and loading the App's page may take. */
         const val START_LIMIT_MILLIS = 60_000L
+
+        /** How long after a page's own load the WebView may take to report that page. */
+        private const val PAGE_REPORT_MILLIS = 1_000L
+
+        /** How often a waiting dialog checks that its App is still in the UI. */
+        private const val DIALOG_CHECK_MILLIS = 500L
         private const val TAG = "HatchApps"
 
         fun openOutside(activity: Activity, url: String) {

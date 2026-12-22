@@ -7,6 +7,7 @@ import dev.hatch.app.core.TrustStore
 import java.io.File
 import java.io.FileInputStream
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -66,6 +67,13 @@ class InstanceTrust(
     class Removed : Exception("The instance was removed.")
 
     private val lock = Mutex()
+
+    /** Held by the one [refresh] that runs. */
+    private val refreshing = Mutex()
+
+    /** How many times the material was asked for, and the last answer with the number of its request. */
+    private val requests = AtomicInteger()
+    private var answer: Pair<Int, RuntimeTrust>? = null
     private var store: PackageStore? = null
     private var removed = false
 
@@ -86,9 +94,31 @@ class InstanceTrust(
             ?: emptyList()
 
     /**
+     * Asks the instance for its material ([fetch]) and hands it to [use],
+     * which applies it, one caller at a time: the material names no version
+     * of its roots, so of two answers under way at once the older one could
+     * be applied last and bring back a root the instance dropped. A caller
+     * that waited takes an answer asked for since it came instead of asking
+     * again. Opening packages does not wait for this.
+     */
+    suspend fun <T> refresh(fetch: suspend () -> RuntimeTrust, use: suspend (RuntimeTrust) -> T): T {
+        val earlier = requests.get()
+        return refreshing.withLock {
+            val shared = answer?.takeIf { it.first > earlier }?.second
+            if (shared != null) return@withLock use(shared)
+            val request = requests.incrementAndGet()
+            val material = fetch()
+            answer = request to material
+            use(material)
+        }
+    }
+
+    /**
      * Brings the store up to the instance's material: its roots, and its
      * revocation list when it is newer than the one applied. True when the
      * store now refuses more than it did: a newer list, or a root dropped.
+     * The host calls it from [refresh], which keeps an older answer from
+     * coming last.
      */
     suspend fun apply(material: RuntimeTrust): Boolean =
         turn {

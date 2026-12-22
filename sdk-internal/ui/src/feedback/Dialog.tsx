@@ -1,4 +1,4 @@
-import { Text, View, platform, signal } from 'nsh';
+import { Text, View, platform, signal, windowSize } from 'nsh';
 import type { JSX } from 'nsh';
 import {
   AlertDialog as NativeAlertDialog,
@@ -6,6 +6,7 @@ import {
   Sheet as BaseSheet,
 } from 'nsh/base';
 import { Button as BaseButton } from 'nsh/base';
+import { windowCorner } from '../core/corner';
 import { byLook, look, mobileLook, phone, touch } from '../core/env';
 import { InOverlayContext, StackedActionsContext } from '../core/overlay';
 import { BACKDROP, FOCUS_RING, sheetSides } from '../core/styles';
@@ -115,6 +116,9 @@ function Footer(props: { children?: JSX.Element }): JSX.Element {
   );
 }
 
+/** Below this surface width the window fills it (`max-sm:`). */
+const DIALOG_FILLS = 640;
+
 export type DialogProps = OverlayProps & {
   /** Its width on desktops: `sm` 384, `md` 512 (default), `lg` 672 points. */
   size?: 'sm' | 'md' | 'lg';
@@ -145,6 +149,11 @@ export function Dialog(props: DialogProps): JSX.Element {
     );
   }
   const close = () => props.onOpenChange(false);
+  /** Filling a narrow iPad window, the dialog starts below its controls. */
+  const clear = () => {
+    const corner = windowSize().width < DIALOG_FILLS ? windowCorner() : null;
+    return corner ? { paddingTop: corner.bottom } : undefined;
+  };
   return (
     <BaseDialog
       open={props.open}
@@ -156,7 +165,7 @@ export function Dialog(props: DialogProps): JSX.Element {
       class={`m-auto w-full ${DIALOG_WIDTH[props.size ?? 'md']} ${WINDOW.window}`}
     >
       <InOverlayContext.Provider value>
-        <View class={WINDOW.body}>
+        <View class={WINDOW.body} style={clear()}>
           <OverlayHeader
             title={props.title}
             description={props.description}

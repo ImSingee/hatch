@@ -31,6 +31,9 @@ class AppPackagesTest {
         var archived = false
         var downloadError: Exception? = null
         var gate: CompletableDeferred<Unit>? = null
+
+        /** Holds the next answer with the trust material, read before. */
+        var trustGate: CompletableDeferred<Unit>? = null
         val calls = mutableListOf<String>()
 
         val app: AppDescription
@@ -43,7 +46,11 @@ class AppPackagesTest {
 
         override suspend fun runtimeTrust(): RuntimeTrust {
             calls += "trust"
-            return trust.runtimeTrust()
+            val material = trust.runtimeTrust()
+            val held = trustGate
+            trustGate = null
+            held?.await()
+            return material
         }
 
         override suspend fun download(appId: String, file: File): AppPackageInfo {
@@ -298,6 +305,57 @@ class AppPackagesTest {
         advanceUntilIdle()
         assertTrue(load.isCancelled)
         assertTrue(handles.isNotEmpty() && handles.none { !it.closed }, "a package stays open")
+    }
+
+    /** The instance's side of another App, [id]. */
+    private fun another(id: String) =
+        Source().apply {
+            appId = id
+            pkg = FakePackage(build = 1, id = "dev.hatch.app.$id")
+        }
+
+    private fun savedRoots() = File(root, "instance/trust/roots.json").readText()
+
+    /**
+     * One App's open read the roots before the instance dropped one of them,
+     * and its answer comes after another App's newer one: the dropped root
+     * stays out.
+     */
+    @Test
+    fun aLateAnswerNeverBringsBackARootTheInstanceDropped() = runTest {
+        val (packages, _) = packages()
+        val gate = CompletableDeferred<Unit>()
+        source.trustGate = gate
+        source.trust.roots = listOf("root", "dropped")
+        val late = async { packages.open() }
+        runCurrent()
+        val other = another("a2")
+        val newer = async { packages.open("a2", other.app, other) }
+        runCurrent()
+        gate.complete(Unit)
+        late.await()
+        newer.await()
+        assertEquals("""["root"]""", savedRoots())
+    }
+
+    /** Opens that wait for the trust material share the next answer; one closed meanwhile does not wait for it. */
+    @Test
+    fun opensWaitingForTheTrustMaterialShareTheNextAnswer() = runTest {
+        val (packages, _) = packages()
+        val gate = CompletableDeferred<Unit>()
+        source.trustGate = gate
+        val first = async { packages.open() }
+        runCurrent()
+        val others = listOf("a2", "a3", "a4").map(::another)
+        val waiting = others.map { other -> async { packages.open(other.appId, other.app, other) } }
+        runCurrent()
+        waiting[2].cancel()
+        runCurrent()
+        assertTrue(waiting[2].isCompleted, "a closed open still waits")
+        gate.complete(Unit)
+        first.await()
+        waiting.take(2).forEach { it.await() }
+        assertEquals(1, others.sumOf { other -> other.calls.count { it == "trust" } })
     }
 
     @Test

@@ -99,6 +99,38 @@ final class WebSurfaceTests: XCTestCase {
         XCTAssertEqual(app.decideLanded("https://elsewhere.example/"), .load)
     }
 
+    func testARefusedLoadEndsTheOpenUntilTheAppsPageIsInTheView() {
+        let elsewhere = "https://sso.example/login"
+        func ends(_ surface: WebSurface, _ url: String = elsewhere, isTopFrame: Bool = true) -> Bool {
+            surface.refusalEndsOpen(
+                surface.decideLoad(url, isTopFrame: isTopFrame, type: .other), isTopFrame: isTopFrame)
+        }
+        // The sign-in, then the App's page, answered by another site.
+        var app = surface(signedIn: false, ready: false)
+        XCTAssertTrue(ends(app))
+        XCTAssertFalse(ends(app, "\(Self.origin)/api/auth/handoffs/complete"))
+        app.committed("\(Self.origin)/api/auth/handoffs/complete")
+        app.signedIn = true
+        XCTAssertTrue(ends(app))
+        XCTAssertTrue(ends(app, "\(Self.origin)/settings"))
+        XCTAssertFalse(ends(app, "\(Self.origin)/app/notes/embed/"))
+        XCTAssertFalse(ends(app, isTopFrame: false))
+        // In the view and still loading: its script cannot leave, and the
+        // page stays.
+        app.committed("\(Self.origin)/app/notes/embed/")
+        XCTAssertFalse(ends(app))
+    }
+
+    /// Only a load a newer one replaced is no failure: a page the view
+    /// refuses to be sent on to leaves the App's page unfinished, and
+    /// WebKit's error is all that tells.
+    func testTellsARefusedLoadFromAReplacedOne() {
+        XCTAssertEqual(WebSurface.LoadError(domain: "NSURLErrorDomain", code: -999), .replaced)
+        XCTAssertEqual(WebSurface.LoadError(domain: "WebKitErrorDomain", code: 102), .refused)
+        XCTAssertEqual(WebSurface.LoadError(domain: "NSURLErrorDomain", code: -1004), .failed)
+        XCTAssertEqual(WebSurface.LoadError(domain: "NSURLErrorDomain", code: 102), .failed)
+    }
+
     func testOpensHatchLinksInTheApp() {
         let app = surface()
         for link in ["hatch://app/reading?instance=other.example#/books", "HATCH://agent/s1"] {
