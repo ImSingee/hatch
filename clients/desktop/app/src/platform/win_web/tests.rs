@@ -367,12 +367,12 @@ fn a_page_asks_the_user() {
         // The App left the screen while its page asked.
         let left = given("confirm('Sure?')", &|| {
             until("the dialog shows", || dialog().is_some());
-            desk.channel.send("view", json!(null)).unwrap();
+            desk.channel.send("views", json!([])).unwrap();
         });
         assert_eq!(left, "false");
         until("the dialog goes", || dialog().is_none());
         // And stopped while it did.
-        desk.channel.send("view", json!("v1")).unwrap();
+        desk.channel.send("views", json!(["v1"])).unwrap();
         desk.shows(400, 330, "#00ff00");
         let _asks = run_script(&app, "confirm('Sure?')");
         until("the dialog shows", || dialog().is_some());

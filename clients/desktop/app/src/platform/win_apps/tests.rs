@@ -1,5 +1,7 @@
 use super::*;
-use crate::platform::win_bench::{self as bench, Desk, Said, key, mouse, on_ui, pump, settle};
+use crate::platform::win_bench::{
+    self as bench, Desk, Said, key, mouse, on_ui, pump, settle, until,
+};
 use serde_json::json;
 use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A};
 use windows::Win32::UI::WindowsAndMessaging::GetParent;
@@ -70,6 +72,14 @@ fn an_app_hears_the_mouse_and_the_keyboard() {
         assert_eq!(said.take(), ["wheel"]);
         assert!(desk.said.take().is_empty());
 
+        // Another window comes to the front and goes again.
+        let front = desk.other_window();
+        until("the App lost the keyboard", || said.has("blur"));
+        // SAFETY: a window of this thread.
+        unsafe { DestroyWindow(front).unwrap() };
+        until("the App has the keyboard again", || focus() == app.hwnd());
+        assert_eq!(said.take(), ["blur", "focus"]);
+
         // A press stays the App's until it is let go.
         mouse(MOUSEEVENTF_LEFTDOWN, 0);
         desk.point_at(400, 30);
@@ -126,7 +136,7 @@ fn a_session_outlives_the_surfaces_that_show_it() {
         };
         assert_eq!(shown(&app), (false, true));
 
-        desk.channel.send("view", json!(null)).unwrap();
+        desk.channel.send("views", json!([])).unwrap();
         desk.shows(400, 330, "#ffffff");
         assert_eq!(shown(&app), (true, false));
         assert_eq!(focus(), desk.ui.hwnd(), "the keyboard goes back");
@@ -134,7 +144,7 @@ fn a_session_outlives_the_surfaces_that_show_it() {
         // Attached first, its surface mounts later.
         app.channel.send("color", json!("#00ff00")).unwrap();
         attach("a", "v2");
-        desk.channel.send("view", json!("v2")).unwrap();
+        desk.channel.send("views", json!(["v2"])).unwrap();
         desk.shows(400, 330, "#00ff00");
 
         desk.next_engine();
@@ -154,5 +164,43 @@ fn a_session_outlives_the_surfaces_that_show_it() {
         settle();
         assert!(!bench::exists(window));
         desk.shows(400, 330, "#ffffff");
+    });
+}
+
+/// Two Apps side by side, as the Desk shows its widgets: each hears what is
+/// over it.
+#[test]
+fn the_mouse_goes_from_one_app_to_another() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (left, first) = start("a");
+        let (right, second) = start("b");
+        right.channel.send("color", json!("#00ff00")).unwrap();
+        desk.channel.send("views", json!(["v1", "v2"])).unwrap();
+        attach("a", "v1");
+        attach("b", "v2");
+        desk.shows(200, 330, "#0000ff");
+        desk.shows(600, 330, "#00ff00");
+        desk.point_at(400, 30);
+        first.take();
+        second.take();
+
+        desk.click(200, 330);
+        assert_eq!(first.take(), ["in", "focus", "press"]);
+        assert!(second.take().is_empty());
+        desk.click(600, 330);
+        assert_eq!(first.take(), ["out", "blur"]);
+        assert_eq!(second.take(), ["in", "focus", "press"]);
+        assert_eq!(focus(), right.hwnd());
+
+        // A button held down keeps the mouse with the App it was pressed in.
+        mouse(MOUSEEVENTF_LEFTDOWN, 0);
+        desk.point_at(200, 330);
+        assert!(first.take().is_empty());
+        mouse(MOUSEEVENTF_LEFTUP, 0);
+        desk.point_at(210, 330);
+        assert_eq!(first.take(), ["in"]);
+        assert_eq!(second.take(), ["out"]);
+        assert_ne!(focus(), left.hwnd());
     });
 }

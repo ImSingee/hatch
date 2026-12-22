@@ -28,10 +28,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, DispatchMessageW, GetClientRect, HWND_TOPMOST, IsWindow, MSG,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GetClientRect, HWND_TOPMOST, IsWindow, MSG,
     MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, SW_SHOW, SetCursorPos,
-    SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
+    SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, WS_EX_TOPMOST, WS_POPUP,
+    WS_VISIBLE,
 };
+
+use windows::core::w;
 
 const INNER: &str = include_str!("inner.js");
 const OUTER: &str = include_str!("outer.js");
@@ -291,6 +294,28 @@ impl Desk {
         }
         win::fit(self.window, self.ui.hwnd());
         pump(200);
+    }
+
+    /// Another window, in front of this one.
+    pub fn other_window(&self) -> HWND {
+        // SAFETY: a window of a system class, which the test destroys.
+        unsafe {
+            CreateWindowExW(
+                WS_EX_TOPMOST,
+                w!("STATIC"),
+                w!(""),
+                WS_POPUP | WS_VISIBLE,
+                0,
+                0,
+                50,
+                50,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+        }
     }
 
     pub fn size(&self) -> (i32, i32) {

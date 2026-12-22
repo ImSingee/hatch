@@ -39,8 +39,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MINMAXINFO, MSG,
     MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW,
     SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
-    TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
-    WM_GETMINMAXINFO, WM_MOVE, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN,
+    TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_DESTROY,
+    WM_DPICHANGED, WM_GETMINMAXINFO, WM_MOVE, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN,
     WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
@@ -435,9 +435,17 @@ unsafe extern "system" fn main_proc(
             }
             LRESULT(0)
         }
+        WM_ACTIVATE if wparam.0 & 0xffff == 0 => {
+            win_apps::keep_keyboard();
+            // SAFETY: the default handling of the message.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
         WM_SETFOCUS => {
-            // Keyboard focus belongs in the platform UI.
-            if let Some(view) = engine_hwnd() {
+            // Keyboard focus belongs in the App that had it, or the
+            // platform UI.
+            if !win_apps::take_keyboard()
+                && let Some(view) = engine_hwnd()
+            {
                 // SAFETY: a child window of this thread.
                 let _ = unsafe { SetFocus(Some(view)) };
             }

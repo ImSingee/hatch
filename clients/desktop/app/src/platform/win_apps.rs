@@ -115,6 +115,8 @@ struct Apps {
 
 thread_local! {
     static APPS: RefCell<Apps> = RefCell::default();
+    /// The App that had the keyboard as the window went to the background.
+    static KEYBOARD: RefCell<Option<Shown>> = const { RefCell::new(None) };
 }
 
 /// The app quits: every session stops now, on the UI thread, while the
@@ -136,6 +138,27 @@ pub fn leave_engine() {
     for slot in slots() {
         slot.show(None);
     }
+}
+
+/// The main window goes to the background: the App that has the keyboard
+/// gets it back with the window ([`take_keyboard`]).
+pub fn keep_keyboard() {
+    let has = slots()
+        .iter()
+        .filter_map(|slot| slot.shown())
+        .find(Shown::has_focus);
+    KEYBOARD.replace(has);
+}
+
+/// The main window has the keyboard again; whether an App took it.
+pub fn take_keyboard() -> bool {
+    let Some(app) = KEYBOARD.take() else {
+        return false;
+    };
+    let shows = slots()
+        .iter()
+        .any(|slot| slot.at.get().is_some() && slot.shown().is_some_and(|shown| shown.is(&app)));
+    shows && app.focus(FocusDirection::Programmatic)
 }
 
 /// The main window moved: pop-ups of web Apps follow it.
@@ -362,6 +385,14 @@ impl NativeApp {
         self.view.hwnd()
     }
 
+    fn has_focus(&self) -> bool {
+        // SAFETY: plain queries.
+        unsafe {
+            let focus = GetFocus();
+            focus == self.hwnd() || IsChild(self.hwnd(), focus).as_bool()
+        }
+    }
+
     fn stop(&self) {
         self.view.stop();
         // SAFETY: the engine's window, on its thread.
@@ -370,13 +401,9 @@ impl NativeApp {
 
     /// Gives the keyboard back to the platform UI when this App has it.
     fn yield_focus(&self, engine: HWND) {
-        let hwnd = self.hwnd();
-        // SAFETY: plain calls on windows of this thread.
-        unsafe {
-            let focus = GetFocus();
-            if focus == hwnd || IsChild(hwnd, focus).as_bool() {
-                let _ = SetFocus(Some(engine));
-            }
+        if self.has_focus() {
+            // SAFETY: a window of this thread.
+            let _ = unsafe { SetFocus(Some(engine)) };
         }
     }
 }
@@ -419,6 +446,11 @@ impl Shown {
             }
         }
         ROUTE.with_borrow_mut(|route| route.forget(self));
+        KEYBOARD.with_borrow_mut(|app| {
+            if app.as_ref().is_some_and(|app| app.is(self)) {
+                *app = None;
+            }
+        });
         match self {
             Shown::Native(app) => app.stop(),
             Shown::Web(app) => app.stop(),
@@ -516,6 +548,13 @@ impl Shown {
             // SAFETY: a plain call on a window of this thread.
             Shown::Native(app) => unsafe { SetFocus(Some(app.hwnd())) }.is_ok(),
             Shown::Web(app) => app.focus(direction),
+        }
+    }
+
+    fn has_focus(&self) -> bool {
+        match self {
+            Shown::Native(app) => app.has_focus(),
+            Shown::Web(app) => app.has_focus(),
         }
     }
 
@@ -789,6 +828,13 @@ impl NativeComponent for Surface {
         let visuals = Visuals::new(device)
             .inspect_err(|error| log::error!("hatch: no visual for an App: {error}"))
             .ok()?;
+        // A new visual in place of one that was drawn already (the display
+        // device was lost) hears of no new place.
+        if let Some(at) = self.slot.at.get()
+            && let Err(error) = visuals.place(&at)
+        {
+            log::warn!("hatch: an App's view was not placed: {error}");
+        }
         let outer = visuals.outer.clone();
         self.slot.visuals.replace(Some(visuals));
         if let Some(shown) = self.slot.shown() {

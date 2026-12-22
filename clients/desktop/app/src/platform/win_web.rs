@@ -427,6 +427,10 @@ impl WebApp {
             .is_some_and(|view| unsafe { view.controller.MoveFocus(reason) }.is_ok())
     }
 
+    pub fn has_focus(&self) -> bool {
+        self.focused.get()
+    }
+
     /// Gives the keyboard back to the platform UI when the page has it.
     pub fn yield_focus(&self, engine: HWND) {
         if self.focused.replace(false) {
@@ -882,7 +886,10 @@ impl WebApp {
                 false
             }
             Decision::Link(link) => {
-                if let Some(host) = host() {
+                // A host that lists no `links` opens none.
+                if super::LINKS
+                    && let Some(host) = host()
+                {
                     host.open_link(&link);
                 }
                 false
