@@ -2259,9 +2259,9 @@ Not in this slice:
   them, the iOS host (`clients/ios`) serves them all but camera capture
   and downloads (1.8), the Android host (`clients/android`) all but those
   and push (1.3) so far, and the desktop host (`clients/desktop`) the
-  picker, sign-in, the instance's package, and App sessions, widgets,
-  links and downloads on macOS (the Expo and Tauri apps will not host the
-  platform UI);
+  picker, sign-in, the instance's package, announcements, and App
+  sessions, widgets, links, downloads and notifications on macOS (the Expo
+  and Tauri apps will not host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose
   release key is revoked keeps running until it closes (the next open
