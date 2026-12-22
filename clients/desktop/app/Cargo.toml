@@ -57,6 +57,7 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 nsh-platform-windows = "=0.10.1"
 # The release NSH uses, with the Win32 parts the host calls itself.
 windows = { version = "0.62", features = [
+  "Wdk_System_SystemServices",
   "Win32_Foundation",
   "Win32_Graphics_Direct2D_Common",
   "Win32_Graphics_DirectComposition",
@@ -68,6 +69,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_System_LibraryLoader",
   "Win32_System_Ole",
+  "Win32_System_SystemInformation",
   "Win32_System_SystemServices",
   "Win32_System_Threading",
   "Win32_UI_Controls",
