@@ -15,8 +15,7 @@ session check, `url.open`, `theme.changed`, `language.changed` and
 `instances.choose`, answers `@hatch/ui`'s own `hatch.theme.get` and
 `hatch.nav.*` on every engine (as iOS does), and runs the instance's
 package, Apps (1.1), the Desk's widgets (1.2), `links` (1.6) and
-`downloads` (1.8) on macOS so far; the rest of 1.1 to 1.8 comes in later
-changes, and it lists what it serves in `hello`'s capabilities.
+`downloads` (1.8). It lists what it serves in `hello`'s capabilities.
 
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
@@ -694,7 +693,7 @@ host can look at it, so a page that asks to go to an address of the instance
 that may be a file (`/api/app/`) stays, and nothing loads. A form sent with
 GET counts as a followed link, and so does any address a frame that already
 shows something goes to within seconds of a click. A page may ask the user to read the clipboard;
-its other permission requests are denied. Its downloads are not saved yet. Its
+its other permission requests are denied, but it may save several files. Its
 `alert`, `confirm` and `prompt` are dialogs on the window under the same rules
 as macOS's sheets, and WebView2 opens its own panel for `<input type="file">`.
 
@@ -899,7 +898,7 @@ it.
 
 #### Notifications on the desktop
 
-The desktop host on macOS shows the notifications of the instance its
+The desktop host shows the notifications of the instance its
 signed-in engine runs in the system's own, while the app runs, its window
 open or closed. It asks nothing of the UI and lists no `push`: no device is
 registered with the instance, so routes do not apply, and it shows what
@@ -937,8 +936,10 @@ user opened (1.6, `/notifications/log/<id>`), switching to its instance
 without asking. With `autoOpenUrl` it opens the notification's link: a page
 the UI has a screen for in the app, any other `http`, `https`, `mailto` or
 `tel` address through the system. A link of another scheme opens the
-notification instead, and one that names another instance asks first. Windows
-shows none yet.
+notification instead, and one that names another instance asks first.
+
+Windows asks no permission: the settings turn the app's toasts off. Its toasts
+stay in the notification center after the app quit, and pressing one starts it.
 
 #### Links: `hatch.host.link.open` (1.6)
 
@@ -2280,9 +2281,8 @@ Not in this slice:
   them, the iOS host (`clients/ios`) serves them all but camera capture
   and downloads (1.8), the Android host (`clients/android`) all but those
   and push (1.3) so far, and the desktop host (`clients/desktop`) the
-  picker, sign-in, the instance's package, and App sessions, widgets,
-  links and downloads on macOS (the Expo and Tauri apps will not host the
-  platform UI);
+  picker, sign-in, the instance's package, App sessions, widgets, links
+  and downloads (the Expo and Tauri apps will not host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose
   release key is revoked keeps running until it closes (the next open

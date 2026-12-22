@@ -52,8 +52,10 @@ scheme: name the one that opens a link.
 open -a "clients/desktop/target/bundle/Hatch Next (dev).app" 'hatch-next-dev://agent'
 ```
 
-On Windows there is no bundle: a script registers the scheme for the debug
-build (`-Remove` undoes it).
+On Windows `clients\desktop\scripts\bundle-windows.ps1` (`-Profile dev`) lays
+the app out in a directory of its own: the program and `hatch.json`, which
+names its id as the bundle does on macOS. It registers no scheme; a script does
+for the debug build (`-Remove` undoes it).
 
 ```powershell
 clients\desktop\scripts\register-links-windows.ps1
@@ -72,11 +74,11 @@ HATCH_DESKTOP_SMOKE=1 cargo run -p hatch-desktop
 
 ## Running
 
-| Variable                | Effect                                                                                                                                                                                                                                                                                                                                  |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HATCH_DESKTOP_PROFILE` | A separate copy of everything (instances, the UI's storage, credentials), named by 1 to 32 of `a-z`, `0-9` and `-`. Use one for development and acceptance. A development run (`cargo run`: outside an app bundle on macOS, a debug build on Windows) without it uses the profile `dev`, never the released app's data and credentials. |
-| `HATCH_DESKTOP_SMOKE=1` | Keeps nothing (a scratch directory, credentials in memory) and exits 0 once the platform UI started and the host answered its `hello` and `instances.list`; 1 after 60 s, or on Windows when the window closes first.                                                                                                                   |
-| `HATCH_DESKTOP_LOG`     | The log filter (`env_logger` syntax), `info` by default.                                                                                                                                                                                                                                                                                |
+| Variable                | Effect                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `HATCH_DESKTOP_PROFILE` | A separate copy of everything (instances, the UI's storage, credentials), named by 1 to 32 of `a-z`, `0-9` and `-`. Use one for development and acceptance. A development run (`cargo run`: a program outside an app bundle, or on Windows with no `hatch.json` beside it) without it uses the profile `dev`, never the released app's data and credentials. |
+| `HATCH_DESKTOP_SMOKE=1` | Keeps nothing (a scratch directory, credentials in memory) and exits 0 once the platform UI started and the host answered its `hello` and `instances.list`; 1 after 60 s, or on Windows when the window closes first.                                                                                                                                        |
+| `HATCH_DESKTOP_LOG`     | The log filter (`env_logger` syntax), `info` by default.                                                                                                                                                                                                                                                                                                     |
 
 What it keeps:
 
@@ -175,16 +177,18 @@ a session says so. Windows hands a link to a new process, which passes it to
 the copy that runs with the same data and ends; a second start without a link
 only brings that window to the front.
 
-On macOS downloads (`url.open` with `download`, and what a web App's page
+Downloads (`url.open` with `download`, and what a web App's page
 starts) are written under `downloads/` in the app's data, which each launch
 empties, and move to the user's Downloads folder once whole: numbered beside
 a file of the same name, never over it, and marked as coming from the
-network. A failure shows on the window, once that is in view. Windows lists no `downloads` yet.
+network. A failure shows on the window, once that is in view.
 
-On macOS the signed-in instance's new notifications show in the system's while
+The signed-in instance's new notifications show in the system's while
 the app runs ("Notifications on the desktop" in `docs/platform-ui-host.md`).
-Only an app bundle can show them: `cargo run` follows none. Windows shows none
-yet.
+On macOS only an app bundle can show them: `cargo run` follows none. On Windows
+each start registers the app for them under `HKEY_CURRENT_USER\Software\Classes`
+(`AppUserModelId\<id>` and a `CLSID` the system starts it by); a copy whose
+profile only `HATCH_DESKTOP_PROFILE` names is not started by a press.
 
 The macOS menu shows the instance's sections (`⌘1` Desk, `⌘2` Agent, `⌘3` All
 Apps, `⌘4` Notifications, `⌘,` Settings), switches instance, signs out and opens the instance on the web; without a signed-in
@@ -198,16 +202,17 @@ an installer.
 
 ## Updates
 
-The macOS app updates itself from the central server, with `nsh-updater`.
+The app updates itself from the central server, with `nsh-updater`.
 Both come with the build: `HATCH_CENTRAL_SERVER_URL` (an origin, `https:`
 or loopback) and `HATCH_UPDATE_PUBLIC_KEY`, together or not at all. Without
 them, which is the default, the app asks no server and its menu names no
-updates. Windows has no updates yet: they replace the app's whole directory,
-which needs the installed layout first.
+updates. On Windows an update replaces everything in the app's directory, so an
+app with anything else in there (unpacked into Downloads, say) has none.
 
 It asks for `<server>/v1/updates/desktop/latest.json` and its signature
 `latest.json.sig` 10 seconds after the launch, then once a day, and when the
-user chooses "Check for Updates…" in the Hatch menu. The request is the same
+user chooses "Check for Updates…" in the Hatch menu (on Windows the window's
+own). The request is the same
 for everyone (`User-Agent: Hatch`): it names no version, user or instance.
 An answer must be signed with the key and name a newer
 version; the archive must have the size and SHA-256 the manifest gives. A
@@ -220,7 +225,7 @@ manifest's address is not redirected; an archive's may be, to `https:`.
    for another instance that comes while it shows is asked about after it.
 2. After "Download and Install" it downloads in the background (a patch from
    the running version if the manifest has one that fits, else the whole
-   archive), unpacks it beside the app and checks its code signature.
+   archive), unpacks it beside the app and, on macOS, checks its code signature.
 3. It asks again before it restarts. "When I Quit" installs the update as
    the app quits. An update that fails there leaves the app as it was, and
    the next start says why.
@@ -249,6 +254,15 @@ The script lets the packed app check its address and key
 (`HATCH_DESKTOP_CHECK_UPDATES=1`, which opens no window): an app released
 with a mistyped one could never be updated. With `--rotate`, compare the new
 public key yourself, since nothing here has the other half.
+
+One manifest names both systems. Build the Windows app of the same version
+first, with the same two variables, and give its archive to the script:
+`--with Hatch-<version>-windows-x86_64.zip` (and its predecessor with a second
+`--previous`). A manifest without it offers Windows nothing.
+
+```powershell
+clients\desktop\scripts\bundle-windows.ps1 -Release
+```
 
 The key pair is made once, before the first release
 (`nsh keygen hatch-updates`), and kept: an app takes only updates signed with
