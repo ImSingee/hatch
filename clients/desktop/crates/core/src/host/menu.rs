@@ -62,6 +62,12 @@ impl<S: Shell> Host<S> {
         };
         if let Some(page) = command.page() {
             if ui.is_some_and(|minor| minor < command.since()) {
+                // The Web has its settings elsewhere.
+                let page = if command == MenuCommand::Settings {
+                    "/settings"
+                } else {
+                    page
+                };
                 self.shell.open_url(&format!("{origin}{page}"));
                 return;
             }
