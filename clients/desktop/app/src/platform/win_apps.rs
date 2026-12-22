@@ -1016,7 +1016,7 @@ pub(super) fn ended(session: &str, reason: Ended) {
 /// An address for the system to open.
 pub(super) fn leave_app(url: &str) {
     #[cfg(test)]
-    LEFT.with_borrow_mut(|left| left.push(url.to_owned()));
+    LEFT.with_borrow_mut(|left| left.extend(super::win_open::openable(url)));
     #[cfg(not(test))]
     super::open_url(url);
 }

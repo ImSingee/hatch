@@ -2,15 +2,19 @@ use super::*;
 use crate::platform::on_main;
 use crate::platform::win_apps::{ENDED, LEFT, LOST, show_web, stop_session};
 use crate::platform::win_bench::{Desk, key, mouse, on_ui, pump, send, until};
+use crate::platform::win_open::tests::Scheme;
 use hatch_desktop_core::apps::web::WebHandoff;
 use serde_json::json;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use webview2_com::ExecuteScriptCompletedHandler;
-use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetFocus, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetDlgItem, IDCANCEL, IDOK, MESSAGEBOX_RESULT, SetWindowTextW, WM_COMMAND,
+    FindWindowW, GetDlgItem, IDCANCEL, IDOK, IsWindowVisible, MESSAGEBOX_RESULT, SW_MINIMIZE,
+    SW_RESTORE, SetWindowTextW, ShowWindow, WM_COMMAND,
 };
 
 const TICKET: &str = "ticket-0123456789abcdef";
@@ -216,7 +220,9 @@ fn a_web_app_signs_in_and_shows() {
         desk.click(160, 132);
         until("the page has the keyboard", || app.focused.get());
         key(VK_A);
-        assert_eq!(script(&app, "i.value"), "\"a\"");
+        until("the page hears the key", || {
+            script(&app, "i.value") == "\"a\""
+        });
         LOST.take();
         desk.click(200, 132);
         assert!(app.focused.get());
@@ -230,8 +236,9 @@ fn a_web_app_signs_in_and_shows() {
         mouse(MOUSEEVENTF_LEFTDOWN, 0);
         desk.point_at(400, 30);
         mouse(MOUSEEVENTF_LEFTUP, 0);
-        pump(200);
-        assert_eq!(script(&app, "said"), r#"["mousedown","mouseup"]"#);
+        until("the page hears both", || {
+            script(&app, "said") == r#"["mousedown","mouseup"]"#
+        });
         assert!(desk.said.take().is_empty());
 
         // Another session starts with no cookie of this one.
@@ -279,9 +286,39 @@ fn a_web_app_stays_on_its_page() {
         });
         assert_eq!(LEFT.take(), [format!("{out}/a")]);
         stays(&app);
+        script(&app, &format!("location.href='{out}/a#part';0"));
+        until("the address opens outside", || {
+            LEFT.with_borrow(|l| !l.is_empty())
+        });
+        assert_eq!(LEFT.take(), [format!("{out}/a#part")]);
+        stays(&app);
         script(&app, "location.href='mailto:someone@example.com';0");
         until("the mail app opens", || LEFT.with_borrow(|l| !l.is_empty()));
         assert_eq!(LEFT.take(), ["mailto:someone@example.com"]);
+        stays(&app);
+        // What Windows would open, but no app has as its link.
+        let run = [
+            r"shell:System\\calc.exe",
+            r"c:\\windows\\system32\\calc.exe",
+            "search-ms:query=x",
+            "ms-msdt:/id",
+        ];
+        for url in run {
+            script(&app, &format!("location.href='{url}';0"));
+            script(&app, &format!("open('{url}');0"));
+            script(
+                &app,
+                &format!("{{const a=document.createElement('a');a.href='{url}';a.click()}}0"),
+            );
+        }
+        stays(&app);
+        assert!(LEFT.take().is_empty());
+        let taken = Scheme::new("web");
+        script(&app, &format!("location.href='{}:plants';0", taken.0));
+        until("the other app opens", || {
+            LEFT.with_borrow(|l| !l.is_empty())
+        });
+        assert_eq!(LEFT.take(), [format!("{}:plants", taken.0)]);
         stays(&app);
         // Another page of the instance, and one that may be a file.
         script(&app, "location.href='/apps';0");
@@ -294,10 +331,12 @@ fn a_web_app_stays_on_its_page() {
         assert!(LEFT.take().is_empty());
         for (kind, to) in [
             ("iframe", "src=url"),
+            ("iframe", "src=url+'#part'"),
             ("object", "data=url"),
             ("embed", "src=url"),
             // The instance sends it on.
             ("iframe", "src='/app/plants/embed/leaves?'+url"),
+            ("iframe", "src='/app/plants/embed/leaves?'+url+'#part'"),
         ] {
             script(
                 &app,
@@ -308,7 +347,7 @@ fn a_web_app_stays_on_its_page() {
             stays(&app);
             assert!(LEFT.take().is_empty());
         }
-        assert_eq!(asked("/leaves"), 1);
+        assert_eq!(asked("/leaves"), 2);
         script(&app, &format!("open('{out}/b');0"));
         until("the window opens outside", || {
             LEFT.with_borrow(|l| !l.is_empty())
@@ -429,6 +468,46 @@ fn a_page_asks_the_user() {
         });
         assert_eq!(given("prompt('Name?')", vec![types]), "\"Moss\"");
         assert_eq!(given("prompt('Name?')", vec![press(IDCANCEL)]), "null");
+
+        // A long text, which can take the keyboard, does not.
+        let (tells, told) = std::sync::mpsc::channel();
+        let looks: Step = Box::new(move |dialog| {
+            // SAFETY: plain queries of this thread's windows.
+            let on = unsafe { GetFocus() == GetDlgItem(Some(dialog), IDOK.0).unwrap() };
+            tells.send(on).unwrap();
+            press(IDOK)(dialog);
+        });
+        given("alert('One line\\n'.repeat(200))", vec![looks]);
+        assert!(told.recv().unwrap(), "OK has the keyboard");
+
+        // Minimized: before the page asks, and just after.
+        let minimize = |how| {
+            // SAFETY: a plain call on our own window.
+            let _ = unsafe { ShowWindow(desk.window, how) };
+        };
+        minimize(SW_MINIMIZE);
+        assert_eq!(script(&app, "confirm('Sure?')"), "false");
+        assert!(dialog().is_none());
+        minimize(SW_RESTORE);
+        let (tells, told) = std::sync::mpsc::channel();
+        let _down = win_dialog::show(Dialog {
+            title: "Plants".into(),
+            text: "Sure?".into(),
+            field: None,
+            cancels: true,
+            done: Box::new(move |answer| tells.send(answer).unwrap()),
+        });
+        minimize(SW_MINIMIZE);
+        let mut answer = None;
+        until("the question is answered", || {
+            answer = told.try_recv().ok();
+            answer.is_some()
+        });
+        assert_eq!(answer, Some(None));
+        assert!(dialog().is_none());
+        minimize(SW_RESTORE);
+        desk.shows(400, 330, "#00ff00");
+        assert_eq!(given("confirm('Sure?')", vec![press(IDOK)]), "true");
 
         // The App left the screen while its page asked.
         let channel = desk.channel.clone();

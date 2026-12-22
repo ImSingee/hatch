@@ -34,18 +34,17 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
-use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
     DispatchMessageW, GetClientRect, GetMessageW, IDC_ARROW, IDOK, LoadCursorW, MB_DEFBUTTON2,
     MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MINMAXINFO, MSG,
     MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SIZE_MINIMIZED,
-    SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
-    ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE,
-    WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO, WM_MOVE, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW,
-    WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
+    SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
+    TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_DESTROY,
+    WM_DPICHANGED, WM_GETMINMAXINFO, WM_MOVE, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN,
+    WS_OVERLAPPEDWINDOW,
 };
-use windows::core::{HSTRING, PCWSTR, PWSTR, w};
+use windows::core::{HSTRING, PWSTR, w};
 
 pub const NAME: &str = "windows";
 /// Nothing registers the scheme here yet.
@@ -233,23 +232,6 @@ pub fn start_again(_executable: &std::path::Path) -> std::io::Result<()> {
 /// the released data.
 pub fn development_run() -> bool {
     cfg!(debug_assertions)
-}
-
-pub fn open_url(url: &str) -> bool {
-    // SAFETY: plain call with strings that live through it. The host passes
-    // only http, https, mailto and tel URLs (`contract::OPENABLE_SCHEMES`).
-    let result = unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            &HSTRING::from(url),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    // Above 32: it started.
-    result.0 as isize > 32
 }
 
 pub fn quit(code: u8) {

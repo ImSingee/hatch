@@ -7,7 +7,6 @@
 //! WebView2 has no window of ours to give it the mouse, so the engine's
 //! window passes that on. The keyboard is its own once it has the focus.
 
-use super::main_hwnd;
 use super::win_apps::{Slot, ended, host, leave_app, origin, parked};
 use super::win_dialog::{self, Dialog};
 use hatch_desktop_core::apps::OpenFailure;
@@ -42,8 +41,8 @@ use windows::Win32::UI::Input::Pointer::{
 };
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::{
-    HCURSOR, IsWindowVisible, PT_PEN, PT_TOUCH, SetCursor, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
-    WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_SETCURSOR,
+    HCURSOR, PT_PEN, PT_TOUCH, SetCursor, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_POINTERCAPTURECHANGED,
+    WM_POINTERDOWN, WM_SETCURSOR,
 };
 use windows::core::{BOOL, HSTRING, IUnknown, Interface, PCWSTR, PWSTR, Result as WinResult, w};
 
@@ -74,6 +73,11 @@ pub fn data_folder(root: PathBuf) -> PathBuf {
         }
     });
     mine
+}
+
+/// `url` without the part after `#`.
+fn document(url: &str) -> &str {
+    url.split('#').next().unwrap_or_default()
 }
 
 /// A string a WebView2 call fills in, freed here.
@@ -887,7 +891,9 @@ impl WebApp {
             )
         };
         // One load at a time goes to an address: the last word counts.
-        self.refused.borrow_mut().retain(|refused| *refused != url);
+        self.refused
+            .borrow_mut()
+            .retain(|refused| document(refused) != document(&url));
         if self.act(decision) {
             return Ok(());
         }
@@ -913,7 +919,9 @@ impl WebApp {
             text(|out| request.Uri(out))?
         };
         let mut refused = self.refused.borrow_mut();
-        let Some(at) = refused.iter().position(|refused| *refused == url) else {
+        // The part after `#` is not asked for.
+        let same = |refused: &String| document(refused) == document(&url);
+        let Some(at) = refused.iter().position(same) else {
             return Ok(());
         };
         refused.swap_remove(at);
@@ -1053,10 +1061,7 @@ impl WebApp {
     /// window (other apps may cover it: the dialog waits there), and
     /// nothing else asks there.
     fn may_show(&self) -> bool {
-        // SAFETY: a plain query.
-        self.placed()
-            && main_hwnd().is_some_and(|window| unsafe { IsWindowVisible(window) }.as_bool())
-            && win_dialog::free()
+        self.placed() && win_dialog::free()
     }
 
     /// `alert`, `confirm` and `prompt`: the page waits until its dialog is
@@ -1082,7 +1087,6 @@ impl WebApp {
                 args.GetDeferral()?,
             )
         };
-        let document = |url: &str| url.split('#').next().unwrap_or_default().to_owned();
         let top = document(&url) == document(&page);
         let can = self.may_show() && self.surface.borrow().may_ask(&url, top);
         let typed = Rc::new(RefCell::new(String::new()));

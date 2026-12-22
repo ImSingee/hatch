@@ -8,7 +8,8 @@ use std::rc::Rc;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     DRAW_TEXT_FORMAT, DT_CALCRECT, DT_EDITCONTROL, DT_EXPANDTABS, DT_NOPREFIX, DT_WORDBREAK,
-    DrawTextW, GetDC, HFONT, HGDIOBJ, ReleaseDC, SelectObject,
+    DrawTextW, GetDC, GetMonitorInfoW, HFONT, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromWindow, ReleaseDC, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::SS_NOPREFIX;
@@ -18,9 +19,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BS_DEFPUSHBUTTON, DLGITEMTEMPLATE, DLGTEMPLATE, DS_MODALFRAME, DS_SETFONT,
     DialogBoxIndirectParamW, ES_AUTOHSCROLL, ES_MULTILINE, ES_READONLY, EndDialog, GWLP_USERDATA,
     GetDlgItem, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IDCANCEL,
-    IDOK, MapDialogRect, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW,
-    SetWindowPos, SetWindowTextW, ShowWindow, WM_COMMAND, WM_GETFONT, WM_INITDIALOG, WS_BORDER,
-    WS_CAPTION, WS_CHILD, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    IDOK, IsIconic, IsWindowVisible, MapDialogRect, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER,
+    SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WM_COMMAND,
+    WM_GETFONT, WM_INITDIALOG, WS_BORDER, WS_CAPTION, WS_CHILD, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
+    WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::HSTRING;
 
@@ -48,11 +50,21 @@ thread_local! {
     static OPEN: RefCell<Option<Rc<Open>>> = const { RefCell::new(None) };
 }
 
-/// Whether a dialog may show: the window answers no other question.
+/// Whether a dialog may show: the user can see the window, which answers no
+/// other question.
 pub fn free() -> bool {
-    OPEN.with_borrow(Option::is_none)
-        // SAFETY: a plain query.
-        && main_hwnd().is_some_and(|window| unsafe { IsWindowEnabled(window) }.as_bool())
+    OPEN.with_borrow(Option::is_none) && takes_one()
+}
+
+/// Over a minimized window a dialog is off the screen, and the window that
+/// comes back does not answer.
+fn takes_one() -> bool {
+    // SAFETY: plain queries.
+    main_hwnd().is_some_and(|window| unsafe {
+        IsWindowEnabled(window).as_bool()
+            && IsWindowVisible(window).as_bool()
+            && !IsIconic(window).as_bool()
+    })
 }
 
 /// Shows `dialog` once the caller is back in the message loop (a page's
@@ -85,7 +97,8 @@ fn run() {
         return;
     }
     let mut agreed = false;
-    if !open.taken_down.get() {
+    // It may have been minimized since.
+    if !open.taken_down.get() && takes_one() {
         let template = {
             let dialog = open.dialog.borrow();
             let Some(dialog) = &*dialog else { return };
@@ -197,9 +210,11 @@ unsafe extern "system" fn dialog_proc(
             open.window.set(Some(hwnd));
             // SAFETY: the dialog's own slot.
             unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, lparam.0) };
-            let dialog = open.dialog.borrow();
-            // 0: the focus is where `fill` put it.
-            isize::from(!dialog.as_ref().is_some_and(|dialog| fill(hwnd, dialog)))
+            if let Some(dialog) = &*open.dialog.borrow() {
+                fill(hwnd, dialog);
+            }
+            // The focus is where `fill` put it.
+            0
         }
         WM_COMMAND => {
             let id = wparam.0 as i32 & 0xffff;
@@ -224,9 +239,9 @@ unsafe extern "system" fn dialog_proc(
     }
 }
 
-/// Fills the dialog in and places it over the main window; whether it gave
-/// the field the focus.
-fn fill(hwnd: HWND, dialog: &Dialog) -> bool {
+/// Fills the dialog in, places it over the main window, and gives the field
+/// or else OK the focus (a long text would take it, all selected).
+fn fill(hwnd: HWND, dialog: &Dialog) {
     // An edit control breaks lines at CR LF only.
     let text = dialog.text.replace("\r\n", "\n").replace('\n', "\r\n");
     // SAFETY: calls on the dialog's own windows, with strings that live
@@ -267,13 +282,13 @@ fn fill(hwnd: HWND, dialog: &Dialog) -> bool {
         }
         y += height + gap;
 
-        let mut focused = false;
+        let mut first = IDOK.0;
         if let (Some(preset), Ok(field)) = (&dialog.field, GetDlgItem(Some(hwnd), FIELD)) {
             let (_, tall) = units(0, FIELD_HEIGHT);
             place(FIELD, margin_x, y, width, tall);
             let _ = SetWindowTextW(field, &HSTRING::from(preset));
             SendMessageW(field, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
-            focused = SetFocus(Some(field)).is_ok();
+            first = FIELD;
             y += tall + gap;
         }
 
@@ -291,7 +306,9 @@ fn fill(hwnd: HWND, dialog: &Dialog) -> bool {
         }
         y += button_y + margin_y;
         center(hwnd, width + 2 * margin_x, y);
-        focused
+        if let Ok(first) = GetDlgItem(Some(hwnd), first) {
+            let _ = SetFocus(Some(first));
+        }
     }
 }
 
@@ -317,7 +334,7 @@ fn text_height(hwnd: HWND, text: &str, width: i32) -> i32 {
 }
 
 /// Gives the dialog a client area of `width` by `height`, in the middle of
-/// the main window.
+/// the main window and on its screen.
 fn center(hwnd: HWND, width: i32, height: i32) {
     use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
     let (mut outer, mut inner, mut over) = (RECT::default(), RECT::default(), RECT::default());
@@ -327,14 +344,23 @@ fn center(hwnd: HWND, width: i32, height: i32) {
         let _ = GetClientRect(hwnd, &mut inner);
         let width = width + (outer.right - outer.left) - inner.right;
         let height = height + (outer.bottom - outer.top) - inner.bottom;
+        let mut screen = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..MONITORINFO::default()
+        };
         if let Some(window) = main_hwnd() {
             let _ = GetWindowRect(window, &mut over);
+            let on = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+            let _ = GetMonitorInfoW(on, &mut screen);
         }
+        let area = screen.rcWork;
+        let x = (over.left + over.right - width) / 2;
+        let y = (over.top + over.bottom - height) / 2;
         let _ = SetWindowPos(
             hwnd,
             None,
-            (over.left + over.right - width) / 2,
-            (over.top + over.bottom - height) / 2,
+            x.min(area.right - width).max(area.left),
+            y.min(area.bottom - height).max(area.top),
             width,
             height,
             SWP_NOZORDER | SWP_NOACTIVATE,

@@ -1,7 +1,5 @@
 use super::*;
-use crate::platform::win_bench::{
-    self as bench, Desk, Said, key, mouse, on_ui, pump, settle, until,
-};
+use crate::platform::win_bench::{self as bench, Desk, Said, key, mouse, on_ui, settle, until};
 use hatch_desktop_core::apps::bridge::{AppScope, Bridge, BridgeShell, WidgetReport};
 use hatch_desktop_core::apps::catalog::{self, NativeGrants};
 use serde_json::json;
@@ -16,6 +14,13 @@ fn start(session: &str) -> (Rc<NativeApp>, Said) {
     app.view.load(bundle.into());
     add_session(session.to_owned(), Shown::Native(app.clone()));
     (app, said)
+}
+
+/// Forgets what `app` said about what happened so far.
+fn forget(app: &NativeApp, said: &Said) {
+    app.channel.send("say", json!("so far")).unwrap();
+    until("the App answers", || said.has("so far"));
+    said.take();
 }
 
 fn focus() -> HWND {
@@ -63,19 +68,19 @@ fn an_app_hears_the_mouse_and_the_keyboard() {
         attach("a", "v1");
         desk.shows(400, 330, "#0000ff");
         desk.point_at(400, 30);
-        said.take();
+        forget(&app, &said);
 
         desk.click(300, 330);
-        assert_eq!(said.take(), ["in", "focus", "press"]);
+        said.hears(&["in", "focus", "press"]);
         assert_eq!(focus(), app.hwnd());
         LOST.take();
         desk.click(350, 340);
-        assert_eq!(said.take(), ["press"]);
+        said.hears(&["press"]);
         assert_eq!(LOST.take(), 0, "a click takes no keyboard away");
         key(VK_A);
-        assert_eq!(said.take(), ["key a"]);
+        said.hears(&["key a"]);
         desk.wheel(350, 340);
-        assert_eq!(said.take(), ["wheel"]);
+        said.hears(&["wheel"]);
         assert!(desk.said.take().is_empty());
 
         // Another window comes to the front and goes again.
@@ -88,14 +93,13 @@ fn an_app_hears_the_mouse_and_the_keyboard() {
         }
         until("the App has the keyboard again", || focus() == app.hwnd());
         key(VK_A);
-        assert_eq!(said.take(), ["key a"]);
+        said.hears(&["key a"]);
 
         // A press stays the App's until it is let go.
         mouse(MOUSEEVENTF_LEFTDOWN, 0);
         desk.point_at(400, 30);
         mouse(MOUSEEVENTF_LEFTUP, 0);
-        pump(200);
-        assert_eq!(said.take(), ["out"]);
+        said.hears(&["out"]);
         assert!(desk.said.take().is_empty());
         // And the platform UI's its own.
         mouse(MOUSEEVENTF_LEFTDOWN, 0);
@@ -104,18 +108,17 @@ fn an_app_hears_the_mouse_and_the_keyboard() {
         desk.point_at(400, 30);
         assert!(!said.take().contains(&"press".to_owned()));
         desk.click(400, 30);
-        assert_eq!(desk.said.take(), ["header"]);
-        said.take();
+        desk.said.hears(&["header"]);
 
         // The dialog and its dimming cover the App.
         desk.channel.send("dialog", json!(true)).unwrap();
         desk.shows(400, 300, "#ff0000");
-        said.take();
+        forget(&app, &said);
         desk.click(400, 300);
         desk.wheel(100, 330);
-        assert_eq!(desk.said.take(), ["dialog"]);
+        desk.said.hears(&["dialog"]);
         desk.click(100, 330);
-        assert_eq!(desk.said.take(), ["closed"]);
+        desk.said.hears(&["closed"]);
         assert!(
             !said.has("press") && !said.has("wheel"),
             "{:?}",
@@ -149,7 +152,7 @@ fn a_session_outlives_the_surfaces_that_show_it() {
         desk.channel.send("views", json!([])).unwrap();
         desk.shows(400, 330, "#ffffff");
         assert_eq!(shown(&app), (true, false));
-        assert_eq!(focus(), desk.ui.hwnd(), "the keyboard goes back");
+        until("the keyboard goes back", || focus() == desk.ui.hwnd());
 
         // Attached first, its surface mounts later.
         app.channel.send("color", json!("#00ff00")).unwrap();
@@ -192,19 +195,19 @@ fn the_mouse_goes_from_one_app_to_another() {
         desk.shows(200, 330, "#0000ff");
         desk.shows(600, 330, "#00ff00");
         desk.point_at(400, 30);
-        first.take();
-        second.take();
+        forget(&left, &first);
+        forget(&right, &second);
 
         desk.click(200, 330);
-        assert_eq!(first.take(), ["in", "focus", "press"]);
+        first.hears(&["in", "focus", "press"]);
         assert!(second.take().is_empty());
         desk.click(600, 330);
-        assert_eq!(first.take(), ["out"]);
-        assert_eq!(second.take(), ["in", "focus", "press"]);
+        first.hears(&["out"]);
+        second.hears(&["in", "focus", "press"]);
         assert_eq!(focus(), right.hwnd());
         key(VK_A);
+        second.hears(&["key a"]);
         assert!(first.take().is_empty());
-        assert_eq!(second.take(), ["key a"]);
 
         // A button held down keeps the mouse with the App it was pressed in.
         mouse(MOUSEEVENTF_LEFTDOWN, 0);
@@ -212,8 +215,8 @@ fn the_mouse_goes_from_one_app_to_another() {
         assert!(first.take().is_empty());
         mouse(MOUSEEVENTF_LEFTUP, 0);
         desk.point_at(210, 330);
-        assert_eq!(first.take(), ["in"]);
-        assert_eq!(second.take(), ["out"]);
+        first.hears(&["in"]);
+        second.hears(&["out"]);
         assert_ne!(focus(), left.hwnd());
     });
 }
