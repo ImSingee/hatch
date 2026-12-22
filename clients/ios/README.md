@@ -193,6 +193,13 @@ iPhone): an App package that needs every optional runtime part NSH
 records (`plot`, `editor`, …) runs. An engine built without one would
 refuse every App that uses it.
 
+Another runs the platform UI's `NavStack` on the real
+`UINavigationController`, with pages that change in the first milliseconds:
+NSH's headless tests have no UIKit, where a slide that starts before the
+first page is shown never ends. `prepare` builds what it runs
+(`packages/hatch-platform-ui/app/dev/early-pages.tsx`), so after a change to
+`sdk-internal/ui` run that first.
+
 CI runs both, and the Release Simulator build, on macOS
 (`.github/workflows/ios-client.yml`), for changes to the client, the phone
 runtime it links and the platform UI it ships. `scripts/build.sh build`

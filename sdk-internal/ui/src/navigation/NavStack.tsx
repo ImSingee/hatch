@@ -6,6 +6,7 @@ import {
   createNavStack as createBaseNavStack,
 } from 'nsh/base';
 import type { NavStackState } from 'nsh/base';
+import { hostPlatform } from '../core/env';
 import { ShellScopeContext, normalizeRoute } from '../core/shell';
 import type { RoutePath } from '../core/shell';
 import { claimBack } from './back';
@@ -75,6 +76,14 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     });
   };
 
+  // On iOS a change of pages that slides must not start before UIKit has
+  // shown the stack's first page: `UINavigationController` then never ends
+  // the transition, and NSH (0.10.1) holds every later change back until it
+  // does, so the stack stays as it is, blank if its page was replaced. Until
+  // then pages change at once. Other hosts have no such state, and Android's
+  // first page never reports its transition.
+  const settled = signal(hostPlatform !== 'ios');
+
   // Each page's title, by its index, for the back button above it.
   const titles = signal<ReadonlyMap<number, () => string>>(new Map());
   const nameTitle = (index: number, title: () => string) => {
@@ -115,7 +124,12 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
   return (
     <BaseNavStack state={props.stack} class="flex-1 self-stretch">
       {(route, index) => (
-        <NavPage headerVisible={false} class="flex-1 bg-surface-window">
+        <NavPage
+          headerVisible={false}
+          class="flex-1 bg-surface-window"
+          animation={settled() ? 'default' : 'none'}
+          onTransitionEnd={() => settled.set(true)}
+        >
           <ShellScopeContext.Provider
             value={{
               ...scope,
