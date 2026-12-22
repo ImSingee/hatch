@@ -565,7 +565,17 @@ function CompiledCardView(
   );
 }
 
-const OPTIONS = { markdownToBlocks };
+/** Reads a card's Markdown; the source as it is where NSH's reader fails on
+ * it (`- <!--`, then `1. a`), so the rest of the card still shows. */
+const OPTIONS = {
+  markdownToBlocks(source: string): ContentNode[] {
+    try {
+      return markdownToBlocks(source);
+    } catch {
+      return [{ type: 'Text', children: [source] }];
+    }
+  },
+};
 
 export type MarkdownProps = {
   /** The Markdown: headings, emphasis, lists, quotes, code, links and

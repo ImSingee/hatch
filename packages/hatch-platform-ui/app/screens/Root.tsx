@@ -2,7 +2,7 @@
  * The platform UI: it connects to its host, then shows the signed-in
  * user's instance. Each entry (`main.tsx`, `dev.tsx`) passes its host.
  */
-import { setLocale, t } from 'nsh/i18n';
+import { t } from 'nsh/i18n';
 import {
   AppShell,
   Each,
@@ -33,7 +33,7 @@ import {
   untracked,
   windowSize,
 } from 'nsh';
-import { PaneLayout, windowSides } from '@hatch/ui/surfaces';
+import { PaneLayout, showLanguage, windowSides } from '@hatch/ui/surfaces';
 import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
 import type { Language } from '../core/account';
@@ -583,7 +583,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 languages={languages}
                 showIn={(language) => {
                   picked.set(language);
-                  setLocale(language);
+                  showLanguage(language);
                 }}
                 token={() => {
                   // A new token for the same user and instance only: once

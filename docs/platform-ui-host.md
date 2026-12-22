@@ -1215,7 +1215,7 @@ host does not apply.
 it (`en`, `zh-CN`), or `null` while they picked none, when each client
 follows its device. The UI posts it once it reads the language after
 signing in, and each time the user picks another in Me. The UI has shown
-itself in that language already (`setLocale`); the host may show its own
+itself in that language already (`showLanguage`); the host may show its own
 screens (menus, sign-in) in it. Signing out returns the UI to the
 device's language and posts `null`, so the host's screens follow the
 device again; so does a failed read of the language of a user who just

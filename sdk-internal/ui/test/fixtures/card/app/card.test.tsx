@@ -68,6 +68,9 @@ function outlineOf(root: AccessibilityNode | null): Entry[] {
   return entries;
 }
 
+/** `main.tsx`'s Markdown that NSH's reader fails on. */
+const UNREADABLE = '- <!-- old\n1. Update now';
+
 const squeeze = (text: string) => text.replace(/\s+/g, '');
 
 async function openCard(platform: Platform, params: Record<string, unknown>) {
@@ -278,6 +281,14 @@ test('reads Markdown as the platform does', () => {
       result.ok ? result.content.children : result.issues,
     ]).toEqual([entry.source, entry.blocks]);
   }
+});
+
+test('shows the source of Markdown the reader fails on', async () => {
+  const app = await openCard('ios', { example: 'unreadable' });
+  const shown = app.texts();
+  expect(shown).toContain('Written in TSX');
+  expect(shown).toContain('Written as markup');
+  expect(shown.filter((text) => text === UNREADABLE)).toHaveLength(2);
 });
 
 test('reports a tree nested too deeply as the platform does', () => {

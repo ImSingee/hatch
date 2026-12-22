@@ -8,6 +8,7 @@ import {
 import type { NavStackState } from 'nsh/base';
 import { ShellScopeContext, normalizeRoute } from '../core/shell';
 import type { RoutePath } from '../core/shell';
+import { claimBack } from './back';
 import { PageNavContext } from './nav-context';
 
 export type { NavStackState };
@@ -58,6 +59,7 @@ function stackPath(path: string): RoutePath {
 export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
   const scope = ShellScopeContext();
   const first = untracked(props.stack.routes).slice(0, 1);
+  claimBack(() => scope.active() && props.stack.routes().length > 1);
 
   /** The stack for `path`, keeping the pages that stay the same. */
   const stackFor = (routes: NavRoutes<R>, path: RoutePath): R[] => {
