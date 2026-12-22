@@ -273,7 +273,8 @@ export type ListItemProps = {
     shape?: 'circle' | 'tile';
     colorKey?: string;
   };
-  /** A value at the end: "6 plants", "Tomorrow". */
+  /** A value at the end: "6 plants", "Tomorrow". Keep it short: a long one
+   * takes two lines at most, and shares the row with a long title. */
   value?: string;
   /** A status chip at the end. */
   badge?: BadgeProps;
@@ -401,25 +402,27 @@ function DeskListItem(props: ListItemProps): JSX.Element {
           size="md"
         />
       ) : null}
-      <View class={style.text}>
-        <TitleLine status={props.status}>
-          <Text
-            class={`${style.title} shrink truncate ${tinted() ? 'text-primary-tint-foreground' : 'text-foreground'}`}
-          >
-            {props.title}
-          </Text>
-        </TitleLine>
-        {props.description ? (
-          <Text class={`${style.description} text-muted-foreground truncate`}>
-            {props.description}
+      <View class={TITLE_AND_VALUE}>
+        <View class={style.text}>
+          <TitleLine status={props.status}>
+            <Text
+              class={`${style.title} shrink truncate ${tinted() ? 'text-primary-tint-foreground' : 'text-foreground'}`}
+            >
+              {props.title}
+            </Text>
+          </TitleLine>
+          {props.description ? (
+            <Text class={`${style.description} text-muted-foreground truncate`}>
+              {props.description}
+            </Text>
+          ) : null}
+        </View>
+        {props.value ? (
+          <Text class={`${style.value} ${VALUE} text-muted-foreground`}>
+            {props.value}
           </Text>
         ) : null}
       </View>
-      {props.value ? (
-        <Text class={`${style.value} text-muted-foreground`}>
-          {props.value}
-        </Text>
-      ) : null}
       {props.badge ? <Badge {...props.badge} /> : null}
       {props.onPress ? (
         <Glyph icon={IconChevronRight} size="md" color="muted-foreground" />
@@ -475,6 +478,17 @@ function DeskListItem(props: ListItemProps): JSX.Element {
   );
 }
 
+/** A row's title and its value, side by side: each as wide as its text while
+ * both fit, else a short one whole and the other in what is left, else half
+ * each. The title's column takes the room neither needs. */
+const TITLE_AND_VALUE =
+  'flex-1 grid grid-cols-[minmax(0,auto)_minmax(0,max-content)] items-center';
+
+/** A value too long for its column goes on to a second line, inside a word
+ * too (a version, an address), and ends in an ellipsis there. Its margins
+ * are the row's gap and the title's own space above and below. */
+const VALUE = 'text-right line-clamp-2';
+
 type DeskRow = {
   tile: string;
   text: string;
@@ -494,10 +508,10 @@ type DeskRow = {
 const DESK_ROW = byLook<DeskRow | null>({
   web: {
     tile: 'size-8.5 items-center justify-center rounded-(--radius-md)',
-    text: 'flex-1 gap-0.5 py-2',
+    text: 'gap-0.5 py-2',
     title: 'text-body font-label',
     description: 'text-caption',
-    value: 'text-body',
+    value: 'my-2 ml-3 text-body',
     row: 'min-h-11.5 flex-1 flex-row items-center gap-3 px-4 pointer-coarse:min-h-13',
     press: 'hover:bg-surface-hover active:bg-surface-pressed',
     selected: 'bg-primary-tint',
@@ -507,10 +521,10 @@ const DESK_ROW = byLook<DeskRow | null>({
   android: null,
   macos: {
     tile: 'size-7 items-center justify-center rounded-(--radius-xs)',
-    text: 'flex-1 gap-0.5 py-1.5',
+    text: 'gap-0.5 py-1.5',
     title: 'text-mac-body font-medium',
     description: 'text-mac-callout font-regular',
-    value: 'text-mac-body font-regular',
+    value: 'my-1.5 ml-2.5 text-mac-body font-regular',
     row: 'min-h-10 flex-1 flex-row items-center gap-2.5 px-3',
     press: 'active:bg-surface-pressed',
     selected: 'bg-primary-tint',
@@ -518,10 +532,10 @@ const DESK_ROW = byLook<DeskRow | null>({
   },
   windows: {
     tile: 'size-8 items-center justify-center rounded-(--radius-xs)',
-    text: 'flex-1 gap-0.5 py-2',
+    text: 'gap-0.5 py-2',
     title: 'text-win-body font-regular',
     description: 'text-win-caption font-regular',
-    value: 'text-win-body font-regular',
+    value: 'my-2 ml-3 text-win-body font-regular',
     row: 'min-h-10 flex-1 flex-row items-center gap-3 px-4',
     press: 'hover:bg-surface-hover active:bg-surface-pressed',
     selected: 'bg-surface-hover',
@@ -540,10 +554,10 @@ const ROW = byLook({
     tile: 'size-7.5 items-center justify-center rounded-(--radius-sm)',
     // The separator starts at the text, as iOS's do.
     body: 'min-h-11 flex-1 flex-row items-center gap-2 self-stretch border-b border-hairline pr-4',
-    text: 'flex-1 gap-0.5 py-2.5',
+    text: 'gap-0.5 py-2.5',
     title: 'text-ios-body font-regular',
     description: 'text-ios-footnote font-regular text-muted-foreground',
-    value: 'text-ios-body font-regular text-muted-foreground',
+    value: 'my-2.5 ml-2 text-ios-body font-regular text-muted-foreground',
     chevron: true,
   },
   android: {
@@ -552,10 +566,10 @@ const ROW = byLook({
     press: 'active:bg-surface-pressed',
     tile: 'size-10 items-center justify-center rounded-(--radius-md)',
     body: 'min-h-14 flex-1 flex-row items-center gap-4 self-stretch',
-    text: 'flex-1 gap-0.5 py-2',
+    text: 'gap-0.5 py-2',
     title: 'text-m3-body-lg font-regular',
     description: 'text-m3-body-md font-regular text-muted-foreground',
-    value: 'text-m3-body-md font-regular text-muted-foreground',
+    value: 'my-2 ml-4 text-m3-body-md font-regular text-muted-foreground',
     chevron: false,
   },
   macos: null,
@@ -613,33 +627,37 @@ function PlatformListItem(
         />
       ) : null}
       <View class={style.body}>
-        <View
-          class={style.text}
-          // A row without a press has no element of its own: its text is
-          // the one a screen reader stops at, with the swipe actions.
-          accessible={actionsOnText()}
-          accessibilityLabel={actionsOnText() ? rowLabel(props) : undefined}
-          accessibilityActions={
-            actionsOnText() ? props.swipe?.accessibilityActions() : undefined
-          }
-          onAccessibilityAction={(event) =>
-            props.swipe?.runAccessibilityAction(event.actionName)
-          }
-        >
-          <TitleLine status={props.status}>
-            <Text
-              class={`${style.title} shrink truncate ${props.selected ? 'text-primary-tint-foreground' : 'text-foreground'}`}
-            >
-              {props.title}
-            </Text>
-          </TitleLine>
-          {props.description ? (
-            <Text class={`${style.description} truncate`}>
-              {props.description}
-            </Text>
+        <View class={TITLE_AND_VALUE}>
+          <View
+            class={style.text}
+            // A row without a press has no element of its own: its text is
+            // the one a screen reader stops at, with the swipe actions.
+            accessible={actionsOnText()}
+            accessibilityLabel={actionsOnText() ? rowLabel(props) : undefined}
+            accessibilityActions={
+              actionsOnText() ? props.swipe?.accessibilityActions() : undefined
+            }
+            onAccessibilityAction={(event) =>
+              props.swipe?.runAccessibilityAction(event.actionName)
+            }
+          >
+            <TitleLine status={props.status}>
+              <Text
+                class={`${style.title} shrink truncate ${props.selected ? 'text-primary-tint-foreground' : 'text-foreground'}`}
+              >
+                {props.title}
+              </Text>
+            </TitleLine>
+            {props.description ? (
+              <Text class={`${style.description} truncate`}>
+                {props.description}
+              </Text>
+            ) : null}
+          </View>
+          {props.value ? (
+            <Text class={`${style.value} ${VALUE}`}>{props.value}</Text>
           ) : null}
         </View>
-        {props.value ? <Text class={style.value}>{props.value}</Text> : null}
         {props.badge ? <Badge {...props.badge} /> : null}
         {props.onPress && style.chevron ? (
           <Glyph icon={IconChevronRight} size="md" color="muted-foreground" />

@@ -9,9 +9,10 @@
  * pages keep the shell's route and
  * title, notification cards draw what the platform compiles on every look
  * and take answers, an App shows in the device's language, Android's back
- * closes a list page's detail, a long button label ends in its button, composers send only outside a composition, list rows
- * swipe, open menus and page, a page that does not scroll fills its pane,
- * and the gallery builds for release with every class
+ * closes a list page's detail, a long button label ends in its button,
+ * composers send only outside a composition, list rows share their width
+ * between title and value, swipe, open menus and page, a page that does not
+ * scroll fills its pane, and the gallery builds for release with every class
  * resolved.
  * Skipped where `nsh` is not installed (not on `PATH`, `~/.local/bin` or
  * `~/.nsh/bin`), except in CI, which installs the pinned release; set
@@ -96,6 +97,12 @@ describe.skipIf(!nsh)('with NSH', () => {
   it('opens list items, follows their changes, keeps them across resizes and names clear buttons', () => {
     expect(run(['test', 'app/patterns.test.tsx'], fixture('patterns'))).toMatch(
       /^ok\n[\s\S]*6 passed/,
+    );
+  }, 240_000);
+
+  it('shares a row between a title and a value, on every look', () => {
+    expect(run(['test', 'app/rows.test.tsx'], fixture('rows'))).toMatch(
+      /^ok\n[\s\S]*20 passed/,
     );
   }, 240_000);
 
