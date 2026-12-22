@@ -67,13 +67,14 @@ export const SIDEBAR_MIN = 720;
 /**
  * The room a part of the App lays out in: the surface, unless a shell that
  * splits it (`PaneLayout`) gave the part its own. Its width in points, the
- * vertical fold across it and the window controls over its top left corner,
- * all reactive.
+ * vertical fold across it, the window controls over its top left corner, and
+ * whether it starts below the window's top inset, all reactive.
  */
 export type Pane = {
   width: () => number;
   fold: () => PaneFold | null;
   corner: () => WindowCorner | null;
+  belowTop: () => boolean;
 };
 
 /** The App's whole surface, with no fold: what an App's layouts follow. */
@@ -81,6 +82,7 @@ const surfacePane: Pane = {
   width: () => windowSize().width,
   fold: () => null,
   corner: windowCorner,
+  belowTop: () => false,
 };
 
 export const PaneContext = context<Pane>(surfacePane);
@@ -89,6 +91,16 @@ export const PaneContext = context<Pane>(surfacePane);
  * is made, then read the pane's accessors where the layout needs them. */
 export function currentPane(): Pane {
   return PaneContext();
+}
+
+/**
+ * The class that keeps the top of `pane` clear of the window's top inset
+ * (reactive): none where something above the pane covers the inset. The
+ * inset cannot be taken back by moving the pane up instead: in a native
+ * navigation stack (iOS) the variable is only what still overlaps the page.
+ */
+export function topInset(pane: Pane): string {
+  return pane.belowTop() ? '' : 'pt-[env(safe-area-inset-top)]';
 }
 
 /** The pane's width in points (reactive). */

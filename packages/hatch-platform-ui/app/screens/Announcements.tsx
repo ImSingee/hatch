@@ -113,8 +113,7 @@ function Strip(
     critical() ? 'text-danger-tint-foreground' : 'text-warning-tint-foreground';
   return (
     <View
-      // Over the content, which reaches under the strip by the top inset.
-      class={`z-10 self-stretch ${critical() ? 'bg-danger-tint' : 'bg-warning-tint'}`}
+      class={`self-stretch ${critical() ? 'bg-danger-tint' : 'bg-warning-tint'}`}
       style={{
         // To the window's edges, past the margins `Root` keeps at its sides.
         marginLeft: -left(),
@@ -156,10 +155,8 @@ function Strip(
  * it is above the list beside the App, or nowhere where the App has the
  * whole pane.
  *
- * Every page keeps clear of the window's top inset itself, by the root
- * view's inset, which the strip has already covered: the screens start that
- * much further up, under the strip, so a page's own margin does not show as
- * a gap below it.
+ * The strip covers the window's top inset, so the screens under it do not
+ * keep clear of it (`belowTop`).
  */
 export function BelowAnnouncements(
   props: Links &
@@ -191,10 +188,7 @@ export function BelowAnnouncements(
           bleed={() => ({ left: true, right: !props.beside?.() })}
         />
       </If>
-      <View
-        class="flex-1 self-stretch"
-        style={{ marginTop: over() ? -safeArea().top : 0 }}
-      >
+      <View class="flex-1 self-stretch">
         <ListTopContext.Provider
           value={{
             shown: () => any() && !over(),
@@ -207,7 +201,12 @@ export function BelowAnnouncements(
             ),
           }}
         >
-          <PaneLayout width={pane.width} fold={pane.fold} corner={!over()}>
+          <PaneLayout
+            width={pane.width}
+            fold={pane.fold}
+            corner={!over()}
+            belowTop={over()}
+          >
             {props.children}
           </PaneLayout>
         </ListTopContext.Provider>
