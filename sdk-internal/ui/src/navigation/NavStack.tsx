@@ -61,6 +61,9 @@ const uikit = platform.os === 'ios' && platform.version !== '0.0';
  * before UIKit has shown it: a page pushed meanwhile waits in UIKit, and NSH
  * takes it for one the user swiped away. Once the first pages are shown,
  * every change slides, and NSH keeps the next one back until it is over.
+ *
+ * Pages are compared by their route: `replace` with the very route object
+ * the top page has keeps that page, where NSH alone makes it again.
  */
 function afterShown<R>(stack: NavStackState<R>): {
   stack: NavStackState<R>;
