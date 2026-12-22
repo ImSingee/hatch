@@ -890,13 +890,14 @@ impl WebApp {
                 surface.ready,
             )
         };
-        // One load at a time goes to an address: the last word counts.
-        self.refused
-            .borrow_mut()
-            .retain(|refused| document(refused) != document(&url));
         if self.act(decision) {
+            // One refused earlier may never have been asked for.
+            self.refused
+                .borrow_mut()
+                .retain(|refused| document(refused) != document(&url));
             return Ok(());
         }
+        // Once for each load: two frames may go to one address.
         self.refused.borrow_mut().push(url);
         // SAFETY: as above.
         unsafe { args.SetCancel(true)? };
@@ -1087,6 +1088,8 @@ impl WebApp {
                 args.GetDeferral()?,
             )
         };
+        // WebView2 does not say which frame asks. One that shows the page's own
+        // address is that page again.
         let top = document(&url) == document(&page);
         let can = self.may_show() && self.surface.borrow().may_ask(&url, top);
         let typed = Rc::new(RefCell::new(String::new()));
