@@ -55,6 +55,8 @@ class PlatformEngineHost(
     private val services: ShellServices,
     private val hostVersion: String,
     private val scope: CoroutineScope,
+    /** The app's announcements; null in a build without a central server. */
+    private val announcements: AnnouncementFeed? = null,
 ) {
     /** A refused call: NSH rejects it with this message. */
     class Refusal(message: String) : Exception(message)
@@ -77,8 +79,8 @@ class PlatformEngineHost(
      */
     var apps: AppSessions? = null
 
-    /** The optional capabilities this engine's host implements: push only with a provider. */
-    val implemented: Set<Capability> = implemented(push = services.push != null)
+    /** The optional capabilities this engine's host implements: push only with a provider, announcements only with a central server. */
+    val implemented: Set<Capability> = implemented(push = services.push != null, announcements = announcements != null)
 
     /** The calls the engine may make: the app registers handlers for these only, and its grant names no other ([PlatformGrant]). */
     val handled: List<HostCall> = handled(role, implemented)
@@ -92,6 +94,7 @@ class PlatformEngineHost(
      * the browser), and the approval starts the instance on the next screen.
      */
     fun stop(keepSignIn: Boolean = false) {
+        if (running) announcements?.engineStopped()
         running = false
         themeRead?.cancel()
         apps?.endAll(AppSessions.Reason.SIGNED_OUT)
@@ -135,7 +138,9 @@ class PlatformEngineHost(
                 val major = (contract?.get("major") as? Number)?.toInt()
                 events.helloReceived(major)
                 // NSH keeps the event until the UI listens.
-                folds.hello((contract?.get("minor") as? Number)?.toInt())?.let { events.send(HostEvent.WindowChanged.wire, it) }
+                val minor = (contract?.get("minor") as? Number)?.toInt()
+                folds.hello(minor)?.let { events.send(HostEvent.WindowChanged.wire, it) }
+                announcements?.hello(minor)?.let { events.send(HostEvent.AnnouncementsChanged.wire, it) }
                 HostContract.hello(role, implemented, "Hatch", hostVersion)
             }
             HostCall.SessionGet -> origin?.let { instances.sessionAnswer(it) }
@@ -225,6 +230,11 @@ class PlatformEngineHost(
     fun foldsRead(regions: List<WindowFolds.Region>) {
         if (!running) return
         folds.read(regions)?.let { events.send(HostEvent.WindowChanged.wire, it) }
+    }
+
+    /** The announcements to show changed: `announcements.changed`. */
+    fun announcementsChanged(payload: Map<String, Any?>) {
+        if (running) events.send(HostEvent.AnnouncementsChanged.wire, payload)
     }
 
     /** The provider's state for this engine's instance changed: `push.changed`, to an engine that was given `push`. */
@@ -368,8 +378,10 @@ class PlatformEngineHost(
                 Capability.Window,
             )
 
-        /** The optional capabilities, with `push` when a provider is plugged in. */
-        fun implemented(push: Boolean): Set<Capability> = if (push) IMPLEMENTED + Capability.Push else IMPLEMENTED
+        /** The optional capabilities, with `push` when a provider is plugged in and `announcements` when the build has a central server. */
+        fun implemented(push: Boolean, announcements: Boolean = false): Set<Capability> =
+            IMPLEMENTED +
+                listOfNotNull(Capability.Push.takeIf { push }, Capability.Announcements.takeIf { announcements })
 
         /** Calls this host does not serve yet: no engine gets them, whatever its role, and `hello` lists no capability for them. */
         val NOT_SERVED: Set<HostCall> = setOf(HostCall.CameraCapture)

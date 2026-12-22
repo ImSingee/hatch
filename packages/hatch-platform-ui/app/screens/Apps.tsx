@@ -6,7 +6,7 @@
  * the browser). Apps keep running while another one shows, until the user
  * closes them or the host ends them (`apps.closed`).
  */
-import { View, computed, effect, locale, untracked } from 'nsh';
+import { View, cleanup, computed, effect, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -87,6 +87,22 @@ export type AppActions = {
   inBrowser: (app: AppSummary) => void;
 };
 
+/** What there is to show of an App, as `<kind>:<what it is about>`: the App
+ * itself (`embedded`), or why it does not show here. */
+function viewOf(state: AppsState, app: AppSummary): string {
+  const { hostApps, sessions, ended, unattached } = state;
+  if (!app.live) return `undeployed:${app.status}`;
+  if (!hostApps) return 'no-runtime';
+  const now = sessionOf(sessions(), app.id);
+  if (now === null) return `closed:${ended()[app.id] ?? ''}`;
+  if (now.kind !== 'running') return now.kind;
+  if (now.presentation === 'external' || !hostApps.attach)
+    return `external:${now.sessionId}`;
+  return unattached().has(now.sessionId)
+    ? `unattached:${now.sessionId}`
+    : `embedded:${now.sessionId}`;
+}
+
 /** What the detail shows of an App, by kind: each kind is built once (a
  * live build would make the host's view again, and attach it again, on
  * every change of any App's session). `bare`: without its own Close row,
@@ -98,22 +114,10 @@ export function Detail(props: {
 }) {
   const { app } = props;
   const { state, open, close, showAgain, inBrowser } = props.actions;
-  const { hostApps, sessions, ended, unattached } = state;
+  const { hostApps, sessions } = state;
   const name = () => app().name;
   const session = () => sessionOf(sessions(), app().id);
-  const view = computed((): string => {
-    const current = app();
-    if (!current.live) return `undeployed:${current.status}`;
-    if (!hostApps) return 'no-runtime';
-    const now = session();
-    if (now === null) return `closed:${ended()[current.id] ?? ''}`;
-    if (now.kind !== 'running') return now.kind;
-    if (now.presentation === 'external' || !hostApps.attach)
-      return `external:${now.sessionId}`;
-    return unattached().has(now.sessionId)
-      ? `unattached:${now.sessionId}`
-      : `embedded:${now.sessionId}`;
-  });
+  const view = computed(() => viewOf(state, app()));
   const build = (key: string) => {
     const current = untracked(app);
     const [kind, rest] = [
@@ -324,6 +328,8 @@ export function Apps(props: {
    * App beside the sections; made when Apps first shows. */
   apps: () => { state: AppsState; actions: AppActions };
   beside: BesideControl;
+  /** Whether an App itself, not a page about it, is what the section shows. */
+  onAppShown?: (shown: boolean) => void;
   /** An App another screen asked to open, newest first; `at` tells one
    * request from the next, and orders it with `details`. */
   request?: () => (AppTarget & { at: number }) | null;
@@ -334,6 +340,10 @@ export function Apps(props: {
 }) {
   const shared = props.apps();
   const nav = createNavStack<Route>([{ name: 'apps' }]);
+  /** The list shows an App, under an App's details perhaps. */
+  const appShown = signal(false);
+  effect(() => props.onAppShown?.(appShown() && nav.routes().length === 1));
+  cleanup(() => props.onAppShown?.(false));
   /** A link to the section asked for the list itself, with no App shown
    * beside or instead of it; its sessions keep running. */
   const home = signal(0);
@@ -397,6 +407,7 @@ export function Apps(props: {
             beside={props.beside}
             request={wanted}
             home={home}
+            onAppShown={(shown) => appShown.set(shown)}
             details={(appId) => nav.push({ name: 'app', appId })}
           />
         )
@@ -413,6 +424,7 @@ function AppList(props: {
   /** Changes when a link asks for the list: the selected App is shown no
    * more (its session keeps running). */
   home: () => number;
+  onAppShown: (shown: boolean) => void;
   details: (appId: string) => void;
 }) {
   const { state, actions, beside } = props;
@@ -541,6 +553,10 @@ function AppList(props: {
 
   const shown = () =>
     shownApps(apps(), query(), locale(), state.held(), departed());
+  effect(() => {
+    const app = shown().find((one) => one.id === selected());
+    props.onAppShown(!!app && viewOf(state, app).startsWith('embedded:'));
+  });
 
   return (
     <ListDetailPage

@@ -1,0 +1,2031 @@
+{
+  "about": "Written by scripts/announcement-vectors.ts; see docs/central-server-protocol.md. The keys are test keys.",
+  "client": "ios",
+  "keys": [
+    {
+      "id": "06a5291b8d345843",
+      "public_key": "6b3wxqui6eue05GBA7lDrnL2ZDp0zvZhG2fEwpdUpWg="
+    },
+    {
+      "id": "79c4fa7665831e1c",
+      "public_key": "q3K57htuhv0Mbn10VDUIwv8tFJoVT/ixUOLv7MZjh8A="
+    }
+  ],
+  "cases": [
+    {
+      "name": "signed with a known key",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "signed with the next key only",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"79c4fa7665831e1c\",\"sig\":\"6JFDJk1N4M7kc5RWiMsVhcU7eH5G5cm9Ajg87fe4Wrz2O5NSmEwZHVDCZWEjUPc56PqugMhnGFd0eCDBE1Y+DA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "one good signature beside one by an unknown key",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"0204e53955469546\",\"sig\":\"M/U5zyhAbSIJbs9DQGhXnh9MNIF9uJ50h3Tv/zzXaEEiQaBTZn4W6PARyGE82HbkRGH1vArrSJ2aBZfvRHa3BQ==\"},{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "one good signature beside a bad one by a known key",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"79c4fa7665831e1c\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"},{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "fields a reader does not know are ignored",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dLCJsYXRlciI6eyJhIjpbMS41XX19\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"PJPDwbaK8gRmHxs2TptKZ0SeOVS53uar5HWjA8bZs5UDolRj6mnVl30Hkvx2Xba4gME99ZeCSW7qiPM7bwydCw==\"}],\"later\":true}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "fields a reader does not know in an announcement, an action and a signature",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUiLCJsYXRlciI6W119XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwLCJsYXRlciI6bnVsbH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"K66Uor6WdW5g80eHj2GZH9QUhffh4C2/OdkRdHK3E6hh9fNWtucyIDsGmLks98SnLWidTxUKLEdEuNi73P34AQ==\",\"later\":1}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "signed with an unknown key",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"0204e53955469546\",\"sig\":\"M/U5zyhAbSIJbs9DQGhXnh9MNIF9uJ50h3Tv/zzXaEEiQaBTZn4W6PARyGE82HbkRGH1vArrSJ2aBZfvRHa3BQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "unknown_key"
+    },
+    {
+      "name": "signed by another key under a known id",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"M/U5zyhAbSIJbs9DQGhXnh9MNIF9uJ50h3Tv/zzXaEEiQaBTZn4W6PARyGE82HbkRGH1vArrSJ2aBZfvRHa3BQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "bad_signature"
+    },
+    {
+      "name": "the payload changed after it was signed",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOltdfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "bad_signature"
+    },
+    {
+      "name": "signed without the name of the document",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"RWVkX/Ko94lFTm5t0LQJAI/3pAWAeKqZH3Dzq0VQ/Yom7lBB3HXVv4eeR45Wfc43/A2vk5jtGhZpvO9p8TX1AQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "bad_signature"
+    },
+    {
+      "name": "signed as another kind of document",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"/HNwwyVJHJMJaUnjEqyE3nxKDzxLsQZIikYCIPw2kzdEpD8D8V3AiIgr+lw4mHwaexTF8buW0RqmqZ77BFIWBg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "bad_signature"
+    },
+    {
+      "name": "a payload that would be refused too is not read before its signature",
+      "body": "{\"payload\":\"ew==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "bad_signature"
+    },
+    {
+      "name": "exactly the largest body",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "pad_to": 262144,
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "one byte over the largest body",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "pad_to": 262145,
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "too_large"
+    },
+    {
+      "name": "an empty body",
+      "body": "",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "malformed"
+    },
+    {
+      "name": "a page instead of JSON",
+      "body": "<!doctype html><title>Hi</title>",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "malformed"
+    },
+    {
+      "name": "a trailing comma",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}],}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "malformed"
+    },
+    {
+      "name": "an array",
+      "body": "[{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}]",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "malformed"
+    },
+    {
+      "name": "the payload twice",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "malformed"
+    },
+    {
+      "name": "the payload as JSON instead of base64",
+      "body": "{\"payload\":{\"v\":1,\"client\":\"ios\",\"issued_at\":1797894000000,\"expires_at\":1800489600000,\"poll_after_s\":21600,\"announcements\":[{\"id\":\"security-1\",\"severity\":\"critical\",\"title\":{\"en\":\"Update Hatch now\",\"zh-CN\":\"请立即更新 Hatch\"},\"body\":{\"en\":\"This version has **a problem**.\",\"zh-CN\":\"这个版本**有问题**。\"},\"actions\":[{\"label\":{\"en\":\"Get the update\",\"zh-CN\":\"获取更新\"},\"url\":\"https://example.com/update\"}],\"starts_at\":1797811200000,\"ends_at\":1797984000000}]},\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "malformed"
+    },
+    {
+      "name": "the payload in base64url",
+      "body": "{\"payload\":\"_-J2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "malformed"
+    },
+    {
+      "name": "base64 with padding",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dLCJsYXRlciI6IngifQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"tdUmGz5mNvXEnha5EGG6XwiMv3ESX2jTd9E4Hh9d3JxGM364ByNJouUoxHca22sGiWZcYYJoeOI9zqqKth+1BA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "base64 without its padding",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dLCJsYXRlciI6IngifQ\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"tdUmGz5mNvXEnha5EGG6XwiMv3ESX2jTd9E4Hh9d3JxGM364ByNJouUoxHca22sGiWZcYYJoeOI9zqqKth+1BA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "malformed"
+    },
+    {
+      "name": "no signatures",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "malformed"
+    },
+    {
+      "name": "nine signatures",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"},{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"},{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"},{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"},{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"},{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"},{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"},{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"},{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "malformed"
+    },
+    {
+      "name": "a signature a byte short",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrA\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "malformed"
+    },
+    {
+      "name": "a key id in capitals",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06A5291B8D345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "malformed"
+    },
+    {
+      "name": "another version",
+      "body": "{\"payload\":\"eyJ2IjoyLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"HApXEDYKHuTi+D5wzAlxz946nmhww/g0qk57d+wHXKm7MOcght6wwjPywRFVQMGRITEztxDXBJhl7koZB1mxCA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "a payload that is not JSON",
+      "body": "{\"payload\":\"ew==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"qMQnCNZJUZuHBOdaKzbKKSqoW43QXWKbDSJsBiKxTltOI+FobHeJn6gVPt3w/Xo93jYL++RkMIJN2wJ9OBnuBg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "a payload that is not UTF-8",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dLCJsYXRlciI6Iv8ifQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"g0MVjqRNZRIqRJaniDpri85dF5JnwrKNw8mqAeEgyQHizyA+beuy0q81RRCYED2gcZqTaLjSzgopvD4s5t4DBg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "a payload with a key twice",
+      "body": "{\"payload\":\"eyJ2IjoxLCJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"vjDsHAAX3I6xx/Ne2dGpsY5b37JTDLC3cWRAkFUla7l09brGpHhMVS0O//pJLKUc+OCqMrwzg4GKN+s8tCMzAw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "a payload without v",
+      "body": "{\"payload\":\"eyJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"tCheo2X1TGx5Fx9yRWcA72eYIrbhY3/ABhNpA2OBTSHXmr/z/k9Fvd0iR6/xbrWyybTFtihuPADzKQzZGvRmBw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "a payload without client",
+      "body": "{\"payload\":\"eyJ2IjoxLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"QYMT6qbD9E01MjY4kaDODws9hKUT5mULtMRANxK2W5iO9mzR58jjESFDIP7nZJ2YFjpF9FMbWpUWPnrZgzvUBg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "a payload without issued_at",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJleHBpcmVzX2F0IjoxODAwNDg5NjAwMDAwLCJwb2xsX2FmdGVyX3MiOjIxNjAwLCJhbm5vdW5jZW1lbnRzIjpbeyJpZCI6InNlY3VyaXR5LTEiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"yVfMhZ7za7IKBWN9sgzOH8O4Ms8eZaio1TByVlh1gbFvcMlW2/EUZJ31cNL1AlCSIwy2WNOSvLzD1BUGwQUgCw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "a payload without expires_at",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"0UtdG9dElAYUd3Hcra/CS9zYvSj7Nu2cW/1lEb3t7sI7YydwylmC18yJoxsNJsIfm11MzkWyvlD5PJZLaZ3hBA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "a payload without poll_after_s",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"atqgw00sjjYw8Hmr+xWhfQP/vMP90Cc3i8CypvsAKr+0M1cxsx0ttS2/KmY32uzTE86n1vJ4/Qyb4CTmwaOkBg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "a payload without announcements",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDB9\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"VX92IGQSqrtHL+CIhUyiq9ThcAM8Fe2CZs+Sdi/9GCwWzB3RYv+dOKPh5DZgqU6cv3TckgWDTFhTUpmez/ZRAA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "a time as text",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOiIxNzk3ODk0MDAwMDAwIiwiZXhwaXJlc19hdCI6MTgwMDQ4OTYwMDAwMCwicG9sbF9hZnRlcl9zIjoyMTYwMCwiYW5ub3VuY2VtZW50cyI6W3siaWQiOiJzZWN1cml0eS0xIiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfV19\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"XJ+6y9mpOiso130in7t+8EwF9GXzEWF3LtOnZeXw3PaYu+YTmHFAN9Vjy0Cdb2O9U97SvOdRufM+2Fo+qgdGAw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "a time with a fraction",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAuMCwiZXhwaXJlc19hdCI6MTgwMDQ4OTYwMDAwMCwicG9sbF9hZnRlcl9zIjoyMTYwMCwiYW5ub3VuY2VtZW50cyI6W3siaWQiOiJzZWN1cml0eS0xIiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfV19\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"gLL9UHFM1A9YhvGqJcUUosCy3Qz0Hn8F8JDfLzhs/s/17a2q5/s8N72plcS6G0qBmqJ1NjFx9drGR4/RIj/jBw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "a time of sixteen digits",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE3OTc4OTc2MDAwMDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"v8rZOCBCkTpqO7knLH5E8MbXgSogT1Vfa58SHm0MNc6+0tU/gSKIOtmiejs1DZ+zVHE8PjudPdbOWXEzXi2gCg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "announcements as an object",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOnt9fQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"3bAeht54VzEnsU250QjDmuIk6M3O267B9XWvC5AiP2+sTj2QZ503JUsdY228JBW7iUQkS3iFJvpuWId8ed84Bg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "invalid"
+    },
+    {
+      "name": "for another client",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJhbmRyb2lkIiwiaXNzdWVkX2F0IjoxNzk3ODk0MDAwMDAwLCJleHBpcmVzX2F0IjoxODAwNDg5NjAwMDAwLCJwb2xsX2FmdGVyX3MiOjIxNjAwLCJhbm5vdW5jZW1lbnRzIjpbeyJpZCI6InNlY3VyaXR5LTEiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"UZvds4iH2e9Jj+dipJFiKsInhCcsRGTzNKPUOkQ07V+9I6l99eT1JYNh1x0bU/ePeqjK7ZMy+UR74BVc6YiADQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "wrong_client"
+    },
+    {
+      "name": "issued 24 hours ahead",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc5ODQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"N3qjmH0vuWMd7UY3FEkWxGWgbu3Azt/K4dPepqx3AuGJ/9r1HM4BZurzInvSV9AOB2Egy0c5gzdxzKzEAEOBCQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797984000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "issued more than 24 hours ahead",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc5ODQwMDAwMDEsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"YgScmDYAD9dfFMlIDkNzZXKgi6z8uv7KOfUUASFxl2dx58PH6ehyS+GORqfsAiHx1v0lnARpurZXnuFjkK8BBA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "from_future"
+    },
+    {
+      "name": "about to expire",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE3OTc4OTc2MDAwMDEsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"IVE5D1PEJr3B/YmDvrsSNYSxtvfKZWRYHsqcg1rCkyxRLHs47qF3e4RHIU6/24JqGHevljXnwnMGvk68xP58Bw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "expired",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE3OTc4OTc2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"ufJvA5e5oB0u+Il1FM9Xupk6+wVL18jq9AaZRWhA/LF3KP8Rm95lGOSPX0Af40TNeCPnZlYym0sJZAfi7qN0CA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "refused": "expired"
+    },
+    {
+      "name": "as old as the newest accepted",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "now": 1797897600000,
+      "newest": 1797894000000,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "older than the newest accepted",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Le/qSEgoTQ5WAwyFkSJF/On4YcMz4wLhC4pBZhQevZBphwFzdyV3rj78cIucH5GLQzFf/TzN1yMuTeqPELrACA==\"}]}",
+      "now": 1797897600000,
+      "newest": 1797894000001,
+      "refused": "older"
+    },
+    {
+      "name": "polled too often",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MSwiYW5ub3VuY2VtZW50cyI6W3siaWQiOiJzZWN1cml0eS0xIiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfV19\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"nh0U7t0ER883+Yg/Y4edgx4TS3IKajodgbuUQL7+A/lLZcqXgrvy1XYP01wmdf5YPOhjypmFnW0rF7lpmie9BQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 60,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "polled too seldom",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MTAwMDAwMCwiYW5ub3VuY2VtZW50cyI6W3siaWQiOiJzZWN1cml0eS0xIiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfV19\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"m5vIqED9biIq+lvNeBohBa9E3UsmJ6P2V3MfNcXpZuv9ICBLBUwBWnQU7zGQwhlWIiS11ck1RVC5VBHRKatsDQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 86400,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "nothing to announce",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOltdfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"v9vcd29Pre6HqdAArHrydlD4z/kFlWrZdVWVCmSHByaJklQvNGLrxK5eYofWm9fz08K1L6DU6GZomLFz/p3HBA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": []
+      }
+    },
+    {
+      "name": "one that has not started, one that starts now and one that ends now",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoibGF0ZXIiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4OTc2MDAwMDEsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJub3ciLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4OTc2MDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJvdmVyIiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3ODk3NjAwMDAwfV19\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"sHx0wQ5pz/jAOc092E1bqESGHg8k9DBfZrkFXz6QcgETnhpYw8Zz+8/dc3v9w+QnvDH+ghksT5gDMKUIJSkXDw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "now",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "more than a client shows",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoiYTAiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4OTc2MDAwMDEsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJhMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5Nzg5NzYwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImEyIiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODk3NjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoiYTMiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4OTc2MDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJhNCIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5Nzg5NzYwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImE1Iiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODk3NjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoiYTYiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4OTc2MDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJhNyIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5Nzg5NzYwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImE4Iiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODk3NjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoiYTkiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4OTc2MDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"c0Qh3QQuvtGFzLfqDnr7loc7Vj+r+89rijloo6gU/EGVHRZst+VbL7Kuek/EE1TEwuAe9H1ZkMrswgXsIGGPBA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "a1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a2",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a3",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a4",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a5",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a6",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a7",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a8",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "the critical ones come first",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoibTAiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTEiLCJzZXZlcml0eSI6ImxhdGVyIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJtMiIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6Im0zIiwic2V2ZXJpdHkiOiJpbXBvcnRhbnQiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6Im00Iiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTUiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTYiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTciLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTgiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTkiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"4e1QCWZxC3DJeQ6tt0jaiUzugduVyFY46zS10H8FGb8590AYxkr+/HQGLmOyqJh7TTLZiI1u57JkIIvj+0wYAA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "m2",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "m4",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "m9",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "m0",
+            "severity": "important",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "m1",
+            "severity": "important",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "m3",
+            "severity": "important",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "m5",
+            "severity": "important",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "m6",
+            "severity": "important",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a severity a client does not know",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiYXBvY2FseXB0aWMiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"eop8oEESXik+CgAytykWk1qSbvRTyNHTcV270SfWwC2o/rjUJw7htaT6oZChlpjo5gBfpwCrscpuCfYpbdvTBg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "important",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "one without actions",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"jj36X0oP+WmgNambRK6Uovxqh3i8HRRxiEyIio1nN1q8lcr/gm8nH/MBLMWO6QkIgj4iMhCqUZViH9iIrOUOBw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one that is not an object",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlsiVXBkYXRlIEhhdGNoIG5vdyIseyJpZCI6ImtlcHQiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"j+yS0RzYgj292jSL35ZbDnRieGuK4+gjcZWZuIsu1+S+kxiDkv530KSSV0sKcY4gRviKIvmMKMqbOkZnGVScBw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one without an id",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7InNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImtlcHQiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"kZArnG5R0M5kDqtXEQj1wxJeAw6WKBte7KMe2go5gO8Gb5gxAel+Rv9xQD+lcqK10CMfVjMVxMV6dixev3k2Dg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one with a space in its id",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHkgMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImtlcHQiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Ib6HEBhSzCUDkNXv7zN35Jw+XAxMZW/A8FglHlM/CRSFWYsNtX4ob+PsZY0p0UnGJMTETS3wsaBIJoL3JEFLBQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one whose id is too long",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJrZXB0Iiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfV19\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"oz/W+hG7VhhXbjh69KwYm6g4JdOtgMpLeNu3xuKsTXnrtF0u1o7VpFUwDsv7KZ3NMiCaVjTfNS2OWS1+scgDCg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one without a severity",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoia2VwdCIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"P9IFzS2tDMPbEU1R/ti9R8oCKIjc/1eytotlpwQQOum+7GmXRfj7jFw6nVtls7ZvkzYfaitLcz+2P+DS2agFAg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one without English",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJ6aC1DTiI6IuabtOaWsCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImtlcHQiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"JJZF3F0wqtNhdIeKFTRuracYpqdhP6dKhXIldNjnAcn8DJrmQi3SDMCWYd+8oOrcFJ28gJHK2sAmt7bRSrcoDQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one without a body",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImtlcHQiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"78tzhzx7vZAI+JWevDnEyqpq7CjZhWi45YL3MjmslB5V0gfQeYP/FuSJ5ht91tXhHth7IlpGXHBVshz97V1XDQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one with an empty title",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IiJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImtlcHQiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"REhM5mPqTtIGfyRLft0dmFln4P8OJvnxc2bblx0gmGFK2J70GFzj52dcxCErg9Tmv9cdMepZEud0as9OW/8kDw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one with a title of two lines",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZVxubm93In0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoia2VwdCIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"k4ivJAEhzwSv6a3+NzUO+cqgnPHEyuV7NBc9GFZsc6NYP036SZxTVGBfjJDJLYLjmkbgq8xDfjJaW7Z9yXNiBQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one whose title is too long in bytes",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSIsInpoLUNOIjoi5pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu0In0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoia2VwdCIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"U2qE24+CnJz5v96423L0anrkBkw9C7pTdmnABOYw6OobAgaDB121G84islVlwnzY7+WN7fUAx8akv9Qk7utlBA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one whose body is too long",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoieHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJrZXB0Iiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfV19\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Z2nooxHqyYtbKqhUeLj5lawR8UJtOofxPGo7SrlxwZ32p0UpvX24FGabe2y5Be9LeTpDYf52/ZfsvwEen8uoDw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one with a language that is no tag",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSIsInpoIENOIjoi5pu05pawIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoia2VwdCIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"ABzdXZCBKq/c0iPCrsdE4U1MFhfdGKnef6+W9CND1v/Ra5KpShR+oPwVpt5VRW9NwTePHO8kDBtdyxC76UC8Aw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one with 17 languages",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSIsInhhIjoiVXBkYXRlIiwieGIiOiJVcGRhdGUiLCJ4YyI6IlVwZGF0ZSIsInhkIjoiVXBkYXRlIiwieGUiOiJVcGRhdGUiLCJ4ZiI6IlVwZGF0ZSIsInhnIjoiVXBkYXRlIiwieGgiOiJVcGRhdGUiLCJ4aSI6IlVwZGF0ZSIsInhqIjoiVXBkYXRlIiwieGsiOiJVcGRhdGUiLCJ4bCI6IlVwZGF0ZSIsInhtIjoiVXBkYXRlIiwieG4iOiJVcGRhdGUiLCJ4byI6IlVwZGF0ZSIsInhwIjoiVXBkYXRlIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoia2VwdCIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"V4jm96djGldOUHsCtrECNlvNWvY+0iGg/KfP/mEx68ipXvPqcZnNhDl/8dfFwYkBcIXtWPg8qAY14LSEztCFDg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one without an end",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMH0seyJpZCI6ImtlcHQiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"Pl+oZmXZtifwRP71ZHmHDqc5QL6/mmVSoCjThZKWZIDPXd8LlpC7ZmZ0nz4OZERBHoGiZ5logjAzhBl0SvkbDQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: one with actions that are no list",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjp7fSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoia2VwdCIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"FnG9TeKSxv7KDF0XuxJn9TfqQldkCYwgXMR528VgsvZQ3R3dggYPfRicNa1PAP1HVDcUoqK1MjHG9BpBT946Cw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "left out: the second with an id",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6InNlY3VyaXR5LTEiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfV19\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"47ORo2GB7vf/aj3PBivU8+DrrFTHqH27Yyjoavq5k4D1+Ky2kCdPj/09xBpmT1cqPw/mU4KBtScJfZgFPeTqAg==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "actions that open anything but a web page are left out",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoiYTAiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20ifSx7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODk3NjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoiYTEiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6IkhUVFA6Ly9leGFtcGxlLmNvbTo4MDgwL2E/Yj1jQGQjZSJ9LHsibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4OTc2MDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJhMiIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS9hYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEifSx7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODk3NjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoiYTMiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9LHsibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4OTc2MDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJhNCIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly8ifSx7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODk3NjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoiYTUiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vL3BhdGgifSx7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODk3NjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoiYTYiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOmV4YW1wbGUuY29tIn0seyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5Nzg5NzYwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImE3Iiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2hhdGNoLmV4YW1wbGVAZXhhbXBsZS5jb20vIn0seyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5Nzg5NzYwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImE4Iiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tXFxAaGF0Y2guZXhhbXBsZS8ifSx7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODk3NjAwMDAxLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoiYTkiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYSBiIn0seyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5Nzg5NzYwMDAwMSwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImExMCIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS9hXG5iIn0seyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5Nzg5NzYwMDAwMSwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImExMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly/kvovlrZAuZXhhbXBsZS8ifSx7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODk3NjAwMDAxLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoiYTEyIiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJoYXRjaDovL2FwcC9zZWVkLXN3YXAifSx7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODk3NjAwMDAxLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoiYTEzIiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJqYXZhc2NyaXB0OmFsZXJ0KDEpIn0seyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5Nzg5NzYwMDAwMSwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImExNCIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoibWFpbHRvOmF2ZXJ5QGV4YW1wbGUudGVzdCJ9LHsibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4OTc2MDAwMDEsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJhMTUiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6ImZpbGU6Ly8vZXRjL2hvc3RzIn0seyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5Nzg5NzYwMDAwMSwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6ImExNiIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiIn0seyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5Nzg5NzYwMDAwMSwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"r8WCIlTmQ971uRNyhihbIra8av3XQGVCAOtA8cmvmmuydQ8dz1C9ZMSAzBopCuD9G2owJXOxp56EGrCth1ztDQ==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "a0",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com"
+              },
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "HTTP://example.com:8080/a?b=c@d#e"
+              },
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a2",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              },
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a3",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a4",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a5",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a6",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "a7",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an action whose label is no text is left out, and only three show",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJ6aC1DTiI6IuabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9LHsibGFiZWwiOnsiZW4iOiJ4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4In0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn0seyJsYWJlbCI6IlVwZGF0ZSIsInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn0sImh0dHBzOi8vZXhhbXBsZS5jb20iLHsibGFiZWwiOnsiZW4iOiIxIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn0seyJsYWJlbCI6eyJlbiI6IjIifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifSx7ImxhYmVsIjp7ImVuIjoiMyJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9LHsibGFiZWwiOnsiZW4iOiI0In0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"wA2DWrHT3aEzVSsjRm0IWW6o+IE+9yO7zdV9h+8pMafcyf4k0GF4AMhNrwQTGOpngLdFfRbkeYgSFrQBB+5QBA==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "security-1",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "1"
+                },
+                "url": "https://example.com/update"
+              },
+              {
+                "label": {
+                  "en": "2"
+                },
+                "url": "https://example.com/update"
+              },
+              {
+                "label": {
+                  "en": "3"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "url": "https://example.com",
+      "opens": true
+    },
+    {
+      "url": "HTTP://example.com:8080/a?b=c@d#e",
+      "opens": true
+    },
+    {
+      "url": "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "opens": true
+    },
+    {
+      "url": "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "opens": false
+    },
+    {
+      "url": "https://",
+      "opens": false
+    },
+    {
+      "url": "https:///path",
+      "opens": false
+    },
+    {
+      "url": "https:example.com",
+      "opens": false
+    },
+    {
+      "url": "https://hatch.example@example.com/",
+      "opens": false
+    },
+    {
+      "url": "https://example.com\\@hatch.example/",
+      "opens": false
+    },
+    {
+      "url": "https://example.com/a b",
+      "opens": false
+    },
+    {
+      "url": "https://example.com/a\nb",
+      "opens": false
+    },
+    {
+      "url": "https://例子.example/",
+      "opens": false
+    },
+    {
+      "url": "hatch://app/seed-swap",
+      "opens": false
+    },
+    {
+      "url": "javascript:alert(1)",
+      "opens": false
+    },
+    {
+      "url": "mailto:avery@example.test",
+      "opens": false
+    },
+    {
+      "url": "file:///etc/hosts",
+      "opens": false
+    },
+    {
+      "url": "",
+      "opens": false
+    }
+  ],
+  "requests": [
+    {
+      "server": "https://central.example",
+      "client": "ios",
+      "version": "0.1.0",
+      "build": "4",
+      "channel": "stable",
+      "os_version": "18.2",
+      "url": "https://central.example/v1/announcements?client=ios&version=0.1.0&build=4&channel=stable&os_version=18.2"
+    },
+    {
+      "server": "https://central.example/hatch",
+      "client": "android",
+      "version": "0.2.0+dev é&x=1",
+      "build": "9999999999999999999999999999999999999999999999999999999999999999999999",
+      "channel": "beta",
+      "os_version": "16",
+      "url": "https://central.example/hatch/v1/announcements?client=android&version=0.2.0%2Bdev___x_1&build=9999999999999999999999999999999999999999999999999999999999999999&channel=beta&os_version=16"
+    }
+  ]
+}

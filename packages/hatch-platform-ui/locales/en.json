@@ -10,6 +10,11 @@
     "retry": "Try again",
     "name": "Hatch"
   },
+  "announcements": {
+    "title": "Announcements",
+    "more": "%{title} (and %{count} more)",
+    "linkFailed": "Could not open the link"
+  },
   "desk": {
     "title": "Desk",
     "goodMorning": "Good morning",

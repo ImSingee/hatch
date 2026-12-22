@@ -10,6 +10,11 @@
     "retry": "重试",
     "name": "Hatch"
   },
+  "announcements": {
+    "title": "公告",
+    "more": "%{title}（另有 %{count} 条）",
+    "linkFailed": "无法打开链接"
+  },
   "desk": {
     "title": "桌面",
     "goodMorning": "早上好",

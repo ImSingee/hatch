@@ -23,6 +23,16 @@ releaseSigning.keyPassword.value = releaseSigning.keyPassword.value ?: releaseSi
 def releaseUnsigned = project.findProperty('hatch.android.release.unsigned') == 'true'
 def releaseMissing = releaseSigning.findAll { name, entry -> !entry.value }.collect { name, entry -> "${entry.keys[0]} (or ${entry.keys[1]})" }
 
+// The central server the app asks for announcements
+// (docs/central-server-protocol.md): its URL, the public keys that sign its
+// answers (base64, separated by spaces) and this build's release channel
+// (stable or beta). Without a URL or a key the app asks nobody.
+def centralServer = [
+    CENTRAL_SERVER_URL: 'hatch.android.centralServer.url',
+    CENTRAL_SERVER_KEYS: 'hatch.android.centralServer.keys',
+    RELEASE_CHANNEL: 'hatch.android.releaseChannel',
+]
+
 android {
     namespace 'dev.hatch.client'
     compileSdk 37
@@ -40,6 +50,9 @@ android {
         // NSH ships no 32-bit x86 engine, and the 64-bit one is for
         // emulators the arm64 image serves too.
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+        centralServer.each { field, property ->
+            buildConfigField 'String', field, groovy.json.JsonOutput.toJson(project.property(property))
+        }
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 

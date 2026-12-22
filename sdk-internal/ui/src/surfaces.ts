@@ -4,12 +4,19 @@
  * a host asks for (`app/__hatch_entry.tsx`), and how a stand-in host (a dev
  * harness) applies the theme a shell would send (`applyHostTheme`), and how
  * a shell UI that splits its surface gives each part its pane
- * (`PaneLayout`). Not for App source.
+ * (`PaneLayout`, `currentPane`), puts something above a list page's list
+ * (`ListTopContext`), draws Markdown outside a card (`MarkdownDocument`)
+ * and lets a button's label take several lines (`WrapLabelsContext`). Not for App source.
  */
 export { applyHostTheme, registerWidgets, startSurfaces } from './core/mount';
 export type { WidgetSurfaceHost } from './core/mount';
 export { windowSides } from './core/corner';
+export { currentPane } from './core/env';
+export { WrapLabelsContext } from './core/overlay';
+export { ListTopContext } from './core/list-top';
+export type { ListTop } from './core/list-top';
 export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
+export { MarkdownDocument } from './card/card';
 export { splitAtFold } from './core/fold';
 export type { PaneFold, PaneSplit } from './core/fold';

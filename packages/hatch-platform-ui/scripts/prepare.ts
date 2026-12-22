@@ -3,8 +3,9 @@
  * App: `@hatch/ui` from `sdk-internal/ui/src`, the generated `nsh.json`
  * (the grant below) and `app/tsconfig.json`. It also writes the dev
  * harness's `app/dev/instance.gen.ts` as signed out, and
- * `app/dev/push-opened.gen.ts`, `app/dev/link-open.gen.ts` and
- * `app/dev/fold.gen.ts` empty, where there are none, so
+ * `app/dev/push-opened.gen.ts`, `app/dev/link-open.gen.ts`,
+ * `app/dev/fold.gen.ts` and `app/dev/announcements.gen.ts` empty, where there
+ * are none, so
  * `nsh check app/dev.tsx` runs before anyone signs in. None of these are
  * committed.
  *
@@ -65,6 +66,12 @@ export const NO_FOLD = `// Written by scripts/prepare.ts; \`pnpm platform-ui:fol
 export const DEV_FOLD: unknown = null;
 `;
 
+/** The dev harness while there is nothing to announce
+ * (`pnpm platform-ui:announcements`). */
+export const NO_ANNOUNCEMENTS = `// Written by scripts/prepare.ts; \`pnpm platform-ui:announcements\` fills it in.
+export const DEV_ANNOUNCEMENTS: unknown = null;
+`;
+
 /** The dev harness's instance while nobody signed in. */
 export const SIGNED_OUT_INSTANCE = `// Written by scripts/prepare.ts; \`pnpm platform-ui:sign-in\` fills it in.
 export const DEV_INSTANCE: unknown = null;
@@ -93,6 +100,9 @@ export function preparePlatformUi(
   if (!fs.existsSync(linkOpen)) fs.writeFileSync(linkOpen, NO_LINK_OPEN);
   const fold = path.join(root, 'app/dev/fold.gen.ts');
   if (!fs.existsSync(fold)) fs.writeFileSync(fold, NO_FOLD);
+  const announcements = path.join(root, 'app/dev/announcements.gen.ts');
+  if (!fs.existsSync(announcements))
+    fs.writeFileSync(announcements, NO_ANNOUNCEMENTS);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

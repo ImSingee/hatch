@@ -58,6 +58,22 @@ Debug builds take plain `http://` for an instance on this Mac's loopback
 configuration) carries App Transport Security's local networking
 exception.
 
+## Announcements
+
+The app asks the central server (`docs/central-server-protocol.md`) for
+announcements while it is in the foreground, checks their signature, and
+shows them in the picker and above a signed-in instance's sections. Three
+build settings in `project.yml` name it:
+
+| Setting                     | Value                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------- |
+| `HATCH_CENTRAL_SERVER_URL`  | Its URL. Empty, as committed: the app asks nobody and lists no `announcements`. |
+| `HATCH_CENTRAL_SERVER_KEYS` | The public keys its answers may be signed with, in base64, separated by spaces. |
+| `HATCH_RELEASE_CHANNEL`     | `stable` or `beta`, which the server is told with the app's and iOS's version.  |
+
+The last answer is kept in `Application Support/Announcements/record.json`,
+which signing out and removing an instance leave alone.
+
 ## The instance's package
 
 A signed-in engine runs the platform UI its instance serves once it passed
