@@ -735,14 +735,14 @@ impl<S: Shell> Host<S> {
             }
             (SESSION_EXPIRED, Role::SignedIn { origin }) => {
                 reply(Ok(Value::Null));
-                self.session_refused(engine, origin, &data);
+                self.session_refused(origin, &data);
             }
             (URL_OPEN, Role::SignedIn { .. })
                 if data.get("mode").and_then(Value::as_str) == Some(DOWNLOAD_MODE)
                     && self.downloads.get().is_some() =>
             {
                 let url = data.get("url").and_then(Value::as_str).unwrap_or_default();
-                self.download_file(engine, self.session_of(&role), url, reply);
+                self.download_file(self.session_of(&role), url, reply);
             }
             (URL_OPEN, _) => reply(self.open_url(&data)),
             (THEME_GET, Role::SignedIn { origin }) => self.theme_get(origin.clone(), reply),
@@ -871,7 +871,7 @@ impl<S: Shell> Host<S> {
     // ---- sessions ----
 
     /// The instance refused `data.token` (a post, or the foreground check).
-    fn session_refused(self: &Arc<Self>, engine: EngineId, origin: &str, data: &Value) {
+    fn session_refused(self: &Arc<Self>, origin: &str, data: &Value) {
         let Some(token) = data.get("token").and_then(Value::as_str) else {
             return;
         };
@@ -885,15 +885,13 @@ impl<S: Shell> Host<S> {
         {
             return;
         }
-        self.expire(engine, origin, token);
+        self.expire(origin, token);
     }
 
-    fn expire(self: &Arc<Self>, engine: EngineId, origin: &str, token: &str) {
-        {
+    /// `origin` refused `token`: that session ends, whichever instance shows.
+    fn expire(self: &Arc<Self>, origin: &str, token: &str) {
+        let shown = {
             let mut state = self.state();
-            if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
-                return;
-            }
             if state.refused.iter().any(|refused| refused == token) {
                 return;
             }
@@ -902,8 +900,17 @@ impl<S: Shell> Host<S> {
             }
             state.refused.push(token.to_owned());
             self.forget_notices(&mut state, origin);
-        }
-        log::warn!("hatch: {origin} refused the session; showing the picker");
+            // Also when what asked is an engine the user left: they may
+            // have come back to the instance.
+            match &state.engine {
+                Some((shown, Role::SignedIn { origin: its })) if its == origin => Some(*shown),
+                _ => None,
+            }
+        };
+        log::warn!("hatch: {origin} refused the session");
+        let Some(engine) = shown else {
+            return;
+        };
         // The engine hears its session ended, then gives way to the picker:
         // unless the user went elsewhere meanwhile.
         self.shell.send(engine, SESSION_CHANGED, Value::Null);
@@ -936,9 +943,9 @@ impl<S: Shell> Host<S> {
     /// most once per [`FOREGROUND_CHECK_GAP`], and ends it if refused; the
     /// check under way, if one started.
     fn check_session(self: &Arc<Self>) -> Option<tokio::task::JoinHandle<()>> {
-        let (engine, session) = {
+        let session = {
             let mut state = self.state();
-            let Some((engine, Role::SignedIn { origin })) = state.engine.clone() else {
+            let Some((_, Role::SignedIn { origin })) = state.engine.clone() else {
                 return None;
             };
             if state
@@ -948,8 +955,7 @@ impl<S: Shell> Host<S> {
                 return None;
             }
             state.last_check = Some(Instant::now());
-            let session = state.store.session(&origin)?;
-            (engine, session)
+            state.store.session(&origin)?
         };
         let host = self.clone();
         Some(self.runtime.spawn(async move {
@@ -958,7 +964,7 @@ impl<S: Shell> Host<S> {
                 .session_user(&session.origin, &session.token)
                 .await;
             if answer == Err(StatusError::Unauthorized) {
-                host.expire(engine, &session.origin, &session.token);
+                host.expire(&session.origin, &session.token);
             }
         }))
     }
@@ -1875,7 +1881,7 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
     /// UI reports it.
     fn unauthorized(&self) {
         if let Some(host) = self.host.upgrade() {
-            host.expire(self.engine, &self.origin, &self.token);
+            host.expire(&self.origin, &self.token);
         }
     }
 }

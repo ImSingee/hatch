@@ -2823,6 +2823,20 @@ fn a_link_that_launches_the_app_opens_once_it_started() {
 
 // ---- the menu ----
 
+/// A platform UI package built for contract 1.`minor`.
+fn ui_of_contract(minor: u32) -> PackageInfo {
+    PackageInfo {
+        nsh_app_id: "dev.hatch.platform".into(),
+        version: format!("0.0.1+hostapi.1.{minor}.dev"),
+        build: 1,
+        host_api: (1, minor),
+        nsh_version: "0.10.1".into(),
+        sha256: "0".repeat(64),
+        size: 1,
+        key_id: "k1".into(),
+    }
+}
+
 #[test]
 fn the_menu_shows_the_sections_of_the_instance_shown() {
     let picker = fixture();
@@ -2854,8 +2868,41 @@ fn the_menu_shows_the_sections_of_the_instance_shown() {
     );
     signed.host.menu(MenuCommand::OpenOnWeb);
     assert_eq!(signed.shell.0.lock().unwrap().opened, vec![format!("{A}/")]);
+    // An older instance's UI has no page for Settings: the browser has.
+    signed.host.state().running = Some(ui_of_contract(7));
+    signed.host.menu(MenuCommand::Settings);
+    assert_eq!(signed.links().len(), 5);
+    assert_eq!(
+        signed.shell.0.lock().unwrap().opened.last(),
+        Some(&format!("{A}/more"))
+    );
     signed.host.menu(MenuCommand::ChooseInstance);
     assert_eq!(signed.shell.last_start().role, Role::Picker);
+}
+
+#[test]
+fn a_session_refused_after_the_user_left_the_instance_ends_too() {
+    const B: &str = "https://b.example.com";
+    let f = fixture_with(|store| {
+        for (origin, token) in [(B, "t2"), (A, "t1")] {
+            store.add(origin).unwrap();
+            store.set_session(origin, token, user("u1")).unwrap();
+        }
+    });
+    let select = |origin: &str| {
+        f.call(f.engine(), INSTANCES_SELECT, json!({ "origin": origin }))
+            .unwrap()
+    };
+    select(B);
+    let shown = f.shell.last_start();
+    assert_eq!(shown.role, Role::SignedIn { origin: B.into() });
+    f.host.expire(A, "t1");
+    assert_eq!(f.engine(), shown.id, "the other instance stays");
+    assert_eq!(f.shell.sent(SESSION_CHANGED), vec![]);
+    assert!(f.host.state().store.session(A).is_none());
+    // The one shown gives way.
+    f.host.expire(B, "t2");
+    assert_eq!(f.shell.last_start().role, Role::Picker);
 }
 
 #[test]
@@ -3010,8 +3057,9 @@ fn failures_wait_for_the_window_and_are_told_together() {
     let stub = StubInstance::start();
     let (f, _root) = with_downloads(&stub);
     let fail = |name: &str| {
+        let origin = stub.origin();
         f.host
-            .download_failed(Some(name.into()), "It broke off.".into())
+            .download_failed(origin, Some(name.into()), "It broke off.".into())
     };
     f.host.window_shown(false);
     fail("a.zip");
@@ -3027,6 +3075,19 @@ fn failures_wait_for_the_window_and_are_told_together() {
     assert_eq!(f.asked().len(), 1);
     f.host.window_shown(true);
     assert_eq!(f.asked().len(), 2);
+    f.answer(false);
+    // Leaving an instance drops its own alone.
+    f.host.window_shown(false);
+    fail("d.zip");
+    f.host
+        .download_failed(A.into(), Some("e.zip".into()), "It broke off.".into());
+    f.host.stop_downloads(&stub.origin());
+    f.host.window_shown(true);
+    assert_eq!(f.asked().len(), 3);
+    assert_eq!(
+        f.asked()[2].title,
+        "Could not download \u{201c}e.zip\u{201d}"
+    );
 }
 
 #[test]

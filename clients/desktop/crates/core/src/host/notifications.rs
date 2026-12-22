@@ -73,7 +73,7 @@ impl<S: Shell> Host<S> {
             };
             match self.follow_once(engine, &session, &mut changes).await {
                 Err(StatusError::Unauthorized) => {
-                    self.expire(engine, origin, &session.token);
+                    self.expire(origin, &session.token);
                     return;
                 }
                 Err(_) => {}
