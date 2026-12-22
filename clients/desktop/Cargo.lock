@@ -1563,6 +1563,7 @@ dependencies = [
  "nsh-updater",
  "objc2-user-notifications",
  "security-framework",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",

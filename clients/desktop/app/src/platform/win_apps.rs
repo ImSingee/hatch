@@ -1013,6 +1013,15 @@ pub(super) fn ended(session: &str, reason: Ended) {
     }
 }
 
+/// A `hatch:` link the user followed in a web App.
+pub(super) fn open_link(link: &str) {
+    #[cfg(test)]
+    LEFT.with_borrow_mut(|left| left.push(link.to_owned()));
+    if let Some(host) = host() {
+        host.open_link(link);
+    }
+}
+
 /// An address for the system to open.
 pub(super) fn leave_app(url: &str) {
     #[cfg(test)]
@@ -1304,7 +1313,7 @@ thread_local! {
     pub(super) static ENDED: RefCell<Vec<(String, Ended)>> = const { RefCell::new(Vec::new()) };
     /// How often an App's view lost the keyboard.
     pub(super) static LOST: Cell<usize> = const { Cell::new(0) };
-    /// The addresses that would have opened outside the app.
+    /// The addresses and links that left an App.
     pub(super) static LEFT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 

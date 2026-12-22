@@ -8,7 +8,7 @@
 //! window passes that on. The keyboard is its own once it has the focus.
 
 use super::main_hwnd;
-use super::win_apps::{Slot, ended, host, leave_app, origin, parked};
+use super::win_apps::{Slot, ended, leave_app, open_link, origin, parked};
 use super::win_dialog::{self, Dialog};
 use hatch_desktop_core::apps::OpenFailure;
 use hatch_desktop_core::apps::sessions::{Ended, Started, WebStart};
@@ -949,12 +949,7 @@ impl WebApp {
                 false
             }
             Decision::Link(link) => {
-                // A host that lists no `links` opens none.
-                if super::LINKS
-                    && let Some(host) = host()
-                {
-                    host.open_link(&link);
-                }
+                open_link(&link);
                 false
             }
             Decision::Expired => {

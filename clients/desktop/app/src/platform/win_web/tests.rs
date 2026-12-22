@@ -279,6 +279,10 @@ fn a_web_app_stays_on_its_page() {
         until("the mail app opens", || LEFT.with_borrow(|l| !l.is_empty()));
         assert_eq!(LEFT.take(), ["mailto:someone@example.com"]);
         stays(&app);
+        script(&app, "location.href='hatch://agent';0");
+        until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
+        assert_eq!(LEFT.take(), ["hatch://agent"]);
+        stays(&app);
         // Another page of the instance, and one that may be a file.
         script(&app, "location.href='/apps';0");
         stays(&app);

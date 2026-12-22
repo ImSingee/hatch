@@ -23,6 +23,7 @@ mod shell;
 use hatch_desktop_core::downloads::Folders;
 use hatch_desktop_core::host::{Host, HostApps, HostInfo, START_TIMEOUT, UiPackages};
 use hatch_desktop_core::instance::Instances;
+use hatch_desktop_core::links;
 use hatch_desktop_core::store::{Credentials, InstanceStore, MemoryCredentials};
 use hatch_desktop_core::ui_packages::PlatformUiPackages;
 use hatch_desktop_core::updates::{Source, Updates};
@@ -30,7 +31,7 @@ use paths::Paths;
 use shell::{DesktopShell, Smoke};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How the host names itself to people and instances.
 const PRODUCT: &str = "Hatch Desktop";
@@ -97,6 +98,26 @@ fn check_updates() -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// Holds this copy for this process; `None` when the process that has it
+/// took over what this one was started for.
+fn hold(paths: &Paths, link: Option<&str>) -> Result<Option<std::fs::File>, String> {
+    let end = Instant::now() + platform::HAND_OVER;
+    loop {
+        if let Some(lock) = paths.lock()? {
+            return Ok(Some(lock));
+        }
+        if platform::hand_over(paths.root(), link) {
+            return Ok(None);
+        }
+        if Instant::now() >= end {
+            return Err(
+                "Hatch is already running with this data; use that window, or quit it first".into(),
+            );
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn run(smoke: bool) -> Result<ExitCode, String> {
     let profile = paths::profile_for(
         platform::bundle_id().as_deref(),
@@ -128,7 +149,10 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     // One process per copy: two would each write the instance list and the
     // same credentials from what they last read, and could pair one's
     // user with the other's token. Held until the window closes.
-    let lock = paths.lock()?;
+    let link = platform::launch_link();
+    let Some(lock) = hold(&paths, link.as_deref())? else {
+        return Ok(ExitCode::SUCCESS);
+    };
     log::info!("hatch: data in {}", paths.root().display());
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -150,7 +174,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         name: PRODUCT.into(),
         version: VERSION.into(),
         platform: platform::NAME.into(),
-        links: platform::LINKS,
+        links: true,
         notifications: platform::notifications(),
     };
     // About 5 seconds for the description and the trust material
@@ -180,6 +204,9 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         }),
     );
     DesktopShell::bind(&host);
+    if let Some(link) = link {
+        host.open_link(&links::from_system(&link));
+    }
     if let Some(downloads) = platform::downloads_folder() {
         host.serve_downloads(Folders { downloads, staging });
     }

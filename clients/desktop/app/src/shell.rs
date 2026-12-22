@@ -68,6 +68,12 @@ impl DesktopShell {
         }
     }
 
+    /// What this copy's data is in: no other process uses it.
+    #[cfg(windows)]
+    pub fn data(&self) -> &std::path::Path {
+        self.paths.root()
+    }
+
     /// Where WebView2 keeps its own files.
     #[cfg(windows)]
     pub fn web_data(&self) -> std::path::PathBuf {

@@ -112,9 +112,9 @@ impl Paths {
     }
 
     /// Holds this copy for the calling process until the returned file is
-    /// dropped (an advisory lock on `host.lock`); an error when another
+    /// dropped (an advisory lock on `host.lock`); `None` when another
     /// process holds it.
-    pub fn lock(&self) -> Result<std::fs::File, String> {
+    pub fn lock(&self) -> Result<Option<std::fs::File>, String> {
         std::fs::create_dir_all(&self.root)
             .map_err(|e| format!("{} could not be created: {e}", self.root.display()))?;
         let path = self.root.join("host.lock");
@@ -125,10 +125,8 @@ impl Paths {
             .open(&path)
             .map_err(|e| format!("{} could not be opened: {e}", path.display()))?;
         match file.try_lock() {
-            Ok(()) => Ok(file),
-            Err(std::fs::TryLockError::WouldBlock) => Err(
-                "Hatch is already running with this data; use that window, or quit it first".into(),
-            ),
+            Ok(()) => Ok(Some(file)),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
             Err(std::fs::TryLockError::Error(e)) => {
                 Err(format!("{} could not be locked: {e}", path.display()))
             }
@@ -298,10 +296,13 @@ mod tests {
     fn one_process_holds_a_copy_at_a_time() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::at(dir.path().join("copy"));
-        let held = paths.lock().unwrap();
-        assert!(paths.lock().is_err(), "a second holder");
+        let held = paths.lock().unwrap().expect("free");
+        assert!(paths.lock().unwrap().is_none(), "a second holder");
         drop(held);
-        assert!(paths.lock().is_ok(), "free once the first lets go");
+        assert!(
+            paths.lock().unwrap().is_some(),
+            "free once the first lets go"
+        );
     }
 
     #[test]

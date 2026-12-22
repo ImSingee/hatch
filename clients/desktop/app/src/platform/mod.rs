@@ -2,11 +2,14 @@
 //! module offers the same functions:
 //!
 //! - `NAME`: the platform `hello` names.
-//! - `LINKS`: whether the system hands the app `hatch:` links.
 //! - `run(host, ended)`: makes the window, starts the first engine once it
 //!   shows ([`spawn_launch`]) and runs the UI thread until the app quits.
 //!   Then stops every engine and calls `ended`, once. macOS may end the
 //!   process there, so `run` need not return.
+//! - `launch_link()`: the `hatch:` link the system started this process with
+//!   as its argument. macOS hands every link to the running app instead.
+//! - `hand_over(data, link)`: has the copy that runs with `data` show its
+//!   window and open `link`; `HAND_OVER` is how long a start tries.
 //! - `on_main(f)`: runs `f` on the UI thread, from any thread.
 //! - `show_engine(start, channel, storage)`: on the UI thread, stops the
 //!   engine the window shows and shows a new one.
@@ -64,9 +67,13 @@ mod win_bench;
 #[cfg(windows)]
 mod win_dialog;
 #[cfg(windows)]
+mod win_links;
+#[cfg(windows)]
 mod win_web;
 #[cfg(windows)]
 pub use win_apps::apps_runner;
+#[cfg(windows)]
+pub use win_links::{HAND_OVER, hand_over, launch_link};
 
 /// Starts the first engine off the UI thread ([`hatch_desktop_core::host::Host::launch`]):
 /// it reads the credential store, which may wait on the user.
