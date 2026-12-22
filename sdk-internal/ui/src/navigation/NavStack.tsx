@@ -15,7 +15,12 @@ import {
   createNavStack as createBaseNavStack,
 } from 'nsh/base';
 import type { NavStackState } from 'nsh/base';
-import { StackInsetsContext, mobileLook, webRuntime } from '../core/env';
+import {
+  StackInsetsContext,
+  currentPane,
+  mobileLook,
+  webRuntime,
+} from '../core/env';
 import type { StackInsets } from '../core/env';
 import { ShellScopeContext, normalizeRoute } from '../core/shell';
 import type { RoutePath } from '../core/shell';
@@ -56,18 +61,18 @@ export type NavStackProps<R> = {
   routes?: NavRoutes<R>;
 };
 
-/**
- * How far the window's insets reach into a stack at `place`, which fills the
- * window until its first layout says where it is.
- */
-function stackInsets(
-  place: () => { top: number; height: number } | null,
-): StackInsets {
+/** Where a stack is in the window: its bottom edge now, and its top edge
+ * while nothing above it covers the window's top inset. `null` until its
+ * first layout says so: it fills the window. */
+type Place = { top: () => number | null; bottom: () => number | null };
+
+/** How far the window's insets reach into a stack at `place`. */
+function stackInsets(place: Place): StackInsets {
   return {
-    top: computed(() => Math.max(0, safeArea().top - (place()?.top ?? 0))),
+    top: computed(() => Math.max(0, safeArea().top - (place.top() ?? 0))),
     bottom: computed(() => {
-      const at = place();
-      const under = at ? windowSize().height - at.top - at.height : 0;
+      const bottom = place.bottom();
+      const under = bottom === null ? 0 : windowSize().height - bottom;
       return Math.max(0, safeArea().bottom - Math.max(0, under));
     }),
   };
@@ -222,26 +227,30 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
   );
   // The system's own stacks only: elsewhere a page has the window's insets.
   if (!mobileLook || webRuntime) return pages();
+  const pane = currentPane();
   const frame = signal<ViewRef | null>(null);
-  const place = signal<{ top: number; height: number } | null>(null);
+  // Below something over the window's top inset (an announcement) the top is
+  // another one, which no page asks for: it is left out, so that the pages
+  // keep clear of the inset at once when that goes, not a measurement later.
+  const top = signal<number | null>(null);
+  const bottom = signal<number | null>(null);
   return (
     <View
       class="flex-1 self-stretch"
       ref={(view: ViewRef) => frame.set(view)}
       onLayout={() => {
+        const below = untracked(pane.belowTop);
         void untracked(frame)
           ?.measure()
           .then((at) => {
             // A section out of sight has no place: it keeps the one it had.
-            if (at && at.bounds.size.height > 0)
-              place.set({
-                top: at.pagePosition.y,
-                height: at.bounds.size.height,
-              });
+            if (!at || at.bounds.size.height === 0) return;
+            bottom.set(at.pagePosition.y + at.bounds.size.height);
+            if (!below && !untracked(pane.belowTop)) top.set(at.pagePosition.y);
           });
       }}
     >
-      <StackInsetsContext.Provider value={stackInsets(place)}>
+      <StackInsetsContext.Provider value={stackInsets({ top, bottom })}>
         {pages()}
       </StackInsetsContext.Provider>
     </View>

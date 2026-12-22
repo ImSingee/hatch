@@ -19,7 +19,8 @@ import org.junit.runner.RunWith
 class FirstFrameTest {
     /**
      * A page that does not know the status bar's height yet is drawn under
-     * it, and moves once it does: its content changes its height.
+     * it, and moves once it does: its content changes its height. The same
+     * when a strip over the status bar comes, and when it goes.
      */
     @Test
     fun pagesKeepTheirPlaceFromTheFirstLayout() {
@@ -40,7 +41,7 @@ class FirstFrameTest {
         }
         // Without a status bar there is nothing to be under.
         assertTrue(top > 0, "the screen has a status bar")
-        for (page in listOf("first", "pushed")) {
+        for (page in listOf("first", "pushed", "strip", "gone")) {
             assertEquals(1, heights[page].orEmpty().toSet().size, "$page: ${heights[page]}")
         }
     }

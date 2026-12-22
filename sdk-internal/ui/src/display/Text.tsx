@@ -92,12 +92,13 @@ const ALIGN: Record<NonNullable<TextProps['align']>, string> = {
 };
 
 /** A text that may be cut gives way in a row, instead of pushing what comes
- * after it out of the row. */
+ * after it out of the row. In a column too short for it, it keeps the height
+ * of its lines. */
 const LINES: Record<NonNullable<TextProps['lines']>, string> = {
-  1: 'min-w-0 shrink truncate',
-  2: 'min-w-0 shrink line-clamp-2',
-  3: 'min-w-0 shrink line-clamp-3',
-  4: 'min-w-0 shrink line-clamp-4',
+  1: 'min-h-auto min-w-0 shrink truncate',
+  2: 'min-h-auto min-w-0 shrink line-clamp-2',
+  3: 'min-h-auto min-w-0 shrink line-clamp-3',
+  4: 'min-h-auto min-w-0 shrink line-clamp-4',
 };
 
 /** Body text. */

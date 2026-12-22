@@ -443,9 +443,15 @@ export function Button(props: ButtonProps): JSX.Element {
           look === 'ios' && kind() === 'default'
             ? `${STYLE.kind[kind()]} ${iosDefaultFill(surface)}`
             : STYLE.kind[kind()],
-          wrap ? 'min-h-11 px-5 py-2.5' : STYLE.size[size()],
+          STYLE.size[size()],
           fullWidth() ? 'flex-1' : 'min-w-0 shrink',
         ].join(' ')}
+        // Room above and below a label of several lines.
+        style={
+          wrap
+            ? { minHeight: 44, paddingTop: 10, paddingBottom: 10 }
+            : undefined
+        }
       >
         <View
           class={`flex-row items-center justify-center min-w-0 shrink ${INNER_GAP[size()]}`}

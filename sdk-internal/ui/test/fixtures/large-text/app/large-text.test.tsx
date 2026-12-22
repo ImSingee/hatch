@@ -1,5 +1,6 @@
 import { expect, open, test } from 'nsh/test';
 import type { App } from 'nsh/test';
+import { NOTE } from './note';
 
 const PHONE = { width: 390, height: 844 };
 const NAMES = ['Home', 'Apps', 'Agent', 'Notifications', 'Me'];
@@ -73,5 +74,18 @@ for (const platform of ['ios', 'android', 'web'] as const) {
         box(app, `label:${name}`).height > box(usual, `label:${name}`).height,
       ).toBe(true);
     }
+  });
+
+  test(`${platform}: a column too short for its texts keeps their lines whole`, async () => {
+    const app = await open('./column.tsx', { platform, ...PHONE });
+    const line = box(app, 'text:Line 1').height;
+    expect(line >= 20).toBe(true);
+    expect(box(app, 'text:Line 2').y - box(app, 'text:Line 1').y > line).toBe(
+      true,
+    );
+    expect(box(app, `text:${NOTE}`).height >= line * 3 - 1).toBe(true);
+    expect(box(app, 'text:Greenhouse').height > line).toBe(true);
+    for (const name of ['Water now', 'Day'])
+      inside(app, `text:${name}`, `label:${name}`);
   });
 }

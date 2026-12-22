@@ -152,7 +152,7 @@ describe.skipIf(!nsh)('with NSH', () => {
   it('keeps labels in their tabs and buttons at the largest text size', () => {
     expect(
       run(['test', 'app/large-text.test.tsx'], fixture('large-text')),
-    ).toMatch(/^ok\n[\s\S]*14 passed/);
+    ).toMatch(/^ok\n[\s\S]*17 passed/);
   }, 240_000);
 
   it("keeps a stack's pages clear of the insets where the stack is", () => {

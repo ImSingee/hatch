@@ -163,6 +163,7 @@ export function sizeOf(width: number): PaneSize {
  * Whether the user's text is so large that a line on a phone holds only a
  * word or two: labels then take more lines before their ellipsis, and what
  * stood side by side goes one above the other. Above iOS's largest size
- * without its accessibility sizes.
+ * without its accessibility sizes (1.353; the first of those is 1.647), and
+ * from Android's 1.5 on.
  */
-export const largeText = (): boolean => fontScale() > 1.35;
+export const largeText = (): boolean => fontScale() > 1.4;

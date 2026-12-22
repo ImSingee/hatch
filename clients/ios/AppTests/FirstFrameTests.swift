@@ -8,7 +8,8 @@ import XCTest
 @MainActor
 final class FirstFrameTests: XCTestCase {
     /// A page that does not know the status bar's height yet is drawn under
-    /// it, and moves once it does: its content changes its height.
+    /// it, and moves once it does: its content changes its height. The same
+    /// when a strip over the status bar comes, and when it goes.
     func testPagesKeepTheirPlaceFromTheFirstLayout() async throws {
         let bundle = Bundle(for: Self.self)
         let file = try XCTUnwrap(bundle.url(forResource: "first-frame", withExtension: "nshpkg", subdirectory: "TestFixtures"))
@@ -48,7 +49,7 @@ final class FirstFrameTests: XCTestCase {
         XCTAssertNil(failure)
         // Without a status bar there is nothing to be under.
         XCTAssertGreaterThan(try XCTUnwrap(top), 0)
-        for page in ["first", "pushed"] {
+        for page in ["first", "pushed", "strip", "gone"] {
             let seen = heights[page] ?? []
             XCTAssertEqual(Set(seen).count, 1, "\(page): \(seen)")
         }
