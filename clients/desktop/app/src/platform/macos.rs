@@ -5,7 +5,7 @@
 use crate::builtin;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
-use hatch_desktop_core::host::{Agreed, EngineStart, Question, Role};
+use hatch_desktop_core::host::{Agreed, EngineStart, MenuCommand, Question, Role};
 use hatch_desktop_core::links;
 use hatch_desktop_core::store::Credentials;
 use nsh_engine::HostChannel;
@@ -18,8 +18,8 @@ use nsh_platform_macos::objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationActivationPolicy,
     NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
     NSApplicationWillTerminateNotification, NSBackingStoreType, NSEvent, NSEventModifierFlags,
-    NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSWindow, NSWindowStyleMask,
-    NSWindowWillCloseNotification, NSWorkspace,
+    NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSWindow, NSWindowDelegate,
+    NSWindowStyleMask, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint, NSRect,
@@ -142,35 +142,105 @@ pub fn ask(question: Question, answer: Agreed) {
     }));
 }
 
+/// Shows the window, wherever it was: closed, or in the Dock.
+fn show_window() {
+    if let Some(window) = window() {
+        if window.isMiniaturized() {
+            window.deminiaturize(None);
+        }
+        window.makeKeyAndOrderFront(None);
+    }
+}
+
 fn window() -> Option<Retained<NSWindow>> {
     WINDOW.with_borrow(|shown| shown.as_ref().map(|shown| shown.window.clone()))
 }
 
+struct AppIvars {
+    host: Arc<DesktopHost>,
+    /// The window closes once it left full screen.
+    closing: Cell<bool>,
+}
+
 define_class!(
     /// The app's delegate: takes the `hatch:` links the system hands the
-    /// app, the one that launched it before the first engine starts.
+    /// app, the one that launched it before the first engine starts, what
+    /// the menu asks for, and the window's closing.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[ivars = Arc<DesktopHost>]
+    #[ivars = AppIvars]
     #[name = "HatchAppDelegate"]
     struct AppDelegate;
 
     unsafe impl NSObjectProtocol for AppDelegate {}
 
+    impl AppDelegate {
+        /// One of the menu's own items ([`COMMANDS`]).
+        #[unsafe(method(hatchMenu:))]
+        fn menu(&self, item: &NSMenuItem) {
+            let Some((command, shows)) = COMMANDS.get(item.tag() as usize) else {
+                return;
+            };
+            // What it shows is in the window, which may be closed.
+            if *shows {
+                show_window();
+            }
+            self.ivars().host.menu(*command);
+        }
+
+        #[unsafe(method(hatchWindow:))]
+        fn show(&self, _item: &NSMenuItem) {
+            show_window();
+        }
+
+        /// The menu's own items need an instance.
+        #[unsafe(method(validateMenuItem:))]
+        fn validate(&self, item: &NSMenuItem) -> bool {
+            item.action() != Some(sel!(hatchMenu:)) || self.ivars().host.takes_menu()
+        }
+    }
+
+    unsafe impl NSWindowDelegate for AppDelegate {
+        /// The window closes and the app goes on, as the Tauri app does:
+        /// the Dock and the Window menu show it again.
+        #[unsafe(method(windowShouldClose:))]
+        fn should_close(&self, window: &NSWindow) -> bool {
+            if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
+                // Its space would stay, and black.
+                self.ivars().closing.set(true);
+                window.toggleFullScreen(None);
+            } else {
+                window.orderOut(None);
+            }
+            false
+        }
+
+        #[unsafe(method(windowDidExitFullScreen:))]
+        fn left_full_screen(&self, _: &NSNotification) {
+            if self.ivars().closing.take()
+                && let Some(window) = window()
+            {
+                window.orderOut(None);
+            }
+        }
+    }
+
     unsafe impl NSApplicationDelegate for AppDelegate {
+        /// The Dock's icon was pressed.
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn reopen(&self, _app: &NSApplication, _visible: bool) -> bool {
+            show_window();
+            false
+        }
+
         #[unsafe(method(application:openURLs:))]
         fn open_urls(&self, _app: &NSApplication, urls: &NSArray<NSURL>) {
-            // The system brings the app forward; a window in the Dock
-            // stays there.
-            if let Some(window) = window() {
-                if window.isMiniaturized() {
-                    window.deminiaturize(None);
-                }
-                window.makeKeyAndOrderFront(None);
-            }
+            // The system brings the app forward; a window in the Dock, or
+            // closed, stays there.
+            show_window();
             for url in urls {
                 if let Some(url) = url.absoluteString() {
-                    self.ivars().open_link(&links::from_system(&url.to_string()));
+                    self.ivars().host.open_link(&links::from_system(&url.to_string()));
                 }
             }
         }
@@ -179,7 +249,10 @@ define_class!(
 
 impl AppDelegate {
     fn new(mtm: MainThreadMarker, host: Arc<DesktopHost>) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(host);
+        let this = Self::alloc(mtm).set_ivars(AppIvars {
+            host,
+            closing: Cell::new(false),
+        });
         // SAFETY: `NSObject`'s `init`.
         unsafe { msg_send![super(this), init] }
     }
@@ -249,14 +322,40 @@ pub fn credentials(service: &str) -> Arc<dyn Credentials> {
     })
 }
 
+/// What the menu's own items do, by tag, and whether that shows in the
+/// window.
+const COMMANDS: [(MenuCommand, bool); 8] = [
+    (MenuCommand::Desk, true),
+    (MenuCommand::Agent, true),
+    (MenuCommand::Apps, true),
+    (MenuCommand::Notifications, true),
+    (MenuCommand::Settings, true),
+    (MenuCommand::OpenOnWeb, false),
+    (MenuCommand::ChooseInstance, true),
+    (MenuCommand::SignOut, true),
+];
+
+/// An item that does `command` on the instance shown.
+fn command(
+    mtm: MainThreadMarker,
+    title: &str,
+    command: MenuCommand,
+    key: &str,
+) -> Retained<NSMenuItem> {
+    let item = item(mtm, title, Some(sel!(hatchMenu:)), key);
+    let tag = COMMANDS.iter().position(|(c, _)| *c == command);
+    item.setTag(tag.expect("every command has a tag") as isize);
+    item
+}
+
 fn item(
     mtm: MainThreadMarker,
     title: &str,
     action: Option<Sel>,
     key: &str,
 ) -> Retained<NSMenuItem> {
-    // SAFETY: the actions are AppKit's standard responder actions, which
-    // take the sender.
+    // SAFETY: the actions are AppKit's standard responder actions and the
+    // app delegate's, which take the sender.
     unsafe {
         NSMenuItem::initWithTitle_action_keyEquivalent(
             NSMenuItem::alloc(mtm),
@@ -283,13 +382,19 @@ fn submenu(
     menu
 }
 
-/// The menu bar: the app, editing (so text fields take the standard
-/// shortcuts) and the window.
+/// The menu bar: the app, the instance's sections, editing (so text fields
+/// take the standard shortcuts) and the window, with the Tauri app's
+/// shortcuts. The app delegate answers for the items of its own, at the end
+/// of the responder chain.
 fn menu_bar(mtm: MainThreadMarker) -> (Retained<NSMenu>, Retained<NSMenu>) {
     let bar = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
     let hide_others = item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h");
     hide_others
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Option | NSEventModifierFlags::Command);
+    let services = item(mtm, "Services", None, "");
+    let offered = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("Services"));
+    services.setSubmenu(Some(&offered));
+    NSApplication::sharedApplication(mtm).setServicesMenu(Some(&offered));
     submenu(
         mtm,
         &bar,
@@ -302,11 +407,33 @@ fn menu_bar(mtm: MainThreadMarker) -> (Retained<NSMenu>, Retained<NSMenu>) {
                 "",
             ),
             NSMenuItem::separatorItem(mtm),
+            command(mtm, "Settings\u{2026}", MenuCommand::Settings, ","),
+            NSMenuItem::separatorItem(mtm),
+            command(
+                mtm,
+                "Switch Instance\u{2026}",
+                MenuCommand::ChooseInstance,
+                "",
+            ),
+            command(mtm, "Sign Out\u{2026}", MenuCommand::SignOut, ""),
+            NSMenuItem::separatorItem(mtm),
+            services,
+            NSMenuItem::separatorItem(mtm),
             item(mtm, "Hide Hatch", Some(sel!(hide:)), "h"),
             hide_others,
             item(mtm, "Show All", Some(sel!(unhideAllApplications:)), ""),
             NSMenuItem::separatorItem(mtm),
             item(mtm, "Quit Hatch", Some(sel!(terminate:)), "q"),
+        ],
+    );
+    submenu(
+        mtm,
+        &bar,
+        "File",
+        vec![
+            command(mtm, "New Agent Session", MenuCommand::Agent, "n"),
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, "Close Window", Some(sel!(performClose:)), "w"),
         ],
     );
     let redo = item(mtm, "Redo", Some(sel!(redo:)), "z");
@@ -325,6 +452,22 @@ fn menu_bar(mtm: MainThreadMarker) -> (Retained<NSMenu>, Retained<NSMenu>) {
             item(mtm, "Select All", Some(sel!(selectAll:)), "a"),
         ],
     );
+    let full_screen = item(mtm, "Enter Full Screen", Some(sel!(toggleFullScreen:)), "f");
+    full_screen.setKeyEquivalentModifierMask(
+        NSEventModifierFlags::Control | NSEventModifierFlags::Command,
+    );
+    submenu(mtm, &bar, "View", vec![full_screen]);
+    submenu(
+        mtm,
+        &bar,
+        "Go",
+        vec![
+            command(mtm, "Desk", MenuCommand::Desk, "1"),
+            command(mtm, "Agent", MenuCommand::Agent, "2"),
+            command(mtm, "All Apps", MenuCommand::Apps, "3"),
+            command(mtm, "Notifications", MenuCommand::Notifications, "4"),
+        ],
+    );
     let window = submenu(
         mtm,
         &bar,
@@ -332,9 +475,22 @@ fn menu_bar(mtm: MainThreadMarker) -> (Retained<NSMenu>, Retained<NSMenu>) {
         vec![
             item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m"),
             item(mtm, "Zoom", Some(sel!(performZoom:)), ""),
-            item(mtm, "Close", Some(sel!(performClose:)), "w"),
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, "Hatch", Some(sel!(hatchWindow:)), "0"),
         ],
     );
+    let help = submenu(
+        mtm,
+        &bar,
+        "Help",
+        vec![command(
+            mtm,
+            "Open Hatch on the Web",
+            MenuCommand::OpenOnWeb,
+            "",
+        )],
+    );
+    NSApplication::sharedApplication(mtm).setHelpMenu(Some(&help));
     (bar, window)
 }
 
@@ -400,6 +556,8 @@ pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
         engine: None,
     }));
 
+    window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+
     watch_network(host.clone());
 
     let center = NSNotificationCenter::defaultCenter();
@@ -408,8 +566,6 @@ pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
         let host = host.clone();
         RcBlock::new(move |_: NonNull<NSNotification>| host.foreground())
     };
-    // The window closes: the app quits.
-    let closed = RcBlock::new(|_: NonNull<NSNotification>| quit(0));
     // Quit from the menu, the Dock, or a log-out or shutdown: AppKit exits
     // the process after this and `app.run()` never returns, so everything
     // ends here.
@@ -426,12 +582,6 @@ pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
                 None,
                 None,
                 &active,
-            ),
-            center.addObserverForName_object_queue_usingBlock(
-                Some(NSWindowWillCloseNotification),
-                Some(&window),
-                None,
-                &closed,
             ),
             center.addObserverForName_object_queue_usingBlock(
                 Some(NSApplicationWillTerminateNotification),
@@ -455,6 +605,7 @@ pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
         unsafe { center.removeObserver(AsRef::<AnyObject>::as_ref(&*observer)) };
     }
     end(&ended);
+    window.setDelegate(None);
     app.setDelegate(None);
     ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))
 }

@@ -175,6 +175,10 @@ impl Paths {
     pub fn app_packages_root(&self) -> PathBuf {
         self.root.join("apps").join("packages")
     }
+    /// Downloads under way, before they move to the user's folder.
+    pub fn downloads_root(&self) -> PathBuf {
+        self.root.join("downloads")
+    }
     fn instances_storage(&self) -> PathBuf {
         self.root.join("ui").join("instances")
     }

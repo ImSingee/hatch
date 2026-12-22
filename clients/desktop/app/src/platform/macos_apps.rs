@@ -5,12 +5,13 @@
 //! UI attaches it to; a component that goes away only takes the view out
 //! of the window, and the session keeps running.
 
+use super::macos_downloads;
 use crate::shell::DesktopHost;
 use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
-    Decision, LoadError, NavigationType, Question, WebSurface, dialog_text,
+    Decision, LoadError, NavigationType, Question, WebSurface, dialog_text, is_attachment,
 };
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
 use nsh_engine::HostChannel;
@@ -526,7 +527,20 @@ define_class!(
             decide: &block2::Block<dyn Fn(isize)>,
         ) {
             // SAFETY: WebKit's documented WKNavigationAction.
-            let frame: Option<Retained<AnyObject>> = unsafe { msg_send![action, targetFrame] };
+            let (frame, saves) = unsafe {
+                let frame: Option<Retained<AnyObject>> = msg_send![action, targetFrame];
+                let saves: bool = msg_send![action, shouldPerformDownload];
+                (frame, saves)
+            };
+            if saves {
+                let url = asked_for(action);
+                let decision = self.ivars().surface.borrow().decide_download(&url);
+                let saved = decision == Decision::Download;
+                self.act(decision);
+                // WKNavigationActionPolicyCancel = 0, Download = 2.
+                decide.call((if saved { 2 } else { 0 },));
+                return;
+            }
             let Some(frame) = frame else {
                 // A new window: it goes on to `createWebView`, which opens
                 // it outside the app and never in this view.
@@ -534,13 +548,12 @@ define_class!(
                 return;
             };
             // SAFETY: as above.
-            let (top, url, kind) = unsafe {
+            let (top, kind) = unsafe {
                 let top: bool = msg_send![&*frame, isMainFrame];
                 let kind: isize = msg_send![action, navigationType];
-                let request: Retained<AnyObject> = msg_send![action, request];
-                let url: Option<Retained<NSURL>> = msg_send![&request, URL];
-                (top, absolute(url), kind)
+                (top, kind)
             };
+            let url = asked_for(action);
             let kind = match kind {
                 0 => NavigationType::Click,
                 1 => NavigationType::FormSubmit,
@@ -564,12 +577,7 @@ define_class!(
             action: &AnyObject,
             _features: &AnyObject,
         ) -> *mut AnyObject {
-            // SAFETY: WebKit's documented WKNavigationAction.
-            let url = unsafe {
-                let request: Retained<AnyObject> = msg_send![action, request];
-                let url: Option<Retained<NSURL>> = msg_send![&request, URL];
-                absolute(url)
-            };
+            let url = asked_for(action);
             let decision = self.ivars().surface.borrow().decide_new_window(&url);
             self.act(decision);
             std::ptr::null_mut()
@@ -584,17 +592,46 @@ define_class!(
         ) {
             // SAFETY: WebKit's documented WKNavigationResponse; only an
             // NSHTTPURLResponse has a status.
-            let (top, status) = unsafe {
+            let (top, status, attachment, shows) = unsafe {
                 let top: bool = msg_send![response, isForMainFrame];
+                let shows: bool = msg_send![response, canShowMIMEType];
                 let answer: Retained<NSURLResponse> = msg_send![response, response];
                 let http = answer.downcast_ref::<NSHTTPURLResponse>();
-                (top, http.map_or(0, |http| http.statusCode()))
+                let disposition = http.and_then(|http| {
+                    http.valueForHTTPHeaderField(&NSString::from_str("Content-Disposition"))
+                });
+                (
+                    top,
+                    http.map_or(0, |http| http.statusCode()) as i64,
+                    disposition.is_some_and(|value| is_attachment(&value.to_string())),
+                    shows,
+                )
             };
-            let refused = self.ivars().surface.borrow().refused(top, status as i64);
+            let (refused, saves) = {
+                let surface = self.ivars().surface.borrow();
+                (
+                    surface.refused(top, status),
+                    surface.saves_answer(status, attachment, shows),
+                )
+            };
             // Before the App's page showed, an error page ends the open.
             let failed = refused.is_some_and(|why| self.failed(&why));
-            // WKNavigationResponsePolicyCancel = 0, Allow = 1.
-            decide.call((isize::from(!failed),));
+            // WKNavigationResponsePolicyCancel = 0, Allow = 1, Download = 2.
+            decide.call((match (failed, saves) {
+                (true, _) => 0,
+                (_, true) => 2,
+                _ => 1,
+            },));
+        }
+
+        #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
+        fn action_downloads(&self, web: &AnyObject, _action: &AnyObject, download: &AnyObject) {
+            self.downloads(web, download);
+        }
+
+        #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
+        fn response_downloads(&self, web: &AnyObject, _response: &AnyObject, download: &AnyObject) {
+            self.downloads(web, download);
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -846,11 +883,21 @@ impl WebDelegate {
         });
     }
 
+    /// What the page asked for goes to the Downloads folder.
+    fn downloads(&self, web: &AnyObject, download: &AnyObject) {
+        let host = APPS.with_borrow(|apps| apps.host.clone());
+        if let Some(host) = host.and_then(|host| host.upgrade()) {
+            let origin = self.ivars().surface.borrow().origin.clone();
+            macos_downloads::take(self.mtm(), &host, &origin, web, download.retain());
+        }
+    }
+
     /// Does what `decision` says beyond loading; whether the view loads.
     fn act(&self, decision: Decision) -> bool {
         match decision {
             Decision::Load => true,
-            Decision::Block => false,
+            // A download is WebKit's to begin.
+            Decision::Block | Decision::Download => false,
             Decision::External(url) => {
                 super::open_url(&url);
                 false
@@ -962,6 +1009,15 @@ fn asks_on(web: &AnyObject) -> Option<Retained<NSWindow>> {
 
 fn class(name: &std::ffi::CStr) -> Option<&'static AnyClass> {
     AnyClass::get(name)
+}
+
+/// The address a WKNavigationAction goes to.
+fn asked_for(action: &AnyObject) -> String {
+    // SAFETY: WebKit's documented WKNavigationAction.
+    unsafe {
+        let request: Retained<AnyObject> = msg_send![action, request];
+        absolute(msg_send![&request, URL])
+    }
 }
 
 fn absolute(url: Option<Retained<NSURL>>) -> String {

@@ -85,6 +85,13 @@ pub fn apps_runner(
     None
 }
 
+/// Downloads are not saved on Windows yet.
+pub fn downloads_folder() -> Option<PathBuf> {
+    None
+}
+
+pub fn downloaded(_file: &std::path::Path) {}
+
 pub fn on_main(f: Work) {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(f);
     if let Some(hwnd) = main_hwnd() {

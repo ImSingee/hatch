@@ -9,11 +9,15 @@
 //! session in the clear, and must not leave the device.
 
 use serde_json::{Value, json};
+use std::io::Write as _;
+use std::path::Path;
 use std::time::Duration;
 use url::Url;
 
 use crate::apps::packages::DownloadFailure;
+use crate::downloads;
 use crate::origin::is_loopback;
+use crate::store::Session;
 use crate::trust::RuntimeTrust;
 use crate::ui_package::PackageInfo;
 use sha2::Digest as _;
@@ -37,6 +41,11 @@ const PACKAGE_TIMEOUT: Duration = Duration::from_secs(120);
 pub const MAX_PACKAGE: usize = 64 * 1024 * 1024;
 /// Its stream: the bytes in base64, and the frames around them.
 const MAX_PACKAGE_STREAM: usize = MAX_PACKAGE / 3 * 4 + 1024 * 1024;
+/// A download may take this long in all, wait this long for its answer, and
+/// this long for more of it.
+const FILE_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
+const FILE_ANSWER: Duration = Duration::from_secs(150);
+const FILE_IDLE: Duration = Duration::from_secs(60);
 /// A device login waits at most this long, whatever the instance says.
 pub const MAX_SIGN_IN: Duration = Duration::from_secs(30 * 60);
 
@@ -212,6 +221,26 @@ async fn small_json(response: reqwest::Response) -> Value {
         .await
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or(Value::Null)
+}
+
+/// Why a file was not downloaded.
+#[derive(Debug)]
+pub struct FileError {
+    /// Its name, when the instance gave it.
+    pub name: Option<String>,
+    pub why: String,
+    /// The instance refused the session.
+    pub refused: bool,
+}
+
+impl FileError {
+    pub fn failed(why: &str) -> Self {
+        Self {
+            name: None,
+            why: why.to_owned(),
+            refused: false,
+        }
+    }
 }
 
 /// The host's requests to instances.
@@ -509,6 +538,57 @@ impl Instances {
             Some(theme) if theme["cssVars"]["light"].is_object() => Ok(theme),
             _ => Err(StatusError::Unavailable),
         }
+    }
+
+    /// Writes the instance's file at `url` to `to`, a new file, with
+    /// `session`: the name the instance gives it. As long as it keeps coming
+    /// it may take its time.
+    pub async fn file(
+        &self,
+        session: &Session,
+        url: &Url,
+        to: &Path,
+    ) -> Result<Option<String>, FileError> {
+        // The instance packs an App's archive before it answers.
+        let request = self
+            .client(&session.origin)
+            .get(url.clone())
+            .bearer_auth(&session.token)
+            .timeout(FILE_TIMEOUT)
+            .send();
+        let mut response = match tokio::time::timeout(FILE_ANSWER, request).await {
+            Ok(Ok(response)) => response,
+            _ => return Err(FileError::failed("The instance did not answer.")),
+        };
+        let status = response.status().as_u16();
+        let name = response
+            .headers()
+            .get("content-disposition")
+            .and_then(|value| value.to_str().ok())
+            .and_then(downloads::disposition_name);
+        if !(200..300).contains(&status) {
+            return Err(FileError {
+                name,
+                why: format!("The instance answered {status}."),
+                refused: status == 401,
+            });
+        }
+        let failed = |why: String| FileError {
+            name: name.clone(),
+            why,
+            refused: false,
+        };
+        let unsaved = |e: std::io::Error| failed(format!("It could not be saved: {e}."));
+        let mut file = std::fs::File::create_new(to).map_err(unsaved)?;
+        loop {
+            match tokio::time::timeout(FILE_IDLE, response.chunk()).await {
+                Ok(Ok(Some(chunk))) => file.write_all(&chunk).map_err(unsaved)?,
+                Ok(Ok(None)) => break,
+                _ => return Err(failed("The connection to the instance broke off.".into())),
+            }
+        }
+        file.sync_all().map_err(unsaved)?;
+        Ok(name)
     }
 
     // ---- Apps ----

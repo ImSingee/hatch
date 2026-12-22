@@ -95,6 +95,11 @@ impl Reply {
         reply
     }
 
+    pub fn with_header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.into(), value.into()));
+        self
+    }
+
     /// Answers once `gate` opens.
     pub fn gated(mut self, gate: &Arc<Gate>) -> Self {
         self.gate = Some(gate.clone());

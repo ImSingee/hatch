@@ -171,6 +171,7 @@ export type LinkTarget =
   | { kind: 'agent'; chatId?: string }
   /** Notifications; `notificationId`: that notification. */
   | { kind: 'notifications'; notificationId?: string }
+  | { kind: 'me' }
   /** A page of the instance the UI has no screen for: the host opens it. */
   | { kind: 'url'; url: string };
 
@@ -243,8 +244,9 @@ export function linkTarget(path: string, origin: string): LinkTarget | null {
           : null;
       return outside();
     case 'more':
-      // The Mobile app's own pages: only a notification's history has a
-      // page here, its notification's.
+      // The Mobile app's own pages: Me, and a notification's history, which
+      // is its notification's page here.
+      if (count === 1) return { kind: 'me' };
       return count === 3 && second === 'notification-history' && ID.test(third)
         ? { kind: 'notifications', notificationId: third }
         : null;

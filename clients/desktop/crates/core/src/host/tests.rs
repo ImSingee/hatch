@@ -14,6 +14,7 @@ struct Recorded {
     sent: Vec<(EngineId, String, Value)>,
     opened: Vec<String>,
     forgotten: Vec<String>,
+    downloaded: Vec<PathBuf>,
     /// Dialogs the host asked for, with the answers they wait for.
     asked: Vec<(Question, Option<Agreed>)>,
 }
@@ -41,6 +42,9 @@ impl Shell for FakeShell {
     }
     fn forget_instance(&self, storage: &str) {
         self.0.lock().unwrap().forgotten.push(storage.to_owned());
+    }
+    fn downloaded(&self, file: &Path) {
+        self.0.lock().unwrap().downloaded.push(file.to_owned());
     }
 }
 
@@ -2770,4 +2774,193 @@ fn a_link_that_launches_the_app_opens_once_it_started() {
     fixture.hello();
     assert_eq!(fixture.links(), [(fixture.engine(), "/agent/c1".into())]);
     assert!(fixture.asked().is_empty());
+}
+
+// ---- the menu ----
+
+#[test]
+fn the_menu_shows_the_sections_of_the_instance_shown() {
+    let picker = fixture();
+    assert!(!picker.host.takes_menu());
+    picker.host.menu(MenuCommand::Apps);
+    picker.host.menu(MenuCommand::SignOut);
+    picker.host.menu(MenuCommand::ChooseInstance);
+    assert!(picker.asked().is_empty());
+    assert_eq!(picker.shell.0.lock().unwrap().starts.len(), 1);
+
+    let signed = fixture_with(signed_in(A, "t1"));
+    assert!(signed.host.takes_menu());
+    // Chosen while the UI starts, it opens once the UI listens.
+    signed.host.menu(MenuCommand::Notifications);
+    assert_eq!(signed.links(), vec![]);
+    signed.hello();
+    for command in [
+        MenuCommand::Desk,
+        MenuCommand::Agent,
+        MenuCommand::Apps,
+        MenuCommand::Settings,
+    ] {
+        signed.host.menu(command);
+    }
+    let pages: Vec<String> = signed.links().into_iter().map(|(_, path)| path).collect();
+    assert_eq!(
+        pages,
+        ["/notifications", "/dashboard", "/agent", "/apps", "/more"]
+    );
+    signed.host.menu(MenuCommand::OpenOnWeb);
+    assert_eq!(signed.shell.0.lock().unwrap().opened, vec![format!("{A}/")]);
+    signed.host.menu(MenuCommand::ChooseInstance);
+    assert_eq!(signed.shell.last_start().role, Role::Picker);
+}
+
+#[test]
+fn the_menu_signs_out_once_the_user_agreed() {
+    let stub = StubInstance::start();
+    stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+    let signed = fixture_with(signed_in(&stub.origin(), "t1"));
+    signed.host.menu(MenuCommand::SignOut);
+    signed.answer(false);
+    assert!(signed.host.takes_menu());
+    signed.host.menu(MenuCommand::SignOut);
+    signed.answer(true);
+    signed.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+    assert_eq!(
+        signed.credentials.get(&stub.origin()).unwrap(),
+        None,
+        "the token stays"
+    );
+}
+
+// ---- downloads ----
+
+const FILE: &str = "GET /api/agent/attachments/at_1";
+
+/// A host that saves downloads, signed in to `stub`.
+fn with_downloads(stub: &StubInstance) -> (Fixture, tempfile::TempDir) {
+    let root = tempfile::tempdir().unwrap();
+    let fixture = fixture_unlaunched(signed_in(&stub.origin(), "t1"));
+    let left = root.path().join("staging/left");
+    std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+    std::fs::write(&left, "half").unwrap();
+    fixture.host.serve_downloads(Folders {
+        downloads: root.path().join("Downloads"),
+        staging: root.path().join("staging"),
+    });
+    assert!(!left.exists(), "a stopped run's download stays");
+    fixture.host.launch();
+    (fixture, root)
+}
+
+/// The files under `root`'s `name`.
+fn files_in(root: &tempfile::TempDir, name: &str) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(root.path().join(name))
+        .into_iter()
+        .flatten()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+fn download(f: &Fixture, url: String) -> Result<Value, String> {
+    let request = json!({ "url": url, "mode": "download" });
+    f.call(f.engine(), URL_OPEN, request)
+}
+
+#[test]
+fn the_ui_downloads_the_instances_files_with_the_session() {
+    let stub = StubInstance::start();
+    stub.route(
+        FILE,
+        Answer::bytes(200, "application/pdf", b"%PDF".to_vec()).with_header(
+            "content-disposition",
+            "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf",
+        ),
+    );
+    let (f, root) = with_downloads(&stub);
+    let caps = f.call(f.engine(), HELLO, json!({})).unwrap()["capabilities"].clone();
+    assert!(caps.as_array().unwrap().contains(&json!("downloads")));
+    let url = format!("{}/api/agent/attachments/at_1", stub.origin());
+    for _ in 0..2 {
+        assert_eq!(download(&f, url.clone()), Ok(json!({ "opened": true })));
+    }
+    f.wait_until("both files", |f| {
+        f.shell.0.lock().unwrap().downloaded.len() == 2
+    });
+    assert_eq!(
+        files_in(&root, "Downloads"),
+        ["résumé (2).pdf", "résumé.pdf"]
+    );
+    assert_eq!(files_in(&root, "staging"), [""; 0]);
+    assert_eq!(
+        stub.header_of(FILE, "authorization").as_deref(),
+        Some("Bearer t1")
+    );
+    assert!(f.shell.0.lock().unwrap().opened.is_empty());
+
+    // No other address gets the session, or opens in its place.
+    for other in ["/settings", "/api/auth/handoffs/x"] {
+        assert!(download(&f, format!("{}{other}", stub.origin())).is_err());
+    }
+    assert!(download(&f, "https://b.example.com/api/agent/attachments/a".into()).is_err());
+    assert!(f.shell.0.lock().unwrap().opened.is_empty());
+}
+
+#[test]
+fn a_failed_download_says_so_and_leaves_nothing() {
+    let stub = StubInstance::start();
+    stub.route(FILE, Answer::json(404, json!({})));
+    stub.route(
+        "GET /api/app/a1/download",
+        Answer::bytes(200, "application/zip", vec![7; 4096])
+            .with_header("content-disposition", "attachment; filename=\"a.zip\"")
+            .cut_short(),
+    );
+    let (f, root) = with_downloads(&stub);
+    download(&f, format!("{}/api/agent/attachments/at_1", stub.origin())).unwrap();
+    f.wait_until("a dialog", |f| f.asked().len() == 1);
+    assert_eq!(f.asked()[0].title, "Could not download the file");
+    assert_eq!(f.asked()[0].message, "The instance answered 404.");
+    // The next one waits for the first dialog.
+    download(&f, format!("{}/api/app/a1/download", stub.origin())).unwrap();
+    f.wait_until("the failure", |f| f.host.state().files.failures() == 1);
+    assert_eq!(f.asked().len(), 1);
+    f.answer(false);
+    assert_eq!(
+        f.asked()[1].title,
+        "Could not download \u{201c}a.zip\u{201d}"
+    );
+    assert_eq!(files_in(&root, "Downloads"), [""; 0]);
+    assert_eq!(files_in(&root, "staging"), [""; 0]);
+}
+
+#[test]
+fn signing_out_stops_the_downloads() {
+    let stub = StubInstance::start();
+    stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+    let (f, root) = with_downloads(&stub);
+    let (tx, stopped) = mpsc::channel();
+    let page = f
+        .host
+        .begin_download(
+            &stub.origin(),
+            Box::new(move || {
+                let _ = tx.send(());
+            }),
+        )
+        .expect("a download begins");
+    std::fs::write(&page.staged, "whole").unwrap();
+    f.call(f.engine(), SESSION_SIGN_OUT, Value::Null).unwrap();
+    stopped.try_recv().expect("the download stops");
+    // It had arrived whole meanwhile: nothing of it is kept, or said.
+    let staged = page.staged.clone();
+    f.host.end_download(page, Some("a.txt".into()), Ok(()));
+    f.wait_until("the staged file's end", |_| !staged.exists());
+    assert_eq!(files_in(&root, "Downloads"), [""; 0]);
+    assert!(f.asked().is_empty());
+    assert!(
+        f.host
+            .begin_download(&stub.origin(), Box::new(|| {}))
+            .is_none()
+    );
 }

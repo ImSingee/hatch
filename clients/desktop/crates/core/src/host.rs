@@ -9,8 +9,12 @@
 //! engine gets the session of its own instance alone ("One instance per
 //! engine").
 
+mod downloads;
 mod links;
+mod menu;
+pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
+pub use menu::MenuCommand;
 
 use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
 use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Runner};
@@ -18,6 +22,7 @@ use crate::apps::{
     OpenFailure, OpenRequest, Runtime, WidgetUnits, data as app_data, packages::AppPackages,
 };
 use crate::contract::*;
+use crate::downloads::Folders;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
 use crate::origin::instance_origin;
 use crate::store::{InstanceStore, Session};
@@ -25,7 +30,7 @@ use crate::ui_package::PackageInfo;
 use crate::ui_packages::{ChosenPackage, InstanceSource, PlatformUiPackages, Refreshed};
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -109,6 +114,9 @@ pub trait Shell: Send + Sync + 'static {
     /// longer names it, so what stays is deleted at the next start. (The
     /// host forgets the instance's packages and trust itself.)
     fn forget_instance(&self, storage: &str);
+    /// A download is in the Downloads folder, as `file`: the system hears of
+    /// it, as of a browser's.
+    fn downloaded(&self, file: &Path);
 }
 
 /// The answer to a call: a value, or a refusal with its message.
@@ -216,6 +224,7 @@ struct State {
     /// The engine that said `hello`, while it runs: events reach its UI.
     listening: Option<EngineId>,
     opens: links::Opens,
+    files: downloads::Running,
     /// The checks of the signed-in engine's package and trust.
     checks: Option<Arc<Checks>>,
     /// The App sessions of the signed-in engine, once it opened one.
@@ -235,6 +244,7 @@ pub struct Host<S: Shell> {
     info: HostInfo,
     packages: Option<UiPackages>,
     apps: OnceLock<HostApps>,
+    downloads: OnceLock<Folders>,
     state: Mutex<State>,
 }
 
@@ -293,6 +303,7 @@ impl<S: Shell> Host<S> {
             info,
             packages,
             apps: OnceLock::new(),
+            downloads: OnceLock::new(),
             state: Mutex::new(State {
                 store,
                 engine: None,
@@ -309,6 +320,7 @@ impl<S: Shell> Host<S> {
                 watch: None,
                 listening: None,
                 opens: links::Opens::default(),
+                files: downloads::Running::default(),
                 checks: None,
                 apps: None,
                 signing_out: None,
@@ -692,6 +704,13 @@ impl<S: Shell> Host<S> {
                 reply(Ok(Value::Null));
                 self.session_refused(engine, origin, &data);
             }
+            (URL_OPEN, Role::SignedIn { .. })
+                if data.get("mode").and_then(Value::as_str) == Some(DOWNLOAD_MODE)
+                    && self.downloads.get().is_some() =>
+            {
+                let url = data.get("url").and_then(Value::as_str).unwrap_or_default();
+                self.download_file(engine, self.session_of(&role), url, reply);
+            }
             (URL_OPEN, _) => reply(self.open_url(&data)),
             (THEME_GET, Role::SignedIn { origin }) => self.theme_get(origin.clone(), reply),
             // No instance, no theme: the library keeps its built-in one.
@@ -776,6 +795,9 @@ impl<S: Shell> Host<S> {
         }
         if matches!(role, Role::SignedIn { .. }) && self.info.links {
             capabilities.push(LINKS_CAPABILITY);
+        }
+        if matches!(role, Role::SignedIn { .. }) && self.downloads.get().is_some() {
+            capabilities.push(DOWNLOADS_CAPABILITY);
         }
         json!({
             "contract": { "min": CONTRACT_MIN, "max": CONTRACT_MAX },
@@ -933,6 +955,7 @@ impl<S: Shell> Host<S> {
             state.signing_out = Some(origin.clone());
             state.apps.take().map(|(_, sessions)| sessions)
         };
+        self.stop_downloads(&origin);
         // 2. Every App session of the engine ends (`signed_out`).
         if let Some(sessions) = &sessions {
             sessions.end_all(Ended::SignedOut);
@@ -1375,6 +1398,7 @@ impl<S: Shell> Host<S> {
             }
             (token, storage)
         };
+        self.stop_downloads(&origin);
         // Named by no entry now, and never again: an origin saved again
         // gets storage of its own.
         if let Some(storage) = storage {

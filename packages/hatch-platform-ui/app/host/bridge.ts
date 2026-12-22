@@ -100,6 +100,14 @@ export async function connectHost(): Promise<HostApi> {
   );
   const can = (capability: string) =>
     (hello.capabilities as string[]).includes(capability);
+  const open = async (url: string, mode: UrlOpenRequest['mode']) =>
+    readUrlOpen(
+      await host.call(
+        HOST_CALLS.urlOpen,
+        { url, mode } satisfies UrlOpenRequest,
+        { timeout: CALL_TIMEOUT_MS },
+      ),
+    );
   const apps: HostApi['apps'] =
     can('apps.open') && can('apps.close')
       ? {
@@ -359,16 +367,17 @@ export async function connectHost(): Promise<HostApi> {
     },
     async openUrl(url) {
       const { opened } = can('url.open')
-        ? readUrlOpen(
-            await host.call(
-              HOST_CALLS.urlOpen,
-              { url, mode: 'browser' } satisfies UrlOpenRequest,
-              { timeout: CALL_TIMEOUT_MS },
-            ),
-          )
+        ? await open(url, 'browser')
         : await openUrl(url);
       if (!opened) throw linkNotOpened();
     },
+    download:
+      can('url.open') && can('downloads')
+        ? async (url) => {
+            const { opened } = await open(url, 'download');
+            if (!opened) throw linkNotOpened();
+          }
+        : null,
     sources() {
       return can('camera.capture')
         ? ['photos', 'camera', 'files']

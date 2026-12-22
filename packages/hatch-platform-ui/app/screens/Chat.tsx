@@ -5,23 +5,26 @@
  * and the model. It fills its pane (`ListDetailPage`'s
  * `detailScroll={false}`).
  */
-import { View } from 'nsh';
+import { Each, View } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AskCard,
   AttachmentStrip,
+  Button,
   ChatMessage,
   ChatThread,
   Composer,
   EmptyState,
   IconAlertTriangle,
   IconCamera,
+  IconDownload,
   IconFile,
   IconMessages,
   IconPaperclip,
   IconPhoto,
   If,
   Menu,
+  Row,
   Text,
 } from '@hatch/ui';
 import type { Attachment } from '@hatch/ui';
@@ -183,6 +186,12 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
     }
     props.ctx.host.openUrl(url).catch((error) => chat.report(null, error));
   };
+  const { download } = props.ctx.host;
+  const save = (id: string) => {
+    download?.(
+      `${props.ctx.instance.origin}/api/agent/attachments/${encodeURIComponent(id)}`,
+    ).catch((error) => chat.report(null, error));
+  };
   const pick = (source: PickSource) => {
     props.ctx.host.pick(source).then(
       (files) => chat.attach(files),
@@ -195,12 +204,18 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
     const kind = item().kind;
     if (kind === 'user') {
       const user = item() as Extract<ChatItem, { kind: 'user' }>;
+      // A file is a button where the host can save it.
+      const saved = user.files.flatMap(({ id, name }) =>
+        download && id !== null ? [{ id, name }] : [],
+      );
       const files: Attachment[] = [
-        ...user.files.map((name, index) => ({
-          id: `f${index}`,
-          name,
-          kind: 'file' as const,
-        })),
+        ...user.files
+          .filter(({ id }) => !download || id === null)
+          .map(({ name }, index) => ({
+            id: `f${index}`,
+            name,
+            kind: 'file' as const,
+          })),
         ...Array.from({ length: user.images }, (_, index) => ({
           id: `i${index}`,
           name: t('chat.image'),
@@ -211,6 +226,20 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
         // oxlint-disable-next-line jsx-a11y/aria-role -- `ChatMessage` takes who wrote the message, not an ARIA role.
         <ChatMessage role="user" text={user.text}>
           {files.length ? <AttachmentStrip attachments={files} /> : undefined}
+          {saved.length ? (
+            <Row gap="xs" wrap>
+              <Each of={saved} key={(file) => file.id}>
+                {(file) => (
+                  <Button
+                    label={t('chat.download', { name: file.name })}
+                    icon={IconDownload}
+                    size="sm"
+                    onPress={() => save(file.id)}
+                  />
+                )}
+              </Each>
+            </Row>
+          ) : undefined}
         </ChatMessage>
       );
     }

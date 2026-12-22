@@ -75,14 +75,14 @@ impl Opens {
 }
 
 /// The instance as the picker names it: host and port.
-fn name(origin: &str) -> &str {
+pub(super) fn name(origin: &str) -> &str {
     origin.split_once("://").map_or(origin, |(_, host)| host)
 }
 
 impl State {
     /// The instance on the screen, or on its way there; `None` once its
     /// sign-out began.
-    fn shown(&self) -> Option<String> {
+    pub(super) fn shown(&self) -> Option<String> {
         match &self.engine {
             Some((_, Role::SignedIn { origin })) if self.signing_out.as_ref() != Some(origin) => {
                 Some(origin.clone())
@@ -110,7 +110,7 @@ impl<S: Shell> Host<S> {
         }
     }
 
-    fn open(self: &Arc<Self>, link: Link) {
+    pub(super) fn open(self: &Arc<Self>, link: Link) {
         let mut state = self.state();
         if state.engine.is_none() {
             state.opens.early = Some(link);
@@ -180,7 +180,7 @@ impl<S: Shell> Host<S> {
         );
     }
 
-    fn tell(self: &Arc<Self>, title: String, message: &str) {
+    pub(super) fn tell(self: &Arc<Self>, title: String, message: &str) {
         let question = Question {
             title,
             message: message.into(),
@@ -191,7 +191,11 @@ impl<S: Shell> Host<S> {
 
     /// Asks, unless a dialog about another link still shows: a page that
     /// opens links again and again cannot pile them up.
-    fn ask(self: &Arc<Self>, question: Question, answered: impl FnOnce(bool) + Send + 'static) {
+    pub(super) fn ask(
+        self: &Arc<Self>,
+        question: Question,
+        answered: impl FnOnce(bool) + Send + 'static,
+    ) {
         if std::mem::replace(&mut self.state().opens.asking, true) {
             log::warn!("hatch: ignored a link while a dialog about another shows");
             return;

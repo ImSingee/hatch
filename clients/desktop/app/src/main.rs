@@ -20,6 +20,7 @@ mod paths;
 mod platform;
 mod shell;
 
+use hatch_desktop_core::downloads::Folders;
 use hatch_desktop_core::host::{Host, HostApps, HostInfo, START_TIMEOUT, UiPackages};
 use hatch_desktop_core::instance::Instances;
 use hatch_desktop_core::store::{Credentials, InstanceStore, MemoryCredentials};
@@ -121,6 +122,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     );
     let root = paths.root().to_owned();
     let (app_data, app_packages) = (paths.app_data_root(), paths.app_packages_root());
+    let staging = paths.downloads_root();
     let host = Host::new(
         DesktopShell::new(paths, smoke.clone()),
         instances,
@@ -133,6 +135,9 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         }),
     );
     DesktopShell::bind(&host);
+    if let Some(downloads) = platform::downloads_folder() {
+        host.serve_downloads(Folders { downloads, staging });
+    }
     if let Some(runner) = platform::apps_runner(&host) {
         host.serve_apps(HostApps {
             runner,

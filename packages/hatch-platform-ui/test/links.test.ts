@@ -186,6 +186,7 @@ describe('a page a hatch: link opens (link.open, 1.6)', () => {
       ['/app/seeds/manage', { kind: 'appDetails', slug: 'seeds' }],
       ['/agent', { kind: 'agent' }],
       ['/agent/c1', { kind: 'agent', chatId: 'c1' }],
+      ['/more', { kind: 'me' }],
       ['/notifications', { kind: 'notifications' }],
       ['/notifications/log', { kind: 'notifications' }],
       [
@@ -246,7 +247,6 @@ describe('a page a hatch: link opens (link.open, 1.6)', () => {
       '/dashboard/d.1',
       '/app/se.eds',
       '/notifications/log/n.1',
-      '/more',
       '/more/tabs',
       '/more/notification-history',
       `/agent#${'x'.repeat(2049)}`,

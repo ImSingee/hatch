@@ -1,0 +1,263 @@
+//! Downloads (`docs/platform-ui-host.md`, "Downloads"): the instance's files
+//! the platform UI asks for, which the host fetches itself, and those a web
+//! App's page starts, which the platform layer's web view fetches. Both end
+//! in the user's Downloads folder, or with a dialog that says why not.
+
+use super::{Agreed, Cancel, EngineId, Host, Question, Reply, Shell, State};
+use crate::downloads::{self, Folders};
+use crate::instance::FileError;
+use crate::store::Session;
+use serde_json::json;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Stops a download under way.
+pub type Stop = Box<dyn FnOnce() + Send>;
+
+/// A download under way: what fetches it writes `staged`, a file that does
+/// not exist yet, and then calls [`Host::end_download`].
+#[derive(Debug)]
+pub struct Download {
+    id: u64,
+    pub staged: PathBuf,
+}
+
+struct Failed {
+    name: Option<String>,
+    why: String,
+}
+
+#[derive(Default)]
+pub(super) struct Running {
+    next: u64,
+    /// What each one downloads from, and how it stops.
+    running: HashMap<u64, (String, Stop)>,
+    /// Failures the user has not been told of yet.
+    failed: Vec<Failed>,
+    /// A dialog about failures shows: the next ones wait for it, and are
+    /// told together.
+    telling: bool,
+}
+
+#[cfg(test)]
+impl Running {
+    pub(super) fn failures(&self) -> usize {
+        self.failed.len()
+    }
+}
+
+/// The failures as one dialog.
+fn question(failed: &[Failed]) -> Question {
+    let (title, message) = match failed {
+        [Failed { name, why }] => (
+            match name {
+                Some(name) => format!("Could not download \u{201c}{name}\u{201d}"),
+                None => "Could not download the file".into(),
+            },
+            why.clone(),
+        ),
+        many => {
+            const SHOWN: usize = 5;
+            let mut lines: Vec<&str> = many
+                .iter()
+                .take(SHOWN)
+                .map(|f| f.name.as_deref().unwrap_or("A file"))
+                .collect();
+            if many.len() > SHOWN {
+                lines.push("\u{2026}");
+            }
+            (
+                format!("Could not download {} files", many.len()),
+                lines.join("\n"),
+            )
+        }
+    };
+    Question {
+        title,
+        message,
+        accept: None,
+    }
+}
+
+impl<S: Shell> Host<S> {
+    /// Saves downloads to `folders` from now on: set once, before
+    /// [`Self::launch`]. What a run that stopped left under way is deleted.
+    pub fn serve_downloads(&self, folders: Folders) {
+        if let Err(e) = std::fs::remove_dir_all(&folders.staging)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn!("hatch: unfinished downloads stay: {e}");
+        }
+        let _ = self.downloads.set(folders);
+    }
+
+    /// Begins a download from `origin`, which `stop` ends early; `None`
+    /// when the host saves none, or the user is not signed in there (any
+    /// more).
+    pub fn begin_download(&self, origin: &str, stop: Stop) -> Option<Download> {
+        let folders = self.downloads.get()?;
+        if let Err(e) = std::fs::create_dir_all(&folders.staging) {
+            log::warn!("hatch: downloads have no staging directory: {e}");
+        }
+        let mut state = self.state();
+        if !signed_in(&state, origin) {
+            return None;
+        }
+        state.files.next += 1;
+        let id = state.files.next;
+        state.files.running.insert(id, (origin.to_owned(), stop));
+        let staged = folders.staging.join(format!("{id}-{}", super::random_id()));
+        Some(Download { id, staged })
+    }
+
+    /// A download ended: whole, it moves to the Downloads folder under
+    /// `name` (as the page or the instance suggests it); failed, the user
+    /// hears `why`. One that was stopped leaves nothing. Any thread.
+    pub fn end_download(
+        self: &Arc<Self>,
+        download: Download,
+        name: Option<String>,
+        ended: Result<(), String>,
+    ) {
+        let stopped = self.state().files.running.remove(&download.id).is_none();
+        let host = self.clone();
+        self.runtime.spawn_blocking(move || {
+            let name = name.map(|name| downloads::file_name(&name));
+            let placed = match (stopped, ended, host.downloads.get()) {
+                (false, Ok(()), Some(folders)) => downloads::place(
+                    &download.staged,
+                    &folders.downloads,
+                    name.as_deref().unwrap_or("download"),
+                )
+                .map_err(|e| format!("It could not be saved to the Downloads folder: {e}.")),
+                (false, Err(why), _) => Err(why),
+                _ => {
+                    let _ = std::fs::remove_file(&download.staged);
+                    return;
+                }
+            };
+            match placed {
+                Ok(file) => host.shell.downloaded(&file),
+                Err(why) => {
+                    let _ = std::fs::remove_file(&download.staged);
+                    log::warn!("hatch: a download failed: {why}");
+                    host.download_failed(name, why);
+                }
+            }
+        });
+    }
+
+    /// Tells the user a download failed.
+    pub fn download_failed(self: &Arc<Self>, name: Option<String>, why: String) {
+        self.state().files.failed.push(Failed { name, why });
+        self.tell_failed();
+    }
+
+    fn tell_failed(self: &Arc<Self>) {
+        let question = {
+            let files = &mut self.state().files;
+            if files.telling || files.failed.is_empty() {
+                return;
+            }
+            files.telling = true;
+            question(&std::mem::take(&mut files.failed))
+        };
+        let host = self.clone();
+        let heard: Agreed = Box::new(move |_| {
+            host.state().files.telling = false;
+            host.tell_failed();
+        });
+        self.shell.ask(question, heard);
+    }
+
+    /// Stops the downloads from `origin`: the user leaves it.
+    pub(super) fn stop_downloads(&self, origin: &str) {
+        let stopped: Vec<Stop> = {
+            let files = &mut self.state().files;
+            files.failed.clear();
+            files
+                .running
+                .extract_if(|_, (from, _)| from == origin)
+                .map(|(_, (_, stop))| stop)
+                .collect()
+        };
+        for stop in stopped {
+            stop();
+        }
+    }
+
+    /// `url.open` with `download`: the instance's own files alone, with the
+    /// session of `engine`'s instance. Answered as it begins.
+    pub(super) fn download_file(
+        self: &Arc<Self>,
+        engine: EngineId,
+        session: Option<Session>,
+        url: &str,
+        reply: Reply,
+    ) {
+        let Some((session, url)) = session.and_then(|session| {
+            let url = downloads::instance_file(&session.origin, url)?;
+            Some((session, url))
+        }) else {
+            reply(Err("not a file this host downloads".into()));
+            return;
+        };
+        let cancel = Arc::new(Cancel::default());
+        let stop = {
+            let cancel = cancel.clone();
+            Box::new(move || cancel.cancel())
+        };
+        let Some(download) = self.begin_download(&session.origin, stop) else {
+            reply(Ok(json!({ "opened": false })));
+            return;
+        };
+        reply(Ok(json!({ "opened": true })));
+        let host = self.clone();
+        self.runtime.spawn(async move {
+            let fetched = tokio::select! {
+                fetched = host.instances.file(&session, &url, &download.staged) => fetched,
+                _ = cancel.cancelled() => Err(FileError::failed("It was stopped.")),
+            };
+            let (name, ended) = match fetched {
+                Ok(name) => (name, Ok(())),
+                Err(FileError { name, why, refused }) => {
+                    if refused {
+                        host.expire(engine, &session.origin, &session.token);
+                    }
+                    (name, Err(why))
+                }
+            };
+            host.end_download(download, name, ended);
+        });
+    }
+}
+
+/// Whether the user is signed in to `origin`, and not on the way out.
+fn signed_in(state: &State, origin: &str) -> bool {
+    state.signing_out.as_deref() != Some(origin)
+        && state
+            .store
+            .listed(origin)
+            .is_some_and(|listed| listed.user.is_some() && !listed.expired)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failures_that_wait_are_told_together() {
+        let failed = |name: &str| Failed {
+            name: Some(name.into()),
+            why: "The instance answered 404.".into(),
+        };
+        let one = question(&[failed("a.pdf")]);
+        assert_eq!(one.title, "Could not download \u{201c}a.pdf\u{201d}");
+        assert_eq!(one.message, "The instance answered 404.");
+        let many: Vec<Failed> = (1..=7).map(|n| failed(&format!("{n}.pdf"))).collect();
+        let many = question(&many);
+        assert_eq!(many.title, "Could not download 7 files");
+        assert_eq!(many.message, "1.pdf\n2.pdf\n3.pdf\n4.pdf\n5.pdf\n\u{2026}");
+    }
+}

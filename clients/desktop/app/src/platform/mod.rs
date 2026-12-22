@@ -16,6 +16,10 @@
 //! - `open_url(url)`: hands a URL to the system.
 //! - `ask(question, answer)`: shows a dialog on the window, from any thread,
 //!   and answers whether the user agreed.
+//! - `downloads_folder()`: the user's Downloads folder, where the platform
+//!   saves downloads (`None`: the host lists no `downloads`).
+//! - `downloaded(file)`: tells the system of a download there, from any
+//!   thread.
 //! - `credentials(service)`: the system's credential store.
 //! - `quit(code)`: ends the run loop; `run` returns `code`.
 //! - `fatal(message)`: tells the person the app cannot start.
@@ -29,7 +33,11 @@ pub use macos::*;
 #[cfg(target_os = "macos")]
 mod macos_apps;
 #[cfg(target_os = "macos")]
+mod macos_downloads;
+#[cfg(target_os = "macos")]
 pub use macos_apps::apps_runner;
+#[cfg(target_os = "macos")]
+pub use macos_downloads::{downloaded, downloads_folder};
 
 #[cfg(windows)]
 mod win;

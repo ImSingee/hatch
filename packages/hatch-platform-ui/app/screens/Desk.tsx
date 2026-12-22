@@ -93,6 +93,8 @@ function widgetErrorText(code: string): string {
   switch (code) {
     case 'start_timeout':
       return t('desk.widget.startTimeout');
+    case 'too_many':
+      return t('desk.widget.tooMany');
     case 'unsupported_runtime':
       return t('desk.widget.unsupported');
     case 'package_unavailable':

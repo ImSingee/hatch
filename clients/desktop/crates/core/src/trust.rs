@@ -379,7 +379,6 @@ pub(crate) mod tests {
             .unwrap()
         }
 
-        /// A revocation list of `sequence` naming `packages` (SHA-256s).
         /// Has `stub` serve native App `id`, live as its build `build`.
         pub fn serve_app(&self, stub: &crate::test_server::StubInstance, id: &str, build: u64) {
             use crate::instance::connect_envelope;
@@ -416,6 +415,7 @@ pub(crate) mod tests {
             );
         }
 
+        /// A revocation list of `sequence` naming `packages` (SHA-256s).
         pub fn revoke(&self, sequence: u64, packages: &[&str]) -> Revocations {
             revoke(
                 &self.root,

@@ -307,7 +307,7 @@ describe('stored transcript', () => {
         kind: 'user',
         key: 'm:user/0',
         text: 'Plan a trip planner',
-        files: ['notes.txt'],
+        files: [{ id: NOTES.id, name: 'notes.txt' }],
         images: 0,
       },
       {
