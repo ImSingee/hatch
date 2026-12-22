@@ -1,4 +1,4 @@
-import { Overlay, Text, View, safeArea, signal } from 'nsh';
+import { Overlay, Text, View, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import {
   Toast as BaseToast,
@@ -7,6 +7,7 @@ import {
   type ToastEntry,
 } from 'nsh/base';
 import { Each } from '../core/control';
+import { windowSides } from '../core/corner';
 import { byLook, look, mobileLook, paneWidth, sizeOf } from '../core/env';
 import { FOCUS_RING } from '../core/styles';
 import { bottomBarShown } from '../navigation/nav-context';
@@ -250,7 +251,7 @@ export function ToastRegion(): JSX.Element {
       // on iOS an overlay's own `env(safe-area-inset-left)` is 0.
       style={
         mobileLook
-          ? { marginLeft: safeArea().left, marginRight: safeArea().right }
+          ? { marginLeft: windowSides().left, marginRight: windowSides().right }
           : undefined
       }
     >

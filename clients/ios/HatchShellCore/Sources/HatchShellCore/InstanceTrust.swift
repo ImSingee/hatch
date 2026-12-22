@@ -52,6 +52,13 @@ public final class InstanceTrust {
     private var busy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private var removed = false
+    /// A `refresh` runs, and those that wait for it, first come first served.
+    private var refreshing = false
+    private var refreshers: [(id: UUID, turn: CheckedContinuation<Void, Error>)] = []
+    /// How many times the material was asked for, and the last answer with
+    /// the number of its request.
+    private var requests = 0
+    private var answer: (request: Int, material: RuntimeTrust)?
     /// An `apply` asked the store to revoke something (a newer revocation
     /// list, or a root the instance dropped), whether or not it got to keep
     /// it: what runs from the store is checked again
@@ -80,8 +87,56 @@ public final class InstanceTrust {
         (try? Data(contentsOf: rootsFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String] } ?? []
     }
 
+    /// Asks the instance for its material (`fetch`) and hands it to `use`,
+    /// which applies it, one caller at a time: the material names no
+    /// version of its roots, so of two answers under way at once the older
+    /// one could be applied last and bring back a root the instance dropped.
+    /// A caller that waited takes an answer asked for since it came instead
+    /// of asking again. Opening packages does not wait for this.
+    public func refresh<T>(
+        _ fetch: () async throws -> RuntimeTrust, _ use: (RuntimeTrust) async throws -> T
+    ) async throws -> T {
+        let earlier = requests
+        try await takeRefresh()
+        defer { endRefresh() }
+        // Cancelled as its turn came: too late for `leaveRefresh`.
+        try Task.checkCancellation()
+        if let answer, answer.request > earlier { return try await use(answer.material) }
+        requests += 1
+        let material = try await fetch()
+        answer = (requests, material)
+        return try await use(material)
+    }
+
+    /// Waits for the refresh under way; a caller cancelled meanwhile stops
+    /// waiting.
+    private func takeRefresh() async throws {
+        try Task.checkCancellation()
+        guard refreshing else {
+            refreshing = true
+            return
+        }
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            // Handed over by `endRefresh`, never released in between.
+            try await withCheckedThrowingContinuation { refreshers.append((id, $0)) }
+        } onCancel: {
+            Task { @MainActor in self.leaveRefresh(id) }
+        }
+    }
+
+    private func leaveRefresh(_ id: UUID) {
+        guard let index = refreshers.firstIndex(where: { $0.id == id }) else { return }
+        refreshers.remove(at: index).turn.resume(throwing: CancellationError())
+    }
+
+    private func endRefresh() {
+        if refreshers.isEmpty { refreshing = false } else { refreshers.removeFirst().turn.resume() }
+    }
+
     /// Brings the store up to the instance's material: its roots, and its
-    /// revocation list when it is newer than the one applied.
+    /// revocation list when it is newer than the one applied. The host calls
+    /// it from `refresh`, which keeps an older answer from coming last.
     public func apply(_ material: RuntimeTrust) async throws {
         var revokes = false
         defer { if revokes { revoking?() } }

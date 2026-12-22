@@ -28,11 +28,10 @@ import {
   computed,
   effect,
   platform,
-  safeArea,
   untracked,
   windowSize,
 } from 'nsh';
-import { PaneLayout } from '@hatch/ui/surfaces';
+import { PaneLayout, windowSides } from '@hatch/ui/surfaces';
 import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
 import type { AppTarget } from '../core/apps';
@@ -424,10 +423,9 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   // in a pane of their own: `@hatch/ui`'s layouts and the fold read its
   // points, not the surface's. The top and bottom are each page's to keep
   // clear of, as its bars reach under them.
-  const sides = computed(() => {
-    const { left, right } = safeArea();
-    return { left, right };
-  });
+  // An iPad window's controls are only over its corner: the bar beside them
+  // makes room (`corner`), not the whole height.
+  const sides = computed(windowSides);
   const width = () =>
     Math.max(0, windowSize().width - sides().left - sides().right);
   const fold = computed(() => surfaceFold(folds(), width(), sides().left));
@@ -528,7 +526,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
       class="flex-1 self-stretch bg-background"
       style={{ paddingLeft: sides().left, paddingRight: sides().right }}
     >
-      <PaneLayout width={width} fold={() => fold()}>
+      <PaneLayout width={width} fold={() => fold()} corner>
         {/* One `Signed` per user and instance, built once: a function child
           of `If` without a parameter is live content, rebuilt by every
           signal its build reads. */}

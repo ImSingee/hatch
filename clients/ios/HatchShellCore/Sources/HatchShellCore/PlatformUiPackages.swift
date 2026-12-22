@@ -315,9 +315,13 @@ public final class PlatformUiPackages {
             describeFailure = error
         }
         try ensure(origin, generation)
-        let material = try await within(budget, sleep) { try await source.runtimeTrust() }
-        try ensure(origin, generation)
-        try await trust(origin).apply(material)
+        // The budget is for the instance's answer, not for an App's open
+        // that asks for the same material first.
+        let trust = trust(origin)
+        try await trust.refresh({ try await within(budget, sleep) { try await source.runtimeTrust() } }) { material in
+            try ensure(origin, generation)
+            try await trust.apply(material)
+        }
         try ensure(origin, generation)
 
         // Revocations, checked without the builds accepted since: a newer

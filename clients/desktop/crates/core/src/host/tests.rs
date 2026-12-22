@@ -15,6 +15,8 @@ struct Recorded {
     opened: Vec<String>,
     forgotten: Vec<String>,
     marked: Vec<PathBuf>,
+    /// What happens while a downloaded file is on its way to the folder.
+    at_mark: Option<Box<dyn FnOnce() + Send>>,
     downloaded: Vec<PathBuf>,
     notices: Vec<Notice>,
     withdrawn: Vec<Withdraw>,
@@ -47,7 +49,14 @@ impl Shell for FakeShell {
         self.0.lock().unwrap().forgotten.push(storage.to_owned());
     }
     fn mark_download(&self, file: &Path) {
-        self.0.lock().unwrap().marked.push(file.to_owned());
+        let meanwhile = {
+            let mut recorded = self.0.lock().unwrap();
+            recorded.marked.push(file.to_owned());
+            recorded.at_mark.take()
+        };
+        if let Some(meanwhile) = meanwhile {
+            meanwhile();
+        }
     }
     fn downloaded(&self, file: &Path) {
         self.0.lock().unwrap().downloaded.push(file.to_owned());
@@ -2969,6 +2978,31 @@ fn a_failed_download_says_so_and_leaves_nothing() {
     );
     assert_eq!(files_in(&root, "Downloads"), [""; 0]);
     assert_eq!(files_in(&root, "staging"), [""; 0]);
+}
+
+#[test]
+fn a_download_stopped_on_its_way_to_the_folder_is_not_kept() {
+    let stub = StubInstance::start();
+    stub.route(FILE, Answer::bytes(200, "text/plain", b"whole".to_vec()));
+    let (f, root) = with_downloads(&stub);
+    let (host, origin) = (f.host.clone(), stub.origin());
+    f.shell.0.lock().unwrap().at_mark = Some(Box::new(move || host.stop_downloads(&origin)));
+    let url = format!("{}/api/agent/attachments/at_1", stub.origin());
+    download(&f, url.clone()).unwrap();
+    f.wait_until("the file on its way", |f| {
+        f.shell.0.lock().unwrap().marked.len() == 1
+    });
+    f.wait_until("its end", |_| {
+        files_in(&root, "staging").is_empty() && files_in(&root, "Downloads").is_empty()
+    });
+    // The next one is kept, under the name the first gave back.
+    download(&f, url).unwrap();
+    f.wait_until("the next file", |f| {
+        !f.shell.0.lock().unwrap().downloaded.is_empty()
+    });
+    assert_eq!(files_in(&root, "Downloads").len(), 1);
+    assert_eq!(f.shell.0.lock().unwrap().downloaded.len(), 1);
+    assert!(f.asked().is_empty());
 }
 
 #[test]

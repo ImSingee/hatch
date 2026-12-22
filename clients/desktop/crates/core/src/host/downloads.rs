@@ -123,30 +123,40 @@ impl<S: Shell> Host<S> {
         name: Option<String>,
         ended: Result<(), String>,
     ) {
-        let stopped = self.state().files.running.remove(&download.id).is_none();
         let host = self.clone();
         self.runtime.spawn_blocking(move || {
+            // It can be stopped until the file has its name: a copy to
+            // another volume takes long, and so may the user whom the
+            // system asks whether the app may use the folder.
+            let goes_on = || host.state().files.running.contains_key(&download.id);
             let name = name.map(|name| downloads::file_name(&name));
-            let placed = match (stopped, ended, host.downloads.get()) {
-                (false, Ok(()), Some(folders)) => downloads::place(
+            let placed = ended.and_then(|()| {
+                let folders = host.downloads.get().filter(|_| goes_on());
+                let folders = folders.ok_or("It was stopped.")?;
+                downloads::place(
                     &download.staged,
                     &folders.downloads,
                     name.as_deref().unwrap_or("download"),
                     |file| host.shell.mark_download(file),
+                    goes_on,
                 )
-                .map_err(|e| format!("It could not be saved to the Downloads folder: {e}.")),
-                (false, Err(why), _) => Err(why),
-                _ => {
-                    let _ = std::fs::remove_file(&download.staged);
-                    return;
-                }
-            };
+                .map_err(|e| format!("It could not be saved to the Downloads folder: {e}."))
+            });
+            let ran = host.state().files.running.remove(&download.id);
+            let stopped = ran.is_none();
             match placed {
+                Ok(file) if stopped => {
+                    if let Err(e) = std::fs::remove_file(&file) {
+                        log::warn!("hatch: a stopped download stays in the folder: {e}");
+                    }
+                }
                 Ok(file) => host.shell.downloaded(&file),
                 Err(why) => {
                     let _ = std::fs::remove_file(&download.staged);
-                    log::warn!("hatch: a download failed: {why}");
-                    host.download_failed(name, why);
+                    if !stopped {
+                        log::warn!("hatch: a download failed: {why}");
+                        host.download_failed(name, why);
+                    }
                 }
             }
         });

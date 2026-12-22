@@ -2,7 +2,14 @@ import { Scroll, Text, View, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { SIDEBAR_MIN, byLook, currentPane, look, touch } from '../core/env';
+import {
+  PaneContext,
+  SIDEBAR_MIN,
+  byLook,
+  currentPane,
+  look,
+  touch,
+} from '../core/env';
 import { ShellScopeContext, firstSegment } from '../core/shell';
 import type { RoutePath, ShellScope } from '../core/shell';
 import { FOCUS_RING, FOCUS_RING_INSET } from '../core/styles';
@@ -184,9 +191,24 @@ type DeskShell = {
 };
 
 function Sidebar(props: AppShellProps & { selected: Selected }): JSX.Element {
+  const pane = currentPane();
+  /** The title beside an iPad window's controls and level with them, in a
+   * row as high as an iOS bar. */
+  const beside = () => {
+    const corner = pane.corner();
+    return corner
+      ? {
+          height: 44,
+          justifyContent: 'center' as const,
+          paddingTop: 0,
+          paddingBottom: 0,
+          paddingLeft: corner.right + 8,
+        }
+      : undefined;
+  };
   return (
     <View class={SHELL.sidebar}>
-      <View class={SHELL.header}>
+      <View class={SHELL.header} style={beside()}>
         <Text class={SHELL.title}>{props.title}</Text>
       </View>
       <Scroll class="flex-1" contentClass={SHELL.list}>
@@ -564,15 +586,23 @@ export function AppShell(props: AppShellProps): JSX.Element {
         <View class="flex-1 self-stretch">
           {/* The panels are made here, inside the provider: their pages read
               the context when they are created. */}
-          <BottomChromeContext.Provider
-            value={() => (layout() === 'bottom' ? 'h-20' : '')}
+          <PaneContext.Provider
+            value={{
+              ...pane,
+              // Beside the sidebar, away from the window's corner.
+              corner: () => (layout() === 'sidebar' ? null : pane.corner()),
+            }}
           >
-            <Panels
-              items={props.sections}
-              selected={selected.get}
-              scope={sectionScope}
-            />
-          </BottomChromeContext.Provider>
+            <BottomChromeContext.Provider
+              value={() => (layout() === 'bottom' ? 'h-20' : '')}
+            >
+              <Panels
+                items={props.sections}
+                selected={selected.get}
+                scope={sectionScope}
+              />
+            </BottomChromeContext.Provider>
+          </PaneContext.Provider>
         </View>
         <If when={layout() === 'bottom'}>
           <IosTabBar {...props} selected={selected} />

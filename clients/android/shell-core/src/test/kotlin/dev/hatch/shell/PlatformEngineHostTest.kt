@@ -1,7 +1,9 @@
 package dev.hatch.shell
 
+import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.Json
+import java.util.IdentityHashMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -10,7 +12,10 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -434,6 +439,46 @@ class PlatformEngineHostTest {
         assertNull(instances.sessionAnswer(origin))
     }
 
+    /**
+     * Two theme reads under way at once: the one asked for last wins
+     * whichever ends first, for who waited on the earlier one too, and one
+     * that fails takes nothing from the other.
+     */
+    @Test
+    fun aLateThemeReadNeverAnswersWithTheOlderTheme() = runTest {
+        setUp()
+        val held = List(4) { CompletableDeferred<HttpResponse?>() }
+        val answers = IdentityHashMap<HttpRequest, HttpResponse?>()
+        var reads = 0
+        http.hold = { answers[it] = held[reads++].await() }
+        http.answer = { answers[it] }
+        val engine = engine(Role.SignedIn(origin))
+        fun primary(value: Any?) = value.obj()["theme"]?.let { it.obj()["cssVars"].obj()["light"].obj()["primary"] }
+        fun answer(index: Int, primary: String?) {
+            held[index].complete(primary?.let { json(200, mapOf("theme" to PlayedInstance.theme(it))) })
+            runCurrent()
+        }
+        engine.start()
+        val first = async { engine.obj(HostCall.ThemeGet) }
+        runCurrent()
+        engine.answer(HostCall.ThemeChanged, null)
+        runCurrent()
+        answer(1, "#222222")
+        answer(0, "#111111")
+        assertEquals("#222222", primary(first.await()))
+        assertEquals(listOf<Any?>("#222222"), events.sent.map { primary(it.second) })
+
+        engine.answer(HostCall.ThemeChanged, null)
+        val second = async { engine.obj(HostCall.ThemeGet) }
+        runCurrent()
+        engine.answer(HostCall.ThemeChanged, null)
+        runCurrent()
+        answer(3, null)
+        answer(2, "#333333")
+        assertEquals("#333333", primary(second.await()))
+        assertEquals(listOf<Any?>("#222222", "#333333"), events.sent.map { primary(it.second) })
+    }
+
     @Test
     fun theThemeIsTheInstancesAndTheNewestReadWins() = runTest {
         setUp()
@@ -447,19 +492,20 @@ class PlatformEngineHostTest {
         val second = engine.obj(HostCall.ThemeGet)
         assertEquals("#222222", second["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
         assertEquals(listOf("hatch.theme", "hatch.theme"), events.names())
-        // Two reads under way: the older one's answer never shows over the newer.
+        // Two reads under way, answered in order: the newer one's theme stays.
         instance.theme = json(200, mapOf("theme" to PlayedInstance.theme("#333333")))
         engine.answer(HostCall.ThemeChanged, null)
         instance.theme = json(200, mapOf("theme" to PlayedInstance.theme("#444444")))
         engine.answer(HostCall.ThemeChanged, null)
         val newest = engine.obj(HostCall.ThemeGet)
         assertEquals("#444444", newest["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
-        assertEquals(3, events.sent.size)
+        val sent = events.sent.size
+        assertEquals("#444444", events.sent.last().second.obj()["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
         // An answer that is no theme keeps the one shown.
         instance.theme = json(200, mapOf("theme" to "dark"))
         engine.answer(HostCall.ThemeChanged, null)
         engine.answer(HostCall.ThemeGet, null)
-        assertEquals(3, events.sent.size)
+        assertEquals(sent, events.sent.size)
         // The picker has no instance to read a theme from.
         val picker = engine(Role.Picker)
         picker.start()
