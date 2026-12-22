@@ -72,7 +72,7 @@ fn main() -> ExitCode {
 /// replaced.
 fn updates(root: std::path::PathBuf) -> Result<Option<Updates>, String> {
     let server = CENTRAL_SERVER.unwrap_or_default();
-    let (Some(id), Some(app)) = (platform::bundle_id(), platform::installation()) else {
+    let (Some(id), Some(installation)) = (platform::bundle_id(), platform::installation()) else {
         return Ok(None);
     };
     let source = Source {
@@ -81,7 +81,7 @@ fn updates(root: std::path::PathBuf) -> Result<Option<Updates>, String> {
         id: &id,
         version: VERSION,
     };
-    Updates::new(source, app, root)
+    Updates::new(source, installation, root)
 }
 
 /// For `scripts/package-update-macos.sh`: an app released with a mistyped

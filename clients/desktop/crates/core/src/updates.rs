@@ -20,8 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nsh_updater::install::Installation;
-pub use nsh_updater::install::Staged;
+pub use nsh_updater::install::{Installation, Staged};
 
 /// The manifest's place on the central server; its signature is beside it,
 /// under the same name and `.sig`.
@@ -96,17 +95,8 @@ struct Memory {
     failed: Option<String>,
 }
 
-/// The app that updates replace: its directory (macOS: its `.app`) and the
-/// executable in it.
-#[derive(Debug, Clone)]
-pub struct App {
-    pub root: PathBuf,
-    pub executable: PathBuf,
-}
-
 pub struct Updates {
     config: Config,
-    app: App,
     installation: Installation,
     /// Held while the folder the app is in changes: the clean-up of an
     /// earlier run may wait there for the user to answer macOS.
@@ -121,28 +111,14 @@ pub struct Updates {
     archives: reqwest::Client,
 }
 
-impl App {
-    /// Whether nothing is unpacked beside it (`nsh-updater`'s `STAGED`);
-    /// `false` if that cannot be seen.
-    fn stands_alone(&self) -> bool {
-        let (Some(folder), Some(name)) = (self.root.parent(), self.root.file_name()) else {
-            return false;
-        };
-        let app = format!("-{}", name.to_string_lossy());
-        fs::read_dir(folder).is_ok_and(|entries| {
-            entries.flatten().all(|entry| {
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
-                !(name.starts_with(".nsh-updater-staged-") && name.ends_with(&app))
-            })
-        })
-    }
-}
-
 impl Updates {
-    /// The updates of `app`, keeping its files under `root`; `None` for an
-    /// app built without a server.
-    pub fn new(source: Source, app: App, root: PathBuf) -> Result<Option<Self>, String> {
+    /// The updates of the app at `installation`, keeping its files under
+    /// `root`; `None` for an app built without a server.
+    pub fn new(
+        source: Source,
+        installation: Installation,
+        root: PathBuf,
+    ) -> Result<Option<Self>, String> {
         if source.server.is_empty() {
             return Ok(None);
         }
@@ -157,11 +133,8 @@ impl Updates {
         });
         // Without a key nothing would be signed: `url` requires one.
         let config = Config::parse(config.to_string().as_bytes()).map_err(|e| e.to_string())?;
-        let installation = Installation::directory(&app.root, &app.executable)
-            .ok_or("the executable is not in the app")?;
         Ok(Some(Self {
             config,
-            app,
             installation,
             folder: Arc::default(),
             root,
@@ -179,8 +152,7 @@ impl Updates {
 
     /// Whether the app can be replaced where it is: not from a disk image,
     /// nor from the read-only copy macOS runs a downloaded app from.
-    /// It writes there to find out, which macOS may ask the user about: not
-    /// before they want an update.
+    /// It writes there to find out, which macOS may ask the user about.
     pub async fn can_install(&self) -> bool {
         let installation = self.installation.clone();
         let can = tokio::task::spawn_blocking(move || installation.can_install());
@@ -190,8 +162,7 @@ impl Updates {
     /// Deletes what an earlier run left: part of a download, and an update
     /// it unpacked but never put in place. That one is beside the app, in a
     /// folder macOS may ask the user about (Downloads, the desktop), so the
-    /// host looks there only if there is something, and does not wait. Told
-    /// no, it says nothing and tries again at the next launch.
+    /// host looks there only if there is something, and does not wait.
     pub fn clear(&self) {
         let _ = fs::remove_dir_all(self.files());
         let unpacked = self.unpacked();
@@ -199,13 +170,10 @@ impl Updates {
             return;
         }
         let (installation, folder) = (self.installation.clone(), self.folder.clone());
-        let app = self.app.clone();
         std::thread::spawn(move || {
             let _folder = folder.lock();
             installation.remove_leftovers();
-            if app.stands_alone() {
-                let _ = fs::remove_file(unpacked);
-            }
+            let _ = fs::remove_file(unpacked);
         });
     }
 

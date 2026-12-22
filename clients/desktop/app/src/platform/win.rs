@@ -186,7 +186,7 @@ pub fn bundle_id() -> Option<String> {
 
 /// `None`: the app has no installed layout on Windows yet, and an update
 /// replaces the whole directory of the executable.
-pub fn installation() -> Option<hatch_desktop_core::updates::App> {
+pub fn installation() -> Option<hatch_desktop_core::updates::Installation> {
     None
 }
 

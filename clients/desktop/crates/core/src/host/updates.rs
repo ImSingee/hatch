@@ -203,9 +203,16 @@ impl<S: Shell> Host<S> {
         };
         log::info!("hatch: {} is available", offer.version);
         self.step(Step::Offered(offer.version.clone()));
-        let agreed = self
-            .ask_in_turn(offer_question(&offer, updates.version(), !asked))
-            .await;
+        let agreed = if updates.can_install().await {
+            self.ask_in_turn(offer_question(&offer, updates.version(), !asked))
+                .await
+        } else {
+            let message = "Hatch cannot replace itself where it is now. Move it to your Applications folder, open it from there, and choose \u{201c}Check for Updates\u{2026}\u{201d} in the Hatch menu.";
+            let title = format!("Hatch {} is available", offer.version);
+            self.ask_in_turn(Question::tell(title, message.into()))
+                .await;
+            false
+        };
         if !agreed {
             updates.put_off(&offer.version, now_ms());
             self.step(Step::Idle);
@@ -222,18 +229,6 @@ impl<S: Shell> Host<S> {
             });
         };
         progress(0);
-        // Not before the yes: macOS may ask the user whether the app may
-        // use the folder it is in.
-        if !updates.can_install().await {
-            log::warn!("hatch: the app cannot be replaced where it is");
-            updates.put_off(&offer.version, now_ms());
-            self.step(Step::Idle);
-            let message = "Hatch cannot replace itself where it is now. Move it to your Applications folder, open it from there, and choose \u{201c}Check for Updates\u{2026}\u{201d} in the Hatch menu.";
-            let title = "Could not update Hatch".into();
-            self.ask_in_turn(Question::tell(title, message.into()))
-                .await;
-            return;
-        }
         match updates.prepare(&offer, progress).await {
             Ok(staged) => {
                 log::info!("hatch: {} is ready", offer.version);
