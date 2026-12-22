@@ -3238,17 +3238,23 @@ mod notifications {
                 .collect()
         }
 
-        fn withdrawn(&self, id: &str) -> bool {
+        /// Whether the last change that was dealt with takes away `id` of
+        /// `minute`.
+        fn withdrawn(&self, id: &str, minute: u32) -> bool {
             let tag = Tag {
                 origin: self.stub.origin(),
                 position: Position {
-                    at: at(59),
+                    at: at(minute),
                     id: id.into(),
                 },
                 url: None,
             };
             let recorded = self.fixture.shell.0.lock().unwrap();
-            recorded.withdrawn.iter().any(|which| which.takes(&tag))
+            let read = |which: &Withdraw| matches!(which, Withdraw::ReadThrough { .. });
+            let mut last = recorded.withdrawn.iter().rev().peekable();
+            assert!(last.next_if(|which| read(which)).is_some());
+            last.take_while(|which| !read(which))
+                .any(|which| which.takes(&tag))
         }
     }
 
@@ -3298,6 +3304,33 @@ mod notifications {
         });
         let ids: Vec<String> = timeline.shown().into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids[4..], ["n18", "n19", "n20", "n21", "n22"]);
+    }
+
+    #[test]
+    fn what_was_deleted_without_a_connection_leaves() {
+        let timeline = Timeline::with(&[]);
+        // The newest 20: n1 is older than all of them.
+        let items: Vec<Value> = (3..=22).map(|n| item(&format!("n{n}"), n)).collect();
+        timeline.list(&items);
+        timeline.after(|| {
+            timeline.feed.hang_up();
+            timeline.fixture.host.network_changed();
+        });
+        for (id, minute, gone) in [
+            ("n1", 1, false),
+            ("n3", 3, false),
+            ("deleted", 4, true),
+            ("n22", 22, false),
+            // The last one shown was the one deleted.
+            ("newest", 23, true),
+            // Shown before an edit moved it.
+            ("n22", 5, false),
+        ] {
+            assert_eq!(timeline.withdrawn(id, minute), gone, "{id}");
+        }
+        // While connected, a deletion is told.
+        timeline.after(|| timeline.event("created", "n22"));
+        assert!(!timeline.withdrawn("deleted", 4));
     }
 
     #[test]
@@ -3385,7 +3418,7 @@ mod notifications {
             ("n3", false),
             ("n5", true),
         ] {
-            assert_eq!(timeline.withdrawn(id), gone, "{id}");
+            assert_eq!(timeline.withdrawn(id, 59), gone, "{id}");
         }
         // Another reader's position says nothing about this user's.
         timeline.read_through(8);
@@ -3449,7 +3482,11 @@ mod notifications {
         timeline
             .fixture
             .wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
-        assert!(timeline.withdrawn("n1"));
+        let recorded = timeline.fixture.shell.0.lock().unwrap();
+        assert_eq!(
+            recorded.withdrawn.last(),
+            Some(&Withdraw::Instance(timeline.stub.origin()))
+        );
     }
 
     fn pressed(url: Option<&str>) -> Tag {

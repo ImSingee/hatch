@@ -58,6 +58,14 @@ pub enum Withdraw {
     These { origin: String, ids: Vec<String> },
     /// Those the user has read, on any device.
     ReadThrough { origin: String, position: Position },
+    /// Those the instance no longer has: newer than the oldest one of its
+    /// list (`None`: the list is whole) and not `listed`. A deletion says
+    /// nothing to an app that was not connected.
+    Missing {
+        origin: String,
+        floor: Option<Position>,
+        listed: HashSet<String>,
+    },
 }
 
 impl Withdraw {
@@ -67,6 +75,15 @@ impl Withdraw {
             Self::These { origin, ids } => *origin == tag.origin && ids.contains(&tag.position.id),
             Self::ReadThrough { origin, position } => {
                 *origin == tag.origin && tag.position <= *position
+            }
+            Self::Missing {
+                origin,
+                floor,
+                listed,
+            } => {
+                *origin == tag.origin
+                    && floor.as_ref().is_none_or(|floor| tag.position > *floor)
+                    && !listed.contains(&tag.position.id)
             }
         }
     }
@@ -215,6 +232,7 @@ impl Followed {
     ) -> (Option<Self>, Outcome) {
         let mut gone: Vec<String> = changes.deleted.iter().cloned().collect();
         let mut show = Vec::new();
+        let mut withdraw = Vec::new();
         let mut after = before.cloned();
         if let Some(list) = list {
             let mut now = Self::default();
@@ -266,9 +284,15 @@ impl Followed {
             }
             // The newest comes last, so it is on top.
             show.reverse();
+            if changes.resync {
+                withdraw.push(Withdraw::Missing {
+                    origin: reader.origin.to_owned(),
+                    floor: now.floor.clone(),
+                    listed: now.seen.keys().cloned().collect(),
+                });
+            }
             after = Some(now);
         }
-        let mut withdraw = Vec::new();
         if !gone.is_empty() {
             gone.sort();
             withdraw.push(Withdraw::These {

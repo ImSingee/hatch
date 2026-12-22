@@ -896,7 +896,8 @@ The words are a phone push's. Low priority and every edit go to the list
 without a banner or a sound: the instance does not say which edits asked to
 be silent. An edit takes the place of the version that shows. One that is
 deleted, recalled, answered or read anywhere leaves, those of an earlier run
-of the app too; a sign-out, a refused session or a removal takes away all of
+of the app too, and one deleted while the app was not connected leaves as it
+connects again; a sign-out, a refused session or a removal takes away all of
 the instance's before anything else.
 
 Pressing one brings the window up and opens the notification, as a link the
