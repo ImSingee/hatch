@@ -940,7 +940,8 @@ the network. The host itself says when a download fails, and why; the UI
 hears nothing more of it. While its window is out of view (closed, in the
 Dock, covered whole) the failures wait, and are told together once it shows.
 Signing out of the
-instance, or removing it, stops its downloads without a word.
+instance, or removing it, stops its downloads without a word, also one whose
+file is on its way to the folder.
 
 The UI offers a chat's files (a button per file on the message) and, in an
 App's details, its source and its Git repository. Without the capability a

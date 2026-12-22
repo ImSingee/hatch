@@ -76,17 +76,21 @@ fn numbered(name: &str, n: u32) -> String {
 /// Moves `staged` into `folder` as `name`, or as the first numbered copy of
 /// it that is free: a file already there is never replaced, also by one that
 /// appears meanwhile. `mark` gets the file (as a download, for the system)
-/// before it has a name there.
+/// before it has a name there. A copy to another volume, which may take long,
+/// ends once `goes_on` says no.
 pub fn place(
     staged: &Path,
     folder: &Path,
     name: &str,
     mark: impl Fn(&Path),
+    goes_on: impl Fn() -> bool,
 ) -> io::Result<PathBuf> {
     fs::create_dir_all(folder)?;
     mark(staged);
     let to = match first_free(folder, name, |to| fs::hard_link(staged, to)) {
-        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => copied(staged, folder, name, mark)?,
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+            copied(staged, folder, name, mark, goes_on)?
+        }
         placed => placed?,
     };
     if let Err(e) = fs::remove_file(staged) {
@@ -116,12 +120,30 @@ fn first_free(
     ))
 }
 
+/// Reads from the first for as long as the second says so.
+struct While<R, F>(R, F);
+
+impl<R: io::Read, F: Fn() -> bool> io::Read for While<R, F> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if !(self.1)() {
+            return Err(io::Error::other("it was stopped"));
+        }
+        self.0.read(buffer)
+    }
+}
+
 /// Copies `staged` into a `folder` that takes no link to it: on another
 /// volume, or one without links. The copy is written under a hidden name of
 /// its own and gets `name` once it is whole. A copy has none of the marks
 /// `staged` has. Nothing is left of one that failed.
-fn copied(staged: &Path, folder: &Path, name: &str, mark: impl Fn(&Path)) -> io::Result<PathBuf> {
-    let mut source = fs::File::open(staged)?;
+fn copied(
+    staged: &Path,
+    folder: &Path,
+    name: &str,
+    mark: impl Fn(&Path),
+    goes_on: impl Fn() -> bool,
+) -> io::Result<PathBuf> {
+    let mut source = While(fs::File::open(staged)?, goes_on);
     let own = staged.file_name().unwrap_or_default().to_string_lossy();
     let partial = folder.join(format!(".{own}.hatch-part"));
     let mut target = fs::File::create_new(&partial)?;
@@ -272,10 +294,16 @@ mod tests {
             let staged = root.path().join("staged");
             fs::write(&staged, text).unwrap();
             let marked = Cell::new(None);
-            let placed = place(&staged, &folder, "report.pdf", |file| {
-                assert_eq!(file, staged);
-                marked.set(Some(fs::read_dir(&folder).unwrap().count()));
-            })
+            let placed = place(
+                &staged,
+                &folder,
+                "report.pdf",
+                |file| {
+                    assert_eq!(file, staged);
+                    marked.set(Some(fs::read_dir(&folder).unwrap().count()));
+                },
+                || true,
+            )
             .unwrap();
             let there = fs::read_dir(&folder).unwrap().count();
             assert_eq!(marked.get(), Some(there - 1), "marked before it is there");
@@ -304,11 +332,17 @@ mod tests {
         let copy = std::thread::spawn({
             let (staged, folder) = (staged.clone(), folder.clone());
             move || {
-                copied(&staged, &folder, "report.pdf", |file| {
-                    assert_eq!(fs::read(file).unwrap(), b"half and half");
-                    assert_eq!(file, folder.join(".staged.hatch-part"));
-                    fs::write(file, "marked").unwrap();
-                })
+                copied(
+                    &staged,
+                    &folder,
+                    "report.pdf",
+                    |file| {
+                        assert_eq!(fs::read(file).unwrap(), b"half and half");
+                        assert_eq!(file, folder.join(".staged.hatch-part"));
+                        fs::write(file, "marked").unwrap();
+                    },
+                    || true,
+                )
             }
         });
         let mut pipe = fs::OpenOptions::new().write(true).open(&staged).unwrap();
@@ -332,6 +366,19 @@ mod tests {
         assert_eq!(names(), ["report (2).pdf", "report.pdf"]);
         assert_eq!(fs::read(folder.join("report.pdf")).unwrap(), b"one");
         assert_eq!(fs::read(folder.join("report (2).pdf")).unwrap(), b"marked");
+    }
+
+    #[test]
+    fn a_copy_that_is_stopped_leaves_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("Downloads");
+        fs::create_dir(&folder).unwrap();
+        let staged = root.path().join("staged");
+        fs::write(&staged, vec![7; 1 << 20]).unwrap();
+        let reads = Cell::new(0);
+        let goes_on = || reads.replace(reads.get() + 1) < 3;
+        copied(&staged, &folder, "a.bin", |_| {}, goes_on).unwrap_err();
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
     }
 
     #[test]
