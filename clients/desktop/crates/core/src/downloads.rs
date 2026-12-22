@@ -29,11 +29,43 @@ pub struct Folders {
 pub fn file_name(suggested: &str) -> String {
     let last = suggested.rsplit(['/', '\\']).next().unwrap_or_default();
     let name: String = last.chars().filter(|c| !unseen(*c)).collect();
+    let name = if cfg!(windows) {
+        windows_name(&name)
+    } else {
+        name
+    };
     let name = name.trim();
     if name.is_empty() || name.starts_with('.') {
         return "download".into();
     }
     shortened(name)
+}
+
+/// `name` as Windows takes it: a colon would name a stream of another file,
+/// the system drops dots and spaces at the end, so the ending the user reads
+/// would not be the file's, and some names are devices, whatever follows a
+/// dot.
+fn windows_name(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '|' | '?' | '*' => '_',
+            c => c,
+        })
+        .collect();
+    let name = name.trim_end_matches(['.', ' ']);
+    let stem = name.split('.').next().unwrap_or_default().trim_end();
+    let stem = stem.to_uppercase();
+    let numbered = ["COM", "LPT"].iter().any(|device| {
+        stem.strip_prefix(device).is_some_and(|n| {
+            let mut n = n.chars();
+            matches!(n.next(), Some('0'..='9' | '¹' | '²' | '³')) && n.next().is_none()
+        })
+    });
+    if numbered || matches!(&*stem, "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
+        return format!("_{name}");
+    }
+    name.to_owned()
 }
 
 /// Control characters, and those that change the order the others show in
@@ -312,6 +344,23 @@ mod tests {
         }
         let long = file_name(&format!("{}.pdf", "文".repeat(200)));
         assert!(long.len() <= LONGEST && long.ends_with("文.pdf"), "{long}");
+    }
+
+    #[test]
+    fn a_name_on_windows_is_a_file_of_its_own() {
+        for (suggested, name) in [
+            ("报告.pdf", "报告.pdf"),
+            ("notes.txt:hidden.exe", "notes.txt_hidden.exe"),
+            ("why?.pdf", "why_.pdf"),
+            ("setup.exe. . ", "setup.exe"),
+            ("nul.txt", "_nul.txt"),
+            ("COM1", "_COM1"),
+            ("com10.csv", "com10.csv"),
+            ("console.log", "console.log"),
+            ("...", ""),
+        ] {
+            assert_eq!(windows_name(suggested), name, "{suggested:?}");
+        }
     }
 
     #[test]

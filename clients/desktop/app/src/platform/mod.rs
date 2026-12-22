@@ -67,6 +67,8 @@ mod win_bench;
 #[cfg(windows)]
 mod win_dialog;
 #[cfg(windows)]
+mod win_downloads;
+#[cfg(windows)]
 mod win_links;
 #[cfg(windows)]
 mod win_menu;
@@ -74,6 +76,8 @@ mod win_menu;
 mod win_web;
 #[cfg(windows)]
 pub use win_apps::apps_runner;
+#[cfg(windows)]
+pub use win_downloads::{downloaded, downloads_folder, mark_download};
 #[cfg(windows)]
 pub use win_links::{HAND_OVER, hand_over, launch_link};
 
