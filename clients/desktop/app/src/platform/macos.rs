@@ -215,6 +215,13 @@ fn window() -> Option<Retained<NSWindow>> {
     WINDOW.with_borrow(|shown| shown.as_ref().map(|shown| shown.window.clone()))
 }
 
+/// Whether any of the window can be seen.
+fn in_view(window: &NSWindow) -> bool {
+    window
+        .occlusionState()
+        .contains(NSWindowOcclusionState::Visible)
+}
+
 struct AppIvars {
     host: Arc<DesktopHost>,
 }
@@ -292,10 +299,7 @@ define_class!(
         #[unsafe(method(windowDidChangeOcclusionState:))]
         fn view_changed(&self, _: &NSNotification) {
             if let Some(window) = window() {
-                let shown = window
-                    .occlusionState()
-                    .contains(NSWindowOcclusionState::Visible);
-                self.ivars().host.window_shown(shown);
+                self.ivars().host.window_shown(in_view(&window));
             }
         }
 
@@ -669,6 +673,9 @@ pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
     };
 
     window.makeKeyAndOrderFront(None);
+    // macOS tells of changes only, and there is none for a window that opens
+    // behind others and stays there.
+    host.window_shown(in_view(&window));
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);
     // The window first: the first engine waits on the Keychain, which may
