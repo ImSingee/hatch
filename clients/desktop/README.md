@@ -213,8 +213,12 @@ manifest's address is not redirected; an archive's may be, to `https:`.
    the next start says why.
 
 An app that cannot be replaced where it is (on a disk image, or run by macOS
-from a read-only copy because it was never moved after its download) asks to
-be moved to the Applications folder. Every update is a new ad hoc signature,
+from a read-only copy because it was never moved after its download) says so
+after "Download and Install" and asks to be moved to the Applications folder.
+Before that yes it reads and writes nothing beside itself: macOS asks the user
+about some folders (Documents, Downloads, the desktop), and that question must
+not come out of the blue. Only a launch after a run that unpacked an update and
+did not install it looks there, in the background, to delete it. Every update is a new ad hoc signature,
 so macOS asks once more for the saved sessions.
 
 To release, set the version (`pnpm release:set-version <version>`) and pack

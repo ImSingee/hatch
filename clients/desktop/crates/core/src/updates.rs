@@ -17,10 +17,11 @@ use serde_json::json;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub use nsh_updater::install::{Installation, Staged};
+use nsh_updater::install::Installation;
+pub use nsh_updater::install::Staged;
 
 /// The manifest's place on the central server; its signature is beside it,
 /// under the same name and `.sig`.
@@ -95,9 +96,21 @@ struct Memory {
     failed: Option<String>,
 }
 
+/// The app that updates replace: its directory (macOS: its `.app`) and the
+/// executable in it.
+#[derive(Debug, Clone)]
+pub struct App {
+    pub root: PathBuf,
+    pub executable: PathBuf,
+}
+
 pub struct Updates {
     config: Config,
+    app: App,
     installation: Installation,
+    /// Held while the folder the app is in changes: the clean-up of an
+    /// earlier run may wait there for the user to answer macOS.
+    folder: Arc<Mutex<()>>,
     /// Holds [`Memory`] and, under `files`, what is being downloaded.
     root: PathBuf,
     pub timing: Timing,
@@ -108,14 +121,28 @@ pub struct Updates {
     archives: reqwest::Client,
 }
 
+impl App {
+    /// Whether nothing is unpacked beside it (`nsh-updater`'s `STAGED`);
+    /// `false` if that cannot be seen.
+    fn stands_alone(&self) -> bool {
+        let (Some(folder), Some(name)) = (self.root.parent(), self.root.file_name()) else {
+            return false;
+        };
+        let app = format!("-{}", name.to_string_lossy());
+        fs::read_dir(folder).is_ok_and(|entries| {
+            entries.flatten().all(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                !(name.starts_with(".nsh-updater-staged-") && name.ends_with(&app))
+            })
+        })
+    }
+}
+
 impl Updates {
-    /// The updates of the app at `installation`, keeping its files under
-    /// `root`; `None` for an app built without a server.
-    pub fn new(
-        source: Source,
-        installation: Installation,
-        root: PathBuf,
-    ) -> Result<Option<Self>, String> {
+    /// The updates of `app`, keeping its files under `root`; `None` for an
+    /// app built without a server.
+    pub fn new(source: Source, app: App, root: PathBuf) -> Result<Option<Self>, String> {
         if source.server.is_empty() {
             return Ok(None);
         }
@@ -130,9 +157,13 @@ impl Updates {
         });
         // Without a key nothing would be signed: `url` requires one.
         let config = Config::parse(config.to_string().as_bytes()).map_err(|e| e.to_string())?;
+        let installation = Installation::directory(&app.root, &app.executable)
+            .ok_or("the executable is not in the app")?;
         Ok(Some(Self {
             config,
+            app,
             installation,
+            folder: Arc::default(),
             root,
             timing: Timing::default(),
             remote: http_client(USER_AGENT),
@@ -148,15 +179,42 @@ impl Updates {
 
     /// Whether the app can be replaced where it is: not from a disk image,
     /// nor from the read-only copy macOS runs a downloaded app from.
-    pub fn can_install(&self) -> bool {
-        self.installation.can_install()
+    /// It writes there to find out, which macOS may ask the user about: not
+    /// before they want an update.
+    pub async fn can_install(&self) -> bool {
+        let installation = self.installation.clone();
+        let can = tokio::task::spawn_blocking(move || installation.can_install());
+        can.await.unwrap_or(false)
     }
 
     /// Deletes what an earlier run left: part of a download, and an update
-    /// it unpacked but never put in place.
+    /// it unpacked but never put in place. That one is beside the app, in a
+    /// folder macOS may ask the user about (Downloads, the desktop), so the
+    /// host looks there only if there is something, and does not wait. Told
+    /// no, it says nothing and tries again at the next launch.
     pub fn clear(&self) {
         let _ = fs::remove_dir_all(self.files());
-        self.installation.remove_leftovers();
+        let unpacked = self.unpacked();
+        if !unpacked.exists() {
+            return;
+        }
+        let (installation, folder) = (self.installation.clone(), self.folder.clone());
+        let app = self.app.clone();
+        std::thread::spawn(move || {
+            let _folder = folder.lock();
+            installation.remove_leftovers();
+            if app.stands_alone() {
+                let _ = fs::remove_file(unpacked);
+            }
+        });
+    }
+
+    /// The update took the app's place. On Windows the old executable, which
+    /// still runs, is left for the next run.
+    pub fn installed(&self) {
+        if !cfg!(windows) {
+            let _ = fs::remove_file(self.unpacked());
+        }
     }
 
     /// Asks the server for a newer version. The request says nothing about
@@ -258,8 +316,15 @@ impl Updates {
     }
 
     async fn stage(&self, archive: PathBuf) -> Result<Staged, String> {
-        let installation = self.installation.clone();
-        blocking(move || installation.stage(&archive).map_err(text)).await
+        let (installation, folder) = (self.installation.clone(), self.folder.clone());
+        let unpacked = self.unpacked();
+        blocking(move || {
+            let _folder = folder.lock();
+            // Before the first file: this run may end at any point.
+            fs::write(unpacked, "").map_err(unsaved)?;
+            installation.stage(&archive).map_err(text)
+        })
+        .await
     }
 
     async fn fetch(
@@ -325,6 +390,11 @@ impl Updates {
 
     fn files(&self) -> PathBuf {
         self.root.join("files")
+    }
+
+    /// Is there while an update may be unpacked beside the app.
+    fn unpacked(&self) -> PathBuf {
+        self.root.join("unpacked")
     }
 
     // ---- What one run tells the next ----
