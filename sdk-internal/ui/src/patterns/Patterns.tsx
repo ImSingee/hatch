@@ -8,7 +8,7 @@ import {
   currentPane,
   look,
   mobileLook,
-  topInset,
+  pageInsets,
 } from '../core/env';
 import { splitAtFold } from '../core/fold';
 import { ListTopContext } from '../core/list-top';
@@ -140,6 +140,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   const selected = () =>
     props.items.find((item) => props.getKey(item) === selectedKey()) ?? null;
   const pane = currentPane();
+  const insets = pageInsets(pane);
   // Over a fold the list and the detail take a side each, however wide the
   // pane: the fold never runs through either.
   const folded = computed(() => {
@@ -375,8 +376,12 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
                   class="flex-1"
                   // `top` covers the inset.
                   contentClass={
-                    pane.corner() || topShown() ? '' : topInset(pane)
+                    pane.corner() || topShown() ? '' : insets.topClass()
                   }
+                  contentStyle={
+                    pane.corner() || topShown() ? {} : insets.topStyle()
+                  }
+                  keyboardShouldPersistTaps="handled"
                 >
                   <View class="gap-4 p-5">
                     <Row justify="between" align="start">

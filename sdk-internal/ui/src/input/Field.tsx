@@ -265,13 +265,13 @@ export const WELL = byLook({
 
 /** 36 points; on touch 46, so the input inside its 1-point border keeps a
  * 44-point target. iOS: the 44-point line under the label; Android: 56
- * points; macOS 28, Windows 32. */
+ * points; macOS 28, Windows 32. The least: a well grows with the text. */
 export const WELL_HEIGHT = byLook({
-  web: 'h-9 pointer-coarse:h-11.5',
-  ios: 'h-11',
-  android: 'h-14',
-  macos: 'h-7',
-  windows: 'h-8',
+  web: 'min-h-9 pointer-coarse:min-h-11.5',
+  ios: 'min-h-11',
+  android: 'min-h-14',
+  macos: 'min-h-7',
+  windows: 'min-h-8',
 });
 
 export function wellState(invalid: boolean, disabled: boolean): string {
@@ -315,7 +315,7 @@ export const TRIGGER_STATE = byLook({
  * filled capsule on iOS, the outlined field on Android. */
 export const SEARCH_WELL = byLook({
   web: '',
-  ios: 'flex-row items-center gap-1.5 self-stretch h-9 rounded-(--radius-sm) bg-surface-hover px-2',
+  ios: 'flex-row items-center gap-1.5 self-stretch min-h-9 rounded-(--radius-sm) bg-surface-hover px-2',
   android: '',
   macos: '',
   windows: '',

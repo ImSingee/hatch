@@ -520,7 +520,7 @@ export function Badge(props: BadgeProps): JSX.Element {
   return (
     <View class="flex-row">
       <View
-        class={`h-5.5 flex-row items-center rounded-full px-2.25 ${TONE_TINT[props.tone ?? 'neutral']}`}
+        class={`min-h-5.5 flex-row items-center rounded-full px-2.25 ${TONE_TINT[props.tone ?? 'neutral']}`}
       >
         <NshText
           class={`${TYPE.pill} ${TONE_ON_TINT[props.tone ?? 'neutral']}`}
@@ -1125,7 +1125,7 @@ export function CardHead(props: {
       {props.icon ? <CardIconTile name={props.icon} /> : null}
       {props.status ? (
         <View
-          class={`h-6 flex-row items-center gap-1.5 rounded-full px-2.5 ${TONE_TINT[props.status.tone]}`}
+          class={`min-h-6 flex-row items-center gap-1.5 rounded-full px-2.5 ${TONE_TINT[props.status.tone]}`}
         >
           <View
             class={`size-1.5 rounded-full ${TONE_DOT[props.status.tone]}`}
@@ -1136,7 +1136,7 @@ export function CardHead(props: {
         </View>
       ) : null}
       {props.flag ? (
-        <View class="h-6 flex-row items-center rounded-full bg-danger px-2.5">
+        <View class="min-h-6 flex-row items-center rounded-full bg-danger px-2.5">
           <NshText class={`${TYPE.pill} text-destructive-foreground`}>
             {props.flag}
           </NshText>

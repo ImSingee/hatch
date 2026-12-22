@@ -221,6 +221,22 @@ describe('styling uses tokens only', () => {
     expect(unknown).toEqual([]);
   });
 
+  it('lets a tap through on every scrolling view while the keyboard is up', () => {
+    // NSH's default only closes the keyboard, so a button needs two taps.
+    // A view with nothing to press in it says so by not being here.
+    const PASSIVE = new Set(['card/parts.tsx']);
+    const silent = hand()
+      .filter((file) => !PASSIVE.has(path.relative(LIB, file)))
+      .flatMap((file) =>
+        (code(file).match(/<(?:Scroll|BaseList)\b[\s\S]*?[^=]>/g) ?? [])
+          // A list in its parent's viewport does not scroll itself.
+          .filter((tag) => !tag.includes('viewport="parent"'))
+          .filter((tag) => !tag.includes('keyboardShouldPersistTaps="handled"'))
+          .map((tag) => `${path.relative(LIB, file)}: ${tag.slice(0, 40)}`),
+      );
+    expect(silent).toEqual([]);
+  });
+
   it('has a monogram fill for every tile colour', () => {
     const display = fs.readFileSync(
       path.join(LIB, 'display/Display.tsx'),

@@ -1,11 +1,27 @@
-import { effect, platform, signal, untracked } from 'nsh';
-import type { JSX } from 'nsh';
+import {
+  View,
+  computed,
+  effect,
+  platform,
+  safeArea,
+  signal,
+  untracked,
+  windowSize,
+} from 'nsh';
+import type { JSX, ViewRef } from 'nsh';
 import {
   NavPage,
   NavStack as BaseNavStack,
   createNavStack as createBaseNavStack,
 } from 'nsh/base';
 import type { NavStackState } from 'nsh/base';
+import {
+  StackInsetsContext,
+  currentPane,
+  mobileLook,
+  webRuntime,
+} from '../core/env';
+import type { StackInsets } from '../core/env';
 import { ShellScopeContext, normalizeRoute } from '../core/shell';
 import type { RoutePath } from '../core/shell';
 import { claimBack } from './back';
@@ -44,6 +60,23 @@ export type NavStackProps<R> = {
    * shell's back button). Without it the address names only the section. */
   routes?: NavRoutes<R>;
 };
+
+/** Where a stack is in the window: its bottom edge now, and its top edge
+ * while nothing above it covers the window's top inset. `null` until its
+ * first layout says so: it fills the window. */
+type Place = { top: () => number | null; bottom: () => number | null };
+
+/** How far the window's insets reach into a stack at `place`. */
+function stackInsets(place: Place): StackInsets {
+  return {
+    top: computed(() => Math.max(0, safeArea().top - (place.top() ?? 0))),
+    bottom: computed(() => {
+      const bottom = place.bottom();
+      const under = bottom === null ? 0 : windowSize().height - bottom;
+      return Math.max(0, safeArea().bottom - Math.max(0, under));
+    }),
+  };
+}
 
 /** UIKit shows the pages. NSH's headless tests also run as iOS, but have no
  * version of it and never report a page shown; the web player in an iOS
@@ -158,7 +191,7 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
 
   const native = uikit ? afterShown(props.stack) : null;
 
-  return (
+  const pages = () => (
     <BaseNavStack
       state={native?.stack ?? props.stack}
       class="flex-1 self-stretch"
@@ -191,5 +224,35 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
         </NavPage>
       )}
     </BaseNavStack>
+  );
+  // The system's own stacks only: elsewhere a page has the window's insets.
+  if (!mobileLook || webRuntime) return pages();
+  const pane = currentPane();
+  const frame = signal<ViewRef | null>(null);
+  // Below something over the window's top inset (an announcement) the top is
+  // another one, which no page asks for: it is left out, so that the pages
+  // keep clear of the inset at once when that goes, not a measurement later.
+  const top = signal<number | null>(null);
+  const bottom = signal<number | null>(null);
+  return (
+    <View
+      class="flex-1 self-stretch"
+      ref={(view: ViewRef) => frame.set(view)}
+      onLayout={() => {
+        const below = untracked(pane.belowTop);
+        void untracked(frame)
+          ?.measure()
+          .then((at) => {
+            // A section out of sight has no place: it keeps the one it had.
+            if (!at || at.bounds.size.height === 0) return;
+            bottom.set(at.pagePosition.y + at.bounds.size.height);
+            if (!below && !untracked(pane.belowTop)) top.set(at.pagePosition.y);
+          });
+      }}
+    >
+      <StackInsetsContext.Provider value={stackInsets({ top, bottom })}>
+        {pages()}
+      </StackInsetsContext.Provider>
+    </View>
   );
 }

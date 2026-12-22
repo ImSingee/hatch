@@ -110,6 +110,7 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
         autoscrollToBottomThreshold: CHAT_FOLLOW_THRESHOLD,
       }}
       keyboardDismissMode="interactive"
+      keyboardShouldPersistTaps="handled"
       onLoadMoreAtStart={older}
       header={() => (
         <If when={props.loadingOlder === true}>

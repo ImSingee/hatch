@@ -74,8 +74,9 @@ for (const platform of ['ios', 'android', 'macos', 'windows', 'web'] as const) {
         box(app, `text:${title}`),
         box(app, `text:${value}`),
       ];
+      // Half a row would hold a few letters: the value goes under the title.
       expect(name.width).toBeGreaterThan(60);
-      expect(text.left).toBeGreaterThan(name.right);
+      expect(text.y).toBeGreaterThan(name.y + name.height - 1);
       expect(text.right).toBeLessThan(rowEnd + 1);
     }
   });

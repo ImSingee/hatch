@@ -155,3 +155,12 @@ export const POPUP_GROUP = byLook({
   windows:
     'px-3 pb-1 pt-2 text-win-caption font-semibold text-muted-foreground',
 });
+
+/**
+ * How far text in a bar (or another box) of a fixed size grows with the user's text size
+ * (`maxFontSizeMultiplier`): not at all, as in iOS's own navigation and tab
+ * bars and Material's navigation bar. Five tabs share a phone's width, where
+ * a larger label only loses its end. The page's own title and content grow,
+ * and a screen reader has each label whole.
+ */
+export const BAR_TEXT = 1;

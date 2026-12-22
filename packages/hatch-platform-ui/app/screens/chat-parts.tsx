@@ -463,7 +463,10 @@ export function PendingTray(props: { chat: ChatState }) {
           </Stack>
         </If>
         {/* A long tray scrolls, so the composer below stays in reach. */}
-        <Scroll class="max-h-48 grow-0 self-stretch">
+        <Scroll
+          class="max-h-48 grow-0 self-stretch"
+          keyboardShouldPersistTaps="handled"
+        >
           <Stack gap="sm">
             <Each of={chat.pending().messages} key={(message) => message.id}>
               {(message) => (

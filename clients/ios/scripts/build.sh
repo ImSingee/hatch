@@ -63,6 +63,11 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
   (cd "$repo/packages/hatch-platform-ui" &&
     "$nsh" build app/dev/early-pages.tsx --out "$work/early-pages" > /dev/null)
   cp "$work/early-pages/bundle.js" "$fixtures/early-pages.js"
+  # One more, signed: only a package may be granted the calls it reports with.
+  (cd "$repo" && pnpm --silent exec tsx \
+    packages/hatch-platform-ui/scripts/prepare-first-frame.ts "$work/first-frame")
+  (cd "$work/first-frame" && "$nsh" publish --key "$work/release.secret" --cert "$work/release.cert" \
+    --source-map none --out "$fixtures/first-frame.nshpkg" .)
   rm -rf "$work"
 
   (cd "$ios" && xcodegen generate --quiet)
