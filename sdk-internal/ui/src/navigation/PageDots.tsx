@@ -121,6 +121,7 @@ export function PageDots(props: PageDotsProps): JSX.Element {
             ) : (
               <View
                 onLayout={place(at)}
+                accessible
                 accessibilityLabel={label(page())}
                 class="size-6 items-center justify-center"
               >

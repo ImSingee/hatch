@@ -282,7 +282,7 @@ test('loads pages until the rows fill the screen, then as it scrolls', async () 
   await app.wait(300);
   const filled = loaded();
   expect(filled).toBeLessThan(60);
-  await app.scroll('label:Rows', 4000);
+  await app.scroll('text:Row 1', 4000);
   await app.waitUntil(() => loaded() > filled);
 });
 

@@ -2,7 +2,7 @@ import { List as BaseList, Text, View, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { byLook, largeText, look, mobileLook } from '../core/env';
+import { UNNAMED_LIST, byLook, largeText, look, mobileLook } from '../core/env';
 import { label } from '../core/labels';
 import { SurfaceContext } from '../core/surface';
 import { FOCUS_RING_INSET, TONE_FILL } from '../core/styles';
@@ -239,8 +239,7 @@ export function List<T>(props: ListProps<T>): JSX.Element {
     <View class="self-stretch gap-2">
       {props.title ? <Text class={FRAME.title}>{props.title}</Text> : null}
       <View
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no list element; the role is its list.
-        role="list"
+        role={props.title ? 'list' : UNNAMED_LIST}
         accessibilityLabel={props.title}
         class={FRAME.sheet}
       >

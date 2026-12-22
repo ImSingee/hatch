@@ -200,7 +200,10 @@ first page is shown never ends. `prepare` builds what it runs
 (`packages/hatch-platform-ui/app/dev/early-pages.tsx`), so after a change to
 `sdk-internal/ui` run that first. A third holds that a page has its place
 from its first layout (`app/dev/first-frame.tsx`): UIKit gives a page its
-insets late, and one that waits for them starts under the status bar.
+insets late, and one that waits for them starts under the status bar. A fourth
+holds that a screen reader reaches what is in a page's named containers
+(`app/dev/a11y-tree.tsx`): on iOS a view with a name stands for all of its
+content unless its role says that it is a group.
 
 CI runs them all, and the Release Simulator build, on macOS
 (`.github/workflows/ios-client.yml`), for changes to the client, the phone

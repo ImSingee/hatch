@@ -5,6 +5,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseSync } from 'vite';
 import { describe, expect, it } from 'vitest';
 import tokens from '../../../packages/hatch-design-tokens/tokens.json' with { type: 'json' };
 import { colorRamp as platformColorRamp } from '../../../src/ui/theme/theme';
@@ -294,5 +295,104 @@ describe('theme', () => {
         .map(([text, fill]) => `${accent}: ${text} on ${fill}`);
       expect(failing).toEqual([]);
     }
+  });
+});
+
+/**
+ * The roles that keep a named view a container on iOS. With any other, or
+ * none, the view is one element there: a screen reader reads its name and
+ * nothing in it. macOS, Windows and Android do not do so.
+ */
+const CONTAINER_ROLES = new Set([
+  'alertdialog',
+  'dialog',
+  'group',
+  'list',
+  'listbox',
+  'navigation',
+  'radiogroup',
+  'region',
+  'tablist',
+  'tabpanel',
+  'toolbar',
+  'tree',
+]);
+
+/** Roles of what is one thing, whatever draws it. */
+const ELEMENT_ROLES = new Set(['button', 'image']);
+
+/** A node of the syntax tree, as far as the rule below reads one. */
+type Syntax = {
+  type: string;
+  start: number;
+  end: number;
+  name: { name: string };
+  [key: string]: unknown;
+};
+
+/** The `<View>`s with a name and content that do not say which they are. */
+function undecidedNames(name: string, source: string): string[] {
+  const { errors, program } = parseSync(name, source);
+  if (errors.length > 0) throw new Error(`${name}: ${errors[0]?.message}`);
+  const found: string[] = [];
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) return value.forEach(visit);
+    if (typeof value !== 'object' || value === null) return;
+    const node = value as Syntax;
+    // NSH makes a menu's trigger a button.
+    if (node.type === 'JSXAttribute' && node.name.name === 'trigger') return;
+    if (
+      node.type === 'JSXOpeningElement' &&
+      node.name.name === 'View' &&
+      node.selfClosing !== true
+    ) {
+      const props = new Map(
+        (node.attributes as Syntax[])
+          .filter((prop) => prop.type === 'JSXAttribute')
+          .map((prop) => [prop.name.name, source.slice(prop.start, prop.end)]),
+      );
+      const roles = [
+        ...(props.get('role') ?? '').matchAll(/["']([a-z]+)["']/g),
+      ].map((match) => match[1] ?? '');
+      const decided =
+        props.has('accessible') ||
+        (roles.length > 0 &&
+          roles.every(
+            (role) => CONTAINER_ROLES.has(role) || ELEMENT_ROLES.has(role),
+          ));
+      if (props.has('accessibilityLabel') && !decided) {
+        const line = source.slice(0, node.start).split('\n').length;
+        found.push(`${name}:${line}`);
+      }
+    }
+    Object.values(node).forEach(visit);
+  };
+  visit(program);
+  return found;
+}
+
+describe('named containers', () => {
+  it('say whether they are a group or one element', () => {
+    const app = path.join(UI_ROOT, '../../packages/hatch-platform-ui/app');
+    const undecided = [
+      ...libraryFiles(),
+      ...libraryFiles(path.join(app, 'screens')),
+    ]
+      .filter((file) => file.endsWith('.tsx'))
+      .flatMap((file) =>
+        undecidedNames(
+          path.relative(UI_ROOT, file),
+          fs.readFileSync(file, 'utf8'),
+        ),
+      );
+    expect(undecided).toEqual([]);
+  });
+  it('are found when they do not', () => {
+    const view = (props: string) =>
+      undecidedNames('a.tsx', `<View ${props}><Text>a</Text></View>;`);
+    expect(view('accessibilityLabel="A"')).toEqual(['a.tsx:1']);
+    expect(view('role="table" accessibilityLabel="A"')).toEqual(['a.tsx:1']);
+    expect(view('role="group" accessibilityLabel="A"')).toEqual([]);
+    expect(view('accessible accessibilityLabel="A"')).toEqual([]);
   });
 });

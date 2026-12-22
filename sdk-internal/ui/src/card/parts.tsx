@@ -9,7 +9,7 @@ import { Text as NshText, Scroll, View, context, locale, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Progress as BaseProgress } from 'nsh/base';
 import { Each } from '../core/control';
-import { byLook, mobileLook } from '../core/env';
+import { UNNAMED_LIST, byLook, mobileLook } from '../core/env';
 import { FOCUS_RING } from '../core/styles';
 import { Glyph } from '../icons/Icon';
 import type { GlyphColor } from '../icons/Icon';
@@ -727,7 +727,7 @@ export function Steps(props: StepsProps): JSX.Element {
       value={{ mono: () => props.mono === true, next: () => counter.steps++ }}
     >
       <View
-        role="list"
+        role={UNNAMED_LIST}
         class={
           props.mono
             ? `min-w-0 overflow-hidden ${BLOCK_RADIUS} border border-hairline`
@@ -839,7 +839,7 @@ export function List(props: ListProps): JSX.Element {
         next: () => ++counter.items,
       }}
     >
-      <View role="list" class="min-w-0 gap-0.5">
+      <View role={UNNAMED_LIST} class="min-w-0 gap-0.5">
         {props.children}
       </View>
     </ListContext.Provider>

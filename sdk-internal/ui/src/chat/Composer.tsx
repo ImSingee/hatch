@@ -11,6 +11,7 @@ import type { InputRef, JSX } from 'nsh';
 import { Button as BaseButton, Input } from 'nsh/base';
 import { Each, If } from '../core/control';
 import {
+  UNNAMED_LIST,
   byLook,
   keyboardHost,
   largeText,
@@ -454,11 +455,7 @@ export function AttachmentStrip(props: AttachmentStripProps): JSX.Element {
       keyboardShouldPersistTaps="handled"
       class="self-stretch grow-0"
     >
-      <View
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no list element; the role is its list.
-        role="list"
-        class="flex-row gap-2"
-      >
+      <View role={UNNAMED_LIST} class="flex-row gap-2">
         <Each of={props.attachments} key={(attachment) => attachment.id}>
           {(attachment) => (
             <AttachmentChip

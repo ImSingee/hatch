@@ -57,10 +57,12 @@ publish "$work/grant-probe" grant-probe
 cp -R "$native/fixtures/parts-probe" "$work/parts-probe"
 publish "$work/parts-probe" parts-probe
 
-# A stack of pages made with the platform UI's own components.
-(cd "$android/../.." && pnpm --silent exec tsx \
-  packages/hatch-platform-ui/scripts/prepare-first-frame.ts "$work/first-frame")
-publish "$work/first-frame" first-frame
+# Pages made with the platform UI's own components.
+for page in first-frame a11y-tree; do
+  (cd "$android/../.." && pnpm --silent exec tsx \
+    packages/hatch-platform-ui/scripts/prepare-device-page.ts "$page" "$work/$page")
+  publish "$work/$page" "$page"
+done
 
 # The trust store's verdicts: a newer build of the same package, and a
 # revocation list from the root that revokes the release key.

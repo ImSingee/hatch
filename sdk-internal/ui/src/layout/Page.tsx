@@ -156,6 +156,8 @@ export function Page(props: PageProps): JSX.Element {
         <View
           class={`flex-1 self-stretch bg-surface-window ${insets.topClass()}`}
           style={insets.topStyle()}
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no fieldset; the role is its group.
+          role="group"
           accessibilityLabel={props.title}
         >
           {/* With its title hidden, the bar shows only for the sidebar's
@@ -291,7 +293,12 @@ function FillBody(props: {
 
 type PlatformPageProps = PageProps & { nav: PageNav | null };
 
-/** The scrolling body of a platform page, clear of the bottom chrome. */
+/**
+ * The scrolling body of a platform page, clear of the bottom chrome. It has
+ * no name of its own: iOS's accessibility tree, as tools outside the App read
+ * it, ends at a scroll view that has one, and a screen reader does not say
+ * it. The page's heading names the page, else the page itself (`hideTitle`).
+ */
 function PlatformBody(props: {
   page: PageProps;
   children?: JSX.Element;
@@ -304,7 +311,6 @@ function PlatformBody(props: {
       contentClass={`grow ${insets.bottomClass()}`}
       contentStyle={insets.bottomStyle()}
       keyboardShouldPersistTaps="handled"
-      accessibilityLabel={props.page.title}
     >
       <View
         class={[
@@ -399,7 +405,11 @@ function IosPage(props: PlatformPageProps): JSX.Element {
       ? iosBackWidth(barWidth(), titleWidth(), inset())
       : IOS_BACK_MAX;
   return (
-    <View class="flex-1 self-stretch bg-background">
+    <View
+      class="flex-1 self-stretch bg-background"
+      role={props.hideTitle ? 'group' : undefined}
+      accessibilityLabel={props.hideTitle ? props.title : undefined}
+    >
       {bar() ? (
         <View class={insets.topClass()} style={insets.topStyle()}>
           <View
@@ -492,7 +502,11 @@ function AndroidPage(props: PlatformPageProps): JSX.Element {
   const insets = pageInsets(currentPane());
   const pushed = () => props.nav?.canGoBack() === true;
   return (
-    <View class="flex-1 self-stretch bg-background">
+    <View
+      class="flex-1 self-stretch bg-background"
+      role={props.hideTitle ? 'group' : undefined}
+      accessibilityLabel={props.hideTitle ? props.title : undefined}
+    >
       <View class={insets.topClass()} style={insets.topStyle()}>
         <View
           class={`min-h-16 flex-row items-center gap-1 pr-3 ${pushed() ? 'pl-1' : 'pl-5'}`}

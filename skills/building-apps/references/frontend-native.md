@@ -138,6 +138,11 @@ classes (`bg-card`, `text-muted-foreground`, `rounded-(--radius-md)`). The
 build log lists every custom file; use the catalogue whenever it can do the
 job.
 
+A `View` there with an `accessibilityLabel` and content of its own needs a
+`role` that makes it a group (`group`, `list`, `region`, `toolbar`), or
+`accessible` if it is one thing: without either, a screen reader on iOS reads
+the label and nothing inside.
+
 Code in `app/custom/` must not import what NSH 0.8 removed: `Share` from
 `nsh`, and `Switch`, `SegmentedControl` and `DateTimePicker` from
 `nsh/mobile`. The Mobile and macOS apps run NSH 0.8, where an App that

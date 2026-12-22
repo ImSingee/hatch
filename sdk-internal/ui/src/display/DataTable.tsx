@@ -8,6 +8,7 @@ import {
   TABLE_HEADER_HEIGHT,
   TABLE_ROW_HEIGHT,
 } from '../core/metrics';
+import { look } from '../core/env';
 import { label } from '../core/labels';
 import { Spinner } from './Spinner';
 import { Text } from './Text';
@@ -116,14 +117,19 @@ export function DataTable<T extends object>(
     TABLE_HEADER_HEIGHT +
     TABLE_ROW_HEIGHT *
       Math.max(1, Math.min(props.rows.length, props.visibleRows ?? 10));
+  // On iOS a table with a name is one element: a screen reader reads the
+  // name and never a cell. The name is its frame's there, which is a group.
+  const framed = look === 'ios';
   return (
     <View
+      role={framed ? 'group' : undefined}
+      accessibilityLabel={framed ? props.label : undefined}
       class="self-stretch overflow-hidden rounded-(--radius-lg) border border-hairline bg-card"
       style={{ height: height() }}
     >
       <BaseDataTable
         class="flex-1"
-        accessibilityLabel={props.label}
+        accessibilityLabel={framed ? undefined : props.label}
         columns={columns()}
         data={data()}
         rowHeight={TABLE_ROW_HEIGHT}

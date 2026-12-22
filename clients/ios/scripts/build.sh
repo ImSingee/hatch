@@ -59,13 +59,15 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
   (cd "$work/parts-probe" && "$nsh" publish --key "$work/release.secret" --cert "$work/release.cert" \
     --source-map none --out "$fixtures/parts-probe.nshpkg" .)
   cp "$work/root.pub" "$fixtures/"
-  # And stacks of pages made with the platform UI's own components.
-  (cd "$repo/packages/hatch-platform-ui" &&
-    "$nsh" build app/dev/early-pages.tsx --out "$work/early-pages" > /dev/null)
-  cp "$work/early-pages/bundle.js" "$fixtures/early-pages.js"
+  # And pages made with the platform UI's own components.
+  for page in early-pages a11y-tree; do
+    (cd "$repo/packages/hatch-platform-ui" &&
+      "$nsh" build "app/dev/$page.tsx" --out "$work/$page" > /dev/null)
+    cp "$work/$page/bundle.js" "$fixtures/$page.js"
+  done
   # One more, signed: only a package may be granted the calls it reports with.
   (cd "$repo" && pnpm --silent exec tsx \
-    packages/hatch-platform-ui/scripts/prepare-first-frame.ts "$work/first-frame")
+    packages/hatch-platform-ui/scripts/prepare-device-page.ts first-frame "$work/first-frame")
   (cd "$work/first-frame" && "$nsh" publish --key "$work/release.secret" --cert "$work/release.cert" \
     --source-map none --out "$fixtures/first-frame.nshpkg" .)
   rm -rf "$work"
