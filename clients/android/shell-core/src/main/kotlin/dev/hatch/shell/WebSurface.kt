@@ -84,6 +84,10 @@ class WebSurface(
     /** The App's page finished loading. */
     @Volatile var ready = false
 
+    /** The App's page is in the view, loaded or still loading. Read off the main thread too. */
+    @Volatile var shown = false
+        private set
+
     // Decisions
 
     /** A load inside the view. [isTopFrame] false for a subframe; [type] what started it. */
@@ -110,6 +114,22 @@ class WebSurface(
         }
         return if (followed) leave(value) else Decision.Block
     }
+
+    /** The view shows the document of [value] now (its load committed). */
+    fun committed(value: String) {
+        if (signedIn && ownPath(value)?.let(::inTarget) == true) shown = true
+    }
+
+    /**
+     * Whether refusing this load ends the App's open. Before the App's page
+     * is in the view, nothing else is on its way there (a proxy's sign-in
+     * page on another site stands where it should come). While that page
+     * still loads, a load the instance sent on elsewhere ([isRedirect]) ends
+     * it too, as in WebKit, where the page then never finishes; a page that
+     * only asks to go straight to a refused place stays, and the App opens.
+     */
+    fun refusalEndsOpen(decision: Decision, isTopFrame: Boolean, isRedirect: Boolean): Boolean =
+        decision == Decision.Block && isTopFrame && !ready && (isRedirect || !shown)
 
     /** A new window (`target="_blank"`, `window.open` on a tap) always opens outside the app, even the App's own pages. */
     fun decideNewWindow(value: String): Decision = leave(value)

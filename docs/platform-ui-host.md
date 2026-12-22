@@ -483,13 +483,25 @@ per view, gone with the view, so a stopped or crashed session leaves
 nothing on disk for the next), signed in with a handoff of its own and
 kept on the App's page. A runner that ends before its open finished (a
 page that crashed as it loaded) never becomes a session: the open answers
-`package_unavailable`. What a sign-out moves aside goes in the background
-after it, or at the next launch if the app stopped first. It runs 3
+`package_unavailable`. So does the open of a `web` App, at once, on iOS and
+Android, when its view is led to a page it may not show before the App's
+page is there (a proxy's sign-in page on another site, by a redirect or by
+a page of its own), or when the App's page, still loading, goes to one of
+the App's own paths and the instance redirects that to such a page. A page
+that asks to go straight to a refused place while it loads stays, and the
+App opens. What a sign-out moves aside goes in the background after it, or
+at the next launch if the app stopped first. It runs 3
 sessions on a phone and 6 on a tablet: an open past that ends the one
 shown least recently (`evicted`). A session off screen, or with the app in
 the background, for the user's background minutes ends with `closed`, as
 does a `web` App whose page lands on the sign-in page; a `web` App whose
-page process dies ends with `crashed`. It runs each `native` widget as an
+page process dies ends with `crashed`. A `web` App's `alert`, `confirm` or
+`prompt` that waits when the App leaves the UI's screen (another section, a
+link, another instance) goes within half a second, and the page gets the
+answer of one dismissed, on Android too (there also when the app goes to
+the background). The system's picker for `<input type="file">` goes once
+the App's surface left the window, but stays up over one that is only
+hidden; the Android host offers no picker. It runs each `native` widget as an
 engine of its own, with a 32 MB JS heap (an App's has 96), up to 12 at
 once (`too_many` past them), never evicted and never ended by the
 background minutes: the UI closes them. An `apps.open` for a `web` App's
@@ -1476,6 +1488,21 @@ each page's, whose bars reach under them. The sheets drawn across a phone
 numbers: on iOS an overlay's own `env(safe-area-inset-left)` and `-right`
 read 0.
 
+An iPad window that is not full screen has the system's window controls
+over its top left corner, and iPadOS counts their width in the whole
+left inset (66 points on iPadOS 27). `@hatch/ui` tells that inset from
+a real one by the region NSH reports for the controls
+(`reservedRegions`): an occlusion inside the left inset, the one that
+reaches furthest into it, that ends within a bar's height of the top
+one. Only what is beside the controls makes room for them: the
+sidebar's name, an iOS page's bar, and the top of a page without a bar,
+which starts below them. Everything under them, the sheets and the
+toasts take the full width. A pane is told whether that corner is its
+own (`PaneLayout`'s `corner`), so an App beside the sections, or a page
+beside the sidebar, keeps its place. An inset that something further
+down the side reaches into as far, or with no such region, stays clear
+from top to bottom.
+
 An App's details, as the Mobile app's App page shows them, are pushed from
 a pinned App's menu on the Desk and from an App's row menu: its icon, name
 and description, a Pinned mark, Open, its status, when it was updated and
@@ -1761,7 +1788,13 @@ before the network answers. An instance creates its signing keys on the
 first package request, so the host asks for the description before the
 trust material, and applies the trust material even when the description
 fails, reporting that failure for a retry only once the running package
-passed the revocation check. It checks the running package for revocations in a copy
+passed the revocation check. The trust material names no version of its
+roots, so a host asks for it and applies it one request at a time for each
+instance (`InstanceTrust.refresh` on iOS and Android), across the platform
+UI's checks and the Apps' opens: of two answers under way at once, the
+older could be applied last and bring back a root the instance dropped. A
+caller that waited takes the answer to a request made after it came. The
+host checks the running package for revocations in a copy
 of the store without the builds accepted since, so a newer build staged for
 the next start does not count as a rollback of the one that runs, and it
 remembers the digest of a package that failed a check or did not start, so
@@ -1829,7 +1862,8 @@ before it shows the UI:
 2. In the background it fetches the trust list and asks with
    `description_only: true`, within a short budget of its own (about
    5 seconds; the cores' 30-second request timeout is a ceiling, not the
-   budget). It applies the trust list first. If the new list refuses the
+   budget). The budget is for the instance's answers: a wait for an App's
+   open that asks for the trust list first comes on top. It applies the trust list first. If the new list refuses the
    running or cached package, it acts on the revocation (below) and asks
    for the description again, so that a package the instance re-signed
    after a rotation is downloaded even when the first description still
@@ -1847,8 +1881,9 @@ list, mid-session or not: a revoked package must not keep the user's
 session token. The host drops the cached package and starts the built-in
 copy, or a newly verified package. This is the one change that does not
 wait for a safe point. A revoked package can therefore run from a start
-until the background trust fetch lands, within the budget above while the
-instance is reachable. A trust fetch that fails is retried while the engine
+until the background trust fetch lands: while the instance is reachable,
+within the budget above plus the time an App's open under way takes to
+fetch and apply the list first. A trust fetch that fails is retried while the engine
 runs, 5 seconds after the failure and then at most a minute apart, and at
 once when the host sees the network come back or the app return to the
 foreground. So once the instance is reachable again, a revoked package runs

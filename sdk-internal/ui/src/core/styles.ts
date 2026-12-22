@@ -3,7 +3,7 @@
  * and every size a step of the Tailwind scale or a token, so the host's
  * theme restyles them while the App runs.
  */
-import { safeArea } from 'nsh';
+import { windowSides } from './corner';
 import { byLook, mobileLook } from './env';
 import type { Align, Justify, Space, Tone } from './types';
 
@@ -106,7 +106,7 @@ export function sheetSides(
   padding = 0,
 ): { paddingLeft: number; paddingRight: number } | undefined {
   if (!mobileLook) return undefined;
-  const { left, right } = safeArea();
+  const { left, right } = windowSides();
   return { paddingLeft: left + padding, paddingRight: right + padding };
 }
 

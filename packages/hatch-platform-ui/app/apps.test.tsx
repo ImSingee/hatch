@@ -6,6 +6,7 @@
  * Also: the instance origin and the links a chat may open, as NSH's own
  * `URL` writes them (the runtime the UI ships on, not Node's).
  */
+import type { ReservedRegion } from 'nsh';
 import { expect, open, test } from 'nsh/test';
 import type { App, OpenOptions, StubRequest, StubResponse } from 'nsh/test';
 import { openableLink } from './core/links';
@@ -854,6 +855,100 @@ test("keeps the sections and an App beside clear of the window's side insets", a
     const view = duo.layout(`id:${attached(duo, 's1')[0]}`)!;
     expect(view.x).toBeGreaterThanOrEqual(495.5);
     expect(inside(view, 951, left, right)).toBe(true);
+  }
+});
+
+test('gives the controls of an iPad window the corner, not a column', async () => {
+  // A window that is not full screen: the system's controls float over its
+  // top left corner, and its left inset is what clears them there. The
+  // status bar's region stays where the display has it.
+  const controls = {
+    kind: 'occlusion',
+    bounds: { origin: { x: 21, y: 21 }, size: { width: 41, height: 22 } },
+  } as const;
+  const statusBar = {
+    kind: 'occlusion',
+    bounds: { origin: { x: 0, y: 0 }, size: { width: 834, height: 32 } },
+  } as const;
+  // On an iPad held sideways NSH reports that bar as if held upright.
+  const statusBarSideways = {
+    kind: 'occlusion',
+    bounds: { origin: { x: 0, y: 0 }, size: { width: 32, height: 834 } },
+  } as const;
+  const windowed = (width: number, bar = statusBar as ReservedRegion) =>
+    open('./main.tsx', {
+      platform: 'ios',
+      width,
+      height: 950,
+      safeArea: { top: 10, bottom: 10, left: 66 },
+      reservedRegions: [bar, controls],
+      network: network(),
+      host: host([]),
+    });
+  // Wide: the sidebar's name makes room, the sections below do not.
+  const wide = await windowed(900);
+  await wide.waitFor('label:Apps');
+  expect(wide.layout('text:Hatch')!.x).toBeGreaterThanOrEqual(66);
+  expect(wide.layout('label:Apps')!.x).toBeLessThan(21);
+  await wide.press('label:Apps');
+  await wide.waitFor('text:Harvest log');
+  // The page beside the sidebar is nowhere near the controls.
+  expect(wide.layout('label:Search Apps')!.x).toBeLessThan(240 + 66);
+
+  const sideways = await windowed(900, statusBarSideways);
+  await sideways.waitFor('label:Apps');
+  expect(sideways.layout('label:Apps')!.x).toBeLessThan(21);
+
+  // Narrow: the page's bar makes room and its title goes below, at the
+  // page's own margin; the tab bar has the whole width.
+  const narrow = await windowed(600);
+  await narrow.waitFor('label:Apps');
+  await narrow.press('label:Apps');
+  await narrow.waitFor('text:Harvest log');
+  const title = narrow.layout('text:Apps >> nth=0')!;
+  expect(title.x).toBeLessThan(66);
+  expect(title.y).toBeGreaterThanOrEqual(43);
+  expect(narrow.layout('label:Desk')!.x).toBeLessThan(66);
+  // A page above it: its back button clears the controls.
+  await narrow.press('text:Harvest log');
+  await narrow.waitFor('label:Back');
+  expect(narrow.layout('label:Back')!.x).toBeGreaterThanOrEqual(66);
+  // Its title moves over for them rather than being cut short, and is in
+  // the middle again where it fits.
+  const titleAt = () => narrow.layout('text:Harvest log >> nth=0')!;
+  const { x, width } = titleAt();
+  expect(Math.abs(x + width / 2 - 300)).toBeLessThan(1);
+  await narrow.setViewport(360, 950);
+  await narrow.waitUntil(() => titleAt().x + titleAt().width / 2 > 180);
+  expect(titleAt().width).toBe(width);
+});
+
+test('keeps the whole side clear where the inset is not the window controls', async () => {
+  const region = (x: number, y: number, width: number, height: number) =>
+    ({
+      kind: 'occlusion',
+      bounds: { origin: { x, y }, size: { width, height } },
+    }) as const;
+  for (const [width, height, left, reserved] of [
+    // An iPhone held sideways, its camera halfway down the side.
+    [932, 430, 59, [region(11, 152, 37, 126)]],
+    // An iPhone Duo's open display, its status bar down the left side.
+    [951, 669, 84, [region(0, 0, 84, 669)]],
+    // One down the side that reaches as far as a corner's, listed after it.
+    [951, 669, 66, [region(21, 21, 41, 22), region(0, 0, 62, 669)]],
+  ] as const) {
+    const app = await open('./main.tsx', {
+      platform: 'ios',
+      width,
+      height,
+      safeArea: { left, bottom: 21 },
+      reservedRegions: [...reserved],
+      network: network(),
+      host: host([]),
+    });
+    await app.waitFor('label:Apps');
+    expect(app.layout('label:Apps')!.x).toBeGreaterThanOrEqual(left);
+    expect(app.layout('text:Hatch')!.x).toBe(left + 16);
   }
 });
 

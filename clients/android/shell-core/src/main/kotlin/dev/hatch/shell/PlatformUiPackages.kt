@@ -307,21 +307,27 @@ class PlatformUiPackages(
             describeFailure = error
         }
         ensure(origin, generation)
-        val material =
-            if (droppedIdle) attempt { within { source.runtimeTrust() } } ?: return PlatformUiRefresh.Dropped
-            else within { source.runtimeTrust() }
-        ensure(origin, generation)
         // The store may have taken a revocation list before keeping it
         // failed: the package that runs is checked against what the store
         // holds now, and the failure reported after.
         var applyFailure: Exception? = null
-        try {
-            trust(origin).apply(material)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            applyFailure = error
+        val trust = trust(origin)
+        // The budget is for the instance's answer, not for an App's open
+        // that asks for the same material first.
+        val refresh: suspend () -> RuntimeTrust = {
+            trust.refresh({ within { source.runtimeTrust() } }) { material ->
+                ensure(origin, generation)
+                try {
+                    trust.apply(material)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    applyFailure = error
+                }
+                material
+            }
         }
+        val material = if (droppedIdle) attempt(refresh) ?: return PlatformUiRefresh.Dropped else refresh()
         ensure(origin, generation)
 
         // Revocations, checked without the builds accepted since: a newer

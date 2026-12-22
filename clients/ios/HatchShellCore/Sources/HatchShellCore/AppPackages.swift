@@ -115,9 +115,10 @@ public final class AppPackages {
         -> (package: OpenedPackage, app: AppDescription)
     {
         // A newer revocation list applies before any package opens.
-        let material = try await source.runtimeTrust()
-        try ensure()
-        try await trust.apply(material)
+        try await trust.refresh({ try await source.runtimeTrust() }) { material in
+            try ensure()
+            try await trust.apply(material)
+        }
         try ensure()
         let packages = directory.appendingPathComponent(appId, isDirectory: true)
         let cached = app.packageBuild.map { packages.appendingPathComponent("\($0).nshpkg") }

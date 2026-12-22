@@ -8,6 +8,7 @@
  */
 export { applyHostTheme, registerWidgets, startSurfaces } from './core/mount';
 export type { WidgetSurfaceHost } from './core/mount';
+export { windowSides } from './core/corner';
 export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
 export { splitAtFold } from './core/fold';

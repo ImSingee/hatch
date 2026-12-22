@@ -94,6 +94,7 @@ export function BesideLayout(props: {
         <PaneLayout
           width={() => props.split()?.leading ?? props.width()}
           fold={() => (shown() ? null : props.fold())}
+          corner
         >
           {props.children}
         </PaneLayout>

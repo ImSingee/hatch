@@ -4,7 +4,7 @@
  * that folds). Not for App source: an App's layouts follow its surface.
  */
 import type { JSX } from 'nsh';
-import { PaneContext } from './env';
+import { PaneContext, currentPane } from './env';
 import type { PaneFold } from './fold';
 
 export type PaneLayoutProps = {
@@ -12,6 +12,9 @@ export type PaneLayoutProps = {
   width: () => number;
   /** The vertical fold across the pane, in its points; none by default. */
   fold?: () => PaneFold | null;
+  /** The pane is at the top left of the one around it, so the window
+   * controls over that corner are over this pane's too. */
+  corner?: boolean;
   children?: JSX.Element;
 };
 
@@ -20,9 +23,14 @@ export type PaneLayoutProps = {
  * rather than the surface's. */
 export function PaneLayout(props: PaneLayoutProps): JSX.Element {
   const fold = props.fold;
+  const around = currentPane();
   return (
     <PaneContext.Provider
-      value={{ width: props.width, fold: fold ?? (() => null) }}
+      value={{
+        width: props.width,
+        fold: fold ?? (() => null),
+        corner: () => (props.corner ? around.corner() : null),
+      }}
     >
       {props.children}
     </PaneContext.Provider>

@@ -255,8 +255,9 @@ clients/android/scripts/test-device.sh
 runs the engine tests on the connected device or emulator: the grant the
 shell gives the picker and a signed-in engine holds whatever a package
 declares, the engine runs a package that needs every optional runtime part
-NSH records (`plot`, `editor`, …), and an instance's trust store on NSH
-itself records builds, probes and revocations as the host relies on.
+NSH records (`plot`, `editor`, …), an instance's trust store on NSH
+itself records builds, probes and revocations as the host relies on, and a
+web App's open ends at once when the instance's answers lead elsewhere.
 
 CI builds the Debug and Release APKs and runs the unit tests on Linux
 (`.github/workflows/android-client.yml`), for changes to the client, the
