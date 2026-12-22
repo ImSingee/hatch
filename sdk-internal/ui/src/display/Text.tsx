@@ -91,11 +91,13 @@ const ALIGN: Record<NonNullable<TextProps['align']>, string> = {
   end: 'text-end',
 };
 
+/** A text that may be cut gives way in a row, instead of pushing what comes
+ * after it out of the row. */
 const LINES: Record<NonNullable<TextProps['lines']>, string> = {
-  1: 'truncate',
-  2: 'line-clamp-2',
-  3: 'line-clamp-3',
-  4: 'line-clamp-4',
+  1: 'min-w-0 shrink truncate',
+  2: 'min-w-0 shrink line-clamp-2',
+  3: 'min-w-0 shrink line-clamp-3',
+  4: 'min-w-0 shrink line-clamp-4',
 };
 
 /** Body text. */
@@ -222,16 +224,35 @@ export const BODY = byLook({
 });
 
 /**
+ * How far iOS's titles grow with the user's text size: as iOS's own do (a
+ * large title from 34 points to 60), so that a title's long words still fit
+ * a phone where body text is three times its usual size.
+ */
+const IOS_TITLE_SCALE = Object.entries({
+  'text-ios-large-title': 1.76,
+  'text-ios-title-1': 2.07,
+  'text-ios-title-2': 2.55,
+  'text-ios-title-3': 2.75,
+});
+
+/**
  * Heading text with the `header` role and its level. Internal: `Heading`,
  * `Page`, `Card` and `Section` titles use it.
  */
 export function HeadingText(props: {
   level: 1 | 2 | 3 | 4;
   class: string;
+  /** How far it grows with the user's text size (`BAR_TEXT`); an iOS title
+   * as far as iOS's own, everything else without a limit. */
+  maxScale?: number;
   children?: JSX.Element;
 }): JSX.Element {
   return (
     <NshText
+      maxFontSizeMultiplier={
+        props.maxScale ??
+        IOS_TITLE_SCALE.find(([size]) => props.class.includes(size))?.[1]
+      }
       // oxlint-disable-next-line jsx-a11y/aria-role -- NSH's role for headings.
       role="header"
       accessibilityLevel={props.level}

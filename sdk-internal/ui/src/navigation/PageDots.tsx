@@ -80,6 +80,7 @@ export function PageDots(props: PageDotsProps): JSX.Element {
       ref={(ref: ScrollRef) => scroll.bind(ref)}
       horizontal
       scrollbar={false}
+      keyboardShouldPersistTaps="handled"
       class="self-center grow-0 max-w-full"
       onLayout={(event) => {
         scroll.sized(event.bounds.size.width);

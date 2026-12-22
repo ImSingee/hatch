@@ -1,11 +1,11 @@
 import { Text, View } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
-import { FOCUS_RING } from '../core/styles';
+import { BAR_TEXT, FOCUS_RING } from '../core/styles';
 import type { ControlSize, IconData } from '../core/types';
 import { Spinner } from '../display/Spinner';
 import { TooltipBubble } from '../feedback/Tooltip';
-import { byLook, look, mobileLook, touch } from '../core/env';
+import { byLook, largeText, look, mobileLook, touch } from '../core/env';
 import {
   BarActionsContext,
   InOverlayContext,
@@ -64,11 +64,12 @@ const GLYPH_COLOR: Record<ButtonKind, GlyphColor> = {
   'danger-tint': 'danger-tint-foreground',
 };
 
-/** DESIGN.md "Button"; touch screens get 44-point targets. */
+/** DESIGN.md "Button"; touch screens get 44-point targets. The heights are
+ * the least on every look: a button grows with a larger text size. */
 const SIZE: Record<ControlSize, string> = {
-  sm: 'h-7.5 px-3 pointer-coarse:h-9',
-  md: 'h-9 px-4 pointer-coarse:h-11',
-  lg: 'h-11.5 px-5 pointer-coarse:h-12.5',
+  sm: 'min-h-7.5 px-3 py-0.5 pointer-coarse:min-h-9',
+  md: 'min-h-9 px-4 py-1 pointer-coarse:min-h-11',
+  lg: 'min-h-11.5 px-5 py-1.5 pointer-coarse:min-h-12.5',
 };
 
 const INNER_GAP: Record<ControlSize, string> = {
@@ -127,9 +128,9 @@ const IOS_GLYPH_COLOR: Record<ButtonKind, GlyphColor> = {
 };
 
 const IOS_SIZE: Record<ControlSize, string> = {
-  sm: 'h-8.5 rounded-full px-4',
-  md: 'h-11 px-5',
-  lg: 'h-12.5 px-6',
+  sm: 'min-h-8.5 rounded-full px-4 py-1.5',
+  md: 'min-h-11 px-5 py-2',
+  lg: 'min-h-12.5 px-6 py-2.5',
 };
 
 const IOS_SQUARE: Record<ControlSize, string> = {
@@ -171,9 +172,9 @@ const ANDROID_GLYPH_COLOR: Record<ButtonKind, GlyphColor> = {
 };
 
 const ANDROID_SIZE: Record<ControlSize, string> = {
-  sm: 'h-10 px-4',
-  md: 'h-12 px-6',
-  lg: 'h-14 px-8',
+  sm: 'min-h-10 px-4 py-2',
+  md: 'min-h-12 px-6 py-2.5',
+  lg: 'min-h-14 px-8 py-3',
 };
 
 const ANDROID_SQUARE: Record<ControlSize, string> = {
@@ -205,9 +206,9 @@ const MAC_KIND: Record<ButtonKind, string> = {
 };
 
 const MAC_SIZE: Record<ControlSize, string> = {
-  sm: 'h-6 px-2.5',
-  md: 'h-7 px-3',
-  lg: 'h-9 px-4',
+  sm: 'min-h-6 px-2.5 py-0.5',
+  md: 'min-h-7 px-3 py-0.5',
+  lg: 'min-h-9 px-4 py-1',
 };
 
 const MAC_SQUARE: Record<ControlSize, string> = {
@@ -238,9 +239,9 @@ const WIN_KIND: Record<ButtonKind, string> = {
 };
 
 const WIN_SIZE: Record<ControlSize, string> = {
-  sm: 'h-7 px-2.5',
-  md: 'h-8 px-3',
-  lg: 'h-10 px-5',
+  sm: 'min-h-7 px-2.5 py-0.5',
+  md: 'min-h-8 px-3 py-0.5',
+  lg: 'min-h-10 px-5 py-1',
 };
 
 const WIN_SQUARE: Record<ControlSize, string> = {
@@ -368,7 +369,7 @@ function BarButton(props: ButtonProps): JSX.Element {
           ? 'h-11 min-w-11 rounded-(--radius-md) px-2 active:opacity-50'
           : props.icon
             ? 'size-12 rounded-full active:bg-surface-pressed'
-            : 'h-10 rounded-full px-3 active:bg-surface-pressed',
+            : 'min-h-10 rounded-full px-3 active:bg-surface-pressed',
         FOCUS_RING,
       ].join(' ')}
     >
@@ -382,6 +383,7 @@ function BarButton(props: ButtonProps): JSX.Element {
         />
       ) : (
         <Text
+          maxFontSizeMultiplier={BAR_TEXT}
           class={
             ios
               ? `text-ios-body ${props.kind === 'primary' || props.type === 'submit' ? 'font-semibold' : 'font-regular'} ${textTone()}`
@@ -407,6 +409,12 @@ export function Button(props: ButtonProps): JSX.Element {
   const surface = SurfaceContext();
   const stacked = StackedActionsContext();
   const wrap = WrapLabelsContext();
+  const lines = () =>
+    wrap
+      ? 'text-center'
+      : largeText()
+        ? 'text-center line-clamp-3'
+        : 'truncate';
   const kind = () =>
     props.kind ?? (props.type === 'submit' ? 'primary' : 'default');
   const size = () => props.size ?? (stacked ? 'lg' : 'md');
@@ -435,11 +443,9 @@ export function Button(props: ButtonProps): JSX.Element {
           look === 'ios' && kind() === 'default'
             ? `${STYLE.kind[kind()]} ${iosDefaultFill(surface)}`
             : STYLE.kind[kind()],
-          STYLE.size[size()],
+          wrap ? 'min-h-11 px-5 py-2.5' : STYLE.size[size()],
           fullWidth() ? 'flex-1' : 'min-w-0 shrink',
-          wrap ? 'min-h-11 py-2.5' : '',
         ].join(' ')}
-        style={wrap ? { height: 'auto' } : undefined}
       >
         <View
           class={`flex-row items-center justify-center min-w-0 shrink ${INNER_GAP[size()]}`}
@@ -453,7 +459,7 @@ export function Button(props: ButtonProps): JSX.Element {
             />
           ) : null}
           <Text
-            class={`${STYLE.label[size()]} ${STYLE.labelColor[kind()]} min-w-0 shrink ${wrap ? 'text-center' : 'truncate'}`}
+            class={`${STYLE.label[size()]} ${STYLE.labelColor[kind()]} min-w-0 shrink ${lines()}`}
           >
             {props.label}
           </Text>

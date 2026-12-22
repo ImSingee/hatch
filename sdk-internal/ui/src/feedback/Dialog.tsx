@@ -9,7 +9,7 @@ import { Button as BaseButton } from 'nsh/base';
 import { windowCorner } from '../core/corner';
 import { byLook, look, mobileLook, phone, touch } from '../core/env';
 import { InOverlayContext, StackedActionsContext } from '../core/overlay';
-import { BACKDROP, FOCUS_RING, sheetSides } from '../core/styles';
+import { BACKDROP, BAR_TEXT, FOCUS_RING, sheetSides } from '../core/styles';
 import { SurfaceContext } from '../core/surface';
 import { BODY, HeadingText, TITLE } from '../display/Text';
 import { IconX } from '../icons/icons.gen';
@@ -254,7 +254,10 @@ function PlatformSheet(props: SheetProps): JSX.Element {
                   accessibilityLabel={label('cancel')}
                   class={`h-11 flex-row items-center rounded-(--radius-sm) active:opacity-50 ${FOCUS_RING}`}
                 >
-                  <Text class="text-ios-body font-regular text-primary-strong">
+                  <Text
+                    maxFontSizeMultiplier={BAR_TEXT}
+                    class="text-ios-body font-regular text-primary-strong"
+                  >
                     {label('cancel')}
                   </Text>
                 </BaseButton>
@@ -418,10 +421,10 @@ function IosAlertButton(props: {
     <BaseButton
       onPress={props.onPress}
       accessibilityLabel={props.label}
-      class={`h-11 flex-1 items-center justify-center active:bg-surface-pressed ${props.divided ? 'border-l border-hairline' : ''} ${FOCUS_RING}`}
+      class={`min-h-11 flex-1 items-center justify-center px-2 py-2.5 active:bg-surface-pressed ${props.divided ? 'border-l border-hairline' : ''} ${FOCUS_RING}`}
     >
       <Text
-        class={`text-ios-body ${props.bold ? 'font-semibold' : 'font-regular'} ${props.destructive ? 'text-danger-strong' : 'text-primary-strong'}`}
+        class={`text-ios-body ${props.bold ? 'font-semibold' : 'font-regular'} ${props.destructive ? 'text-danger-strong' : 'text-primary-strong'} text-center`}
       >
         {props.label}
       </Text>

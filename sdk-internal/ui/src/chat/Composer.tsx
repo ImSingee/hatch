@@ -13,6 +13,7 @@ import { Each, If } from '../core/control';
 import {
   byLook,
   keyboardHost,
+  largeText,
   mobileLook,
   touch,
   webRuntime,
@@ -253,7 +254,9 @@ export function Composer(props: ComposerProps): JSX.Element {
   };
 
   const input = (
-    <View class={`${mobileLook ? 'flex-1' : 'self-stretch'} ${FIELD_PAD}`}>
+    <View
+      class={`${!mobileLook ? 'self-stretch' : largeText() ? 'w-full' : 'flex-1'} ${FIELD_PAD}`}
+    >
       <Input
         class={`self-stretch ${FIELD_TEXT}`}
         style={{ height: height() }}
@@ -336,10 +339,18 @@ export function Composer(props: ComposerProps): JSX.Element {
         <View class="flex-row items-end gap-2">
           {attach}
           <SurfaceContext.Provider value="card">
-            <View class={FRAME}>
+            <View
+              // Beside large tools the field would hold a few letters: it
+              // takes a line of its own, with the tools below it.
+              class={`${FRAME} ${largeText() ? 'flex-wrap' : ''}`}
+            >
               {input}
-              {props.tools}
-              {buttons}
+              <View
+                class={`flex-row items-end gap-1 ${largeText() ? 'w-full justify-end' : 'min-w-0 shrink'}`}
+              >
+                {props.tools}
+                {buttons}
+              </View>
             </View>
           </SurfaceContext.Provider>
         </View>
@@ -437,7 +448,12 @@ const CHIP_TEXT = byLook({
  */
 export function AttachmentStrip(props: AttachmentStripProps): JSX.Element {
   return (
-    <Scroll horizontal scrollbar={false} class="self-stretch grow-0">
+    <Scroll
+      horizontal
+      scrollbar={false}
+      keyboardShouldPersistTaps="handled"
+      class="self-stretch grow-0"
+    >
       <View
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no list element; the role is its list.
         role="list"

@@ -45,6 +45,8 @@ export const platformTypeScale = {
   'ios-footnote': type(13, 18),
   'ios-caption': type(12, 16),
   'ios-caption-2': type(11, 13),
+  // A tab bar's label.
+  'ios-tab': type(10, 12),
   'm3-headline-lg': type(32, 40),
   'm3-headline-md': type(28, 36),
   'm3-headline-sm': type(24, 32),

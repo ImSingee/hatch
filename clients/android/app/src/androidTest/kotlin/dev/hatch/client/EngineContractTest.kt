@@ -1,25 +1,17 @@
 package dev.hatch.client
 
-import android.widget.FrameLayout
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.longbridge.nsh.NshTrust
-import com.longbridge.nsh.NshView
 import dev.hatch.shell.HostCall
 import dev.hatch.shell.PlatformGrant
 import dev.hatch.shell.Role
-import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -31,13 +23,13 @@ import org.junit.runner.RunWith
  * engine runs packages that need any optional runtime part the SDK records.
  * The fixtures (`app/src/androidTest/fixtures`) are signed packages that
  * scripts/test-device.sh builds into the test's assets, with a throwaway
- * root key; the engine runs them as it will run instance and App packages.
+ * root key; the engine runs them (`runFixture`) as it will run instance and
+ * App packages.
  */
 @RunWith(AndroidJUnit4::class)
 class EngineContractTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext
-    private val fixtures = instrumentation.context.assets
 
     /** A local HTTP server that answers every request and counts them. */
     private class Server : AutoCloseable {
@@ -81,42 +73,11 @@ class EngineContractTest {
     private val builtInGrant: ByteArray
         get() = assertNotNull(BuiltInPlatformUi.grant(app), "run scripts/build.sh prepare, which builds the platform UI")
 
-    /** Runs the fixture package [name] under [grant], with [handlers] answering its calls; done when [finished] counts down. */
-    private fun run(name: String, grant: String, finished: CountDownLatch, handlers: (NshView) -> Unit) {
-        val directory = File(app.cacheDir, "engine-contract-test").apply { deleteRecursively(); mkdirs() }
-        val file = File(directory, "$name.nshpkg")
-        fixtures.open("$name.nshpkg").use { input -> file.outputStream().use { input.copyTo(it) } }
-        val root = fixtures.open("root.pub").use { String(it.readBytes()).trim() }
-        var failure: String? = null
-        var engine: NshView? = null
-        NshTrust(File(directory, "trust")).use { trust ->
-            assertTrue(trust.addRoot(root), "the test root is accepted")
-            val pkg = trust.openPackage(file)
-            ActivityScenario.launch(EngineTestActivity::class.java).use { scenario ->
-                scenario.onActivity { activity ->
-                    val view = NshView(activity)
-                    engine = view
-                    activity.setContentView(FrameLayout(activity).apply { addView(view) })
-                    view.setErrorListener { failure = it }
-                    assertTrue(view.setGrantedCapabilities(grant), "the grant parses")
-                    handlers(view)
-                    view.runPackage(pkg)
-                }
-                try {
-                    assertTrue(finished.await(30, TimeUnit.SECONDS), "$name finishes (engine error: $failure)")
-                } finally {
-                    scenario.onActivity { engine?.destroy() }
-                }
-            }
-        }
-        assertNull(failure)
-    }
-
     /** Runs the grant probe under [grant]: tries [fetches] and [calls], and returns what each did. */
     private fun probe(grant: String, fetches: Map<String, String>, calls: List<String>): Map<String, String> {
         val reported = CountDownLatch(1)
         var results = emptyMap<String, String>()
-        run("grant-probe", grant, reported) { view ->
+        runFixture("grant-probe", grant, reported) { view ->
             // Every call answers when the grant lets it through.
             for (call in HostCall.entries.map { it.wire } + "probe.reach") {
                 view.handle(call) { _, reply -> reply.resolve(mapOf("ok" to true)) }
@@ -199,7 +160,7 @@ class EngineContractTest {
     @Test
     fun aPackageNeedingEveryRuntimePartRuns() {
         val ran = CountDownLatch(1)
-        run("parts-probe", """{"host":["hatch.theme.get"]}""", ran) { view ->
+        runFixture("parts-probe", """{"host":["hatch.theme.get"]}""", ran) { view ->
             view.handle("hatch.theme.get") { _, reply ->
                 reply.resolve(mapOf("ok" to true))
                 ran.countDown()

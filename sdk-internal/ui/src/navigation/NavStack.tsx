@@ -1,12 +1,26 @@
-import { effect, signal, untracked } from 'nsh';
-import type { JSX } from 'nsh';
+import {
+  View,
+  computed,
+  effect,
+  safeArea,
+  signal,
+  untracked,
+  windowSize,
+} from 'nsh';
+import type { JSX, ViewRef } from 'nsh';
 import {
   NavPage,
   NavStack as BaseNavStack,
   createNavStack as createBaseNavStack,
 } from 'nsh/base';
 import type { NavStackState } from 'nsh/base';
-import { hostPlatform } from '../core/env';
+import {
+  StackInsetsContext,
+  hostPlatform,
+  mobileLook,
+  webRuntime,
+} from '../core/env';
+import type { StackInsets } from '../core/env';
 import { ShellScopeContext, normalizeRoute } from '../core/shell';
 import type { RoutePath } from '../core/shell';
 import { claimBack } from './back';
@@ -45,6 +59,23 @@ export type NavStackProps<R> = {
    * shell's back button). Without it the address names only the section. */
   routes?: NavRoutes<R>;
 };
+
+/**
+ * How far the window's insets reach into a stack at `place`, which fills the
+ * window until its first layout says where it is.
+ */
+function stackInsets(
+  place: () => { top: number; height: number } | null,
+): StackInsets {
+  return {
+    top: computed(() => Math.max(0, safeArea().top - (place()?.top ?? 0))),
+    bottom: computed(() => {
+      const at = place();
+      const under = at ? windowSize().height - at.top - at.height : 0;
+      return Math.max(0, safeArea().bottom - Math.max(0, under));
+    }),
+  };
+}
 
 /** `''` or a path starting with `/`. */
 function stackPath(path: string): RoutePath {
@@ -121,7 +152,7 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     scope.report(path);
   });
 
-  return (
+  const pages = () => (
     <BaseNavStack state={props.stack} class="flex-1 self-stretch">
       {(route, index) => (
         <NavPage
@@ -151,5 +182,31 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
         </NavPage>
       )}
     </BaseNavStack>
+  );
+  // The system's own stacks only: elsewhere a page has the window's insets.
+  if (!mobileLook || webRuntime) return pages();
+  const frame = signal<ViewRef | null>(null);
+  const place = signal<{ top: number; height: number } | null>(null);
+  return (
+    <View
+      class="flex-1 self-stretch"
+      ref={(view: ViewRef) => frame.set(view)}
+      onLayout={() => {
+        void untracked(frame)
+          ?.measure()
+          .then((at) => {
+            // A section out of sight has no place: it keeps the one it had.
+            if (at && at.bounds.size.height > 0)
+              place.set({
+                top: at.pagePosition.y,
+                height: at.bounds.size.height,
+              });
+          });
+      }}
+    >
+      <StackInsetsContext.Provider value={stackInsets(place)}>
+        {pages()}
+      </StackInsetsContext.Provider>
+    </View>
   );
 }

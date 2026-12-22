@@ -315,6 +315,23 @@ test('shows who is signed in, where, and this app', async () => {
   await app.waitUntil(() => calls(app, 'licenses.show').length === 1);
 });
 
+test('keeps who is signed in on the screen at the largest text size', async () => {
+  const { network } = instance();
+  const app = await openMe({
+    network,
+    host: host(),
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    fontScale: 3.1,
+  });
+  await app.waitFor('text:avery@example.test');
+  for (const line of ['text:Avery Example', 'text:avery@example.test']) {
+    const box = app.layout(line);
+    expect(box && box.x + box.width <= 390).toBe(true);
+  }
+});
+
 test("shows the user's language, and makes another theirs everywhere", async () => {
   const { network, state } = instance({ language: 'zh-CN' });
   const app = await open('./main.tsx', {
