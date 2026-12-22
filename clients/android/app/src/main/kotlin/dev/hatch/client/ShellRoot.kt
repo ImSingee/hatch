@@ -6,6 +6,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.annotation.RequiresApi
@@ -54,63 +56,107 @@ class ShellRoot(context: Context) : FrameLayout(context) {
  * The engines' back callbacks in the order the window should ask them. All
  * keep the priority they asked for: the newest of one priority goes first,
  * and a higher one would go before the keyboard's.
+ *
+ * The order stays as it is while a back gesture runs: its preview shows the
+ * page below, perhaps with an App, and the system drops a gesture whose
+ * callback is no longer the first.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private class BackOrder(private val window: OnBackInvokedDispatcher) {
     private val apps = mutableListOf<App>()
 
+    /** What the window has for each engine's callback. */
+    private val entered = HashMap<OnBackInvokedCallback, OnBackInvokedCallback>()
+
+    /** The callback whose gesture runs. */
+    private var going: OnBackInvokedCallback? = null
+
+    /** The platform UI asked for back anew, so it is before the Apps. */
+    private var outOfOrder = false
+
     val platform =
         object : OnBackInvokedDispatcher {
             override fun registerOnBackInvokedCallback(priority: Int, callback: OnBackInvokedCallback) {
-                window.registerOnBackInvokedCallback(priority, callback)
-                // The Apps on screen go first again.
-                for (app in apps) {
-                    app.withdraw()
-                    app.refresh()
-                }
+                enter(priority, callback)
+                outOfOrder = true
+                refresh()
             }
 
-            override fun unregisterOnBackInvokedCallback(callback: OnBackInvokedCallback) =
-                window.unregisterOnBackInvokedCallback(callback)
+            override fun unregisterOnBackInvokedCallback(callback: OnBackInvokedCallback) = leave(callback)
         }
 
     fun app(view: View): OnBackInvokedDispatcher = App(view)
 
-    fun refresh() = apps.forEach(App::refresh)
+    /** The Apps on screen, and only they, go before the platform UI. */
+    fun refresh() {
+        if (going != null) return
+        if (outOfOrder) apps.forEach(App::withdraw)
+        outOfOrder = false
+        apps.forEach(App::refresh)
+    }
+
+    private fun enter(priority: Int, callback: OnBackInvokedCallback) {
+        leave(callback)
+        val own =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && callback is OnBackAnimationCallback) Watched(callback)
+            else callback
+        entered[callback] = own
+        window.registerOnBackInvokedCallback(priority, own)
+    }
+
+    private fun leave(callback: OnBackInvokedCallback) {
+        entered.remove(callback)?.let(window::unregisterOnBackInvokedCallback)
+        ended(callback)
+    }
+
+    private fun ended(callback: OnBackInvokedCallback) {
+        if (going !== callback) return
+        going = null
+        refresh()
+    }
+
+    /** [engine]'s callback, saying when its gesture runs. */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private inner class Watched(private val engine: OnBackAnimationCallback) : OnBackAnimationCallback {
+        override fun onBackStarted(backEvent: BackEvent) {
+            going = engine
+            engine.onBackStarted(backEvent)
+        }
+
+        override fun onBackProgressed(backEvent: BackEvent) = engine.onBackProgressed(backEvent)
+
+        override fun onBackCancelled() {
+            engine.onBackCancelled()
+            ended(engine)
+        }
+
+        override fun onBackInvoked() {
+            engine.onBackInvoked()
+            ended(engine)
+        }
+    }
 
     /** The callbacks of one App's view, in the window only while the view is on screen. */
     private inner class App(private val view: View) : OnBackInvokedDispatcher {
         private val callbacks = LinkedHashMap<OnBackInvokedCallback, Int>()
-        private var registered = false
 
         override fun registerOnBackInvokedCallback(priority: Int, callback: OnBackInvokedCallback) {
-            withdraw()
-            callbacks.remove(callback)
             callbacks[callback] = priority
             if (this !in apps) apps += this
-            refresh()
+            this@BackOrder.refresh()
         }
 
         override fun unregisterOnBackInvokedCallback(callback: OnBackInvokedCallback) {
-            if (callbacks.remove(callback) == null) return
-            if (registered) window.unregisterOnBackInvokedCallback(callback)
-            if (callbacks.isEmpty()) {
-                registered = false
-                apps -= this
-            }
+            callbacks -= callback
+            if (callbacks.isEmpty()) apps -= this
+            leave(callback)
         }
 
         fun refresh() {
             if (!view.isOnScreen) return withdraw()
-            if (registered) return
-            registered = true
-            for ((callback, priority) in callbacks) window.registerOnBackInvokedCallback(priority, callback)
+            for ((callback, priority) in callbacks) if (callback !in entered) enter(priority, callback)
         }
 
-        fun withdraw() {
-            if (!registered) return
-            registered = false
-            callbacks.keys.forEach(window::unregisterOnBackInvokedCallback)
-        }
+        fun withdraw() = callbacks.keys.forEach(::leave)
     }
 }

@@ -6,6 +6,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.annotation.RequiresApi
@@ -25,7 +27,23 @@ class ShellRootTest {
     /** Asks for back as an engine's view does: from the window it finds, while attached. */
     private class Engine(context: Context, private val name: String, private val asked: MutableList<String>) :
         FrameLayout(context) {
-        private val callback = OnBackInvokedCallback { asked += name }
+        /** The preview the engine draws of the page below, as the gesture starts. */
+        var preview: () -> Unit = {}
+
+        private val callback: OnBackInvokedCallback =
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) OnBackInvokedCallback { asked += name }
+            else
+                object : OnBackAnimationCallback {
+                    override fun onBackStarted(backEvent: BackEvent) = preview()
+
+                    override fun onBackInvoked() {
+                        asked += name
+                    }
+
+                    override fun onBackCancelled() {
+                        asked += "$name cancelled"
+                    }
+                }
         private var dispatcher: OnBackInvokedDispatcher? = null
 
         fun want(back: Boolean) {
@@ -72,6 +90,9 @@ class ShellRootTest {
             assertEquals("platform", back { section.visibility = View.GONE })
             assertEquals("platform", back { app.want(false); app.want(true) })
             assertEquals("app", back { section.visibility = View.VISIBLE })
+            // The platform UI's page over the App, whose back previews the App: the page still goes, then the App's own.
+            assertEquals("platform", back { section.visibility = View.GONE; platform.preview = { section.visibility = View.VISIBLE } })
+            assertEquals("app", back())
             assertEquals("platform", back { app.want(false) })
         }
     }
