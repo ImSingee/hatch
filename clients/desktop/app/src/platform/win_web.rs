@@ -28,7 +28,7 @@ use webview2_com::{
     LaunchingExternalUriSchemeEventHandler, MoveFocusRequestedEventHandler,
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
     NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
-    ScriptDialogOpeningEventHandler, take_pwstr,
+    ScriptDialogOpeningEventHandler, WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::DirectComposition::IDCompositionVisual2;
@@ -177,6 +177,9 @@ pub struct WebApp {
     /// The dialog the page waits on.
     question: Question,
     surface: RefCell<WebSurface>,
+    /// The addresses refused in [`Self::navigates`] that WebView2 has not
+    /// asked for yet.
+    refused: RefCell<Vec<String>>,
     page: String,
     /// The sign-in's address and form.
     sign_in: (String, String),
@@ -206,6 +209,7 @@ impl WebApp {
                 &start.target,
                 &start.handoff,
             )),
+            refused: RefCell::default(),
             session: start.session,
             name: start.name,
             question: Question::default(),
@@ -644,6 +648,12 @@ impl WebApp {
                 this.navigates(&args, false)?;
             }
         });
+        let environment = view.environment.clone();
+        let requests = hear!(WebResourceRequestedEventHandler, |this, _s, args| {
+            if let Some(args) = args {
+                this.requests(&environment, &args)?;
+            }
+        });
         let frames = hear!(FrameCreatedEventHandler, |this, _s, args| {
             if let Some(args) = args {
                 // SAFETY: a WebView2 call on the event's live arguments.
@@ -751,6 +761,13 @@ impl WebApp {
         let web = &view.web;
         // SAFETY: WebView2 calls on the live view.
         unsafe {
+            web.cast::<ICoreWebView2_22>()?
+                .AddWebResourceRequestedFilterWithRequestSourceKinds(
+                    w!("*"),
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
+                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+                )?;
+            web.add_WebResourceRequested(&requests, &mut token)?;
             web.add_NavigationStarting(&top, &mut token)?;
             web.add_FrameNavigationStarting(&frame, &mut token)?;
             web.add_NavigationCompleted(&completed, &mut token)?;
@@ -805,7 +822,7 @@ impl WebApp {
             if shows.get() && navigation_type(&args) == NavigationType::Click {
                 // SAFETY: a WebView2 call on the event's live arguments.
                 let url = text(|out| unsafe { args.Uri(out) })?;
-                // `navigates` hears of the same load, and cancels it.
+                // `navigates` hears of the same load, and refuses it.
                 let decision = app
                     .surface
                     .borrow()
@@ -834,7 +851,11 @@ impl WebApp {
         }
     }
 
-    /// The page, or a frame in it, is about to load an address.
+    /// The page, or a frame in it, is about to load an address. WebView2
+    /// asks for one even while it hears that the load is cancelled, and that
+    /// empties a frame. So a refused address is answered in
+    /// [`Self::requests`], and what is cancelled here is only what cannot
+    /// empty anything or is asked of no one.
     fn navigates(
         &self,
         args: &ICoreWebView2NavigationStartingEventArgs,
@@ -866,15 +887,48 @@ impl WebApp {
                 surface.ready,
             )
         };
+        // One load at a time goes to an address: the last word counts.
+        self.refused.borrow_mut().retain(|refused| *refused != url);
         if self.act(decision) {
             return Ok(());
         }
-        // SAFETY: as above.
-        unsafe { args.SetCancel(true)? };
+        let asks = url.starts_with("http:") || url.starts_with("https:");
+        if asks {
+            self.refused.borrow_mut().push(url);
+        }
+        if top || !asks {
+            // SAFETY: as above.
+            unsafe { args.SetCancel(true)? };
+        }
         if top && redirected && !ready {
             self.failed("The instance answered with another page than the App's.");
         }
         Ok(())
+    }
+
+    /// WebView2 is about to ask for a document. One that was refused gets
+    /// the answer that leaves a page as it is, and no one is asked.
+    fn requests(
+        &self,
+        environment: &ICoreWebView2Environment,
+        args: &ICoreWebView2WebResourceRequestedEventArgs,
+    ) -> WinResult<()> {
+        // SAFETY: WebView2 calls on the event's live arguments.
+        let url = unsafe {
+            let request = args.Request()?;
+            text(|out| request.Uri(out))?
+        };
+        let mut refused = self.refused.borrow_mut();
+        let Some(at) = refused.iter().position(|refused| *refused == url) else {
+            return Ok(());
+        };
+        refused.swap_remove(at);
+        // SAFETY: as above, with strings that live through the calls.
+        unsafe {
+            let nothing =
+                environment.CreateWebResourceResponse(None, 204, w!("No Content"), w!(""))?;
+            args.SetResponse(&nothing)
+        }
     }
 
     /// A load of the page ended.

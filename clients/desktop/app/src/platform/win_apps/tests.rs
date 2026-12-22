@@ -315,9 +315,9 @@ fn the_runner_starts_shows_and_stops_both_kinds() {
         );
         let (tell, web) = started();
         runner.start_web(instance.start("?platform=windows"), tell);
-        for rx in [native, web] {
+        for (kind, rx) in [("native", native), ("web", web)] {
             let mut result = None;
-            until("the App starts", || {
+            until(&format!("the {kind} App starts"), || {
                 result = rx.try_recv().ok();
                 result.is_some()
             });

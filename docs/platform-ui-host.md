@@ -687,9 +687,10 @@ quitting. `<input type="file">` opens the system's panel on the window
 On Windows a `web` App gets a WebView2 in an InPrivate profile of its own,
 which is deleted when the session ends (what stays of WebView2's files,
 because a browser still held them, goes at a later launch), and loads its page
-with `platform=windows`. WebView2 shows what an address answers before the
-host can look at it, so a page that asks to go to an address of the instance
-that may be a file (`/api/app/`) stays, and nothing loads. A form sent with
+with `platform=windows`. An address that does not load is asked of no one, and
+the page or the frame stays as it is. WebView2 shows what an address answers
+before the host can look at it, so one of the instance that may be a file
+(`/api/app/`) does not load either. A form sent with
 GET counts as a followed link, and so does any address a frame that already
 shows something goes to within seconds of a click. A page may ask the user to read the clipboard;
 its other permission requests are denied. Its downloads are not saved yet. Its
