@@ -62,8 +62,10 @@ mkdir -p "$out"
 archive="$out/Hatch-$version-macos-$arch.tar.gz"
 COPYFILE_DISABLE=1 tar -czf "$archive" -C "$work" "$(basename "$app")"
 
-# What update-manifest reads of an NSH app: this one has no nsh.json.
+# What update-manifest reads of an NSH app, which this one is not: its
+# nsh.json, beside an entry module it only looks for.
 mkdir "$work/entry"
+touch "$work/entry/App.tsx"
 python3 -I - "$id" "$version" > "$work/entry/nsh.json" <<'PY'
 import json, os, sys
 server = os.environ["HATCH_CENTRAL_SERVER_URL"].rstrip("/")
