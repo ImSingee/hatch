@@ -928,7 +928,7 @@
     },
     {
       "name": "the critical ones come first",
-      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoibTAiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTEiLCJzZXZlcml0eSI6ImxhdGVyIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJtMiIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6Im0zIiwic2V2ZXJpdHkiOiJpbXBvcnRhbnQiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6Im00Iiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTUiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTYiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTciLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTgiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTkiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfV19\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"8Jo+QnGu2TKM4xucmf5d5EuWyjecfnJqBDh9hgfDw/IHpdqZ082fZXdPDBdoWQTQuYz8fyOy6BufwGlCCeyiDg==\"}]}",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoibTAiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTEiLCJzZXZlcml0eSI6ImxhdGVyIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9LHsiaWQiOiJtMiIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6Im0zIiwic2V2ZXJpdHkiOiJpbXBvcnRhbnQiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH0seyJpZCI6Im00Iiwic2V2ZXJpdHkiOiJjcml0aWNhbCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTUiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTYiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTciLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTgiLCJzZXZlcml0eSI6ImltcG9ydGFudCIsInRpdGxlIjp7ImVuIjoiVXBkYXRlIEhhdGNoIG5vdyIsInpoLUNOIjoi6K+356uL5Y2z5pu05pawIEhhdGNoIn0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoibTkiLCJzZXZlcml0eSI6ImNyaXRpY2FsIiwidGl0bGUiOnsiZW4iOiJVcGRhdGUgSGF0Y2ggbm93IiwiemgtQ04iOiLor7fnq4vljbPmm7TmlrAgSGF0Y2gifSwiYm9keSI6eyJlbiI6IlRoaXMgdmVyc2lvbiBoYXMgKiphIHByb2JsZW0qKi4iLCJ6aC1DTiI6Iui/meS4queJiOacrCoq5pyJ6Zeu6aKYKirjgIIifSwiYWN0aW9ucyI6W3sibGFiZWwiOnsiZW4iOiJHZXQgdGhlIHVwZGF0ZSIsInpoLUNOIjoi6I635Y+W5pu05pawIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"4e1QCWZxC3DJeQ6tt0jaiUzugduVyFY46zS10H8FGb8590AYxkr+/HQGLmOyqJh7TTLZiI1u57JkIIvj+0wYAA==\"}]}",
       "now": 1797897600000,
       "newest": null,
       "accepted": {
@@ -958,6 +958,27 @@
           },
           {
             "id": "m4",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          },
+          {
+            "id": "m9",
             "severity": "critical",
             "title": {
               "en": "Update Hatch now",
@@ -1063,27 +1084,6 @@
           },
           {
             "id": "m6",
-            "severity": "important",
-            "title": {
-              "en": "Update Hatch now",
-              "zh-CN": "请立即更新 Hatch"
-            },
-            "body": {
-              "en": "This version has **a problem**.",
-              "zh-CN": "这个版本**有问题**。"
-            },
-            "actions": [
-              {
-                "label": {
-                  "en": "Get the update",
-                  "zh-CN": "获取更新"
-                },
-                "url": "https://example.com/update"
-              }
-            ]
-          },
-          {
-            "id": "m7",
             "severity": "important",
             "title": {
               "en": "Update Hatch now",

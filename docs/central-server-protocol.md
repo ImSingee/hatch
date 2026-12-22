@@ -128,7 +128,7 @@ an announcement, so the server can add to version 1.
 | `issued_at`     | When the server made this payload. It never goes back for a client: see "Never older".                                                                                                                                               |
 | `expires_at`    | Until when the payload may be shown at all, offline too: from then on a client shows none of its announcements, whatever their `ends_at`. The server signs again, with a new `ETag`, well before it; 30 days is a sensible lifetime. |
 | `poll_after_s`  | How long to wait before the next request. A client holds it between 60 and 86,400 seconds.                                                                                                                                           |
-| `announcements` | In the server's order. A client shows the `critical` ones first, each severity in that order, and of those that show now the first 8.                                                                                                |
+| `announcements` | In the server's order. Of those that show now, a client puts the `critical` ones first, each severity in that order, and then shows the first 8.                                                                                     |
 
 Of an announcement:
 
@@ -141,9 +141,9 @@ Of an announcement:
 | `starts_at`, `ends_at` | It shows from `starts_at` until just before `ends_at`. Both are required: every announcement ends.                                                                                                                                                                                                                              |
 
 A client leaves out an announcement that breaks a rule, and an action that
-breaks one, and shows the rest: one mistake never hides the others. (The payload is signed, so this is the
-server's mistake or a newer format, not an attack.) Without its `en` text, an
-announcement is left out.
+breaks one, and shows the rest: one mistake never hides the others. (The payload
+is signed, so this is the server's mistake or a newer format, not an attack.)
+Without its `en` text, an announcement is left out.
 
 Markdown is GitHub flavoured, without raw HTML; an image reads as a link. A
 link in a body opens under the same rule as an action: `http` and `https`

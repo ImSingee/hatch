@@ -441,17 +441,24 @@ accept('more than a client shows', announcing(...NINE), {
 });
 {
   // Critical ones first, each severity in the server's order; an unknown
-  // severity is no more than important. Then the first eight.
-  const severities = 'important,later,critical,important,critical';
-  const mixed = [...severities.split(','), ...Array(5).fill('important')].map(
-    (severity: string, at) => ({ ...ANNOUNCEMENT, id: `m${at}`, severity }),
-  );
+  // severity is no more than important. Only then the first eight: the
+  // last one shows, though eight come before it.
+  const critical = [2, 4, 9];
+  const mixed = Array.from({ length: 10 }, (_, at) => ({
+    ...ANNOUNCEMENT,
+    id: `m${at}`,
+    severity: critical.includes(at)
+      ? 'critical'
+      : at === 1
+        ? 'later'
+        : 'important',
+  }));
   const show = (at: number) => ({
     ...shown(mixed[at] as typeof ANNOUNCEMENT),
-    severity: at === 2 || at === 4 ? 'critical' : 'important',
+    severity: critical.includes(at) ? 'critical' : 'important',
   });
   accept('the critical ones come first', announcing(...mixed), {
-    shown: [2, 4, 0, 1, 3, 5, 6, 7].map(show),
+    shown: [2, 4, 9, 0, 1, 3, 5, 6].map(show),
   });
 }
 accept(
