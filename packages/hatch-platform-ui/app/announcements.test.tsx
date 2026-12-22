@@ -130,6 +130,41 @@ test('shows in the picker, opens its text and web links only, and goes when the 
   expect(app.shows('text:On 1 March.')).toBe(false);
 });
 
+test('says so when no host is there to open a link', async () => {
+  let asked = 0;
+  let fail = () => {};
+  const app = await start('picker', {
+    host: {
+      handlers: {
+        ...host('picker')?.handlers,
+        // Never answers; the second time once an announcement is there.
+        'hatch.host.session.get': () => {
+          if (++asked === 1) throw new Error('no');
+          return new Promise((_, reject) => {
+            fail = () => reject(new Error('no'));
+          });
+        },
+      },
+    },
+  });
+  // Neither resolves before the host has answered.
+  const retried = app.press('label:Try again');
+  const until = async (done: () => boolean) => {
+    while (!done()) await new Promise((next) => setTimeout(next, 5));
+  };
+  await until(() => asked === 2);
+  const sent = app.host.send(CHANGED, { announcements: [SECURITY] });
+  await until(() => app.shows('label:Update Hatch now'));
+  fail();
+  await Promise.all([retried, sent]);
+  await app.waitFor('text:Could not start');
+  await app.press('label:Update Hatch now');
+  await app.waitFor('text:Get the update');
+  await app.press('text:Get the update');
+  await app.waitFor('text:Could not open the link');
+  expect(opened(app)).toEqual([]);
+});
+
 // A page that reached under the strip would lose its top there on iOS: in a
 // native navigation stack the inset is only what still overlaps the page.
 test('starts the page below the strip, which has covered the inset', async () => {
@@ -329,6 +364,10 @@ test('draws every body the protocol allows, or its source, and never nothing', a
       shows: 'last();',
     },
     'the largest body': { body: `Top ${'a'.repeat(16_380)}`, shows: 'Top aaa' },
+    'code in a footnote': {
+      body: 'Read this[^n].\n\n[^n]: Note.\n\n    ```\n    Keep this warning.\n    ```',
+      shows: 'Keep this warning.',
+    },
     // Nothing of these can be drawn: their source shows.
     'quotes nested past drawing': {
       body: `${'>'.repeat(9_000)} Deep`,

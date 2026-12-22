@@ -234,6 +234,9 @@ const NEWER: ContentNode = {
   ],
 };
 
+/** Markdown that NSH's reader fails on. */
+const UNREADABLE = '- <!-- old\n1. Update now';
+
 function App() {
   const params = host.available() ? host.params : {};
   const id = typeof params.example === 'string' ? params.example : '';
@@ -307,6 +310,17 @@ function App() {
               tree={document.content as ContentNode}
               onLinkPress={(href) => submitted.set(`link ${href}`)}
             />
+          ) : null}
+          {id === 'unreadable' ? (
+            <>
+              <Card.Card>
+                <Card.Title>Written in TSX</Card.Title>
+                <Card.Markdown>{UNREADABLE}</Card.Markdown>
+              </Card.Card>
+              <Card.CardMarkup
+                source={`<Card><Title>Written as markup</Title><Markdown><![CDATA[${UNREADABLE}]]></Markdown></Card>`}
+              />
+            </>
           ) : null}
           {id === 'newer' ? <Card.ContentTree tree={NEWER} /> : null}
           {id === 'reply' ? (

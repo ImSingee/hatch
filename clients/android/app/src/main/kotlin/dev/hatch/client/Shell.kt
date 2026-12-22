@@ -332,7 +332,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         main.post { waitingAlert.show(screen?.takeUnless { it.isFinishing }) { build(it).show() } }
     }
 
-    /** The system's back: the platform UI's own first (a dialog, a page), else the app goes to the background. */
+    /** The system's back that no engine took by itself (see `ShellRoot`): the platform UI's own, else false and the app goes to the background. */
     fun back(): Boolean = engine?.view?.handleBack() == true
 
     /** The screen's configuration changed; the activity keeps its engine through it. */

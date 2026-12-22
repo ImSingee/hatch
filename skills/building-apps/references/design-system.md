@@ -1097,7 +1097,7 @@ An overview: key figures, then cards of detail.
 
 #### mount
 
-Starts the App: renders `app` into the shell, follows the shell's theme, keeps the shell's title on the shown page's and hosts toasts. Call it once, in `app/main.tsx`. A host that shows one of the App's widgets starts the same bundle with `host.params.surface` set to `widget:<id>`: `mount` then renders that widget instead of `app`, never the App around it.
+Starts the App: renders `app` into the shell, follows the shell's theme, keeps the shell's title on the shown page's and hosts toasts. Call it once, in `app/main.tsx`. An App with translations (`nsh/i18n`) shows in the user's language also where the device's tag names a script the App's does not (`zh-Hans-CN` finds `zh-CN`), until the App sets one (`setLocale`). A host that shows one of the App's widgets starts the same bundle with `host.params.surface` set to `widget:<id>`: `mount` then renders that widget instead of `app`, never the App around it.
 
 `mount(app: Component): () => void`
 

@@ -1462,6 +1462,39 @@
       }
     },
     {
+      "name": "left out: one with a title of two lines, by U+0085",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZcKFbm93In0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoia2VwdCIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"K1GSW/2+jZ3GVvupyY/4w48wnalGT+YdY737pUfQm7H78DFK7HNmLd5iJpTnaS8L4ZtT6gmqAYYxfNzjHDEKAw==\"}]}",
+      "now": 1797897600000,
+      "newest": null,
+      "accepted": {
+        "issued_at": 1797894000000,
+        "poll_after_s": 21600,
+        "shown": [
+          {
+            "id": "kept",
+            "severity": "critical",
+            "title": {
+              "en": "Update Hatch now",
+              "zh-CN": "请立即更新 Hatch"
+            },
+            "body": {
+              "en": "This version has **a problem**.",
+              "zh-CN": "这个版本**有问题**。"
+            },
+            "actions": [
+              {
+                "label": {
+                  "en": "Get the update",
+                  "zh-CN": "获取更新"
+                },
+                "url": "https://example.com/update"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "left out: one whose title is too long in bytes",
       "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSIsInpoLUNOIjoi5pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu05pu0In0sImJvZHkiOnsiZW4iOiJUaGlzIHZlcnNpb24gaGFzICoqYSBwcm9ibGVtKiouIiwiemgtQ04iOiLov5nkuKrniYjmnKwqKuaciemXrumimCoq44CCIn0sImFjdGlvbnMiOlt7ImxhYmVsIjp7ImVuIjoiR2V0IHRoZSB1cGRhdGUiLCJ6aC1DTiI6IuiOt+WPluabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9XSwic3RhcnRzX2F0IjoxNzk3ODExMjAwMDAwLCJlbmRzX2F0IjoxNzk3OTg0MDAwMDAwfSx7ImlkIjoia2VwdCIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJlbiI6IkdldCB0aGUgdXBkYXRlIiwiemgtQ04iOiLojrflj5bmm7TmlrAifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifV0sInN0YXJ0c19hdCI6MTc5NzgxMTIwMDAwMCwiZW5kc19hdCI6MTc5Nzk4NDAwMDAwMH1dfQ==\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"U2qE24+CnJz5v96423L0anrkBkw9C7pTdmnABOYw6OobAgaDB121G84islVlwnzY7+WN7fUAx8akv9Qk7utlBA==\"}]}",
       "now": 1797897600000,
@@ -1895,7 +1928,7 @@
     },
     {
       "name": "an action whose label is no text is left out, and only three show",
-      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJ6aC1DTiI6IuabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9LHsibGFiZWwiOnsiZW4iOiJ4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4In0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn0seyJsYWJlbCI6IlVwZGF0ZSIsInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn0sImh0dHBzOi8vZXhhbXBsZS5jb20iLHsibGFiZWwiOnsiZW4iOiIxIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn0seyJsYWJlbCI6eyJlbiI6IjIifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifSx7ImxhYmVsIjp7ImVuIjoiMyJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9LHsibGFiZWwiOnsiZW4iOiI0In0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"wA2DWrHT3aEzVSsjRm0IWW6o+IE+9yO7zdV9h+8pMafcyf4k0GF4AMhNrwQTGOpngLdFfRbkeYgSFrQBB+5QBA==\"}]}",
+      "body": "{\"payload\":\"eyJ2IjoxLCJjbGllbnQiOiJpb3MiLCJpc3N1ZWRfYXQiOjE3OTc4OTQwMDAwMDAsImV4cGlyZXNfYXQiOjE4MDA0ODk2MDAwMDAsInBvbGxfYWZ0ZXJfcyI6MjE2MDAsImFubm91bmNlbWVudHMiOlt7ImlkIjoic2VjdXJpdHktMSIsInNldmVyaXR5IjoiY3JpdGljYWwiLCJ0aXRsZSI6eyJlbiI6IlVwZGF0ZSBIYXRjaCBub3ciLCJ6aC1DTiI6Iuivt+eri+WNs+abtOaWsCBIYXRjaCJ9LCJib2R5Ijp7ImVuIjoiVGhpcyB2ZXJzaW9uIGhhcyAqKmEgcHJvYmxlbSoqLiIsInpoLUNOIjoi6L+Z5Liq54mI5pysKirmnInpl67popgqKuOAgiJ9LCJhY3Rpb25zIjpbeyJsYWJlbCI6eyJ6aC1DTiI6IuabtOaWsCJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9LHsibGFiZWwiOnsiZW4iOiJ4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4In0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn0seyJsYWJlbCI6IlVwZGF0ZSIsInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn0seyJsYWJlbCI6eyJlbiI6IlVwZGF0ZcKFbm93In0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn0sImh0dHBzOi8vZXhhbXBsZS5jb20iLHsibGFiZWwiOnsiZW4iOiIxIn0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn0seyJsYWJlbCI6eyJlbiI6IjIifSwidXJsIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS91cGRhdGUifSx7ImxhYmVsIjp7ImVuIjoiMyJ9LCJ1cmwiOiJodHRwczovL2V4YW1wbGUuY29tL3VwZGF0ZSJ9LHsibGFiZWwiOnsiZW4iOiI0In0sInVybCI6Imh0dHBzOi8vZXhhbXBsZS5jb20vdXBkYXRlIn1dLCJzdGFydHNfYXQiOjE3OTc4MTEyMDAwMDAsImVuZHNfYXQiOjE3OTc5ODQwMDAwMDB9XX0=\",\"signatures\":[{\"key\":\"06a5291b8d345843\",\"sig\":\"LJaJG1JZpGsOMazPI38CnjlzrkYyjHyq13CQZxaugD8wjsoOr4FWhmMLNlaqnH/9ffhACJmTAiZ5Fk1xT+txBw==\"}]}",
       "now": 1797897600000,
       "newest": null,
       "accepted": {

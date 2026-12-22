@@ -28,7 +28,7 @@ export type LanguageState = {
 
 export function createLanguage(
   ctx: Pick<Ctx, 'instance' | 'host'>,
-  /** Shows the UI in the language (`setLocale`); `null` follows the
+  /** Shows the UI in the language (`showLanguage`); `null` follows the
    * device. */
   apply: (language: Language | null) => void,
 ): LanguageState {

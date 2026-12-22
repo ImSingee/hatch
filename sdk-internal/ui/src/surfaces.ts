@@ -5,13 +5,15 @@
  * harness) applies the theme a shell would send (`applyHostTheme`), and how
  * a shell UI that splits its surface gives each part its pane
  * (`PaneLayout`, `currentPane`), puts something above a list page's list
- * (`ListTopContext`), draws Markdown outside a card (`MarkdownDocument`)
+ * (`ListTopContext`), shows the language its user picked
+ * (`showLanguage`), draws Markdown outside a card (`MarkdownDocument`)
  * and lets a button's label take several lines (`WrapLabelsContext`). Not for App source.
  */
 export { applyHostTheme, registerWidgets, startSurfaces } from './core/mount';
 export type { WidgetSurfaceHost } from './core/mount';
 export { windowSides } from './core/corner';
 export { currentPane } from './core/env';
+export { showLanguage } from './core/language';
 export { WrapLabelsContext } from './core/overlay';
 export { ListTopContext } from './core/list-top';
 export type { ListTop } from './core/list-top';

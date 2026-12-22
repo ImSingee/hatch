@@ -486,6 +486,11 @@ const broken: Record<string, unknown> = {
     ...ANNOUNCEMENT,
     title: { en: 'Update\nnow' },
   },
+  // A control character past ASCII: a line break to some renderers.
+  'one with a title of two lines, by U+0085': {
+    ...ANNOUNCEMENT,
+    title: { en: 'Update\u0085now' },
+  },
   // 134 characters of three bytes each.
   'one whose title is too long in bytes': {
     ...ANNOUNCEMENT,
@@ -572,6 +577,7 @@ accept(
       { ...action, label: { 'zh-CN': '更新' } },
       { ...action, label: { en: 'x'.repeat(121) } },
       { ...action, label: 'Update' },
+      { ...action, label: { en: 'Update\u0085now' } },
       'https://example.com',
       ...['1', '2', '3', '4'].map((en) => ({ ...action, label: { en } })),
     ],
