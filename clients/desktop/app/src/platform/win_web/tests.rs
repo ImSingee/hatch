@@ -121,13 +121,13 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
     );
 }
 
-type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
+pub(crate) type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
 
 pub(crate) fn folder() -> PathBuf {
     std::env::temp_dir().join(format!("hatch-web-test-{}", std::process::id()))
 }
 
-fn open(start: WebStart) -> (Rc<WebApp>, Outcome) {
+pub(crate) fn open(start: WebStart) -> (Rc<WebApp>, Outcome) {
     let outcome = Outcome::default();
     let set = outcome.clone();
     let session = start.session.clone();

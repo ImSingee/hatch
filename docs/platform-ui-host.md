@@ -634,7 +634,7 @@ App's view on to a page its policy refuses, and when a start has not finished
 within 60 seconds; what the runner made is stopped. A page that asks to go
 straight to a refused place while it loads stays, and the App opens.
 
-On macOS the desktop host lists `links` to a signed-in engine: a web App's
+The desktop host lists `links` to a signed-in engine: a web App's
 `hatch:` links, and `hatch-next-dev:` links the system hands a development
 app (`hatch:` itself still belongs to the Tauri app). It follows the iOS
 host's rules for another instance, one without a session and the one open
@@ -644,7 +644,9 @@ link shows, a link that needs another dialog is ignored. `hatch://` alone,
 with which the browser's approval page brings the app back, opens nothing
 signed out and takes no waiting link's place. When the picker takes an
 instance's place, a link still waiting for that instance's engine is
-dropped. On Windows it lists no `links` yet.
+dropped. Windows starts a process of its own for each link; that one hands
+the link to the copy that runs with the same data, or becomes that copy when
+none does.
 
 A `native` App's package opens in the instance's one NSH trust store, verified
 outside the lock that store's writes take. The host asks for an instance's trust

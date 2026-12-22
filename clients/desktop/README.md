@@ -52,6 +52,14 @@ scheme: name the one that opens a link.
 open -a "clients/desktop/target/bundle/Hatch Next (dev).app" 'hatch-next-dev://agent'
 ```
 
+On Windows there is no bundle: a script registers the scheme for the debug
+build (`-Remove` undoes it).
+
+```powershell
+clients\desktop\scripts\register-links-windows.ps1
+Start-Process 'hatch-next-dev://agent'
+```
+
 Checks, as CI runs them (`.github/workflows/desktop-host.yml`, on macOS and
 Windows):
 
@@ -160,10 +168,12 @@ smaller heap (32 MB, an App has 96 MB) and its own storage under `.widgets/`
 beside the Apps'. Up to 12 run at once, counted apart from the Apps; one more
 is refused, and none is ended to make room. They run while the Desk shows.
 
-On macOS it opens `hatch:` links (`link.open`): those a web App's page
+It opens `hatch:` links (`link.open`): those a web App's page
 follows, and those the system hands the app. A link for another instance the
 device is signed in to asks before it switches; one for an instance without
-a session says so. Windows registers no scheme and lists no `links` yet.
+a session says so. Windows hands a link to a new process, which passes it to
+the copy that runs with the same data and ends; a second start without a link
+only brings that window to the front.
 
 On macOS downloads (`url.open` with `download`, and what a web App's page
 starts) are written under `downloads/` in the app's data, which each launch
@@ -179,7 +189,9 @@ yet.
 The macOS menu shows the instance's sections (`⌘1` Desk, `⌘2` Agent, `⌘3` All
 Apps, `⌘4` Notifications, `⌘,` Settings), switches instance, signs out and opens the instance on the web; without a signed-in
 instance those are disabled. Closing the window (`⌘W`) hides it and the app
-goes on, as the Tauri app does: `⌘0` or the Dock shows it again.
+goes on, as the Tauri app does: `⌘0` or the Dock shows it again. On Windows the
+same commands are in the window's own menu (its icon, or Alt+Space) with
+`Ctrl+1` to `Ctrl+4` and `Ctrl+,`, and closing the window quits.
 
 Not yet: the capabilities of `hatch.native.*`, announcements, and
 an installer.

@@ -3,7 +3,7 @@
 //! pictures of the screen. All of it runs on one thread, one test at a
 //! time, as the app has one UI thread and the machine one mouse.
 
-use super::{on_main, win, win_apps};
+use super::{on_main, win, win_apps, win_menu};
 use nsh_engine::{Bundle, HostChannel};
 use nsh_platform_windows::{AppOptions, AppView};
 use serde_json::Value;
@@ -24,15 +24,14 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSE_EVENT_FLAGS,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
-    VIRTUAL_KEY,
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+    MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT,
+    SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, GetClientRect, HWND_TOPMOST, IsWindow, MSG,
+    CreateWindowExW, DestroyWindow, GetClientRect, HWND_TOPMOST, IsWindow, MSG,
     MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, SW_SHOW, SetCursorPos,
-    SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, WS_EX_TOPMOST, WS_POPUP,
-    WS_VISIBLE,
+    SetForegroundWindow, SetWindowPos, ShowWindow, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::w;
 
@@ -99,8 +98,7 @@ pub fn wait(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
         // SAFETY: the message loop of this thread.
         unsafe {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+                win_menu::dispatch(&msg);
             }
         }
         if done() {
@@ -374,13 +372,27 @@ pub fn mouse(flags: MOUSE_EVENT_FLAGS, data: i32) {
 }
 
 pub fn key(key: VIRTUAL_KEY) {
-    for flags in [Default::default(), KEYEVENTF_KEYUP] {
+    keys(&[(key, Default::default()), (key, KEYEVENTF_KEYUP)]);
+}
+
+/// Presses `key` while `held` is down.
+pub fn chord(held: VIRTUAL_KEY, key: VIRTUAL_KEY) {
+    keys(&[
+        (held, Default::default()),
+        (key, Default::default()),
+        (key, KEYEVENTF_KEYUP),
+        (held, KEYEVENTF_KEYUP),
+    ]);
+}
+
+fn keys(strokes: &[(VIRTUAL_KEY, KEYBD_EVENT_FLAGS)]) {
+    for (key, flags) in strokes {
         let input = INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 {
                 ki: KEYBDINPUT {
-                    wVk: key,
-                    dwFlags: flags,
+                    wVk: *key,
+                    dwFlags: *flags,
                     ..Default::default()
                 },
             },

@@ -3,7 +3,7 @@
 //! app is activated. Work for the UI thread is queued and the window is
 //! posted a message to run it.
 
-use super::{win_apps, win_links};
+use super::{win_apps, win_links, win_menu};
 use crate::builtin;
 use crate::shell::DesktopHost;
 use hatch_desktop_core::chunks;
@@ -35,13 +35,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, GetClientRect, GetMessageW, IDC_ARROW, IDOK, LoadCursorW, MB_DEFBUTTON2,
-    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MINMAXINFO, MSG,
-    MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW,
-    SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
-    TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COPYDATA,
-    WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO, WM_MOVE, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW,
-    WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
+    GetClientRect, GetMessageW, IDC_ARROW, IDOK, LoadCursorW, MB_DEFBUTTON2, MB_ICONERROR,
+    MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MINMAXINFO, MSG, MessageBoxW,
+    MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SW_SHOWNORMAL,
+    SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
+    WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_COPYDATA, WM_DESTROY,
+    WM_DPICHANGED, WM_GETMINMAXINFO, WM_INITMENU, WM_MOVE, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND,
+    WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
@@ -501,6 +501,11 @@ unsafe extern "system" fn main_proc(
             LRESULT(0)
         }
         WM_COPYDATA => LRESULT(win_links::received(lparam) as isize),
+        WM_INITMENU => {
+            win_menu::opens(hwnd);
+            LRESULT(0)
+        }
+        WM_COMMAND | WM_SYSCOMMAND if win_menu::chosen(wparam) => LRESULT(0),
         WM_CLOSE => {
             // SAFETY: our own window, on its thread.
             let _ = unsafe { DestroyWindow(hwnd) };
@@ -612,6 +617,12 @@ fn run_window(host: Arc<DesktopHost>) -> ExitCode {
         engine: None,
     }));
     MAIN.store(hwnd.0 as isize, Ordering::SeqCst);
+    let (does, takes) = (host.clone(), host.clone());
+    win_menu::serve(
+        hwnd,
+        move |command| does.menu(command),
+        move || takes.takes_menu(),
+    );
     let opener = host.clone();
     win_links::serve(
         host.shell().data(),
@@ -627,8 +638,7 @@ fn run_window(host: Arc<DesktopHost>) -> ExitCode {
         run_queued();
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+            win_menu::dispatch(&msg);
         }
     }
     ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))

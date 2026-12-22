@@ -69,6 +69,8 @@ mod win_dialog;
 #[cfg(windows)]
 mod win_links;
 #[cfg(windows)]
+mod win_menu;
+#[cfg(windows)]
 mod win_web;
 #[cfg(windows)]
 pub use win_apps::apps_runner;

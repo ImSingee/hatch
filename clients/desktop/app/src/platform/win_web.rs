@@ -10,6 +10,7 @@
 use super::main_hwnd;
 use super::win_apps::{Slot, ended, leave_app, open_link, origin, parked};
 use super::win_dialog::{self, Dialog};
+use super::win_menu;
 use hatch_desktop_core::apps::OpenFailure;
 use hatch_desktop_core::apps::sessions::{Ended, Started, WebStart};
 use hatch_desktop_core::apps::web::{
@@ -21,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    CreateCoreWebView2CompositionControllerCompletedHandler,
+    AcceleratorKeyPressedEventHandler, CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
     DownloadStartingEventHandler, FocusChangedEventHandler, FrameChildFrameCreatedEventHandler,
     FrameContentLoadingEventHandler, FrameCreatedEventHandler, FrameNavigationStartingEventHandler,
@@ -747,6 +748,20 @@ impl WebApp {
                 this.tab_out(reason);
             }
         });
+        let keys = hear!(AcceleratorKeyPressedEventHandler, |_this, _s, args| {
+            if let Some(args) = args {
+                let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+                let mut key = 0;
+                // SAFETY: WebView2 calls on the event's live arguments.
+                unsafe {
+                    args.KeyEventKind(&mut kind)?;
+                    args.VirtualKey(&mut key)?;
+                    if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && win_menu::pressed(key) {
+                        args.SetHandled(true)?;
+                    }
+                }
+            }
+        });
         let mut token = 0i64;
         let web = &view.web;
         // SAFETY: WebView2 calls on the live view.
@@ -766,6 +781,8 @@ impl WebApp {
             view.composition.add_CursorChanged(&cursor, &mut token)?;
             view.controller.add_GotFocus(&got, &mut token)?;
             view.controller.add_LostFocus(&lost, &mut token)?;
+            view.controller
+                .add_AcceleratorKeyPressed(&keys, &mut token)?;
             view.controller.add_MoveFocusRequested(&tab_out, &mut token)
         }
     }
