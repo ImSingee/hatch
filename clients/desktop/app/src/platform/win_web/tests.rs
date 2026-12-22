@@ -108,7 +108,7 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
         "/app/plants/embed/" => (
             "200 OK",
             "",
-            "<body style='margin:0;background:#00ff00'><input id=i style='position:fixed;left:20px;top:20px;width:200px'>",
+            "<body style='margin:0;background:#00ff00'><input id=i style='position:fixed;left:20px;top:20px;width:200px'><script>if(location.search=='?opens')open('https://example.com/a0')</script>",
         ),
         "/app/plants/embed/missing" => ("404 Not Found", "", "none"),
         "/app/plants/embed/away" => ("302 Found", "Location: /apps\r\n", ""),
@@ -257,13 +257,14 @@ fn a_web_app_stays_on_its_page() {
     on_ui(|| {
         let _desk = Desk::new();
         let instance = Instance::new();
-        let (app, _) = open(instance.start(""));
-        super::super::win_apps::attach("web", "v1");
         LEFT.take();
+        // Its script opens a window as it loads, with no click.
+        let (app, _) = open(instance.start("?opens"));
+        super::super::win_apps::attach("web", "v1");
         ENDED.take();
         let stays = |app: &WebApp| {
             pump(500);
-            let page = format!("\"{}/app/plants/embed/\"", instance.origin);
+            let page = format!("\"{}/app/plants/embed/?opens\"", instance.origin);
             assert_eq!(script(app, "location.href"), page);
         };
         script(&app, "location.href='https://example.com/a';0");
@@ -281,15 +282,36 @@ fn a_web_app_stays_on_its_page() {
         stays(&app);
         script(&app, "location.href='/api/app/plants/report';0");
         stays(&app);
-        // Only a click opens a window.
-        script(&app, "open('https://example.com/b');0");
-        stays(&app);
+        // What a script run from here does counts as the user's, as after a
+        // click: a window it opens is, a frame's own address is not.
+        assert!(LEFT.take().is_empty());
         script(
             &app,
             "const f=document.createElement('iframe');f.src='https://example.com/c';document.body.append(f);0",
         );
         stays(&app);
         assert!(LEFT.take().is_empty());
+        script(&app, "open('https://example.com/b');0");
+        until("the window opens outside", || {
+            LEFT.with_borrow(|l| !l.is_empty())
+        });
+        stays(&app);
+        assert_eq!(LEFT.take(), ["https://example.com/b"]);
+        // A link in a frame.
+        script(
+            &app,
+            "const g=document.createElement('iframe');g.srcdoc='<a href=https://example.com/d>d</a>';document.body.append(g);0",
+        );
+        let link = "g.contentDocument?.querySelector('a')";
+        until("the frame shows", || {
+            script(&app, &format!("!!{link}")) == "true"
+        });
+        script(&app, &format!("{link}.click();0"));
+        until("the link opens outside", || {
+            LEFT.with_borrow(|l| !l.is_empty())
+        });
+        stays(&app);
+        assert_eq!(LEFT.take(), ["https://example.com/d"]);
         assert_eq!(instance.asked("/apps") + instance.asked("/api/app/"), 0);
         assert!(ENDED.take().is_empty());
         // Its sign-in ended.

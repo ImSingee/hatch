@@ -23,11 +23,12 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
-    DownloadStartingEventHandler, FocusChangedEventHandler, LaunchingExternalUriSchemeEventHandler,
-    MoveFocusRequestedEventHandler, NavigationCompletedEventHandler,
-    NavigationStartingEventHandler, NewWindowRequestedEventHandler,
-    PermissionRequestedEventHandler, ProcessFailedEventHandler, ScriptDialogOpeningEventHandler,
-    take_pwstr,
+    DownloadStartingEventHandler, FocusChangedEventHandler, FrameContentLoadingEventHandler,
+    FrameCreatedEventHandler, FrameNavigationStartingEventHandler,
+    LaunchingExternalUriSchemeEventHandler, MoveFocusRequestedEventHandler,
+    NavigationCompletedEventHandler, NavigationStartingEventHandler,
+    NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
+    ScriptDialogOpeningEventHandler, take_pwstr,
 };
 use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::DirectComposition::IDCompositionVisual2;
@@ -643,6 +644,12 @@ impl WebApp {
                 this.navigates(&args, false)?;
             }
         });
+        let frames = hear!(FrameCreatedEventHandler, |this, _s, args| {
+            if let Some(args) = args {
+                // SAFETY: a WebView2 call on the event's live arguments.
+                this.follow(unsafe { args.Frame()? })?;
+            }
+        });
         let completed = hear!(NavigationCompletedEventHandler, |this, web, args| {
             if let (Some(web), Some(args)) = (web, args) {
                 this.navigated(&web, &args)?;
@@ -751,8 +758,9 @@ impl WebApp {
             web.add_ProcessFailed(&failed, &mut token)?;
             web.cast::<ICoreWebView2_18>()?
                 .add_LaunchingExternalUriScheme(&external, &mut token)?;
-            web.cast::<ICoreWebView2_4>()?
-                .add_DownloadStarting(&download, &mut token)?;
+            let web4 = web.cast::<ICoreWebView2_4>()?;
+            web4.add_DownloadStarting(&download, &mut token)?;
+            web4.add_FrameCreated(&frames, &mut token)?;
             view.composition.add_CursorChanged(&cursor, &mut token)?;
             view.controller.add_GotFocus(&got, &mut token)?;
             view.controller.add_LostFocus(&lost, &mut token)?;
@@ -775,6 +783,43 @@ impl WebApp {
         }
     }
 
+    /// Links followed in a frame of the page leave the app. For seconds after
+    /// a click WebView2 says of any load that the user began it, so those of
+    /// a frame that shows nothing yet are its own.
+    fn follow(&self, frame: ICoreWebView2Frame) -> WinResult<()> {
+        let shows = Rc::new(Cell::new(false));
+        let shown = shows.clone();
+        let loading = FrameContentLoadingEventHandler::create(Box::new(move |_, _| {
+            shown.set(true);
+            Ok(())
+        }));
+        let me = self.me.clone();
+        let starts = FrameNavigationStartingEventHandler::create(Box::new(move |_, args| {
+            let app = me.upgrade().filter(|app| !app.stopped.get());
+            let (Some(app), Some(args)) = (app, args) else {
+                return Ok(());
+            };
+            if shows.get() && navigation_type(&args) == NavigationType::Click {
+                // SAFETY: a WebView2 call on the event's live arguments.
+                let url = text(|out| unsafe { args.Uri(out) })?;
+                // `navigates` hears of the same load, and cancels it.
+                let decision = app
+                    .surface
+                    .borrow()
+                    .decide_load(&url, false, NavigationType::Click);
+                app.act(decision);
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        // SAFETY: WebView2 calls on the live frame.
+        unsafe {
+            let frame = frame.cast::<ICoreWebView2Frame2>()?;
+            frame.add_ContentLoading(&loading, &mut token)?;
+            frame.add_NavigationStarting(&starts, &mut token)
+        }
+    }
+
     /// The page, or a frame in it, is about to load an address.
     fn navigates(
         &self,
@@ -785,7 +830,11 @@ impl WebApp {
         let (url, kind, redirected) = unsafe {
             (
                 text(|out| args.Uri(out))?,
-                navigation_type(args),
+                match top {
+                    true => navigation_type(args),
+                    // [`WebApp::follow`] has the links.
+                    false => NavigationType::Other,
+                },
                 flag(|out| args.IsRedirected(out)),
             )
         };

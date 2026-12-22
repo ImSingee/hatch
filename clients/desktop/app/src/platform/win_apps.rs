@@ -46,15 +46,16 @@ use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, GetFocus, SetFocus};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DestroyWindow, GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW,
-    HCBT_SETFOCUS, IsChild, IsIconic, IsWindow, IsWindowVisible, LWA_ALPHA, SW_HIDE,
-    SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetLayeredWindowAttributes,
-    SetParent, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, WH_CBT,
-    WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCDESTROY, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE,
-    WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN,
-    WM_XBUTTONUP, WS_CHILD, WS_EX_LAYERED, WindowFromPoint,
+    CallNextHookEx, CreateWindowExW, DestroyWindow, GWL_EXSTYLE, GWL_STYLE, GetCursorPos,
+    GetWindowLongPtrW, HCBT_SETFOCUS, IsChild, IsIconic, IsWindow, IsWindowVisible, LWA_ALPHA,
+    SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
+    SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW,
+    ShowWindow, WH_CBT, WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NCDESTROY, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERUP,
+    WM_POINTERUPDATE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
+    WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED,
+    WindowFromPoint,
 };
 use windows::core::{BOOL, IUnknown, Interface, Result as WinResult, w};
 
@@ -1071,6 +1072,11 @@ fn route_input(engine: HWND) {
     // SAFETY: a window procedure and a hook of this thread, on this thread's
     // window; both live as long as the program.
     unsafe {
+        // As NSH draws a frame it validates its window, and without this
+        // style the windows in it too: an App that waits to be painted would
+        // lose that paint, and NSH asks for no other until it came.
+        let style = GetWindowLongPtrW(engine, GWL_STYLE);
+        SetWindowLongPtrW(engine, GWL_STYLE, style | WS_CLIPCHILDREN.0 as isize);
         if !SetWindowSubclass(engine, Some(engine_proc), SUBCLASS, 0).as_bool() {
             log::error!("hatch: Apps get no input");
         }
