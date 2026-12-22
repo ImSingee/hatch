@@ -5,9 +5,13 @@
 #   HATCH_CENTRAL_SERVER_URL=<origin> HATCH_UPDATE_PUBLIC_KEY=<key> \
 #     clients/desktop/scripts/package-update-macos.sh --key <file.secret> \
 #     [--profile <name>] [--previous <archive>] [--notes <file>] [--out <dir>]
+#     [--rotate]
 #
-# The key pair is `nsh keygen`'s: the public one goes in the app, the secret
-# one signs the manifest and never leaves the machine that releases. Publish
+# The key pair is `nsh keygen`'s, made once: the public one goes in the app,
+# the secret one signs the manifest and never leaves the machine that
+# releases. --key's public half is read from the `.pub` beside it, and must be
+# HATCH_UPDATE_PUBLIC_KEY; with --rotate it must not be: the installed apps
+# trust --key, and the app they get trusts the new one. Publish
 # everything in the output directory at <origin>/v1/updates/desktop/, the
 # manifest and its signature last. The version is clients/desktop/Cargo.toml's
 # (`pnpm release:set-version`). --previous is the archive of the release
@@ -18,9 +22,15 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 key=
 out="$here/target/update"
+rotate=false
 bundle_args=()
 manifest_args=()
 while [ $# -gt 0 ]; do
+  if [ "$1" = --rotate ]; then
+    rotate=true
+    shift
+    continue
+  fi
   case "$1" in
     --key) key="${2-}" ;;
     --profile) bundle_args+=(--profile "${2-}") ;;
@@ -41,6 +51,21 @@ if [ -z "${HATCH_CENTRAL_SERVER_URL-}" ] || [ -z "${HATCH_UPDATE_PUBLIC_KEY-}" ]
   echo "set HATCH_CENTRAL_SERVER_URL and HATCH_UPDATE_PUBLIC_KEY" >&2
   exit 2
 fi
+signer="${key%.secret}.pub"
+if [ "$signer" = "$key.pub" ] || [ ! -f "$signer" ]; then
+  echo "--key names a .secret with its .pub beside it" >&2
+  exit 2
+fi
+signer="$(cat "$signer")"
+if [ "$signer" = "$HATCH_UPDATE_PUBLIC_KEY" ]; then
+  same=true
+else
+  same=false
+fi
+if [ "$same" = "$rotate" ]; then
+  echo "without --rotate, HATCH_UPDATE_PUBLIC_KEY is --key's public key; with it, the next one" >&2
+  exit 2
+fi
 
 # The release the crates pin, as scripts/build-platform-ui.ts finds it.
 nsh="${HATCH_DESKTOP_NSH_BIN-}"
@@ -55,8 +80,13 @@ app="$("$here/scripts/bundle-macos.sh" --release --out "$work" ${bundle_args[@]+
 info="$app/Contents/Info.plist"
 id="$(plutil -extract CFBundleIdentifier raw "$info")"
 version="$(plutil -extract CFBundleShortVersionString raw "$info")"
-arch="$(uname -m)"
-[ "$arch" = arm64 ] && arch=aarch64
+# The executable's own, which CARGO_BUILD_TARGET may choose.
+arch="$(lipo -archs "$app/Contents/MacOS/hatch-desktop")"
+case "$arch" in
+  arm64) arch=aarch64 ;;
+  x86_64) ;;
+  *) echo "one architecture per archive, not: $arch" >&2; exit 1 ;;
+esac
 
 mkdir -p "$out"
 archive="$out/Hatch-$version-macos-$arch.tar.gz"
@@ -66,7 +96,7 @@ COPYFILE_DISABLE=1 tar -czf "$archive" -C "$work" "$(basename "$app")"
 # nsh.json, beside an entry module it only looks for.
 mkdir "$work/entry"
 touch "$work/entry/App.tsx"
-python3 -I - "$id" "$version" > "$work/entry/nsh.json" <<'PY'
+python3 -I - "$id" "$version" "$signer" > "$work/entry/nsh.json" <<'PY'
 import json, os, sys
 server = os.environ["HATCH_CENTRAL_SERVER_URL"].rstrip("/")
 print(json.dumps({
@@ -75,7 +105,7 @@ print(json.dumps({
     "version": sys.argv[2],
     "updater": {
         "url": server + "/v1/updates/desktop/latest.json",
-        "publicKey": os.environ["HATCH_UPDATE_PUBLIC_KEY"],
+        "publicKey": sys.argv[3],
     },
 }))
 PY

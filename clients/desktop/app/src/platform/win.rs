@@ -190,6 +190,11 @@ pub fn installation() -> Option<hatch_desktop_core::updates::Installation> {
     None
 }
 
+/// Only an update restarts the app.
+pub fn start_again(_executable: &std::path::Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 /// A debug build (`cargo run`). Windows has no app bundle to tell a
 /// development copy by, and the released app is a release build; a release
 /// build run from the repository needs `HATCH_DESKTOP_PROFILE` to keep off

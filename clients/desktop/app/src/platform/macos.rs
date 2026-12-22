@@ -29,8 +29,10 @@ use nsh_platform_macos::objc2_foundation::{
 use nsh_platform_macos::{AppOptions, AppView};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
-use std::path::PathBuf;
-use std::process::ExitCode;
+use std::io::ErrorKind;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -103,6 +105,29 @@ pub fn installation() -> Option<Installation> {
         return None;
     }
     Installation::directory(&root, &executable)
+}
+
+/// As `nsh_core::restart::spawn_after_exit` does it, which starts only the
+/// path this process ran from: an update may have given the app its own
+/// name back.
+pub fn start_again(executable: &Path) -> std::io::Result<()> {
+    // <app>/Contents/MacOS/<executable>
+    let app = executable.ancestors().nth(3).ok_or(ErrorKind::NotFound)?;
+    // At most ten seconds, should this process hang as it exits.
+    let wait = "i=0; while kill -0 \"$0\" 2>/dev/null && [ $i -lt 100 ]; \
+                do sleep 0.1; i=$((i+1)); done; exec /usr/bin/open -n \"$@\"";
+    Command::new("/bin/sh")
+        .args(["-c", wait, &std::process::id().to_string()])
+        .arg(app)
+        .arg("--args")
+        .args(std::env::args_os().skip(1))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // A Ctrl+C meant for this process does not stop the wait.
+        .process_group(0)
+        .spawn()
+        .map(drop)
 }
 
 /// The id of the app bundle the binary runs from; `None` for a bare binary

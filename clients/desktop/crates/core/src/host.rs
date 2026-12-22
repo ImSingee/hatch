@@ -16,7 +16,7 @@ mod updates;
 pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
-pub use updates::UpdateItem;
+pub use updates::{Ending, UpdateItem};
 
 use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
 use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Runner};

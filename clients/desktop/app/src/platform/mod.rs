@@ -13,6 +13,8 @@
 //! - `bundle_id()`: the id of the app bundle the binary runs from, if any.
 //! - `installation()`: what an update of the app replaces (`None`: the app
 //!   cannot be updated).
+//! - `start_again(executable)`: opens the app `executable` is in, with this
+//!   run's arguments, once this process exited: the last call of a run.
 //! - `development_run()`: whether this is a development run (`cargo run`),
 //!   which never takes the released app's data and credentials.
 //! - `open_url(url)`: hands a URL to the system.

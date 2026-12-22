@@ -182,14 +182,17 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         Box::new(move || {
             // Tasks still under way may write the list: they end before the
             // lock goes, and the lock before its directory (Windows removes
-            // no open file).
+            // no open file). It also keeps the next process, which clears
+            // what an update left, from starting before the update is done.
             runtime.shutdown_timeout(Duration::from_secs(1));
+            let program = std::env::current_exe();
+            let ending = updated.finish_update();
             drop(lock);
-            // While the path is still this build's: a restart starts what
-            // is there by then.
-            nsh_core::restart::remember_program();
-            if updated.finish_update()
-                && let Err(e) = nsh_core::restart::spawn_after_exit()
+            if ending.restart
+                && let Err(e) = ending
+                    .updated
+                    .map_or(program, Ok)
+                    .and_then(|program| platform::start_again(&program))
             {
                 log::error!("hatch: the app does not start again: {e}");
             }

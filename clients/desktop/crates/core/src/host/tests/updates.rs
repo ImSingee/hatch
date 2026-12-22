@@ -161,7 +161,10 @@ fn an_update_installs_after_a_yes_and_restarts_after_another() {
     assert!(!fixture.shell.0.lock().unwrap().quit);
     fixture.answer(true);
     fixture.wait_until("the app to quit", |f| f.shell.0.lock().unwrap().quit);
-    assert!(fixture.host.finish_update(), "it starts again");
+    let ending = fixture.host.finish_update();
+    assert!(ending.restart, "it starts again");
+    let program = released.dir.path().join("Hatch/bin/hatch.exe");
+    assert_eq!(ending.updated, Some(program));
     assert_eq!(released.installed(), "2.0.0");
     // The archive is gone, and nothing is left beside the app.
     let mut left: Vec<_> = std::fs::read_dir(released.dir.path())
@@ -189,7 +192,7 @@ fn an_update_the_user_does_not_restart_for_installs_as_they_quit() {
     });
     assert!(!fixture.dialog(3).sudden);
     assert!(!fixture.shell.0.lock().unwrap().quit);
-    assert!(!fixture.host.finish_update(), "it does not start again");
+    assert!(!fixture.host.finish_update().restart, "it starts again");
     assert_eq!(released.installed(), "2.0.0");
 }
 
@@ -274,7 +277,7 @@ fn what_is_not_signed_or_not_whole_does_not_install() {
     released.offer(SECRET, "1.0.0", Vec::new());
     fixture.host.update_pressed();
     assert_eq!(fixture.dialog(4).title, "Hatch is up to date");
-    assert!(!fixture.host.finish_update());
+    assert_eq!(fixture.host.finish_update().updated, None);
     assert_eq!(released.installed(), "1.0.0");
 }
 
@@ -332,6 +335,9 @@ fn an_update_that_did_not_take_the_apps_place_is_told_at_the_next_start() {
     assert_eq!(released.installed(), "1.0.0");
     drop(fixture);
 
+    // The app quits before the user saw it, having put off another version.
+    released.start().dialog(1);
+    released.updates().put_off("3.0.0", now_ms());
     let next = released.start();
     assert_eq!(next.dialog(1).title, "Could not update Hatch");
     next.answer(true);
@@ -358,4 +364,32 @@ fn an_app_built_without_a_server_has_no_updates() {
     assert!(without("http://updates.example.com", PUBLIC).is_err());
     let fixture = fixture();
     assert_eq!(fixture.host.update_item(), None);
+}
+
+#[test]
+fn a_check_without_an_answer_is_tried_again_soon() {
+    let released = released();
+    released.offer(OTHER_SECRET, "2.0.0", Vec::new());
+    let mut updates = released.updates();
+    updates.timing.tick = Duration::from_millis(50);
+    let fixture = fixture_unlaunched(|_| {});
+    fixture.host.serve_updates(updates);
+    // The user's check is under way as the app's own comes, and fails.
+    fixture.host.update_pressed();
+    fixture.host.launch();
+    assert_eq!(fixture.dialog(1).title, "Could not check for updates");
+    released.offer(SECRET, "2.0.0", Vec::new());
+    fixture.answer(true);
+    assert_eq!(fixture.dialog(2).title, "Hatch 2.0.0 is available");
+}
+
+#[test]
+fn what_an_earlier_run_left_goes_before_an_update_can_come() {
+    let released = released();
+    let left = released.dir.path().join("kept/files");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("archive"), "part of it").unwrap();
+    let fixture = fixture_unlaunched(|_| {});
+    fixture.host.serve_updates(released.updates());
+    assert!(!left.exists());
 }

@@ -211,17 +211,20 @@ from a read-only copy because it was never moved after its download) asks to
 be moved to the Applications folder. Every update is a new ad hoc signature,
 so macOS asks once more for the saved sessions.
 
-To release, set the version (`pnpm release:set-version`) and pack the app
-with the secret key; publish the directory it prints at
+To release, set the version (`pnpm release:set-version <version>`) and pack
+the app with the secret key; publish the directory it prints at
 `<server>/v1/updates/desktop/`, the manifest and its signature last:
 
 ```bash
-nsh keygen hatch-updates
 HATCH_CENTRAL_SERVER_URL=https://central.example.com \
 HATCH_UPDATE_PUBLIC_KEY="$(cat hatch-updates.pub)" \
   clients/desktop/scripts/package-update-macos.sh --key hatch-updates.secret \
   --previous Hatch-1.0.0-macos-aarch64.tar.gz --notes notes.txt
 ```
 
-An app keeps the key it was built with: a new pair reaches only the apps that
-took an update signed with the old one and built with the new.
+The key pair is made once, before the first release
+(`nsh keygen hatch-updates`), and kept: an app takes only updates signed with
+the key it was built with. To replace the pair, build one release with the
+new public key and sign it with the old secret one (`--rotate`); from the
+next release on use the new pair alone. An app that skipped that release
+takes no later one, so leave it time.

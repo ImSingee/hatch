@@ -351,10 +351,9 @@ impl Updates {
     }
 
     pub fn put_off(&self, version: &str, now_ms: u64) {
-        self.remember(Memory {
-            put_off: Some((version.to_owned(), now_ms)),
-            failed: None,
-        });
+        let mut memory = self.memory();
+        memory.put_off = Some((version.to_owned(), now_ms));
+        self.remember(memory);
     }
 
     /// Keeps why an update did not take the app's place, for the next run
@@ -366,12 +365,17 @@ impl Updates {
         });
     }
 
-    /// Why the update of the last run failed, once.
-    pub fn take_failure(&self) -> Option<String> {
+    /// Why the update of an earlier run failed, until
+    /// [`Self::forget_failure`].
+    pub fn failure(&self) -> Option<String> {
+        self.memory().failed
+    }
+
+    /// The user was told.
+    pub fn forget_failure(&self) {
         let mut memory = self.memory();
-        let failed = memory.failed.take()?;
+        memory.failed = None;
         self.remember(memory);
-        Some(failed)
     }
 
     fn memory(&self) -> Memory {

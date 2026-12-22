@@ -5,6 +5,7 @@
 
 use super::{Host, Question, Shell, State, now_ms};
 use crate::updates::{Offer, Staged, Updates};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -33,8 +34,20 @@ enum Step {
 #[derive(Default)]
 pub(super) struct Update {
     step: Step,
+    /// When the server last answered, whoever asked.
+    answered: Option<SystemTime>,
     /// The app quits to start again.
     restart: bool,
+}
+
+/// How the app ends ([`Host::finish_update`]).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Ending {
+    /// The user agreed to a restart.
+    pub restart: bool,
+    /// The executable of the version now in place, if an update took it:
+    /// an app the user renamed has its own name again.
+    pub updated: Option<PathBuf>,
 }
 
 /// The menu's item about updates.
@@ -82,6 +95,8 @@ impl<S: Shell> Host<S> {
     /// Offers the app's updates from now on: set once, before
     /// [`Self::launch`]. Without it the host asks no server.
     pub fn serve_updates(&self, updates: Updates) {
+        // Before anyone can ask for an update, whose files these would be.
+        updates.clear();
         let _ = self.updates.set(Arc::new(updates));
     }
 
@@ -124,41 +139,43 @@ impl<S: Shell> Host<S> {
         };
         let host = self.clone();
         self.runtime.spawn(async move {
-            let clearing = updates.clone();
-            let _ = tokio::task::spawn_blocking(move || clearing.clear()).await;
             tokio::time::sleep(updates.timing.first).await;
-            if let Some(why) = updates.take_failure() {
+            if let Some(why) = updates.failure() {
                 host.update_failed(&why).await;
+                // Only now: the app may quit before the dialog could show.
+                updates.forget_failure();
             }
-            let mut answered: Option<SystemTime> = None;
             loop {
+                let answered = host.state().update.answered;
                 // A clock set back counts as time passed.
                 let due = answered.is_none_or(|at| {
                     at.elapsed()
                         .map_or(true, |past| past >= updates.timing.every)
                 });
-                if due && host.look_for_update(false).await {
-                    answered = Some(SystemTime::now());
+                if due {
+                    host.look_for_update(false).await;
                 }
                 tokio::time::sleep(updates.timing.tick).await;
             }
         });
     }
 
-    /// Whether the server answered. `asked`: the user asked for it, so they
-    /// hear of any outcome.
-    async fn look_for_update(self: &Arc<Self>, asked: bool) -> bool {
+    /// `asked`: the user asked for it, so they hear of any outcome.
+    async fn look_for_update(self: &Arc<Self>, asked: bool) {
         let Some(updates) = self.updates.get().cloned() else {
-            return true;
+            return;
         };
         {
             let update = &mut self.state().update;
             if !matches!(update.step, Step::Idle) {
-                return true;
+                return;
             }
             update.step = Step::Checking;
         }
         let found = updates.check().await;
+        if found.is_ok() {
+            self.state().update.answered = Some(SystemTime::now());
+        }
         let offer = match found {
             Ok(Some(offer)) if asked || updates.is_due(&offer.version, now_ms()) => offer,
             found => {
@@ -179,7 +196,7 @@ impl<S: Shell> Host<S> {
                     self.ask_in_turn(Question::tell(title.into(), message))
                         .await;
                 }
-                return found.is_ok();
+                return;
             }
         };
         log::info!("hatch: {} is available", offer.version);
@@ -197,10 +214,9 @@ impl<S: Shell> Host<S> {
         if !agreed {
             updates.put_off(&offer.version, now_ms());
             self.step(Step::Idle);
-            return true;
+            return;
         }
         self.download_update(&updates, offer).await;
-        true
     }
 
     async fn download_update(self: &Arc<Self>, updates: &Arc<Updates>, offer: Offer) {
@@ -275,18 +291,25 @@ impl<S: Shell> Host<S> {
         .await;
     }
 
-    /// Puts the update that is ready in the app's place, as the app quits;
-    /// whether the app then starts again. Called once, when nothing of the
-    /// host runs any more.
-    pub fn finish_update(&self) -> bool {
+    /// Puts the update that is ready in the app's place, as the app quits.
+    /// Called once, when nothing of the host runs any more, and while no
+    /// other process of this profile can start.
+    pub fn finish_update(&self) -> Ending {
         let update = std::mem::take(&mut self.state().update);
-        if let (Step::Ready { staged, .. }, Some(updates)) = (update.step, self.updates.get())
-            && let Err(e) = staged.finish()
-        {
-            log::warn!("hatch: the update was not put in place: {e}");
-            updates.failed(e.to_string());
+        let mut updated = None;
+        if let (Step::Ready { staged, .. }, Some(updates)) = (update.step, self.updates.get()) {
+            match staged.finish() {
+                Ok(executable) => updated = Some(executable),
+                Err(e) => {
+                    log::warn!("hatch: the update was not put in place: {e}");
+                    updates.failed(e.to_string());
+                }
+            }
         }
-        update.restart
+        Ending {
+            restart: update.restart,
+            updated,
+        }
     }
 
     fn step(&self, step: Step) {
