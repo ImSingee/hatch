@@ -45,7 +45,7 @@ import {
 } from '@hatch/ui';
 import type { JSX } from 'nsh';
 import { LANGUAGES } from '../core/account';
-import { readOrder } from '../core/read-order';
+import { oneAtATime } from '../core/promises';
 import type {
   AccountUser,
   Language,
@@ -220,36 +220,34 @@ function Overview(props: {
       if (!isCancelled(error)) failed?.(error);
     });
 
-  const accountReads = readOrder();
-  const avatarReads = readOrder();
-  const modeReads = readOrder();
-  const readMode = () => {
-    const read = modeReads.begin();
+  // Each read one at a time, so the later answer is the one that stays.
+  const readAccount = oneAtATime(() =>
+    settle(instance.account(controller.signal), account.set),
+  );
+  const readAvatar = oneAtATime(() =>
+    settle(instance.userAvatar(ctx.user.id, controller.signal), avatar.set),
+  );
+  /** Counts the user's own picks: a read is older than any since it began. */
+  const modePicks = signal(0);
+  const readMode = oneAtATime(() => {
+    const before = untracked(modePicks);
     modeFailed.set(null);
-    void settle(
+    return settle(
       instance.messageMode(controller.signal),
       (next) => {
-        if (!read.take()) return;
-        mode.set(next);
-        modeFailed.set(null);
+        if (untracked(modePicks) === before) mode.set(next);
       },
       (error) => {
-        if (read.isLast()) modeFailed.set(error);
+        if (untracked(modePicks) === before) modeFailed.set(error);
       },
     );
-  };
+  });
   const readTheme = () => props.theme.read();
   /** What Settings on the web changes too. */
   const readAll = () => {
-    const accountRead = accountReads.begin();
-    void settle(instance.account(controller.signal), (next) => {
-      if (accountRead.take()) account.set(next);
-    });
-    const avatarRead = avatarReads.begin();
-    void settle(instance.userAvatar(ctx.user.id, controller.signal), (next) => {
-      if (avatarRead.take()) avatar.set(next);
-    });
-    readMode();
+    void readAccount();
+    void readAvatar();
+    void readMode();
     readTheme();
   };
   readAll();
@@ -287,9 +285,8 @@ function Overview(props: {
     saving.set(true);
     try {
       const saved = await instance.setMessageMode(next, controller.signal);
-      modeReads.changed();
+      modePicks.set(modePicks() + 1);
       mode.set(saved);
-      modeFailed.set(null);
       picking.set(null);
     } catch (error) {
       if (!isCancelled(error))
@@ -479,7 +476,7 @@ function Overview(props: {
               <RetryNote
                 title={t('me.messageModeReadFailed')}
                 description={errorText(error())}
-                onRetry={readMode}
+                onRetry={() => void readMode()}
               />
             )}
           </If>
