@@ -40,6 +40,7 @@ import {
   readWindowChanged,
 } from './contract';
 import type {
+  PageOpenRequest,
   AppsAttachRequest,
   AppsCloseRequest,
   HelloRequest,
@@ -119,6 +120,17 @@ export async function connectHost(): Promise<HostApi> {
               }),
             );
           },
+          openPage:
+            can('pages') && can('apps.attach')
+              ? async (path) => {
+                  const request: PageOpenRequest = { surface: 'page', path };
+                  return readAppsOpen(
+                    await host.call(HOST_CALLS.appsOpen, request, {
+                      timeout: APP_OPEN_TIMEOUT_MS,
+                    }),
+                  );
+                }
+              : null,
           attach: can('apps.attach')
             ? async (sessionId, viewId) =>
                 readAppsAttach(

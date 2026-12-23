@@ -33,7 +33,12 @@ import {
   untracked,
   windowSize,
 } from 'nsh';
-import { PaneLayout, showLanguage, windowSides } from '@hatch/ui/surfaces';
+import {
+  OverPage,
+  PaneLayout,
+  showLanguage,
+  windowSides,
+} from '@hatch/ui/surfaces';
 import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
 import { linkNotOpened } from '../core/errors';
@@ -58,6 +63,8 @@ import { Me } from './Me';
 import type { Ctx } from './context';
 import { Notifications } from './Notifications';
 import { createNotifications } from './notifications-state';
+import { createPages } from './pages-state';
+import { WebPage } from './WebPage';
 import { createModels, pickedModelKey } from './models-state';
 
 type State =
@@ -119,10 +126,15 @@ function Signed(props: {
   // Signed out, or another user or instance: what is still in flight here
   // ends, and nothing more is sent.
   cleanup(() => instance.dispose());
+  /** The web page over the sections (1.10). */
+  const pages = createPages(host, instance);
+  cleanup(pages.dispose);
   const ctx: Ctx = {
     host,
     instance,
     user: session.user,
+    openUrl: pages.openUrl,
+    onPageLeft: pages.onLeft,
     token: props.token,
     models: createModels(
       instance,
@@ -138,6 +150,14 @@ function Signed(props: {
   const language = createLanguage(ctx, props.showIn);
   void language.load();
   cleanup(language.dispose);
+  // Settings on the web changes the first two, an App's Manage the Apps.
+  cleanup(
+    pages.onLeft(() => {
+      host.themeChanged?.();
+      void language.load();
+      void apps.made()?.state.refresh();
+    }),
+  );
   void notifications.reload();
   void notifications.refreshRead();
   cleanup(notifications.follow());
@@ -150,6 +170,7 @@ function Signed(props: {
   /** The App another screen asked to open, for the Apps screen. */
   const request = signal<(AppTarget & { at: number }) | null>(null);
   const openApp = (target: AppTarget) => {
+    pages.leave();
     // A new `at` each time, so the same App asked for again opens again.
     request.set({ ...target, at: ++asks.last });
     section.set('apps');
@@ -166,6 +187,7 @@ function Signed(props: {
   if (host.push)
     cleanup(
       host.push.onOpened((event) => {
+        pages.leave();
         pushOpened.set(event);
         section.set('notifications');
       }),
@@ -186,6 +208,8 @@ function Signed(props: {
       host.links.onOpen((event) => {
         const target = linkTarget(event.path, session.origin);
         const at = ++asks.last;
+        // A web page gives way to the screen, or the page, a link names.
+        if (target) pages.leave();
         switch (target?.kind) {
           case undefined:
             console.warn('platform-ui: a link names no page this UI opens');
@@ -220,7 +244,7 @@ function Signed(props: {
             section.set('me');
             return;
           case 'url':
-            host.openUrl(target.url).catch((error: unknown) => {
+            pages.openUrl(target.url).catch((error: unknown) => {
               console.warn(
                 `platform-ui: a link did not open: ${String(error)}`,
               );
@@ -321,81 +345,87 @@ function Signed(props: {
         appShown={() => section() === 'apps' && appShown()}
         beside={() => split() !== null}
       >
-        <AppShell
-          title={t('app.name')}
-          value={section()}
-          onChange={(id) => section.set(id)}
-          sections={[
-            {
-              id: 'desk',
-              label: t('desk.title'),
-              icon: IconDashboard,
-              content: () => (
-                <Desk
-                  ctx={ctx}
-                  openApp={openApp}
-                  opening={dashboardOpening}
-                  onOpening={() => dashboardOpening.set(null)}
-                />
-              ),
-            },
-            {
-              id: 'agent',
-              label: t('agent.title'),
-              icon: IconMessages,
-              content: () => (
-                <Agent
-                  ctx={ctx}
-                  opening={chatOpening}
-                  onOpening={() => chatOpening.set(null)}
-                />
-              ),
-            },
-            {
-              id: 'apps',
-              label: t('apps.title'),
-              icon: IconApps,
-              content: () => (
-                <Apps
-                  ctx={ctx}
-                  apps={appsOf}
-                  beside={beside}
-                  onAppShown={(shown) => appShown.set(shown)}
-                  request={request}
-                  details={appDetails}
-                  onDetails={() => appDetails.set(null)}
-                />
-              ),
-            },
-            {
-              id: 'notifications',
-              label: t('notifications.title'),
-              icon: IconBell,
-              // The count every device shares; more than 99 shows as 99+.
-              badge:
-                unread() > 99
-                  ? '99+'
-                  : unread() > 0
-                    ? String(unread())
-                    : undefined,
-              content: () => (
-                <Notifications
-                  ctx={ctx}
-                  state={notifications}
-                  openApp={openApp}
-                  opening={pushOpened}
-                  onOpening={() => pushOpened.set(null)}
-                />
-              ),
-            },
-            {
-              id: 'me',
-              label: t('me.title'),
-              icon: IconUser,
-              content: () => <Me ctx={ctx} language={language} />,
-            },
-          ]}
-        />
+        <OverPage
+          open={() => pages.page() !== null}
+          onBack={pages.leave}
+          page={() => <WebPage apps={host.apps} state={pages} />}
+        >
+          <AppShell
+            title={t('app.name')}
+            value={section()}
+            onChange={(id) => section.set(id)}
+            sections={[
+              {
+                id: 'desk',
+                label: t('desk.title'),
+                icon: IconDashboard,
+                content: () => (
+                  <Desk
+                    ctx={ctx}
+                    openApp={openApp}
+                    opening={dashboardOpening}
+                    onOpening={() => dashboardOpening.set(null)}
+                  />
+                ),
+              },
+              {
+                id: 'agent',
+                label: t('agent.title'),
+                icon: IconMessages,
+                content: () => (
+                  <Agent
+                    ctx={ctx}
+                    opening={chatOpening}
+                    onOpening={() => chatOpening.set(null)}
+                  />
+                ),
+              },
+              {
+                id: 'apps',
+                label: t('apps.title'),
+                icon: IconApps,
+                content: () => (
+                  <Apps
+                    ctx={ctx}
+                    apps={appsOf}
+                    beside={beside}
+                    onAppShown={(shown) => appShown.set(shown)}
+                    request={request}
+                    details={appDetails}
+                    onDetails={() => appDetails.set(null)}
+                  />
+                ),
+              },
+              {
+                id: 'notifications',
+                label: t('notifications.title'),
+                icon: IconBell,
+                // The count every device shares; more than 99 shows as 99+.
+                badge:
+                  unread() > 99
+                    ? '99+'
+                    : unread() > 0
+                      ? String(unread())
+                      : undefined,
+                content: () => (
+                  <Notifications
+                    ctx={ctx}
+                    state={notifications}
+                    openApp={openApp}
+                    opening={pushOpened}
+                    onOpening={() => pushOpened.set(null)}
+                  />
+                ),
+              },
+              {
+                id: 'me',
+                label: t('me.title'),
+                icon: IconUser,
+                content: () => <Me ctx={ctx} language={language} />,
+              },
+            ]}
+          />
+        </OverPage>
       </BelowAnnouncements>
     </BesideLayout>
   );

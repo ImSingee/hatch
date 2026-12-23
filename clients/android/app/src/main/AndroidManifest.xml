@@ -6,11 +6,14 @@
     <!-- An instance on the local network (Android 17 asks the user). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
-    <!-- Sessions stay on this device: no backup, no transfer to another. -->
+    <!-- Sessions stay on this device: no backup, no transfer to another.
+         Back comes as a callback from Android 13 on, as `ShellRoot` orders
+         it; unasked, only Android 16 does so. -->
     <application
         android:name=".HatchApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="false"
         android:icon="@android:drawable/sym_def_app_icon"
         android:label="@string/app_name"

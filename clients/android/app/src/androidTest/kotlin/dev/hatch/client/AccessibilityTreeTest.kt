@@ -1,7 +1,10 @@
 package dev.hatch.client
 
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
@@ -13,9 +16,12 @@ import org.junit.runner.RunWith
  * What a screen reader finds in the platform UI's pages (`@hatch/ui`): NSH's
  * headless tests do not have the system's tree. The page is
  * `packages/hatch-platform-ui/app/dev/a11y-tree.tsx`, as in the iOS client's
- * `AccessibilityTreeTests`.
+ * `AccessibilityTreeTests`. Before Android 9 a node does not tell whether a
+ * screen reader takes it as one.
  */
 @RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = Build.VERSION_CODES.P)
+@RequiresApi(Build.VERSION_CODES.P)
 class AccessibilityTreeTest {
     /**
      * Every text and control of a page is in the tree, in order, in

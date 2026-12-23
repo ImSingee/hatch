@@ -396,6 +396,8 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
         }
         return { sessionId: id, presentation: 'external' };
       },
+      // Pages of the instance open in the browser too.
+      openPage: null,
       // Only widget sessions are embedded: an App opens in the browser.
       async attach(sessionId, viewId) {
         if (!live(sessionId)) return false;

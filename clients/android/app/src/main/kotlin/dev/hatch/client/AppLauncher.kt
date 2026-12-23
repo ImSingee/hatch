@@ -1,6 +1,8 @@
 package dev.hatch.client
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import com.longbridge.nsh.NshPackage
 import dev.hatch.app.core.AppDescription
@@ -45,6 +47,8 @@ class AppLauncher(
     private val unauthorized: () -> Unit,
     /** Opens a `hatch:` link in the app. */
     private val openLink: (String) -> Unit,
+    /** Asks the user for files with the system's picker ([ShellActivity.pickFiles]). */
+    private val pickFiles: (Intent, (List<Uri>?) -> Unit) -> Boolean,
 ) : AppSessionLauncher {
     private val source = InstanceAppSource(origin, token, transport, network)
 
@@ -60,6 +64,15 @@ class AppLauncher(
         } catch (failure: AppOpenFailure) {
             // The platform UI shows the code; the words (NSH's own, for a refused package) are kept for diagnosis.
             Log.i(TAG, "App ${request.appId} did not open: ${failure.code}: ${failure.message}")
+            throw failure
+        }
+
+    override suspend fun launchPage(path: String, events: AppSessionEvents): AppSessionRunner =
+        try {
+            signedIn(WebSurface.Scope.Pages, origin + path, events.end)
+        } catch (failure: AppOpenFailure) {
+            // Its path only: a query may hold what the user wrote.
+            Log.i(TAG, "page ${path.substringBefore('#').substringBefore('?')} did not open: ${failure.code}: ${failure.message}")
             throw failure
         }
 
@@ -127,6 +140,11 @@ class AppLauncher(
     private suspend fun web(app: AppDescription, route: String, end: (String) -> Unit): AppSessionRunner {
         val (target, page) =
             WebSurface.appPage(origin, app.slug, route) ?: throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "The App's address is not a plain one.")
+        return signedIn(WebSurface.Scope.App(target), page, end)
+    }
+
+    /** A WebView of its own on [page], signed in with a handoff of its own. */
+    private suspend fun signedIn(scope: WebSurface.Scope, page: String, end: (String) -> Unit): AppSessionRunner {
         // Without profiles of its own, the view would share its cookies with every other WebView of the app.
         if (!WebProfiles.supported) {
             throw AppOpenFailure(AppOpenFailure.UNSUPPORTED_RUNTIME, "This device's WebView cannot keep a web App's session apart.")
@@ -153,7 +171,7 @@ class AppLauncher(
                 answer["completionUrl"] as? String ?: "",
             ) ?: throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The sign-in handoff is invalid or expired.")
         currentCoroutineContext().ensureActive()
-        val runner = WebAppRunner(activity, origin, handoff, target, page, end, { WebAppRunner.openOutside(activity, it) }, openLink)
+        val runner = WebAppRunner(activity, origin, handoff, scope, page, end, { WebAppRunner.openOutside(activity, it) }, openLink, pickFiles)
         try {
             runner.start()
         } catch (error: Throwable) {

@@ -17,9 +17,11 @@ export function useInsideDeskShell() {
  * How a `DeskWindow` is framed. `desk`: a window floating on the desk.
  * `host`: the page fills a native window that brings its own frame (the macOS
  * app's sidebar layout), so it drops its radius, shadow, minimise and close,
- * and its title bar moves the native window.
+ * and its title bar moves the native window. `page`: the page alone inside a
+ * Hatch client, whose own back button leaves it (`PageShell`): like `host`,
+ * and its back arrow leads only to pages that show there too.
  */
-export type WindowFrame = 'desk' | 'host';
+export type WindowFrame = 'desk' | 'host' | 'page';
 
 const WindowFrameContext = createContext<WindowFrame>('desk');
 

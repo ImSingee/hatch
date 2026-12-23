@@ -41,11 +41,22 @@ public struct WebHandoff: Equatable, Sendable {
     }
 }
 
-/// What a web App's view does with a navigation: a port of the Mobile app's
-/// rules (`mobile/src/core/surface-navigation.ts`). A `hatch:` link the page
-/// follows opens in the app, never through the system and back; the
-/// instance's pages outside the App stay put.
+/// What the view of a web App, or of a page of the instance, does with a
+/// navigation. For an App: a port of the Mobile app's rules
+/// (`mobile/src/core/surface-navigation.ts`), which keep it on its own page.
+/// For a page: it may move between the instance's pages (`InstancePages`),
+/// and what the platform UI has a screen for opens there. A `hatch:` link
+/// either follows opens in the app, never through the system and back.
 public struct WebSurface: Sendable {
+    /// What the view is for.
+    public enum Scope: Equatable, Sendable {
+        /// A web App: the path it shows; a trailing slash covers everything
+        /// below.
+        case app(target: String)
+        /// The instance's own pages.
+        case pages
+    }
+
     public enum Decision: Equatable, Sendable {
         case load
         case block
@@ -56,6 +67,8 @@ public struct WebSurface: Sendable {
         case external(String)
         /// A `hatch:` link, which the app opens itself.
         case link(String)
+        /// A file the user asked a page for, which the view does not save.
+        case download
     }
 
     public enum NavigationType: Sendable {
@@ -68,20 +81,23 @@ public struct WebSurface: Sendable {
     static let documentSchemes: Set<String> = ["about", "blob", "data", "file", "javascript"]
 
     public let origin: String
-    /// The path the view shows; a trailing slash covers everything below.
-    public let target: String
+    public let scope: Scope
     public let ticket: String
     public let completionUrl: String
     /// The exact completion page loaded: the session cookie is stored.
     public var signedIn = false
-    /// The App's page finished loading.
+    /// The view's page finished loading.
     public var ready = false
-    /// The App's page is in the view, loaded or still loading.
+    /// The view's page is in the view, loaded or still loading.
     public private(set) var shown = false
 
     public init(origin: String, target: String, ticket: String, completionUrl: String) {
+        self.init(origin: origin, scope: .app(target: target), ticket: ticket, completionUrl: completionUrl)
+    }
+
+    public init(origin: String, scope: Scope, ticket: String, completionUrl: String) {
         self.origin = origin
-        self.target = target
+        self.scope = scope
         self.ticket = ticket
         self.completionUrl = completionUrl
     }
@@ -111,7 +127,8 @@ public struct WebSurface: Sendable {
         if value == "about:srcdoc" { return !isTopFrame ? .load : .block }
         let own = ownPath(value)
         if !isTopFrame {
-            if own != nil { return .load }
+            // The view of a page holds the user's session: no App runs in it.
+            if own != nil { return scope == .pages && InstancePages.isAppContent(value, origin: origin) ? .block : .load }
             // A link followed inside an embedded frame leaves the app; frames
             // that load on their own stay blocked.
             return type == .click ? leave(value) : .block
@@ -123,17 +140,35 @@ public struct WebSurface: Sendable {
         // the page is showing, so a page cannot send the person away while
         // it loads.
         let followed = type == .click || (type == .other && ready)
-        if let own {
-            if inTarget(own) { return .load }
-            if own == "/login" { return .expired }
-            return .block
+        let decision = decide(value)
+        switch decision {
+        case .load, .block, .expired: return decision
+        case .external, .link, .download: return followed ? decision : .block
         }
-        return followed ? leave(value) : .block
+    }
+
+    /// Where an address in the view's own window leads, once signed in.
+    private func decide(_ value: String) -> Decision {
+        switch scope {
+        case .app:
+            guard let own = ownPath(value) else { return leave(value) }
+            if inTarget(own) { return .load }
+            return own == "/login" ? .expired : .block
+        case .pages:
+            switch InstancePages.place(value, origin: origin) {
+            case .page: return .load
+            case .screen(let link): return .link(link)
+            case .signIn: return .expired
+            case .download: return .download
+            case .refused: return .block
+            case .elsewhere: return leave(value)
+            }
+        }
     }
 
     /// The view shows the document of `value` now (its load committed).
     public mutating func committed(_ value: String) {
-        if signedIn, let own = ownPath(value), inTarget(own) { shown = true }
+        if signedIn, isOwnPage(value) { shown = true }
     }
 
     /// What WebKit's error for a load of the view's page says.
@@ -166,23 +201,39 @@ public struct WebSurface: Sendable {
         decision == .block && isTopFrame && !shown
     }
 
-    /// A new window (`target="_blank"`, `window.open` on a tap) always
-    /// opens outside the app, even the App's own pages.
+    /// A new window (`target="_blank"`, `window.open` on a tap): an App's
+    /// always opens outside the app, even its own pages. The view of the
+    /// instance's pages has no other window, and the system browser no
+    /// session: another page takes the place of this one (`load`).
     public func decideNewWindow(_ value: String) -> Decision {
-        leave(value)
+        switch scope {
+        case .app: return leave(value)
+        case .pages: return signedIn ? decide(value) : .block
+        }
     }
 
     /// The view landed on `value` without a load request (the page's own
-    /// routing): whether it is still the App's page, and the sign-in page
-    /// when its session ended.
+    /// routing): whether it is still one of the view's pages, a `hatch:`
+    /// link when the platform UI has the screen for it, and the sign-in
+    /// page when its session ended.
     public func decideLanded(_ value: String) -> Decision {
-        guard signedIn, let own = ownPath(value), value != completionUrl else { return .load }
-        if inTarget(own) { return .load }
-        return own == "/login" ? .expired : .block
+        guard signedIn, ownPath(value) != nil, value != completionUrl else { return .load }
+        let decision = decide(value)
+        return decision == .download ? .block : decision
     }
 
-    public func inTarget(_ path: String) -> Bool {
-        path == target || (target.hasSuffix("/") && path.hasPrefix(target))
+    /// Whether `value` is a page the view is for: the App's, or one of the
+    /// instance's.
+    public func isOwnPage(_ value: String) -> Bool {
+        switch scope {
+        case .app: return ownPath(value).map(inTarget) ?? false
+        case .pages: return InstancePages.place(value, origin: origin) == .page
+        }
+    }
+
+    private func inTarget(_ path: String) -> Bool {
+        guard case .app(let target) = scope else { return false }
+        return path == target || (target.hasSuffix("/") && path.hasPrefix(target))
     }
 
     /// The path of `value` when it is on this instance and carries no
@@ -251,7 +302,7 @@ public struct WebSurface: Sendable {
 
     /// `host[:port]` of a web address as written, and whether it names a
     /// user.
-    private static func authority(_ value: String) -> (hostAndPort: String, credentials: Bool)? {
+    static func authority(_ value: String) -> (hostAndPort: String, credentials: Bool)? {
         guard let start = value.range(of: "://") else { return nil }
         let rest = value[start.upperBound...]
         let end = rest.firstIndex { "/?#\\".contains($0) } ?? rest.endIndex
@@ -302,7 +353,7 @@ public struct WebSurface: Sendable {
         return hasAsciiEscape(text) ? nil : text
     }
 
-    private static func decodeOnce(_ text: String) -> String {
+    static func decodeOnce(_ text: String) -> String {
         var out = ""
         var scalars = Array(text.unicodeScalars)[...]
         while let first = scalars.first {

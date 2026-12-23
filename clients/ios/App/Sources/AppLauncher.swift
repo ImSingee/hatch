@@ -71,6 +71,18 @@ final class AppLauncher: AppSessionLauncher {
         }
     }
 
+    func launchPage(_ path: String, events: AppSessionEvents) async throws -> AppSessionRunner {
+        do {
+            return try await signedIn(.pages, page: origin + path, end: events.end)
+        } catch let failure as AppOpenFailure {
+            // Its path only: a query may hold what the user wrote.
+            Self.log.notice(
+                "page \(path.prefix { $0 != "?" && $0 != "#" }, privacy: .public) did not open: \(failure.code, privacy: .public): \(failure.message, privacy: .public)"
+            )
+            throw failure
+        }
+    }
+
     private func start(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner {
         let app: AppDescription
         do {
@@ -135,6 +147,13 @@ final class AppLauncher: AppSessionLauncher {
         guard let page = WebSurface.appPage(origin: origin, slug: app.slug, route: route) else {
             throw AppOpenFailure(AppOpenFailure.notFound, "The App's address is not a plain one.")
         }
+        return try await signedIn(.app(target: page.target), page: page.address, end: end)
+    }
+
+    /// A web view of its own on `page`, signed in with a handoff of its own.
+    private func signedIn(_ scope: WebSurface.Scope, page: String, end: @escaping @MainActor (String) -> Void)
+        async throws -> AppSessionRunner
+    {
         let answer: [String: Any]
         do {
             answer = try await client.unary("hatch.platform.v1.AuthService", "CreateHandoff")
@@ -149,7 +168,7 @@ final class AppLauncher: AppSessionLauncher {
         else { throw AppOpenFailure(AppOpenFailure.packageUnavailable, "The sign-in handoff is invalid or expired.") }
         try Task.checkCancellation()
         let runner = WebAppRunner(
-            origin: origin, handoff: handoff, target: page.target, page: page.address, end: end,
+            origin: origin, handoff: handoff, scope: scope, page: page, end: end,
             openOutside: { UIApplication.shared.open($0) }, openLink: { [openLink] url in _ = openLink(url) })
         do {
             try await runner.start()

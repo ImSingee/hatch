@@ -22,19 +22,20 @@ validators are in `app/host/contract.ts`; keep the two in step.
 
 ## Layout
 
-| Path                        | What it is                                                                                                                                     |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app/main.tsx`              | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                                   |
-| `app/dev.tsx`               | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.                      |
-| `app/host/`                 | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                                             |
-| `app/core/`                 | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                               |
-| `app/screens/`              | `Root` (host and sign-in state, the sections), `Instances` (the picker), `Desk`, `Agent`, `Chat`, `Apps`, `AppDetails`, `Notifications`, `Me`. |
-| `locales/`                  | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                                   |
-| `scripts/prepare.ts`        | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored).                 |
-| `scripts/dev-sign-in.ts`    | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                                        |
-| `scripts/identity.ts`       | The package's NSH id and the version string that signs its host contract (see "The instance's package").                                       |
-| `announcement-vectors.json` | Answers of the central server signed with test keys, and what a host makes of each (`docs/central-server-protocol.md`).                        |
-| `origin-vectors.json`       | Addresses and the origin each names (or `null`), as `instanceOrigin` writes them; the UI's tests and every native host read them.              |
+| Path                        | What it is                                                                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `app/main.tsx`              | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                                                       |
+| `app/dev.tsx`               | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.                                          |
+| `app/host/`                 | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                                                                 |
+| `app/core/`                 | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                                                   |
+| `app/screens/`              | `Root` (host and sign-in state, the sections), `Instances` (the picker), `Desk`, `Agent`, `Chat`, `Apps`, `AppDetails`, `Notifications`, `Me`.                     |
+| `locales/`                  | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                                                       |
+| `scripts/prepare.ts`        | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored).                                     |
+| `scripts/dev-sign-in.ts`    | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                                                            |
+| `scripts/identity.ts`       | The package's NSH id and the version string that signs its host contract (see "The instance's package").                                                           |
+| `announcement-vectors.json` | Answers of the central server signed with test keys, and what a host makes of each (`docs/central-server-protocol.md`).                                            |
+| `page-vectors.json`         | Addresses of an instance and what each is to a page of it that shows inside the app (see "Pages of the instance"); the UI's tests and every native host read them. |
+| `origin-vectors.json`       | Addresses and the origin each names (or `null`), as `instanceOrigin` writes them; the UI's tests and every native host read them.                                  |
 
 The package is an NSH app root, not a pnpm workspace member. Each entry
 picks its host adapter, so the harness's credential code never reaches the
@@ -222,6 +223,11 @@ majors it serves and the optional calls it implements.
   server announces (below, marked 1.9). It adds no call, so a 1.8 host runs
   a 1.9 instance package; it lists no `announcements`, and the UI shows
   none.
+- **Minor 10** added the instance's web pages inside the app: the `pages`
+  capability and `apps.open`'s request `{ surface: 'page', path }`, with
+  which the host shows one signed in (below, marked 1.10). It adds a form of
+  a request and no call, so a 1.9 host runs a 1.10 instance package; it
+  lists no `pages`, and the UI opens those pages in the browser.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so a host that lacks one keeps
   working. A minor that adds a call name also adds it to the grant, so a
@@ -479,6 +485,105 @@ session it runs, and the UI never ends that session with a close it sent
 before.
 
 The UI listens for `hatch.host.apps.closed` before its first `apps.open`.
+
+#### Pages of the instance: `apps.open` with `surface: 'page'` (1.10)
+
+Capability `pages`. Some pages only the web has: Settings, an App's
+management, executions. A host that lists `pages` (with `apps.attach`) shows
+them inside the app, signed in as the user, in a web view it opens with a
+sign-in handoff of its own, as it opens a `web` App
+(`docs/browser-handoffs.md`: the ticket goes in a form post, never in an
+address or a log). Request:
+
+```ts
+{
+  surface: 'page';
+  path: string;
+} // '/settings', '/app/notes/manage#data'
+```
+
+The answer, `apps.attach`, `apps.close` and `apps.closed` are an App
+session's. Each open is a session of its own with a new id, even for a path
+that shows already. It counts toward the App limit and ends after the
+background minutes as an App does; a page past the limit ends the App shown
+least recently, so the App the user came from, on screen last, is the last to
+go. The error codes are an App's: `not_found` for a path the rule below
+refuses or the instance answers with 404 (an unknown App's management page
+is no such answer: the web says so itself), `package_unavailable` when the page did not arrive (no handoff, no
+network, an instance's failure, a minute without it), `unsupported_runtime`
+where this device's web view cannot show it: the UI then opens the browser.
+
+**What a page may be.** One rule decides, in the UI
+(`packages/hatch-platform-ui/app/core/pages.ts`) and in every host
+(`InstancePages`), for the first path and for every address the view goes to
+after. `packages/hatch-platform-ui/page-vectors.json` holds the cases all of
+them must pass. An address is read as the instance's routes match it:
+backslashes as slashes, dot segments resolved, empty segments dropped, then
+each segment's ASCII escapes decoded once, fixed words in any letter case. An
+address whose structure would change by decoding it hides its path and is
+refused: one with an escaped slash, backslash or percent sign (`%2f`, `%5c`,
+`%25`), or with a `.` or `..` segment written with an escape (`%2e%2e`). The
+browser and the routes read those each in their own way, and no page has one.
+
+| Place       | Addresses                                                                                                                                            | The view                                                               |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `page`      | any page not below: `/settings…`, `/executions`, `/app/<slug>/manage…`, `/app/<slug>/tasks…`, `/agent?prompt=` or `?appId=`                          | shows it, in place, a link to a new window too                         |
+| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/apps`, `/app/<slug>` and its `/embed`, `/agent`, `/agent/<id>`, `/notifications…`                    | leaves it as a `hatch:` link (`link.open`), and the UI closes the page |
+| `signIn`    | `/login`                                                                                                                                             | its session ended: `apps.closed` with `closed`                         |
+| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                              | saves nothing; iOS and Android offer the browser                       |
+| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path | stays where it was                                                     |
+| `elsewhere` | another origin                                                                                                                                       | opens the system browser when the user follows it                      |
+
+- An App never runs in a page's view, not in a frame either
+  (`/app/<slug>/embed/…`; an address that hides its path counts as one when
+  it reads so at any depth of its escapes): the view holds the user's session
+  on the platform, and an App keeps its own surface and cookie store.
+- `apps.open` takes a path of at most 4,096 characters that starts with one
+  slash and holds no backslash, white space or control character, and only
+  one whose place is `page`.
+- Opening a page never changes anything: no page the rule allows acts on its
+  address alone (`/agent?prompt=` fills the message box and sends nothing).
+  A later page that would must be refused here.
+- Storage is as a `web` App's: in a store of the view's own, cleared when
+  the session ends.
+
+**The user agent.** The host adds `HatchPage/1` to the user agent of a
+page's view, and of no App's. The web then draws the page alone
+(`src/components/page-host/`): no menu bar, dock, tab bar or window buttons,
+and no arrow back to a place the UI has a screen for. The token picks a
+layout and nothing else: no server code reads it, and no permission follows
+from it.
+
+**In the UI** a page takes the place of the sections, one at a time, under
+a bar with the UI's back button, which always leaves it (Android's system
+back goes back inside the page first). The UI draws opening, failing and
+closing in its own words and theme; a host draws nothing. It opens Me →
+Account settings, an App's Manage on the web, and the links of chats,
+notifications and `hatch:` that lead to such a page. A link, a push or an
+App that takes the screen closes the page.
+Leaving a page reads again what it may have changed: the theme (with
+`theme.changed`, so the host draws it), the language, the account in Me, the
+Apps and the App's details. An App a link names that is not in the list is
+looked for once more in a new one before the UI says it is not found.
+
+**When the session ends.** The handoff signs the view in with the app's own
+session, so signing out ends both, and the instance's refusal reaches the
+app as any 401 does. Changing the password on the page ends every session
+but a new one the view gets: the page goes on, and the app is signed out. (That
+new session stays in the account's list of sessions until it expires or the
+user signs it out there: the view's cookies go with the page.)
+The UI therefore reads the user once whenever a page closes or is left, so
+that the way to the sign-in starts then and not at the next poll. It says
+that the user was signed out, not that a page closed.
+
+**What a page cannot do on a phone.** Add a passkey: the web says to open
+Hatch in a supported browser (existing ones can be renamed and deleted).
+Save a file: the host asks "Downloads do not work here. Open this page in the
+browser?". Open a window: the Tailscale sign-in shows its link instead, which
+opens the browser. Choosing files works; on Android the host hands the page
+only the files the user picked in the system's picker, and the page counts as
+shown while that picker, an app of its own, is open. A page's script gets no
+camera or microphone; on iOS the picker itself can take a photo.
 
 The dev harness (`app/dev/mock-host.tsx`) opens an App's page on the
 instance in the browser and answers an `external` session per App, with a
@@ -997,8 +1102,9 @@ The UI shows these pages, by the same table as the Mobile app
 | `/notifications`, `/notifications/log`                       | Notifications                                                                                                                                                                                |
 | `/notifications/log/<id>`, `/more/notification-history/<id>` | that notification's detail, as an opened push shows it                                                                                                                                       |
 
-Any other page of the instance (`/app/<slug>/data`, settings, documents)
-opens on the instance with `url.open` in the browser, as a chat link does.
+Any other page of the instance (settings, an App's task runs) opens as a
+chat's link to it does: inside the app where the host shows pages (1.10,
+"Pages of the instance"), else with `url.open` in the browser.
 Nothing opens for a reserved root (`/api`, `/cli`, `/login`, in any
 letter case, as the instance routes them), an id or slug the pages do not
 take, or another Mobile app page under `/more` or `/mobile`: the UI logs
@@ -1714,7 +1820,7 @@ from top to bottom.
 An App's details, as the Mobile app's App page shows them, are pushed from
 a pinned App's menu on the Desk and from an App's row menu: its icon, name
 and description, a Pinned mark, Open, its status, when it was updated and
-created, Manage on the web (the App's management page on the instance:
+created, Manage on the web (the App's management page of the instance:
 data, schedules, webhooks, API and deployments), its source and Git
 repository to download on a host with `downloads`, and its slug and id.
 Open from the details opens the App in the Apps section, even one with
@@ -2290,8 +2396,8 @@ Not in this slice:
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
-- contracts 1.2 to 1.9 in every host: the dev harness's mock host plays
-  them, the iOS host (`clients/ios`) serves them all but camera capture
+- contracts 1.2 to 1.10 in every host: the dev harness's mock host plays
+  them but pages (1.10), the iOS host (`clients/ios`) serves them all but camera capture
   and downloads (1.8), the Android host (`clients/android`) all but those
   and push (1.3) so far, and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
@@ -2311,10 +2417,14 @@ Not in this slice:
   Expo app before uninstalling it (the iOS app revokes them, it replaces
   the Expo app in place);
 - choosing or downloading files in a web App on Android: its web view
-  opens no file chooser and starts no download;
+  opens no file chooser and starts no download (a page of the instance
+  takes files, 1.10);
+- pages of the instance (1.10) in the desktop host, which opens them in the
+  browser;
+- saving a file from a page of the instance on iOS and Android;
 - navigations inside a frame of a web App on Android: WebView reports
   none to the host, so only the page's own CSP rules them;
-- managing an App (deployments, grants, data: its details link to the
-  web), and reloading a running App;
-- the account itself (name, picture, password, passkeys, API keys,
-  sessions, users): Me links to the web.
+- screens of the UI's own for managing an App (deployments, grants, data)
+  and for the account itself (name, picture, password, passkeys, API keys,
+  sessions, users): both are pages of the web;
+- reloading a running App.

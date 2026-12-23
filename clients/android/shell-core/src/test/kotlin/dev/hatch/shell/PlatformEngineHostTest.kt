@@ -275,7 +275,7 @@ class PlatformEngineHostTest {
         assertFailsWith<PlatformEngineHost.Refusal> { signedIn.answer(HostCall.InstancesList, null) }
         assertEquals(listOf("url.open", "language", "licenses", "instances", "window"), picker.obj(HostCall.Hello)["capabilities"])
         assertEquals(
-            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window"),
+            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window", "pages"),
             signedIn.obj(HostCall.Hello)["capabilities"],
         )
         assertEquals("android", picker.obj(HostCall.Hello)["host"].obj()["platform"])
@@ -409,6 +409,23 @@ class PlatformEngineHostTest {
         engine.answer(HostCall.WidgetsRefresh, mapOf("sessionId" to sessionId, "requestId" to "r1"))
         assertEquals(listOf(WidgetUnits.of(6, 3)), launcher.runners.single().units)
         assertEquals(listOf("r1"), launcher.runners.single().refreshes)
+    }
+
+    @Test
+    fun opensOnlyThePagesTheAppShows() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val launcher = AppSessionsTest.Launcher()
+        engine.apps = AppSessions(launcher, 3, backgroundScope, { _, _ -> }, { _, _ -> }, now = { 0L })
+        for (path in listOf("/api/rpc", "/app/notes", "//evil.example", "/login", "settings", 7, null)) {
+            val answer = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to path))
+            assertEquals("not_found", answer["error"].obj()["code"], "$path")
+        }
+        val first = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to "/settings"))
+        val second = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to "/settings"))
+        assertNotNull(first["sessionId"])
+        assertNotEquals(first["sessionId"], second["sessionId"])
+        assertEquals(listOf("/settings", "/settings"), launcher.pages)
     }
 
     @Test

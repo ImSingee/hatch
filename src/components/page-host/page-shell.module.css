@@ -1,0 +1,7 @@
+.stage {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-width: 0;
+  background: var(--surface-raised);
+}

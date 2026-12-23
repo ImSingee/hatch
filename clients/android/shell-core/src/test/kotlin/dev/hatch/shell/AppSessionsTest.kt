@@ -25,6 +25,7 @@ class AppSessionsTest {
         val themes = mutableListOf<Any>()
         val visibility = mutableListOf<Boolean>()
         override var isOnScreen = false
+        override var isPicking = false
         var shownIn: Slot? = null
 
         override fun stop() {
@@ -60,6 +61,7 @@ class AppSessionsTest {
 
     class Launcher : AppSessionLauncher {
         val launched = mutableListOf<AppOpenRequest>()
+        val pages = mutableListOf<String>()
         val runners = mutableListOf<Runner>()
         val events = mutableListOf<AppSessionEvents>()
         val ends: List<(String) -> Unit>
@@ -74,9 +76,18 @@ class AppSessionsTest {
 
         override suspend fun launch(request: AppOpenRequest, events: AppSessionEvents): AppSessionRunner {
             launched += request
+            return run(request.appId, events)
+        }
+
+        override suspend fun launchPage(path: String, events: AppSessionEvents): AppSessionRunner {
+            pages += path
+            return run(path, events)
+        }
+
+        private suspend fun run(name: String, events: AppSessionEvents): AppSessionRunner {
             gate?.await()
             failure?.let { throw it }
-            return Runner(request.appId).also {
+            return Runner(name).also {
                 runners += it
                 this.events += events
                 endWhileStarting?.let(events.end)
@@ -209,6 +220,8 @@ class AppSessionsTest {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() }
                     return runner
                 }
+
+                override suspend fun launchPage(path: String, events: AppSessionEvents): AppSessionRunner = runner
             }
         val sessions = AppSessions(stubborn, 3, backgroundScope, { id, reason -> closed += id to reason }, { _, _ -> }, now = { clock })
         val opened = backgroundScope.async { sessions.open(AppOpenRequest("a1")) }
@@ -288,6 +301,33 @@ class AppSessionsTest {
         assertTrue(runner.stopped)
         // It was never told it is visible again.
         assertEquals(false, runner.visibility.last())
+    }
+
+    /** The system's picker is an app of its own: the page that waits for its files is not left in the background. */
+    @Test
+    fun aPageWhosePickerIsOpenCountsAsShown() = runTest {
+        val sessions = sessions()
+        sessions.setBackgroundMinutes(1)
+        val page = id(sessions.openPage("/settings"))!!
+        val app = id(sessions.open(AppOpenRequest("a1")))!!
+        val (picking, other) = launcher.runners
+        picking.isOnScreen = true
+        sessions.refreshVisibility()
+        picking.isPicking = true
+        sessions.setAppActive(false)
+        clock += 120_000
+        sessions.refreshVisibility()
+        assertEquals(listOf(app to "closed"), closed)
+        assertTrue(other.stopped)
+        picking.isPicking = false
+        sessions.setAppActive(true)
+        assertEquals(setOf(page), sessions.sessionIds)
+        assertEquals(true, picking.visibility.last())
+        // Left for good, it waits its minutes as any other.
+        sessions.setAppActive(false)
+        clock += 61_000
+        sessions.refreshVisibility()
+        assertTrue(picking.stopped)
     }
 
     /** Sessions that waited past the background minutes together all end before any is told it is visible again. */

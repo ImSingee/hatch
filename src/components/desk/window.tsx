@@ -20,6 +20,7 @@ import { useI18n } from '~i18n';
 import { isCompositionKey } from './composition';
 import { useWindowFrame, useWindowMaximize } from './desk-context';
 import { DESK_HOME } from './paths';
+import { isPagePath } from '../../../packages/hatch-platform-ui/app/core/pages';
 import classes from './window.module.css';
 
 /** Where a window button leads: the route and what to call it. */
@@ -140,14 +141,24 @@ export function DeskWindow({
   // Only the window in front names the tab ('' leaves the title alone).
   useDocumentTitle(front ? documentTitle || title : '');
   const frame = useRef<HTMLElement>(null);
-  const hosted = useWindowFrame() === 'host';
+  const frameKind = useWindowFrame();
+  const hosted = frameKind !== 'desk';
   const maximizable = useWindowMaximize();
   // The shell maximizes every window on screen; the one in front holds the
   // button.
   const maximized = !hosted && Boolean(maximizable?.maximized);
   const maximize = hosted || beside ? null : maximizable;
   const router = useRouter();
+  // Inside a Hatch client the Desk and the App list are the client's own
+  // screens, one back button away: the arrow leads to the web's pages only.
+  const canLeave =
+    frameKind !== 'page' ||
+    isPagePath(
+      router.buildLocation(target.link as never).href,
+      window.location.origin,
+    );
   const leave = () => {
+    if (!canLeave) return;
     void router.navigate(target.link as never);
   };
   // Escape: a window that can wait on the desk minimises, others close.
@@ -203,7 +214,7 @@ export function DeskWindow({
       hidden={placement === 'hidden'}
       data-window-placement={placement}
       data-fill={fill || undefined}
-      data-frame={hosted ? 'host' : undefined}
+      data-frame={hosted ? frameKind : undefined}
       data-maximized={maximized || undefined}
       style={{ '--window-max-width': `${maxWidth}px` } as CSSProperties}
     >
@@ -211,7 +222,7 @@ export function DeskWindow({
         className={classes.titleBar}
         // Tauri's drag script: the bar moves the native window, while its
         // links and buttons stay clickable. Inert in a browser.
-        data-tauri-drag-region={hosted ? 'deep' : undefined}
+        data-tauri-drag-region={frameKind === 'host' ? 'deep' : undefined}
         // As on a desktop, double-clicking the bar maximizes or restores.
         onDoubleClick={(event) => {
           if (!maximize) return;
@@ -219,7 +230,7 @@ export function DeskWindow({
           maximize.toggle();
         }}
       >
-        {beside ? null : (
+        {beside || !canLeave ? null : (
           <Link
             {...target.link}
             className={`${classes.button} ${classes.back}`}

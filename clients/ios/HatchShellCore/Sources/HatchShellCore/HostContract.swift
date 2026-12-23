@@ -118,6 +118,8 @@ public enum HostContract {
         /// 1.9: the host sends `hatch.host.announcements.changed`, once after
         /// `hello` and on every change. Both roles get it.
         case announcements
+        /// 1.10: `apps.open` takes a page of the instance (`InstancePages`).
+        case pages
     }
 
     /// What started an engine. Only the host's own record of it decides
@@ -142,7 +144,7 @@ public enum HostContract {
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
                 (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.theme, .picker),
-                (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker):
+                (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker):
                 return false
             default: return true
             }

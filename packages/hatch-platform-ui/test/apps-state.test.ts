@@ -101,6 +101,7 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
         })
       );
     },
+    openPage: null,
     attach: null,
     close(sessionId) {
       closes.push(sessionId);

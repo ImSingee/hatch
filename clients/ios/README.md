@@ -133,6 +133,12 @@ the background minutes off screen, on sign-out and when the engine stops.
   the instance's pages, as in the Mobile app), other sites open in the
   browser, and the sign-in page ends the session. Its dialogs show only
   while it is on screen.
+- A page of the instance (Settings, an App's management) runs in a view of
+  the same kind, signed in the same way, and may move between the pages
+  the platform UI has no screen for (`InstancePages`;
+  `docs/platform-ui-host.md`, "Pages of the instance"). The photo picker's
+  camera is why `Info.plist` names camera and microphone uses; the page
+  itself gets neither.
 
 ## Widgets, push and links
 

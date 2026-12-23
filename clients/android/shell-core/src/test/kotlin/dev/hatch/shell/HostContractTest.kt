@@ -66,6 +66,9 @@ class HostContractTest {
         // A link opens a page of an instance: only a signed-in engine gets it.
         assertFalse("links" in picker)
         assertTrue("links" in signedInCaps)
+        // A page opens signed in: the picker has no session.
+        assertFalse("pages" in picker)
+        assertTrue("pages" in signedInCaps)
         for (call in HostCall.entries.filter { it.pickerOnly }) {
             assertTrue(HostContract.allows(call, Role.Picker, all), call.wire)
             assertFalse(HostContract.allows(call, signedIn, all), call.wire)

@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 9;
+export const HOST_CONTRACT_MINOR = 10;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -177,7 +177,11 @@ export type HostCapability =
   | 'downloads'
   /** 1.9: the host gets announcements from the central server and sends
    * `announcements.changed`. Every engine lists it, the picker too. */
-  | 'announcements';
+  | 'announcements'
+  /** 1.10: `apps.open` takes a page of the instance (`PageOpenRequest`),
+   * which the host shows signed in, in a web view of its own. The UI uses
+   * it only with `apps.open`, `apps.attach` and `apps.close`. */
+  | 'pages';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -197,6 +201,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'window',
   'downloads',
   'announcements',
+  'pages',
 ];
 
 /** What the UI sends with `hello`. */
@@ -281,6 +286,16 @@ export type AppsOpenRequest = {
   route: string;
   /** With a `widget:<id>` surface only (1.2). */
   widget?: WidgetOpen;
+};
+
+/** `apps.open` for a page of the instance that only the web has (1.10,
+ * `pages`): a session of its own, shown with `apps.attach` and ended like
+ * an App's. Only a path `isPagePath` (`../core/pages`) takes; the host
+ * checks it again and answers `not_found` for any other. */
+export type PageOpenRequest = {
+  surface: 'page';
+  /** The page's path on the instance, with its query and fragment. */
+  path: string;
 };
 
 /** Why `apps.open` did not start the App. An open set: the UI shows a

@@ -1,6 +1,5 @@
 package dev.hatch.client
 
-import android.app.Activity
 import android.content.Context
 import android.util.Log
 import com.longbridge.nsh.NshCacheOptions
@@ -136,7 +135,7 @@ class NshStore(directory: File) : PackageStore {
 }
 
 /** One engine running the platform UI, for one role for its whole life. */
-class PlatformEngine(private val activity: Activity, role: Role, private val shell: Shell) : EngineEvents {
+class PlatformEngine(private val activity: ShellActivity, role: Role, private val shell: Shell) : EngineEvents {
     val view = NshView(activity)
     val host =
         PlatformEngineHost(role, shell.instances, shell.client, this, shell, BuildConfig.VERSION_NAME, shell.scope, shell.announcements)
@@ -227,6 +226,7 @@ class PlatformEngine(private val activity: Activity, role: Role, private val she
                 BuiltInPlatformUi.appsCache(activity, origin),
                 unauthorized = { shell.appsUnauthorized(origin, token) },
                 openLink = { shell.openUrl(it) },
+                pickFiles = activity::pickFiles,
             )
         val sessions =
             AppSessions(

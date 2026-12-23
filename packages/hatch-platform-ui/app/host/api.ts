@@ -51,6 +51,10 @@ export type LocalFile = {
 export interface HostApps {
   /** Runs the App, or finds the session already running it. */
   open(request: AppsOpenRequest): Promise<AppsOpenResponse>;
+  /** Shows the instance's page at `path` in a session of its own, signed
+   * in as the user (1.10, capability `pages`); `null` where the host shows
+   * none, and pages open in the browser. */
+  openPage: ((path: string) => Promise<AppsOpenResponse>) | null;
   /** Shows the session in the `HatchAppSurface` view `viewId`; `null`
    * where the host shows every session itself (no `apps.attach`). */
   attach: ((sessionId: string, viewId: string) => Promise<boolean>) | null;

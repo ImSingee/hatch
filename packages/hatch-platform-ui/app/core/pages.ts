@@ -1,0 +1,136 @@
+/**
+ * The instance's own web pages that show inside the app (contract 1.10,
+ * capability `pages`): what an address of the instance is to such a page.
+ * The hosts decide the same way about every address the page goes to
+ * (`InstancePages` in each host's core); `page-vectors.json` holds the
+ * cases all of them agree on.
+ */
+import { ID, SLUG } from './links';
+
+/** The longest path `apps.open` takes for a page. */
+export const MAX_PAGE_PATH = 4096;
+
+export type PagePlace =
+  /** A page only the web has: it shows inside the app. */
+  | 'page'
+  /** The platform UI has a screen of its own for it (the Desk, an App). */
+  | 'screen'
+  /** The sign-in page: the page's session ended. */
+  | 'signIn'
+  /** A file the instance answers. */
+  | 'download'
+  /** An endpoint, a page of another client, or an address that hides
+   * where it leads: nothing shows. */
+  | 'refused'
+  /** Not on this instance. */
+  | 'elsewhere';
+
+/** What decoding would change the structure of a path by: an escaped slash,
+ * backslash or percent sign, or a `.` or `..` written with an escape. The
+ * browser and the instance's routes read such a path each in their own way,
+ * and none of the pages has one. */
+const HIDDEN =
+  /%(?:2f|5c|25)|(?:^|[/\\])(?=[^/\\]*%)(?:\.|%2e){1,2}(?=[/\\]|$)/i;
+
+/** The segments of `url`'s path as the instance's routes match them:
+ * backslashes as slashes, dot segments resolved, empty ones dropped, then
+ * each decoded once; `null` when the path as written (`value`) hides its
+ * structure. */
+function segmentsOf(value: string, url: URL): string[] | null {
+  // The URL parser resolves an escaped dot segment: only `value` still has it.
+  const written = /^[^:]*:[/\\]*[^/\\?#]*([^?#]*)/.exec(value)?.[1] ?? '';
+  if (HIDDEN.test(written) || HIDDEN.test(url.pathname)) return null;
+  const segments: string[] = [];
+  for (const segment of url.pathname.split(/[/\\]/)) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') segments.pop();
+    else
+      segments.push(
+        segment.replace(/%([0-7][0-9a-f])/gi, (_escape, hex: string) =>
+          String.fromCharCode(Number.parseInt(hex, 16)),
+        ),
+      );
+  }
+  return segments;
+}
+
+/** What `value` is to a page of the instance at `origin`. */
+export function pagePlace(value: string, origin: string): PagePlace {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return 'elsewhere';
+  }
+  if (url.origin !== new URL(origin).origin || url.username || url.password)
+    return 'elsewhere';
+  const segments = segmentsOf(value, url);
+  if (!segments) return 'refused';
+  // The routes match the fixed words in any case.
+  const word = (index: number) => (segments[index] ?? '').toLowerCase();
+  const count = segments.length;
+  const screen = (is: boolean): PagePlace => (is ? 'screen' : 'refused');
+  if (count === 0) return 'screen';
+  const first = word(0);
+  if (/^[._]/.test(first)) return 'refused';
+  switch (first) {
+    case 'api':
+      return count === 4 &&
+        ((word(1) === 'app' && word(3) === 'download') ||
+          (word(1) === 'agent' && word(2) === 'attachments'))
+        ? 'download'
+        : 'refused';
+    case 'cli':
+    case 'mobile':
+      return 'refused';
+    case 'login':
+      return count === 1 ? 'signIn' : 'refused';
+    case 'dashboard':
+    case 'dashboards':
+      return screen(
+        count === 1 ||
+          (first === 'dashboard' && count === 2 && ID.test(segments[1])),
+      );
+    case 'apps':
+      return screen(count === 1);
+    case 'app':
+      if (count === 1) return 'screen';
+      if (!SLUG.test(segments[1])) return 'refused';
+      if (count === 2 || (count === 3 && word(2) === 'embed')) return 'screen';
+      return word(2) === 'manage' || word(2) === 'tasks' ? 'page' : 'refused';
+    case 'agent':
+      // A new chat with words or an App in it: only the web's page takes
+      // them from its address.
+      if (count === 1)
+        return url.searchParams.has('prompt') || url.searchParams.has('appId')
+          ? 'page'
+          : 'screen';
+      return screen(count === 2 && ID.test(segments[1]));
+    case 'notifications':
+      return screen(
+        count === 1 ||
+          (word(1) === 'log' &&
+            (count === 2 || (count === 3 && ID.test(segments[2])))),
+      );
+    default:
+      return 'page';
+  }
+}
+
+/** Whether `apps.open` may name `path` as a page's first address. */
+export function isPagePath(path: string, origin: string): boolean {
+  return (
+    path.length <= MAX_PAGE_PATH &&
+    /^\/(?!\/)[^\\\s\p{Cc}]*$/u.test(path) &&
+    pagePlace(`${origin}${path}`, origin) === 'page'
+  );
+}
+
+/** The path that shows the web address `url` inside the app, or `null`
+ * when it is no page of the instance that only the web has. */
+export function pagePath(url: string, origin: string): string | null {
+  if (pagePlace(url, origin) !== 'page') return null;
+  const { pathname, search, hash } = new URL(url);
+  const path = `${pathname}${search}${hash}`;
+  return isPagePath(path, origin) ? path : null;
+}
