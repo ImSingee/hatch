@@ -85,11 +85,11 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         }
     }
 
-    private func failStart(_ message: String) {
+    private func failStart(_ message: String, code: String = AppOpenFailure.packageUnavailable) {
         guard let started else { return }
         self.started = nil
         Self.log.notice("web App did not open: \(message, privacy: .public)")
-        started.resume(throwing: AppOpenFailure(AppOpenFailure.packageUnavailable, message))
+        started.resume(throwing: AppOpenFailure(code, message))
     }
 
     /// The rules refused a load the App's page could not come without.
@@ -196,7 +196,12 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         if response.isForMainFrame, !running, let http = response.response as? HTTPURLResponse,
             http.statusCode >= 400
         {
-            failStart(policy.signedIn ? "The instance answered \(http.statusCode)." : "The view could not sign in.")
+            // Only once signed in is it the page's own answer.
+            failStart(
+                policy.signedIn ? "The instance answered \(http.statusCode)." : "The view could not sign in.",
+                code: policy.signedIn && http.statusCode == 404
+                    ? AppOpenFailure.notFound : AppOpenFailure.packageUnavailable
+            )
             return decisionHandler(.cancel)
         }
         // A file the view does not show: there is nowhere to save it.
@@ -333,6 +338,16 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         present(prompt, frame: frame, field: .some(defaultText ?? ""), confirm: true) { ok, text in
             completionHandler(ok ? (text ?? "") : nil)
         }
+    }
+
+    /// A page's script gets no camera or microphone of its own, as on
+    /// Android: only the system's picker takes a photo, when the user asks.
+    func webView(
+        _ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+        decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void
+    ) {
+        decisionHandler(.deny)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

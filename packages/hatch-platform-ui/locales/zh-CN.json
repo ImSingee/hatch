@@ -639,7 +639,7 @@
     "crashedTitle": "网页意外停止了",
     "evictedTitle": "为了打开 App，网页已被关闭",
     "failedTitle": "无法打开网页",
-    "notFound": "这个页面不能在 App 内显示。",
+    "notFound": "没有这个页面，或 App 内不能显示它。",
     "unavailable": "实例没有回应。请检查网络后重试。",
     "browserFailed": "无法打开浏览器",
     "signedOutTitle": "你已退出登录",

@@ -232,11 +232,11 @@ class WebAppRunner(
         }
     }
 
-    private fun failStart(message: String) {
+    private fun failStart(message: String, code: String = AppOpenFailure.PACKAGE_UNAVAILABLE) {
         val started = started ?: return
         this.started = null
         Log.i(TAG, "web App did not open: $message")
-        started.resumeWithException(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, message))
+        started.resumeWithException(AppOpenFailure(code, message))
     }
 
     /** The rules refused a load the App's page could not come without. */
@@ -394,7 +394,11 @@ class WebAppRunner(
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
             if (!request.isForMainFrame || running || response.statusCode < 400) return
-            failStart(if (policy.signedIn) "The instance answered ${response.statusCode}." else "The view could not sign in.")
+            if (!policy.signedIn) return failStart("The view could not sign in.")
+            failStart(
+                "The instance answered ${response.statusCode}.",
+                if (response.statusCode == 404) AppOpenFailure.NOT_FOUND else AppOpenFailure.PACKAGE_UNAVAILABLE,
+            )
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

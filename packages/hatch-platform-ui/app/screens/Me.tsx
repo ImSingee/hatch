@@ -26,6 +26,7 @@ import {
   IconPalette,
   IconRepeat,
   IconServer,
+  IconSettings,
   IconWorld,
   If,
   List,
@@ -387,7 +388,7 @@ function Overview(props: {
               }
             />
             <ListItem
-              icon={IconExternalLink}
+              icon={ctx.host.apps?.openPage ? IconSettings : IconExternalLink}
               title={t('me.openWeb')}
               description={t('me.openWebDescription')}
               onPress={() => openWeb('/settings')}

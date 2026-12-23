@@ -509,11 +509,10 @@ that shows already. It counts toward the App limit and ends after the
 background minutes as an App does; a page past the limit ends the App shown
 least recently, so the App the user came from, on screen last, is the last to
 go. The error codes are an App's: `not_found` for a path the rule below
-refuses, `package_unavailable` when the page did not arrive (no handoff, no
+refuses or the instance answers with 404 (an unknown App's management page
+is no such answer: the web says so itself), `package_unavailable` when the page did not arrive (no handoff, no
 network, an instance's failure, a minute without it), `unsupported_runtime`
 where this device's web view cannot show it: the UI then opens the browser.
-An address no route knows is no error: the web answers it with its own page
-for that.
 
 **What a page may be.** One rule decides, in the UI
 (`packages/hatch-platform-ui/app/core/pages.ts`) and in every host
@@ -563,7 +562,9 @@ App that takes the screen closes the page.
 **When the session ends.** The handoff signs the view in with the app's own
 session, so signing out ends both, and the instance's refusal reaches the
 app as any 401 does. Changing the password on the page ends every session
-but a new one the view gets: the page goes on, and the app is signed out.
+but a new one the view gets: the page goes on, and the app is signed out. (That
+new session stays in the account's list of sessions until it expires or the
+user signs it out there: the view's cookies go with the page.)
 The UI therefore reads the user once whenever a page closes or is left, so
 that the way to the sign-in starts then and not at the next poll. It says
 that the user was signed out, not that a page closed.
@@ -573,7 +574,8 @@ Hatch in a supported browser (existing ones can be renamed and deleted).
 Save a file: the host asks "Downloads do not work here. Open this page in the
 browser?". Open a window: the Tailscale sign-in shows its link instead, which
 opens the browser. Choosing files works; on Android the host hands the page
-only the files the user picked in the system's picker.
+only the files the user picked in the system's picker. A page's script gets no
+camera or microphone; on iOS the picker itself can take a photo.
 
 The dev harness (`app/dev/mock-host.tsx`) opens an App's page on the
 instance in the browser and answers an `external` session per App, with a
