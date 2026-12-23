@@ -559,9 +559,10 @@ export type AgentSession = Message<'hatch.platform.v1.AgentSession'> & {
   pending?: AgentPendingMessages | undefined;
 
   /**
-   * How long the model thinks before it answers, as the chat's last message
-   * ran with; a message that names no level keeps it on the same model.
-   * Unset before the first message.
+   * The thinking level the chat stores, which a message that names no level
+   * keeps on the same model. Its model may no longer offer it. Left out when
+   * the chat stores none (its model's default applies): before the first
+   * message, and in a chat from before levels.
    *
    * @generated from field: optional string thinking_level = 14;
    */

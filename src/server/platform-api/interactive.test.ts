@@ -939,6 +939,7 @@ describe('interactive Platform API contracts and authority', () => {
         .session!;
       expect(snapshot.id).toBe(created.id);
       expect(snapshot.providerId).toBeUndefined();
+      expect(snapshot.thinkingLevel).toBeUndefined();
       expect(snapshot.activeRun).toBeUndefined();
       expect(snapshot.runs).toEqual([]);
       expect(
@@ -990,7 +991,12 @@ describe('interactive Platform API contracts and authority', () => {
           answers: [{ questionId: 'question-one', selectedOptionIds: ['yes'] }],
         },
       });
+      await db
+        .update(schema.agentSessions)
+        .set({ thinkingLevel: 'high' })
+        .where(eq(schema.agentSessions.id, created.id));
       const running = (await api.agent.getSession({ id: created.id })).session!;
+      expect(running.thinkingLevel).toBe('high');
       expect(running.activeRun).toMatchObject({
         id: 'snapshot-run',
         userTurn: 0,
