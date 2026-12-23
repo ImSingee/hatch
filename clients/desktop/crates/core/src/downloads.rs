@@ -91,12 +91,15 @@ fn shortened(name: &str) -> String {
     format!("{}{ending}", &stem[..end])
 }
 
-/// A name's stem and its ending, dot included.
+/// A name's stem and its ending, dot included: `.tar.gz` is one, or the
+/// second `notes.tar.gz` would unpack to a file of no known kind.
 fn split(name: &str) -> (&str, &str) {
-    match name.rfind('.') {
-        Some(at) if at > 0 => name.split_at(at),
-        _ => (name, ""),
-    }
+    let ending = |name: &str| name.rfind('.').filter(|at| *at > 0);
+    let Some(at) = ending(name) else {
+        return (name, "");
+    };
+    let tar = ending(&name[..at]).filter(|tar| name[*tar..at].eq_ignore_ascii_case(".tar"));
+    name.split_at(tar.unwrap_or(at))
 }
 
 /// The name of the `n`th file called `name`: `report (2).pdf`.
@@ -171,9 +174,10 @@ impl<R: io::Read, F: Fn() -> bool> io::Read for While<R, F> {
 const PARTIAL: &str = ".hatch-part";
 
 /// Copies `staged` into a `folder` that takes no link to it: on another
-/// volume, or one without links. The copy is written under a hidden name of
-/// its own and gets `name` once it is whole. A copy has none of the marks
-/// `staged` has. Nothing is left of one that failed.
+/// volume, one without links, or one the user did not let the app use when
+/// macOS asked (it may still create files there). The copy is written under a
+/// hidden name of its own and gets `name` once it is whole. A copy has none
+/// of the marks `staged` has. Nothing is left of one that failed.
 fn copied(
     staged: &Path,
     folder: &Path,
@@ -395,6 +399,19 @@ mod tests {
         assert_eq!(place_one("three"), folder.join("report (3).pdf"));
         assert_eq!(fs::read(folder.join("report.pdf")).unwrap(), b"one");
         assert_eq!(fs::read(folder.join("report (2).pdf")).unwrap(), b"two");
+    }
+
+    #[test]
+    fn a_numbered_archive_keeps_its_whole_ending() {
+        for (name, second) in [
+            ("notes-v1.tar.gz", "notes-v1 (2).tar.gz"),
+            ("notes.TAR.zst", "notes (2).TAR.zst"),
+            ("notes.v1.gz", "notes.v1 (2).gz"),
+            (".tar.gz", ".tar (2).gz"),
+            ("notes", "notes (2)"),
+        ] {
+            assert_eq!(numbered(name, 2), second);
+        }
     }
 
     /// The staged file is a pipe, so that the copy waits half way.

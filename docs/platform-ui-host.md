@@ -1163,16 +1163,15 @@ error:
 | `/api/agent/attachments/<id>`                 | a file sent with a chat message          |
 | `/api/app/<id>/download?mode=source\|repo\|…` | an App's files, its Git repository, etc. |
 
-It answers `{ opened: true }` as the download begins. The name is the one
-the instance's `Content-Disposition` gives, reduced to one plain file name.
-A file of that name stays, and the new one is numbered (`beds (2).csv`). The
-file shows in the folder only once it is whole, already marked as one from
-the network. The host itself says when a download fails, and why; the UI
-hears nothing more of it. While its window is out of view (closed, in the
-Dock, covered whole) the failures wait, and are told together once it shows.
-Signing out of the
-instance, or removing it, stops its downloads without a word, also one whose
-file is on its way to the folder.
+It answers `{ opened: true }` as the download begins. The name is the one the
+instance's `Content-Disposition` gives, reduced to one plain file name. A file
+of that name stays, and the new one is numbered (`beds (2).csv`,
+`beds (2).tar.gz`). The file shows in the folder only once it is whole,
+already marked as one from the network. The host itself says when a download
+fails, and why; the UI hears nothing more of it. While its window is out of
+view (closed, in the Dock, covered whole) the failures wait, and are told
+together once it shows. Signing out of the instance, or removing it, stops its
+downloads without a word, also one whose file is on its way to the folder.
 
 The UI offers a chat's files (a button per file on the message) and, in an
 App's details, its source and its Git repository. Without the capability a
