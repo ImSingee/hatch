@@ -492,6 +492,8 @@ fn watch_visibility() {
 
 /// The platform ends a session itself: the host tells the UI why.
 fn ended(session: &str, reason: Ended) {
+    #[cfg(test)]
+    tests::TOLD.with_borrow_mut(|told| told.push(format!("ended {}", reason.as_str())));
     let host = APPS.with_borrow(|apps| apps.host.clone());
     if let Some(host) = host.and_then(|host| host.upgrade()) {
         let session = session.to_owned();
@@ -503,6 +505,8 @@ fn ended(session: &str, reason: Ended) {
 
 /// The page of the instance in `session` shows `url`.
 fn page_at(session: &str, url: &str) {
+    #[cfg(test)]
+    tests::TOLD.with_borrow_mut(|told| told.push(format!("at {url}")));
     let host = APPS.with_borrow(|apps| apps.host.clone());
     if let Some(host) = host.and_then(|host| host.upgrade()) {
         host.page_at(session, url);
@@ -511,7 +515,8 @@ fn page_at(session: &str, url: &str) {
 
 // ---- web Apps and the instance's pages ----
 
-/// WKWebView's address, which also changes as the page's own routing does.
+/// WKWebView's address, which also changes as the page's own routing does,
+/// and as soon as a load starts (see [`page_of`]).
 const ADDRESS: &str = "URL";
 
 struct WebIvars {
@@ -685,10 +690,16 @@ define_class!(
             self.downloads(web, download);
         }
 
+        /// The page a load led to is there. The view's address named it
+        /// before, and does not change again.
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn did_commit(&self, web: &AnyObject, _navigation: Option<&AnyObject>) {
+            self.landed(web);
+        }
+
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish(&self, web: &AnyObject, _navigation: Option<&AnyObject>) {
-            // SAFETY: WKWebView's documented URL.
-            let url = absolute(unsafe { msg_send![web, URL] });
+            let url = page_of(web);
             let ivars = self.ivars();
             let signing_in = {
                 let mut surface = ivars.surface.borrow_mut();
@@ -955,6 +966,8 @@ impl WebDelegate {
                 false
             }
             Decision::Link(link) => {
+                #[cfg(test)]
+                tests::TOLD.with_borrow_mut(|told| told.push(link.clone()));
                 let host = APPS.with_borrow(|apps| apps.host.clone());
                 if let Some(host) = host.and_then(|host| host.upgrade()) {
                     host.open_link(&link);
@@ -1006,6 +1019,11 @@ impl WebDelegate {
         let ivars = self.ivars();
         // SAFETY: WKWebView's documented URL.
         let url = absolute(unsafe { msg_send![web, URL] });
+        // A load on its way, or where a redirect leads it: the navigation's
+        // decision answers for those, and may leave the page here.
+        if url != page_of(web) {
+            return;
+        }
         let decision = {
             let surface = ivars.surface.borrow();
             if surface.scope != Scope::Pages {
@@ -1119,6 +1137,17 @@ fn absolute(url: Option<Retained<NSURL>>) -> String {
         .unwrap_or_default()
 }
 
+/// The address of the page `web` is at: its history's, as the view's own
+/// already names a load that may never arrive.
+fn page_of(web: &AnyObject) -> String {
+    // SAFETY: WKWebView's documented history.
+    unsafe {
+        let history: Retained<AnyObject> = msg_send![web, backForwardList];
+        let at: Option<Retained<AnyObject>> = msg_send![&history, currentItem];
+        absolute(at.and_then(|at| msg_send![&at, URL]))
+    }
+}
+
 /// Loads `address` in `web`: a POST of `form` when given (the handoff's
 /// ticket goes in the body, never in an address).
 fn load(web: &AnyObject, address: &str, form: Option<&str>) {
@@ -1207,6 +1236,175 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hatch_desktop_core::apps::web::WebHandoff;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    thread_local! {
+        /// What a view told the host: the page it is at, the links it left
+        /// by, and its session's end.
+        pub(super) static TOLD: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// An instance: the handoff, its pages, and `/hop`, which it answers
+    /// with an App's screen.
+    fn instance() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                std::thread::spawn(move || {
+                    let mut stream = stream.unwrap();
+                    let mut asked = BufReader::new(stream.try_clone().unwrap());
+                    let (mut head, mut length) = (Vec::new(), 0);
+                    while !head.ends_with(b"\r\n\r\n") {
+                        let from = head.len();
+                        if asked.read_until(b'\n', &mut head).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let line = String::from_utf8_lossy(&head[from..]).to_lowercase();
+                        if let Some(value) = line.strip_prefix("content-length:") {
+                            length = value.trim().parse().unwrap();
+                        }
+                    }
+                    // Unread, it would reset the connection.
+                    asked.read_exact(&mut vec![0; length]).unwrap();
+                    let first = String::from_utf8_lossy(&head).into_owned();
+                    let to = match first.split(' ').nth(1) {
+                        Some("/api/auth/handoffs/consume") => Some("/api/auth/handoffs/complete"),
+                        Some("/hop") => Some("/app/notes"),
+                        _ => None,
+                    };
+                    let head = match to {
+                        Some(to) => format!("303 See Other\r\nLocation: {to}"),
+                        None => "200 OK\r\nContent-Type: text/html".into(),
+                    };
+                    let page = "<a href=/hop>Open</a>";
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 {head}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{page}",
+                        page.len()
+                    );
+                });
+            }
+        });
+        origin
+    }
+
+    /// Runs the main thread until `done`, then as long again as a second
+    /// report would take.
+    fn settle(done: impl Fn(&[String]) -> bool) -> Vec<String> {
+        let run = |seconds: f64| {
+            // SAFETY: Foundation's documented API, on the main thread.
+            unsafe {
+                let date: Retained<AnyObject> = msg_send![
+                    class(c"NSDate").unwrap(),
+                    dateWithTimeIntervalSinceNow: seconds
+                ];
+                let now: Retained<AnyObject> =
+                    msg_send![class(c"NSRunLoop").unwrap(), currentRunLoop];
+                let _: () = msg_send![&now, runUntilDate: &*date];
+            }
+        };
+        let start = Instant::now();
+        while !TOLD.with_borrow(|told| done(told)) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "{:?}",
+                TOLD.take()
+            );
+            run(0.05);
+        }
+        run(0.5);
+        TOLD.take()
+    }
+
+    /// WebKit names a page as the view's address before it is there, and a
+    /// redirect's target before it asks whether to go: only the decision
+    /// answers for those. An App's screen opens once, and the page behind
+    /// it stays where it was.
+    ///
+    fn a_page_leaves_for_a_screen(mtm: MainThreadMarker) {
+        let origin = instance();
+        let shown = web(
+            mtm,
+            WebStart {
+                session: "s1".into(),
+                name: "Hatch".into(),
+                origin: origin.clone(),
+                handoff: WebHandoff {
+                    consume_url: format!("{origin}/api/auth/handoffs/consume"),
+                    completion_url: format!("{origin}/api/auth/handoffs/complete"),
+                    ticket: "t".repeat(24),
+                },
+                scope: Scope::Pages,
+                page: format!("{origin}/settings"),
+            },
+            Box::new(|started| {
+                started.unwrap();
+                TOLD.with_borrow_mut(|told| told.push("started".into()));
+            }),
+        );
+        let Shown::Web { web, .. } = &shown else {
+            unreachable!()
+        };
+        let at = |path: &str| format!("at {origin}{path}");
+        let opened = settle(|told| told.iter().any(|one| one == "started"));
+        assert_eq!(opened.last().map(String::as_str), Some("started"));
+        assert!(opened.contains(&at("/settings")), "{opened:?}");
+
+        // A load to another page, and the page's own routing.
+        run_script(web, "location.href = '/executions'");
+        assert_eq!(settle(|told| !told.is_empty()), [at("/executions")]);
+        run_script(web, "history.pushState({}, '', '/settings/users')");
+        assert_eq!(settle(|told| !told.is_empty()), [at("/settings/users")]);
+
+        for leave in [
+            "location.href = '/hop'",
+            "document.querySelector('a').click()",
+            "location.href = '/app/notes'",
+        ] {
+            run_script(web, leave);
+            let told = settle(|told| told.iter().any(|one| one.starts_with("hatch:")));
+            let left: Vec<_> = told.iter().filter(|one| !one.starts_with("at ")).collect();
+            assert_eq!(left, ["hatch:app/notes"], "{leave}: {told:?}");
+            // SAFETY: WKWebView's documented URL.
+            let url = absolute(unsafe { msg_send![&**web, URL] });
+            assert_eq!(url, format!("{origin}/settings/users"), "{leave}");
+        }
+        shown.stop();
+    }
+
+    /// WebKit runs on the main thread, which the test harness gives to no
+    /// test: this program runs again, and with `ALONE` set it runs the check
+    /// before `main`.
+    #[test]
+    fn a_page_leaves_for_a_screen_once() {
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{said}");
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "checked\n");
+    }
+
+    const ALONE: &str = "HATCH_TEST_ON_MAIN_THREAD";
+
+    #[used]
+    #[unsafe(link_section = "__DATA,__mod_init_func")]
+    static BEFORE_MAIN: extern "C" fn() = {
+        extern "C" fn before_main() {
+            if std::env::var_os(ALONE).is_some() {
+                let mtm = MainThreadMarker::new().unwrap();
+                let run = std::panic::catch_unwind(|| a_page_leaves_for_a_screen(mtm));
+                println!("checked");
+                std::process::exit(run.is_err().into());
+            }
+        }
+        before_main
+    };
 
     /// Leaving the process drops a thread's values newest first: the
     /// window (and the surfaces in it) after the Apps' views. A surface

@@ -752,8 +752,10 @@ Windows: a WebView2 with an InPrivate profile), and lists no `pages` on
 Windows without the WebView2 runtime. The page's web is one document that
 changes its address by script, which no navigation tells of: the host watches
 the view's address, and where the rule refuses the new one it goes back in
-the view, or ends the session when there is nothing to go back to. A file the
-page downloads is saved as a web App's is. A page gets no camera or
+the view, or ends the session when there is nothing to go back to. WebKit names
+a load, and where a redirect leads it, as the address before the page is there:
+only the navigation's own decision answers for those, so a screen opens once.
+A file the page downloads is saved as a web App's is. A page gets no camera or
 microphone.
 
 It lists `commands` (1.11): New Chat opens the Agent section, where a chat

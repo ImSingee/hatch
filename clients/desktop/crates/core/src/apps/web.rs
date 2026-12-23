@@ -344,9 +344,6 @@ impl WebSurface {
             Scope::App { target } if in_target(target, &own) => Decision::Load,
             Scope::App { .. } if own == "/login" => Decision::Expired,
             Scope::App { .. } => Decision::Block,
-            // WebKit names a file the view asks for as its address until the
-            // answer came; the page stays.
-            Scope::Pages if pages::place(value, &self.origin) == Place::Download => Decision::Load,
             Scope::Pages => self.decide_page(value),
         }
     }
@@ -901,7 +898,7 @@ mod tests {
             (own("/apps"), link("hatch:apps")),
             (own("/login"), Decision::Expired),
             (own("/cli/authorize"), Decision::Block),
-            // Its answer is on the way (WebKit names it already).
+            // Its answer says what becomes of it.
             (own("/api/app/a1/download?mode=source"), Decision::Load),
             (own(COMPLETION_PATH), Decision::Load),
         ] {

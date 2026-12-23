@@ -174,7 +174,7 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
         }
         "/app/plants/embed/missing" => ("404 Not Found", "", "none"),
         "/app/plants/embed/away" => ("302 Found", "Location: /apps\r\n", ""),
-        "/app/plants/embed/leaves" => ("302 Found", &leaves, ""),
+        "/app/plants/embed/leaves" | "/executions/leaves" => ("302 Found", &leaves, ""),
         _ => ("200 OK", "", "<body style='background:#ff0000'>"),
     };
     let _ = write!(
@@ -619,6 +619,12 @@ fn a_page_of_the_instance_moves_between_pages() {
         script(&app, "history.pushState(0,'','/app/plants#/a');0");
         until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
         assert_eq!(LEFT.take(), ["hatch:app/plants#/a"]);
+        at(&app, "/executions");
+        // A redirect there opens it once, and the page stays.
+        script(&app, "location.href='/executions/leaves?/app/plants';0");
+        until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
+        pump(500);
+        assert_eq!(LEFT.take(), ["hatch:app/plants"]);
         at(&app, "/executions");
         assert!(ENDED.take().is_empty());
         script(&app, "history.pushState(0,'','/login');0");
