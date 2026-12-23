@@ -26,9 +26,9 @@ final class AccessibilityTreeTests: XCTestCase {
         try app.loadBundle(at: bundle)
 
         var tree = Tree(of: app)
-        for _ in 0..<50 where tree.reached != Self.reached && failure == nil {
-            try await Task.sleep(nanoseconds: 100_000_000)
+        try await waitUntil {
             tree = Tree(of: app)
+            return tree.reached == Self.reached || failure != nil
         }
         XCTAssertNil(failure)
         XCTAssertEqual(tree.reached, Self.reached)

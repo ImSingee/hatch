@@ -18,6 +18,7 @@ const SAME_EVERYWHERE = new Set([
   'chat.size',
   'chat.sizeKilobytes',
   'chat.sizeBytes',
+  'chat.step.url',
   'notifications.destination.agent',
   'notifications.destination.app',
 ]);

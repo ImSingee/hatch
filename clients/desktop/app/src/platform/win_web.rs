@@ -1426,6 +1426,13 @@ impl View {
                 .SetDefaultDownloadFolderPath(&HSTRING::from(folder.join("downloads").as_path()))?;
             let settings = self.web.Settings()?;
             if is_page {
+                // The view shows for a moment before the page's first frame
+                // is there: the theme's background behind it shows then, not
+                // white. The Web UI always draws a background; a web App may
+                // count on the white one, so its view keeps that.
+                self.controller
+                    .cast::<ICoreWebView2Controller2>()?
+                    .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR::default())?;
                 let settings = settings.cast::<ICoreWebView2Settings2>()?;
                 let agent = text(|out| settings.UserAgent(out))?;
                 let agent = format!("{agent} {}", pages::USER_AGENT_TOKEN);

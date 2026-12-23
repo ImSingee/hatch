@@ -20,7 +20,7 @@ use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::{Allocated, Retained};
 use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol};
 use nsh_platform_macos::objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
 };
 use nsh_platform_macos::objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAutoresizingMaskOptions, NSModalResponse,
@@ -1185,6 +1185,23 @@ fn run_script(web: &AnyObject, script: &str) {
     }
 }
 
+/// The view draws nothing of its own under its page. It shows for a moment
+/// before the page's first frame is there: the theme's background behind it
+/// shows then, not white. The Web UI always draws a background; a web App may
+/// count on the white one, so its view keeps that.
+fn see_through(web: &AnyObject) {
+    // WebKit has no documented call for it on macOS. Without this one the view
+    // stays white.
+    let sets = sel!(_setDrawsBackground:);
+    // SAFETY: NSObject's documented check, then a setter that takes a BOOL.
+    unsafe {
+        let can: bool = msg_send![web, respondsToSelector: sets];
+        if can {
+            let _: () = msg_send![web, _setDrawsBackground: false];
+        }
+    }
+}
+
 /// Starts a web App or a page of the instance: a view with a store nothing
 /// keeps (in memory, gone with the view), signed in with the session's
 /// handoff, then on its page. `started` hears when the page showed or
@@ -1225,6 +1242,9 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
         ];
         web
     };
+    if is_page {
+        see_through(&web);
+    }
     load(
         &web,
         &start.handoff.consume_url,
@@ -1324,7 +1344,6 @@ mod tests {
     /// redirect's target before it asks whether to go: only the decision
     /// answers for those. An App's screen opens once, and the page behind
     /// it stays where it was.
-    ///
     fn a_page_leaves_for_a_screen(mtm: MainThreadMarker) {
         let origin = instance();
         let shown = web(
@@ -1349,6 +1368,10 @@ mod tests {
         let Shown::Web { web, .. } = &shown else {
             unreachable!()
         };
+        // Nothing white shows before the page's first frame.
+        // SAFETY: the getter of what `see_through` sets.
+        let white: bool = unsafe { msg_send![&**web, _drawsBackground] };
+        assert!(!white);
         let at = |path: &str| format!("at {origin}{path}");
         let opened = settle(|told| told.iter().any(|one| one == "started"));
         assert_eq!(opened.last().map(String::as_str), Some("started"));

@@ -194,10 +194,15 @@ clients/ios/scripts/build.sh test
 ```
 
 runs the tests that need the app itself (`AppTests`), inside it, on a
-Simulator (`HATCH_IOS_SIMULATOR` names one, else the first available
-iPhone): an App package that needs every optional runtime part NSH
+Simulator (`HATCH_IOS_SIMULATOR` names one, else an iPhone with the newest
+iOS the selected Xcode can use): an App package that needs every optional runtime part NSH
 records (`plot`, `editor`, …) runs. An engine built without one would
 refuse every App that uses it.
+
+The script prints each test as it starts and ends, with how long it ran and
+each failed assertion's file and line; `build/test.log` keeps the whole output.
+A test that hangs is ended after ten minutes, unless the whole app stands
+still: the limit is kept inside it. CI ends the step after 30.
 
 Another runs the platform UI's `NavStack` on the real
 `UINavigationController`, with pages that change in the first milliseconds:

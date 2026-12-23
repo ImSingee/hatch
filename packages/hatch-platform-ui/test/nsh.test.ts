@@ -78,7 +78,7 @@ describe.skipIf(!nsh)('platform UI with NSH', () => {
 
   it('passes its NSH tests', () => {
     expect(run(['test', 'app/agent.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b69 passed/,
+      /^ok\n[\s\S]*\b80 passed/,
     );
     expect(run(['test', 'app/chat-files.test.tsx'], root)).toMatch(
       /^ok\n[\s\S]*\b7 passed/,

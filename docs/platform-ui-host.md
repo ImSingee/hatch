@@ -571,7 +571,8 @@ notifications and `hatch:` that lead to such a page. A link, a push or an
 App that takes the screen closes the page.
 Leaving a page reads again what it may have changed: the theme (with
 `theme.changed`, so the host draws it), the language, the account in Me, the
-Apps and the App's details. An App a link names that is not in the list is
+Apps and the App's details. A host that follows the platform events (the
+desktop's) draws a theme picked on the page at once, around it too. An App a link names that is not in the list is
 looked for once more in a new one before the UI says it is not found.
 
 **When the session ends.** The handoff signs the view in with the app's own
@@ -1163,16 +1164,15 @@ error:
 | `/api/agent/attachments/<id>`                 | a file sent with a chat message          |
 | `/api/app/<id>/download?mode=source\|repo\|…` | an App's files, its Git repository, etc. |
 
-It answers `{ opened: true }` as the download begins. The name is the one
-the instance's `Content-Disposition` gives, reduced to one plain file name.
-A file of that name stays, and the new one is numbered (`beds (2).csv`). The
-file shows in the folder only once it is whole, already marked as one from
-the network. The host itself says when a download fails, and why; the UI
-hears nothing more of it. While its window is out of view (closed, in the
-Dock, covered whole) the failures wait, and are told together once it shows.
-Signing out of the
-instance, or removing it, stops its downloads without a word, also one whose
-file is on its way to the folder.
+It answers `{ opened: true }` as the download begins. The name is the one the
+instance's `Content-Disposition` gives, reduced to one plain file name. A file
+of that name stays, and the new one is numbered (`beds (2).csv`,
+`beds (2).tar.gz`). The file shows in the folder only once it is whole,
+already marked as one from the network. The host itself says when a download
+fails, and why; the UI hears nothing more of it. While its window is out of
+view (closed, in the Dock, covered whole) the failures wait, and are told
+together once it shows. Signing out of the instance, or removing it, stops its
+downloads without a word, also one whose file is on its way to the folder.
 
 The UI offers a chat's files (a button per file on the message) and, in an
 App's details, its source and its Git repository. Without the capability a
@@ -1435,8 +1435,9 @@ it answered; the instance stays saved, signed out.
 user picked another theme or accent in Me (`ThemeService.SetTheme`). The host
 reads `/api/theme/native` again with the token and sends `hatch.theme` to this
 engine and to every App session it runs, as when the theme changes elsewhere
-(the desktop host reads it again each time the app comes back to the
-foreground, and sends one that changed). The answer's `appearance` (`light` or
+(the desktop host reads it again when the instance's platform events say so,
+`theme.updated` for this user or `themes.updated`, and each time the app comes
+back to the foreground, and sends one that changed). The answer's `appearance` (`light` or
 `dark`) says how the system draws over the UI: iOS and Android give the status
 bar (Android the navigation bar too) light text on a dark theme, on every
 screen, an App's and a page's too, whatever the device's own appearance.
@@ -1808,6 +1809,17 @@ known only at run time; the host may narrow it to the signed-in origin.
   Web's composer writes it, and a sent message marks it. The instance
   refuses a message of mentions alone, so Send, and Save for a waiting
   message, stay off until there is another word or a file.
+- A step of a reply (a tool call, or thinking) is a line that opens in
+  place to the call's inputs, its output or, for an edited file, the lines
+  that changed, and its whole request. `app/core/steps.ts` reads them from
+  the stored messages or the event stream by the Web's rules, and hides
+  what the Web hides (the value `query_app_kv` sets, unless the call says it
+  is no secret); `test/steps.test.ts` keeps the two equal. An open step
+  lays out at most 16,000 characters of a text, its start and its end with
+  a line that counts the rest, in a box that scrolls. Which steps are open
+  is kept with the chat, by the call's id, so a call opened while it runs
+  stays open in the saved reply. Thinking has no id that the stream and the
+  saved reply share, so an open thinking step closes when that arrives.
 
 Unread state is per device. The UI stores in NSH storage when each chat
 was last opened on this device, keyed by origin and user. A chat is unread
