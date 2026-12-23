@@ -194,8 +194,8 @@ clients/ios/scripts/build.sh test
 ```
 
 runs the tests that need the app itself (`AppTests`), inside it, on a
-Simulator (`HATCH_IOS_SIMULATOR` names one, else the first available
-iPhone): an App package that needs every optional runtime part NSH
+Simulator (`HATCH_IOS_SIMULATOR` names one, else an iPhone with the newest
+iOS the selected Xcode can use): an App package that needs every optional runtime part NSH
 records (`plot`, `editor`, …) runs. An engine built without one would
 refuse every App that uses it.
 

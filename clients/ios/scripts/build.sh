@@ -77,12 +77,15 @@ fi
 [ "${1:-}" = prepare ] && exit 0
 
 # Any Simulator, or the one HATCH_IOS_SIMULATOR names (by name or UDID); a
-# test needs one to run on: the first available iPhone by default.
+# test needs one to run on: by default an iPhone with the newest iOS the
+# selected Xcode can use.
 simulator="${HATCH_IOS_SIMULATOR:-}"
 if [ "${1:-}" = test ] && [ -z "$simulator" ]; then
-  simulator="$(xcrun simctl list devices available |
-    sed -n 's/^ *iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p' | head -n 1)"
-  [ -n "$simulator" ] || { echo "No iPhone Simulator to test on; name one in HATCH_IOS_SIMULATOR." >&2; exit 1; }
+  picked="$(xcrun simctl list -j |
+    node "$ios/scripts/simulator.mjs" "$(xcrun --sdk iphonesimulator --show-sdk-version)")"
+  [ -n "$picked" ] || { echo "No iPhone Simulator to test on; name one in HATCH_IOS_SIMULATOR." >&2; exit 1; }
+  echo "Testing on ${picked#* } (${picked%% *})"
+  simulator="${picked%% *}"
 fi
 case "$simulator" in
   "") destination="generic/platform=iOS Simulator" ;;
