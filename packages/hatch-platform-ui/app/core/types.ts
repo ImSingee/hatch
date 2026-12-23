@@ -456,6 +456,19 @@ export function readThinkingLevel(value: unknown): ThinkingLevel | null {
   return THINKING_LEVELS.find((level) => level === value) ?? null;
 }
 
+/** The model picked, once the instance refused a level of `refused`: that
+ * level is dropped, one picked since (or another model) stays. */
+export function withoutRefusedLevel(
+  picked: ModelSelection | null,
+  refused: ModelSelection,
+): ModelSelection | null {
+  return picked?.providerId === refused.providerId &&
+    picked.modelId === refused.modelId &&
+    picked.thinkingLevel === refused.thinkingLevel
+    ? { providerId: refused.providerId, modelId: refused.modelId }
+    : picked;
+}
+
 /** `selection` with its level only while its model offers it. */
 export function offered(
   { providerId, modelId, thinkingLevel }: ModelSelection,
@@ -498,14 +511,9 @@ function readDefaultModel(
     selection.modelId
   ) {
     const { providerId, modelId } = selection;
-    return offered(
-      {
-        providerId,
-        modelId,
-        thinkingLevel: readThinkingLevel(selection.thinkingLevel) ?? undefined,
-      },
-      models,
-    );
+    // The level it names is the model's own default, not one the user
+    // picked: a message leaves it to the instance.
+    return { providerId, modelId };
   }
   return models[0]
     ? { providerId: models[0].providerId, modelId: models[0].modelId }

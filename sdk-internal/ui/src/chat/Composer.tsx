@@ -59,7 +59,7 @@ import {
   mentionsIn,
   moveMentions,
   onlyMentions,
-  trimMentions,
+  trimMentioned,
 } from './mentions';
 import type { ComposerMention, MentionOption } from './mentions';
 
@@ -475,9 +475,10 @@ export function Composer(props: ComposerProps): JSX.Element {
       text: string,
       ...mentions: ComposerMention[][]
     ) => ReturnType<ComposerProps['onSend']> = props.onSend;
+    const written = trimMentioned(text, untracked(mention.mentions));
     const result = props.mentions
-      ? onSend(text.trim(), trimMentions(text, untracked(mention.mentions)))
-      : onSend(text.trim());
+      ? onSend(written.text, written.mentions)
+      : onSend(written.text);
     if (result instanceof Promise) {
       sending.set(true);
       result.then(

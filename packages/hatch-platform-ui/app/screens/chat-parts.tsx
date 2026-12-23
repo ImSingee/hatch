@@ -30,7 +30,7 @@ import {
   TextField,
 } from '@hatch/ui';
 import type { MenuEntry } from '@hatch/ui';
-import { moveMentions, onlyMentions, trimMentions } from '@hatch/ui/surfaces';
+import { moveMentions, onlyMentions, trimMentioned } from '@hatch/ui/surfaces';
 import { UiError } from '../core/errors';
 import { readParts } from '../core/mentions';
 import type { AppMention } from '../core/mentions';
@@ -429,11 +429,10 @@ export function PendingTray(props: { chat: ChatState }) {
   });
   const save = () => {
     const message = untracked(editing);
-    const next = untracked(text).trim();
     if (!message || untracked(empty)) return;
     failed.set(null);
-    const kept = trimMentions(untracked(text), untracked(mentions));
-    chat.editPending(message, { text: next, mentions: kept }).then(
+    const written = trimMentioned(untracked(text), untracked(mentions));
+    chat.editPending(message, written).then(
       (saved) => {
         // Another change to the tray was on its way: the dialog stays open
         // with the text, to save again.

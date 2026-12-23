@@ -258,7 +258,8 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
             <If when={(props.mentions?.length ?? 0) > 0} else={props.text}>
               <Each
                 of={splitMentions(props.text, props.mentions ?? [])}
-                key="index"
+                // A changed piece is another row: a row reads its own once.
+                key={(piece, index) => JSON.stringify([index, piece])}
               >
                 {(piece) => {
                   const part = piece();

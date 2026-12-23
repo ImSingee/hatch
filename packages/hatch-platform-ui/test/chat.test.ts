@@ -13,7 +13,11 @@ import {
 } from '../app/core/stream';
 import type { AgentStreamEvent, StreamState } from '../app/core/stream';
 import { liveItems, replySaved, storedItems } from '../app/core/transcript';
-import { readSessionDetail, readSessionPage } from '../app/core/types';
+import {
+  readSessionDetail,
+  readSessionPage,
+  withoutRefusedLevel,
+} from '../app/core/types';
 import type { JsonValue } from '../app/core/types';
 import { UiError } from '../app/core/errors';
 import { formatAttachmentPrompt } from '../../../src/agent/attachments';
@@ -652,4 +656,15 @@ describe('a run that ends', () => {
     ]);
     expect(state.blocks).toEqual([{ kind: 'compact', status: 'failed' }]);
   });
+});
+
+it('drops the level the instance refused, not one picked since', () => {
+  const model = { providerId: 'p1', modelId: 'm1' };
+  const refused = { ...model, thinkingLevel: 'max' as const };
+  expect(withoutRefusedLevel(refused, refused)).toEqual(model);
+  const since = { ...model, thinkingLevel: 'low' as const };
+  expect(withoutRefusedLevel(since, refused)).toEqual(since);
+  const other = { ...refused, modelId: 'm2' };
+  expect(withoutRefusedLevel(other, refused)).toEqual(other);
+  expect(withoutRefusedLevel(null, refused)).toBeNull();
 });

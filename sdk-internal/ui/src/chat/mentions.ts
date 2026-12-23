@@ -70,7 +70,9 @@ export function caretAfterEdit(before: string, after: string): number {
 /**
  * The mentions after the user changed the text: those before the change
  * stay, those after it move with it, and one the change went into is plain
- * text again.
+ * text again. The two texts may not tell which of two mentions of one name
+ * the user deleted. When they name different things, neither is kept: the
+ * message must not name the wrong one.
  */
 export function moveMentions<T extends ComposerMention>(
   before: string,
@@ -80,16 +82,16 @@ export function moveMentions<T extends ComposerMention>(
   const start = commonStart(before, after);
   const end = before.length - commonEnd(before, after);
   const moved = after.length - before.length;
-  return mentionsIn(
-    after,
-    mentions.flatMap((mention) =>
-      endOf(mention) <= start
-        ? [mention]
-        : mention.start >= end
-          ? [{ ...mention, start: mention.start + moved }]
-          : [],
-    ),
-  );
+  const stay = mentions.filter((mention) => endOf(mention) <= start);
+  const move = mentions
+    .filter((mention) => mention.start >= end)
+    .map((mention) => ({ ...mention, start: mention.start + moved }));
+  const clash = (one: T, others: readonly T[]) =>
+    others.some((other) => other.start === one.start && other.id !== one.id);
+  return mentionsIn(after, [
+    ...stay.filter((mention) => !clash(mention, move)),
+    ...move.filter((mention) => !clash(mention, stay)),
+  ]);
 }
 
 /** What is being looked up: the text from an `@` to the caret. */
@@ -131,20 +133,23 @@ export function matchMentions(
   );
 }
 
-/** The mentions of `text` without the white space around it, as a message
- * is sent. */
-export function trimMentions<T extends ComposerMention>(
+/** A text without the white space around it, as a message is sent, and its
+ * mentions there. A name that ends in white space keeps it: the text ends
+ * with that mention whole. */
+export function trimMentioned<T extends ComposerMention>(
   text: string,
   mentions: readonly T[],
-): T[] {
+): { text: string; mentions: T[] } {
+  const kept = mentionsIn(text, mentions);
   const cut = text.length - text.trimStart().length;
-  return mentionsIn(
-    text.trim(),
-    mentionsIn(text, mentions).map((mention) => ({
+  const end = Math.max(cut, text.trimEnd().length, ...kept.map(endOf));
+  return {
+    text: text.slice(cut, end),
+    mentions: kept.map((mention) => ({
       ...mention,
       start: mention.start - cut,
     })),
-  );
+  };
 }
 
 /** A text with its mentions, piece by piece: what a message carries. */

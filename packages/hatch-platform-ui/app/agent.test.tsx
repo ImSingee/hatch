@@ -3155,17 +3155,20 @@ for (const platform of ['macos', 'ios'] as const)
     expect(await send('')).toEqual({ providerId: 'p1', modelId: 'm3' });
   });
 
-for (const [when, thinkingLevel] of [
-  ['the instance does not say the level the chat stores', undefined],
-  ['the model no longer offers the level the chat stores', 'max'],
+for (const [when, own] of [
+  [
+    'the instance does not say the level the chat stores',
+    { providerId: 'p1', modelId: 'm1' },
+  ],
+  [
+    'the model no longer offers the level the chat stores',
+    { providerId: 'p1', modelId: 'm1', thinkingLevel: 'max' },
+  ],
+  // The catalog gives the default model with its own default level.
+  ['the chat takes the default model', {}],
 ] as const)
   test(`a message without a pick names no level when ${when}`, async () => {
-    const chat = {
-      ...quietChat(),
-      providerId: 'p1',
-      modelId: 'm1',
-      thinkingLevel,
-    };
+    const chat = { ...quietChat(), ...own };
     const server = chatServer(
       chat,
       { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
@@ -3333,4 +3336,48 @@ test('after a refused level the picker shows the level the chat will run with', 
   await app.submit('label:Message');
   await app.waitUntil(() => runStarts(app).length === 2);
   expect('thinkingLevel' in runStarts(app)[1]).toBe(false);
+});
+
+test('a message sent again is the same one after its App was renamed', async () => {
+  const chat = { ...quietChat(), providerId: 'p1', modelId: 'm1' };
+  let slug = 'watering';
+  const server = chatServer(
+    chat,
+    {},
+    {
+      [LIST_APPS]: () => ({
+        body: { resources: [{ id: 'app2', slug, name: 'Watering plan' }] },
+      }),
+      'POST /api/agent/runs': () => ({
+        status: 400,
+        body: { code: 'invalid_argument' },
+      }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.type('label:Message', '@water');
+  await app.waitFor('text:Watering plan');
+  await app.submit('label:Message');
+  await app.type('label:Message', 'today');
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await app.waitUntil(() => app.enabled('label:Send'));
+  // Looking an App up reads the list again, with the new address.
+  slug = 'irrigation';
+  await app.type('label:Message', ' @');
+  await app.waitFor('text:/irrigation');
+  await app.keyboard.press('backspace');
+  await app.keyboard.press('backspace');
+  expect(app.value('label:Message')).toBe('@Watering plan today');
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length === 2);
+  expect(runStarts(app)[1]).toEqual(runStarts(app)[0]);
 });

@@ -15,7 +15,7 @@ import type {
   RunCreated,
 } from '../core/instance';
 import type { MessageMode } from '../core/account';
-import type { MessageText } from '../core/mentions';
+import type { AppMention, MessageText } from '../core/mentions';
 import type {
   ModelSelection,
   PendingMessage,
@@ -33,6 +33,7 @@ import {
   userMessageIndex,
 } from '../core/transcript';
 import type { ChatItem } from '../core/transcript';
+import { withoutRefusedLevel } from '../core/types';
 import type { AskAnswer, SessionDetail } from '../core/types';
 import type { LocalFile } from '../host/api';
 import { base64Of } from '../core/bytes';
@@ -212,9 +213,11 @@ export function createChat(
    * carries the same id, so the instance takes it once; a changed draft is
    * a new message with a new id. `model` is null once the instance stopped
    * offering it: the next send looks up the current default, under the
-   * same id. */
+   * same id. `mentions` name the Apps as they were at the first send: an
+   * App renamed since does not make it another message. */
   let draft: {
     key: string;
+    mentions: AppMention[];
     clientMessageId: string;
     model: ModelSelection | null;
   } | null = null;
@@ -766,13 +769,11 @@ export function createChat(
     void ctx.models.load().catch(() => undefined);
   }
 
-  /** The model of `refused` no longer offers its level: one picked here is
-   * dropped, so the next message takes the model's default (or the chat's
+  /** The model of `refused` no longer offers its level: that level picked
+   * here is dropped (one picked since stays), so the next message takes the model's default (or the chat's
    * own level). The catalog is read again. */
   function levelRefused(refused: ModelSelection) {
-    const chosen = untracked(picked);
-    if (chosen && sameModel(chosen, refused))
-      picked.set({ providerId: chosen.providerId, modelId: chosen.modelId });
+    picked.set(withoutRefusedLevel(untracked(picked), refused));
     void ctx.models.load().catch(() => undefined);
   }
 
@@ -953,10 +954,9 @@ export function createChat(
     sending.set(true);
     try {
       const included = untracked(uploads).filter(ready);
-      const mentions = ctx.mentionApps.withSlugs(mentioned);
       const key = JSON.stringify([
         text,
-        mentions,
+        mentioned.map(({ id, start }) => [id, start]),
         included.map((upload) => upload.id),
       ]);
       // A new draft replies with the model picked here, else the chat's
@@ -965,9 +965,14 @@ export function createChat(
       // takes the instance's current default. An unchanged draft goes
       // again with its own, so it is the same message.
       if (draft?.key !== key)
-        draft = { key, clientMessageId: randomId(), model: null };
+        draft = {
+          key,
+          mentions: ctx.mentionApps.withSlugs(mentioned),
+          clientMessageId: randomId(),
+          model: null,
+        };
       if (!draft.model) draft.model = (await nextModel()).model;
-      const { clientMessageId, model } = draft;
+      const { clientMessageId, mentions, model } = draft;
       const files = included.filter((upload) => upload.storedId !== null);
       const message: NewMessage = {
         ...model,

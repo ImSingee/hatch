@@ -124,3 +124,12 @@ for (const platform of ['macos', 'ios'] as const)
     await app.waitUntil(() => line(app, 'held:') === 'held:a2@5');
     expect(app.value(FIELD)).toBe('Fill @Watering ');
   });
+
+test('a message that changes in place shows its new words and mention', async () => {
+  const app = await open('./composers.tsx', { platform: 'macos' });
+  const said = () => app.texts().join('').includes('Use @Seed Shelf now');
+  expect(said()).toBe(true);
+  await app.press('text:Change message');
+  expect(said()).toBe(false);
+  expect(app.texts().join('')).toContain('Use @Watering later');
+});

@@ -210,7 +210,7 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it('offers mentions after an @, by keys and by touch, and sends their places', () => {
     expect(run(['test', 'app/mentions.test.tsx'], fixture('chat'))).toMatch(
-      /^ok\n[\s\S]*11 passed/,
+      /^ok\n[\s\S]*12 passed/,
     );
   }, 240_000);
 

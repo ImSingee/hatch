@@ -25,6 +25,15 @@ describe('mentions in a message', () => {
     expect(readParts(parts)).toEqual({ ...message, complete: true });
   });
 
+  it('stay whole at the end, also a name that ends in white space', () => {
+    const spaced = { id: 'app1', name: 'Seed ', slug: 'seeds', start: 6 };
+    const message = { text: 'Check @Seed ', mentions: [spaced] };
+    expect(readParts(messageParts(message))).toEqual({
+      ...message,
+      complete: true,
+    });
+  });
+
   it('leave a message of files only without a part', () => {
     expect(messageParts({ text: '', mentions: [] })).toEqual([]);
   });
