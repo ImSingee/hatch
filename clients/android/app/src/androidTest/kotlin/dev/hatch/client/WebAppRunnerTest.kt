@@ -235,10 +235,10 @@ class WebAppRunnerTest {
     /** The instance's own page: it moves between the pages the app shows, never to the API, an App or another site. */
     @Test
     fun aPageOfTheInstanceMovesBetweenItsPagesOnly() {
-        val refused = listOf("/api/me", "/%61pi/me", PAGE)
+        val refused = listOf("/api/me", "/%61pi/me", PAGE, "${PAGE}%252e%252e%252f%252e%252e%252fsettings", "/api/app/a1/hook/..%2f..%2fsettings")
         val script = refused.withIndex().joinToString("") { (index, to) -> "setTimeout(() => { location.href = '$to' }, ${300 * (index + 1)});" }
         instance.answers["/settings"] =
-            Instance.Answer(200, body = "<script>${script}setTimeout(() => { location.href = '/settings/next' }, 1500)</script>")
+            Instance.Answer(200, body = "<script>${script}setTimeout(() => { location.href = '/settings/next' }, 2100)</script>")
         instance.answers["/settings/next"] = Instance.Answer(200, body = "<p>Next")
         val failure =
             open("/settings") {
