@@ -536,9 +536,11 @@ browser and the routes read those each in their own way, and no page has one.
 | `elsewhere` | another origin                                                                                                                                       | opens the system browser when the user follows it                      |
 
 - An App never runs in a page's view, not in a frame either
-  (`/app/<slug>/embed/…`; an address that hides its path counts as one when
-  it reads so at any depth of its escapes): the view holds the user's session
-  on the platform, and an App keeps its own surface and cookie store.
+  (`/app/<slug>/embed/…`, and its web build's files under
+  `/api/app/<id>/app/…`; an address that hides its path counts as one when it
+  reads so at any depth of its escapes): the view holds the user's session on
+  the platform, and an App keeps its own surface and cookie store. The
+  vectors' `frames` are the hosts' cases for it.
 - `apps.open` takes a path of at most 4,096 characters that starts with one
   slash and holds no backslash, white space or control character, and only
   one whose place is `page`.
@@ -1389,7 +1391,11 @@ user picked another theme or accent in Me (`ThemeService.SetTheme`). The host
 reads `/api/theme/native` again with the token and sends `hatch.theme` to this
 engine and to every App session it runs, as when the theme changes elsewhere
 (the desktop host reads it again each time the app comes back to the
-foreground, and sends one that changed). Without the capability, Me shows the
+foreground, and sends one that changed). The answer's `appearance` (`light` or
+`dark`) says how the system draws over the UI: iOS and Android give the status
+bar (Android the navigation bar too) light text on a dark theme, on every
+screen, an App's and a page's too, whatever the device's own appearance.
+Without the capability, Me shows the
 theme's name and says to change it on the web: the UI cannot draw a theme the
 host does not apply.
 
@@ -1399,7 +1405,10 @@ it (`en`, `zh-CN`), or `null` while they picked none, when each client
 follows its device. The UI posts it once it reads the language after
 signing in, and each time the user picks another in Me. The UI has shown
 itself in that language already (`showLanguage`); the host may show its own
-screens (menus, sign-in) in it. Signing out returns the UI to the
+screens (menus, sign-in) in it. The iOS and Android hosts show their dialogs
+and the title of the notices in it, and go by the device from an engine's
+start until its first post. The system's own prompts (iOS's reason for the
+camera) go by the device always. Signing out returns the UI to the
 device's language and posts `null`, so the host's screens follow the
 device again; so does a failed read of the language of a user who just
 signed in (the UI then shows a retry in Me). The instance cannot clear a

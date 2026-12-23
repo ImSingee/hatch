@@ -467,7 +467,7 @@ class WebAppRunner(
     /** The view saves no file: the page as it is can open in the browser, where the user signs in and downloads it. */
     private fun offerBrowser() {
         val address = webView.url?.let(policy::externalUrl) ?: return
-        show("Downloads do not work here. Open this page in the browser?", field = null, confirm = true, accept = "Open in browser") { ok, _ ->
+        show(HostText.get(activity, R.string.download_question), field = null, confirm = true, accept = R.string.open_in_browser) { ok, _ ->
             if (ok) openOutside(address)
         }
     }
@@ -547,7 +547,7 @@ class WebAppRunner(
         show(message, field, confirm, done = done)
     }
 
-    private fun show(message: String, field: String?, confirm: Boolean, accept: String? = null, done: (Boolean, String?) -> Unit) {
+    private fun show(message: String, field: String?, confirm: Boolean, accept: Int = R.string.ok, done: (Boolean, String?) -> Unit) {
         if (stopped || dialog != null || !isOnScreen || activity.isFinishing || activity.isDestroyed) {
             return done(false, null)
         }
@@ -563,9 +563,9 @@ class WebAppRunner(
         val builder =
             AlertDialog.Builder(activity)
                 .setMessage(message.take(2000))
-                .setPositiveButton(accept ?: activity.getString(android.R.string.ok)) { _, _ -> finish(true) }
+                .setPositiveButton(HostText.get(activity, accept)) { _, _ -> finish(true) }
                 .setOnCancelListener { finish(false) }
-        if (confirm) builder.setNegativeButton(android.R.string.cancel) { _, _ -> finish(false) }
+        if (confirm) builder.setNegativeButton(HostText.get(activity, R.string.cancel)) { _, _ -> finish(false) }
         if (input != null) builder.setView(input)
         val alert = builder.create()
         dialog = alert to { finish(false) }

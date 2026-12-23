@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Hatch</string>
+    <string name="app_name" translatable="false">Hatch</string>
     <string name="notices_title">Open Source Notices</string>
     <string name="could_not_start">Hatch could not start. Reinstall the app.</string>
     <string name="could_not_open_title">Couldn\'t open %1$s</string>
@@ -10,6 +10,10 @@
     <string name="open_on_link">This link is for another instance you\'re signed in to.</string>
     <string name="open_on_push">This notification is from another instance you\'re signed in to.</string>
     <string name="open_on_confirm">Open</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="download_question">Downloads do not work here. Open this page in the browser?</string>
+    <string name="open_in_browser">Open in browser</string>
     <string name="not_signed_in_title">Not signed in to %1$s</string>
     <string name="not_signed_in_message">Sign in to that instance in Hatch, then open the link again.</string>
 </resources>

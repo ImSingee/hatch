@@ -157,17 +157,26 @@ public struct InstanceClient: Sendable {
         return try? await client.describePlatformUi().hostApiMajor
     }
 
-    /// The user's theme as NSH draws it: the `theme` of the instance's
-    /// `/api/theme/native`, read with the token. Nil without a usable answer.
-    public func theme(_ origin: String, token: String) async -> [String: Any]? {
+    /// The user's theme on an instance.
+    public struct Theme {
+        /// As NSH draws it (`cssVars`).
+        public let nsh: [String: Any]
+        /// Whether its background is dark: what the system draws over the
+        /// app, its status bar, is light then.
+        public let isDark: Bool
+    }
+
+    /// The user's theme, the instance's `/api/theme/native` read with the
+    /// token. Nil without a usable answer.
+    public func theme(_ origin: String, token: String) async -> Theme? {
         let request = HTTPRequest(
             method: "GET", url: URL(string: "\(origin)/api/theme/native")!,
             headers: ["authorization": "Bearer \(token)"], body: nil, timeout: Self.requestTimeout)
         guard let response = try? await transport.send(request), (200..<300).contains(response.status),
-            let theme = object(response.body)?["theme"] as? [String: Any],
+            let answer = object(response.body), let theme = answer["theme"] as? [String: Any],
             let vars = theme["cssVars"] as? [String: Any], vars["light"] is [String: Any]
         else { return nil }
-        return theme
+        return Theme(nsh: theme, isDark: answer["appearance"] as? String == "dark")
     }
 
     /// Revokes a session on the instance; whether the instance took it.

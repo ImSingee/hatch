@@ -29,7 +29,7 @@ class NoticesActivity : ComponentActivity() {
         val padding = (16 * resources.displayMetrics.density).toInt()
         val title =
             TextView(this).apply {
-                text = getString(R.string.notices_title)
+                text = HostText.get(this@NoticesActivity, R.string.notices_title)
                 textSize = 22f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(TEXT)
