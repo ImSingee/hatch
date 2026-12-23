@@ -9,7 +9,7 @@
  * (`showLanguage`), draws Markdown outside a card (`MarkdownDocument`),
  * shows a page in place of all its sections (`OverPage`),
  * keeps a text's mentions while another field edits it (`moveMentions`,
- * `trimMentions`)
+ * `trimMentions`), shows the steps of an Agent's reply (`StepRow`)
  * and lets a button's label take several lines (`WrapLabelsContext`). Not for App source.
  */
 export { applyHostTheme, registerWidgets, startSurfaces } from './core/mount';
@@ -23,6 +23,8 @@ export type { ListTop } from './core/list-top';
 export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
 export { moveMentions, trimMentions } from './chat/mentions';
+export { StepDiff, StepRow, StepText } from './chat/Steps';
+export type { StepMark } from './chat/Steps';
 export { MarkdownDocument } from './card/card';
 export { OverPage } from './navigation/OverPage';
 export { splitAtFold } from './core/fold';

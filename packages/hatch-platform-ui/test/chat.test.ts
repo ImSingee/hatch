@@ -94,10 +94,13 @@ describe('live reply', () => {
         steps: [
           {
             kind: 'tool',
+            key: 'call/t1',
             name: 'ask',
             purpose: null,
             label: null,
             state: 'running',
+            args: {},
+            result: null,
           },
         ],
       },
@@ -315,21 +318,27 @@ describe('stored transcript', () => {
         kind: 'steps',
         key: 'm:steps/1.0',
         steps: [
-          { kind: 'thinking', state: 'done' },
+          { kind: 'thinking', key: 'm:1.0', text: 'Hmm', state: 'done' },
           {
             kind: 'tool',
+            key: 'call/c1',
             name: 'read',
             purpose: null,
             label: null,
             state: 'done',
+            args: {},
+            result: { isError: false, text: '', details: undefined },
           },
           // What the command is for, to show in place of its tool.
           {
             kind: 'tool',
+            key: 'call/c2',
             name: 'run_command',
             purpose: 'Run the tests',
             label: null,
             state: 'failed',
+            args: { purpose: ' Run\n the tests ', command: 'pnpm test' },
+            result: { isError: true, text: '', details: undefined },
           },
         ],
       },

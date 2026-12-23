@@ -1,4 +1,4 @@
-import { List as BaseList, Text, View, effect, untracked } from 'nsh';
+import { List as BaseList, Text, View, context, effect, untracked } from 'nsh';
 import type { JSX, ListRef } from 'nsh';
 import { TextView } from 'nsh/base';
 import { Each, If } from '../core/control';
@@ -69,8 +69,30 @@ function listHandle() {
     scrollTo(index: number) {
       list?.scrollToIndex({ index, animated: true });
     },
+    /** The scroll goes out with the change, so no frame shows the end. */
+    keepPlace(change: () => void) {
+      const at = list?.measureScrollPosition() ?? Promise.resolve(null);
+      void at
+        .catch(() => null)
+        .then((place) => {
+          change();
+          if (place)
+            list?.scrollToIndex({
+              index: place.index,
+              viewOffset: -place.offset,
+              animated: false,
+            });
+        });
+    },
   };
 }
+
+/** Makes a change that a press in a row asked for, such as opening it. A
+ * thread at its end would stay there as the row grows, and take the pressed
+ * line out of view: with this it keeps its place, and the row grows down. */
+export const KeepPlaceContext = context<(change: () => void) => void>(
+  (change) => change(),
+);
 
 function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
   const older = heldLoad(
@@ -127,7 +149,11 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
         // its own, so a recycled cell never shows another's state.
         <View class="w-full max-w-3xl self-center px-4">
           <Each of={[item()]} key={props.getKey}>
-            {(value) => props.renderItem(value)}
+            {(value) => (
+              <KeepPlaceContext.Provider value={list.keepPlace}>
+                {props.renderItem(value)}
+              </KeepPlaceContext.Provider>
+            )}
           </Each>
         </View>
       )}

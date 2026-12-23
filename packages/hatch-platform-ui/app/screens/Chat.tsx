@@ -30,7 +30,7 @@ import {
 } from '@hatch/ui';
 import type { Attachment, MentionOption } from '@hatch/ui';
 import { MAX_MENTIONS } from '../core/mentions';
-import type { ChatItem, NoticeKind, Step } from '../core/transcript';
+import type { ChatItem, NoticeKind } from '../core/transcript';
 import type { PickSource } from '../host/api';
 import { ready } from './chat-state';
 import type { ChatState, Upload } from './chat-state';
@@ -44,6 +44,7 @@ import {
   PendingTray,
   RetryRow,
 } from './chat-parts';
+import { ChatSteps } from './chat-steps';
 
 function noticeText(notice: NoticeKind, detail: string | null): string {
   switch (notice) {
@@ -62,77 +63,6 @@ function noticeText(notice: NoticeKind, detail: string | null): string {
     case 'reconnecting':
       return t('chat.reconnecting');
   }
-}
-
-/** The name of a tool the platform Agent has, in the user's language. */
-function knownTool(name: string): string | null {
-  switch (name) {
-    case 'list_files':
-      return t('chat.tool.list_files');
-    case 'read_file':
-      return t('chat.tool.read_file');
-    case 'edit_file':
-      return t('chat.tool.edit_file');
-    case 'write_file':
-      return t('chat.tool.write_file');
-    case 'run_command':
-      return t('chat.tool.run_command');
-    case 'download_attachment':
-      return t('chat.tool.download_attachment');
-    case 'list_apps':
-      return t('chat.tool.list_apps');
-    case 'get_app':
-      return t('chat.tool.get_app');
-    case 'checkout_app':
-      return t('chat.tool.checkout_app');
-    case 'create_app':
-      return t('chat.tool.create_app');
-    case 'deploy_app':
-      return t('chat.tool.deploy_app');
-    case 'rollback_app':
-      return t('chat.tool.rollback_app');
-    case 'query_app_db':
-      return t('chat.tool.query_app_db');
-    case 'query_app_data_table':
-      return t('chat.tool.query_app_data_table');
-    case 'query_app_kv':
-      return t('chat.tool.query_app_kv');
-    case 'report_deployed_apps':
-      return t('chat.tool.report_deployed_apps');
-    case 'web_search':
-      return t('chat.tool.web_search');
-    case 'web_fetch':
-      return t('chat.tool.web_fetch');
-    case 'ask':
-      return t('chat.tool.ask');
-    case 'request_env':
-      return t('chat.tool.request_env');
-    default:
-      return null;
-  }
-}
-
-/** A step's name, as the Web UI names it: what the call is for, else the
- * tool's own name, else the one the instance sent, else its id. */
-function stepLabel(step: Step): string {
-  if (step.kind === 'thinking') return t('chat.thinking');
-  return step.purpose ?? knownTool(step.name) ?? step.label ?? step.name;
-}
-
-/** Steps as a Markdown list: each tool or thinking, and how it went. */
-function stepsText(steps: readonly Step[]): string {
-  return steps
-    .map((step) => {
-      const label = stepLabel(step);
-      const state =
-        step.state === 'running'
-          ? ` · ${t('chat.stepRunning')}`
-          : step.state === 'failed'
-            ? ` · ${t('chat.stepFailed')}`
-            : '';
-      return `- \`${label.replace(/`/g, "'")}\`${state}`;
-    })
-    .join('\n');
 }
 
 function megabytes(size: number): string {
@@ -281,17 +211,13 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
         />
       );
     }
-    if (kind === 'steps') {
+    if (kind === 'steps')
       return (
-        <ChatMessage
-          // oxlint-disable-next-line jsx-a11y/aria-role -- `ChatMessage` takes who wrote the message, not an ARIA role.
-          role="agent"
-          text={stepsText(
-            (item() as Extract<ChatItem, { kind: 'steps' }>).steps,
-          )}
+        <ChatSteps
+          chat={chat}
+          steps={() => (item() as Extract<ChatItem, { kind: 'steps' }>).steps}
         />
       );
-    }
     if (kind === 'env')
       return (
         <EnvCard

@@ -16,6 +16,7 @@ const SAME_EVERYWHERE = new Set([
   'chat.modelChoice',
   'chat.modelWithLevel',
   'chat.size',
+  'chat.step.url',
   'notifications.destination.agent',
   'notifications.destination.app',
 ]);
