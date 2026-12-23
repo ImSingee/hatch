@@ -85,9 +85,12 @@ describe('moveMentions', () => {
     const three = [...two, { id: 'a3', name: 'Same', start: 12 }];
     const [one, less] = ['@Same @Same @Same now', '@Same @Same now'];
     expect(moveMentions(one, less, three)).toEqual([]);
-    // One mention among plain words alike stays one.
-    expect(moveMentions(one, less, [two[1]])).toEqual([two[1]]);
-    // An edit elsewhere is no such case.
+    // Plain words alike count too: the mention may be the one deleted.
+    expect(moveMentions(one, less, two)).toEqual([]);
+    expect(moveMentions(one, less, [two[1]])).toEqual([]);
+    // A letter like the name's last one, typed after it, is no such case,
+    // nor is an edit elsewhere.
+    expect(moveMentions('@Same now', '@Samee now', [two[0]])).toEqual([two[0]]);
     expect(moveMentions('@Same @Same now', '@Same @Same', two)).toEqual(two);
   });
 });
