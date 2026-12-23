@@ -21,6 +21,7 @@ import {
   pickOther,
   editAfterComposition,
   sendAfterComposition,
+  takePaste,
   writeOther,
 } from '../src/chat/rules.ts';
 import type { AskQuestion, SendState } from '../src/chat/rules.ts';
@@ -190,6 +191,16 @@ describe('editAfterComposition', () => {
     flow.ended();
     elapse();
     expect(log).toEqual(['commit', 'edit']);
+  });
+
+  it('makes every edit asked for while it waits, in turn', () => {
+    const { log, flow, elapse } = harness();
+    flow.start(() => log.push('first'));
+    flow.start(() => log.push('second'));
+    flow.changed();
+    flow.ended();
+    elapse();
+    expect(log).toEqual(['commit', 'commit', 'first', 'second']);
   });
 
   it('does nothing for a composition of its own, or once cancelled', () => {
@@ -382,7 +393,12 @@ describe('pastedFiles', () => {
   const picture = new File(['pixels'], 'image.png', { type: 'image/png' });
 
   it('attaches files, and leaves what is text to the field', () => {
-    const none = { text: '', files: [], uris: [], tooLarge: [] };
+    const none = { text: '', html: '', files: [], uris: [], tooLarge: [] };
+    // As browsers and office suites write them.
+    const image =
+      '<html><head><style>b{}</style></head><!--StartFragment--><meta charset="utf-8"><img src="https://a.example/b.png" alt="Beds"/><!--EndFragment--></html>';
+    const cell = (text: string) =>
+      `<html><head><title>Beds</title></head><table><tr><td>${text}</td></tr></table></html>`;
     const large = { name: 'image.tiff', type: 'image/tiff', size: 9e9 };
     const cases = [
       [{ ...none, text: 'Plan the beds' }, false],
@@ -394,16 +410,75 @@ describe('pastedFiles', () => {
       [{ ...none, text: 'https://a.example/b.png', files: [picture] }, true],
       // Cells of a sheet, with a picture of them.
       [{ ...none, text: 'Bed\tSeeds', files: [picture] }, false],
+      // One cell, whose text could be an address.
+      ...['https://a.example/b.png', 'note:later'].flatMap(
+        (text) =>
+          [
+            [{ ...none, text, html: cell(text), files: [picture] }, false],
+          ] as const,
+      ),
+      [{ ...none, text: 'note:later', files: [picture] }, false],
+      // An image, however its text names it.
+      [{ ...none, text: 'Beds', html: image, files: [picture] }, true],
+      // A page's words with an image among them.
+      [
+        { ...none, text: 'Beds', html: `${image}Beds`, files: [picture] },
+        false,
+      ],
       // Files copied in a file manager, with their names.
       [{ ...none, text: 'my plan.pdf', uris: ['file:///my%20plan.pdf'] }, true],
     ] as const;
-    for (const [{ text, ...rest }, attaches] of cases) {
+    for (const [{ text, html, ...rest }, attaches] of cases) {
       const files = {
         files: [...rest.files],
         uris: [...rest.uris],
         tooLarge: [...rest.tooLarge],
       };
-      expect(pastedFiles({ text, ...files })).toEqual(attaches ? files : null);
+      expect(pastedFiles({ text, html, ...files })).toEqual(
+        attaches ? files : null,
+      );
     }
+  });
+});
+
+describe('takePaste', () => {
+  it('writes text once an input method is done composing, and files at once', () => {
+    let field = 'Plan ';
+    let composing = true;
+    const attached: string[] = [];
+    let wait: (() => void) | null = null;
+    const flow = editAfterComposition({
+      commit: () => {
+        composing = false;
+        flow.ended();
+        field += 'zhong';
+        flow.changed();
+      },
+      after: (_ms, run) => {
+        wait = run;
+        return () => (wait = null);
+      },
+    });
+    const paste = (more: object) =>
+      takePaste(
+        { text: '', html: '', files: [], uris: [], tooLarge: [], ...more },
+        {
+          attach: ({ uris }) => attached.push(...uris),
+          // As the platforms' `insertText`.
+          insert: (text) => {
+            if (!composing) field += text;
+          },
+          composing: () => composing,
+          afterCommit: flow.start,
+        },
+      );
+    paste({ text: 'plan.pdf', uris: ['file:///plan.pdf'] });
+    expect(attached).toEqual(['file:///plan.pdf']);
+    expect(composing).toBe(true);
+    paste({ text: ' the beds' });
+    (wait as (() => void) | null)?.();
+    expect(field).toBe('Plan zhong the beds');
+    paste({ text: '.' });
+    expect(field).toBe('Plan zhong the beds.');
   });
 });

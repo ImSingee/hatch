@@ -211,10 +211,7 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
   };
   /** Files pasted into the field or dropped on the chat. */
   const take = (handed: Handed) => {
-    handedFiles(handed).then(
-      (files) => chat.attach(files),
-      (error) => chat.report(null, error),
-    );
+    void chat.attachHanded(handedFiles(handed));
   };
 
   const { mentionApps } = props.ctx;

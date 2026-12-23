@@ -36,7 +36,7 @@ import type { ChatItem } from '../core/transcript';
 import { withoutRefusedLevel } from '../core/types';
 import type { AskAnswer, SessionDetail } from '../core/types';
 import { PHOTO_TYPES } from '../core/attachment-limits';
-import type { LocalFile } from '../host/api';
+import type { HandedFile, LocalFile } from '../host/api';
 import { base64Of } from '../core/bytes';
 import type { Ctx } from './context';
 import { errorText, isCancelled, randomId } from './context';
@@ -235,6 +235,9 @@ export function createChat(
   /** What each file was picked as, to upload it again. */
   const sources = new Map<string, LocalFile>();
   const uploadControllers = new Map<string, AbortController>();
+  /** Pasted and dropped files not looked at yet: what they are decides
+   * whether they take a place in the message. */
+  const looking = new Set<string>();
   const lifetime = new AbortController();
   /** Changes to the tray made here: a read that began before one shows
    * the tray that change answered with, not its own older one. */
@@ -814,7 +817,7 @@ export function createChat(
     file: LocalFile,
   ): Promise<string | null> {
     const stream = file.stream;
-    if (!stream) return null;
+    if (!stream || !alive) return null;
     const upload = new AbortController();
     uploadControllers.set(id, upload);
     setUpload(id, { progress: 0, storedId: null });
@@ -839,13 +842,26 @@ export function createChat(
 
   /** Reads a photo into the image the message carries. */
   async function read(id: string, file: LocalFile) {
-    const stream = file.stream;
-    if (!stream) return;
     const reading = new AbortController();
     uploadControllers.set(id, reading);
     try {
-      const bytes = await readAll(stream(), reading.signal, (count) =>
-        setUpload(id, { progress: Math.min(0.99, count / (file.size || 1)) }),
+      const prepared = await file.prepare?.(reading.signal);
+      if (reading.signal.aborted) return;
+      if (typeof prepared === 'string') {
+        setUpload(id, { failed: prepared });
+        return;
+      }
+      const { size, type } = prepared ?? file;
+      const stream = prepared ? prepared.stream() : file.stream?.();
+      if (!stream) return;
+      setUpload(id, { size });
+      // Known before its bytes are held as text.
+      if (Math.ceil(size / 3) * 4 > MAX_PHOTO_CHARS) {
+        setUpload(id, { failed: 'photo' });
+        return;
+      }
+      const bytes = await readAll(stream, reading.signal, (count) =>
+        setUpload(id, { progress: Math.min(0.99, count / (size || 1)) }),
       );
       const data = base64Of(bytes);
       const others = untracked(uploads).reduce(
@@ -863,7 +879,7 @@ export function createChat(
       else
         setUpload(id, {
           progress: 1,
-          inline: { data, mimeType: file.type },
+          inline: { data, mimeType: type || file.type },
         });
     } catch (error) {
       if (!isCancelled(error) && !reading.signal.aborted)
@@ -873,42 +889,78 @@ export function createChat(
     }
   }
 
-  /** Adds picked, pasted or dropped files: photos are read into the message, files uploaded. */
+  /** Shows a file of the next message, which it holds back until it is
+   * ready. */
+  function add(file: { name: string; image: boolean }): string {
+    const id = randomId();
+    uploads.set([
+      ...untracked(uploads),
+      {
+        id,
+        name: file.name,
+        size: 0,
+        image: file.image,
+        progress: 0,
+        storedId: null,
+        inline: null,
+        failed: null,
+      },
+    ]);
+    return id;
+  }
+
+  /** Takes `file` into the message, or says why not: photos are read into
+   * it, files uploaded. */
+  function admit(id: string, file: LocalFile) {
+    const others = untracked(uploads).filter(
+      (upload) => upload.id !== id && !upload.failed && !looking.has(upload.id),
+    ).length;
+    const failed: Upload['failed'] =
+      file.problem ??
+      (!file.stream && !file.prepare
+        ? 'too_large'
+        : others >= MAX_ATTACHMENTS
+          ? 'limit'
+          : file.photo && !PHOTO_TYPES.has(file.type)
+            ? 'photo'
+            : null);
+    sources.set(id, file);
+    setUpload(id, {
+      image: file.image,
+      // Of a photo still to be scaled, once it is.
+      size: file.prepare ? 0 : file.size,
+      failed,
+    });
+    if (failed) return;
+    if (file.photo) void read(id, file);
+    else void store(id, id, file);
+  }
+
+  /** Adds picked files. */
   function attach(files: LocalFile[]) {
-    for (const file of files) {
-      const id = randomId();
-      const kept = untracked(uploads).filter((upload) => !upload.failed).length;
-      const failed: Upload['failed'] =
-        file.problem ??
-        (!file.stream
-          ? 'too_large'
-          : kept >= MAX_ATTACHMENTS
-            ? 'limit'
-            : file.photo && !PHOTO_TYPES.has(file.type)
-              ? 'photo'
-              : null);
-      sources.set(id, file);
-      uploads.set([
-        ...untracked(uploads),
-        {
-          id,
-          name: file.name,
-          size: file.size,
-          image: file.image,
-          progress: 0,
-          storedId: null,
-          inline: null,
-          failed,
-        },
-      ]);
-      if (failed) continue;
-      if (file.photo) void read(id, file);
-      else void store(id, id, file);
+    // The chat was closed while the picker showed.
+    if (!alive) return;
+    for (const file of files) admit(add(file), file);
+  }
+
+  /** Adds pasted or dropped files. They show at once, so that a message sent
+   * right away waits for them. */
+  async function attachHanded(files: HandedFile[]) {
+    const added = files.map((file) => {
+      const id = add(file);
+      looking.add(id);
+      return { id, found: file.look() };
+    });
+    for (const { id, found } of added) {
+      const file = await found;
+      // Gone from it: removed meanwhile.
+      if (looking.delete(id) && alive) admit(id, file);
     }
   }
 
   function removeUpload(id: string) {
     uploadControllers.get(id)?.abort();
+    looking.delete(id);
     sources.delete(id);
     sentWith.delete(id);
     uploads.set(untracked(uploads).filter((upload) => upload.id !== id));
@@ -1266,6 +1318,7 @@ export function createChat(
     answer,
     stop,
     attach,
+    attachHanded,
     removeUpload,
     send,
     model,

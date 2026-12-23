@@ -47,7 +47,7 @@ import {
   compositionGate,
   compositionHoldsSend,
   editAfterComposition,
-  pastedFiles,
+  takePaste,
   sendAfterComposition,
 } from './rules';
 import type { Attachment, PastedFiles } from './rules';
@@ -582,11 +582,13 @@ export function Composer(props: ComposerProps): JSX.Element {
   const takesFiles = () => !mobileLook && props.onPasteFiles !== undefined;
   // The field would write a copied file's name beside the attachment, so it
   // leaves every paste to this.
-  const pasted = (event: PasteEvent) => {
-    const files = pastedFiles(event);
-    if (files) props.onPasteFiles?.(files);
-    else if (event.text) handle.insert(event.text);
-  };
+  const pasted = (event: PasteEvent) =>
+    takePaste(event, {
+      attach: (files) => props.onPasteFiles?.(files),
+      insert: handle.insert,
+      composing: () => untracked(composing),
+      afterCommit: afterCommit.start,
+    });
 
   const input = (
     <View

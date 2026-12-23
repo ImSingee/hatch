@@ -39,26 +39,60 @@ export type PastedFiles = {
   tooLarge: { name: string; type: string; size: number }[];
 };
 
+/** What the clipboard held: NSH's `PasteEvent`. */
+type Pasted = PastedFiles & { text: string; html: string };
+
+/** The address of an image, as a browser copies it beside the image. */
+const IMAGE_ADDRESS = /^(?:https?|data|file):\S+$/i;
+
+/** The HTML is one image and nothing to read. */
+function onlyImage(html: string): boolean {
+  const shown = html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(head|style|script|title)\b[\s\S]*?<\/\1\s*>/gi, '');
+  const words = shown.replace(/<[^>]*>/g, '').replace(/&nbsp;|\s/gi, '');
+  return words === '' && shown.match(/<img\b/gi)?.length === 1;
+}
+
 /**
  * What a paste attaches, or `null` when it is text. A file manager's text is
  * the files' names, and a browser's that of an image its address. Text with a
- * picture of it, as an office suite copies cells, stays text.
+ * picture of it, as an office suite copies cells, stays text, also when it is
+ * an address: the HTML beside it tells the two apart, where there is any.
  */
-export function pastedFiles(paste: {
-  text: string;
-  files: File[];
-  uris: string[];
-  tooLarge: { name: string; type: string; size: number }[];
-}): PastedFiles | null {
+export function pastedFiles(paste: Pasted): PastedFiles | null {
   const { files, uris, tooLarge } = paste;
   if (uris.length > 0) return { files, uris, tooLarge };
   const text = paste.text.trim();
-  if (
-    files.length + tooLarge.length === 0 ||
-    (text !== '' && !/^[a-z]+:\S+$/i.test(text))
-  )
-    return null;
-  return { files, uris, tooLarge };
+  if (files.length + tooLarge.length === 0) return null;
+  const image =
+    text === '' ||
+    (paste.html.trim() ? onlyImage(paste.html) : IMAGE_ADDRESS.test(text));
+  return image ? { files, uris, tooLarge } : null;
+}
+
+/** A paste the field left to its composer: files are attached, text is
+ * written. */
+export function takePaste(
+  paste: Pasted,
+  io: {
+    attach: (files: PastedFiles) => void;
+    /** Does nothing while an input method composes. */
+    insert: (text: string) => void;
+    composing: () => boolean;
+    /** Ends the composition, then makes the edit (`editAfterComposition`). */
+    afterCommit: (edit: () => void) => void;
+  },
+) {
+  const files = pastedFiles(paste);
+  if (files) {
+    io.attach(files);
+    return;
+  }
+  if (!paste.text) return;
+  const insert = () => io.insert(paste.text);
+  if (io.composing()) io.afterCommit(insert);
+  else insert();
 }
 
 /** The attachment is still uploading. */
@@ -225,7 +259,8 @@ export const COMMITTED_TEXT_MS = 100;
  * composition and runs once the composed letters are in the text. The hosts
  * differ in when that is: macOS reports the composition's end and then the
  * text, others the text first, and Android's text has the letters all along
- * and reports nothing new, so the wait has an end.
+ * and reports nothing new, so the wait has an end. Edits made while one waits
+ * run after it.
  */
 export function editAfterComposition(io: {
   /** Ends the composition, keeping what it composed. */
@@ -233,7 +268,7 @@ export function editAfterComposition(io: {
   /** Runs `run` after `ms` milliseconds; returns what cancels it. */
   after: (ms: number, run: () => void) => () => void;
 }) {
-  let edit: (() => void) | null = null;
+  let edits: (() => void)[] = [];
   let changed = false;
   let ended = false;
   let cancel: (() => void) | null = null;
@@ -242,14 +277,14 @@ export function editAfterComposition(io: {
     cancel?.();
     cancel = io.after(ms, () => {
       cancel = null;
-      const next = edit;
-      edit = null;
-      next?.();
+      const next = edits;
+      edits = [];
+      for (const edit of next) edit();
     });
   };
   return {
     start(next: () => void) {
-      edit = next;
+      edits.push(next);
       changed = false;
       ended = false;
       io.commit();
@@ -257,18 +292,18 @@ export function editAfterComposition(io: {
     /** The text changed. */
     changed() {
       changed = true;
-      if (edit && ended) run(0);
+      if (edits.length > 0 && ended) run(0);
     },
     /** The composition ended. */
     ended() {
       ended = true;
-      if (edit) run(changed ? 0 : COMMITTED_TEXT_MS);
+      if (edits.length > 0) run(changed ? 0 : COMMITTED_TEXT_MS);
     },
     /** The composer goes away: an edit still waiting never happens. */
     cancel() {
       cancel?.();
       cancel = null;
-      edit = null;
+      edits = [];
     },
   };
 }

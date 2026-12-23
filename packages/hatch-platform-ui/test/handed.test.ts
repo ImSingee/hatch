@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { handedFiles } from '../app/host/handed';
+import { handedFiles as handed } from '../app/host/handed';
+import type { LocalFile } from '../app/host/api';
 
 const native = vi.hoisted(() => ({
   size: { width: 10, height: 10 },
@@ -15,20 +16,29 @@ const native = vi.hoisted(() => ({
   turned: [] as number[][],
   canvas: [] as number[],
   sent: '',
+  damaged: false,
+  /** Photos and files being read or scaled now, and the most at once. */
+  busy: 0,
+  most: 0,
 }));
 
-/** Where NSH refuses to read: a share of the network, under the host's
- * grant. */
+/** As NSH reads files: what it does not find, or the host does not grant,
+ * it refuses alike. */
 vi.mock('fs/promises', async (original) => {
   const real = await original<typeof import('node:fs/promises')>();
   return {
     ...real,
     stat: (at: string) =>
-      at.includes('on a share')
-        ? Promise.reject(
-            Object.assign(new Error('refused'), { code: 'ERR_ACCESS_DENIED' }),
-          )
-        : real.stat(at),
+      real.stat(at).catch(() => {
+        throw Object.assign(new Error('refused'), {
+          code: 'ERR_ACCESS_DENIED',
+        });
+      }),
+    readFile: async (at: string) => {
+      native.busy += 1;
+      native.most = Math.max(native.most, native.busy);
+      return real.readFile(at).finally(() => (native.busy -= 1));
+    },
   };
 });
 
@@ -38,9 +48,8 @@ vi.mock('nsh', () => ({
     constructor(
       readonly width: number,
       readonly height: number,
-    ) {
-      native.canvas = [width, height];
-    }
+    ) {}
+    drawn = 'blank';
     getContext() {
       return {
         transform: (...by: number[]) => void native.turned.push(by),
@@ -49,10 +58,18 @@ vi.mock('nsh', () => ({
           if (!url.startsWith('data:image/')) return;
           native.drawn.push(at);
           native.sent = url;
+          native.canvas = [this.width, this.height];
+          if (!native.damaged) this.drawn = 'small';
         },
       };
     }
-    convertToBlob = async () => new Blob(['small'], { type: 'image/png' });
+    convertToBlob = async () => {
+      native.busy += 1;
+      native.most = Math.max(native.most, native.busy);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      native.busy -= 1;
+      return new Blob([this.drawn], { type: 'image/png' });
+    };
   },
 }));
 
@@ -65,12 +82,26 @@ function put(name: string, content: string): string {
 }
 const text = async (stream?: ReadableStream<Uint8Array>) =>
   new Response(stream as BodyInit).text();
+const handedFiles = (files: Parameters<typeof handed>[0]) =>
+  Promise.all(handed(files).map((file) => file.look()));
+/** A photo as the message carries it. */
+async function prepared(
+  file: LocalFile,
+  signal = new AbortController().signal,
+) {
+  const photo = await file.prepare?.(signal);
+  return photo instanceof Blob
+    ? { type: photo.type, text: await photo.text() }
+    : photo;
+}
 
 beforeEach(() => {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-handed-'));
   native.size = { width: 10, height: 10 };
   native.drawn = [];
   native.turned = [];
+  native.damaged = false;
+  native.most = 0;
 });
 afterEach(() => fs.rmSync(folder, { recursive: true, force: true }));
 
@@ -124,9 +155,10 @@ describe('handedFiles', () => {
     });
     expect(large).toMatchObject({ size: 25 * MB + 1, stream: null });
     expect(large.problem).toBeUndefined();
+    // As Windows names one on a share.
     expect(
-      await handedFiles({ files: [], uris: [put('on a share.txt', 'x')] }),
-    ).toMatchObject([{ problem: 'remote', stream: null }]);
+      await handedFiles({ files: [], uris: ['file://nas/beds/my%20plan.txt'] }),
+    ).toMatchObject([{ name: 'my plan.txt', problem: 'remote', stream: null }]);
     // One NSH did not read.
     const unread = { name: 'wall.tiff', type: 'image/tiff', size: 9e9 };
     expect(
@@ -141,14 +173,17 @@ describe('handedFiles', () => {
       uris: [put('leaf.JPG', 'large'), put('leaf.heic', 'large')],
       mimeTypes: ['image/jpeg', 'image/heic'],
     });
+    for (const photo of [pasted, dropped]) {
+      expect(photo).toMatchObject({ photo: true, stream: null });
+      expect(await prepared(photo)).toEqual({
+        type: 'image/png',
+        text: 'small',
+      });
+    }
     expect(native.drawn).toEqual([
       [0, 0, 1280, 720],
       [0, 0, 1280, 720],
     ]);
-    for (const photo of [pasted, dropped]) {
-      expect(photo).toMatchObject({ photo: true, type: 'image/png', size: 5 });
-      expect(await text(photo.stream?.())).toBe('small');
-    }
     // Uploaded: the model does not take it.
     expect(heic).toMatchObject({ photo: false, image: true });
     expect(await text(heic.stream?.())).toBe('large');
@@ -160,7 +195,40 @@ describe('handedFiles', () => {
       uris: Array.from({ length: 40 }, (_, index) => put(`${index}.txt`, 'x')),
     });
     expect(files.length).toBe(10);
-    expect(files[0]).toMatchObject({ type: 'image/gif', size: 4 });
+    expect(await prepared(files[0])).toEqual({
+      type: 'image/gif',
+      text: 'tiny',
+    });
+  });
+
+  it('reads and scales one photo at a time, and none that was removed', async () => {
+    native.size = { width: 4000, height: 2000 };
+    const files = await handedFiles({
+      files: [new File(['large'], 'image.png', { type: 'image/png' })],
+      uris: Array.from({ length: 4 }, (_, index) => put(`${index}.png`, 'x')),
+    });
+    // Nothing is read before the message takes them.
+    expect(native.most).toBe(0);
+    const removed = AbortSignal.abort();
+    await Promise.all(
+      files.map((file, index) =>
+        prepared(file, index === 2 ? removed : undefined),
+      ),
+    );
+    expect(native.most).toBe(1);
+    expect(native.drawn.length).toBe(4);
+  });
+
+  it('refuses a photo nothing is drawn of, and one gone since', async () => {
+    native.size = { width: 4000, height: 2000 };
+    native.damaged = true;
+    const [damaged, gone] = await handedFiles({
+      files: [],
+      uris: [put('damaged.png', 'x'), put('gone.png', 'x')],
+    });
+    fs.rmSync(path.join(folder, 'gone.png'));
+    expect(await prepared(damaged)).toBe('photo');
+    expect(await prepared(gone)).toBe('unreadable');
   });
 
   it('turns a camera photo upright itself, once', async () => {
@@ -189,7 +257,7 @@ describe('handedFiles', () => {
       const photo = new File([jpeg(6, little)], 'a.jpg', {
         type: 'image/jpeg',
       });
-      await handedFiles({ files: [photo], uris: [] });
+      await prepared((await handedFiles({ files: [photo], uris: [] }))[0]);
       expect(native.canvas).toEqual([640, 1280]);
       expect(native.turned.at(-1)).toEqual([0, 1, -1, 0, 640, 0]);
       expect(native.drawn.at(-1)).toEqual([0, 0, 1280, 640]);
@@ -203,7 +271,7 @@ describe('handedFiles', () => {
       const photo = new File([new Uint8Array(bytes)], 'a.jpg', {
         type: 'image/jpeg',
       });
-      await handedFiles({ files: [photo], uris: [] });
+      await prepared((await handedFiles({ files: [photo], uris: [] }))[0]);
       expect(native.canvas).toEqual([1280, 640]);
       expect(native.turned.at(-1)).toEqual([1, 0, 0, 1, 0, 0]);
     }

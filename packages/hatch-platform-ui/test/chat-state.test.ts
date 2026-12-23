@@ -1,11 +1,13 @@
 /**
  * A chat following its run over a real `Instance` and event stream: what
  * the NSH tests cannot show, since their stubs answer a request whole, is
- * a stream the instance holds open, as it does while a run waits.
+ * a stream the instance holds open, as it does while a run waits. And the
+ * files of its next message while they are still being read.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Instance } from '../app/core/instance';
-import { createChat } from '../app/screens/chat-state';
+import type { HandedFile, LocalFile } from '../app/host/api';
+import { createChat, ready } from '../app/screens/chat-state';
 import type { Ctx } from '../app/screens/context';
 
 const disposers = vi.hoisted(() => [] as (() => void)[]);
@@ -287,5 +289,124 @@ describe('environment values typed for a run', () => {
     // typed there now is kept nowhere.
     type(chat);
     expect(chat.envDrafts()).toEqual({});
+  });
+});
+
+describe('files pasted or dropped on a chat', () => {
+  const later = <T>() => {
+    let give!: (value: T) => void;
+    const promise = new Promise<T>((resolve) => (give = resolve));
+    return { promise, give };
+  };
+  const file = (name: string, more: Partial<LocalFile> = {}): LocalFile => ({
+    name,
+    type: 'text/plain',
+    size: 4,
+    image: false,
+    photo: false,
+    stream: () => new Blob(['seed']).stream(),
+    ...more,
+  });
+  const handed = (found: LocalFile | Promise<LocalFile>, name = 'a') =>
+    ({ name, image: false, look: async () => found }) satisfies HandedFile;
+  /** The names of what is uploaded. */
+  const uploaded = () => {
+    const names: string[] = [];
+    vi.spyOn(Instance.prototype, 'uploadAttachment').mockImplementation(
+      async (_session, id, { name }) => {
+        names.push(name);
+        return { id, name } as never;
+      },
+    );
+    return names;
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('hold the message back from the start, until each is ready', async () => {
+    const { chat } = chatWith();
+    const found = later<LocalFile>();
+    const scaled = later<Blob>();
+    void chat.attachHanded([handed(found.promise, 'leaf.png')]);
+    const shown = () =>
+      chat.uploads().map(({ name, failed }) => [name, failed]);
+    // In the same turn: a Return right after the paste finds it.
+    expect(shown()).toEqual([['leaf.png', null]]);
+    expect(chat.uploads().some(ready)).toBe(false);
+    found.give(
+      file('leaf.png', {
+        type: 'image/jpeg',
+        photo: true,
+        stream: null,
+        prepare: () => scaled.promise,
+      }),
+    );
+    await pass();
+    expect(shown()).toEqual([['leaf.png', null]]);
+    expect(chat.uploads().some(ready)).toBe(false);
+    scaled.give(new Blob(['small'], { type: 'image/png' }));
+    await vi.waitFor(() => expect(chat.uploads().every(ready)).toBe(true));
+    expect(chat.uploads()[0]).toMatchObject({
+      size: 5,
+      inline: { data: btoa('small'), mimeType: 'image/png' },
+    });
+  });
+
+  it('are dropped when removed or when the chat closes, however late they come', async () => {
+    const names = uploaded();
+    const { chat } = chatWith();
+    const [removed, closed] = [later<LocalFile>(), later<LocalFile>()];
+    let signal: AbortSignal | undefined;
+    const photo = file('leaf.png', {
+      type: 'image/png',
+      photo: true,
+      stream: null,
+      prepare: (given) => {
+        signal = given;
+        return new Promise(() => undefined);
+      },
+    });
+    void chat.attachHanded([
+      handed(photo),
+      handed(removed.promise),
+      handed(closed.promise),
+    ]);
+    await pass();
+    const [first, second] = chat.uploads();
+    expect(signal?.aborted).toBe(false);
+    chat.removeUpload(first.id);
+    expect(signal?.aborted).toBe(true);
+    chat.removeUpload(second.id);
+    removed.give(file('removed.txt'));
+    await pass();
+    expect(chat.uploads().length).toBe(1);
+    for (const dispose of disposers.splice(0)) dispose();
+    // A photo is read into the message, a file uploaded.
+    const read = vi.fn<() => ReadableStream<Uint8Array>>(() =>
+      new Blob(['seed']).stream(),
+    );
+    const late = { type: 'image/png', photo: true, stream: read };
+    closed.give(file('closed.png', late));
+    await pass();
+    // From a picker that showed as the chat closed.
+    chat.attach([file('picked.png', late), file('picked.txt')]);
+    await pass();
+    expect(read).not.toHaveBeenCalled();
+    expect(names).toEqual([]);
+  });
+
+  it('take the places of the message in order, and only those that can go', async () => {
+    const names = uploaded();
+    const { chat } = chatWith();
+    await chat.attachHanded([
+      handed(file('folder', { problem: 'folder', stream: null })),
+      ...Array.from({ length: 7 }, (_, index) => handed(file(`${index}`))),
+    ]);
+    await pass();
+    expect(names).toEqual(['0', '1', '2', '3', '4', '5']);
+    expect(chat.uploads().map(({ failed }) => failed)).toEqual([
+      'folder',
+      ...Array.from({ length: 6 }, () => null),
+      'limit',
+    ]);
   });
 });
