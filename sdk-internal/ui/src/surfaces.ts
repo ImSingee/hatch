@@ -9,7 +9,7 @@
  * (`showLanguage`), draws Markdown outside a card (`MarkdownDocument`),
  * shows a page in place of all its sections (`OverPage`),
  * keeps a text's mentions while another field edits it (`moveMentions`,
- * `trimMentions`) and tells whether it holds anything else
+ * `trimMentioned`) and tells whether it holds anything else
  * (`onlyMentions`), shows the steps of an Agent's reply (`StepRow`)
  * and lets a button's label take several lines (`WrapLabelsContext`). Not for App source.
  */
@@ -23,7 +23,7 @@ export { ListTopContext } from './core/list-top';
 export type { ListTop } from './core/list-top';
 export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
-export { moveMentions, onlyMentions, trimMentions } from './chat/mentions';
+export { moveMentions, onlyMentions, trimMentioned } from './chat/mentions';
 export { StepDiff, StepRow, StepText } from './chat/Steps';
 export type { StepMark } from './chat/Steps';
 export { MarkdownDocument } from './card/card';

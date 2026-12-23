@@ -2,7 +2,16 @@
  * Composers whose options change while their list is open, and ones that
  * leave out what others pass; what they send is written to the log line.
  */
-import { Composer, Page, Stack, Text, mount, signal } from '@hatch/ui';
+import {
+  Button,
+  ChatMessage,
+  Composer,
+  Page,
+  Stack,
+  Text,
+  mount,
+  signal,
+} from '@hatch/ui';
 import type { MentionOption } from '@hatch/ui';
 
 const APPS = [
@@ -16,6 +25,8 @@ function App() {
   const refreshed = signal<readonly MentionOption[]>(APPS);
   const thinned = signal<readonly MentionOption[]>(APPS);
   const reads = signal(0);
+  /** A message whose text and mention change in place. */
+  const planned = signal({ name: 'Seed Shelf', when: 'now' });
   /** The options are read again as the list opens, as an App does. */
   const read = (apps: typeof refreshed, next: readonly MentionOption[]) => {
     setTimeout(() => {
@@ -63,6 +74,16 @@ function App() {
           tools={undefined}
           onSend={send}
           labels={{ send: 'Send without tools' }}
+        />
+        <Button
+          label="Change message"
+          onPress={() => planned.set({ name: 'Watering', when: 'later' })}
+        />
+        <ChatMessage
+          // oxlint-disable-next-line jsx-a11y/aria-role -- `ChatMessage` takes who wrote the message, not an ARIA role.
+          role="user"
+          text={`Use @${planned().name} ${planned().when}`}
+          mentions={[{ id: 'a', name: planned().name, start: 4 }]}
         />
       </Stack>
     </Page>

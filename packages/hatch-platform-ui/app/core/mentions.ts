@@ -50,11 +50,18 @@ export function readParts(
   return { ...trimmed({ text, mentions }), complete };
 }
 
-/** Without the white space around the text; the mentions move with it. */
+/** Without the white space around the text; the mentions move with it, and
+ * one the text ends with stays whole (a name may end in white space). */
 function trimmed({ text, mentions }: MessageText): MessageText {
   const cut = text.length - text.trimStart().length;
+  const last = mentions.at(-1);
+  const end = Math.max(
+    cut,
+    text.trimEnd().length,
+    last ? last.start + last.name.length + 1 : 0,
+  );
   return {
-    text: text.trim(),
+    text: text.slice(cut, end),
     mentions: mentions.map((mention) => ({
       ...mention,
       start: mention.start - cut,

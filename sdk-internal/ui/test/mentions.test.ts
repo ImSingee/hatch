@@ -9,7 +9,7 @@ import {
   mentionQuery,
   moveMentions,
   splitMentions,
-  trimMentions,
+  trimMentioned,
 } from '../src/chat/mentions.ts';
 
 const seeds = { id: 'a1', name: 'Seed Shelf', start: 6 };
@@ -69,6 +69,21 @@ describe('moveMentions', () => {
       moveMentions('@Seed Shelf @Seed Shelf', '@Seed Shelf ', two),
     ).toEqual([two[0]]);
   });
+
+  it('keeps neither of two names alike when it cannot tell which one went', () => {
+    const two = [
+      { id: 'a1', name: 'Same', start: 0 },
+      { id: 'a2', name: 'Same', start: 6 },
+    ];
+    expect(moveMentions('@Same @Same now', '@Same now', two)).toEqual([]);
+    // One App named twice is the same App, whichever went.
+    const twice = two.map((mention) => ({ ...mention, id: 'a1' }));
+    expect(moveMentions('@Same @Same now', '@Same now', twice)).toEqual([
+      twice[0],
+    ]);
+    // An edit elsewhere is no such case.
+    expect(moveMentions('@Same @Same now', '@Same @Same', two)).toEqual(two);
+  });
 });
 
 it('finds the caret after typing, deleting and pasting', () => {
@@ -92,7 +107,16 @@ it('matches a name or a detail, in the order given', () => {
 
 it('takes a sent text apart, its white space gone', () => {
   const text = `\n ${TEXT} `;
-  const mentions = trimMentions(text, [{ ...seeds, start: 8 }]);
+  const { text: sent, mentions } = trimMentioned(text, [
+    { ...seeds, start: 8 },
+  ]);
+  expect(sent).toBe(TEXT);
   expect(mentions).toEqual([seeds]);
   expect(splitMentions(TEXT, mentions)).toEqual(['Check ', seeds, ' now']);
+  // A name that ends in white space is not cut.
+  const spaced = { id: 'a1', name: 'Seed ', start: 6 };
+  expect(trimMentioned('Check @Seed  ', [spaced])).toEqual({
+    text: 'Check @Seed ',
+    mentions: [spaced],
+  });
 });
