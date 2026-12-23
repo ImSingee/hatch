@@ -120,13 +120,13 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
     );
 }
 
-type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
+pub(crate) type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
 
 pub(crate) fn folder() -> PathBuf {
     std::env::temp_dir().join(format!("hatch-web-test-{}", std::process::id()))
 }
 
-fn open(start: WebStart) -> (Rc<WebApp>, Outcome) {
+pub(crate) fn open(start: WebStart) -> (Rc<WebApp>, Outcome) {
     let outcome = Outcome::default();
     let set = outcome.clone();
     let session = start.session.clone();
@@ -295,6 +295,10 @@ fn a_web_app_stays_on_its_page() {
         script(&app, "location.href='mailto:someone@example.com';0");
         until("the mail app opens", || LEFT.with_borrow(|l| !l.is_empty()));
         assert_eq!(LEFT.take(), ["mailto:someone@example.com"]);
+        stays(&app);
+        script(&app, "location.href='hatch://agent';0");
+        until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
+        assert_eq!(LEFT.take(), ["hatch://agent"]);
         stays(&app);
         // What Windows would open, but no app has as its link.
         let run = [

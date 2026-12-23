@@ -3,7 +3,7 @@
 //! app is activated. Work for the UI thread is queued and the window is
 //! posted a message to run it.
 
-use super::win_apps;
+use super::{win_apps, win_links, win_menu};
 use crate::builtin;
 use crate::shell::DesktopHost;
 use hatch_desktop_core::chunks;
@@ -36,19 +36,19 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, GetClientRect, GetMessageW, IDC_ARROW, IDOK, LoadCursorW, MB_DEFBUTTON2,
-    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MINMAXINFO, MSG,
-    MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SIZE_MINIMIZED,
-    SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
-    TranslateMessage, WINDOW_EX_STYLE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_DESTROY,
-    WM_DPICHANGED, WM_GETMINMAXINFO, WM_MOVE, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN,
-    WS_OVERLAPPEDWINDOW,
+    GetClientRect, GetMessageW, IDC_ARROW, IDOK, LoadCursorW, MB_DEFBUTTON2, MB_ICONERROR,
+    MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MINMAXINFO, MSG, MessageBoxW,
+    MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SIZE_MINIMIZED, SW_SHOW,
+    SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
+    WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_COPYDATA, WM_DESTROY,
+    WM_DPICHANGED, WM_GETMINMAXINFO, WM_INITMENU, WM_MOVE, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND,
+    WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
 };
-use windows::core::{HSTRING, PWSTR, w};
+use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 pub const NAME: &str = "windows";
-/// Nothing registers the scheme here yet.
-pub const LINKS: bool = false;
+/// The main window's class.
+pub(super) const CLASS: PCWSTR = w!("HatchDesktopMain");
 
 /// `10.0.26100`. (`GetVersionEx` names an older system to an app without a
 /// manifest.)
@@ -503,6 +503,12 @@ unsafe extern "system" fn main_proc(
             };
             LRESULT(0)
         }
+        WM_COPYDATA => LRESULT(win_links::received(lparam) as isize),
+        WM_INITMENU => {
+            win_menu::opens(hwnd);
+            LRESULT(0)
+        }
+        WM_COMMAND | WM_SYSCOMMAND if win_menu::chosen(wparam) => LRESULT(0),
         WM_CLOSE => {
             // SAFETY: our own window, on its thread.
             let _ = unsafe { DestroyWindow(hwnd) };
@@ -513,6 +519,7 @@ unsafe extern "system" fn main_proc(
             LRESULT(0)
         }
         WM_DESTROY => {
+            win_links::leave();
             // While the windows their views are in are still there.
             win_apps::stop_all();
             if let Some(engine) = with_window(|shown| shown.engine.take()).flatten() {
@@ -538,7 +545,7 @@ pub(super) fn make_window() -> Result<HWND, String> {
             lpfnWndProc: Some(main_proc),
             hInstance: HINSTANCE(instance.0),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            lpszClassName: w!("HatchDesktopMain"),
+            lpszClassName: CLASS,
             ..Default::default()
         };
         if RegisterClassExW(&class) == 0 {
@@ -546,7 +553,7 @@ pub(super) fn make_window() -> Result<HWND, String> {
         }
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
-            w!("HatchDesktopMain"),
+            CLASS,
             w!("Hatch"),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
@@ -614,6 +621,17 @@ fn run_window(host: Arc<DesktopHost>) -> ExitCode {
         engine: None,
     }));
     MAIN.store(hwnd.0 as isize, Ordering::SeqCst);
+    let (does, takes) = (host.clone(), host.clone());
+    win_menu::serve(
+        hwnd,
+        move |command| does.menu(command),
+        move || takes.takes_menu(),
+    );
+    let opener = host.clone();
+    win_links::serve(
+        host.shell().data(),
+        Box::new(move |link| opener.open_link(link)),
+    );
     watch_network(host.clone());
     // SAFETY: plain calls and the message loop on the UI thread.
     unsafe {
@@ -624,8 +642,7 @@ fn run_window(host: Arc<DesktopHost>) -> ExitCode {
         run_queued();
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+            win_menu::dispatch(&msg);
         }
     }
     ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))

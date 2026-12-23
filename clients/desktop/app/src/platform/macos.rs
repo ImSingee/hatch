@@ -39,9 +39,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 pub const NAME: &str = "macos";
-/// The app bundle registers the scheme (`scripts/bundle-macos.sh`).
-pub const LINKS: bool = true;
-
 /// `15.2`, or `15.2.1`.
 pub fn os_version() -> String {
     let version = NSProcessInfo::processInfo().operatingSystemVersion();
@@ -99,6 +96,19 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
         shown.window.setContentView(Some(&view.view()));
         shown.engine = Some(view);
     });
+}
+
+/// A link that launches the app comes to its delegate, as every other.
+pub fn launch_link() -> Option<String> {
+    None
+}
+
+/// The system starts no second copy of an app; a binary started beside one
+/// says that it runs.
+pub const HAND_OVER: std::time::Duration = std::time::Duration::ZERO;
+
+pub fn hand_over(_data: &std::path::Path, _link: Option<&str>) -> bool {
+    false
 }
 
 /// A binary outside an app bundle (`cargo run`): the released app is

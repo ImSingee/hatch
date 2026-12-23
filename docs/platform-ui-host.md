@@ -14,9 +14,9 @@ The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
 session check, `url.open`, `theme.changed`, `language.changed` and
 `instances.choose`, answers `@hatch/ui`'s own `hatch.theme.get` and
 `hatch.nav.*` on every engine (as iOS does), and runs the instance's
-package, Apps (1.1), the Desk's widgets (1.2) and, on macOS so far, `links`
-(1.6) and `downloads` (1.8). The rest of 1.1 to 1.8 comes in later changes,
-and it lists what it serves in `hello`'s capabilities.
+package, Apps (1.1), the Desk's widgets (1.2), `links` (1.6) and, on macOS so
+far, `downloads` (1.8). The rest of 1.1 to 1.8 comes in later changes, and it
+lists what it serves in `hello`'s capabilities.
 
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
@@ -634,7 +634,7 @@ App's view on to a page its policy refuses, and when a start has not finished
 within 60 seconds; what the runner made is stopped. A page that asks to go
 straight to a refused place while it loads stays, and the App opens.
 
-On macOS the desktop host lists `links` to a signed-in engine: a web App's
+The desktop host lists `links` to a signed-in engine: a web App's
 `hatch:` links, and `hatch-next-dev:` links the system hands a development
 app (`hatch:` itself still belongs to the Tauri app). It follows the iOS
 host's rules for another instance, one without a session and the one open
@@ -644,7 +644,9 @@ link shows, a link that needs another dialog is ignored. `hatch://` alone,
 with which the browser's approval page brings the app back, opens nothing
 signed out and takes no waiting link's place. When the picker takes an
 instance's place, a link still waiting for that instance's engine is
-dropped. On Windows it lists no `links` yet.
+dropped. Windows starts a process of its own for each link; that one hands
+the link to the copy that runs with the same data, or becomes that copy when
+none does.
 
 A `native` App's package opens in the instance's one NSH trust store, verified
 outside the lock that store's writes take. The host asks for an instance's trust
@@ -715,8 +717,11 @@ elsewhere: the host shows an App's window through a DirectComposition visual in
 the UI's own composition, and passes the mouse, touches and the wheel on to it
 where the UI's hit test ends at the surface. NSH takes the mouse's Back button
 before that test, so pressed over an App it also goes back in the UI's sections
-beside it. The Tab key stays among a native App's controls once it is in the
-App: NSH tells no host that the last one was passed. A web App hands it on.
+beside it.
+
+On the desktop the Tab key stays among a native App's controls once it is in
+the App: NSH tells no host that the last one was passed. On Windows a web App
+hands it on.
 
 Signing out keeps the order of "Signing out" below, and moves the Apps' data
 aside only once their engines stopped (a stopping NSH engine writes its
@@ -2288,8 +2293,8 @@ Not in this slice:
   them, the iOS host (`clients/ios`) serves them all but camera capture
   and downloads (1.8), the Android host (`clients/android`) all but those
   and push (1.3) so far, and the desktop host (`clients/desktop`) the
-  picker, sign-in, the instance's package, announcements, App sessions and
-  widgets, and links, downloads and notifications on macOS (the Expo and
+  picker, sign-in, the instance's package, announcements, App sessions,
+  widgets and links, and downloads and notifications on macOS (the Expo and
   Tauri apps will not host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose
