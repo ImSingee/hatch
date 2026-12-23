@@ -59,10 +59,11 @@ fn holds_only_the_app(app: &App) -> Result<(), String> {
         let entry = entry.map_err(unread)?.file_name();
         let shown = entry.to_string_lossy();
         let name = shown.to_ascii_lowercase();
-        // What an earlier update left goes in any case.
+        // What an earlier update left goes in any case. The updater knows it
+        // by these letters, not by capitals.
         let ours = name == NAMES
             || name == program
-            || name.contains(".nsh-updater-old-")
+            || shown.contains(".nsh-updater-old-")
             || is_uninstaller(&name);
         if !ours {
             return Err(format!(
@@ -143,6 +144,7 @@ mod tests {
         // The updater deletes these.
         for name in [
             "holiday.jpg",
+            "holiday.NSH-UPDATER-OLD-7.jpg",
             "uninstall-notes.txt",
             "unins000.txt",
             "unins1.exe",

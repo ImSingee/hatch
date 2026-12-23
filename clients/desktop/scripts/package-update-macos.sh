@@ -39,7 +39,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --key) key="${2-}" ;;
     --profile) bundle_args+=(--profile "${2-}") ;;
-    --with) windows="${2-}" ;;
+    --with)
+      windows="${2-}"
+      [ -f "$windows" ] || { echo "--with names no archive" >&2; exit 2; }
+      ;;
     --previous) manifest_args+=(--previous "${2-}") ;;
     --notes) manifest_args+=(--notes "${2-}") ;;
     --out) out="${2-}" ;;
@@ -50,10 +53,6 @@ while [ $# -gt 0 ]; do
 done
 if [ ! -f "$key" ]; then
   echo "--key names no secret key" >&2
-  exit 2
-fi
-if [ -n "$windows" ] && [ ! -f "$windows" ]; then
-  echo "--with names no archive" >&2
   exit 2
 fi
 # The build checks that they go together; here both are needed.
@@ -114,8 +113,10 @@ app = json.loads(files.read(names[0])) if len(names) == 1 else {}
 if [app.get("id"), app.get("version")] != expected:
     sys.exit(f"{archive} is not {' '.join(expected)}: {app}")
 PY
-  cp "$windows" "$out/Hatch-$version-windows-x86_64.zip"
-  archives+=("$out/Hatch-$version-windows-x86_64.zip")
+  target="$out/Hatch-$version-windows-x86_64.zip"
+  # It may be there already.
+  [ "$windows" -ef "$target" ] || cp "$windows" "$target"
+  archives+=("$target")
 fi
 archive="$out/Hatch-$version-macos-$arch.tar.gz"
 COPYFILE_DISABLE=1 tar -czf "$archive" -C "$work" "$(basename "$app")"

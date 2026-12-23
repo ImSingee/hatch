@@ -53,7 +53,9 @@ fn windows_name(name: &str) -> String {
             c => c,
         })
         .collect();
-    let name = name.trim_end_matches(['.', ' ']);
+    let name = name
+        .trim_start()
+        .trim_end_matches(|c: char| c == '.' || c.is_whitespace());
     let stem = name.split('.').next().unwrap_or_default().trim_end();
     let stem = stem.to_uppercase();
     let numbered = ["COM", "LPT"].iter().any(|device| {
@@ -354,6 +356,7 @@ mod tests {
             ("why?.pdf", "why_.pdf"),
             ("setup.exe. . ", "setup.exe"),
             ("nul.txt", "_nul.txt"),
+            (" CON.csv", "_CON.csv"),
             ("COM1", "_COM1"),
             ("com10.csv", "com10.csv"),
             ("console.log", "console.log"),

@@ -235,7 +235,11 @@ impl Toasts {
                 log::info!("hatch: notification {named} went to the system");
             }
             Ok(_) => log::info!("hatch: the system's settings do not allow notifications"),
-            Err(error) => log::warn!("hatch: notification {named} does not show: {error}"),
+            Err(error) => {
+                // The version before, if any, stays the one that shows.
+                log::warn!("hatch: notification {named} does not show: {error}");
+                return;
+            }
         }
         self.shown.insert(key(&notice.tag), notice.tag);
     }
@@ -442,7 +446,20 @@ mod tests {
         assert_eq!(listed(&toasts, 1)[0].1, newer.tag);
         // A later run knows only what the system lists.
         toasts.shown.clear();
-        toasts.withdraw(&Withdraw::Instance(first.tag.origin));
+        toasts.withdraw(&Withdraw::Instance(first.tag.origin.clone()));
+        listed(&toasts, 0);
+        // A newer version the system refuses leaves the one before, which
+        // still goes once it is read.
+        toasts.show(first.clone());
+        listed(&toasts, 1);
+        let mut refused = first.clone();
+        refused.tag.position.at = "2026-12-22T04:00:00.000Z".into();
+        refused.tag.url = Some("&".repeat(20_000));
+        toasts.show(refused);
+        toasts.withdraw(&Withdraw::ReadThrough {
+            origin: first.tag.origin,
+            position: first.tag.position,
+        });
         listed(&toasts, 0);
         let _ = CURRENT_USER.remove_tree(sender_key(&id));
         let _ = CURRENT_USER.remove_tree(class_key(&id));
