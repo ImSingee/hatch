@@ -34,4 +34,6 @@ declare module 'nsh/i18n' {
 declare module '@hatch/ui' {
   export type AskDraft =
     import('../../../sdk-internal/ui/src/chat/rules').AskDraft;
+  export type ComposerMention =
+    import('../../../sdk-internal/ui/src/chat/mentions').ComposerMention;
 }

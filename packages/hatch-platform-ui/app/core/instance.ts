@@ -40,6 +40,8 @@ import {
 import type { DashboardDetail, DashboardSummary, PinnedApp } from './desk';
 import { readHandoff } from './handoff';
 import type { Handoff } from './handoff';
+import { messageParts } from './mentions';
+import type { AppMention, MessageText } from './mentions';
 import type { AppSummary } from './apps';
 import {
   answersToJson,
@@ -113,11 +115,20 @@ export type MessageImage = { data: string; mimeType: string };
 
 export type NewMessage = ModelSelection & {
   text: string;
+  /** The Apps the text mentions, in its order. */
+  mentions: AppMention[];
   attachmentIds: string[];
   images: MessageImage[];
   /** The same for every send of one draft: the instance sends it once. */
   clientMessageId: string;
 };
+
+/** The model a request names. A level goes only when one is chosen: an
+ * instance from before levels refuses the field. */
+const modelFields = ({ providerId, modelId, thinkingLevel }: ModelSelection) =>
+  thinkingLevel
+    ? { providerId, modelId, thinkingLevel }
+    : { providerId, modelId };
 
 const REQUEST_TIMEOUT_MS = 30_000;
 /** The instance sends a platform event heartbeat every 20 seconds. */
@@ -387,7 +398,7 @@ export class Instance {
     const answer = await this.rpc(
       'AgentService',
       'CreateSession',
-      { providerId: model.providerId, modelId: model.modelId },
+      modelFields(model),
       signal,
     );
     const id = record(answer) ? answer.id : undefined;
@@ -698,10 +709,9 @@ export class Instance {
   /** The body of a new message, as the run and tray routes take it. */
   private messageBody(message: NewMessage) {
     return {
-      providerId: message.providerId,
-      modelId: message.modelId,
+      ...modelFields(message),
       clientMessageId: message.clientMessageId,
-      content: message.text ? [{ type: 'text', text: message.text }] : [],
+      content: messageParts(message),
       attachmentIds: message.attachmentIds,
       ...(message.images.length ? { images: message.images } : {}),
     };
@@ -772,7 +782,7 @@ export class Instance {
   async updatePendingMessage(
     sessionId: string,
     messageId: string,
-    change: { text: string } | { mode: MessageMode },
+    change: MessageText | { mode: MessageMode },
     signal?: AbortSignal,
   ): Promise<PendingResult> {
     return this.pendingResult(
@@ -785,11 +795,7 @@ export class Instance {
             'text' in change
               ? // As a new message: no text is no text part, so a message
                 // of files only stays one.
-                {
-                  content: change.text
-                    ? [{ type: 'text', text: change.text }]
-                    : [],
-                }
+                { content: messageParts(change) }
               : { mode: change.mode },
           ),
           signal,
@@ -862,8 +868,7 @@ export class Instance {
           sessionId,
           retry: true,
           expectedSessionUpdatedAt: revision,
-          providerId: model.providerId,
-          modelId: model.modelId,
+          ...modelFields(model),
         },
         signal,
       );

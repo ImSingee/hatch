@@ -6,7 +6,7 @@
  */
 import { batch, cleanup, computed, effect, signal, untracked } from 'nsh';
 import { UiError, UnauthenticatedError } from '../core/errors';
-import type { AskDraft } from '@hatch/ui';
+import type { AskDraft, ComposerMention } from '@hatch/ui';
 import type {
   EnvEntry,
   MessageImage,
@@ -15,6 +15,7 @@ import type {
   RunCreated,
 } from '../core/instance';
 import type { MessageMode } from '../core/account';
+import type { AppMention, MessageText } from '../core/mentions';
 import type {
   ModelSelection,
   PendingMessage,
@@ -32,6 +33,7 @@ import {
   userMessageIndex,
 } from '../core/transcript';
 import type { ChatItem } from '../core/transcript';
+import { withoutRefusedLevel } from '../core/types';
 import type { AskAnswer, SessionDetail } from '../core/types';
 import type { LocalFile } from '../host/api';
 import { base64Of } from '../core/bytes';
@@ -167,6 +169,8 @@ export function createChat(
    * question: kept with the chat, not its view, which the layout rebuilds
    * when the pane crosses the wide/narrow width. */
   const text = signal('');
+  /** The Apps `text` mentions, as the composer keeps them. */
+  const mentions = signal<ComposerMention[]>([]);
   const askDrafts = signal<Record<string, AskDraft>>({});
   /** The model the user picked for this chat's next messages; `null`
    * replies with the chat's own (`detail`), else the instance's default. */
@@ -209,9 +213,11 @@ export function createChat(
    * carries the same id, so the instance takes it once; a changed draft is
    * a new message with a new id. `model` is null once the instance stopped
    * offering it: the next send looks up the current default, under the
-   * same id. */
+   * same id. `mentions` name the Apps as they were at the first send: an
+   * App renamed since does not make it another message. */
   let draft: {
     key: string;
+    mentions: AppMention[];
     clientMessageId: string;
     model: ModelSelection | null;
   } | null = null;
@@ -703,15 +709,21 @@ export function createChat(
 
   /** The model the next message uses, as the picker shows it: the one
    * picked here, else the chat's own unless the instance refused it;
-   * `null` is the instance's default. */
+   * `null` is the instance's default. The chat's own model picked without a
+   * level (one the instance refused) runs with the level the chat stores. */
   const model = computed<ModelSelection | null>(() => {
     const chosen = picked();
-    if (chosen) return chosen;
     const current = detail();
     const own =
       current?.providerId && current.modelId
-        ? { providerId: current.providerId, modelId: current.modelId }
+        ? {
+            providerId: current.providerId,
+            modelId: current.modelId,
+            thinkingLevel: current.thinkingLevel ?? undefined,
+          }
         : null;
+    if (chosen)
+      return !chosen.thinkingLevel && sameModel(chosen, own) ? own : chosen;
     // A chat's own model the instance refused gives way to the default,
     // as the next message does (`nextModel`).
     return own && modelKey(own) !== refusedModel() ? own : null;
@@ -754,6 +766,14 @@ export function createChat(
   function modelRefused(refused: ModelSelection) {
     if (sameModel(untracked(picked), refused)) picked.set(null);
     refusedModel.set(modelKey(refused));
+    void ctx.models.load().catch(() => undefined);
+  }
+
+  /** The model of `refused` no longer offers its level: that level picked
+   * here is dropped (one picked since stays), so the next message takes the model's default (or the chat's
+   * own level). The catalog is read again. */
+  function levelRefused(refused: ModelSelection) {
+    picked.set(withoutRefusedLevel(untracked(picked), refused));
     void ctx.models.load().catch(() => undefined);
   }
 
@@ -926,25 +946,38 @@ export function createChat(
    * While a run works it waits in the chat's tray and is delivered in the
    * user's queue or steer mode, as on the Web and Mobile.
    */
-  async function send(text: string): Promise<boolean> {
+  async function send(
+    text: string,
+    mentioned: readonly ComposerMention[] = [],
+  ): Promise<boolean> {
     if (sending()) return false;
     sending.set(true);
     try {
       const included = untracked(uploads).filter(ready);
-      const key = JSON.stringify([text, included.map((upload) => upload.id)]);
+      const key = JSON.stringify([
+        text,
+        mentioned.map(({ id, start }) => [id, start]),
+        included.map((upload) => upload.id),
+      ]);
       // A new draft replies with the model picked here, else the chat's
       // own, as the Web and Mobile do: naming another would move the chat
       // to it. A chat without one, or whose model the instance refused,
       // takes the instance's current default. An unchanged draft goes
       // again with its own, so it is the same message.
       if (draft?.key !== key)
-        draft = { key, clientMessageId: randomId(), model: null };
+        draft = {
+          key,
+          mentions: ctx.mentionApps.withSlugs(mentioned),
+          clientMessageId: randomId(),
+          model: null,
+        };
       if (!draft.model) draft.model = (await nextModel()).model;
-      const { clientMessageId, model } = draft;
+      const { clientMessageId, mentions, model } = draft;
       const files = included.filter((upload) => upload.storedId !== null);
       const message: NewMessage = {
         ...model,
         text,
+        mentions,
         attachmentIds: await attachmentIdsFor(files, clientMessageId),
         images: included.flatMap((upload) =>
           upload.inline ? [upload.inline] : [],
@@ -955,11 +988,11 @@ export function createChat(
       // the tray (as on the Web); an idle chat takes it at once. Every
       // send of the draft goes the same way.
       const queue = untracked(busy);
-      // A model the instance no longer offers: the next send takes
+      // A model or level the instance no longer offers: the next send takes
       // another. It keeps the id and the files, since an earlier copy of
       // this send may still be on its way in; the instance leaves the
-      // model out of what makes two sends the same message, so it takes
-      // the message once either way.
+      // model and its level out of what makes two sends the same message, so
+      // it takes the message once either way.
       const start = (): Promise<RunCreated | PendingResult | null> =>
         (queue
           ? ctx.instance.enqueueMessage(sessionId, message)
@@ -967,10 +1000,12 @@ export function createChat(
         ).catch((error: unknown) => {
           if (
             error instanceof UiError &&
-            error.code === 'model_unavailable' &&
+            (error.code === 'model_unavailable' ||
+              error.code === 'level_unavailable') &&
             draft?.clientMessageId === clientMessageId
           ) {
-            modelRefused(model);
+            if (error.code === 'model_unavailable') modelRefused(model);
+            else levelRefused(model);
             draft.model = null;
           }
           throw error;
@@ -1047,9 +1082,9 @@ export function createChat(
     }
   }
 
-  const editPending = (message: PendingMessage, text: string) =>
+  const editPending = (message: PendingMessage, change: MessageText) =>
     changeTray(() =>
-      ctx.instance.updatePendingMessage(sessionId, message.id, { text }),
+      ctx.instance.updatePendingMessage(sessionId, message.id, change),
     );
   const setPendingMode = (message: PendingMessage, mode: MessageMode) =>
     changeTray(() =>
@@ -1171,6 +1206,8 @@ export function createChat(
       } catch (error) {
         if (error instanceof UiError && error.code === 'model_unavailable')
           modelRefused(chosen);
+        if (error instanceof UiError && error.code === 'level_unavailable')
+          levelRefused(chosen);
         // The chat changed (another device retried, or a run started), or
         // the answer was lost: read it before anything else.
         if (
@@ -1217,6 +1254,7 @@ export function createChat(
     uploads,
     sending,
     text,
+    mentions,
     askDrafts,
     reload: open,
     answer,

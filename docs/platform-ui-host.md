@@ -1720,9 +1720,9 @@ known only at run time; the host may narrow it to the signed-in origin.
   replays the run from its start, until the replay is back where it was.
   A message sent while a run works, or while a retry starts one, goes to
   the chat's tray (`POST /api/agent/sessions/:id/pending`), which
-  `GetSession` returns; the tray's messages are edited (text only, as on
-  Mobile; a message of files only edited down to no text sends no text
-  part, as a new one does) or switched
+  `GetSession` returns; the tray's messages are edited (their text, which
+  keeps the mentions the edit leaves whole; a message of files only edited
+  down to no text sends no text part, as a new one does) or switched
   between queue and steer with `PATCH`, cancelled with `DELETE`, sent now
   with `POST .../pending/:messageId/send-now`, and a paused tray goes on
   with `POST .../pending/resume`. Retrying a failed turn is
@@ -1747,10 +1747,22 @@ known only at run time; the host may narrow it to the signed-in origin.
 - The model of a new chat is the one last picked on this device (NSH
   storage, keyed by origin and user, as the Web keeps it per browser) when
   the catalog still offers it, else the instance's default. A reply uses
-  the chat's own model unless the user picks another for it. The pick
-  covers only the model, as on Mobile: the chat keeps its thinking level
-  while it stays on its model, and another model starts at that model's
-  default level (the instance's rule).
+  the chat's own model unless the user picks another for it.
+- The thinking level goes with the model, as on the Web: another model
+  starts at its own default level, the model in use keeps its level, and
+  the menu's "Thinking" entry chooses among the levels the catalog gives
+  the model (none for one that does not reason). A message names a level
+  (`thinkingLevel`) only when the user picked one here, so an instance from
+  before levels, whose catalog has none, never sees the field; otherwise
+  the instance keeps the chat's own (`GetSession`'s `thinking_level`, which
+  the picker shows). A level the instance refuses
+  (`agent.thinkingLevelUnsupported`) is dropped, and the draft stays.
+- `@` in the composer mentions an App: the list is `ListApps`, read again
+  each time it opens. The message carries the App as a part of its own
+  between the text (`{type: 'app', id, name, slug}`, at most 32), as the
+  Web's composer writes it, and a sent message marks it. The instance
+  refuses a message of mentions alone, so Send, and Save for a waiting
+  message, stay off until there is another word or a file.
 
 Unread state is per device. The UI stores in NSH storage when each chat
 was last opened on this device, keyed by origin and user. A chat is unread
@@ -2400,8 +2412,6 @@ on the Web: the instance has no call to clear it.
 
 Not in this slice:
 
-- choosing a thinking level (the chat's own on its model, else the
-  model's default);
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);

@@ -204,7 +204,13 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it('sends from the composer only outside a composition, swipes and pages rows, and fills a page that does not scroll', () => {
     expect(run(['test', 'app/chat.test.tsx'], fixture('chat'))).toMatch(
-      /^ok\n[\s\S]*44 passed/,
+      /^ok\n[\s\S]*46 passed/,
+    );
+  }, 240_000);
+
+  it('offers mentions after an @, by keys and by touch, and sends their places', () => {
+    expect(run(['test', 'app/mentions.test.tsx'], fixture('chat'))).toMatch(
+      /^ok\n[\s\S]*12 passed/,
     );
   }, 240_000);
 

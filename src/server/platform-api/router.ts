@@ -590,6 +590,7 @@ export function registerPlatformApi(
           ...session,
           providerId: session.providerId ?? undefined,
           modelId: session.modelId ?? undefined,
+          thinkingLevel: session.thinkingLevel ?? undefined,
           runnerId: session.runnerId ?? undefined,
           messages: session.messages.map((message) =>
             fromJson(ValueSchema, message),

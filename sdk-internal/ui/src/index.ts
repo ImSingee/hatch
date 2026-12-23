@@ -125,7 +125,10 @@ export type {
   Attachment,
   AttachmentStripProps,
   ComposerLabels,
+  ComposerMention,
+  ComposerMentions,
   ComposerProps,
+  MentionOption,
 } from './chat/Composer';
 export { AskCard } from './chat/AskCard';
 export type {

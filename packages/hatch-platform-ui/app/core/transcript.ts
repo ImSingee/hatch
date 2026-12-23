@@ -5,6 +5,8 @@
  * transcript holds the user's message and the stream holds the reply; once
  * the saved reply is in the transcript the live one gives way to it.
  */
+import { readParts } from './mentions';
+import type { AppMention, MessageText } from './mentions';
 import type { StreamState } from './stream';
 import type {
   AskQuestion,
@@ -54,6 +56,8 @@ export type ChatItem =
       kind: 'user';
       key: string;
       text: string;
+      /** The Apps its text mentions. */
+      mentions: AppMention[];
       /** The files sent with it. */
       files: SentFile[];
       images: number;
@@ -137,22 +141,14 @@ function parts(message: Record<string, JsonValue>): JsonValue[] {
 
 /** A user message's text: what the composer held, as written (mentions
  * as `@name`), else its stored text without the note its files added. */
-function userText(message: Record<string, JsonValue>): string {
-  const composed = Array.isArray(message.composerContent)
-    ? message.composerContent
-    : [];
-  if (composed.length)
-    return composed
-      .map((part) => {
-        if (!record(part)) return '';
-        if (part.type === 'text' && typeof part.text === 'string')
-          return part.text;
-        if (typeof part.id === 'string' && typeof part.name === 'string')
-          return `@${part.name}`;
-        return '';
-      })
-      .join('')
-      .trim();
+function userText(message: Record<string, JsonValue>): MessageText {
+  if (
+    Array.isArray(message.composerContent) &&
+    message.composerContent.length > 0
+  ) {
+    const { text, mentions } = readParts(message.composerContent);
+    return { text, mentions };
+  }
   const stored = parts(message)
     .map((part) =>
       record(part) && part.type === 'text' && typeof part.text === 'string'
@@ -160,7 +156,10 @@ function userText(message: Record<string, JsonValue>): string {
         : '',
     )
     .join('');
-  return withoutAttachmentNote(stored, fileRefs(message.attachments)).trim();
+  return {
+    text: withoutAttachmentNote(stored, fileRefs(message.attachments)).trim(),
+    mentions: [],
+  };
 }
 
 function sentFiles(value: JsonValue | undefined): SentFile[] {
@@ -285,10 +284,10 @@ export function storedItems(
       const images = parts(message).filter(
         (part) => record(part) && part.type === 'image',
       ).length;
-      const text = userText(message);
+      const { text, mentions } = userText(message);
       const files = sentFiles(message.attachments);
       if (text || files.length || images)
-        rows.push(`${index}`, { kind: 'user', text, files, images });
+        rows.push(`${index}`, { kind: 'user', text, mentions, files, images });
       const ended = starts ? unanswered.get(turn) : undefined;
       if (ended)
         rows.push(`${index}.run`, {
@@ -403,6 +402,7 @@ export function liveItems(
         rows.push(id, {
           kind: 'user',
           text: block.text,
+          mentions: block.mentions,
           files: sentFiles(block.attachments),
           images: block.imageCount,
         });
