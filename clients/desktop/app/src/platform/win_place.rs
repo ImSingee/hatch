@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect,
+    GetMonitorInfoW, IntersectRect, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL,
+    MONITOR_FROM_FLAGS, MONITORINFO, MonitorFromRect,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowPlacement, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SetWindowPlacement,
@@ -59,32 +60,51 @@ pub(super) fn keep(window: HWND, file: &Path) {
     }
 }
 
-/// `place`, or the corner of the nearest display when the middle of its title
-/// bar is on none (a display that is gone): the system moves only a window no
-/// display shows any of, and one without its title bar cannot be moved.
-fn in_reach(place: RECT) -> RECT {
-    let middle = RECT {
-        top: place.top + 12,
-        bottom: place.top + 13,
-        ..place
-    };
+/// The middle half of the title bar of a window at `place`, on the screen.
+/// `place` counts from where `display`'s work area starts, which a taskbar at
+/// the top or the left moves.
+fn title_middle(place: RECT, display: &MONITORINFO) -> RECT {
+    let (work, whole) = (display.rcWork, display.rcMonitor);
+    let (right, down) = (work.left - whole.left, work.top - whole.top);
+    let quarter = (place.right - place.left) / 4;
+    RECT {
+        left: place.left + right + quarter,
+        top: place.top + down + 12,
+        right: place.right + right - quarter,
+        bottom: place.top + down + 13,
+    }
+}
+
+/// The display that shows most of `area`.
+fn display_of(area: &RECT, or: MONITOR_FROM_FLAGS) -> Option<MONITORINFO> {
     let mut display = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
-    // SAFETY: queries with rectangles that live through them, and a structure
-    // of the size it names.
-    let known = unsafe {
-        MonitorFromRect(&middle, MONITOR_DEFAULTTONULL).is_invalid()
-            && GetMonitorInfoW(
-                MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST),
-                &mut display,
-            )
-            .as_bool()
+    // SAFETY: queries with a rectangle that lives through them, and a
+    // structure of the size it names; no display is an answer too.
+    unsafe { GetMonitorInfoW(MonitorFromRect(area, or), &mut display) }
+        .as_bool()
+        .then_some(display)
+}
+
+/// `place`, or the corner of the nearest display when none shows any of the
+/// middle half of its title bar (a display that is gone, or a taskbar over
+/// it): the system moves only a window no display shows any of, and one whose
+/// title bar shows no more than its end cannot be moved.
+fn in_reach(place: RECT) -> RECT {
+    let Some(display) = display_of(&place, MONITOR_DEFAULTTONEAREST) else {
+        return place;
     };
-    if !known {
+    let title = title_middle(place, &display);
+    let shows = display_of(&title, MONITOR_DEFAULTTONULL).is_some_and(|on| {
+        // SAFETY: rectangles that live through the call.
+        unsafe { IntersectRect(&mut RECT::default(), &title, &on.rcWork) }.as_bool()
+    });
+    if shows {
         return place;
     }
+    // The display's corner, counted as `place` is: the work area's own.
     let RECT { left, top, .. } = display.rcMonitor;
     RECT {
         left,
@@ -100,6 +120,12 @@ pub(super) fn show(window: HWND, file: &Path) -> bool {
         .ok()
         .and_then(|text| serde_json::from_slice::<Place>(&text).ok())
         .filter(|place| place.left < place.right && place.top < place.bottom)
+        // Far beyond any display: not what `keep` wrote.
+        .filter(|place| {
+            [place.left, place.top, place.right, place.bottom]
+                .iter()
+                .all(|edge| edge.unsigned_abs() < 1 << 24)
+        })
     else {
         return false;
     };
@@ -126,7 +152,8 @@ mod tests {
     use super::*;
     use crate::platform::win_bench::{on_ui, pump};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CW_USEDEFAULT, CreateWindowExW, DestroyWindow, GetWindowRect, IsZoomed, SW_MINIMIZE,
+        CW_USEDEFAULT, CreateWindowExW, DestroyWindow, GetSystemMetrics, GetWindowRect, IsZoomed,
+        SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_MINIMIZE,
         SWP_NOZORDER, SetWindowPos, ShowWindow, WS_OVERLAPPEDWINDOW,
     };
     use windows::core::w;
@@ -154,6 +181,25 @@ mod tests {
         .unwrap()
     }
 
+    /// A taskbar at the top or the left moves what the system counts from.
+    #[test]
+    fn the_title_bar_is_looked_for_where_it_is_on_the_screen() {
+        let rect = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let display = MONITORINFO {
+            rcMonitor: rect(1000, 0, 2000, 800),
+            rcWork: rect(1060, 40, 2000, 800),
+            ..Default::default()
+        };
+        // Its title bar would be above the display without the taskbar.
+        let middle = title_middle(rect(1100, -30, 1500, 300), &display);
+        assert_eq!(middle, rect(1260, 22, 1460, 23));
+    }
+
     #[test]
     fn the_window_opens_where_it_was() {
         on_ui(|| {
@@ -171,6 +217,14 @@ mod tests {
             assert!(!show(first, &file), "nothing kept yet");
             std::fs::write(&file, "{").unwrap();
             assert!(!show(first, &file), "nothing to read");
+            for (left, top) in [(i32::MIN, 0), (0, i32::MAX - 1)] {
+                let text = format!(
+                    r#"{{"left":{left},"top":{top},"right":1,"bottom":{},"maximized":false}}"#,
+                    i32::MAX
+                );
+                std::fs::write(&file, text).unwrap();
+                assert!(!show(first, &file), "{left},{top}");
+            }
             unsafe { SetWindowPos(first, None, 40, 30, 790, 580, SWP_NOZORDER) }.unwrap();
             let there = rect(first);
             keep(first, &file);
@@ -200,8 +254,27 @@ mod tests {
             assert_eq!(rect(third), there);
             close(third);
 
-            // Partly and wholly on a display that is gone.
-            for (left, top) in [(100, -400), (90_000, -90_000)] {
+            // Half beside the display it is on, it stays. Partly, all but the
+            // end of its title bar and wholly on one that is gone, it moves,
+            // as it does with its title bar just under the work area (behind
+            // a taskbar there).
+            // SAFETY: plain queries.
+            let [wide, x, y, all] = [
+                SM_CXSCREEN,
+                SM_XVIRTUALSCREEN,
+                SM_YVIRTUALSCREEN,
+                SM_CXVIRTUALSCREEN,
+            ]
+            .map(|of| unsafe { GetSystemMetrics(of) });
+            let main = display_of(&RECT::default(), MONITOR_DEFAULTTONEAREST).unwrap();
+            let under = main.rcWork.bottom - main.rcWork.top + main.rcMonitor.top;
+            for (left, top, stays) in [
+                (wide - 300, 40, true),
+                (100, under - 10, false),
+                (x + 100, y - 400, false),
+                (x + all - 20, y + 40, false),
+                (90_000, -90_000, false),
+            ] {
                 let place = Place {
                     left,
                     top,
@@ -214,15 +287,21 @@ mod tests {
                 assert!(show(fourth, &file));
                 pump(50);
                 let (x, y, right, bottom) = rect(fourth);
+                // Counted as what was kept is, not from the screen's corner.
+                let mut now = placement();
+                // SAFETY: a structure of the size it names.
+                unsafe { GetWindowPlacement(fourth, &mut now) }.unwrap();
+                let at = (now.rcNormalPosition.left, now.rcNormalPosition.top);
+                assert_eq!(at == (left, top), stays, "{left},{top}: {at:?}");
                 let on = RECT {
-                    left: x,
+                    left: x + 150,
                     top: y,
-                    right,
-                    bottom: y + 20,
+                    right: right - 150,
+                    bottom: y + 1,
                 };
                 // SAFETY: a plain query.
                 let display = unsafe { MonitorFromRect(&on, MONITOR_DEFAULTTONULL) };
-                assert!(!display.is_invalid() && y >= 0, "{left},{top}: {x},{y}");
+                assert!(!display.is_invalid(), "{left},{top}: {x},{y}");
                 assert_eq!((right - x, bottom - y), (600, 500));
                 close(fourth);
             }

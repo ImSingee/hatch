@@ -498,6 +498,10 @@ function DeskHome(props: {
       props.onWanted();
     });
   });
+  ctx.showsAt(() => {
+    const current = desk.current();
+    return current ? `/dashboard/${encodeURIComponent(current.id)}` : null;
+  });
   const seen = onScreen();
   /** On screen, and the app is not in the background. */
   const visible = () => seen() && lifecycle() !== 'background';

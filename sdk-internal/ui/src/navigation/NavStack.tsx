@@ -136,7 +136,10 @@ function stackPath(path: string): RoutePath {
 export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
   const scope = ShellScopeContext();
   const first = untracked(props.stack.routes).slice(0, 1);
-  claimBack(() => scope.active() && props.stack.routes().length > 1);
+  claimBack(
+    () => scope.active() && props.stack.routes().length > 1,
+    () => props.stack.pop(),
+  );
 
   /** The stack for `path`, keeping the pages that stay the same. */
   const stackFor = (routes: NavRoutes<R>, path: RoutePath): R[] => {

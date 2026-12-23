@@ -23,6 +23,7 @@ import {
   readInstancesRemove,
   readInstancesSelect,
   readLicensesShow,
+  readCommand,
   readLinkOpen,
   readPushOpened,
   readPushSet,
@@ -247,6 +248,20 @@ export async function connectHost(): Promise<HostApi> {
         },
       }
     : null;
+  const commands: HostApi['commands'] = can('commands')
+    ? {
+        onCommand(listener) {
+          return host.on(HOST_EVENTS.command, (payload) => {
+            try {
+              const event = readCommand(payload);
+              if (event) listener(event);
+            } catch (error) {
+              console.warn(`platform-ui: ignored a command: ${String(error)}`);
+            }
+          });
+        },
+      }
+    : null;
   const window: HostApi['window'] = can('window')
     ? {
         onChanged(listener) {
@@ -337,6 +352,7 @@ export async function connectHost(): Promise<HostApi> {
     widgets,
     push,
     links,
+    commands,
     window,
     announcements,
     instances,

@@ -1,4 +1,6 @@
-import { context, signal } from 'nsh';
+import { cleanup, context, signal, untracked } from 'nsh';
+import { overlayShown } from '../core/overlay';
+import { onScreen } from '../core/shell';
 
 /** What a `Page` needs from the `NavStack` it is in: whether it can go back. */
 export type PageNav = {
@@ -45,3 +47,26 @@ export type SidebarToggle = {
 };
 
 export const SidebarToggleContext = context<SidebarToggle | null>(null);
+
+const sidebars = new Set<{ reachable: () => boolean; toggle: () => void }>();
+
+/** Lets `toggleSidebar` reach the sidebar of the calling `AppShell`. */
+export function offerSidebar(sidebar: SidebarToggle): SidebarToggle {
+  const shown = onScreen();
+  const offered = {
+    reachable: () => shown() && sidebar.available(),
+    toggle: sidebar.toggle,
+  };
+  sidebars.add(offered);
+  cleanup(() => void sidebars.delete(offered));
+  return sidebar;
+}
+
+/** Hides or shows the sidebar as its button does; whether there is one.
+ * Under a page over the shell, a dialog or a sheet nothing moves. */
+export function toggleSidebar(): boolean {
+  if (overlayShown()) return false;
+  const sidebar = [...sidebars].find((one) => untracked(one.reachable));
+  sidebar?.toggle();
+  return sidebar !== undefined;
+}

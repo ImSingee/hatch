@@ -1,4 +1,4 @@
-//! A web App on Windows: a WebView2 of its own, drawn in the visual of the
+//! A web App, or a page of the instance, on Windows: a WebView2 of its own, drawn in the visual of the
 //! surface that shows it ([`super::win_apps`]). Its cookies and storage are
 //! in memory (an InPrivate profile no other session shares), it signs in
 //! with the session's handoff, and [`WebSurface`] decides each address it
@@ -13,8 +13,10 @@ use super::win_downloads;
 use hatch_desktop_core::apps::OpenFailure;
 use hatch_desktop_core::apps::sessions::{Ended, Started, WebStart};
 use hatch_desktop_core::apps::web::{
-    Decision, Loaded, NavigationType, Question, WebSurface, dialog_text, is_attachment,
+    Decision, Loaded, NavigationType, Question, Scope, WebSurface, dialog_text, is_attachment,
+    replace_with,
 };
+use hatch_desktop_core::pages;
 use nsh_platform_windows::{ComponentContext, FocusDirection, Placement};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -28,7 +30,8 @@ use webview2_com::{
     LaunchingExternalUriSchemeEventHandler, MoveFocusRequestedEventHandler,
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
     NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
-    ScriptDialogOpeningEventHandler, WebResourceRequestedEventHandler, take_pwstr,
+    ScriptDialogOpeningEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler,
+    take_pwstr,
 };
 use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::DirectComposition::IDCompositionVisual2;
@@ -279,7 +282,7 @@ struct View {
 pub struct WebApp {
     me: Weak<WebApp>,
     session: String,
-    /// The App's name: its dialogs say whose they are.
+    /// Whose the page's dialogs are: the App's name.
     name: String,
     /// The dialog the page waits on.
     question: Question,
@@ -316,11 +319,7 @@ impl WebApp {
     pub fn new(start: WebStart, started: Started) -> Rc<Self> {
         Rc::new_cyclic(|me| Self {
             me: me.clone(),
-            surface: RefCell::new(WebSurface::new(
-                &start.origin,
-                &start.target,
-                &start.handoff,
-            )),
+            surface: RefCell::new(WebSurface::new(&start.origin, start.scope, &start.handoff)),
             refused: RefCell::default(),
             session: start.session,
             name: start.name,
@@ -352,7 +351,7 @@ impl WebApp {
             folder,
             Box::new(move |environment| {
                 if let Err(error) = environment.and_then(|e| this.make(e)) {
-                    this.failed(&format!("WebView2 did not start: {error}"));
+                    this.failed(unavailable(format!("WebView2 did not start: {error}")));
                 }
             }),
         );
@@ -376,7 +375,7 @@ impl WebApp {
             move |result, composition| {
                 let made = result.and_then(|()| composition.ok_or_else(|| E_POINTER.into()));
                 if let Err(error) = made.and_then(|c| this.made(made_in, c)) {
-                    this.failed(&format!("The App's view was not made: {error}"));
+                    this.failed(unavailable(format!("The view was not made: {error}")));
                 }
                 Ok(())
             },
@@ -413,7 +412,8 @@ impl WebApp {
             view.close();
             return Ok(());
         }
-        view.configure(&self.folder.borrow())?;
+        let is_page = self.surface.borrow().scope == Scope::Pages;
+        view.configure(&self.folder.borrow(), is_page)?;
         self.listen(&view)?;
         self.view.replace(Some(view.clone()));
         if let Some(engine) = self.engine.get() {
@@ -782,8 +782,13 @@ impl WebApp {
                 this.navigated(&web, &args)?;
             }
         });
-        let window = hear!(NewWindowRequestedEventHandler, |this, _s, args| {
-            if let Some(args) = args {
+        let moved = hear!(SourceChangedEventHandler, |this, web, _args| {
+            if let Some(web) = web {
+                this.landed(&web)?;
+            }
+        });
+        let window = hear!(NewWindowRequestedEventHandler, |this, web, args| {
+            if let (Some(web), Some(args)) = (web, args) {
                 // SAFETY: WebView2 calls on the event's live arguments.
                 unsafe {
                     args.SetHandled(true)?;
@@ -791,7 +796,9 @@ impl WebApp {
                     // Only a click opens a window.
                     if flag(|out| args.IsUserInitiated(out)) {
                         let decision = this.surface.borrow().decide_new_window(&url);
-                        this.act(decision);
+                        if this.act(decision) {
+                            web.Navigate(&HSTRING::from(url))?;
+                        }
                     }
                 }
             }
@@ -927,6 +934,7 @@ impl WebApp {
             web.add_NavigationStarting(&top, &mut token)?;
             web.add_FrameNavigationStarting(&frame, &mut token)?;
             web.add_NavigationCompleted(&completed, &mut token)?;
+            web.add_SourceChanged(&moved, &mut token)?;
             web.add_NewWindowRequested(&window, &mut token)?;
             web.add_ScriptDialogOpening(&dialog, &mut token)?;
             web.add_PermissionRequested(&permission, &mut token)?;
@@ -1064,7 +1072,7 @@ impl WebApp {
         // SAFETY: as above.
         unsafe { args.SetCancel(true)? };
         if top && redirected && !ready {
-            self.failed("The instance answered with another page than the App's.");
+            self.failed(unavailable("The view was led to a page it may not show."));
         }
         Ok(())
     }
@@ -1190,13 +1198,16 @@ impl WebApp {
         };
         let refused = self.surface.borrow().refused(true, i64::from(status));
         if let Some(why) = refused {
-            self.failed(&why);
+            self.failed(why);
             return Ok(());
         }
         if !done {
             // Cancelled: refused in `navigates`, or a newer load replaced it.
             if error != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
-                self.failed(&format!("The page did not load (error {}).", error.0));
+                self.failed(unavailable(format!(
+                    "The page did not load (error {}).",
+                    error.0
+                )));
             }
             return Ok(());
         }
@@ -1209,8 +1220,10 @@ impl WebApp {
             now
         };
         if signing_in {
+            // In its place: going back never leads to the sign-in.
+            let script = HSTRING::from(replace_with(&self.page));
             // SAFETY: a WebView2 call with a string that lives through it.
-            return unsafe { web.Navigate(&HSTRING::from(&self.page)) };
+            return unsafe { web.ExecuteScript(&script, None) };
         }
         let decision = self.surface.borrow().decide_landed(&url);
         if decision != Decision::Load {
@@ -1232,6 +1245,46 @@ impl WebApp {
         Ok(())
     }
 
+    /// The instance's pages move by their own routing, without a load to
+    /// decide: one the platform UI has a screen for opens there, the sign-in
+    /// page means the session ended, and any other the view may not show is
+    /// left again.
+    fn landed(&self, web: &ICoreWebView2) -> WinResult<()> {
+        // SAFETY: a WebView2 call on the event's live sender.
+        let url = text(|out| unsafe { web.Source(out) })?;
+        let decision = {
+            let surface = self.surface.borrow();
+            if surface.scope != Scope::Pages {
+                return Ok(());
+            }
+            surface.decide_landed(&url)
+        };
+        if matches!(decision, Decision::Load)
+            && let Some(host) = host()
+        {
+            host.page_at(&self.session, &url);
+        }
+        let leaves = matches!(decision, Decision::Link(_) | Decision::Block);
+        self.act(decision);
+        if leaves {
+            // SAFETY: WebView2 calls on the event's live sender.
+            unsafe {
+                if flag(|out| web.CanGoBack(out)) {
+                    return web.GoBack();
+                }
+            }
+            self.close();
+        }
+        Ok(())
+    }
+
+    /// The view's browser session ended, and so does the App's or the
+    /// page's: from now on the page leads nowhere.
+    fn close(&self) {
+        self.surface.borrow_mut().signed_in = false;
+        ended(&self.session, Ended::Closed);
+    }
+
     /// Does what `decision` says beyond loading; whether the view loads.
     fn act(&self, decision: Decision) -> bool {
         match decision {
@@ -1246,27 +1299,25 @@ impl WebApp {
                 false
             }
             Decision::Expired => {
-                // The page went to sign-in: the view's browser session
-                // ended, and so does the App's.
-                ended(&self.session, Ended::Closed);
+                self.close();
                 false
             }
         }
     }
 
-    /// A load failed: before the App's page showed, the open fails; whether
+    /// A load failed: before the view's page showed, the open fails; whether
     /// it was still opening.
-    fn failed(&self, why: &str) -> bool {
+    fn failed(&self, why: OpenFailure) -> bool {
         let started = self.started.take();
         let Some(started) = started else {
             return false;
         };
-        started(Err(OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, why)));
+        started(Err(why));
         true
     }
 
     fn crashed(&self) {
-        if !self.failed("the page crashed as it loaded") {
+        if !self.failed(unavailable("the page crashed as it loaded")) {
             ended(&self.session, Ended::Crashed);
         }
     }
@@ -1353,9 +1404,14 @@ impl WebApp {
     }
 }
 
+fn unavailable(why: impl Into<String>) -> OpenFailure {
+    OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, why)
+}
+
 impl View {
-    /// Nothing of a browser around the page.
-    fn configure(&self, folder: &Path) -> WinResult<()> {
+    /// Nothing of a browser around the page; the web draws a page of the
+    /// instance (`is_page`) alone.
+    fn configure(&self, folder: &Path, is_page: bool) -> WinResult<()> {
         // SAFETY: WebView2 calls on the live view.
         unsafe {
             self.controller.SetIsVisible(false)?;
@@ -1369,6 +1425,12 @@ impl View {
                 .Profile()?
                 .SetDefaultDownloadFolderPath(&HSTRING::from(folder.join("downloads").as_path()))?;
             let settings = self.web.Settings()?;
+            if is_page {
+                let settings = settings.cast::<ICoreWebView2Settings2>()?;
+                let agent = text(|out| settings.UserAgent(out))?;
+                let agent = format!("{agent} {}", pages::USER_AGENT_TOKEN);
+                settings.SetUserAgent(&HSTRING::from(agent))?;
+            }
             settings.SetAreDefaultScriptDialogsEnabled(false)?;
             settings.SetAreDevToolsEnabled(false)?;
             settings.SetIsStatusBarEnabled(false)?;

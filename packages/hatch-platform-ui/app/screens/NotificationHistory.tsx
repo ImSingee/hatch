@@ -110,6 +110,7 @@ export function NotificationHistory(props: {
   actions: NotificationActions;
 }) {
   const { ctx, id, actions } = props;
+  ctx.showsAt(() => `/notifications/log/${encodeURIComponent(id)}`);
   const current = signal<NotificationDetail | null>(null);
   const earlier = signal<NotificationVersion[]>([]);
   const answers = signal<NotificationAnswer[]>([]);

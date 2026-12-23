@@ -19,6 +19,9 @@ export type Ctx = {
    * showed inside the app, where they may have changed what a screen shows;
    * answers how to stop. */
   onPageLeft: (listener: () => void) => () => void;
+  /** Says where on the web the calling screen's page is, while it is on
+   * screen (`address.ts`). */
+  showsAt: (path: () => string | null) => void;
   /** The token requests carry now: the host may replace it (a read
    * follows it). */
   token: () => string;

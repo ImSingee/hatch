@@ -64,8 +64,20 @@ impl Instance {
                 completion_url: format!("{origin}/api/auth/handoffs/complete"),
                 ticket: TICKET.into(),
             },
-            target: "/app/plants/embed/".into(),
+            scope: Scope::App {
+                target: "/app/plants/embed/".into(),
+            },
             page: format!("{origin}/app/plants/embed/{page}"),
+        }
+    }
+
+    /// The start of a page of the instance.
+    fn page(&self, path: &str) -> WebStart {
+        WebStart {
+            name: "Hatch".into(),
+            scope: Scope::Pages,
+            page: format!("{}{path}", self.origin),
+            ..self.start("")
         }
     }
 
@@ -162,7 +174,7 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
         }
         "/app/plants/embed/missing" => ("404 Not Found", "", "none"),
         "/app/plants/embed/away" => ("302 Found", "Location: /apps\r\n", ""),
-        "/app/plants/embed/leaves" => ("302 Found", &leaves, ""),
+        "/app/plants/embed/leaves" | "/executions/leaves" => ("302 Found", &leaves, ""),
         _ => ("200 OK", "", "<body style='background:#ff0000'>"),
     };
     let _ = write!(
@@ -576,6 +588,62 @@ fn a_web_app_stays_on_its_page() {
     });
 }
 
+/// A page of the instance moves by its own routing, which loads nothing:
+/// what the platform UI has a screen for opens there, and the sign-in page
+/// ends the session.
+#[test]
+fn a_page_of_the_instance_moves_between_pages() {
+    on_ui(|| {
+        let _desk = Desk::new();
+        let instance = Instance::new();
+        let at = |app: &WebApp, path: &str| {
+            let address = format!("\"{}{path}\"", instance.origin);
+            until(path, || script(app, "location.href") == address);
+        };
+        let ends = || {
+            until("the session ends", || ENDED.with_borrow(|e| !e.is_empty()));
+            assert_eq!(ENDED.take(), [("web".to_owned(), Ended::Closed)]);
+            stop_session("web");
+        };
+        LEFT.take();
+        ENDED.take();
+        let (app, outcome) = open(instance.page("/settings"));
+        assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+        assert!(script(&app, "navigator.userAgent").ends_with(" HatchPage/1\""));
+        script(&app, "history.pushState(0,'','/settings/users');0");
+        // Another page takes this one's place, a new window's too.
+        script(&app, "open('/executions');0");
+        at(&app, "/executions");
+        assert_eq!(instance.asked("/executions"), 1);
+        assert!(LEFT.take().is_empty());
+        script(&app, "history.pushState(0,'','/app/plants#/a');0");
+        until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
+        assert_eq!(LEFT.take(), ["hatch:app/plants#/a"]);
+        at(&app, "/executions");
+        // A redirect there opens it once, and the page stays.
+        script(&app, "location.href='/executions/leaves?/app/plants';0");
+        until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
+        pump(500);
+        assert_eq!(LEFT.take(), ["hatch:app/plants"]);
+        at(&app, "/executions");
+        assert!(ENDED.take().is_empty());
+        script(&app, "history.pushState(0,'','/login');0");
+        ends();
+
+        // Nothing to go back to, the sign-in neither.
+        let (app, _) = open(instance.page("/settings"));
+        // Until the page adds an entry itself, its first one too.
+        script(&app, "history.pushState(0,'','/cli/authorize');0");
+        at(&app, "/settings");
+        assert!(ENDED.take().is_empty());
+        script(&app, "history.replaceState(0,'','/cli/authorize');0");
+        ends();
+
+        let (app, _) = open(instance.start(""));
+        assert!(!script(&app, "navigator.userAgent").contains("HatchPage"));
+    });
+}
+
 /// An App whose page does not load does not open, and one whose page
 /// crashes ends.
 #[test]
@@ -590,7 +658,7 @@ fn a_web_app_that_fails_says_so() {
             outcome.unwrap_err()
         };
         assert!(failure(instance.start("missing")).contains("404"));
-        assert!(failure(instance.start("away")).contains("another page"));
+        assert!(failure(instance.start("away")).contains("may not show"));
         let mut refused = instance.start("");
         refused.handoff.ticket = "another-ticket-0123456789".into();
         // The instance answers a page of its own, which is not the

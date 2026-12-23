@@ -681,7 +681,7 @@ fn run_window(host: Arc<DesktopHost>) -> ExitCode {
         hwnd,
         win_menu::Serves {
             does: Box::new(move |command| does.menu(command)),
-            takes: Box::new(move || takes.takes_menu()),
+            takes: Box::new(move |command| takes.takes(command)),
             update: Box::new(move || update.update_item()),
             updates: Box::new(move || updates.update_pressed()),
         },

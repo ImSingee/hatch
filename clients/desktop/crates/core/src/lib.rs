@@ -14,6 +14,7 @@ pub mod instance;
 pub mod links;
 pub mod notices;
 pub mod origin;
+pub mod pages;
 pub mod store;
 pub mod strict_json;
 pub mod trust;

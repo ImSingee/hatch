@@ -63,6 +63,7 @@ object HostContract {
             Capability.Links,
             Capability.Downloads,
             Capability.Pages,
+            Capability.Commands,
         )
 }
 
@@ -99,6 +100,8 @@ enum class Capability(val wire: String) {
     Announcements("announcements"),
     /** 1.10: `apps.open` takes a page of the instance ([InstancePages]). */
     Pages("pages"),
+    /** 1.11: the host sends `hatch.host.command` for what the user chose in the app's menu. A phone has none. */
+    Commands("commands"),
 }
 
 /**
