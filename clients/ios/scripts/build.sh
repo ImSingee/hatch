@@ -93,25 +93,29 @@ cd "$ios"
 # The NSH SDK has an arm64 Simulator slice only. Signed to run locally:
 # without a signature the app has no Keychain.
 configuration="${HATCH_IOS_CONFIGURATION:-Debug}"
-action=build
-[ "${1:-}" = test ] && action=test
+action="${1:-build}"
 set -- -project Hatch.xcodeproj -scheme Hatch -configuration "$configuration" -destination "$destination" \
-  -derivedDataPath "$ios/build/DerivedData" ARCHS=arm64 CODE_SIGN_IDENTITY=- -quiet
-if [ "$action" = test ]; then
-  # The tests read the app's own types, in Release too. A failure collects no
-  # diagnostics of the Simulator: that takes up to ten minutes, and nothing
-  # reads them.
-  results="$ios/build/TestResults.xcresult"
-  rm -rf "$results"
-  status=0
-  xcodebuild test "$@" ENABLE_TESTABILITY=YES -resultBundlePath "$results" \
-    -collect-test-diagnostics never || status=$?
-  # What failed and why, which -quiet does not say. Its own trouble must not
-  # hide the tests' exit code.
-  if [ "$status" -ne 0 ] && [ -d "$results" ]; then
-    node "$ios/scripts/test-failures.mjs" "$results" >&2 || true
-  fi
-  exit "$status"
+  -derivedDataPath "$ios/build/DerivedData" ARCHS=arm64 CODE_SIGN_IDENTITY=-
+if [ "$action" != test ]; then
+  xcodebuild build "$@" -quiet
+  echo "Built $ios/build/DerivedData/Build/Products/$configuration-iphonesimulator/Hatch.app"
+  exit
 fi
-xcodebuild build "$@"
-echo "Built $ios/build/DerivedData/Build/Products/$configuration-iphonesimulator/Hatch.app"
+
+# Built first, and the Simulator not started before xcodebuild does: on CI's
+# image one that runs slows every build down, and xcodebuild may not find it
+# (https://github.com/actions/runner-images/issues/15553). The tests read the
+# app's own types, in Release too.
+xcodebuild build-for-testing "$@" ENABLE_TESTABILITY=YES -quiet
+# Each test as it starts and ends, how long it ran and what failed where, at
+# once: a run that is cut off has said how far it came. The rest, the app's
+# own log too, goes to a file. A test ends after ten minutes. A failure
+# collects no diagnostics of the Simulator: that takes up to ten minutes, and
+# nothing reads them.
+log="$ios/build/test.log"
+echo "Testing; the whole output is in $log"
+set -o pipefail
+NSUnbufferedIO=YES xcodebuild test-without-building "$@" -collect-test-diagnostics never -test-timeouts-enabled YES \
+  -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 2>&1 |
+  tee "$log" |
+  awk '/^Test Case |: error: |^\*\* |^Testing failed|^Restarting / { print; fflush() }'

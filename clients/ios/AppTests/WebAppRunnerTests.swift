@@ -31,7 +31,7 @@ final class WebAppRunnerTests: XCTestCase {
         let instance = try await LoopbackInstance(answering: path, with: 200, body: "<p>Manage\(script)")
         defer { instance.close() }
         var links: [String] = []
-        let runner = try runner(on: instance, opening: path, scope: .pages) { links.append($0.absoluteString) }
+        let runner = try runner(on: instance, opening: path, scope: .pages, openLink: { links.append($0.absoluteString) })
         defer { runner.stop() }
         try await runner.start()
         let web = try XCTUnwrap(runner.view as? WKWebView)

@@ -199,9 +199,9 @@ iPhone): an App package that needs every optional runtime part NSH
 records (`plot`, `editor`, …) runs. An engine built without one would
 refuse every App that uses it.
 
-When a test fails, the script says why (`scripts/test-failures.mjs`): each
-failed assertion with its file and line, and how long the test ran. The whole
-result stays in `build/TestResults.xcresult`.
+The script prints each test as it starts and ends, with how long it ran and
+each failed assertion's file and line; `build/test.log` keeps the whole output.
+A test that hangs is ended after ten minutes.
 
 Another runs the platform UI's `NavStack` on the real
 `UINavigationController`, with pages that change in the first milliseconds:
