@@ -159,6 +159,10 @@ message AgentSession {
   optional string runner_id = 12;
   // Messages sent while a run was working that are not delivered yet.
   AgentPendingMessages pending = 13;
+  // How long the model thinks before it answers, as the chat's last message
+  // ran with; a message that names no level keeps it on the same model.
+  // Unset before the first message.
+  optional string thinking_level = 14;
 }
 message AgentPendingMessages {
   // Delivery stopped after the user stopped a run or a run failed for good.
