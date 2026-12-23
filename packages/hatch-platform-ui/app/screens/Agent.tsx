@@ -91,6 +91,10 @@ export function Agent(props: {
   /** False while another section (Apps) shows: the Agent stays mounted and
    * refreshes, but nobody sees the open chat. */
   const shown = onScreen();
+  ctx.showsAt(() => {
+    const id = selected();
+    return id === null ? null : `/agent/${encodeURIComponent(id)}`;
+  });
   let readLoaded = false;
 
   /** What storage holds, so an unchanged state (each list refresh) is not

@@ -319,7 +319,9 @@ define_class!(
                 }
                 update.is_some_and(|update| update.enabled)
             } else {
-                item.action() != Some(sel!(hatchMenu:)) || self.ivars().host.takes_menu()
+                let ours = item.action() == Some(sel!(hatchMenu:));
+                let command = COMMANDS.get(item.tag() as usize).filter(|_| ours);
+                command.is_none_or(|(command, _)| self.ivars().host.takes(*command))
             }
         }
     }
@@ -453,12 +455,16 @@ pub fn credentials(service: &str) -> Arc<dyn Credentials> {
 
 /// What the menu's own items do, by tag, and whether that shows in the
 /// window.
-const COMMANDS: [(MenuCommand, bool); 8] = [
+const COMMANDS: [(MenuCommand, bool); 12] = [
     (MenuCommand::Desk, true),
     (MenuCommand::Agent, true),
+    (MenuCommand::NewChat, true),
     (MenuCommand::Apps, true),
     (MenuCommand::Notifications, true),
     (MenuCommand::Settings, true),
+    (MenuCommand::Back, true),
+    (MenuCommand::OpenInBrowser, false),
+    (MenuCommand::ToggleSidebar, true),
     (MenuCommand::OpenOnWeb, false),
     (MenuCommand::ChooseInstance, true),
     (MenuCommand::SignOut, true),
@@ -552,11 +558,19 @@ fn menu_bar(mtm: MainThreadMarker, updates: bool) -> (Retained<NSMenu>, Retained
         item(mtm, "Quit Hatch", Some(sel!(terminate:)), "q"),
     ]);
     submenu(mtm, &bar, "Hatch", app);
+    // The capital letter is Shift's.
+    let in_browser = command(mtm, "Open in Browser", MenuCommand::OpenInBrowser, "O");
     submenu(
         mtm,
         &bar,
         "File",
-        vec![item(mtm, "Close Window", Some(sel!(performClose:)), "w")],
+        vec![
+            command(mtm, "New Chat\u{2026}", MenuCommand::NewChat, "n"),
+            NSMenuItem::separatorItem(mtm),
+            in_browser,
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, "Close Window", Some(sel!(performClose:)), "w"),
+        ],
     );
     let redo = item(mtm, "Redo", Some(sel!(redo:)), "z");
     redo.setKeyEquivalentModifierMask(NSEventModifierFlags::Shift | NSEventModifierFlags::Command);
@@ -578,12 +592,19 @@ fn menu_bar(mtm: MainThreadMarker, updates: bool) -> (Retained<NSMenu>, Retained
     full_screen.setKeyEquivalentModifierMask(
         NSEventModifierFlags::Control | NSEventModifierFlags::Command,
     );
-    submenu(mtm, &bar, "View", vec![full_screen]);
+    let sidebar = command(mtm, "Toggle Sidebar", MenuCommand::ToggleSidebar, "s");
+    sidebar.setKeyEquivalentModifierMask(
+        NSEventModifierFlags::Control | NSEventModifierFlags::Command,
+    );
+    let view = vec![sidebar, NSMenuItem::separatorItem(mtm), full_screen];
+    submenu(mtm, &bar, "View", view);
     submenu(
         mtm,
         &bar,
         "Go",
         vec![
+            command(mtm, "Back", MenuCommand::Back, "["),
+            NSMenuItem::separatorItem(mtm),
             command(mtm, "Desk", MenuCommand::Desk, "1"),
             command(mtm, "Agent", MenuCommand::Agent, "2"),
             command(mtm, "All Apps", MenuCommand::Apps, "3"),

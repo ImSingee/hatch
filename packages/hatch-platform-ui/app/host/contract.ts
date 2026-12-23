@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 10;
+export const HOST_CONTRACT_MINOR = 11;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -104,6 +104,9 @@ export const HOST_EVENTS = {
   /** 1.9: the announcements to show, once after `hello` and again on every
    * change. */
   announcementsChanged: 'hatch.host.announcements.changed',
+  /** 1.11, in a signed-in engine: the user chose a command of the app's
+   * menu that is about what the UI shows. */
+  command: 'hatch.host.command',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -181,7 +184,10 @@ export type HostCapability =
   /** 1.10: `apps.open` takes a page of the instance (`PageOpenRequest`),
    * which the host shows signed in, in a web view of its own. The UI uses
    * it only with `apps.open`, `apps.attach` and `apps.close`. */
-  | 'pages';
+  | 'pages'
+  /** 1.11: the app has a menu, and sends `command` for what the user
+   * chooses there. */
+  | 'commands';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -202,6 +208,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'downloads',
   'announcements',
   'pages',
+  'commands',
 ];
 
 /** What the UI sends with `hello`. */
@@ -866,6 +873,29 @@ export function readLinkOpen(value: unknown): LinkOpenEvent {
   )
     throw invalid('link.open');
   return { path: value.path };
+}
+
+/** What `command` asks (1.11): `back`, what the back button of the page on
+ * screen does; `openInBrowser`, that page in the browser; `toggleSidebar`,
+ * what the sidebar's button does. */
+export type HostCommand = 'back' | 'openInBrowser' | 'toggleSidebar';
+
+/** `command`'s payload (1.11). */
+export type CommandEvent = { command: HostCommand };
+
+const COMMANDS: readonly HostCommand[] = [
+  'back',
+  'openInBrowser',
+  'toggleSidebar',
+];
+
+/** Reads `command`'s payload (1.11); `null`: a command this UI does not
+ * know, which a later minor may add. */
+export function readCommand(value: unknown): CommandEvent | null {
+  if (!record(value) || typeof value.command !== 'string')
+    throw invalid('command');
+  const command = COMMANDS.find((known) => known === value.command);
+  return command ? { command } : null;
 }
 
 /** Which way a fold runs across the surface: `vertical` splits it into a

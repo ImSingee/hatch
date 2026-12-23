@@ -41,6 +41,7 @@ const MAX_NAME = 80;
 
 export function NotificationSettings(props: { ctx: Ctx }) {
   const push = props.ctx.host.push;
+  props.ctx.showsAt(() => '/settings/notifications');
   return (
     <Page title={t('notifications.settings.title')} width="narrow">
       {push ? (

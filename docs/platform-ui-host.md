@@ -112,7 +112,8 @@ Tests:
   cancelled one and a page left, a sign-in page that is not the
   instance's), switching, removing, the rows waiting while the host
   answers, a session that ended, and the way to the picker from a
-  signed-out engine. `app/me.test.tsx` covers Switch instance in Me, and
+  signed-out engine. `app/me.test.tsx` covers Switch instance in Me, the
+  pages of the instance (1.10) and the app's menu (1.11), and
   `app/dev.test.tsx` the mock host's refusal of an approval page that is
   not the instance's. A step waits until the app is quiet, so none runs
   while a host or an instance holds an answer: `test/instances-state.test.ts`
@@ -228,6 +229,11 @@ majors it serves and the optional calls it implements.
   which the host shows one signed in (below, marked 1.10). It adds a form of
   a request and no call, so a 1.9 host runs a 1.10 instance package; it
   lists no `pages`, and the UI opens those pages in the browser.
+- **Minor 11** added the app's menu: the `commands` capability and the
+  `command` event, with which the host sends what the user chose there about
+  the page on screen (below, marked 1.11). It adds no call, so a 1.10 host
+  runs a 1.11 instance package; it lists no `commands`, and the UI never
+  listens for one. A 1.11 host greys those items out over an older UI.
 - A minor version adds calls or fields. The UI calls an optional method only
   when the host lists its capability, so a host that lacks one keeps
   working. A minor that adds a call name also adds it to the grant, so a
@@ -525,14 +531,14 @@ refused: one with an escaped slash, backslash or percent sign (`%2f`, `%5c`,
 `%25`), or with a `.` or `..` segment written with an escape (`%2e%2e`). The
 browser and the routes read those each in their own way, and no page has one.
 
-| Place       | Addresses                                                                                                                                            | The view                                                               |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `page`      | any page not below: `/settings…`, `/executions`, `/app/<slug>/manage…`, `/app/<slug>/tasks…`, `/agent?prompt=` or `?appId=`                          | shows it, in place, a link to a new window too                         |
-| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/apps`, `/app/<slug>` and its `/embed`, `/agent`, `/agent/<id>`, `/notifications…`                    | leaves it as a `hatch:` link (`link.open`), and the UI closes the page |
-| `signIn`    | `/login`                                                                                                                                             | its session ended: `apps.closed` with `closed`                         |
-| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                              | saves nothing; iOS and Android offer the browser                       |
-| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path | stays where it was                                                     |
-| `elsewhere` | another origin                                                                                                                                       | opens the system browser when the user follows it                      |
+| Place       | Addresses                                                                                                                                            | The view                                                                   |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `page`      | any page not below: `/settings…`, `/executions`, `/app/<slug>/manage…`, `/app/<slug>/tasks…`, `/agent?prompt=` or `?appId=`                          | shows it, in place, a link to a new window too                             |
+| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/apps`, `/app/<slug>` and its `/embed`, `/agent`, `/agent/<id>`, `/notifications…`                    | leaves it as a `hatch:` link (`link.open`), and the UI closes the page     |
+| `signIn`    | `/login`                                                                                                                                             | its session ended: `apps.closed` with `closed`                             |
+| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                              | saves it on the desktop, as a web App's; iOS and Android offer the browser |
+| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path | stays where it was                                                         |
+| `elsewhere` | another origin                                                                                                                                       | opens the system browser when the user follows it                          |
 
 - An App never runs in a page's view, not in a frame either
   (`/app/<slug>/embed/…`; an address that hides its path counts as one when
@@ -737,6 +743,20 @@ answers `package_unavailable`, as it does at once when the instance sends a web
 App's view on to a page its policy refuses, and when a start has not finished
 within 60 seconds; what the runner made is stopped. A page that asks to go
 straight to a refused place while it loads stays, and the App opens.
+
+The desktop host shows pages of the instance (1.10) as it runs a `web` App,
+in a view and a store of their own (macOS: a `WKWebView` that keeps nothing;
+Windows: a WebView2 with an InPrivate profile), and lists no `pages` on
+Windows without the WebView2 runtime. The page's web is one document that
+changes its address by script, which no navigation tells of: the host watches
+the view's address, and where the rule refuses the new one it goes back in
+the view, or ends the session when there is nothing to go back to. A file the
+page downloads is saved as a web App's is. A page gets no camera or
+microphone.
+
+It lists `commands` (1.11): New Chat opens the Agent section, where a chat
+starts, and creates none; Back, Open in Browser and, on macOS, Toggle Sidebar
+are the UI's.
 
 The desktop host lists `links` to a signed-in engine: a web App's
 `hatch:` links, and those the system hands the app (`hatch-next-dev:` for a
@@ -1256,6 +1276,28 @@ bottom at 435 points (`[width]`, default 20; `--state halfOpened`;
 harness sends it each time it starts, so run it before `nsh run` (or
 while it reloads).
 
+#### The app's menu: `hatch.host.command` (1.11)
+
+Capability `commands`, for a host whose app has a menu. Most of the menu is
+the host's: a section opens with `link.open`, signing out is the host's own.
+What is about the page on screen only the UI knows, so the host sends the
+`command` event with `{ command: string }`, to a signed-in engine that said
+hello:
+
+| `command`       | The UI                                                                                                                                                                                                                     |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `back`          | does what the back button on screen does: leaves the App or the page of the instance that shows, else the pushed screen; nothing where there is none, or under a dialog                                                    |
+| `openInBrowser` | opens the web's page for what shows with `url.open`, mode `browser`: the dashboard, the chat, the App, its management for its details, the notification, else the section's own page. The browser asks for its own sign-in |
+| `toggleSidebar` | hides or shows the sidebar, where the look has one that hides (macOS)                                                                                                                                                      |
+
+The UI ignores a command it does not know: a later minor may add one. The
+event has no answer, so the menu cannot tell whether there was a page to go
+back from.
+
+Where the user went inside a page of the instance (1.10) only the host
+knows: with one on screen it opens the address its view is at itself, in
+place of `openInBrowser`, and the page stays open.
+
 #### Announcements: `hatch.host.announcements.changed` (1.9)
 
 Capability `announcements`. The central server
@@ -1645,6 +1687,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.link.open` (1.6)             | `{ path: string }`: the user opened a `hatch:` link to this page of the instance (see "Links").                                                                                                                |
 | `hatch.host.window.changed` (1.7)        | `{ folds: HostFold[] }`: where the display folds across the engine, sent after `hello` and on every change (see "Folds").                                                                                      |
 | `hatch.host.announcements.changed` (1.9) | `{ announcements: HostAnnouncement[] }`: every announcement to show now, sent after `hello` and on every change (see "Announcements").                                                                         |
+| `hatch.host.command` (1.11)              | `{ command: string }`: the user chose this in the app's menu, about the page on screen (see "The app's menu").                                                                                                 |
 | `hatch.host.signIn.ended` (1.5)          | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
@@ -2396,12 +2439,13 @@ Not in this slice:
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
-- contracts 1.2 to 1.10 in every host: the dev harness's mock host plays
-  them but pages (1.10), the iOS host (`clients/ios`) serves them all but camera capture
+- contracts 1.2 to 1.11 in every host: the dev harness's mock host plays
+  them but pages (1.10) and commands (1.11), the iOS host (`clients/ios`) serves them all but camera capture
   and downloads (1.8), the Android host (`clients/android`) all but those
-  and push (1.3) so far, and the desktop host (`clients/desktop`) the
+  and push (1.3) so far (neither has a menu for 1.11), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
-  widgets, links, downloads and notifications (the Expo and Tauri apps
+  widgets, links, downloads, notifications, pages of the instance and
+  the menu (the Expo and Tauri apps
   will not host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose
@@ -2419,8 +2463,6 @@ Not in this slice:
 - choosing or downloading files in a web App on Android: its web view
   opens no file chooser and starts no download (a page of the instance
   takes files, 1.10);
-- pages of the instance (1.10) in the desktop host, which opens them in the
-  browser;
 - saving a file from a page of the instance on iOS and Android;
 - navigations inside a frame of a web App on Android: WebView reports
   none to the host, so only the page's own CSP rules them;

@@ -15,6 +15,7 @@ import type {
   InstancesAddResponse,
   InstancesListResponse,
   InstancesSelectResponse,
+  CommandEvent,
   LinkOpenEvent,
   PushOpenedEvent,
   PushSetResponse,
@@ -101,6 +102,12 @@ export interface HostLinks {
   onOpen(listener: (event: LinkOpenEvent) => void): () => void;
 }
 
+/** The app's menu (1.11, capability `commands`). */
+export interface HostCommands {
+  /** The user chose a command about what the UI shows. */
+  onCommand(listener: (event: CommandEvent) => void): () => void;
+}
+
 /** The display's folds (1.7, capability `window`). */
 export interface HostWindow {
   /** The folds across the surface: the host sends them once after `hello`
@@ -167,6 +174,8 @@ export interface HostApi {
   readonly push: HostPush | null;
   /** `hatch:` links (1.6); `null` where the host opens none (no `links`). */
   readonly links: HostLinks | null;
+  /** The app's menu (1.11); `null` where it has none (no `commands`). */
+  readonly commands: HostCommands | null;
   /** The display's folds (1.7); `null` where the host reports none (no
    * `window`): the UI then lays out as on a display that does not fold. */
   readonly window: HostWindow | null;

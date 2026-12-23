@@ -1,4 +1,4 @@
-import { context, signal } from 'nsh';
+import { cleanup, context, signal, untracked } from 'nsh';
 
 /** What a `Page` needs from the `NavStack` it is in: whether it can go back. */
 export type PageNav = {
@@ -45,3 +45,19 @@ export type SidebarToggle = {
 };
 
 export const SidebarToggleContext = context<SidebarToggle | null>(null);
+
+const sidebars = new Set<SidebarToggle>();
+
+/** Lets `toggleSidebar` reach the sidebar of the calling `AppShell`. */
+export function offerSidebar(sidebar: SidebarToggle): SidebarToggle {
+  sidebars.add(sidebar);
+  cleanup(() => void sidebars.delete(sidebar));
+  return sidebar;
+}
+
+/** Hides or shows the sidebar as its button does; whether there is one. */
+export function toggleSidebar(): boolean {
+  const sidebar = [...sidebars].find((one) => untracked(one.available));
+  sidebar?.toggle();
+  return sidebar !== undefined;
+}

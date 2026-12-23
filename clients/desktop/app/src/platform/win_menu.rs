@@ -6,34 +6,49 @@ use hatch_desktop_core::host::{MenuCommand, UpdateItem};
 use std::cell::{Cell, RefCell};
 use windows::Win32::Foundation::{HWND, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VIRTUAL_KEY, VK_1, VK_2, VK_3, VK_4, VK_OEM_COMMA,
+    VIRTUAL_KEY, VK_1, VK_2, VK_3, VK_4, VK_LEFT, VK_N, VK_O, VK_OEM_COMMA,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    ACCEL, AppendMenuW, CreateAcceleratorTableW, DispatchMessageW, EnableMenuItem, FCONTROL,
-    FVIRTKEY, GetSystemMenu, HACCEL, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, MF_SEPARATOR, MF_STRING,
-    MSG, ModifyMenuW, TranslateAcceleratorW, TranslateMessage,
+    ACCEL, ACCEL_VIRT_FLAGS, AppendMenuW, CreateAcceleratorTableW, DispatchMessageW,
+    EnableMenuItem, FALT, FCONTROL, FSHIFT, FVIRTKEY, GetSystemMenu, HACCEL, MF_BYCOMMAND,
+    MF_ENABLED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, ModifyMenuW, TranslateAcceleratorW,
+    TranslateMessage,
 };
 use windows::core::{HSTRING, PCWSTR};
 
-/// Each command, what the menu calls it, and the key that does it with Ctrl.
-const ITEMS: [(MenuCommand, &str, Option<VIRTUAL_KEY>); 8] = [
-    (MenuCommand::Desk, "Desk\tCtrl+1", Some(VK_1)),
-    (MenuCommand::Agent, "Agent\tCtrl+2", Some(VK_2)),
-    (MenuCommand::Apps, "All Apps\tCtrl+3", Some(VK_3)),
+/// Each command, what the menu calls it, and the keys that do it.
+const ITEMS: [(MenuCommand, &str, Option<Keys>); 11] = [
+    (MenuCommand::NewChat, "New Chat\u{2026}\tCtrl+N", ctrl(VK_N)),
+    (MenuCommand::Back, "Back\tAlt+Left", Some((FALT, VK_LEFT))),
+    (
+        MenuCommand::OpenInBrowser,
+        "Open in Browser\tCtrl+Shift+O",
+        Some((ACCEL_VIRT_FLAGS(FCONTROL.0 | FSHIFT.0), VK_O)),
+    ),
+    (MenuCommand::Desk, "Desk\tCtrl+1", ctrl(VK_1)),
+    (MenuCommand::Agent, "Agent\tCtrl+2", ctrl(VK_2)),
+    (MenuCommand::Apps, "All Apps\tCtrl+3", ctrl(VK_3)),
     (
         MenuCommand::Notifications,
         "Notifications\tCtrl+4",
-        Some(VK_4),
+        ctrl(VK_4),
     ),
     (
         MenuCommand::Settings,
         "Settings\u{2026}\tCtrl+,",
-        Some(VK_OEM_COMMA),
+        ctrl(VK_OEM_COMMA),
     ),
     (MenuCommand::OpenOnWeb, "Open Hatch on the Web", None),
     (MenuCommand::ChooseInstance, "Switch Instance\u{2026}", None),
     (MenuCommand::SignOut, "Sign Out\u{2026}", None),
 ];
+
+/// A key and those held with it.
+type Keys = (ACCEL_VIRT_FLAGS, VIRTUAL_KEY);
+
+const fn ctrl(key: VIRTUAL_KEY) -> Option<Keys> {
+    Some((FCONTROL, key))
+}
 
 /// The number of the item about updates, after the commands'.
 const UPDATE: usize = ITEMS.len();
@@ -41,8 +56,8 @@ const UPDATE: usize = ITEMS.len();
 /// What the items are for.
 pub(super) struct Serves {
     pub does: Box<dyn Fn(MenuCommand)>,
-    /// Whether an instance shows that takes the commands.
-    pub takes: Box<dyn Fn() -> bool>,
+    /// Whether a command does anything now.
+    pub takes: Box<dyn Fn(MenuCommand) -> bool>,
     /// The item about updates; `None` for an app without any.
     pub update: Box<dyn Fn() -> Option<UpdateItem>>,
     pub updates: Box<dyn Fn()>,
@@ -66,10 +81,11 @@ pub(super) fn serve(window: HWND, serves: Serves) {
     let keys: Vec<ACCEL> = ITEMS
         .iter()
         .enumerate()
-        .filter_map(|(index, (_, _, key))| {
+        .filter_map(|(index, (_, _, keys))| {
+            let (held, key) = (*keys)?;
             Some(ACCEL {
-                fVirt: FVIRTKEY | FCONTROL,
-                key: (*key)?.0,
+                fVirt: FVIRTKEY | held,
+                key: key.0,
                 cmd: number(index) as u16,
             })
         })
@@ -97,11 +113,13 @@ pub(super) fn serve(window: HWND, serves: Serves) {
 /// The window's menu is about to show.
 pub(super) fn opens(window: HWND) {
     let (takes, update) = SERVES.with_borrow(|serves| match serves {
-        Some(serves) => ((serves.takes)(), (serves.update)()),
-        None => (false, None),
+        Some(serves) => {
+            let takes = ITEMS.map(|(command, ..)| (serves.takes)(command));
+            (takes, (serves.update)())
+        }
+        None => ([false; ITEMS.len()], None),
     });
     let state = |on: bool| if on { MF_ENABLED } else { MF_GRAYED };
-    let how = state(takes);
     if let Some(update) = update {
         // SAFETY: plain calls on our own window's menu, with a string they
         // copy.
@@ -116,11 +134,11 @@ pub(super) fn opens(window: HWND) {
             );
         }
     }
-    for index in 0..ITEMS.len() {
+    for (index, takes) in takes.into_iter().enumerate() {
         // SAFETY: plain calls on our own window's menu.
         unsafe {
             let menu = GetSystemMenu(window, false);
-            let _ = EnableMenuItem(menu, number(index) as u32, MF_BYCOMMAND | how);
+            let _ = EnableMenuItem(menu, number(index) as u32, MF_BYCOMMAND | state(takes));
         }
     }
 }
@@ -172,7 +190,7 @@ mod tests {
     use crate::platform::win_bench::{Desk, chord, on_ui, send, until};
     use crate::platform::{win_apps, win_web};
     use std::rc::Rc;
-    use windows::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_CONTROL, VK_MENU};
     use windows::Win32::UI::WindowsAndMessaging::{GetMenuState, WM_INITMENU, WM_SYSCOMMAND};
 
     /// The shortcuts work wherever the keyboard is, the platform UI or a
@@ -190,7 +208,7 @@ mod tests {
                 desk.window,
                 Serves {
                     does: Box::new(move |command| does.borrow_mut().push(command)),
-                    takes: Box::new(move || takes.get()),
+                    takes: Box::new(move |_| takes.get()),
                     update: Box::new(|| {
                         Some(UpdateItem {
                             title: "Check for Updates\u{2026}".into(),
@@ -227,6 +245,9 @@ mod tests {
             chord(VK_CONTROL, VK_OEM_COMMA);
             until("the shortcut works", || !done.borrow().is_empty());
             assert_eq!(done.take(), [MenuCommand::Settings]);
+            chord(VK_MENU, VK_LEFT);
+            until("the shortcut works", || !done.borrow().is_empty());
+            assert_eq!(done.take(), [MenuCommand::Back]);
             // SAFETY: puts the window's own menu back.
             let _ = unsafe { GetSystemMenu(desk.window, true) };
             KEYS.set(None);

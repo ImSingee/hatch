@@ -402,6 +402,7 @@ export function Apps(props: {
           />
         ) : (
           <AppList
+            ctx={props.ctx}
             state={shared.state}
             actions={shared.actions}
             beside={props.beside}
@@ -417,6 +418,7 @@ export function Apps(props: {
 }
 
 function AppList(props: {
+  ctx: Ctx;
   state: AppsState;
   actions: AppActions;
   beside: BesideControl;
@@ -563,9 +565,14 @@ function AppList(props: {
 
   const shown = () =>
     shownApps(apps(), query(), locale(), state.held(), departed());
+  const selectedApp = () => shown().find((one) => one.id === selected());
   effect(() => {
-    const app = shown().find((one) => one.id === selected());
+    const app = selectedApp();
     props.onAppShown(!!app && viewOf(state, app).startsWith('embedded:'));
+  });
+  props.ctx.showsAt(() => {
+    const app = selectedApp();
+    return app ? `/app/${encodeURIComponent(app.slug)}` : null;
   });
 
   return (

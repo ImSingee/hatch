@@ -1263,7 +1263,9 @@ test('counts two deletions at once, and one made here while a reload is out', as
 test('deletes a notification from its detail after asking, and unmarks it', async () => {
   // It is the first of two unread.
   const server = instance(2);
-  const app = await openNotifications(server);
+  const app = await openNotifications(server, {
+    host: host(['commands']),
+  });
   await app.press('label:More for “Pick the beans?”');
   // The menu's, after the four notifications' own buttons.
   await app.press('text:Details >> nth=4');
@@ -1272,6 +1274,10 @@ test('deletes a notification from its detail after asking, and unmarks it', asyn
   await app.waitUntil(() => !app.shows('text:Details'));
   await app.press('label:Delete');
   await app.waitFor('text:Delete “Pick the beans?”?');
+  // The app's menu goes back from no page under a dialog.
+  await app.host.send('hatch.host.command', { command: 'back' });
+  expect(app.shows('text:Delete “Pick the beans?”?')).toBe(true);
+  expect(app.shows('text:Deliveries (2)')).toBe(true);
   await app.press('text:Delete');
   await app.waitUntil(() => server.rpc('DeleteNotification').length === 1);
   expect(server.rpc('DeleteNotification')[0]).toEqual({ id: 'n3' });

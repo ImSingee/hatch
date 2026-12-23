@@ -7,7 +7,8 @@
  * (`PaneLayout`, `currentPane`), puts something above a list page's list
  * (`ListTopContext`), shows the language its user picked
  * (`showLanguage`), draws Markdown outside a card (`MarkdownDocument`),
- * shows a page in place of all its sections (`OverPage`)
+ * shows a page in place of all its sections (`OverPage`), answers a desktop
+ * menu (`goBack`, `toggleSidebar`)
  * and lets a button's label take several lines (`WrapLabelsContext`). Not for App source.
  */
 export { applyHostTheme, registerWidgets, startSurfaces } from './core/mount';
@@ -22,5 +23,7 @@ export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
 export { MarkdownDocument } from './card/card';
 export { OverPage } from './navigation/OverPage';
+export { goBack } from './navigation/back';
+export { toggleSidebar } from './navigation/nav-context';
 export { splitAtFold } from './core/fold';
 export type { PaneFold, PaneSplit } from './core/fold';

@@ -1,4 +1,22 @@
-import { context } from 'nsh';
+import { cleanup, context, effect } from 'nsh';
+
+/** The dialogs and sheets that show. */
+const shown = new Set<object>();
+
+/** Counts the calling dialog or sheet as shown while `open`. */
+export function countOverlay(open: () => boolean): void {
+  const overlay = {};
+  effect(() => {
+    if (open()) shown.add(overlay);
+    else shown.delete(overlay);
+  });
+  cleanup(() => void shown.delete(overlay));
+}
+
+/** Whether a dialog or a sheet shows over the page. */
+export function overlayShown(): boolean {
+  return shown.size > 0;
+}
 
 /**
  * True inside a `Dialog`, `Sheet` or the alert dialog. NSH 0.6.1's tooltip

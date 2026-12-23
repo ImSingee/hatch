@@ -501,6 +501,14 @@ fn ended(session: &str, reason: Ended) {
     }
 }
 
+/// The page of the instance in `session` shows `url`.
+fn page_at(session: &str, url: &str) {
+    let host = APPS.with_borrow(|apps| apps.host.clone());
+    if let Some(host) = host.and_then(|host| host.upgrade()) {
+        host.page_at(session, url);
+    }
+}
+
 // ---- web Apps and the instance's pages ----
 
 /// WKWebView's address, which also changes as the page's own routing does.
@@ -1005,6 +1013,9 @@ impl WebDelegate {
             }
             surface.decide_landed(&url)
         };
+        if matches!(decision, Decision::Load) {
+            page_at(&ivars.session, &url);
+        }
         let leaves = matches!(decision, Decision::Link(_) | Decision::Block);
         self.act(decision);
         if leaves {

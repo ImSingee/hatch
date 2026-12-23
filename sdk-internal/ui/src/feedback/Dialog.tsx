@@ -8,7 +8,11 @@ import {
 import { Button as BaseButton } from 'nsh/base';
 import { windowCorner } from '../core/corner';
 import { byLook, look, mobileLook, phone, touch } from '../core/env';
-import { InOverlayContext, StackedActionsContext } from '../core/overlay';
+import {
+  InOverlayContext,
+  StackedActionsContext,
+  countOverlay,
+} from '../core/overlay';
 import { BACKDROP, BAR_TEXT, FOCUS_RING, sheetSides } from '../core/styles';
 import { SurfaceContext } from '../core/surface';
 import { BODY, HeadingText, TITLE } from '../display/Text';
@@ -148,6 +152,7 @@ export function Dialog(props: DialogProps): JSX.Element {
       </Sheet>
     );
   }
+  countOverlay(() => props.open);
   const close = () => props.onOpenChange(false);
   /** Filling a narrow iPad window, the dialog starts below its controls. */
   const clear = () => {
@@ -280,6 +285,7 @@ function PlatformSheet(props: SheetProps): JSX.Element {
  * compact panes, from the end edge on desktops.
  */
 export function Sheet(props: SheetProps): JSX.Element {
+  countOverlay(() => props.open);
   if (mobileLook && touch) return <PlatformSheet {...props} />;
   const bottom = touch;
   const close = () => props.onOpenChange(false);
@@ -639,6 +645,7 @@ export function AlertDialogHost(): JSX.Element {
     pending.set(null);
     current?.resolve(confirmed);
   };
+  countOverlay(() => pending() !== null);
   if (look === 'ios') return <IosAlert answer={answer} />;
   if (look === 'android') return <AndroidAlert answer={answer} />;
   if (look === 'macos') return <MacAlert answer={answer} />;

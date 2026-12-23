@@ -26,6 +26,7 @@ use super::packages::{AppPackages, InUse, InstanceAppSource, describe};
 use super::web::{Scope, WebHandoff, app_page};
 use super::{OpenFailure, OpenRequest, Runtime, WidgetUnits, catalog, data, nsh_app_id};
 use crate::instance::Instances;
+use crate::pages::{self, Place};
 
 /// The JS heap of an App's engine, as on iOS (`EngineSetup`).
 pub const NATIVE_HEAP_BYTES: usize = 96 * 1024 * 1024;
@@ -215,6 +216,8 @@ struct Running {
     build: Option<u64>,
     /// False until its start ended well.
     started: bool,
+    /// Where the user is in a page of the instance, once it shows.
+    at: Option<String>,
 }
 
 /// An open's result, once it has one.
@@ -648,6 +651,7 @@ impl AppSessions {
                 _assets: assets,
                 build,
                 started: false,
+                at: None,
             },
         );
         Ok(session)
@@ -829,6 +833,27 @@ impl AppSessions {
         if removed {
             self.tell_ended(session, reason);
         }
+    }
+
+    /// The view of the page in `session` is at `url`. The way in and a file
+    /// the page asks for are no place the user is at.
+    pub fn page_at(&self, session: &str, url: &str) {
+        if pages::place(url, &self.account.origin) != Place::Page {
+            return;
+        }
+        if let Some(running) = self.state().running.get_mut(session)
+            && matches!(running.runs, Runs::Page(_))
+        {
+            running.at = Some(url.to_owned());
+        }
+    }
+
+    /// The address of the page of the instance that shows: the UI shows one
+    /// at a time, over everything else.
+    pub fn page_shown(&self) -> Option<String> {
+        let state = self.state();
+        let mut pages = state.running.values().filter(|r| r.started);
+        pages.find_map(|running| running.at.clone())
     }
 
     /// `session` is off the list: it stops, and the UI hears why.
@@ -1380,6 +1405,16 @@ mod tests {
             pages.push(session);
         }
         assert_ne!(pages[0], pages[1]);
+        assert_eq!(fx.sessions.page_shown(), None);
+        let at = format!("{}/settings/users", fx.stub.origin());
+        fx.sessions.page_at(&pages[0], &at);
+        fx.sessions
+            .page_at(&apps[0], "https://a.example.com/app/app0");
+        let file = format!("{}/api/app/app0/download", fx.stub.origin());
+        fx.sessions.page_at(&pages[0], &file);
+        assert_eq!(fx.sessions.page_shown(), Some(at));
+        fx.sessions.end(&pages[0], Ended::Closed);
+        assert_eq!(fx.sessions.page_shown(), None);
         let webs = fx.runner.webs.lock().unwrap();
         let page = (Scope::Pages, format!("{}/settings?x=1#y", fx.stub.origin()));
         assert_eq!(webs[LIMIT..], [page.clone(), page]);
@@ -1388,7 +1423,8 @@ mod tests {
             *fx.events.closed.lock().unwrap(),
             [
                 (apps[1].clone(), Ended::Evicted),
-                (apps[2].clone(), Ended::Evicted)
+                (apps[2].clone(), Ended::Evicted),
+                (pages[0].clone(), Ended::Closed)
             ]
         );
         assert!(fx.sessions.sessions().contains(&apps[0]));

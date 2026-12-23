@@ -2099,6 +2099,13 @@ mod apps {
             assert_eq!(answer["error"]["code"], "not_found", "{refused}");
         }
         assert_eq!(w.stub.requests().len(), asked);
+        // The browser opens the page the user went to in it.
+        f.hello();
+        let at = format!("{}/settings/users", w.stub.origin());
+        f.host.page_at(first["sessionId"].as_str().unwrap(), &at);
+        f.host.menu(MenuCommand::OpenInBrowser);
+        assert_eq!(f.shell.0.lock().unwrap().opened, [at]);
+        assert_eq!(f.shell.sent(COMMAND), vec![]);
     }
 
     /// The order of "Signing out": blocked at once, the Apps ended, what
@@ -2898,7 +2905,7 @@ fn ui_of_contract(minor: u32) -> PackageInfo {
 #[test]
 fn the_menu_shows_the_sections_of_the_instance_shown() {
     let picker = fixture();
-    assert!(!picker.host.takes_menu());
+    assert!(!picker.host.takes(MenuCommand::Desk));
     picker.host.menu(MenuCommand::Apps);
     picker.host.menu(MenuCommand::SignOut);
     picker.host.menu(MenuCommand::ChooseInstance);
@@ -2906,7 +2913,7 @@ fn the_menu_shows_the_sections_of_the_instance_shown() {
     assert_eq!(picker.shell.0.lock().unwrap().starts.len(), 1);
 
     let signed = fixture_with(signed_in(A, "t1"));
-    assert!(signed.host.takes_menu());
+    assert!(signed.host.takes(MenuCommand::Desk));
     // Chosen while the UI starts, it opens once the UI listens.
     signed.host.menu(MenuCommand::Notifications);
     assert_eq!(signed.links(), vec![]);
@@ -2936,6 +2943,44 @@ fn the_menu_shows_the_sections_of_the_instance_shown() {
     );
     signed.host.menu(MenuCommand::ChooseInstance);
     assert_eq!(signed.shell.last_start().role, Role::Picker);
+}
+
+/// What is about the page on screen is the UI's to do, once it listens and
+/// if it is new enough.
+#[test]
+fn the_menu_asks_the_ui_about_the_page_on_screen() {
+    let f = fixture_with(signed_in(A, "t1"));
+    let hello = f.host.hello(&Role::SignedIn { origin: A.into() });
+    let lists = |hello: &Value| {
+        let listed = hello["capabilities"].as_array().unwrap();
+        listed.contains(&json!("commands"))
+    };
+    assert!(lists(&hello) && !lists(&f.host.hello(&Role::Picker)));
+    let ours = [
+        MenuCommand::Back,
+        MenuCommand::OpenInBrowser,
+        MenuCommand::ToggleSidebar,
+    ];
+    let choose = || {
+        for command in ours {
+            f.host.menu(command);
+        }
+        ours.map(|command| f.host.takes(command))
+    };
+    assert_eq!(choose(), [false; 3], "the UI said no hello yet");
+    f.hello();
+    f.host.state().running = Some(ui_of_contract(10));
+    assert_eq!(choose(), [false; 3]);
+    assert!(f.host.takes(MenuCommand::NewChat));
+    assert_eq!(f.shell.sent(COMMAND), vec![]);
+    f.host.state().running = Some(ui_of_contract(11));
+    assert_eq!(choose(), [true; 3]);
+    let asked = ["back", "openInBrowser", "toggleSidebar"];
+    assert_eq!(
+        f.shell.sent(COMMAND),
+        asked.map(|command| (f.engine(), json!({ "command": command })))
+    );
+    assert!(f.shell.0.lock().unwrap().opened.is_empty());
 }
 
 #[test]
@@ -2970,7 +3015,7 @@ fn the_menu_signs_out_once_the_user_agreed() {
     let signed = fixture_with(signed_in(&stub.origin(), "t1"));
     signed.host.menu(MenuCommand::SignOut);
     signed.answer(false);
-    assert!(signed.host.takes_menu());
+    assert!(signed.host.takes(MenuCommand::Desk));
     signed.host.menu(MenuCommand::SignOut);
     signed.answer(true);
     signed.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);

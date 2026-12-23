@@ -782,12 +782,8 @@ impl WebApp {
                 this.navigated(&web, &args)?;
             }
         });
-        let moved = hear!(SourceChangedEventHandler, |this, web, args| {
-            if let (Some(web), Some(args)) = (web, args)
-                // A new document's address is decided as it loads.
-                // SAFETY: a WebView2 call on the event's live arguments.
-                && !flag(|out| unsafe { args.IsNewDocument(out) })
-            {
+        let moved = hear!(SourceChangedEventHandler, |this, web, _args| {
+            if let Some(web) = web {
                 this.landed(&web)?;
             }
         });
@@ -1263,6 +1259,11 @@ impl WebApp {
             }
             surface.decide_landed(&url)
         };
+        if matches!(decision, Decision::Load)
+            && let Some(host) = host()
+        {
+            host.page_at(&self.session, &url);
+        }
         let leaves = matches!(decision, Decision::Link(_) | Decision::Block);
         self.act(decision);
         if leaves {

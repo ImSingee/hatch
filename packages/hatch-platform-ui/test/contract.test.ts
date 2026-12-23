@@ -24,6 +24,7 @@ import {
   readInstancesRemove,
   readInstancesSelect,
   readLicensesShow,
+  readCommand,
   readLinkOpen,
   readPushOpened,
   readPushSet,
@@ -388,6 +389,17 @@ describe('host contract', () => {
       { path: `/${'a'.repeat(4096)}` },
     ])
       expect(() => readLinkOpen(bad)).toThrow(HostContractError);
+  });
+
+  it('reads the 1.11 commands, and passes over one it does not know', () => {
+    expect(
+      readHello(hello({ min: 1, max: 1 }, ['commands'])).capabilities,
+    ).toEqual(['commands']);
+    for (const command of ['back', 'openInBrowser', 'toggleSidebar'])
+      expect(readCommand({ command, extra: true })).toEqual({ command });
+    expect(readCommand({ command: 'zoomIn' })).toBe(null);
+    for (const bad of [null, 'back', {}, { command: 7 }])
+      expect(() => readCommand(bad)).toThrow(HostContractError);
   });
 
   it('reads the 1.8 downloads capability', () => {

@@ -864,6 +864,9 @@ impl<S: Shell> Host<S> {
                 capabilities.push(WIDGETS_CAPABILITY);
             }
         }
+        if matches!(role, Role::SignedIn { .. }) {
+            capabilities.push(COMMANDS_CAPABILITY);
+        }
         if matches!(role, Role::SignedIn { .. }) && self.info.links {
             capabilities.push(LINKS_CAPABILITY);
         }
@@ -1293,6 +1296,14 @@ impl<S: Shell> Host<S> {
         let apps = self.state().apps.clone();
         if let Some((_, sessions)) = apps {
             sessions.end(session, reason);
+        }
+    }
+
+    /// The page of the instance in `session` moved to `url`. Any thread.
+    pub fn page_at(&self, session: &str, url: &str) {
+        let apps = self.state().apps.clone();
+        if let Some((_, sessions)) = apps {
+            sessions.page_at(session, url);
         }
     }
 

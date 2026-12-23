@@ -581,6 +581,7 @@ function Swatch(props: { color: string }): JSX.Element {
  * applies them: `theme`, 1.4). */
 function Appearance(props: { ctx: Ctx; theme: ThemeStore }) {
   const { ctx } = props;
+  ctx.showsAt(() => '/settings/appearance');
   const controller = new AbortController();
   cleanup(() => controller.abort());
   const themes = signal<ThemeChoice[] | null>(null);

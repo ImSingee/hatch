@@ -18,6 +18,7 @@ import {
   Page,
   Skeleton,
   Stack,
+  Toast,
   setLabels,
   signal,
 } from '@hatch/ui';
@@ -36,7 +37,9 @@ import {
 import {
   OverPage,
   PaneLayout,
+  goBack,
   showLanguage,
+  toggleSidebar,
   windowSides,
 } from '@hatch/ui/surfaces';
 import type { PaneFold } from '@hatch/ui/surfaces';
@@ -50,6 +53,7 @@ import type { HostApi } from '../host/api';
 import { HostContractError } from '../host/contract';
 import type { HostAnnouncement, HostFold, HostSession } from '../host/contract';
 import { BelowAnnouncements } from './Announcements';
+import { createAddress } from './address';
 import { Agent } from './Agent';
 import { Apps, appActions } from './Apps';
 import type { AppActions, BesideControl } from './Apps';
@@ -60,6 +64,7 @@ import { Desk } from './Desk';
 import { ChooseInstance, Instances } from './Instances';
 import { createLanguage } from './language-state';
 import { Me } from './Me';
+import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
 import { Notifications } from './Notifications';
 import { createNotifications } from './notifications-state';
@@ -98,6 +103,15 @@ function lazily<T>(make: () => T): { get: () => T; made: () => T | null } {
     made: () => value,
   };
 }
+/** The sections' own pages on the web. */
+const SECTION_PATHS: Record<string, string> = {
+  desk: '/dashboard',
+  agent: '/agent',
+  apps: '/apps',
+  notifications: '/notifications',
+  me: '/settings',
+};
+
 /** The screens for one user on one instance: built again when the host
  * signs in as someone else or to another instance. A new token for the
  * same user (`token()`) keeps them. */
@@ -129,12 +143,14 @@ function Signed(props: {
   /** The web page over the sections (1.10). */
   const pages = createPages(host, instance);
   cleanup(pages.dispose);
+  const address = createAddress();
   const ctx: Ctx = {
     host,
     instance,
     user: session.user,
     openUrl: pages.openUrl,
     onPageLeft: pages.onLeft,
+    showsAt: address.showsAt,
     token: props.token,
     models: createModels(
       instance,
@@ -248,6 +264,32 @@ function Signed(props: {
               console.warn(
                 `platform-ui: a link did not open: ${String(error)}`,
               );
+            });
+            return;
+        }
+      }),
+    );
+  /** The web page of what is on screen. */
+  const here = () =>
+    untracked(pages.page) === null
+      ? session.origin +
+        (address.current() ?? SECTION_PATHS[untracked(section)])
+      : pages.address();
+  if (host.commands)
+    cleanup(
+      host.commands.onCommand(({ command }) => {
+        switch (command) {
+          case 'back':
+            goBack();
+            return;
+          case 'toggleSidebar':
+            toggleSidebar();
+            return;
+          case 'openInBrowser':
+            // Not `openUrl`: a page would open in the app.
+            host.openUrl(here()).catch((error: unknown) => {
+              if (!isCancelled(error))
+                Toast.error(t('webPage.browserFailed'), errorText(error));
             });
             return;
         }
