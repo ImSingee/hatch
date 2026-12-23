@@ -61,8 +61,14 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = false
         observation = webView.observe(\.url, options: [.new]) { [weak self] view, _ in
-            let url = view.url?.absoluteString
-            MainActor.assumeIsolated { if let url { self?.landed(url) } }
+            let url = view.url
+            MainActor.assumeIsolated {
+                // A load on its way, or where a redirect leads it: the
+                // navigation's decision answers for those, and may leave the
+                // page here.
+                guard let self, let url, url == self.shownPage else { return }
+                self.landed(url.absoluteString)
+            }
         }
     }
 
@@ -135,6 +141,10 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     var isOnScreen: Bool { webView.isOnScreen }
 
     // MARK: - Navigation
+
+    /// The address of the page in the view: its history's, as the view's own
+    /// already names a load that may never arrive.
+    private var shownPage: URL? { webView.backForwardList.currentItem?.url }
 
     private func follow(_ decision: WebSurface.Decision) -> Bool {
         switch decision {
@@ -216,11 +226,15 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        if let url = webView.url?.absoluteString { policy.committed(url) }
+        guard let url = shownPage?.absoluteString else { return }
+        policy.committed(url)
+        // The view's address named the page before it was there, and does not
+        // change again.
+        landed(url)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard !stopped, let url = webView.url?.absoluteString else { return }
+        guard !stopped, let url = shownPage?.absoluteString else { return }
         if !policy.signedIn {
             // Only the exact completion page proves the cookie was stored.
             guard url == handoff.completionUrl else { return }
@@ -358,9 +372,10 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         ended(AppSessions.Reason.crashed)
     }
 
-    /// The page's own routing changes the address without a load request:
-    /// it stays on the view's pages, one the platform UI has a screen for
-    /// opens there, and the sign-in page means the session ended.
+    /// The view is at `url` (a page came, or its own routing changed the
+    /// address without a load request): it stays on the view's pages, one the
+    /// platform UI has a screen for opens there, and the sign-in page means
+    /// the session ended.
     private func landed(_ url: String) {
         guard !stopped, policy.signedIn else { return }
         switch policy.decideLanded(url) {

@@ -40,6 +40,37 @@ final class WebAppRunnerTests: XCTestCase {
         XCTAssertEqual(web.url?.path, path)
     }
 
+    /// WebKit names a page as the view's address before it is there, and a
+    /// redirect's target before it asks whether to go: only the decision
+    /// answers for those. An App's screen opens once, and the page behind it
+    /// stays, the first one too.
+    func testAPageSentToAnAppOpensItOnceAndStays() async throws {
+        let first = "/settings"
+        let instance = try await LoopbackInstance(answering: first, with: 200, body: "<a href=/hop>Open</a>")
+        defer { instance.close() }
+        var told: [String] = []
+        let runner = try runner(
+            on: instance, opening: first, scope: .pages, end: { told.append("ended \($0)") },
+            openLink: { told.append($0.absoluteString) })
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        for page in [first, "/settings/users"] {
+            if page != first {
+                try await web.evaluateJavaScript("history.pushState(null, '', '\(page)'); true")
+            }
+            for leave in ["location.href = '/hop'", "document.querySelector('a').click()", "location.href = '/app/notes'"] {
+                told = []
+                try await web.evaluateJavaScript("\(leave); true")
+                try await waitUntil { !told.isEmpty }
+                // As long again as a second report would take.
+                try await Task.sleep(nanoseconds: 500_000_000)
+                XCTAssertEqual(told, ["hatch:app/notes"], "\(leave) from \(page)")
+                XCTAssertEqual(web.url?.path, page, leave)
+            }
+        }
+    }
+
     /// A page that does not come in time ends the open.
     func testAnOpenEndsAtItsLimit() async throws {
         let instance = try await LoopbackInstance(answering: Self.page, with: 200, body: "<p>Late")
@@ -76,7 +107,8 @@ final class WebAppRunnerTests: XCTestCase {
     /// is too short for CI's Simulator.
     private func runner(
         on instance: LoopbackInstance, opening path: String, scope: WebSurface.Scope,
-        startLimit: TimeInterval = patience, openLink: @escaping (URL) -> Void = { _ in }
+        startLimit: TimeInterval = patience, end: @escaping (String) -> Void = { _ in },
+        openLink: @escaping (URL) -> Void = { _ in }
     ) throws -> WebAppRunner {
         let origin = instance.origin
         let handoff = try XCTUnwrap(
@@ -85,7 +117,7 @@ final class WebAppRunnerTests: XCTestCase {
                 expiresAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(60)),
                 completionUrl: origin + WebHandoff.completionPath))
         let runner = WebAppRunner(
-            origin: origin, handoff: handoff, scope: scope, page: origin + path, end: { _ in },
+            origin: origin, handoff: handoff, scope: scope, page: origin + path, end: end,
             openOutside: { _ in }, openLink: openLink, startLimit: startLimit)
         let window = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
@@ -95,7 +127,8 @@ final class WebAppRunnerTests: XCTestCase {
     }
 }
 
-/// An instance on loopback that takes the sign-in and has one more page.
+/// An instance on loopback that takes the sign-in and has one more page, and
+/// `/hop`, which leads to an App's screen.
 private final class LoopbackInstance: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "loopback-instance")
@@ -160,6 +193,7 @@ private final class LoopbackInstance: @unchecked Sendable {
             case WebHandoff.consumePath: (303, "Location: \(WebHandoff.completionPath)\r\n", "")
             case WebHandoff.completionPath: (200, "", "<p>Signed in")
             case page.path: (page.status, "", page.body)
+            case "/hop": (303, "Location: /app/notes\r\n", "")
             default: (404, "", "")
             }
         return "HTTP/1.1 \(status) X\r\nContent-Type: text/html\r\n\(location)Content-Length: \(body.utf8.count)\r\n"
