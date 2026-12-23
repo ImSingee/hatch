@@ -274,7 +274,12 @@ mod tests {
                 assert!(show(fourth, &file));
                 pump(50);
                 let (x, y, right, bottom) = rect(fourth);
-                assert_eq!((x, y) == (left, top), stays, "{left},{top}: {x},{y}");
+                // Counted as what was kept is, not from the screen's corner.
+                let mut now = placement();
+                // SAFETY: a structure of the size it names.
+                unsafe { GetWindowPlacement(fourth, &mut now) }.unwrap();
+                let at = (now.rcNormalPosition.left, now.rcNormalPosition.top);
+                assert_eq!(at == (left, top), stays, "{left},{top}: {at:?}");
                 let on = RECT {
                     left: x + 150,
                     top: y,
