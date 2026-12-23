@@ -1751,7 +1751,9 @@ known only at run time; the host may narrow it to the signed-in origin.
 - `@` in the composer mentions an App: the list is `ListApps`, read again
   each time it opens. The message carries the App as a part of its own
   between the text (`{type: 'app', id, name, slug}`, at most 32), as the
-  Web's composer writes it, and a sent message marks it.
+  Web's composer writes it, and a sent message marks it. The instance
+  refuses a message of mentions alone, so Send, and Save for a waiting
+  message, stay off until there is another word or a file.
 
 Unread state is per device. The UI stores in NSH storage when each chat
 was last opened on this device, keyed by origin and user. A chat is unread

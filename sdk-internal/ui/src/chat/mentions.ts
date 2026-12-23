@@ -162,3 +162,15 @@ export function splitMentions(
   if (at < text.length) pieces.push(text.slice(at));
   return pieces;
 }
+
+/** The text mentions something and says nothing else. */
+export function onlyMentions(
+  text: string,
+  mentions: readonly ComposerMention[],
+): boolean {
+  const pieces = splitMentions(text, mentions);
+  return (
+    pieces.some((piece) => typeof piece !== 'string') &&
+    pieces.every((piece) => typeof piece !== 'string' || !piece.trim())
+  );
+}

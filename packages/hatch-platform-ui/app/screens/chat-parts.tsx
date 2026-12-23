@@ -30,7 +30,7 @@ import {
   TextField,
 } from '@hatch/ui';
 import type { MenuEntry } from '@hatch/ui';
-import { moveMentions, trimMentions } from '@hatch/ui/surfaces';
+import { moveMentions, onlyMentions, trimMentions } from '@hatch/ui/surfaces';
 import { UiError } from '../core/errors';
 import { readParts } from '../core/mentions';
 import type { AppMention } from '../core/mentions';
@@ -418,11 +418,19 @@ export function PendingTray(props: { chat: ChatState }) {
     failed.set(null);
     editing.set(message);
   };
+  /** Nothing the instance would take: no words, or only mentions, and no
+   * file. */
+  const empty = computed(() => {
+    const message = editing();
+    return (
+      (message?.images ?? 0) + (message?.files.length ?? 0) === 0 &&
+      (!text().trim() || onlyMentions(text(), mentions()))
+    );
+  });
   const save = () => {
     const message = untracked(editing);
     const next = untracked(text).trim();
-    if (!message || (!next && message.images + message.files.length === 0))
-      return;
+    if (!message || untracked(empty)) return;
     failed.set(null);
     const kept = trimMentions(untracked(text), untracked(mentions));
     chat.editPending(message, { text: next, mentions: kept }).then(
@@ -503,10 +511,7 @@ export function PendingTray(props: { chat: ChatState }) {
               label={t('agent.save')}
               kind="primary"
               loading={chat.trayBusy()}
-              disabled={
-                !text().trim() &&
-                (editing()?.images ?? 0) + (editing()?.files.length ?? 0) === 0
-              }
+              disabled={empty()}
               onPress={save}
             />
           }

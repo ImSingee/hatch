@@ -706,10 +706,10 @@ export function createChat(
 
   /** The model the next message uses, as the picker shows it: the one
    * picked here, else the chat's own unless the instance refused it;
-   * `null` is the instance's default. */
+   * `null` is the instance's default. The chat's own model picked without a
+   * level (one the instance refused) runs with the level the chat stores. */
   const model = computed<ModelSelection | null>(() => {
     const chosen = picked();
-    if (chosen) return chosen;
     const current = detail();
     const own =
       current?.providerId && current.modelId
@@ -719,6 +719,8 @@ export function createChat(
             thinkingLevel: current.thinkingLevel ?? undefined,
           }
         : null;
+    if (chosen)
+      return !chosen.thinkingLevel && sameModel(chosen, own) ? own : chosen;
     // A chat's own model the instance refused gives way to the default,
     // as the next message does (`nextModel`).
     return own && modelKey(own) !== refusedModel() ? own : null;
