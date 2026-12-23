@@ -92,10 +92,31 @@ public enum InstancePages {
 
     /// Whether `value` is what an App's web player loads
     /// (`/app/<slug>/embed/…`). A frame of a page never shows it: the
-    /// page's view holds the user's session on the platform.
+    /// page's view holds the user's session on the platform. An address that
+    /// hides its path is one when it reads so at any depth of its escapes.
     public static func isAppContent(_ value: String, origin: String) -> Bool {
-        guard let segments = Address(value, origin: origin)?.segments, segments.count >= 3 else { return false }
-        return segments[0].lowercased() == "app" && segments[2].lowercased() == "embed"
+        guard var path = Address(value, origin: origin)?.path else { return false }
+        for _ in 0..<5 {
+            let segments = segments(path)
+            if segments.count >= 3, segments[0].lowercased() == "app", segments[2].lowercased() == "embed" { return true }
+            let decoded = WebSurface.decodeOnce(path)
+            if decoded == path { return false }
+            path = decoded
+        }
+        return true
+    }
+
+    /// What decoding would change the structure of a path by: an escaped
+    /// slash, backslash or percent sign, or a `.` or `..` written with an
+    /// escape. The browser and the instance's routes read such a path each
+    /// in their own way, and none of the pages has one.
+    private static let hidden = #"(?i)%(?:2f|5c|25)|(?:^|[/\\])(?=[^/\\]*%)(?:\.|%2e){1,2}(?=[/\\]|$)"#
+
+    /// The segments of `path` as the instance's routes match them:
+    /// backslashes as slashes, dot segments resolved, empty ones dropped,
+    /// then each decoded once.
+    private static func segments(_ path: String) -> [String] {
+        WebSurface.normalizePath(path).split(separator: "/").map { WebSurface.decodeOnce(String($0)) }
     }
 
     private static func isName(_ value: String, _ longest: Int) -> Bool {
@@ -109,8 +130,8 @@ public enum InstancePages {
     /// An address on the instance, as written: Foundation's parser refuses
     /// or rewrites some that a web view reads.
     private struct Address {
-        /// The path's segments as the instance's routes match them; nil
-        /// when an escape still hides something.
+        let path: String
+        /// The path's segments; nil when it hides its structure.
         let segments: [String]?
         let queryNames: Set<String>
         let fragment: String
@@ -139,9 +160,9 @@ public enum InstancePages {
                     let name = String(pair.prefix { $0 != "=" })
                     return name.removingPercentEncoding ?? name
                 })
-            segments = WebSurface.decodeAscii(String(rest)).map {
-                WebSurface.normalizePath($0).split(separator: "/").map(String.init)
-            }
+            path = String(rest)
+            let hides = path.range(of: InstancePages.hidden, options: .regularExpression) != nil
+            segments = hides ? nil : InstancePages.segments(path)
         }
     }
 }

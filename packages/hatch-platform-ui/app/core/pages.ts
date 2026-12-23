@@ -5,7 +5,7 @@
  * (`InstancePages` in each host's core); `page-vectors.json` holds the
  * cases all of them agree on.
  */
-import { ID, SLUG, decodeAscii } from './links';
+import { ID, SLUG } from './links';
 
 /** The longest path `apps.open` takes for a page. */
 export const MAX_PAGE_PATH = 4096;
@@ -25,16 +25,31 @@ export type PagePlace =
   /** Not on this instance. */
   | 'elsewhere';
 
-/** The segments of a path once decoded, as the instance's routes match it:
- * backslashes as slashes, dot segments resolved, empty ones dropped. */
-function segmentsOf(pathname: string): string[] | null {
-  const path = decodeAscii(pathname);
-  if (path === null) return null;
+/** What decoding would change the structure of a path by: an escaped slash,
+ * backslash or percent sign, or a `.` or `..` written with an escape. The
+ * browser and the instance's routes read such a path each in their own way,
+ * and none of the pages has one. */
+const HIDDEN =
+  /%(?:2f|5c|25)|(?:^|[/\\])(?=[^/\\]*%)(?:\.|%2e){1,2}(?=[/\\]|$)/i;
+
+/** The segments of `url`'s path as the instance's routes match them:
+ * backslashes as slashes, dot segments resolved, empty ones dropped, then
+ * each decoded once; `null` when the path as written (`value`) hides its
+ * structure. */
+function segmentsOf(value: string, url: URL): string[] | null {
+  // The URL parser resolves an escaped dot segment: only `value` still has it.
+  const written = /^[^:]*:[/\\]*[^/\\?#]*([^?#]*)/.exec(value)?.[1] ?? '';
+  if (HIDDEN.test(written) || HIDDEN.test(url.pathname)) return null;
   const segments: string[] = [];
-  for (const segment of path.replace(/\\/g, '/').split('/')) {
+  for (const segment of url.pathname.split(/[/\\]/)) {
     if (segment === '' || segment === '.') continue;
     if (segment === '..') segments.pop();
-    else segments.push(segment);
+    else
+      segments.push(
+        segment.replace(/%([0-7][0-9a-f])/gi, (_escape, hex: string) =>
+          String.fromCharCode(Number.parseInt(hex, 16)),
+        ),
+      );
   }
   return segments;
 }
@@ -49,7 +64,7 @@ export function pagePlace(value: string, origin: string): PagePlace {
   }
   if (url.origin !== new URL(origin).origin || url.username || url.password)
     return 'elsewhere';
-  const segments = segmentsOf(url.pathname);
+  const segments = segmentsOf(value, url);
   if (!segments) return 'refused';
   // The routes match the fixed words in any case.
   const word = (index: number) => (segments[index] ?? '').toLowerCase();

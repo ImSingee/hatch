@@ -100,23 +100,49 @@ object InstancePages {
     /**
      * Whether [value] is what an App's web player loads
      * (`/app/<slug>/embed/…`). A frame of a page never shows it: the page's
-     * view holds the user's session on the platform.
+     * view holds the user's session on the platform. An address that hides
+     * its path is one when it reads so at any depth of its escapes.
      */
     fun isAppContent(value: String, origin: String): Boolean {
-        val segments = Address.of(value, origin)?.segments ?: return false
-        return segments.size >= 3 && segments[0].lowercase() == "app" && segments[2].lowercase() == "embed"
+        var path = Address.of(value, origin)?.path ?: return false
+        repeat(5) {
+            val segments = segments(path)
+            if (segments.size >= 3 && segments[0].lowercase() == "app" && segments[2].lowercase() == "embed") return true
+            val decoded = WebSurface.decodeOnce(path)
+            if (decoded == path) return false
+            path = decoded
+        }
+        return true
     }
+
+    /**
+     * What decoding would change the structure of a path by: an escaped
+     * slash, backslash or percent sign, or a `.` or `..` written with an
+     * escape. The browser and the instance's routes read such a path each in
+     * their own way, and none of the pages has one.
+     */
+    private val HIDDEN = Regex("""%(?:2f|5c|25)|(?:^|[/\\])(?=[^/\\]*%)(?:\.|%2e){1,2}(?=[/\\]|$)""", RegexOption.IGNORE_CASE)
+
+    /**
+     * The segments of [path] as the instance's routes match them: backslashes
+     * as slashes, dot segments resolved, empty ones dropped, then each
+     * decoded once.
+     */
+    private fun segments(path: String): List<String> =
+        WebSurface.normalizePath(path).split('/').filter { it.isNotEmpty() }.map(WebSurface::decodeOnce)
 
     private fun isName(value: String, longest: Int): Boolean =
         value.length in 1..longest && value.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-' }
 
     /** An address on the instance, as written. */
     private class Address(
-        /** The path's segments as the instance's routes match them; null when an escape still hides something. */
-        val segments: List<String>?,
+        val path: String,
         val queryNames: Set<String>,
         val fragment: String,
     ) {
+        /** The path's segments; null when it hides its structure. */
+        val segments: List<String>? = if (HIDDEN.containsMatchIn(path)) null else segments(path)
+
         companion object {
             fun of(value: String, origin: String): Address? {
                 val schemeEnd = value.indexOf("://")
@@ -129,8 +155,7 @@ object InstancePages {
                 val fragment = after.substringAfter('#', "")
                 val query = after.substringBefore('#').substringAfter('?', "")
                 val names = query.split('&').map { HatchLinks.percentDecoded(it.substringBefore('=')) ?: it.substringBefore('=') }
-                val segments = WebSurface.decodeAscii(WebSurface.rawPath(value))?.let(WebSurface::normalizePath)
-                return Address(segments?.split('/')?.filter { it.isNotEmpty() }, names.toSet(), fragment)
+                return Address(WebSurface.rawPath(value), names.toSet(), fragment)
             }
         }
     }

@@ -192,6 +192,14 @@ interface AppSessionRunner {
     /** Shown in a surface that is in a window, and not hidden, now. */
     val isOnScreen: Boolean
 
+    /**
+     * Its page waits for the files of the system's picker, an app of its own
+     * that sends this one to the background: the session counts as shown
+     * until the user is done there.
+     */
+    val isPicking: Boolean
+        get() = false
+
     /** A widget session's card spans other units now (`hatch.widget.units`). */
     fun widgetUnits(units: WidgetUnits) {}
 
@@ -362,7 +370,7 @@ class AppSessions(
         if (stopped) return answer(AppOpenFailure.signedOut("Signed out."))
         val id = UUID.randomUUID().toString().lowercase()
         val key = "page\n$id"
-        val started = scope.async { start(id, key, path, widget = false) { launcher.launchPage(path, it) } }
+        val started = scope.async { start(id, key, route = "", widget = false) { launcher.launchPage(path, it) } }
         opening[key] = started
         return answered(key, started)
     }
@@ -590,7 +598,7 @@ class AppSessions(
         val at = now()
         if (returning) endOverdue(at)
         if (stopped) return
-        val shown = if (appActive) sessions.values.filter { it.runner.isOnScreen }.map { it.id }.toSet() else emptySet()
+        val shown = sessions.values.filter { if (appActive) it.runner.isOnScreen else it.runner.isPicking }.map { it.id }.toSet()
         for (session in sessions.values) {
             if ((session.id in shown) != (session.id in visible)) session.runner.visibilityChanged(session.id in shown)
         }

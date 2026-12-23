@@ -353,7 +353,7 @@ public struct WebSurface: Sendable {
         return hasAsciiEscape(text) ? nil : text
     }
 
-    private static func decodeOnce(_ text: String) -> String {
+    static func decodeOnce(_ text: String) -> String {
         var out = ""
         var scalars = Array(text.unicodeScalars)[...]
         while let first = scalars.first {

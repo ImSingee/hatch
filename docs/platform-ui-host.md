@@ -518,10 +518,13 @@ where this device's web view cannot show it: the UI then opens the browser.
 (`packages/hatch-platform-ui/app/core/pages.ts`) and in every host
 (`InstancePages`), for the first path and for every address the view goes to
 after. `packages/hatch-platform-ui/page-vectors.json` holds the cases all of
-them must pass. An address is read as the instance's routes match it: percent
-escapes of ASCII decoded (up to four times; one that still hides something is
-refused), backslashes as slashes, dot segments resolved, empty segments
-dropped, fixed words in any letter case.
+them must pass. An address is read as the instance's routes match it:
+backslashes as slashes, dot segments resolved, empty segments dropped, then
+each segment's ASCII escapes decoded once, fixed words in any letter case. An
+address whose structure would change by decoding it hides its path and is
+refused: one with an escaped slash, backslash or percent sign (`%2f`, `%5c`,
+`%25`), or with a `.` or `..` segment written with an escape (`%2e%2e`). The
+browser and the routes read those each in their own way, and no page has one.
 
 | Place       | Addresses                                                                                                                                            | The view                                                               |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -533,8 +536,9 @@ dropped, fixed words in any letter case.
 | `elsewhere` | another origin                                                                                                                                       | opens the system browser when the user follows it                      |
 
 - An App never runs in a page's view, not in a frame either
-  (`/app/<slug>/embed/…`): the view holds the user's session on the
-  platform, and an App keeps its own surface and cookie store.
+  (`/app/<slug>/embed/…`; an address that hides its path counts as one when
+  it reads so at any depth of its escapes): the view holds the user's session
+  on the platform, and an App keeps its own surface and cookie store.
 - `apps.open` takes a path of at most 4,096 characters that starts with one
   slash and holds no backslash, white space or control character, and only
   one whose place is `page`.
@@ -559,8 +563,9 @@ Account settings, an App's Manage on the web, and the links of chats,
 notifications and `hatch:` that lead to such a page. A link, a push or an
 App that takes the screen closes the page.
 Leaving a page reads again what it may have changed: the theme (with
-`theme.changed`, so the host draws it), the language, the account in Me and
-the App's details.
+`theme.changed`, so the host draws it), the language, the account in Me, the
+Apps and the App's details. An App a link names that is not in the list is
+looked for once more in a new one before the UI says it is not found.
 
 **When the session ends.** The handoff signs the view in with the app's own
 session, so signing out ends both, and the instance's refusal reaches the
@@ -577,7 +582,8 @@ Hatch in a supported browser (existing ones can be renamed and deleted).
 Save a file: the host asks "Downloads do not work here. Open this page in the
 browser?". Open a window: the Tailscale sign-in shows its link instead, which
 opens the browser. Choosing files works; on Android the host hands the page
-only the files the user picked in the system's picker. A page's script gets no
+only the files the user picked in the system's picker, and the page counts as
+shown while that picker, an app of its own, is open. A page's script gets no
 camera or microphone; on iOS the picker itself can take a photo.
 
 The dev harness (`app/dev/mock-host.tsx`) opens an App's page on the

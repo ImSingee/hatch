@@ -150,11 +150,12 @@ function Signed(props: {
   const language = createLanguage(ctx, props.showIn);
   void language.load();
   cleanup(language.dispose);
-  // Settings on the web changes both.
+  // Settings on the web changes the first two, an App's Manage the Apps.
   cleanup(
     pages.onLeft(() => {
       host.themeChanged?.();
       void language.load();
+      void apps.made()?.state.refresh();
     }),
   );
   void notifications.reload();

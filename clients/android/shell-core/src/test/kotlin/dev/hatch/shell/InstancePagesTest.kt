@@ -92,11 +92,22 @@ class InstancePagesTest {
         assertEquals(link, page.decideLoad(app, true, NavigationType.Click))
         assertEquals(link, page.decideLanded(app))
         assertEquals(link, page.decideNewWindow(app))
-        for (path in listOf("/app/notes/embed/", "/app/notes/embed/index.html", "/APP/notes/%45mbed/x")) {
+        for (path in listOf(
+                "/app/notes/embed/",
+                "/app/notes/embed/index.html",
+                "/APP/notes/%45mbed/x",
+                // However the escapes would lead elsewhere, the instance answers the App's page.
+                "/app/notes/embed/%252e%252e%252f%252e%252e%252fsettings",
+                "/app/notes/%45mbed/..%2f..%2fsettings",
+                "/app%2Fnotes%2Fembed%2Fx",
+            )) {
             assertEquals(Decision.Block, page.decideLoad(origin + path, false, NavigationType.Other), path)
             assertTrue(page.runsApp(origin + path), path)
         }
-        assertEquals(Decision.Load, page.decideLoad("$origin/settings", false, NavigationType.Other))
+        // A page's own requests go on, an escaped slash in one too.
+        for (path in listOf("/settings", "/api/images/a%2Fb.png")) {
+            assertEquals(Decision.Load, page.decideLoad(origin + path, false, NavigationType.Other), path)
+        }
         // Not while the page loads: it cannot send the user away.
         assertEquals(Decision.Block, surface(ready = false).decideLoad(app, true, NavigationType.Other))
     }

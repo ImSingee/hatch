@@ -374,7 +374,7 @@ public final class AppSessions {
         let id = UUID().uuidString.lowercased()
         let key = "page\n\(id)"
         let started = Task {
-            await start(id: id, key: key, route: path, widget: false) { events in
+            await start(id: id, key: key, route: "", widget: false) { events in
                 try await launcher.launchPage(path, events: events)
             }
         }

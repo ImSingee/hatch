@@ -365,7 +365,7 @@ class WebSurface(
             return if (hasAsciiEscape(text)) null else text
         }
 
-        private fun decodeOnce(text: String): String {
+        internal fun decodeOnce(text: String): String {
             val out = StringBuilder()
             var index = 0
             while (index < text.length) {

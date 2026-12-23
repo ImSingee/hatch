@@ -111,6 +111,9 @@ class WebAppRunnerTest {
         instance.close()
     }
 
+    /** The code of the last open that failed. */
+    private var code: String? = null
+
     /**
      * Opens the App's page, or the instance's own page at [path]: null once
      * it shows (after [shown] with the surface it is in), else why not
@@ -147,6 +150,7 @@ class WebAppRunnerTest {
                         runner.start()
                         "shown"
                     } catch (failure: AppOpenFailure) {
+                        code = failure.code
                         failure.message ?: failure.code
                     }
                 }
@@ -247,7 +251,11 @@ class WebAppRunnerTest {
 
     @Test
     fun aPageTheInstanceDoesNotHaveSaysSo() {
-        assertEquals("The instance answered 404.", open("/settings/gone"))
+        open("/settings/gone")
+        assertEquals(AppOpenFailure.NOT_FOUND, code)
+        instance.answers["/settings"] = Instance.Answer(503)
+        open("/settings")
+        assertEquals(AppOpenFailure.PACKAGE_UNAVAILABLE, code)
     }
 
     private companion object {

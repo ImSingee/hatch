@@ -303,6 +303,9 @@ class WebAppRunner(
     override val isOnScreen: Boolean
         get() = webView.isOnScreen
 
+    override var isPicking = false
+        private set
+
     // Navigation
 
     private fun follow(decision: Decision): Boolean =
@@ -515,7 +518,12 @@ class WebAppRunner(
             if (!pages || stopped || !isOnScreen) return false
             val intent = params.createIntent()
             if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            return pickFiles(intent) { files -> if (!stopped) picked.onReceiveValue(files?.toTypedArray()) }
+            isPicking =
+                pickFiles(intent) { files ->
+                    isPicking = false
+                    if (!stopped) picked.onReceiveValue(files?.toTypedArray())
+                }
+            return isPicking
         }
 
         override fun onPermissionRequest(request: PermissionRequest) {

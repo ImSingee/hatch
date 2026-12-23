@@ -25,6 +25,7 @@ class AppSessionsTest {
         val themes = mutableListOf<Any>()
         val visibility = mutableListOf<Boolean>()
         override var isOnScreen = false
+        override var isPicking = false
         var shownIn: Slot? = null
 
         override fun stop() {
@@ -300,6 +301,33 @@ class AppSessionsTest {
         assertTrue(runner.stopped)
         // It was never told it is visible again.
         assertEquals(false, runner.visibility.last())
+    }
+
+    /** The system's picker is an app of its own: the page that waits for its files is not left in the background. */
+    @Test
+    fun aPageWhosePickerIsOpenCountsAsShown() = runTest {
+        val sessions = sessions()
+        sessions.setBackgroundMinutes(1)
+        val page = id(sessions.openPage("/settings"))!!
+        val app = id(sessions.open(AppOpenRequest("a1")))!!
+        val (picking, other) = launcher.runners
+        picking.isOnScreen = true
+        sessions.refreshVisibility()
+        picking.isPicking = true
+        sessions.setAppActive(false)
+        clock += 120_000
+        sessions.refreshVisibility()
+        assertEquals(listOf(app to "closed"), closed)
+        assertTrue(other.stopped)
+        picking.isPicking = false
+        sessions.setAppActive(true)
+        assertEquals(setOf(page), sessions.sessionIds)
+        assertEquals(true, picking.visibility.last())
+        // Left for good, it waits its minutes as any other.
+        sessions.setAppActive(false)
+        clock += 61_000
+        sessions.refreshVisibility()
+        assertTrue(picking.stopped)
     }
 
     /** Sessions that waited past the background minutes together all end before any is told it is visible again. */

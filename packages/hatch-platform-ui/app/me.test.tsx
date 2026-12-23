@@ -88,6 +88,8 @@ type Instance = {
   iconVersion: number;
   /** A version of that icon whose read takes a second. */
   slowIcon: number | null;
+  /** The instance's Apps. */
+  apps: typeof APPS;
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -105,6 +107,7 @@ function instance(settings: Partial<Instance> = {}) {
     iconFails: false,
     iconVersion: 1,
     slowIcon: null,
+    apps: APPS,
     ...settings,
   };
   const themeState = () => ({
@@ -176,9 +179,9 @@ function instance(settings: Partial<Instance> = {}) {
           ],
         };
       case 'ListApps':
-        return { resources: APPS };
+        return { resources: state.apps };
       case 'GetApp': {
-        const app = APPS.find((entry) => entry.id === body.id);
+        const app = state.apps.find((entry) => entry.id === body.id);
         if (state.appFails)
           return { status: 503, body: { code: 'unavailable' } };
         return app
@@ -873,6 +876,38 @@ test('follows what the user changed on a page: the language, the theme', async (
   await app.waitFor('text:账户设置');
   // The host reads the theme again and draws it.
   expect(posts(app, 'theme.changed')).toHaveLength(1);
+});
+
+test('knows the Apps as a page left them: one renamed opens, one deleted goes', async () => {
+  const { network, state } = instance();
+  // No poll reads the list first: the clock stands still.
+  const app = await openMe({
+    ...ANDROID,
+    network,
+    host: pagesHost({}, ['links']),
+    clock: {},
+  });
+  const link = (path: string) =>
+    app.host.send('hatch.host.link.open', { path });
+  await link('/apps');
+  await app.waitFor('text:Seed swap');
+  await link('/executions');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  state.apps = APPS.filter((one) => one.id !== 'a2').map((one) =>
+    one.id === 'a1' ? { ...one, slug: 'garden-beds' } : one,
+  );
+  // The page's own Open App, at the address the App has now.
+  await link('/app/garden-beds');
+  await app.waitUntil(() => calls(app, 'apps.open').length === 2);
+  expect(calls(app, 'apps.open')[1].data).toMatchObject({
+    appId: 'a1',
+    slug: 'garden-beds',
+  });
+  await link('/apps');
+  await app.waitUntil(() => !app.shows('text:Seed swap'));
+  // An App the instance does not have still says so.
+  await link('/app/no-such-app');
+  await app.waitFor('text:/not found|no longer/i');
 });
 
 test("manages an App inside the app, back on the App's details after", async () => {
