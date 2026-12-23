@@ -2,7 +2,7 @@ import { List as BaseList, Text, View, effect, untracked } from 'nsh';
 import type { JSX, ListRef } from 'nsh';
 import { TextView } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { byLook } from '../core/env';
+import { byLook, mobileLook } from '../core/env';
 import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
 import { heldLoad } from '../display/List';
 import { Spinner } from '../display/Spinner';
@@ -87,7 +87,7 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
     handled = request;
     untracked(() => list.scrollTo(index));
   });
-  return (
+  const messages = (
     <BaseList
       ref={(node) => list.bind(node)}
       onViewableItemsChange={({ viewableItems }) =>
@@ -99,7 +99,7 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
       }
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no list element; the role is its list.
       role="list"
-      accessibilityLabel={props.label}
+      accessibilityLabel={mobileLook ? undefined : props.label}
       class="flex-1 self-stretch"
       contentClass="gap-4 py-4"
       each={props.items}
@@ -130,6 +130,20 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
         </View>
       )}
     </BaseList>
+  );
+  // The name is not the list's on iOS and Android, as a page's is not its
+  // scroll view's (`PlatformBody` in layout/Page.tsx).
+  return mobileLook ? (
+    <View
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no fieldset; the role is its group.
+      role="group"
+      accessibilityLabel={props.label}
+      class="flex-1 self-stretch"
+    >
+      {messages}
+    </View>
+  ) : (
+    messages
   );
 }
 

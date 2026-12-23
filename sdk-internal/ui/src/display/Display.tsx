@@ -416,7 +416,11 @@ export function Skeleton(props: SkeletonProps): JSX.Element {
   const lines = () =>
     Array.from({ length: props.lines ?? 3 }, (_, index) => index);
   return (
-    <View accessibilityLabel={label('loading')} class="self-stretch gap-2.5">
+    <View
+      accessible
+      accessibilityLabel={label('loading')}
+      class="self-stretch gap-2.5"
+    >
       <Each of={lines()} key="index">
         {(index) => (
           <View

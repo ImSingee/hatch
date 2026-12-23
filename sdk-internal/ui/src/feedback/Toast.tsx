@@ -189,6 +189,9 @@ function ToastCard(props: { entry: () => ToastEntry }): JSX.Element {
   return (
     <BaseToast
       transitionStatus={props.entry().status}
+      // On iOS an alert with a name is one element, which would hide its
+      // action from a screen reader. The name is still read as it shows.
+      accessible={look === 'ios' && value().action ? false : undefined}
       accessibilityLabel={
         value().description
           ? `${value().title}. ${value().description}`
