@@ -160,7 +160,7 @@ host come from `app/dev.tsx` against a local instance.
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements.
 
-- **Major 1**, minor 9. **Minor 1** finalized the App session calls
+- **Major 1**, minor 10. **Minor 1** finalized the App session calls
   (`apps.*`). It added fields to `apps.open`'s request, its error answer
   and `presentation`, all readable by a host written for 1.0. It also
   redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
