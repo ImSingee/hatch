@@ -23,9 +23,10 @@ use super::bridge::{
 };
 use super::ledger::{LIMIT, RunLedger};
 use super::packages::{AppPackages, InUse, InstanceAppSource, describe};
-use super::web::{WebHandoff, app_page};
+use super::web::{Scope, WebHandoff, app_page};
 use super::{OpenFailure, OpenRequest, Runtime, WidgetUnits, catalog, data, nsh_app_id};
 use crate::instance::Instances;
+use crate::pages::{self, Place};
 
 /// The JS heap of an App's engine, as on iOS (`EngineSetup`).
 pub const NATIVE_HEAP_BYTES: usize = 96 * 1024 * 1024;
@@ -98,13 +99,14 @@ pub struct NativeStart {
 }
 
 /// A web session to start: a view of its own, signed in with `handoff` and
-/// kept on `target`, showing `page`.
+/// kept on what `scope` covers, showing `page` (an address).
 pub struct WebStart {
     pub session: String,
+    /// Whose its dialogs are.
     pub name: String,
     pub origin: String,
     pub handoff: WebHandoff,
-    pub target: String,
+    pub scope: Scope,
     pub page: String,
 }
 
@@ -163,29 +165,49 @@ pub struct Account {
     pub platform: String,
 }
 
-/// What runs in one session at a time: an App, or one Desk placement of
-/// one of its widgets.
+/// What runs in one session at a time: an App, one Desk placement of one of
+/// its widgets, or one open of a page of the instance.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Runs {
-    app_id: String,
-    /// The widget's id in the App's manifest, and the placement.
-    widget: Option<(String, String)>,
+enum Runs {
+    App(String),
+    Widget {
+        app_id: String,
+        /// The widget's id in the App's manifest, and the placement.
+        widget_id: String,
+        placement: String,
+    },
+    /// By its number, a later page's being higher, and the place in the
+    /// ledger, which no App has: `page:<n>`.
+    Page {
+        number: u64,
+        place: String,
+    },
 }
 
 impl Runs {
     fn of(request: &OpenRequest) -> Self {
-        Self {
-            app_id: request.app_id.clone(),
-            widget: request
-                .widget
-                .as_ref()
-                .map(|w| (w.widget_id.clone(), w.instance_id.clone())),
+        let app_id = request.app_id.clone();
+        match &request.widget {
+            None => Self::App(app_id),
+            Some(widget) => Self::Widget {
+                app_id,
+                widget_id: widget.widget_id.clone(),
+                placement: widget.instance_id.clone(),
+            },
         }
     }
 
-    /// The App it takes a place as in the ledger; a widget takes none.
-    fn app(&self) -> Option<&str> {
-        self.widget.is_none().then_some(&*self.app_id)
+    /// The place it takes in the ledger: an App's id, or a page's own; a
+    /// widget takes none.
+    fn place(&self) -> Option<&str> {
+        match self {
+            Self::App(place) | Self::Page { place, .. } => Some(place),
+            Self::Widget { .. } => None,
+        }
+    }
+
+    fn is_widget(&self) -> bool {
+        matches!(self, Self::Widget { .. })
     }
 }
 
@@ -198,6 +220,10 @@ struct Running {
     build: Option<u64>,
     /// False until its start ended well.
     started: bool,
+    /// The UI showed it: it drops a page the user left while it opened.
+    attached: bool,
+    /// Where the user is in a page of the instance, once it shows.
+    at: Option<String>,
 }
 
 /// An open's result, once it has one.
@@ -269,26 +295,26 @@ impl State {
         let running = self.running.values().map(|r| &r.runs);
         opening
             .chain(running.filter(|runs| !self.opening.contains_key(runs)))
-            .filter(|runs| runs.widget.is_some())
+            .filter(|runs| runs.is_widget())
             .count()
     }
 
     /// Takes `session` off the list, and its App from the ledger.
     fn remove(&mut self, session: &str) -> bool {
         let removed = self.running.remove(session);
-        if let Some(app) = removed.as_ref().and_then(|r| r.runs.app()) {
+        if let Some(app) = removed.as_ref().and_then(|r| r.runs.place()) {
             self.ledger.stop(app);
         }
         removed.is_some()
     }
 
-    /// The sessions of the Apps in `apps`, none of their widgets'.
+    /// The sessions of the Apps and pages in `apps`, none of a widget.
     fn sessions_of(&self, apps: &[String]) -> Vec<String> {
         self.running
             .iter()
             .filter(|(_, r)| {
                 r.runs
-                    .app()
+                    .place()
                     .is_some_and(|app| apps.iter().any(|a| a == app))
             })
             .map(|(id, _)| id.clone())
@@ -349,10 +375,21 @@ impl AppSessions {
 
     /// `apps.open`'s answer.
     pub async fn open(self: &Arc<Self>, request: OpenRequest) -> Value {
-        match self.open_session(request).await {
+        self.answer(self.open_session(request).await)
+    }
+
+    /// `apps.open`'s answer for the page of the instance at `path`, which
+    /// [`crate::pages::opens`] allowed: a session of its own each time, so a
+    /// page never shows another's address. It takes a place as an App does.
+    pub async fn open_page(self: &Arc<Self>, path: &str) -> Value {
+        self.answer(self.start_page(path).await)
+    }
+
+    fn answer(&self, opened: Result<String, OpenFailure>) -> Value {
+        match opened {
             Ok(session) => json!({ "sessionId": session, "presentation": "embedded" }),
             Err(failure) => {
-                log::info!("hatch: an App did not open: {failure}");
+                log::info!("hatch: an App or a page did not open: {failure}");
                 if failure.session_refused {
                     self.events.unauthorized();
                 }
@@ -383,7 +420,7 @@ impl AppSessions {
             }
             let under_way = state.opening.get(&runs).cloned();
             if under_way.is_none() {
-                if runs.widget.is_some() && state.widgets() >= WIDGET_LIMIT {
+                if runs.is_widget() && state.widgets() >= WIDGET_LIMIT {
                     return Err(OpenFailure::new(
                         OpenFailure::TOO_MANY,
                         "Too many widgets run at once.",
@@ -518,41 +555,85 @@ impl AppSessions {
                 self.started(&session, self.wait_start(rx).await).await
             }
             Runtime::Web => {
-                let answer = self
-                    .instances
-                    .unary(origin, token, "AuthService/CreateHandoff", &json!({}))
-                    .await?;
-                let handoff = WebHandoff::read(origin, &answer).ok_or_else(|| {
-                    OpenFailure::new(
-                        OpenFailure::PACKAGE_UNAVAILABLE,
-                        "The sign-in handoff is invalid.",
-                    )
-                })?;
                 let (target, page) =
                     app_page(origin, &app.slug, &request.route, &self.account.platform)
                         .ok_or_else(|| {
                             OpenFailure::new(OpenFailure::NOT_FOUND, "The App has no plain slug.")
                         })?;
-                let session = self.reserve(runs, Runtime::Web, None)?;
-                let _starting = Starting(self);
-                let start = WebStart {
-                    session: session.clone(),
-                    name: request.name.clone().unwrap_or(app.name.clone()),
-                    origin: origin.clone(),
-                    handoff,
-                    target,
-                    page,
-                };
-                let (tx, rx) = tokio::sync::oneshot::channel();
-                self.runner.start_web(
-                    start,
-                    Box::new(move |result| {
-                        let _ = tx.send(result);
-                    }),
-                );
-                self.started(&session, self.wait_start(rx).await).await
+                let name = request.name.clone().unwrap_or(app.name.clone());
+                self.start_web(runs, name, Scope::App { target }, page)
+                    .await
             }
         }
+    }
+
+    /// Starts a session of the instance's page at `path`.
+    async fn start_page(self: &Arc<Self>, path: &str) -> Result<String, OpenFailure> {
+        if self.is_ended() {
+            return Err(OpenFailure::signed_out());
+        }
+        if !self.runner.runtimes().contains(&Runtime::Web) {
+            return Err(OpenFailure::new(
+                OpenFailure::UNSUPPORTED_RUNTIME,
+                "This device shows no web pages.",
+            ));
+        }
+        let runs = {
+            let mut state = self.state();
+            state.next += 1;
+            // A colon is in no App's id.
+            Runs::Page {
+                number: state.next,
+                place: format!("page:{}", state.next),
+            }
+        };
+        let page = format!("{}{path}", self.account.origin);
+        self.start_web(&runs, "Hatch".into(), Scope::Pages, page)
+            .await
+    }
+
+    /// Starts a session in a web view, signed in with a handoff of its own.
+    async fn start_web(
+        self: &Arc<Self>,
+        runs: &Runs,
+        name: String,
+        scope: Scope,
+        page: String,
+    ) -> Result<String, OpenFailure> {
+        let origin = &self.account.origin;
+        let answer = self
+            .instances
+            .unary(
+                origin,
+                &self.account.token,
+                "AuthService/CreateHandoff",
+                &json!({}),
+            )
+            .await?;
+        let handoff = WebHandoff::read(origin, &answer).ok_or_else(|| {
+            OpenFailure::new(
+                OpenFailure::PACKAGE_UNAVAILABLE,
+                "The sign-in handoff is invalid.",
+            )
+        })?;
+        let session = self.reserve(runs, Runtime::Web, None)?;
+        let _starting = Starting(self);
+        let start = WebStart {
+            session: session.clone(),
+            name,
+            origin: origin.clone(),
+            handoff,
+            scope,
+            page,
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.runner.start_web(
+            start,
+            Box::new(move |result| {
+                let _ = tx.send(result);
+            }),
+        );
+        self.started(&session, self.wait_start(rx).await).await
     }
 
     /// Lists a session of `runs` that is about to start, under a new id.
@@ -579,6 +660,8 @@ impl AppSessions {
                 _assets: assets,
                 build,
                 started: false,
+                attached: false,
+                at: None,
             },
         );
         Ok(session)
@@ -682,7 +765,7 @@ impl AppSessions {
         let result = match (result, listed) {
             (Ok(()), Some(running)) => {
                 running.started = true;
-                let victims = match running.runs.app() {
+                let victims = match running.runs.place() {
                     Some(app) => state.ledger.start(app, Instant::now()),
                     None => vec![],
                 };
@@ -714,7 +797,13 @@ impl AppSessions {
 
     /// `apps.attach`.
     pub fn attach(&self, session: &str, view_id: &str, reply: Box<dyn FnOnce(bool) + Send>) {
-        let runs = self.state().running.get(session).is_some_and(|r| r.started);
+        let runs = match self.state().running.get_mut(session) {
+            Some(running) if running.started => {
+                running.attached = true;
+                true
+            }
+            _ => false,
+        };
         if !runs {
             reply(false);
             return;
@@ -746,7 +835,7 @@ impl AppSessions {
             .state()
             .running
             .get(session)
-            .is_some_and(|r| r.started && r.runs.widget.is_some());
+            .is_some_and(|r| r.started && r.runs.is_widget());
         if runs {
             self.runner.send(session, event, data);
         }
@@ -760,6 +849,32 @@ impl AppSessions {
         if removed {
             self.tell_ended(session, reason);
         }
+    }
+
+    /// The view of the page in `session` is at `url`. The way in and a file
+    /// the page asks for are no place the user is at.
+    pub fn page_at(&self, session: &str, url: &str) {
+        if pages::place(url, &self.account.origin) != Place::Page {
+            return;
+        }
+        if let Some(running) = self.state().running.get_mut(session)
+            && matches!(running.runs, Runs::Page { .. })
+        {
+            running.at = Some(url.to_owned());
+        }
+    }
+
+    /// The address of the page of the instance the UI shows, also while the
+    /// window is closed or minimized: the one opened last, as it shows one
+    /// at a time and closes each it leaves.
+    pub fn page_open(&self) -> Option<String> {
+        let state = self.state();
+        let pages = state.running.values().filter(|running| running.attached);
+        let last = pages.filter_map(|running| match &running.runs {
+            Runs::Page { number, .. } => Some((*number, running.at.clone())),
+            _ => None,
+        });
+        last.max_by_key(|(number, _)| *number)?.1
     }
 
     /// `session` is off the list: it stops, and the UI hears why.
@@ -792,7 +907,7 @@ impl AppSessions {
                 .running
                 .iter()
                 .filter(|(id, _)| sessions.contains(*id))
-                .filter_map(|(_, r)| r.runs.app().map(str::to_owned))
+                .filter_map(|(_, r)| r.runs.place().map(str::to_owned))
                 .collect();
             state.ledger.set_visible(&apps, Instant::now());
             let changed = state
@@ -969,6 +1084,8 @@ mod tests {
     #[derive(Default)]
     struct HeldRunner {
         starts: Mutex<Vec<(String, Started)>>,
+        /// What each web session was for, and its first address.
+        webs: Mutex<Vec<(Scope, String)>>,
         natives: Mutex<Vec<(NativeStart, Started)>>,
         stopped: Mutex<Vec<String>>,
         drops_settle: AtomicBool,
@@ -987,6 +1104,8 @@ mod tests {
             self.natives.lock().unwrap().push((start, started));
         }
         fn start_web(&self, start: WebStart, started: Started) {
+            let mut webs = self.webs.lock().unwrap();
+            webs.push((start.scope, start.page));
             self.starts.lock().unwrap().push((start.session, started));
         }
         fn stop(&self, session: &str) {
@@ -1275,6 +1394,72 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every open of a page is a session of its own, in a view for the
+    /// instance's pages; it takes a place as an App does, and at the limit
+    /// the App the user came from is the last to go.
+    #[test]
+    fn a_page_opens_anew_each_time_and_takes_an_apps_place() {
+        let fx = fixture();
+        let mut apps = vec![];
+        for n in 0..LIMIT {
+            let opened = fx.open(&format!("app{n}"));
+            let (session, started) = fx.start();
+            started(Ok(()));
+            answer(&opened);
+            apps.push(session);
+        }
+        // The first App is the one the user came from.
+        fx.sessions.set_visible(&HashSet::from([apps[0].clone()]));
+        fx.sessions.set_visible(&HashSet::new());
+        let mut pages = vec![];
+        for _ in 0..2 {
+            let (tx, rx) = mpsc::channel();
+            let sessions = fx.sessions.clone();
+            fx.runtime.spawn(async move {
+                let _ = tx.send(sessions.open_page("/settings?x=1#y").await);
+            });
+            let (session, started) = fx.start();
+            started(Ok(()));
+            assert_eq!(answer(&rx)["sessionId"], json!(session));
+            pages.push(session);
+        }
+        assert_ne!(pages[0], pages[1]);
+        assert_eq!(fx.sessions.page_open(), None);
+        let at = format!("{}/settings/users", fx.stub.origin());
+        fx.sessions.page_at(&pages[1], &at);
+        assert_eq!(fx.sessions.page_open(), None, "the UI shows none yet");
+        for page in &pages {
+            fx.sessions
+                .attach(page, "v1", Box::new(|shown| assert!(shown)));
+        }
+        fx.sessions
+            .page_at(&apps[0], "https://a.example.com/app/app0");
+        let file = format!("{}/api/app/app0/download", fx.stub.origin());
+        fx.sessions.page_at(&pages[1], &file);
+        // The one opened before it, on its way out.
+        fx.sessions
+            .page_at(&pages[0], &format!("{}/executions", fx.stub.origin()));
+        // With the window closed too: none of them is on screen.
+        assert_eq!(fx.sessions.page_open(), Some(at));
+        fx.sessions.end(&pages[0], Ended::Closed);
+        fx.sessions.end(&pages[1], Ended::Closed);
+        assert_eq!(fx.sessions.page_open(), None);
+        let webs = fx.runner.webs.lock().unwrap();
+        let page = (Scope::Pages, format!("{}/settings?x=1#y", fx.stub.origin()));
+        assert_eq!(webs[LIMIT..], [page.clone(), page]);
+        assert!(matches!(webs[0].0, Scope::App { .. }));
+        assert_eq!(
+            *fx.events.closed.lock().unwrap(),
+            [
+                (apps[1].clone(), Ended::Evicted),
+                (apps[2].clone(), Ended::Evicted),
+                (pages[0].clone(), Ended::Closed),
+                (pages[1].clone(), Ended::Closed)
+            ]
+        );
+        assert!(fx.sessions.sessions().contains(&apps[0]));
     }
 
     /// At the limit an App ends for another only once that one runs: one

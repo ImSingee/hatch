@@ -1,6 +1,6 @@
 # Has Windows open `hatch-next-dev:` links with a development build of the
-# host, for this user; -Remove undoes it. `hatch:` stays with the Tauri app
-# until this host replaces it.
+# host, for this user; -Remove undoes it. The released app registers `hatch:`
+# itself, at each start.
 #
 #   clients\desktop\scripts\register-links-windows.ps1 [-App <hatch-desktop.exe>] [-Remove]
 #

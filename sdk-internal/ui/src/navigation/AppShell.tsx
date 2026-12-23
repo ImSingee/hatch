@@ -22,6 +22,7 @@ import {
   BarBelowContext,
   BottomChromeContext,
   SidebarToggleContext,
+  offerSidebar,
   bottomBarShown,
 } from './nav-context';
 import { Panels, selection } from './Tabs';
@@ -646,11 +647,11 @@ export function AppShell(props: AppShellProps): JSX.Element {
       <BarBelowContext.Provider value={below}>
         {look === 'macos' ? (
           <SidebarToggleContext.Provider
-            value={{
+            value={offerSidebar({
               available: () => layout() === 'sidebar',
               shown: sidebarShown,
               toggle: () => sidebarShown.set(!untracked(sidebarShown)),
-            }}
+            })}
           >
             <Panels
               items={props.sections}

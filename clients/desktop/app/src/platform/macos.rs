@@ -5,6 +5,7 @@
 use crate::builtin;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
+use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::{Agreed, EngineStart, MenuCommand, Question, Role};
 use hatch_desktop_core::links;
 use hatch_desktop_core::store::Credentials;
@@ -16,11 +17,12 @@ use nsh_platform_macos::objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use nsh_platform_macos::objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationActivationPolicy,
+    NSAlert, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization,
+    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationPolicy,
     NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
-    NSApplicationWillTerminateNotification, NSBackingStoreType, NSEvent, NSEventModifierFlags,
-    NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSWindow, NSWindowDelegate,
-    NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
+    NSApplicationWillTerminateNotification, NSBackingStoreType, NSColor, NSEvent,
+    NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSWindow,
+    NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint,
@@ -96,6 +98,31 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
         shown.window.setContentView(Some(&view.view()));
         shown.engine = Some(view);
     });
+}
+
+pub fn show_ground(ground: Ground) {
+    if let Some(window) = window() {
+        draw_on(&window, ground);
+    }
+}
+
+/// The title bar shows the window's own background, and its text and what the
+/// system draws in the window (a web App's page too) follow the ground, not
+/// the system's setting.
+fn draw_on(window: &NSWindow, ground: Ground) {
+    // SAFETY: immutable AppKit constants.
+    let name = unsafe {
+        if ground.is_dark() {
+            NSAppearanceNameDarkAqua
+        } else {
+            NSAppearanceNameAqua
+        }
+    };
+    window.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+    window.setTitlebarAppearsTransparent(true);
+    let [red, green, blue] = ground.color.map(|channel| f64::from(channel) / 255.0);
+    let color = NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, 1.0);
+    window.setBackgroundColor(Some(&color));
 }
 
 pub fn begin() {}
@@ -292,7 +319,9 @@ define_class!(
                 }
                 update.is_some_and(|update| update.enabled)
             } else {
-                item.action() != Some(sel!(hatchMenu:)) || self.ivars().host.takes_menu()
+                let ours = item.action() == Some(sel!(hatchMenu:));
+                let command = COMMANDS.get(item.tag() as usize).filter(|_| ours);
+                command.is_none_or(|(command, _)| self.ivars().host.takes(*command))
             }
         }
     }
@@ -426,12 +455,16 @@ pub fn credentials(service: &str) -> Arc<dyn Credentials> {
 
 /// What the menu's own items do, by tag, and whether that shows in the
 /// window.
-const COMMANDS: [(MenuCommand, bool); 8] = [
+const COMMANDS: [(MenuCommand, bool); 12] = [
     (MenuCommand::Desk, true),
     (MenuCommand::Agent, true),
+    (MenuCommand::NewChat, true),
     (MenuCommand::Apps, true),
     (MenuCommand::Notifications, true),
     (MenuCommand::Settings, true),
+    (MenuCommand::Back, true),
+    (MenuCommand::OpenInBrowser, false),
+    (MenuCommand::ToggleSidebar, true),
     (MenuCommand::OpenOnWeb, false),
     (MenuCommand::ChooseInstance, true),
     (MenuCommand::SignOut, true),
@@ -525,11 +558,19 @@ fn menu_bar(mtm: MainThreadMarker, updates: bool) -> (Retained<NSMenu>, Retained
         item(mtm, "Quit Hatch", Some(sel!(terminate:)), "q"),
     ]);
     submenu(mtm, &bar, "Hatch", app);
+    // The capital letter is Shift's.
+    let in_browser = command(mtm, "Open in Browser", MenuCommand::OpenInBrowser, "O");
     submenu(
         mtm,
         &bar,
         "File",
-        vec![item(mtm, "Close Window", Some(sel!(performClose:)), "w")],
+        vec![
+            command(mtm, "New Chat\u{2026}", MenuCommand::NewChat, "n"),
+            NSMenuItem::separatorItem(mtm),
+            in_browser,
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, "Close Window", Some(sel!(performClose:)), "w"),
+        ],
     );
     let redo = item(mtm, "Redo", Some(sel!(redo:)), "z");
     redo.setKeyEquivalentModifierMask(NSEventModifierFlags::Shift | NSEventModifierFlags::Command);
@@ -551,12 +592,19 @@ fn menu_bar(mtm: MainThreadMarker, updates: bool) -> (Retained<NSMenu>, Retained
     full_screen.setKeyEquivalentModifierMask(
         NSEventModifierFlags::Control | NSEventModifierFlags::Command,
     );
-    submenu(mtm, &bar, "View", vec![full_screen]);
+    let sidebar = command(mtm, "Toggle Sidebar", MenuCommand::ToggleSidebar, "s");
+    sidebar.setKeyEquivalentModifierMask(
+        NSEventModifierFlags::Control | NSEventModifierFlags::Command,
+    );
+    let view = vec![sidebar, NSMenuItem::separatorItem(mtm), full_screen];
+    submenu(mtm, &bar, "View", view);
     submenu(
         mtm,
         &bar,
         "Go",
         vec![
+            command(mtm, "Back", MenuCommand::Back, "["),
+            NSMenuItem::separatorItem(mtm),
             command(mtm, "Desk", MenuCommand::Desk, "1"),
             command(mtm, "Agent", MenuCommand::Agent, "2"),
             command(mtm, "All Apps", MenuCommand::Apps, "3"),
@@ -608,6 +656,7 @@ fn main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     unsafe { window.setReleasedWhenClosed(false) };
     window.setTitle(&NSString::from_str("Hatch"));
     window.setContentMinSize(NSSize::new(720.0, 520.0));
+    draw_on(&window, Ground::default());
     window.center();
     // Where the person left it, from the last run.
     window.setFrameAutosaveName(&NSString::from_str("Hatch"));

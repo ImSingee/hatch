@@ -1105,3 +1105,107 @@ test('a link to a screen takes the place of the page, and one to a page shows it
     { sessionId: 's2' },
   ]);
 });
+
+test("does what the app's menu asks about the page on screen (1.11)", async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: pagesHost({}, ['links', 'commands']),
+  });
+  const link = (path: string) =>
+    app.host.send('hatch.host.link.open', { path });
+  const choose = (command: string) =>
+    app.host.send('hatch.host.command', { command });
+  const opened = () =>
+    calls(app, 'url.open').map((call) =>
+      (call.data as { url: string }).url.slice(ORIGIN.length),
+    );
+  /** The path the browser is asked for. */
+  const browser = async () => {
+    const before = opened().length;
+    await choose('openInBrowser');
+    await app.waitUntil(() => opened().length > before);
+    return opened().at(-1);
+  };
+  await app.waitFor('label:Garden beds');
+  // Nothing to go back to, and a command of a later contract.
+  await choose('back');
+  await choose('zoomIn');
+  expect(app.shows('label:Garden beds')).toBe(true);
+  await app.rightClick('label:Garden beds');
+  await app.press('label:App details');
+  await app.waitFor('text:garden-desk · a1');
+  expect(await browser()).toBe('/app/garden-desk/manage');
+  await choose('back');
+  await app.waitUntil(() => !app.shows('text:garden-desk · a1'));
+  await link('/apps');
+  await app.waitFor('text:Seed swap');
+  expect(await browser()).toBe('/apps');
+  await app.press('text:Seed swap');
+  expect(await browser()).toBe('/app/seed-swap');
+  await link('/more');
+  await app.press('text:Appearance');
+  expect(await browser()).toBe('/settings/appearance');
+  await choose('back');
+  await app.waitFor('text:Avery Example');
+  expect(await browser()).toBe('/settings');
+  // A page of the instance, over Me: the browser gets it, not the app.
+  await link('/executions');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  expect(await browser()).toBe('/executions');
+  await choose('back');
+  await app.waitFor('text:Avery Example');
+  expect(calls(app, 'apps.close').at(-1)?.data).toEqual({ sessionId: 's2' });
+
+  await choose('toggleSidebar');
+  await app.waitFor('label:Show sidebar');
+  expect(app.shows('label:Desk')).toBe(false);
+  await choose('toggleSidebar');
+  await app.waitFor('label:Hide sidebar');
+});
+
+test('goes back from the page that covers a screen, not from the screen (1.11)', async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: pagesHost({}, ['links', 'commands']),
+  });
+  const back = () => app.host.send('hatch.host.command', { command: 'back' });
+  const closed = (count: number) =>
+    app.waitUntil(() => calls(app, 'apps.close').length === count);
+  await app.waitFor('label:Garden beds');
+  await app.rightClick('label:Garden beds');
+  await app.press('label:App details');
+  await app.press('text:Manage on the web');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await back();
+  await closed(1);
+  await app.waitFor('text:garden-desk · a1');
+  await back();
+  await app.waitUntil(() => !app.shows('text:garden-desk · a1'));
+
+  await app.press('label:Me');
+  await app.press('text:Appearance');
+  await app.waitFor('text:Accent');
+  await app.host.send('hatch.host.link.open', { path: '/executions' });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  // Nor does it hide the sidebar the page covers.
+  await app.host.send('hatch.host.command', { command: 'toggleSidebar' });
+  await back();
+  await closed(2);
+  await app.waitFor('text:Accent');
+  expect(app.shows('label:Hide sidebar')).toBe(true);
+  // An App on screen, over the list.
+  await app.press('label:Apps');
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 3);
+  await back();
+  await app.waitFor('text:Garden desk');
+  expect(app.shows('text:Seed swap')).toBe(true);
+});

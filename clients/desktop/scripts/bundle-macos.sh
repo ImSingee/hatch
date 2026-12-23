@@ -9,9 +9,8 @@
 # runs that profile however it is started (the id names it), so it shares no
 # LaunchServices entry, privacy grant, notification setting, data or
 # credentials with an installed Hatch or the Tauri app's "Hatch Dev"
-# (`app.hatch.desktop.dev`). A profile registers `hatch-next-dev:` links,
-# as the iOS and Android development builds do; without one the app registers
-# no scheme while the Tauri app still owns `hatch:`.
+# (`app.hatch.desktop.dev`). The released app registers `hatch:` links, a
+# profile `hatch-next-dev:`, as the iOS and Android development builds do.
 # Run `pnpm desktop:platform-ui` first. Output: clients/desktop/target/bundle.
 set -euo pipefail
 
@@ -31,6 +30,7 @@ while [ $# -gt 0 ]; do
 done
 id=app.hatch.desktop
 name=Hatch
+scheme=hatch
 # Only an absent --profile builds the released identity; an empty one is a
 # mistake, not a request for it.
 if [ "$profiled" = true ]; then
@@ -41,6 +41,8 @@ if [ "$profiled" = true ]; then
   fi
   id="app.hatch.desktop.next.$app_profile"
   name="Hatch Next ($app_profile)"
+  # Every profile shares it: `open -a <app> <link>` picks the copy.
+  scheme=hatch-next-dev
 fi
 
 cargo_args=(build --locked -p hatch-desktop --bin hatch-desktop --manifest-path "$here/Cargo.toml"
@@ -59,19 +61,6 @@ for line in sys.stdin:
 if [ -z "$executable" ] || [ ! -x "$executable" ]; then
   echo "cargo reported no hatch-desktop executable" >&2
   exit 1
-fi
-
-# Every profile shares the scheme: `open -a <app> <link>` picks the copy.
-url_types=
-if [ "$profiled" = true ]; then
-  url_types="<key>CFBundleURLTypes</key>
-  <array>
-    <dict>
-      <key>CFBundleTypeRole</key><string>Viewer</string>
-      <key>CFBundleURLName</key><string>$id</string>
-      <key>CFBundleURLSchemes</key><array><string>hatch-next-dev</string></array>
-    </dict>
-  </array>"
 fi
 
 version="$(sed -nE 's/^version = "([^"]+)"$/\1/p' "$here/Cargo.toml" | head -n 1)"
@@ -95,7 +84,14 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
-  $url_types
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>CFBundleURLName</key><string>$id</string>
+      <key>CFBundleURLSchemes</key><array><string>$scheme</string></array>
+    </dict>
+  </array>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSDownloadsFolderUsageDescription</key><string>Hatch saves the files you download to your Downloads folder.</string>

@@ -6,6 +6,7 @@ use crate::builtin;
 use crate::paths::Paths;
 use crate::platform;
 use hatch_desktop_core::contract::{HELLO, INSTANCES_LIST};
+use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::{Agreed, EngineId, EngineStart, Host, Question, Shell};
 use hatch_desktop_core::notices::{Notice, Withdraw};
 use nsh_engine::HostChannel;
@@ -90,6 +91,19 @@ impl DesktopShell {
         self.paths.is_default_of(id.as_deref(), development)
     }
 
+    /// Whether the system hands this copy `hatch:` links: the released one,
+    /// which the program starts by itself.
+    #[cfg(windows)]
+    pub fn takes_links(&self) -> bool {
+        self.smoke.is_none() && self.paths.is_released() && self.starts_by_itself()
+    }
+
+    /// Where the window's place is kept; a smoke run keeps none.
+    #[cfg(windows)]
+    pub fn window_file(&self) -> Option<std::path::PathBuf> {
+        self.smoke.is_none().then(|| self.paths.window_file())
+    }
+
     /// Where WebView2 keeps its own files.
     #[cfg(windows)]
     pub fn web_data(&self) -> std::path::PathBuf {
@@ -153,6 +167,10 @@ impl Shell for DesktopShell {
         if let Err(error) = channel.send(name, data) {
             log::warn!("hatch: event {name} was not sent: {error}");
         }
+    }
+
+    fn show_ground(&self, ground: Ground) {
+        platform::on_main(Box::new(move || platform::show_ground(ground)));
     }
 
     fn open_url(&self, url: &str) -> bool {

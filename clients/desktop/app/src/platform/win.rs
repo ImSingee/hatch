@@ -3,10 +3,11 @@
 //! app is activated. Work for the UI thread is queued and the window is
 //! posted a message to run it.
 
-use super::{win_apps, win_links, win_menu, win_notices};
+use super::{win_apps, win_links, win_menu, win_notices, win_place};
 use crate::builtin;
 use crate::shell::DesktopHost;
 use hatch_desktop_core::chunks;
+use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::{Agreed, EngineStart, Question, Role};
 use hatch_desktop_core::store::Credentials;
 use nsh_engine::HostChannel;
@@ -22,6 +23,9 @@ use std::sync::{Arc, Mutex};
 use windows::Wdk::System::SystemServices::RtlGetVersion;
 use windows::Win32::Foundation::{
     ERROR_NOT_FOUND, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
 use windows::Win32::Security::Credentials::{
     CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW,
@@ -40,12 +44,13 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    GetClientRect, GetMessageW, IDC_ARROW, IDCANCEL, IDOK, LoadCursorW, MB_ICONERROR, MB_OK,
-    MINMAXINFO, MSG, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW,
-    SIZE_MINIMIZED, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
-    ShowWindow, WINDOW_EX_STYLE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND,
-    WM_COPYDATA, WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO, WM_INITMENU, WM_MOVE, WM_SETFOCUS,
-    WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
+    GetClientRect, GetMessageW, IDC_ARROW, IDCANCEL, IDOK, LoadCursorW, LoadIconW, MB_ICONERROR,
+    MB_OK, MINMAXINFO, MSG, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage,
+    RegisterClassExW, SIZE_MINIMIZED, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
+    WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_COPYDATA, WM_DESTROY,
+    WM_DPICHANGED, WM_ENDSESSION, WM_GETMINMAXINFO, WM_INITMENU, WM_MOVE, WM_SETFOCUS, WM_SIZE,
+    WM_SYSCOMMAND, WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
@@ -85,6 +90,8 @@ struct MainWindow {
     hwnd: HWND,
     host: Arc<DesktopHost>,
     engine: Option<Rc<AppView>>,
+    /// Where its place is kept.
+    place: Option<PathBuf>,
 }
 
 thread_local! {
@@ -510,7 +517,13 @@ unsafe extern "system" fn main_proc(
             win_apps::window_moved();
             LRESULT(0)
         }
+        WM_ENDSESSION if wparam.0 != 0 => {
+            // The system may end the app without closing its window.
+            keep_place();
+            LRESULT(0)
+        }
         WM_DESTROY => {
+            keep_place();
             win_links::leave();
             // While the windows their views are in are still there.
             win_apps::stop_all();
@@ -527,6 +540,50 @@ unsafe extern "system" fn main_proc(
     }
 }
 
+fn keep_place() {
+    if let Some((hwnd, Some(file))) = with_window(|shown| (shown.hwnd, shown.place.clone())) {
+        win_place::keep(hwnd, &file);
+    }
+}
+
+pub fn show_ground(ground: Ground) {
+    if let Some(hwnd) = main_hwnd() {
+        draw_on(hwnd, ground);
+    }
+}
+
+/// The caption takes the ground's colour, which Windows 10 cannot do: there it
+/// is only dark or light with it.
+fn draw_on(hwnd: HWND, ground: Ground) {
+    let [red, green, blue] = ground.color.map(u32::from);
+    let set = |attribute: DWMWINDOWATTRIBUTE, value: u32| {
+        // SAFETY: attributes of 32 bits, on our own window.
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                attribute,
+                std::ptr::from_ref(&value).cast(),
+                size_of::<u32>() as u32,
+            )
+        };
+    };
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE, ground.is_dark().into());
+    set(DWMWA_CAPTION_COLOR, blue << 16 | green << 8 | red);
+    // Windows 10 paints the caption again only with the frame.
+    // SAFETY: plain call on our own window, which stays where it is.
+    let _ = unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        )
+    };
+}
+
 pub(super) fn make_window() -> Result<HWND, String> {
     // SAFETY: registering a class and creating a window of this process.
     unsafe {
@@ -537,6 +594,9 @@ pub(super) fn make_window() -> Result<HWND, String> {
             lpfnWndProc: Some(main_proc),
             hInstance: HINSTANCE(instance.0),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            // `app.rc`; the small one is taken from the same icon. A test's
+            // program has none.
+            hIcon: LoadIconW(Some(instance.into()), PCWSTR(1 as _)).unwrap_or_default(),
             lpszClassName: CLASS,
             ..Default::default()
         };
@@ -567,7 +627,7 @@ pub(super) fn make_window() -> Result<HWND, String> {
             0,
             scale(1200, dpi),
             scale(800, dpi),
-            SWP_NOZORDER | SWP_NOACTIVATE | windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE,
         );
         Ok(hwnd)
     }
@@ -612,19 +672,24 @@ fn run_window(host: Arc<DesktopHost>) -> ExitCode {
         hwnd,
         host: host.clone(),
         engine: None,
+        place: host.shell().window_file(),
     }));
+    draw_on(hwnd, Ground::default());
     MAIN.store(hwnd.0 as isize, Ordering::SeqCst);
     let (does, takes, update, updates) = (host.clone(), host.clone(), host.clone(), host.clone());
     win_menu::serve(
         hwnd,
         win_menu::Serves {
             does: Box::new(move |command| does.menu(command)),
-            takes: Box::new(move || takes.takes_menu()),
+            takes: Box::new(move |command| takes.takes(command)),
             update: Box::new(move || update.update_item()),
             updates: Box::new(move || updates.update_pressed()),
         },
     );
     let opener = host.clone();
+    if host.shell().takes_links() {
+        win_links::register();
+    }
     win_links::serve(
         host.shell().data(),
         Box::new(move |link| opener.open_link(link)),
@@ -632,7 +697,13 @@ fn run_window(host: Arc<DesktopHost>) -> ExitCode {
     watch_network(host.clone());
     // SAFETY: plain calls and the message loop on the UI thread.
     unsafe {
-        let _ = ShowWindow(hwnd, SW_SHOW);
+        let placed = host
+            .shell()
+            .window_file()
+            .is_some_and(|file| win_place::show(hwnd, &file));
+        if !placed {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
         let _ = SetForegroundWindow(hwnd);
         // The window first: the first engine waits on the credential store.
         super::spawn_launch(&host);

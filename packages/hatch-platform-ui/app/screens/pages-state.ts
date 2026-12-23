@@ -151,6 +151,10 @@ export function createPages(host: HostApi, instance: Instance) {
       return () => void listeners.delete(listener);
     },
 
+    /** The page's address, as it was opened: only the host knows where the
+     * user went from there. */
+    address: () => instance.origin + path,
+
     /** Opens the page again after it failed or closed. */
     retry: () => void show(path),
 

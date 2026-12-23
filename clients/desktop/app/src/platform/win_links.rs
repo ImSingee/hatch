@@ -1,6 +1,6 @@
 //! The `hatch:` links Windows hands the app. It opens a link by starting
-//! the program its scheme names with the link as the argument
-//! (`scripts/register-links-windows.ps1`), so a second process hands the
+//! the program its scheme names with the link as the argument ([`register`];
+//! for a development build, `scripts/register-links-windows.ps1`), so a second process hands the
 //! link, or only the wish to see the window, to the one that already runs
 //! with the same data, and ends.
 
@@ -16,6 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsIconic, SMTO_ABORTIFHUNG, SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, ShowWindow,
     WM_COPYDATA,
 };
+use windows_registry::CURRENT_USER;
 
 /// How long a start waits for the copy that runs: it may not have its
 /// window yet, or be on its way out.
@@ -38,6 +39,28 @@ thread_local! {
     /// The data directory of the copy the window is of, and what opens a
     /// link there.
     static SERVES: RefCell<Option<(String, Opens)>> = const { RefCell::new(None) };
+}
+
+/// Has Windows open `hatch:` links with this program, for this user. At each
+/// start: the app has no installer, and may have been moved.
+pub(super) fn register() {
+    let registered = std::env::current_exe()
+        .map_err(|e| e.to_string())
+        .and_then(|program| register_scheme("hatch", &program).map_err(|e| e.to_string()));
+    if let Err(error) = registered {
+        log::warn!("hatch: links do not open with this app: {error}");
+    }
+}
+
+fn register_scheme(scheme: &str, program: &Path) -> windows_registry::Result<()> {
+    let program = program.display();
+    let key = CURRENT_USER.create(format!(r"Software\Classes\{scheme}"))?;
+    key.set_string("", "URL:Hatch links")?;
+    key.set_string("URL Protocol", "")?;
+    key.create("DefaultIcon")?
+        .set_string("", format!("\"{program}\",0"))?;
+    key.create(r"shell\open\command")?
+        .set_string("", format!("\"{program}\" \"%1\""))
 }
 
 /// The link the system started the app with.
@@ -158,7 +181,37 @@ mod tests {
     use super::*;
     use crate::platform::win_bench::{Desk, on_ui, until};
     use std::sync::mpsc::channel;
+    use windows::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_COMMAND, AssocQueryStringW};
     use windows::Win32::UI::WindowsAndMessaging::SW_MINIMIZE;
+    use windows::core::{HSTRING, PWSTR};
+
+    /// The system names the program it would open a link with.
+    #[test]
+    fn windows_opens_links_with_the_program_registered_last() {
+        let scheme = format!("hatch-test-{}", std::process::id());
+        for program in [r"C:\old\hatch.exe", r"C:\Program Files\é\hatch.exe"] {
+            register_scheme(&scheme, Path::new(program)).unwrap();
+            let mut text = [0u16; 512];
+            let mut length = text.len() as u32;
+            // SAFETY: a query with a buffer of the length it names.
+            let found = unsafe {
+                AssocQueryStringW(
+                    ASSOCF_NONE,
+                    ASSOCSTR_COMMAND,
+                    &HSTRING::from(&scheme),
+                    None,
+                    Some(PWSTR(text.as_mut_ptr())),
+                    &mut length,
+                )
+            };
+            assert!(found.is_ok(), "{found:?}");
+            let command = String::from_utf16_lossy(&text[..length as usize - 1]);
+            assert_eq!(command, format!("\"{program}\" \"%1\""));
+        }
+        CURRENT_USER
+            .remove_tree(format!(r"Software\Classes\{scheme}"))
+            .unwrap();
+    }
 
     /// A second start hands its link to the copy that runs with its data,
     /// whose window comes back, and to no other.

@@ -27,9 +27,11 @@ use crate::apps::{
 };
 use crate::contract::*;
 use crate::downloads::Folders;
+use crate::ground::Ground;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
 use crate::notices::{Followed, Notice, Withdraw};
 use crate::origin::instance_origin;
+use crate::pages;
 use crate::store::{InstanceStore, Session};
 use crate::ui_package::PackageInfo;
 use crate::ui_packages::{ChosenPackage, InstanceSource, PlatformUiPackages, Refreshed};
@@ -110,6 +112,10 @@ pub trait Shell: Send + Sync + 'static {
     /// Sends event `name` to `engine`, if it still runs. It must not call the
     /// host back, which may hold its state.
     fn send(&self, engine: EngineId, name: &str, data: Value);
+    /// Draws the window's own parts (the title bar) on `ground`, the one the
+    /// engine shown is drawn on. Called in the order of the changes while the
+    /// host holds its state: it must not call the host back.
+    fn show_ground(&self, ground: Ground);
     /// Opens `url` in the system's browser (or mail, phone) app.
     fn open_url(&self, url: &str) -> bool;
     /// Shows `question` in a dialog of the app, and answers whether the
@@ -506,6 +512,8 @@ impl<S: Shell> Host<S> {
             {
                 state.theme = None;
             }
+            let ground = state.theme.as_ref().map(|(_, _, theme)| Ground::of(theme));
+            self.shell.show_ground(ground.unwrap_or_default());
             // The instance's package if one on this device passes every
             // check, else the built-in copy: the network is not waited for.
             let package = match (&storage, &self.packages) {
@@ -851,9 +859,17 @@ impl<S: Shell> Host<S> {
             && let Some(apps) = self.apps.get()
         {
             capabilities.extend(APPS_CAPABILITIES);
-            if apps.runner.runtimes().contains(&Runtime::Native) {
+            let runtimes = apps.runner.runtimes();
+            // A page needs a web view, as a web App does.
+            if runtimes.contains(&Runtime::Web) {
+                capabilities.push(PAGES_CAPABILITY);
+            }
+            if runtimes.contains(&Runtime::Native) {
                 capabilities.push(WIDGETS_CAPABILITY);
             }
+        }
+        if matches!(role, Role::SignedIn { .. }) {
+            capabilities.push(COMMANDS_CAPABILITY);
         }
         if matches!(role, Role::SignedIn { .. }) && self.info.links {
             capabilities.push(LINKS_CAPABILITY);
@@ -1138,17 +1154,28 @@ impl<S: Shell> Host<S> {
 
     // ---- App sessions ----
 
-    /// `apps.open`: the engine's sessions open the App, and are made on
-    /// its first open.
+    /// `apps.open`: the engine's sessions open the App or the page, and are
+    /// made on its first open.
     fn apps_open(self: &Arc<Self>, engine: EngineId, origin: &str, data: &Value, reply: Reply) {
+        enum Asked {
+            App(OpenRequest),
+            Page(String),
+        }
         let Some(apps) = self.apps.get() else {
             reply(Err(format!("{APPS_OPEN} is not handled here")));
             return;
         };
-        let Some(request) = OpenRequest::read(data) else {
+        let request = if data.get("surface").and_then(Value::as_str) == Some(PAGE_SURFACE) {
+            let path = data.get("path").and_then(Value::as_str);
+            path.filter(|path| pages::opens(path, origin))
+                .map(|path| Asked::Page(path.to_owned()))
+        } else {
+            OpenRequest::read(data).map(Asked::App)
+        };
+        let Some(request) = request else {
             reply(Ok(OpenFailure::new(
                 OpenFailure::NOT_FOUND,
-                "Not an App this host opens.",
+                "Neither an App nor a page this host opens.",
             )
             .answer()));
             return;
@@ -1162,7 +1189,10 @@ impl<S: Shell> Host<S> {
             return;
         };
         self.runtime.spawn(async move {
-            reply(Ok(sessions.open(request).await));
+            reply(Ok(match request {
+                Asked::App(request) => sessions.open(request).await,
+                Asked::Page(path) => sessions.open_page(&path).await,
+            }));
         });
     }
 
@@ -1270,6 +1300,14 @@ impl<S: Shell> Host<S> {
         let apps = self.state().apps.clone();
         if let Some((_, sessions)) = apps {
             sessions.end(session, reason);
+        }
+    }
+
+    /// The page of the instance in `session` moved to `url`. Any thread.
+    pub fn page_at(&self, session: &str, url: &str) {
+        let apps = self.state().apps.clone();
+        if let Some((_, sessions)) = apps {
+            sessions.page_at(session, url);
         }
     }
 
@@ -1389,6 +1427,9 @@ impl<S: Shell> Host<S> {
             Some(_) => changed,
             None => changed && had.is_some(),
         };
+        if engine.is_some() {
+            self.shell.show_ground(Ground::of(&theme));
+        }
         if let Some(engine) = engine.filter(|_| told) {
             // Under the lock, so a later read cannot be sent first.
             self.shell

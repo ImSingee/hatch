@@ -276,6 +276,8 @@ pub struct InstanceStore {
     dirty: bool,
     /// Whether the list was read whole ([`Self::whole`]).
     whole: bool,
+    /// There was no list: the first start with this data.
+    new: bool,
     /// The last ending [`Self::forget`] made, and the one each entry had.
     endings: u64,
     ended: HashMap<String, u64>,
@@ -359,10 +361,14 @@ impl InstanceStore {
             whole: true,
             renamed: false,
         };
+        let mut new = false;
         let read = match path.as_deref().map(std::fs::read_to_string) {
             None => none(),
             Some(Ok(text)) => read(&text),
-            Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => none(),
+            Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                new = true;
+                none()
+            }
             Some(Err(error)) => {
                 log::warn!("hatch: the saved instances could not be read: {error}");
                 Read {
@@ -378,6 +384,7 @@ impl InstanceStore {
             tokens: HashMap::new(),
             dirty: false,
             whole: read.whole,
+            new,
             endings: 0,
             ended: HashMap::new(),
         };
@@ -644,6 +651,26 @@ impl InstanceStore {
             self.commit(saved)?;
         }
         Ok(self.listed(origin).expect("just saved"))
+    }
+
+    /// Before the first list is written, saves the instance the Tauri app
+    /// showed, signed out: `settings` is the file that app keeps. It is only
+    /// read, and never again once there is a list, so an
+    /// instance removed here stays removed. The session is not taken over:
+    /// macOS would ask the user for the other app's Keychain item.
+    pub fn adopt(&mut self, settings: &Path) {
+        if !std::mem::take(&mut self.new) {
+            return;
+        }
+        let origin = std::fs::read(settings)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .and_then(|settings| instance_origin(settings["instance"].as_str()?));
+        if let Some(origin) = origin
+            && let Err(error) = self.add(&origin)
+        {
+            log::warn!("hatch: the instance used before is not listed: {error}");
+        }
     }
 
     /// Forgets an instance and its session; whether it was saved. Gone
@@ -1472,6 +1499,47 @@ pub(crate) mod tests {
         assert_eq!(saved.any_token("https://a.example.com"), None);
         assert!(!saved.expire("https://a.example.com", "t1"));
         assert!(!saved.listed("https://a.example.com").unwrap().expired);
+    }
+
+    #[test]
+    fn the_tauri_apps_instance_is_offered_once_and_signed_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let (list, settings) = (
+            dir.path().join("instances.json"),
+            dir.path().join("settings.json"),
+        );
+        let start = || {
+            let credentials = Arc::new(MemoryCredentials::default());
+            let mut store = InstanceStore::load(Some(list.clone()), credentials);
+            store.adopt(&settings);
+            store
+        };
+        // None, one that cannot be read, and an address this app refuses.
+        for unusable in [
+            None,
+            Some("{"),
+            Some(r#"{"instance":"http://a.example.com"}"#),
+        ] {
+            if let Some(text) = unusable {
+                std::fs::write(&settings, text).unwrap();
+            }
+            assert!(start().list().is_empty(), "{unusable:?}");
+        }
+        let text = r##"{"instance":"https://a.example.com","accent":"#3F51C7"}"##;
+        std::fs::write(&settings, text).unwrap();
+        let mut store = start();
+        let offered = [Listed {
+            origin: "https://a.example.com".into(),
+            user: None,
+            expired: false,
+        }];
+        assert_eq!(store.list(), offered);
+        // Nothing opens by itself, and the old app's file is as it was.
+        assert_eq!(store.current(), None);
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), text);
+        assert_eq!(start().list(), offered);
+        store.remove("https://a.example.com").unwrap();
+        assert!(start().list().is_empty(), "removed, it stays removed");
     }
 
     #[test]

@@ -35,6 +35,7 @@ pub const WIDGETS_REFRESHABLE: &str = "hatch.host.widgets.refreshable";
 pub const WIDGETS_REFRESHED: &str = "hatch.host.widgets.refreshed";
 pub const LINK_OPEN: &str = "hatch.host.link.open";
 pub const ANNOUNCEMENTS_CHANGED: &str = "hatch.host.announcements.changed";
+pub const COMMAND: &str = "hatch.host.command";
 
 /// `@hatch/ui`'s own calls (not versioned), which every engine may make.
 pub const THEME_GET: &str = "hatch.theme.get";
@@ -114,6 +115,12 @@ pub const APPS_CAPABILITIES: [&str; 3] = ["apps.open", "apps.attach", "apps.clos
 /// it runs their Desk widgets too (1.2).
 pub const WIDGETS_CAPABILITY: &str = "widgets";
 
+/// The capability a signed-in engine gets with [`APPS_CAPABILITIES`]:
+/// `apps.open` takes a page of the instance (1.10, [`crate::pages`]) as the
+/// surface [`PAGE_SURFACE`].
+pub const PAGES_CAPABILITY: &str = "pages";
+pub const PAGE_SURFACE: &str = "page";
+
 /// The capability a signed-in engine gets where the system hands the app
 /// `hatch:` links.
 pub const LINKS_CAPABILITY: &str = "links";
@@ -129,6 +136,12 @@ pub const DOWNLOAD_MODE: &str = "download";
 /// [`ANNOUNCEMENTS_CHANGED`].
 pub const ANNOUNCEMENTS_CAPABILITY: &str = "announcements";
 pub const ANNOUNCEMENTS_MINOR: u64 = 9;
+
+/// The capability of every signed-in engine: the app has a menu, and sends
+/// [`COMMAND`] for what the user chooses there about the page on screen; and
+/// the first contract minor whose UI does it.
+pub const COMMANDS_CAPABILITY: &str = "commands";
+pub const COMMANDS_MINOR: u32 = 11;
 
 /// Schemes `url.open` opens: those the UI asks for (`app/core/links.ts`).
 pub const OPENABLE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "tel"];

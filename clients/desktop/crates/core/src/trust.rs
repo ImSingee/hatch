@@ -503,4 +503,89 @@ pub(crate) mod tests {
                 .is_err()
         );
     }
+
+    /// After the platform rotates its release key and revokes the old one,
+    /// the same build signed with the new key runs and the old copy does not.
+    #[test]
+    fn packages_of_a_revoked_key_are_refused_and_re_signed_ones_taken() {
+        let keys = Keys::new();
+        let dir = tempfile::tempdir().unwrap();
+        let trust = InstanceTrust::new(dir.path().join("trust"));
+        let assets = dir.path().join("assets");
+        let old = keys.package(ID, "1", 4, serde_json::json!({}));
+        trust.apply(&keys.trust(None)).unwrap();
+        let verify = |bytes: &[u8]| trust.verify(bytes, &assets, &host_profile(), true);
+        trust.accept(&verify(&old).unwrap()).unwrap();
+
+        let old_key = keys.release.public().id();
+        let release = SecretKey::generate().unwrap();
+        let apps = ["dev.hatch.app.*".to_owned()];
+        let certificate = certify(&keys.root, &release.public(), &apps, 0, u64::MAX / 2);
+        let rotated = Keys {
+            root: keys.root,
+            release,
+            certificate,
+        };
+        let list = revoke(&rotated.root, 2, &[old_key], &[]);
+        trust.apply(&rotated.trust(Some(list))).unwrap();
+        assert!(matches!(verify(&old), Err(Unverified::Refused(_))));
+        let signed_again = rotated.package(ID, "1", 4, serde_json::json!({}));
+        assert_eq!(verify(&signed_again).unwrap().app.build, 4);
+    }
+
+    #[test]
+    fn a_revocation_list_signed_elsewhere_is_not_applied() {
+        let keys = Keys::new();
+        let dir = tempfile::tempdir().unwrap();
+        let trust = InstanceTrust::new(dir.path());
+        let forged = revoke(&Keys::new().root, 5, &[], &[]);
+        assert!(trust.apply(&keys.trust(Some(forged))).is_err());
+        assert!(!trust.has_roots());
+    }
+
+    #[test]
+    fn a_package_changed_after_signing_is_refused() {
+        let keys = Keys::new();
+        let dir = tempfile::tempdir().unwrap();
+        let trust = InstanceTrust::new(dir.path().join("trust"));
+        trust.apply(&keys.trust(None)).unwrap();
+        let mut package = keys.package(ID, "1", 1, serde_json::json!({}));
+        *package.last_mut().unwrap() ^= 0xff;
+        let assets = dir.path().join("assets");
+        assert!(
+            trust
+                .verify(&package, &assets, &host_profile(), true)
+                .is_err()
+        );
+    }
+
+    /// A package NSH 0.7.0 built and signed (`trust_fixtures/README.md`)
+    /// keeps running after the app moves to a newer runtime. Its bytecode is
+    /// for an older engine, so its source runs.
+    #[test]
+    fn a_package_an_earlier_nsh_release_built_still_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let trust = InstanceTrust::new(dir.path().join("trust"));
+        trust
+            .apply(&RuntimeTrust {
+                initialized: true,
+                roots: vec![TrustRoot {
+                    key_id: "2996295b6e41bf73".into(),
+                    public_key: include_str!("trust_fixtures/nsh-0.7.0-root.pub")
+                        .trim()
+                        .into(),
+                }],
+                revocations: None,
+            })
+            .unwrap();
+        let package = include_bytes!("trust_fixtures/nsh-0.7.0.nshpkg");
+        let loaded = trust
+            .verify(package, &dir.path().join("assets"), &host_profile(), true)
+            .unwrap();
+        assert_eq!(loaded.app.id, "dev.hatch.app.legacy");
+        assert!(matches!(
+            &loaded.bundle.code,
+            nsh_engine::BundleCode::Source(source) if source.contains("nsh:rt")
+        ));
+    }
 }

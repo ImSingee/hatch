@@ -61,6 +61,7 @@ export function NotificationDetail(props: {
   onGone: () => void;
 }) {
   const { ctx, id, actions } = props;
+  ctx.showsAt(() => `/notifications/log/${encodeURIComponent(id)}`);
   const detail = signal<Detail | null>(null);
   const failed = signal<unknown>(null);
   /** Deleted elsewhere, or expired from history. */

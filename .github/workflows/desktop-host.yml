@@ -153,6 +153,9 @@ jobs:
           $names = Get-Content (Join-Path $out 'Hatch Next (ci)\hatch.json') -Raw | ConvertFrom-Json
           if ($names.id -ne 'app.hatch.desktop.next.ci') { throw "the app is $($names.id)" }
           if (-not (Test-Path (Join-Path $out 'Hatch-*-windows-x86_64.zip'))) { throw 'no archive' }
+          $program = (Get-Item (Join-Path $out 'Hatch Next (ci)\hatch-desktop.exe')).VersionInfo
+          $version = [regex]::Match((Get-Content clients\desktop\Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
+          if ($program.ProductName -ne 'Hatch' -or $program.FileVersion -ne $version) { throw "the program says $program" }
 
       # A release build laid out as an app and signed ad hoc, packed as an
       # update with a key made for this run.
@@ -172,3 +175,7 @@ jobs:
           plutil -lint "$app/Contents/Info.plist"
           codesign --verify --strict "$app"
           test -f "$app/Contents/Resources/Hatch.icns"
+          # The released identity, which only its links tell from a profile's.
+          clients/desktop/scripts/bundle-macos.sh --out "$RUNNER_TEMP/released"
+          test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw \
+            "$RUNNER_TEMP/released/Hatch.app/Contents/Info.plist")" = hatch

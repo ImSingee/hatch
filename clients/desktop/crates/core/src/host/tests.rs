@@ -15,6 +15,8 @@ mod updates;
 struct Recorded {
     starts: Vec<EngineStart>,
     sent: Vec<(EngineId, String, Value)>,
+    /// The window's ground, each time it was named.
+    grounds: Vec<Ground>,
     opened: Vec<String>,
     forgotten: Vec<String>,
     marked: Vec<PathBuf>,
@@ -41,6 +43,9 @@ impl Shell for FakeShell {
             .unwrap()
             .sent
             .push((engine, name.to_owned(), data));
+    }
+    fn show_ground(&self, ground: Ground) {
+        self.0.lock().unwrap().grounds.push(ground);
     }
     fn open_url(&self, url: &str) -> bool {
         self.0.lock().unwrap().opened.push(url.to_owned());
@@ -1423,6 +1428,8 @@ fn a_theme_read_with_a_session_that_ended_is_dropped() {
     assert_eq!(fx.runtime.block_on(read).unwrap(), None);
     assert!(fx.shell.sent(THEME_EVENT).is_empty());
     assert!(fx.host.state().theme.is_none());
+    // Nor does the title bar: only the engine's start named a ground.
+    assert_eq!(fx.shell.0.lock().unwrap().grounds, [Ground::default()]);
 }
 
 #[test]
@@ -1506,6 +1513,24 @@ fn the_theme_is_the_signed_in_instances() {
         "#445566"
     );
     let _ = &fx.runtime;
+}
+
+/// The title bar goes with the window's content: the instance's theme while
+/// it shows, the built-in one in the picker.
+#[test]
+fn the_window_is_drawn_on_the_ground_of_the_theme_shown() {
+    let stub = StubInstance::start();
+    let dark = json!({ "theme": { "cssVars": { "light": { "background": "#101418" } } } });
+    stub.route("GET /api/theme/native", Answer::json(200, dark));
+    let fx = fixture_with(signed_in(&stub.origin(), "t1"));
+    let ground = |f: &Fixture| f.shell.0.lock().unwrap().grounds.last().copied();
+    assert_eq!(ground(&fx), Some(Ground::default()));
+    fx.call(fx.engine(), THEME_GET, Value::Null).unwrap();
+    let shown = ground(&fx).unwrap();
+    assert_eq!(shown.color, [0x10, 0x14, 0x18]);
+    fx.call(fx.engine(), INSTANCES_CHOOSE, Value::Null).unwrap();
+    fx.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+    assert_eq!(ground(&fx), Some(Ground::default()));
 }
 
 /// The user may change the theme elsewhere while Hatch is in the
@@ -1822,6 +1847,8 @@ mod apps {
     struct FakeRunner {
         started: Mutex<Vec<String>>,
         stopped: Mutex<Vec<String>>,
+        /// Windows without the WebView2 runtime.
+        no_web: std::sync::atomic::AtomicBool,
         /// Holds `settle` (stops still finishing) when set.
         hold: std::sync::atomic::AtomicBool,
         held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -1833,7 +1860,8 @@ mod apps {
 
     impl Runner for FakeRunner {
         fn runtimes(&self) -> &[Runtime] {
-            &[Runtime::Native, Runtime::Web]
+            let web = !self.no_web.load(std::sync::atomic::Ordering::SeqCst);
+            &[Runtime::Native, Runtime::Web][..if web { 2 } else { 1 }]
         }
         fn start_native(&self, start: NativeStart, started: Started) {
             let mut bridges = self.bridges.lock().unwrap();
@@ -2012,9 +2040,17 @@ mod apps {
         let engine = f.engine();
         let hello = f.call(engine, HELLO, json!({})).unwrap();
         let caps = hello["capabilities"].as_array().unwrap().clone();
-        for cap in ["apps.open", "apps.attach", "apps.close"] {
+        for cap in ["apps.open", "apps.attach", "apps.close", "pages"] {
             assert!(caps.contains(&json!(cap)), "{cap}");
         }
+        // Without web views the UI opens pages in the browser at once.
+        let no_web = &w.runner.no_web;
+        no_web.store(true, std::sync::atomic::Ordering::SeqCst);
+        let hello = f.host.hello(&Role::SignedIn { origin: A.into() });
+        let caps = hello["capabilities"].as_array().unwrap();
+        assert!(caps.contains(&json!("apps.open")) && caps.contains(&json!("widgets")));
+        assert!(!caps.contains(&json!("pages")));
+        no_web.store(false, std::sync::atomic::Ordering::SeqCst);
         let opened = open(f, engine);
         let session = opened["sessionId"].as_str().expect("a session").to_owned();
         assert_eq!(opened["presentation"], "embedded");
@@ -2049,6 +2085,50 @@ mod apps {
             )
             .unwrap_err();
         assert!(attached.contains("not handled"), "{attached}");
+    }
+
+    /// `apps.open` for a page of the instance: one that shows in the app
+    /// opens, any other address is refused before anything is asked.
+    #[test]
+    fn a_page_of_the_instance_opens_where_the_rule_allows_it() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        let open = |data: Value| f.call(engine, APPS_OPEN, data).unwrap();
+        let page = |path: Value| open(json!({ "surface": "page", "path": path }));
+        let first = page(json!("/settings"));
+        assert_eq!(first["presentation"], "embedded");
+        let second = page(json!("/settings"));
+        assert_ne!(first["sessionId"], second["sessionId"]);
+        // What the host reads on its own may still come in.
+        let handoffs = || {
+            let asked = w.stub.requests();
+            asked.iter().filter(|key| key.contains("Handoff")).count()
+        };
+        assert_eq!(handoffs(), 2);
+        for refused in [
+            json!("/app/notes/embed/"),
+            json!("/api/rpc/x"),
+            json!("//evil.example/settings"),
+            Value::Null,
+        ] {
+            let answer = page(refused.clone());
+            assert_eq!(answer["error"]["code"], "not_found", "{refused}");
+        }
+        assert_eq!(handoffs(), 2);
+        // The browser opens the page the user went to in it.
+        f.hello();
+        let at = format!("{}/settings/users", w.stub.origin());
+        f.host.page_at(second["sessionId"].as_str().unwrap(), &at);
+        // Until the UI shows it, what is on screen is the UI's to say.
+        f.host.menu(MenuCommand::OpenInBrowser);
+        assert_eq!(f.shell.sent(COMMAND).len(), 1);
+        assert!(f.shell.0.lock().unwrap().opened.is_empty());
+        let shown = json!({ "sessionId": second["sessionId"], "viewId": "v1" });
+        f.call(engine, APPS_ATTACH, shown).unwrap();
+        f.host.menu(MenuCommand::OpenInBrowser);
+        assert_eq!(f.shell.0.lock().unwrap().opened, [at]);
+        assert_eq!(f.shell.sent(COMMAND).len(), 1);
     }
 
     /// The order of "Signing out": blocked at once, the Apps ended, what
@@ -2848,7 +2928,7 @@ fn ui_of_contract(minor: u32) -> PackageInfo {
 #[test]
 fn the_menu_shows_the_sections_of_the_instance_shown() {
     let picker = fixture();
-    assert!(!picker.host.takes_menu());
+    assert!(!picker.host.takes(MenuCommand::Desk));
     picker.host.menu(MenuCommand::Apps);
     picker.host.menu(MenuCommand::SignOut);
     picker.host.menu(MenuCommand::ChooseInstance);
@@ -2856,7 +2936,7 @@ fn the_menu_shows_the_sections_of_the_instance_shown() {
     assert_eq!(picker.shell.0.lock().unwrap().starts.len(), 1);
 
     let signed = fixture_with(signed_in(A, "t1"));
-    assert!(signed.host.takes_menu());
+    assert!(signed.host.takes(MenuCommand::Desk));
     // Chosen while the UI starts, it opens once the UI listens.
     signed.host.menu(MenuCommand::Notifications);
     assert_eq!(signed.links(), vec![]);
@@ -2886,6 +2966,44 @@ fn the_menu_shows_the_sections_of_the_instance_shown() {
     );
     signed.host.menu(MenuCommand::ChooseInstance);
     assert_eq!(signed.shell.last_start().role, Role::Picker);
+}
+
+/// What is about the page on screen is the UI's to do, once it listens and
+/// if it is new enough.
+#[test]
+fn the_menu_asks_the_ui_about_the_page_on_screen() {
+    let f = fixture_with(signed_in(A, "t1"));
+    let hello = f.host.hello(&Role::SignedIn { origin: A.into() });
+    let lists = |hello: &Value| {
+        let listed = hello["capabilities"].as_array().unwrap();
+        listed.contains(&json!("commands"))
+    };
+    assert!(lists(&hello) && !lists(&f.host.hello(&Role::Picker)));
+    let ours = [
+        MenuCommand::Back,
+        MenuCommand::OpenInBrowser,
+        MenuCommand::ToggleSidebar,
+    ];
+    let choose = || {
+        for command in ours {
+            f.host.menu(command);
+        }
+        ours.map(|command| f.host.takes(command))
+    };
+    assert_eq!(choose(), [false; 3], "the UI said no hello yet");
+    f.hello();
+    f.host.state().running = Some(ui_of_contract(10));
+    assert_eq!(choose(), [false; 3]);
+    assert!(f.host.takes(MenuCommand::NewChat));
+    assert_eq!(f.shell.sent(COMMAND), vec![]);
+    f.host.state().running = Some(ui_of_contract(11));
+    assert_eq!(choose(), [true; 3]);
+    let asked = ["back", "openInBrowser", "toggleSidebar"];
+    assert_eq!(
+        f.shell.sent(COMMAND),
+        asked.map(|command| (f.engine(), json!({ "command": command })))
+    );
+    assert!(f.shell.0.lock().unwrap().opened.is_empty());
 }
 
 #[test]
@@ -2920,7 +3038,7 @@ fn the_menu_signs_out_once_the_user_agreed() {
     let signed = fixture_with(signed_in(&stub.origin(), "t1"));
     signed.host.menu(MenuCommand::SignOut);
     signed.answer(false);
-    assert!(signed.host.takes_menu());
+    assert!(signed.host.takes(MenuCommand::Desk));
     signed.host.menu(MenuCommand::SignOut);
     signed.answer(true);
     signed.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
