@@ -103,6 +103,12 @@ pub(super) fn show(window: HWND, file: &Path) -> bool {
         .ok()
         .and_then(|text| serde_json::from_slice::<Place>(&text).ok())
         .filter(|place| place.left < place.right && place.top < place.bottom)
+        // Far beyond any display: not what `keep` wrote.
+        .filter(|place| {
+            [place.left, place.top, place.right, place.bottom]
+                .iter()
+                .all(|edge| edge.unsigned_abs() < 1 << 24)
+        })
     else {
         return false;
     };
@@ -175,6 +181,14 @@ mod tests {
             assert!(!show(first, &file), "nothing kept yet");
             std::fs::write(&file, "{").unwrap();
             assert!(!show(first, &file), "nothing to read");
+            for (left, top) in [(i32::MIN, 0), (0, i32::MAX - 1)] {
+                let text = format!(
+                    r#"{{"left":{left},"top":{top},"right":1,"bottom":{},"maximized":false}}"#,
+                    i32::MAX
+                );
+                std::fs::write(&file, text).unwrap();
+                assert!(!show(first, &file), "{left},{top}");
+            }
             unsafe { SetWindowPos(first, None, 40, 30, 790, 580, SWP_NOZORDER) }.unwrap();
             let there = rect(first);
             keep(first, &file);
