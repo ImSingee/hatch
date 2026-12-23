@@ -893,18 +893,19 @@ test('knows the Apps as a page left them: one renamed opens, one deleted goes', 
   await app.waitFor('text:Seed swap');
   await link('/executions');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
-  state.apps = APPS.filter((one) => one.id !== 'a2').map((one) =>
-    one.id === 'a1' ? { ...one, slug: 'garden-beds' } : one,
-  );
+  state.apps = APPS.filter((one) => one.id === 'a1');
+  await app.press('label:Back');
+  await app.waitUntil(() => !app.shows('text:Seed swap'));
   // The page's own Open App, at the address the App has now.
+  await link('/executions');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  state.apps = state.apps.map((one) => ({ ...one, slug: 'garden-beds' }));
   await link('/app/garden-beds');
-  await app.waitUntil(() => calls(app, 'apps.open').length === 2);
-  expect(calls(app, 'apps.open')[1].data).toMatchObject({
+  await app.waitUntil(() => calls(app, 'apps.open').length === 3);
+  expect(calls(app, 'apps.open')[2].data).toMatchObject({
     appId: 'a1',
     slug: 'garden-beds',
   });
-  await link('/apps');
-  await app.waitUntil(() => !app.shows('text:Seed swap'));
   // An App the instance does not have still says so.
   await link('/app/no-such-app');
   await app.waitFor('text:/not found|no longer/i');
