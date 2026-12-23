@@ -4,6 +4,7 @@
 import type { Instance } from '../core/instance';
 import type { HostApi } from '../host/api';
 import type { HostUser } from '../host/contract';
+import type { MentionApps } from './mentions-state';
 import type { Models } from './models-state';
 
 export type Ctx = {
@@ -26,4 +27,6 @@ export type Ctx = {
   token: () => string;
   /** The models messages can use, and the one new chats start with. */
   models: Models;
+  /** The Apps a message can mention. */
+  mentionApps: MentionApps;
 };

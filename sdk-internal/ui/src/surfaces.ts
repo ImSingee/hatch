@@ -8,7 +8,9 @@
  * (`ListTopContext`), shows the language its user picked
  * (`showLanguage`), draws Markdown outside a card (`MarkdownDocument`),
  * shows a page in place of all its sections (`OverPage`), answers a desktop
- * menu (`goBack`, `toggleSidebar`)
+ * menu (`goBack`, `toggleSidebar`), keeps a text's mentions while another
+ * field edits it (`moveMentions`, `trimMentioned`) and tells whether it holds
+ * anything else (`onlyMentions`),
  * and lets a button's label take several lines (`WrapLabelsContext`). Not for App source.
  */
 export { applyHostTheme, registerWidgets, startSurfaces } from './core/mount';
@@ -21,6 +23,7 @@ export { ListTopContext } from './core/list-top';
 export type { ListTop } from './core/list-top';
 export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
+export { moveMentions, onlyMentions, trimMentioned } from './chat/mentions';
 export { MarkdownDocument } from './card/card';
 export { OverPage } from './navigation/OverPage';
 export { goBack } from './navigation/back';

@@ -85,9 +85,8 @@ export type PendingMessage = {
   /** `pending` can be edited, cancelled or sent now; `claimed` is being
    * handed to the running run; `sending` is starting its own run. */
   status: 'pending' | 'claimed' | 'sending';
-  /** Only text: the UI edits it (mentions and files are edited on the
-   * web, as on Mobile). */
-  plainText: boolean;
+  /** What it says, as stored: text and mentions (`readParts`). */
+  content: JsonValue[];
   /** Display text; resource mentions read as `@name`. */
   text: string;
   images: number;
@@ -120,6 +119,9 @@ export type SessionDetail = {
   title: string;
   providerId: string | null;
   modelId: string | null;
+  /** The level its last message ran with; `null` before one did, and from an
+   * instance that does not say. */
+  thinkingLevel: ThinkingLevel | null;
   updatedAt: string;
   messages: JsonValue[];
   activeRun: ActiveRun | null;
@@ -131,12 +133,37 @@ export type SessionDetail = {
   serverTime: string | null;
 };
 
-export type ModelSelection = { providerId: string; modelId: string };
+/** How long a model thinks before it answers, least first. */
+export const THINKING_LEVELS = [
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
+/** A model, and the thinking level chosen for it. Without a level the
+ * instance keeps the chat's own on its model, else takes the model's
+ * default. */
+export type ModelSelection = {
+  providerId: string;
+  modelId: string;
+  thinkingLevel?: ThinkingLevel;
+};
 
 /** A model a message can use (`GetModelCatalog`). */
-export type ModelChoice = ModelSelection & {
+export type ModelChoice = {
+  providerId: string;
+  modelId: string;
   name: string;
   providerName: string;
+  /** The levels it offers; none for a model that does not reason (and from
+   * an instance that takes no level). */
+  thinkingLevels: ThinkingLevel[];
+  defaultThinkingLevel: ThinkingLevel | null;
 };
 
 /** The models the instance offers, by provider, and its default. */
@@ -307,7 +334,6 @@ export function readPending(value: unknown): PendingMessages {
     messages: list(value.messages, 'message tray').map((item) => {
       if (!record(item)) throw invalid('waiting message');
       const status = item.status ?? 'pending';
-      const content = list(item.content, 'waiting message');
       return {
         id: id(item.id, 'waiting message id'),
         mode: MODES.includes(item.mode as MessageMode)
@@ -317,9 +343,7 @@ export function readPending(value: unknown): PendingMessages {
         status: PENDING_STATUSES.includes(status as PendingMessage['status'])
           ? (status as PendingMessage['status'])
           : 'claimed',
-        plainText: content.every(
-          (part) => record(part) && part.type === 'text',
-        ),
+        content: list(item.content, 'waiting message') as JsonValue[],
         text: text(item.text, 'waiting message'),
         images: list(item.images, 'waiting message images').length,
         files: list(item.attachments, 'waiting message files').map((file) =>
@@ -361,6 +385,7 @@ export function readSessionDetail(value: unknown): SessionDetail {
     title: typeof session.title === 'string' ? session.title : '',
     providerId: optionalText(session.providerId, 'provider'),
     modelId: optionalText(session.modelId, 'model'),
+    thinkingLevel: readThinkingLevel(session.thinkingLevel),
     updatedAt: time(session.updatedAt, 'chat time'),
     messages: list(session.messages, 'messages') as JsonValue[],
     activeRun: record(active)
@@ -420,15 +445,63 @@ export function readModelCatalog(value: unknown): ModelCatalog {
               ? model.name
               : model.modelId,
           providerName,
+          ...readLevels(model),
         });
   }
-  return { models, defaultModel: readDefaultModel(value) };
+  return { models, defaultModel: readDefaultModel(value, models) };
+}
+
+/** A level this UI can name; anything else reads as none. */
+export function readThinkingLevel(value: unknown): ThinkingLevel | null {
+  return THINKING_LEVELS.find((level) => level === value) ?? null;
+}
+
+/** The model picked, once the instance refused a level of `refused`: that
+ * level is dropped, one picked since (or another model) stays. */
+export function withoutRefusedLevel(
+  picked: ModelSelection | null,
+  refused: ModelSelection,
+): ModelSelection | null {
+  return picked?.providerId === refused.providerId &&
+    picked.modelId === refused.modelId &&
+    picked.thinkingLevel === refused.thinkingLevel
+    ? { providerId: refused.providerId, modelId: refused.modelId }
+    : picked;
+}
+
+/** `selection` with its level only while its model offers it. */
+export function offered(
+  { providerId, modelId, thinkingLevel }: ModelSelection,
+  models: readonly ModelChoice[],
+): ModelSelection {
+  const model = models.find(
+    (choice) => choice.providerId === providerId && choice.modelId === modelId,
+  );
+  return thinkingLevel && model?.thinkingLevels.includes(thinkingLevel)
+    ? { providerId, modelId, thinkingLevel }
+    : { providerId, modelId };
+}
+
+function readLevels(
+  model: Record<string, unknown>,
+): Pick<ModelChoice, 'thinkingLevels' | 'defaultThinkingLevel'> {
+  const thinkingLevels = Array.isArray(model.thinkingLevels)
+    ? model.thinkingLevels.flatMap((value) => readThinkingLevel(value) ?? [])
+    : [];
+  const byDefault = readThinkingLevel(model.defaultThinkingLevel);
+  return {
+    thinkingLevels,
+    defaultThinkingLevel:
+      byDefault && thinkingLevels.includes(byDefault) ? byDefault : null,
+  };
 }
 
 /** The model a new message uses (`GetModelCatalog`): the instance's
  * default, else the first configured model, else none. */
-export function readDefaultModel(value: unknown): ModelSelection | null {
-  if (!record(value)) throw invalid('model catalog');
+function readDefaultModel(
+  value: Record<string, unknown>,
+  models: readonly ModelChoice[],
+): ModelSelection | null {
   const selection = value.defaultModel;
   if (
     record(selection) &&
@@ -436,13 +509,13 @@ export function readDefaultModel(value: unknown): ModelSelection | null {
     typeof selection.modelId === 'string' &&
     selection.providerId &&
     selection.modelId
-  )
-    return { providerId: selection.providerId, modelId: selection.modelId };
-  for (const provider of list(value.providers, 'providers')) {
-    if (!record(provider) || typeof provider.id !== 'string') continue;
-    for (const model of list(provider.models, 'models'))
-      if (record(model) && typeof model.modelId === 'string' && model.modelId)
-        return { providerId: provider.id, modelId: model.modelId };
+  ) {
+    const { providerId, modelId } = selection;
+    // The level it names is the model's own default, not one the user
+    // picked: a message leaves it to the instance.
+    return { providerId, modelId };
   }
-  return null;
+  return models[0]
+    ? { providerId: models[0].providerId, modelId: models[0].modelId }
+    : null;
 }

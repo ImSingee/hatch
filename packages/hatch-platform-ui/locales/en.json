@@ -133,6 +133,25 @@
     "placeholderRunning": "Message while the Agent works",
     "model": "Model",
     "modelChoice": "%{provider} · %{model}",
+    "modelWithLevel": "%{model} · %{level}",
+    "thinkingLevel": "Thinking",
+    "levelDefault": "Default",
+    "level": {
+      "off": "Off",
+      "minimal": "Minimal",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "xhigh": "Extra high",
+      "max": "Max"
+    },
+    "mention": {
+      "label": "Apps",
+      "loading": "Loading Apps…",
+      "failed": "Could not load Apps",
+      "empty": "No Apps yet",
+      "noMatches": "No matching Apps"
+    },
     "pending": {
       "paused": "Paused after the last reply stopped. These messages wait until you resume.",
       "resume": "Resume",
@@ -223,6 +242,7 @@
     "ambiguous": "Your message may have been sent. Check the chat before sending it again.",
     "noModel": "No model is set up on the instance. Add one in Settings on the web.",
     "modelUnavailable": "The model this message was for is no longer available. Pick another model, or send it again to use the chat's model or the instance's default.",
+    "levelUnavailable": "The model no longer offers the thinking level this message was for. Send it again to use the default, or pick another level.",
     "notFound": "This chat no longer exists.",
     "conflict": "The chat changed meanwhile. Check it and try again.",
     "linkNotOpened": "No app on this device could open the link.",

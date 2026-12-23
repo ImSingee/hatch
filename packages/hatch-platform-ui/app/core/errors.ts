@@ -23,6 +23,8 @@ export type UiErrorCode =
   | 'no_model'
   /** The instance no longer offers the model a message named. */
   | 'model_unavailable'
+  /** The model a message named no longer offers its thinking level. */
+  | 'level_unavailable'
   /** No app on the device opened a link. */
   | 'link_not_opened'
   /** The instance answered with a redirect, which a request never follows:
@@ -58,6 +60,8 @@ export function errorCodeOf(
   switch (connectCode) {
     case 'agent.modelUnavailable':
       return 'model_unavailable';
+    case 'agent.thinkingLevelUnsupported':
+      return 'level_unavailable';
     case 'unauthenticated':
       return 'unauthenticated';
     case 'permission_denied':

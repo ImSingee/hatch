@@ -18,6 +18,7 @@ import {
   compositionHoldsSend,
   pickOption,
   pickOther,
+  editAfterComposition,
   sendAfterComposition,
   writeOther,
 } from '../src/chat/rules.ts';
@@ -127,6 +128,79 @@ describe('the send button while composing', () => {
   it('keeps the web look in a browser on an Android device', () => {
     const params = { deviceOS: 'android' };
     expect(lookOf(resolvePlatform('web', params))).toBe('web');
+  });
+});
+
+describe('editAfterComposition', () => {
+  function harness() {
+    const log: string[] = [];
+    let pending: { ms: number; run: () => void } | null = null;
+    const flow = editAfterComposition({
+      commit: () => log.push('commit'),
+      after: (ms, run) => {
+        const timer = { ms, run };
+        pending = timer;
+        return () => {
+          if (pending === timer) pending = null;
+        };
+      },
+    });
+    return {
+      log,
+      flow,
+      /** What waits, in milliseconds. */
+      wait: () => pending?.ms ?? null,
+      elapse() {
+        const timer = pending;
+        pending = null;
+        timer?.run();
+      },
+    };
+  }
+
+  it('edits once the letters are in the text, whichever is told first', () => {
+    // macOS tells the end first, then the text.
+    const mac = harness();
+    mac.flow.start(() => mac.log.push('edit'));
+    mac.flow.ended();
+    expect(mac.wait()).toBeGreaterThan(0);
+    mac.flow.changed();
+    expect(mac.wait()).toBe(0);
+    expect(mac.log).toEqual(['commit']);
+    mac.elapse();
+    // The edit's own change starts nothing.
+    mac.flow.changed();
+    expect(mac.wait()).toBeNull();
+    expect(mac.log).toEqual(['commit', 'edit']);
+
+    const other = harness();
+    other.flow.start(() => other.log.push('edit'));
+    other.flow.changed();
+    expect(other.wait()).toBeNull();
+    other.flow.ended();
+    expect(other.wait()).toBe(0);
+    other.elapse();
+    expect(other.log).toEqual(['commit', 'edit']);
+  });
+
+  it('edits when no text follows, as on Android', () => {
+    const { log, flow, elapse } = harness();
+    flow.start(() => log.push('edit'));
+    flow.ended();
+    elapse();
+    expect(log).toEqual(['commit', 'edit']);
+  });
+
+  it('does nothing for a composition of its own, or once cancelled', () => {
+    const { log, flow, wait } = harness();
+    flow.changed();
+    flow.ended();
+    expect(wait()).toBeNull();
+    flow.start(() => log.push('edit'));
+    flow.ended();
+    flow.cancel();
+    expect(wait()).toBeNull();
+    expect(log).toEqual(['commit']);
   });
 });
 

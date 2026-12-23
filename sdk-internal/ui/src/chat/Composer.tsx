@@ -2,12 +2,16 @@ import {
   Scroll,
   Text,
   View,
+  batch,
   cleanup,
+  computed,
+  effect,
   keyboardFrame,
+  keymap,
   signal,
   untracked,
 } from 'nsh';
-import type { InputRef, JSX } from 'nsh';
+import type { InputRef, JSX, ViewRef } from 'nsh';
 import { Button as BaseButton, Input } from 'nsh/base';
 import { Each, If } from '../core/control';
 import {
@@ -42,11 +46,24 @@ import {
   canSend,
   compositionGate,
   compositionHoldsSend,
+  editAfterComposition,
   sendAfterComposition,
 } from './rules';
 import type { Attachment } from './rules';
+import { MentionList } from './MentionList';
+import {
+  caretAfterEdit,
+  matchMentions,
+  mentionQuery,
+  mentionText,
+  mentionsIn,
+  moveMentions,
+  onlyMentions,
+  trimMentioned,
+} from './mentions';
+import type { ComposerMention, MentionOption } from './mentions';
 
-export type { Attachment };
+export type { Attachment, ComposerMention, MentionOption };
 
 /** The composer's built-in words, for an App in another language. */
 export type ComposerLabels = {
@@ -58,6 +75,39 @@ export type ComposerLabels = {
   attach?: string;
   /** An attachment's remove button; default "Remove {name}". */
   remove?: (name: string) => string;
+};
+
+/** What `@` offers in a `Composer`, and the mentions its text holds. */
+export type ComposerMentions = {
+  /** What can be mentioned, in the order to show it. The list shows those
+   * whose name or detail holds what follows the `@`. */
+  options: readonly MentionOption[];
+  /** The options are still loading, or could not be read: the list says so.
+   * A message waits while its mention is looked up and they load. */
+  state?: 'ready' | 'loading' | 'failed';
+  /** The mentions of the text, when the App controls it (`value`). */
+  value?: readonly ComposerMention[];
+  onChange?: (mentions: ComposerMention[]) => void;
+  /** The list opened: a time to read the options again. */
+  onOpen?: () => void;
+  /** The most one message can mention: `@` offers nothing after that. */
+  max?: number;
+  /** A message needs words besides its mentions, or an attachment, to be
+   * sent. */
+  needsText?: boolean;
+  /** What the list is of and what it says, in the App's language. */
+  labels?: {
+    /** Default "Mentions". */
+    list?: string;
+    /** Default "Loading…". */
+    loading?: string;
+    /** Default "Could not load". */
+    failed?: string;
+    /** Nothing can be mentioned; default "Nothing to mention". */
+    empty?: string;
+    /** Nothing has that name; default "No matches". */
+    noMatches?: string;
+  };
 };
 
 export type ComposerProps = {
@@ -73,9 +123,16 @@ export type ComposerProps = {
    * returns, unless it returns `false`; a promise keeps the text, and the
    * send button busy, until it settles, then takes the sent text out of
    * the field unless it gives `false` or rejects: what the user typed
-   * meanwhile stays.
+   * meanwhile stays. With `mentions`, the second argument has the places
+   * of the text that mention something, in order: `@` and the name, from
+   * `start` on.
    */
-  onSend: (text: string) => boolean | void | Promise<boolean | void>;
+  onSend:
+    | ((text: string) => boolean | void | Promise<boolean | void>)
+    | ((
+        text: string,
+        mentions: ComposerMention[],
+      ) => boolean | void | Promise<boolean | void>);
   /** The Agent is answering: the send button becomes a stop button. */
   running?: boolean;
   /** Stop the answer. Without it, the composer only waits while running. */
@@ -92,8 +149,10 @@ export type ComposerProps = {
   /** Adds an attach button: open the App's file or photo picker. */
   onAttach?: () => void;
   /** Controls of the App's beside the text: a model picker, a mode. Small
-   * buttons and selects; on iOS and Android they sit in the capsule. */
+   * buttons and selects. They sit in a row under the text. */
   tools?: JSX.Element;
+  /** Typing `@` offers these to mention. */
+  mentions?: ComposerMentions;
   disabled?: boolean;
   /** The built-in button names, in the App's language. */
   labels?: ComposerLabels;
@@ -113,7 +172,8 @@ const FIELD_TEXT = byLook({
 
 /** The frame around the field: on the web and the desktops a bordered box
  * with the field above a row of tools; on iOS a capsule, on Android
- * Material's filled bar. */
+ * Material's filled bar, with the buttons beside the field, or below it when
+ * there are tools. */
 const FRAME = byLook({
   web: 'self-stretch gap-1.5 rounded-(--radius-xl) border border-control-border bg-card p-2 focus-within:border-ring',
   ios: 'min-h-9 flex-1 flex-row items-end gap-1 rounded-(--radius-xl) border border-hairline bg-card py-0.5 pl-3.5 pr-1',
@@ -146,6 +206,19 @@ const ROUND = byLook({
   windows: 'size-7',
 });
 
+/** An element was given: `undefined` or a condition's `false` is none. */
+function hasElements(element: JSX.Element): boolean {
+  return Array.isArray(element)
+    ? element.some(hasElements)
+    : element !== undefined && element !== null && typeof element !== 'boolean';
+}
+
+/** Runs `run` after `ms` milliseconds; returns what cancels it. */
+function after(ms: number, run: () => void): () => void {
+  const timer = setTimeout(run, ms);
+  return () => clearTimeout(timer);
+}
+
 /** The composer's input, once it is made: what the send button blurs and
  * focuses while it ends a composition. */
 function inputHandle() {
@@ -159,6 +232,184 @@ function inputHandle() {
     },
     focus() {
       input?.focus();
+    },
+    /** Ends the composition: what it composed stays in the text. */
+    commit() {
+      input?.commitComposition();
+    },
+    /** Puts `text` in place of `start` to `end`, as the user's own edit. */
+    replace(start: number, end: number, text: string) {
+      input?.setSelection(start, end);
+      input?.insertText(text);
+    },
+  };
+}
+
+/**
+ * The mentions of a composer's text, and the one being written at the
+ * caret: what the list offers for it, and which option Return takes.
+ */
+function mentionState(
+  props: ComposerProps,
+  text: () => string,
+  composing: () => boolean,
+) {
+  const own = signal<readonly ComposerMention[]>([]);
+  const mentions = computed(() =>
+    mentionsIn(text(), props.mentions?.value ?? own()),
+  );
+  const caret = signal<number | null>(null);
+  /** The `@` whose list the user closed: it stays closed. */
+  const closed = signal<number | null>(null);
+  /** The user pressed elsewhere: the list is back as they type on. */
+  const away = signal(false);
+  /** The arrows moved the choice, so the list scrolls to it. */
+  let byKey = false;
+  const activeId = signal<string | null>(null);
+  /** The option being put in the text: its edit makes it a mention. */
+  let picking: { start: number; option: MentionOption } | null = null;
+
+  const written = computed(() => {
+    const at = caret();
+    if (!props.mentions || props.disabled || at === null) return null;
+    if (mentions().length >= (props.mentions.max ?? Infinity)) return null;
+    return mentionQuery(text(), at, mentions());
+  });
+  const matches = computed(() => {
+    const now = written();
+    return now ? matchMentions(props.mentions?.options ?? [], now.query) : [];
+  });
+  const settled = () => (props.mentions?.state ?? 'ready') === 'ready';
+  /** A sentence that only holds an `@` is no search: once nothing matches
+   * and it goes on after a space, the list leaves it alone. */
+  const open = computed(() => {
+    const now = written();
+    if (!now || away() || closed() === now.start) return false;
+    return !settled() || matches().length > 0 || !/\s/.test(now.query);
+  });
+  effect(() => {
+    if (written() === null) closed.set(null);
+  });
+  let wasOpen = false;
+  effect(() => {
+    const now = open();
+    if (now && !wasOpen) untracked(() => props.mentions?.onOpen?.());
+    wasOpen = now;
+  });
+  const active = computed(() =>
+    Math.max(
+      0,
+      matches().findIndex((option) => option.id === activeId()),
+    ),
+  );
+  const move = (by: number) => {
+    const list = untracked(matches);
+    if (list.length === 0) return;
+    const next = (untracked(active) + by + list.length) % list.length;
+    byKey = true;
+    activeId.set(list[next].id);
+  };
+  // Another query, or other options for it, starts at the first match; the
+  // same options read again (a new icon) leave the choice alone.
+  const offered = computed(() => {
+    const now = written();
+    return JSON.stringify([
+      now?.start,
+      now?.query,
+      matches().map((option) => option.id),
+    ]);
+  });
+  effect(() => {
+    void offered();
+    untracked(() => activeId.set(null));
+  });
+
+  const close = () => closed.set(untracked(written)?.start ?? null);
+  // The field keeps the arrows, but for an open list; an input method that
+  // composes needs them for its candidates. On a phone Return starts a line,
+  // so there a tap picks and the keys stay the field's.
+  effect(() => {
+    if (!open() || mobileLook) return;
+    // Tab leaves the field: the list goes, the focus moves on.
+    const tab = untracked(() =>
+      keymap.bind('tab', close, { when: 'always', passThrough: true }),
+    );
+    cleanup(tab);
+    if (composing() || matches().length === 0) return;
+    const arrows = untracked(() =>
+      keymap.bind(
+        { up: () => move(-1), down: () => move(1) },
+        { when: 'always', repeat: true },
+      ),
+    );
+    cleanup(arrows);
+  });
+
+  const note = () => {
+    const { state, labels } = props.mentions ?? {};
+    if (state === 'loading') return labels?.loading ?? 'Loading…';
+    if (state === 'failed') return labels?.failed ?? 'Could not load';
+    if (matches().length > 0) return undefined;
+    return written()?.query.trim()
+      ? (labels?.noMatches ?? 'No matches')
+      : (labels?.empty ?? 'Nothing to mention');
+  };
+
+  return {
+    mentions,
+    open,
+    matches,
+    active,
+    note,
+    close,
+    leave: () => away.set(true),
+    follows: () => byKey,
+    activate(index: number) {
+      byKey = false;
+      activeId.set(untracked(matches)[index]?.id ?? null);
+    },
+    /** A message waits for the options its mention is looked up in, and
+     * for the words it needs besides its mentions. */
+    waiting: () =>
+      (open() && props.mentions?.state === 'loading') ||
+      (props.mentions?.needsText === true &&
+        (props.attachments ?? []).length === 0 &&
+        onlyMentions(text(), mentions())),
+    /** The option Return takes, while the list offers one. */
+    choice: () => (open() ? matches()[active()] : undefined),
+    caretAt: (start: number, end: number) =>
+      caret.set(start === end ? start : null),
+    /** The text goes from `before` to `after`: its mentions follow. */
+    changed(before: string, after: string) {
+      const held = untracked(mentions);
+      const next = moveMentions(before, after, held);
+      if (
+        picking &&
+        after.startsWith(mentionText(picking.option), picking.start)
+      ) {
+        const { start, option } = picking;
+        next.push({ id: option.id, name: option.name, start });
+        next.sort((a, b) => a.start - b.start);
+      }
+      picking = null;
+      byKey = false;
+      away.set(false);
+      caret.set(caretAfterEdit(before, after));
+      if (!props.mentions || (held.length === 0 && next.length === 0)) return;
+      own.set(next);
+      props.mentions.onChange?.(next);
+    },
+    /** The edit that puts `option` in the text, for the field to make. */
+    pick(option: MentionOption) {
+      const now = untracked(written);
+      if (!now) return null;
+      picking = { start: now.start, option };
+      const spaced = /^\s/.test(untracked(text).slice(now.end));
+      return {
+        start: now.start,
+        end: now.end,
+        text: `${mentionText(option)}${spaced ? '' : ' '}`,
+      };
     },
   };
 }
@@ -175,9 +426,27 @@ function inputHandle() {
  * desktops it waits for the composition to end (`compositionHoldsSend`).
  */
 export function Composer(props: ComposerProps): JSX.Element {
-  const field = bindField<string>(null, props, '');
+  const text = bindField<string>(null, props, '');
   const gate = compositionGate();
   const composing = signal(false);
+  const mention = mentionState(props, text.get, composing);
+  const handle = inputHandle();
+  const afterCommit = editAfterComposition({ commit: handle.commit, after });
+  cleanup(() => afterCommit.cancel());
+  const field = {
+    get: text.get,
+    set(next: string) {
+      batch(() => {
+        mention.changed(untracked(text.get), next);
+        afterCommit.changed();
+        text.set(next);
+      });
+    },
+  };
+  /** The composer's frame, which the mentions' list goes above. */
+  const frame = signal<ViewRef | null>(null);
+  const frameWidth = signal(0);
+  const activeRow = signal<ViewRef | null>(null);
   const sending = signal(false);
   const height = signal<number | undefined>(undefined);
   const attachments = () => props.attachments ?? [];
@@ -193,14 +462,23 @@ export function Composer(props: ComposerProps): JSX.Element {
     sending: sending(),
     disabled: props.disabled === true,
   });
-  const ready = () => canSend(state());
+  const ready = () => canSend(state()) && !mention.waiting();
   // While running without queueing, the button stops; otherwise it sends.
   const showStop = () => running() && props.onStop !== undefined;
   const showSend = () => !running() || props.sendWhileRunning === true;
 
   const deliver = () => {
     const text = untracked(field.get);
-    const result = props.onSend(text.trim());
+    // A handler may have a second parameter of its own: it gets mentions
+    // only when the App asked for them.
+    const onSend: (
+      text: string,
+      ...mentions: ComposerMention[][]
+    ) => ReturnType<ComposerProps['onSend']> = props.onSend;
+    const written = trimMentioned(text, untracked(mention.mentions));
+    const result = props.mentions
+      ? onSend(written.text, written.mentions)
+      : onSend(written.text);
     if (result instanceof Promise) {
       sending.set(true);
       result.then(
@@ -220,7 +498,6 @@ export function Composer(props: ComposerProps): JSX.Element {
     }
   };
 
-  const handle = inputHandle();
   const afterComposition = sendAfterComposition({
     blur: handle.blur,
     focus: handle.focus,
@@ -228,10 +505,7 @@ export function Composer(props: ComposerProps): JSX.Element {
       if (untracked(ready)) deliver();
     },
     keyboardShown: () => untracked(keyboardFrame).height > 0,
-    after: (ms, run) => {
-      const timer = setTimeout(run, ms);
-      return () => clearTimeout(timer);
-    },
+    after,
     // A browser's tap ends after the press: see `sendAfterComposition`.
     refocus: !webRuntime,
   });
@@ -251,12 +525,54 @@ export function Composer(props: ComposerProps): JSX.Element {
   const compositionChanged = (now: boolean) => {
     gate.update(now);
     composing.set(now);
-    if (!now) afterComposition.compositionEnded();
+    if (now) return;
+    afterCommit.ended();
+    afterComposition.compositionEnded();
   };
+
+  /** Puts the mention in place of what was written for it. */
+  const put = (option: MentionOption) => {
+    const edit = mention.pick(option);
+    if (edit) handle.replace(edit.start, edit.end, edit.text);
+  };
+  const pick = (option: MentionOption) => {
+    // A press on the list may have taken the focus (a browser's does).
+    handle.focus();
+    // Letters being composed are part of what the mention replaces: they
+    // reach the text first.
+    if (untracked(composing)) afterCommit.start(() => put(option));
+    else put(option);
+  };
+
+  const list = (
+    <If when={mention.open() ? frame() : null}>
+      {(anchor) => (
+        <MentionList
+          anchor={anchor()}
+          width={frameWidth()}
+          label={props.mentions?.labels?.list ?? 'Mentions'}
+          options={mention.matches()}
+          note={mention.note()}
+          active={mention.active()}
+          onActive={mention.activate}
+          onPick={pick}
+          onClose={mention.close}
+          onLeave={mention.leave}
+          follows={mention.follows}
+          onActiveRow={(row) => activeRow.set(row)}
+        />
+      )}
+    </If>
+  );
+
+  // Beside tools or large buttons a phone's field would hold a few letters:
+  // it takes a line of its own, with them below it.
+  const tools = computed(() => props.tools);
+  const stacked = () => largeText() || hasElements(tools());
 
   const input = (
     <View
-      class={`${!mobileLook ? 'self-stretch' : largeText() ? 'w-full' : 'flex-1'} ${FIELD_PAD}`}
+      class={`${!mobileLook ? 'self-stretch' : stacked() ? 'w-full' : 'flex-1'} ${FIELD_PAD}`}
     >
       <Input
         class={`self-stretch ${FIELD_TEXT}`}
@@ -269,9 +585,16 @@ export function Composer(props: ComposerProps): JSX.Element {
         onChange={(event) => field.set(event.value)}
         ref={(ref) => handle.bind(ref)}
         onCompositionChange={(event) => compositionChanged(event.composing)}
+        onSelectionChange={(event) => mention.caretAt(event.start, event.end)}
         onSubmit={() => {
-          if (gate.returnSends()) send();
+          if (!gate.returnSends()) return;
+          const choice = untracked(mention.choice);
+          if (choice) pick(choice);
+          else send();
         }}
+        accessibilityActiveDescendant={
+          mention.choice() && !mobileLook ? activeRow() : null
+        }
         onContentSizeChange={(event) =>
           height.set(Math.min(event.size.height, COMPOSER_MAX_HEIGHT))
         }
@@ -341,15 +664,22 @@ export function Composer(props: ComposerProps): JSX.Element {
           {attach}
           <SurfaceContext.Provider value="card">
             <View
-              // Beside large tools the field would hold a few letters: it
-              // takes a line of its own, with the tools below it.
-              class={`${FRAME} ${largeText() ? 'flex-wrap' : ''}`}
+              class={`${FRAME} ${stacked() ? 'flex-wrap' : ''}`}
+              ref={(ref) => frame.set(ref)}
+              onLayout={(event) => frameWidth.set(event.bounds.size.width)}
             >
+              {list}
               {input}
               <View
-                class={`flex-row items-end gap-1 ${largeText() ? 'w-full justify-end' : 'min-w-0 shrink'}`}
+                class={`flex-row gap-1 ${stacked() ? 'w-full items-center' : 'min-w-0 shrink items-end'}`}
               >
-                {props.tools}
+                <View
+                  // An icon button's space around its icon goes past the
+                  // text's edge, so that the icon lines up with the text.
+                  class={`min-w-0 shrink flex-row items-center gap-1 ${stacked() ? '-ml-2 flex-1' : ''}`}
+                >
+                  {tools()}
+                </View>
                 {buttons}
               </View>
             </View>
@@ -362,12 +692,17 @@ export function Composer(props: ComposerProps): JSX.Element {
     <View class="self-stretch px-4 pb-3 pt-1">
       <View class="w-full max-w-3xl self-center">
         <SurfaceContext.Provider value="card">
-          <View class={FRAME}>
+          <View
+            class={FRAME}
+            ref={(ref) => frame.set(ref)}
+            onLayout={(event) => frameWidth.set(event.bounds.size.width)}
+          >
+            {list}
             {strip}
             {input}
             <View class="flex-row items-center gap-1">
               {attach}
-              {props.tools}
+              {tools()}
               <View class="flex-1" />
               {buttons}
             </View>

@@ -6,6 +6,8 @@
  * shell replaces; keep the two in step until then.
  */
 import { UiError, throwIfAborted } from './errors';
+import { readParts } from './mentions';
+import type { AppMention, MessageText } from './mentions';
 import type {
   JsonValue,
   PendingAsk,
@@ -50,6 +52,8 @@ export type AgentStreamEvent =
       text: string;
       images?: { mimeType: string }[];
       attachments?: StoredAttachment[];
+      /** The text with its mentions, when it has any. */
+      composerContent?: JsonValue[];
     }
   | {
       type: 'compact';
@@ -87,7 +91,15 @@ export type StreamBlock =
       text: string;
       imageCount: number;
       attachments: StoredAttachment[];
+      /** The Apps the text mentions. */
+      mentions: AppMention[];
     };
+/** A steer message's text with its mentions, from its parts. */
+function steered(content: readonly JsonValue[]): MessageText {
+  const { text, mentions } = readParts(content);
+  return { text, mentions };
+}
+
 export type StreamState = {
   lastSeq: number;
   text: string;
@@ -252,7 +264,9 @@ export function reduceStreamEvent(
               {
                 kind: 'steer',
                 id: event.pendingId,
-                text: event.text,
+                ...(event.composerContent
+                  ? steered(event.composerContent)
+                  : { text: event.text, mentions: [] }),
                 imageCount: event.images?.length ?? 0,
                 attachments: event.attachments ?? [],
               },
@@ -357,6 +371,8 @@ function validEvent(value: unknown): value is AgentStreamEvent {
         typeof value.pendingId === 'string' &&
         typeof value.text === 'string' &&
         (value.images === undefined || Array.isArray(value.images)) &&
+        (value.composerContent === undefined ||
+          Array.isArray(value.composerContent)) &&
         (value.attachments === undefined ||
           (Array.isArray(value.attachments) &&
             value.attachments.every(

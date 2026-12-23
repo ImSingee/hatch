@@ -2983,3 +2983,440 @@ test('saves a file of a message where the host downloads', async () => {
   await older.waitFor('text:beds.csv');
   expect(older.shows('text:Download beds.csv')).toBe(false);
 });
+
+const LIST_APPS = 'POST /api/rpc/hatch.platform.v1.AppService/ListApps';
+const APPS = {
+  resources: [
+    { id: 'app1', slug: 'seeds', name: 'Seed Shelf' },
+    { id: 'app2', slug: 'watering', name: 'Watering plan' },
+  ],
+};
+
+test('mentions an App in a message, and keeps it while the waiting message is edited', async () => {
+  const tray: { messages: Record<string, unknown>[] } = { messages: [] };
+  const chat: Chat & { pending: typeof tray } = {
+    ...quietChat(),
+    providerId: 'p1',
+    modelId: 'm1',
+    pending: tray,
+  };
+  let refuse = true;
+  const server = chatServer(
+    chat,
+    { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+    {
+      [LIST_APPS]: () => ({ body: APPS }),
+      'POST /api/agent/runs': (body) => {
+        if (refuse) {
+          refuse = false;
+          return { status: 400, body: { code: 'invalid_argument' } };
+        }
+        chat.messages = [
+          ...(chat.messages ?? []),
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'stored for the model' }],
+            composerContent: body.content,
+          },
+        ];
+        tray.messages = [
+          {
+            ...waiting('p1', 'Ask @Seed Shelf now.'),
+            content: [
+              { type: 'text', text: 'Ask ' },
+              { type: 'app', id: 'app1', name: 'Seed Shelf', slug: 'seeds' },
+              { type: 'text', text: ' now.' },
+            ],
+          },
+        ];
+        return { body: { runId: 'r2', startedAt: at(6), userTurn: 1 } };
+      },
+      'PATCH /api/agent/sessions/c1/pending/p1': () => ({
+        body: { pending: tray, startedRunId: null },
+      }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.type('label:Message', 'Check @water');
+  await app.waitFor('text:Watering plan');
+  expect(app.shows('text:/seeds')).toBe(false);
+  await app.submit('label:Message');
+  expect(app.value('label:Message')).toBe('Check @Watering plan ');
+  await app.type('label:Message', 'today');
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  // A send that failed keeps the draft with its mention, as one message.
+  await app.waitUntil(() => app.enabled('label:Send'));
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length === 2);
+  const [first, second] = runStarts(app);
+  expect(second.content).toEqual([
+    { type: 'text', text: 'Check ' },
+    { type: 'app', id: 'app2', name: 'Watering plan', slug: 'watering' },
+    { type: 'text', text: ' today' },
+  ]);
+  expect(second).toEqual(first);
+  await app.waitFor('text:Check @Watering plan today');
+  // The words around a waiting message's mention change, the mention stays.
+  await app.press('label:Message actions');
+  await app.press('text:Edit message');
+  expect(app.value('label:Message text')).toBe('Ask @Seed Shelf now.');
+  await app.type('label:Message text', ' Please.');
+  await app.press('text:Save');
+  const path = '/api/agent/sessions/c1/pending/p1';
+  await app.waitUntil(() => requestsTo(app, 'PATCH', path).length === 1);
+  expect(requestsTo(app, 'PATCH', path)[0]).toEqual({
+    content: [
+      { type: 'text', text: 'Ask ' },
+      { type: 'app', id: 'app1', name: 'Seed Shelf', slug: 'seeds' },
+      { type: 'text', text: ' now. Please.' },
+    ],
+  });
+});
+
+for (const platform of ['macos', 'ios'] as const)
+  test(`${platform}: picks how long the model thinks, and starts another model at its default`, async () => {
+    const MODEL_KEY = `hatch.platform-ui.model:${ORIGIN}:${USER.id}`;
+    const chat = {
+      ...quietChat(),
+      providerId: 'p1',
+      modelId: 'm1',
+      thinkingLevel: 'high',
+    };
+    let runs = 1;
+    const server = chatServer(
+      chat,
+      {
+        r2: () => sse([{ seq: 1, event: { type: 'done' } }]),
+        r3: () => sse([{ seq: 1, event: { type: 'done' } }]),
+      },
+      {
+        'POST /api/agent/runs': () => {
+          runs += 1;
+          return runs === 4
+            ? {
+                status: 400,
+                headers: {
+                  'hatch-error-code': 'agent.thinkingLevelUnsupported',
+                },
+                body: 'No such level.',
+              }
+            : { body: { runId: `r${runs}`, startedAt: at(6), userTurn: 1 } };
+        },
+      },
+      {
+        providers: [
+          {
+            id: 'p1',
+            name: 'Open Lab',
+            models: [
+              {
+                modelId: 'm1',
+                name: 'Sprout',
+                thinkingLevels: ['off', 'low', 'high'],
+                defaultThinkingLevel: 'low',
+              },
+              {
+                modelId: 'm2',
+                name: 'Bloom',
+                thinkingLevels: ['medium', 'max'],
+                defaultThinkingLevel: 'medium',
+              },
+              { modelId: 'm3', name: 'Moss' },
+            ],
+          },
+        ],
+        defaultModel: { providerId: 'p1', modelId: 'm1' },
+      },
+    );
+    const app = await open('./main.tsx', {
+      platform,
+      ...(platform === 'ios'
+        ? { width: 390, height: 844 }
+        : { width: 1100, height: 760 }),
+      network: server.network,
+      host: host(),
+    });
+    if (platform === 'ios') await app.press('text:Agent');
+    await app.press('text:Seed swap');
+    // The chat's own level, which a message without a pick leaves to it.
+    await app.waitFor('label:Sprout · High');
+    const send = async (text: string) => {
+      const before = runStarts(app).length;
+      await app.waitUntil(() => app.enabled('label:Message'));
+      await app.type('label:Message', text);
+      await app.waitUntil(() => app.enabled('label:Send'));
+      await app.press('label:Send');
+      await app.waitUntil(() => runStarts(app).length === before + 1);
+      const { providerId, modelId, thinkingLevel } = runStarts(app)[before];
+      return { providerId, modelId, thinkingLevel };
+    };
+    expect(await send('One')).toEqual({ providerId: 'p1', modelId: 'm1' });
+    await app.press('label:Sprout · High');
+    await app.press('label:Thinking, High');
+    await app.waitFor('label:Low, Default');
+    await app.press('label:Off');
+    await app.waitFor('label:Sprout · Off');
+    // Another model starts at its own default; a model that does not
+    // reason has no level at all.
+    await app.press('label:Sprout · Off');
+    await app.press('text:Open Lab · Bloom');
+    await app.waitFor('label:Bloom · Medium');
+    expect(JSON.parse(app.storage()[MODEL_KEY])).toEqual({
+      providerId: 'p1',
+      modelId: 'm2',
+      thinkingLevel: 'medium',
+    });
+    expect(await send('Two')).toEqual({
+      providerId: 'p1',
+      modelId: 'm2',
+      thinkingLevel: 'medium',
+    });
+    await app.press('label:Bloom · Medium');
+    await app.press('label:Thinking, Medium');
+    await app.press('label:Max');
+    await app.waitFor('label:Bloom · Max');
+    // Refused since: the picker is back at the default, the draft stays.
+    expect((await send('Three')).thinkingLevel).toBe('max');
+    await app.waitFor('label:Bloom · Medium');
+    expect(app.value('label:Message')).toBe('Three');
+    await app.press('label:Bloom · Medium');
+    await app.press('text:Open Lab · Moss');
+    await app.waitFor('label:Moss');
+    expect(await send('')).toEqual({ providerId: 'p1', modelId: 'm3' });
+  });
+
+for (const [when, own] of [
+  [
+    'the instance does not say the level the chat stores',
+    { providerId: 'p1', modelId: 'm1' },
+  ],
+  [
+    'the model no longer offers the level the chat stores',
+    { providerId: 'p1', modelId: 'm1', thinkingLevel: 'max' },
+  ],
+  // The catalog gives the default model with its own default level.
+  ['the chat takes the default model', {}],
+] as const)
+  test(`a message without a pick names no level when ${when}`, async () => {
+    const chat = { ...quietChat(), ...own };
+    const server = chatServer(
+      chat,
+      { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+      {
+        'POST /api/agent/runs': () => ({
+          body: { runId: 'r2', startedAt: at(6), userTurn: 1 },
+        }),
+      },
+      {
+        providers: [
+          {
+            id: 'p1',
+            name: 'Open Lab',
+            models: [
+              {
+                modelId: 'm1',
+                name: 'Sprout',
+                thinkingLevels: ['low', 'high'],
+                defaultThinkingLevel: 'low',
+              },
+            ],
+          },
+        ],
+        defaultModel: {
+          providerId: 'p1',
+          modelId: 'm1',
+          thinkingLevel: 'low',
+        },
+      },
+    );
+    const app = await open('./main.tsx', {
+      platform: 'macos',
+      width: 1100,
+      height: 760,
+      network: server.network,
+      host: host(),
+    });
+    await app.press('text:Seed swap');
+    // The model's default, as the Web's picker shows it.
+    await app.waitFor('label:Sprout · Low');
+    await app.type('label:Message', 'One');
+    await app.waitUntil(() => app.enabled('label:Send'));
+    await app.press('label:Send');
+    await app.waitUntil(() => runStarts(app).length === 1);
+    expect(runStarts(app)[0]).toMatchObject({
+      providerId: 'p1',
+      modelId: 'm1',
+    });
+    expect('thinkingLevel' in runStarts(app)[0]).toBe(false);
+  });
+
+test('a message that only mentions an App is not sent, nor saved in the tray', async () => {
+  const chat = {
+    ...quietChat(),
+    providerId: 'p1',
+    modelId: 'm1',
+    pending: {
+      messages: [
+        {
+          ...waiting('p1', '@Seed Shelf'),
+          content: [
+            { type: 'app', id: 'app1', name: 'Seed Shelf', slug: 'seeds' },
+          ],
+        },
+      ],
+    },
+  };
+  const server = chatServer(
+    chat,
+    { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+    {
+      [LIST_APPS]: () => ({ body: APPS }),
+      'POST /api/agent/runs': () => ({
+        body: { runId: 'r2', startedAt: at(6), userTurn: 1 },
+      }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.type('label:Message', '@water');
+  await app.waitFor('text:Watering plan');
+  await app.submit('label:Message');
+  expect(app.value('label:Message')).toBe('@Watering plan ');
+  expect(app.enabled('label:Send')).toBe(false);
+  await app.submit('label:Message');
+  await app.type('label:Message', 'today');
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length > 0);
+  expect(runStarts(app).map((start) => start.content)).toEqual([
+    [
+      { type: 'app', id: 'app2', name: 'Watering plan', slug: 'watering' },
+      { type: 'text', text: ' today' },
+    ],
+  ]);
+  await app.press('label:Message actions');
+  await app.press('text:Edit message');
+  expect(app.value('label:Message text')).toBe('@Seed Shelf');
+  expect(app.enabled('label:Save')).toBe(false);
+  await app.type('label:Message text', ' now');
+  expect(app.enabled('label:Save')).toBe(true);
+});
+
+test('after a refused level the picker shows the level the chat will run with', async () => {
+  const chat = {
+    ...quietChat(),
+    providerId: 'p1',
+    modelId: 'm1',
+    thinkingLevel: 'high',
+  };
+  const server = chatServer(
+    chat,
+    {},
+    {
+      'POST /api/agent/runs': () => ({
+        status: 400,
+        headers: { 'hatch-error-code': 'agent.thinkingLevelUnsupported' },
+        body: 'No such level.',
+      }),
+    },
+    {
+      providers: [
+        {
+          id: 'p1',
+          name: 'Open Lab',
+          models: [
+            {
+              modelId: 'm1',
+              name: 'Sprout',
+              thinkingLevels: ['low', 'high', 'max'],
+              defaultThinkingLevel: 'low',
+            },
+          ],
+        },
+      ],
+      defaultModel: { providerId: 'p1', modelId: 'm1' },
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('label:Sprout · High');
+  await app.press('label:Sprout · High');
+  await app.press('label:Thinking, High');
+  await app.press('label:Max');
+  await app.waitFor('label:Sprout · Max');
+  await app.type('label:Message', 'One');
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await app.waitUntil(() => !app.shows('label:Sprout · Max'));
+  // The next message names no level, so the chat's own applies.
+  expect(app.shows('label:Sprout · High')).toBe(true);
+  await app.waitUntil(() => app.enabled('label:Send'));
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length === 2);
+  expect('thinkingLevel' in runStarts(app)[1]).toBe(false);
+});
+
+test('a message sent again is the same one after its App was renamed', async () => {
+  const chat = { ...quietChat(), providerId: 'p1', modelId: 'm1' };
+  let slug = 'watering';
+  const server = chatServer(
+    chat,
+    {},
+    {
+      [LIST_APPS]: () => ({
+        body: { resources: [{ id: 'app2', slug, name: 'Watering plan' }] },
+      }),
+      'POST /api/agent/runs': () => ({
+        status: 400,
+        body: { code: 'invalid_argument' },
+      }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.type('label:Message', '@water');
+  await app.waitFor('text:Watering plan');
+  await app.submit('label:Message');
+  await app.type('label:Message', 'today');
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await app.waitUntil(() => app.enabled('label:Send'));
+  // Looking an App up reads the list again, with the new address.
+  slug = 'irrigation';
+  await app.type('label:Message', ' @');
+  await app.waitFor('text:/irrigation');
+  await app.keyboard.press('backspace');
+  await app.keyboard.press('backspace');
+  expect(app.value('label:Message')).toBe('@Watering plan today');
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length === 2);
+  expect(runStarts(app)[1]).toEqual(runStarts(app)[0]);
+});

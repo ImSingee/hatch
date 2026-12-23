@@ -127,7 +127,7 @@ a pattern page or a `NavStack`.
 
 - Text follows the size the user set in the system, up to about three times
   the usual on iOS. The components grow with it: a button takes up to three
-  lines, a `ListItem`'s value goes under its title, a `Composer`'s tools go
+  lines, a `ListItem`'s value goes under its title, a `Composer`'s buttons go
   under its field. The labels of a bottom tab bar and a pushed page's title
   keep their size.
 - Give a `Text` beside something else `lines`, so that it gives way instead
@@ -146,6 +146,10 @@ a pattern page or a `NavStack`.
 - `Composer` sends on Return on the desktops and with its button on touch
   screens; it never sends a composition in progress. Return `false` (or a
   promise of it) from `onSend` to keep the draft when sending fails.
+- For things a message can point at (records, people), give `Composer` its
+  `mentions`: typing `@` lists them, and `onSend` gets the place of each one
+  picked beside the text. Store them with the message, and pass them to
+  `ChatMessage`'s `mentions` so they stand out.
 - A list of conversations marks a running or unread one with `ListItem`'s
   `status`, offers Archive and Delete as `swipeActions` (a context menu on
   the desktops), and loads older ones with `List`'s `onEndReached`.
@@ -981,35 +985,37 @@ The messages of a conversation, filling the space it is given and scrolling on i
 
 One message of a conversation. The user's sits at the end in an accent bubble; the Agent's reply fills the column as Markdown, as it streams in.
 
-| Prop              | Type                    | Description                                                                                                           |
-| ----------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `role` (required) | `'user' \| 'agent'`     | Who wrote it: the user's own message, or the Agent's reply.                                                           |
-| `text` (required) | `string`                | The message: the user's as plain text, the Agent's as Markdown.                                                       |
-| `streaming`       | `boolean`               | The reply is still arriving: Markdown its end leaves open shows as if closed, and a caret marks where the text grows. |
-| `children`        | `JSX.Element`           | Content under the text: attachments, an `AskCard`, a card.                                                            |
-| `meta`            | `string`                | A short line under the message: its time, "Sending…", "Stopped".                                                      |
-| `onLinkPress`     | `(url: string) => void` | A link in the Agent's reply was pressed.                                                                              |
+| Prop              | Type                         | Description                                                                                                           |
+| ----------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `role` (required) | `'user' \| 'agent'`          | Who wrote it: the user's own message, or the Agent's reply.                                                           |
+| `text` (required) | `string`                     | The message: the user's as plain text, the Agent's as Markdown.                                                       |
+| `mentions`        | `readonly ComposerMention[]` | The mentions in the user's text, as `Composer` sent them: they stand out from the words around them.                  |
+| `streaming`       | `boolean`                    | The reply is still arriving: Markdown its end leaves open shows as if closed, and a caret marks where the text grows. |
+| `children`        | `JSX.Element`                | Content under the text: attachments, an `AskCard`, a card.                                                            |
+| `meta`            | `string`                     | A short line under the message: its time, "Sending…", "Stopped".                                                      |
+| `onLinkPress`     | `(url: string) => void`      | A link in the Agent's reply was pressed.                                                                              |
 
 #### Composer
 
 The field a message is written in, with its send and stop button. It starts one line tall and grows with the text. On the web and the desktops Return sends and Shift+Return starts a new line; on touch screens Return starts a new line and the send button sends. A Return never sends while an input method composes, nor the Return that picks its candidate (pinyin, kana). On Android, whose keyboards compose the word being typed, the send button ends the composition and sends the text as shown, in a browser on an Android device too; on iOS and the desktops it waits for the composition to end (`compositionHoldsSend`).
 
-| Prop                 | Type                                                            | Description                                                                                                                                                                                                                                                                                      |
-| -------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `label` (required)   | `string`                                                        | What screen readers call the field: "Message". It shows no label.                                                                                                                                                                                                                                |
-| `placeholder`        | `string`                                                        | "Ask anything", "Reply to the Agent".                                                                                                                                                                                                                                                            |
-| `value`              | `string`                                                        | The text, when the App controls it (a draft kept across screens).                                                                                                                                                                                                                                |
-| `onChange`           | `(value: string) => void`                                       | Called with the new value as the user changes it.                                                                                                                                                                                                                                                |
-| `onSend` (required)  | `(text: string) => boolean \| void \| Promise<boolean \| void>` | Send the message. The text comes trimmed. The field empties once it returns, unless it returns `false`; a promise keeps the text, and the send button busy, until it settles, then takes the sent text out of the field unless it gives `false` or rejects: what the user typed meanwhile stays. |
-| `running`            | `boolean`                                                       | The Agent is answering: the send button becomes a stop button.                                                                                                                                                                                                                                   |
-| `onStop`             | `() => void`                                                    | Stop the answer. Without it, the composer only waits while running.                                                                                                                                                                                                                              |
-| `sendWhileRunning`   | `boolean`                                                       | A message can be sent while the Agent answers (it waits its turn): the stop and send buttons show side by side.                                                                                                                                                                                  |
-| `attachments`        | `readonly Attachment[]`                                         | Attachments of the message, shown above the text. A message waits while one uploads or has failed.                                                                                                                                                                                               |
-| `onRemoveAttachment` | `(id: string) => void`                                          | Adds a remove button to each attachment: the App drops it from `attachments`.                                                                                                                                                                                                                    |
-| `onAttach`           | `() => void`                                                    | Adds an attach button: open the App's file or photo picker.                                                                                                                                                                                                                                      |
-| `tools`              | `JSX.Element`                                                   | Controls of the App's beside the text: a model picker, a mode. Small buttons and selects; on iOS and Android they sit in the capsule.                                                                                                                                                            |
-| `disabled`           | `boolean`                                                       | Turns it off: it shows dimmed and takes no input.                                                                                                                                                                                                                                                |
-| `labels`             | `ComposerLabels`                                                | The built-in button names, in the App's language.                                                                                                                                                                                                                                                |
+| Prop                 | Type                                                                                                                                                                 | Description                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label` (required)   | `string`                                                                                                                                                             | What screen readers call the field: "Message". It shows no label.                                                                                                                                                                                                                                                                                                                                                                     |
+| `placeholder`        | `string`                                                                                                                                                             | "Ask anything", "Reply to the Agent".                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `value`              | `string`                                                                                                                                                             | The text, when the App controls it (a draft kept across screens).                                                                                                                                                                                                                                                                                                                                                                     |
+| `onChange`           | `(value: string) => void`                                                                                                                                            | Called with the new value as the user changes it.                                                                                                                                                                                                                                                                                                                                                                                     |
+| `onSend` (required)  | `((text: string) => boolean \| void \| Promise<boolean \| void>) \| (( text: string, mentions: ComposerMention[], ) => boolean \| void \| Promise<boolean \| void>)` | Send the message. The text comes trimmed. The field empties once it returns, unless it returns `false`; a promise keeps the text, and the send button busy, until it settles, then takes the sent text out of the field unless it gives `false` or rejects: what the user typed meanwhile stays. With `mentions`, the second argument has the places of the text that mention something, in order: `@` and the name, from `start` on. |
+| `running`            | `boolean`                                                                                                                                                            | The Agent is answering: the send button becomes a stop button.                                                                                                                                                                                                                                                                                                                                                                        |
+| `onStop`             | `() => void`                                                                                                                                                         | Stop the answer. Without it, the composer only waits while running.                                                                                                                                                                                                                                                                                                                                                                   |
+| `sendWhileRunning`   | `boolean`                                                                                                                                                            | A message can be sent while the Agent answers (it waits its turn): the stop and send buttons show side by side.                                                                                                                                                                                                                                                                                                                       |
+| `attachments`        | `readonly Attachment[]`                                                                                                                                              | Attachments of the message, shown above the text. A message waits while one uploads or has failed.                                                                                                                                                                                                                                                                                                                                    |
+| `onRemoveAttachment` | `(id: string) => void`                                                                                                                                               | Adds a remove button to each attachment: the App drops it from `attachments`.                                                                                                                                                                                                                                                                                                                                                         |
+| `onAttach`           | `() => void`                                                                                                                                                         | Adds an attach button: open the App's file or photo picker.                                                                                                                                                                                                                                                                                                                                                                           |
+| `tools`              | `JSX.Element`                                                                                                                                                        | Controls of the App's beside the text: a model picker, a mode. Small buttons and selects. They sit in a row under the text.                                                                                                                                                                                                                                                                                                           |
+| `mentions`           | `ComposerMentions`                                                                                                                                                   | Typing `@` offers these to mention.                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `disabled`           | `boolean`                                                                                                                                                            | Turns it off: it shows dimmed and takes no input.                                                                                                                                                                                                                                                                                                                                                                                     |
+| `labels`             | `ComposerLabels`                                                                                                                                                     | The built-in button names, in the App's language.                                                                                                                                                                                                                                                                                                                                                                                     |
 
 #### AttachmentStrip
 
@@ -1271,7 +1277,7 @@ A notification's reply form as a card of questions: answered with the form's own
 
 Compiles card markup or a tree as the platform does: the tree and its form, or the problems that make it unusable (`line:column` for markup, a path for a tree).
 
-`Card.compileCard(source: string | ContentNode): | { ok: true; content: ContentNode; reply: CompiledCard['reply'] } | { ok: false; issues: ContentIssue[] }`
+`Card.compileCard(source: string | ContentNode): { ok: true; content: ContentNode; reply: CompiledCard['reply'] } | { ok: false; issues: ContentIssue[] }`
 
 #### Card layout
 
@@ -1759,16 +1765,54 @@ One option of a `RadioGroup`.
 
 #### MenuEntry
 
-One entry of a `Menu`. Or `'separator'`.
+One entry of a `Menu`: an action or an option (`onSelect`), or a menu of its own (`items`). Or `'separator'`.
 
-| Field                 | Type         | Description                                                       |
-| --------------------- | ------------ | ----------------------------------------------------------------- |
-| `label` (required)    | `string`     | What it is, in sentence case; screen readers read it as its name. |
-| `onSelect` (required) | `() => void` |                                                                   |
-| `icon`                | `IconData`   | An icon: one of the `Icon…` constants.                            |
-| `destructive`         | `boolean`    | Draws the item in red: for deleting and leaving.                  |
-| `disabled`            | `boolean`    | Turns it off: it shows dimmed and takes no input.                 |
-| `checked`             | `boolean`    | A check mark: the item is an option that is on.                   |
+| Field              | Type                   | Description                                                                                                                                               |
+| ------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label` (required) | `string`               | What it is, in sentence case; screen readers read it as its name.                                                                                         |
+| `onSelect`         | `() => void`           |                                                                                                                                                           |
+| `icon`             | `IconData`             | An icon: one of the `Icon…` constants.                                                                                                                    |
+| `destructive`      | `boolean`              | Draws the item in red: for deleting and leaving.                                                                                                          |
+| `disabled`         | `boolean`              | Turns it off: it shows dimmed and takes no input.                                                                                                         |
+| `checked`          | `boolean`              | A check mark: the item is an option that is on.                                                                                                           |
+| `note`             | `string`               | A word at the item's end, quieter than its label: "Default".                                                                                              |
+| `items`            | `readonly MenuEntry[]` | In place of `onSelect`: the entries this one opens, beside it on the desktops, in place of the others on a phone. Its `note` can say which of them is on. |
+
+#### ComposerMentions
+
+What `@` offers in a `Composer`, and the mentions its text holds.
+
+| Field                | Type                                                                                       | Description                                                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `options` (required) | `readonly MentionOption[]`                                                                 | What can be mentioned, in the order to show it. The list shows those whose name or detail holds what follows the `@`.                |
+| `state`              | `'ready' \| 'loading' \| 'failed'`                                                         | The options are still loading, or could not be read: the list says so. A message waits while its mention is looked up and they load. |
+| `value`              | `readonly ComposerMention[]`                                                               | The mentions of the text, when the App controls it (`value`).                                                                        |
+| `onChange`           | `(mentions: ComposerMention[]) => void`                                                    | Called with the new value as the user changes it.                                                                                    |
+| `onOpen`             | `() => void`                                                                               | The list opened: a time to read the options again.                                                                                   |
+| `max`                | `number`                                                                                   | The most one message can mention: `@` offers nothing after that.                                                                     |
+| `needsText`          | `boolean`                                                                                  | A message needs words besides its mentions, or an attachment, to be sent.                                                            |
+| `labels`             | `{ list?: string; loading?: string; failed?: string; empty?: string; noMatches?: string }` | What the list is of and what it says, in the App's language.                                                                         |
+
+#### MentionOption
+
+Something a message can mention.
+
+| Field             | Type     | Description                                                                 |
+| ----------------- | -------- | --------------------------------------------------------------------------- |
+| `id` (required)   | `string` | The App's id of it.                                                         |
+| `name` (required) | `string` | What the message shows after the `@`.                                       |
+| `detail`          | `string` | A short line under the name, which the search looks at too: a path, a role. |
+| `src`             | `string` | Its picture; a monogram of the name without one.                            |
+
+#### ComposerMention
+
+A mention in a composer's text: `@` and the name, from `start` on.
+
+| Field              | Type     | Description |
+| ------------------ | -------- | ----------- |
+| `id` (required)    | `string` |             |
+| `name` (required)  | `string` |             |
+| `start` (required) | `number` |             |
 
 #### DataTableColumn
 

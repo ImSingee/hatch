@@ -70,6 +70,7 @@ import { Notifications } from './Notifications';
 import { createNotifications } from './notifications-state';
 import { createPages } from './pages-state';
 import { WebPage } from './WebPage';
+import { createMentionApps } from './mentions-state';
 import { createModels, pickedModelKey } from './models-state';
 
 type State =
@@ -156,7 +157,9 @@ function Signed(props: {
       instance,
       pickedModelKey(session.origin, session.user.id),
     ),
+    mentionApps: createMentionApps(instance),
   };
+  cleanup(ctx.mentionApps.dispose);
   // Answers record where they were given.
   const notifications = createNotifications(
     ctx,

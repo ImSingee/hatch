@@ -6,14 +6,32 @@
 import { Storage, signal, untracked } from 'nsh';
 import type { Instance } from '../core/instance';
 import { sharedWhileRunning } from '../core/promises';
-import type { ModelCatalog, ModelSelection } from '../core/types';
-import { record } from '../core/types';
+import type {
+  ModelCatalog,
+  ModelChoice,
+  ModelSelection,
+  ThinkingLevel,
+} from '../core/types';
+import { offered, readThinkingLevel, record } from '../core/types';
 
 export const sameModel = (
-  a: ModelSelection | null | undefined,
-  b: ModelSelection | null | undefined,
+  a: ModelSelection | ModelChoice | null | undefined,
+  b: ModelSelection | ModelChoice | null | undefined,
 ) =>
   Boolean(a && b && a.providerId === b.providerId && a.modelId === b.modelId);
+
+/** The level a message runs with: the chosen one while its model offers it,
+ * else the model's default, as on the Web (`resolveEffectiveModel`); `null`
+ * for a model that does not reason. */
+export function levelOf(
+  model: ModelChoice | undefined,
+  chosen: ThinkingLevel | null | undefined,
+): ThinkingLevel | null {
+  if (!model) return null;
+  return chosen && model.thinkingLevels.includes(chosen)
+    ? chosen
+    : model.defaultThinkingLevel;
+}
 
 /** Where the picked model is kept: per instance and user. */
 export function pickedModelKey(origin: string, userId: string): string {
@@ -25,13 +43,19 @@ export function readPickedModel(text: string | null): ModelSelection | null {
   if (!text) return null;
   try {
     const value: unknown = JSON.parse(text);
-    return record(value) &&
-      typeof value.providerId === 'string' &&
-      typeof value.modelId === 'string' &&
-      value.providerId &&
-      value.modelId
-      ? { providerId: value.providerId, modelId: value.modelId }
-      : null;
+    if (
+      !record(value) ||
+      typeof value.providerId !== 'string' ||
+      typeof value.modelId !== 'string' ||
+      !value.providerId ||
+      !value.modelId
+    )
+      return null;
+    const { providerId, modelId } = value;
+    const thinkingLevel = readThinkingLevel(value.thinkingLevel);
+    return thinkingLevel
+      ? { providerId, modelId, thinkingLevel }
+      : { providerId, modelId };
   } catch {
     return null;
   }
@@ -69,7 +93,7 @@ export function createModels(instance: Instance, storageKey: string) {
       const remembered = untracked(picked);
       return remembered &&
         current.models.some((model) => sameModel(model, remembered))
-        ? remembered
+        ? offered(remembered, current.models)
         : current.defaultModel;
     },
     /** The user picked a model: new chats start with it. */

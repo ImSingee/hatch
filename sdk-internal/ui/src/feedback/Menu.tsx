@@ -1,8 +1,9 @@
 import { Text, View } from 'nsh';
 import type { JSX } from 'nsh';
-import { Menu as BaseMenu, MenuItem, MenuSeparator } from 'nsh/base';
+import { Menu as BaseMenu, MenuItem, MenuSeparator, Submenu } from 'nsh/base';
 import { Each } from '../core/control';
 import { byLook, look, mobileLook, touch } from '../core/env';
+import { label } from '../core/labels';
 import {
   BACKDROP,
   FOCUS_RING,
@@ -16,10 +17,17 @@ import {
 import type { GlyphColor } from '../icons/Icon';
 import type { IconData } from '../core/types';
 import { Glyph } from '../icons/Icon';
-import { IconCheck, IconChevronDown, IconDots } from '../icons/icons.gen';
+import {
+  IconCheck,
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
+  IconDots,
+} from '../icons/icons.gen';
 import { TooltipBubble } from './Tooltip';
 
-/** One entry of a `Menu`. */
+/** One entry of a `Menu`: an action or an option (`onSelect`), or a menu of
+ * its own (`items`). */
 export type MenuEntry =
   | {
       label: string;
@@ -30,6 +38,18 @@ export type MenuEntry =
       disabled?: boolean;
       /** A check mark: the item is an option that is on. */
       checked?: boolean;
+      /** A word at the item's end, quieter than its label: "Default". */
+      note?: string;
+    }
+  | {
+      label: string;
+      /** In place of `onSelect`: the entries this one opens, beside it on
+       * the desktops, in place of the others on a phone. Its `note` can say
+       * which of them is on. */
+      items: readonly MenuEntry[];
+      icon?: IconData;
+      disabled?: boolean;
+      note?: string;
     }
   | 'separator';
 
@@ -148,12 +168,13 @@ export function MenuEntries(props: {
         if (item === 'separator') {
           return <MenuSeparator class="mx-1 my-1 h-px bg-hairline" />;
         }
+        if ('items' in item) return <SubmenuEntry entry={item} />;
         return (
           <MenuItem
             onSelect={item.onSelect}
             disabled={item.disabled}
             checked={item.checked ?? null}
-            accessibilityLabel={item.label}
+            accessibilityLabel={spoken(item)}
             class={POPUP_ITEM}
           >
             {/* iOS puts a menu item's icon at its end. */}
@@ -169,6 +190,7 @@ export function MenuEntries(props: {
             >
               {item.label}
             </Text>
+            <Note text={item.note} />
             {item.icon && look === 'ios' ? (
               <Glyph
                 icon={item.icon}
@@ -183,5 +205,61 @@ export function MenuEntries(props: {
         );
       }}
     </Each>
+  );
+}
+
+/** An entry's name for screen readers: its label, and its note. */
+const spoken = (entry: { label: string; note?: string }) =>
+  entry.note ? `${entry.label}, ${entry.note}` : entry.label;
+
+function Note(props: { text?: string }): JSX.Element {
+  return props.text ? (
+    <Text class={`shrink-0 ${POPUP_ITEM_TEXT} text-muted-foreground`}>
+      {props.text}
+    </Text>
+  ) : null;
+}
+
+/** An entry that opens a menu of its own. */
+function SubmenuEntry(props: {
+  entry: Extract<MenuEntry, { items: readonly MenuEntry[] }>;
+}): JSX.Element {
+  const { entry } = props;
+  return (
+    <Submenu
+      offset={2}
+      disabled={entry.disabled}
+      trigger={
+        <MenuItem
+          disabled={entry.disabled}
+          accessibilityLabel={spoken(entry)}
+          class={POPUP_ITEM}
+        >
+          {entry.icon ? (
+            <Glyph icon={entry.icon} size="md" color="muted-foreground" />
+          ) : null}
+          <Text class={`flex-1 ${POPUP_ITEM_TEXT} text-popover-foreground`}>
+            {entry.label}
+          </Text>
+          <Note text={entry.note} />
+          <Glyph icon={IconChevronRight} size="md" color="muted-foreground" />
+        </MenuItem>
+      }
+      // A phone's sheet: the way back to the entries around it.
+      back={
+        <View
+          class={POPUP_ITEM}
+          accessible
+          accessibilityLabel={`${label('back')}, ${entry.label}`}
+        >
+          <Glyph icon={IconChevronLeft} size="md" color="muted-foreground" />
+          <Text class={`flex-1 ${POPUP_ITEM_TEXT} text-muted-foreground`}>
+            {entry.label}
+          </Text>
+        </View>
+      }
+    >
+      <MenuEntries items={entry.items} />
+    </Submenu>
   );
 }

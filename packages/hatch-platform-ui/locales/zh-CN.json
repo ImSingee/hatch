@@ -133,6 +133,25 @@
     "placeholderRunning": "Agent 工作时也可以发消息",
     "model": "模型",
     "modelChoice": "%{provider} · %{model}",
+    "modelWithLevel": "%{model} · %{level}",
+    "thinkingLevel": "思考强度",
+    "levelDefault": "默认",
+    "level": {
+      "off": "关闭",
+      "minimal": "极低",
+      "low": "低",
+      "medium": "中",
+      "high": "高",
+      "xhigh": "超高",
+      "max": "最高"
+    },
+    "mention": {
+      "label": "App",
+      "loading": "正在加载 App…",
+      "failed": "无法加载 App",
+      "empty": "还没有 App",
+      "noMatches": "没有匹配的 App"
+    },
     "pending": {
       "paused": "上一条回复已停止，这些消息已暂停，恢复后才会发送。",
       "resume": "恢复",
@@ -223,6 +242,7 @@
     "ambiguous": "消息可能已经发出。再次发送前请先查看对话。",
     "noModel": "实例上还没有配置模型。请在网页的设置中添加。",
     "modelUnavailable": "这条消息所用的模型已不可用。请换一个模型，或再次发送以改用对话的模型或实例的默认模型。",
+    "levelUnavailable": "该模型不再提供这条消息所用的思考强度。可再次发送以改用默认强度，或换一个强度。",
     "notFound": "此对话已不存在。",
     "conflict": "对话在此期间有变化，请查看后再试。",
     "linkNotOpened": "这台设备上没有应用能打开这个链接。",

@@ -13,7 +13,11 @@ import {
 } from '../app/core/stream';
 import type { AgentStreamEvent, StreamState } from '../app/core/stream';
 import { liveItems, replySaved, storedItems } from '../app/core/transcript';
-import { readSessionDetail, readSessionPage } from '../app/core/types';
+import {
+  readSessionDetail,
+  readSessionPage,
+  withoutRefusedLevel,
+} from '../app/core/types';
 import type { JsonValue } from '../app/core/types';
 import { UiError } from '../app/core/errors';
 import { formatAttachmentPrompt } from '../../../src/agent/attachments';
@@ -296,7 +300,7 @@ describe('stored transcript', () => {
       content: [{ type: 'text', text: 'stored' }],
       composerContent: [
         { type: 'text', text: 'Change ' },
-        { type: 'mention', id: 'app1', name: 'Trips' },
+        { type: 'app', id: 'app1', name: 'Trips', slug: 'trips' },
       ],
     },
   ];
@@ -307,6 +311,7 @@ describe('stored transcript', () => {
         kind: 'user',
         key: 'm:user/0',
         text: 'Plan a trip planner',
+        mentions: [],
         files: [{ id: NOTES.id, name: 'notes.txt' }],
         images: 0,
       },
@@ -348,6 +353,7 @@ describe('stored transcript', () => {
         kind: 'user',
         key: 'm:user/5',
         text: 'Change @Trips',
+        mentions: [{ id: 'app1', name: 'Trips', slug: 'trips', start: 7 }],
         files: [],
         images: 0,
       },
@@ -479,6 +485,7 @@ describe('instance answers', () => {
       title: 'Trip planner',
       providerId: null,
       modelId: null,
+      thinkingLevel: null,
       updatedAt: '2026-12-07T05:57:44.940Z',
       messages: [],
       activeRun: null,
@@ -524,7 +531,7 @@ describe('instance answers', () => {
             id: 'p1',
             mode: 'queue',
             status: 'pending',
-            plainText: true,
+            content: [{ type: 'text', text: 'Water them.' }],
             text: '',
             images: 0,
             files: [],
@@ -533,7 +540,6 @@ describe('instance answers', () => {
             id: 'p2',
             mode: 'steer',
             status: 'sending',
-            plainText: false,
             text: 'Label them.',
             images: 1,
             files: ['jars.csv'],
@@ -650,4 +656,15 @@ describe('a run that ends', () => {
     ]);
     expect(state.blocks).toEqual([{ kind: 'compact', status: 'failed' }]);
   });
+});
+
+it('drops the level the instance refused, not one picked since', () => {
+  const model = { providerId: 'p1', modelId: 'm1' };
+  const refused = { ...model, thinkingLevel: 'max' as const };
+  expect(withoutRefusedLevel(refused, refused)).toEqual(model);
+  const since = { ...model, thinkingLevel: 'low' as const };
+  expect(withoutRefusedLevel(since, refused)).toEqual(since);
+  const other = { ...refused, modelId: 'm2' };
+  expect(withoutRefusedLevel(other, refused)).toEqual(other);
+  expect(withoutRefusedLevel(null, refused)).toBeNull();
 });

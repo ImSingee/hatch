@@ -2,7 +2,7 @@
  * The chat components on invented sample content: a list of conversations
  * (status dots, swipe actions on touch screens, a context menu, paging) and
  * a conversation that fills its pane, with a streaming reply, an ask card
- * and a composer with attachments.
+ * and a composer with attachments and mentions.
  */
 import {
   AskCard,
@@ -22,6 +22,8 @@ import type {
   AskDraft,
   AskQuestion,
   Attachment,
+  ComposerMention,
+  MentionOption,
   Tone,
 } from '@hatch/ui';
 
@@ -75,7 +77,15 @@ type Message = {
   text?: string;
   meta?: string;
   streaming?: boolean;
+  mentions?: readonly ComposerMention[];
 };
+
+/** What a message can mention after an `@`. */
+const BEDS: MentionOption[] = [
+  { id: 'north', name: 'North bed', detail: 'Beans, peas' },
+  { id: 'south', name: 'South bed', detail: 'Onions, leeks' },
+  { id: 'pots', name: 'Patio pots', detail: 'Herbs' },
+];
 
 const QUESTIONS: AskQuestion[] = [
   {
@@ -199,6 +209,7 @@ function Conversation(props: { conversation: () => Session }) {
             <ChatMessage
               role={kind === 'user' ? 'user' : 'agent'}
               text={message().text ?? ''}
+              mentions={message().mentions}
               meta={message().meta}
               streaming={message().streaming}
             />
@@ -221,13 +232,15 @@ function Conversation(props: { conversation: () => Session }) {
             { id: `new-${added()}`, name: 'notes.txt', detail: '4 KB' },
           ]);
         }}
-        onSend={(text) => {
+        mentions={{ options: BEDS }}
+        onSend={(text, mentions) => {
           messages.set([
             ...messages(),
             {
               id: `m${messages().length + 1}`,
               kind: 'user',
               text: text || 'Attachments',
+              mentions,
             },
           ]);
           attachments.set([]);
