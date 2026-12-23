@@ -14,15 +14,8 @@ import {
 } from '../../../packages/hatch-design-tokens/src';
 import { applyAccent } from './accent-store';
 import { DEFAULT_ACCENT, isAccentName, type AccentName } from './accents';
+import { THEME_STORAGE_KEY, type WebThemeState } from './theme-cache';
 
-export type WebThemeState = {
-  /** null: the theme shows its own primary. */
-  accent: AccentName | null;
-  /** The active theme, with the accent applied. */
-  theme: ResolvedTheme;
-};
-
-const STORAGE_KEY = 'hatch.theme.v2';
 const BOOT_STYLE_ID = 'hatch-theme-boot';
 
 const BUILT_IN: WebThemeState = { accent: null, theme: BUILT_IN_THEME };
@@ -50,7 +43,7 @@ function read(): WebThemeState {
   if (current === undefined) {
     let stored: string | null = null;
     try {
-      stored = localStorage.getItem(STORAGE_KEY);
+      stored = localStorage.getItem(THEME_STORAGE_KEY);
     } catch {
       // Storage can be blocked; the built-in theme applies until the fetch.
     }
@@ -69,7 +62,7 @@ export function applyThemeState(next: WebThemeState): void {
   // Native App players and older pages read the accent name on its own.
   applyAccent(next.accent ?? DEFAULT_ACCENT);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Not remembered; the next load starts from the built-in theme.
   }
@@ -126,7 +119,7 @@ export function applyDocumentTheme(theme: ResolvedTheme): void {
  * theme's ground and colour scheme, so a dark theme never flashes light.
  * Anything unreadable leaves the built-in light ground.
  */
-export const THEME_BOOT_SCRIPT = `try{var r=JSON.parse(localStorage.getItem(${JSON.stringify(STORAGE_KEY)})).theme;var b=String(r.colors.background);if(/^#[0-9A-Fa-f]{6}$/.test(b)&&(r.appearance==='light'||r.appearance==='dark')){var e=document.documentElement;e.dataset.mantineColorScheme=r.appearance;var s=document.createElement('style');s.id=${JSON.stringify(BOOT_STYLE_ID)};s.textContent=':root{background-color:'+b+';color-scheme:'+r.appearance+'}body{background-color:'+b+'}';document.head.appendChild(s);var m=document.createElement('meta');m.name='theme-color';m.content=b;document.head.appendChild(m)}}catch(x){}`;
+export const THEME_BOOT_SCRIPT = `try{var r=JSON.parse(localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)})).theme;var b=String(r.colors.background);if(/^#[0-9A-Fa-f]{6}$/.test(b)&&(r.appearance==='light'||r.appearance==='dark')){var e=document.documentElement;e.dataset.mantineColorScheme=r.appearance;var s=document.createElement('style');s.id=${JSON.stringify(BOOT_STYLE_ID)};s.textContent=':root{background-color:'+b+';color-scheme:'+r.appearance+'}body{background-color:'+b+'}';document.head.appendChild(s);var m=document.createElement('meta');m.name='theme-color';m.content=b;document.head.appendChild(m)}}catch(x){}`;
 
 /** A short, stable fingerprint of a resolved theme (FNV-1a over its JSON). */
 function themeKeyOf(theme: ResolvedTheme): string {

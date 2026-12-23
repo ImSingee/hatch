@@ -46,7 +46,11 @@ Validate both returned URLs against the connected instance origin and their
 fixed paths before opening the WebView. Let the consumer set the HttpOnly cookie
 and follow its `303` redirect to `completionUrl`. The fixed completion page
 returns `200` only for a live browser Cookie; a Bearer header alone cannot finish
-this step. It contains no credentials, resource data, or JavaScript.
+this step. It contains no credentials or resource data. Its one script, which
+its Content Security Policy names by a nonce, keeps the user's theme in the
+WebView's `localStorage` (`hatch.theme.v2`), where the Web UI looks for the
+theme it drew last: a WebView with a new store draws its first page in the
+user's theme, not in the built-in one. The page works without it.
 
 After observing the successful completion navigation, replace the POST source
 with a GET navigation to the client's desired same-instance page, using the

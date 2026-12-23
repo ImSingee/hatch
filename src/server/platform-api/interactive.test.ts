@@ -17,6 +17,7 @@ import { execFile } from 'node:child_process';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
 import {
   afterAll,
   beforeAll,
@@ -28,6 +29,7 @@ import {
 } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { LATEST_APP_COMPATIBILITY_VERSION } from '~/app-compatibility';
+import { THEME_STORAGE_KEY } from '~/ui/theme/theme-cache';
 import { cliClient } from '../../../packages/hatch-cli/src/client';
 
 const fixture = vi.hoisted(() => ({
@@ -59,6 +61,8 @@ const { handlePlatformApiRequest } = await import('./http');
 const { createHandoff, handleHandoffRequest, handleHandoffCompletion } =
   await import('../handoffs');
 const { authenticateSessionRequest } = await import('../session-http-auth');
+const { createTheme, getTheme, updateTheme } =
+  await import('../theme-settings');
 const origin = 'https://hatch.example.test';
 let cookie = '';
 /** The user behind `cookie` and `token`. */
@@ -1468,6 +1472,46 @@ describe('resource-independent session handoff', () => {
         )
       ).status,
     ).toBe(403);
+  });
+
+  it("leaves the user's theme for the pages the WebView opens next", async () => {
+    const { theme: preset } = await getTheme(null);
+    const custom = await createTheme({
+      ...preset.theme.document,
+      name: '</script><script>x',
+    });
+    await updateTheme(sessionUserId, { theme: custom.id });
+    const issued = await handoff();
+    const consumed = await consume(issued.ticket);
+    const completed = await handleHandoffCompletion(
+      new Request(issued.completionUrl, {
+        headers: { cookie: cookies(consumed) },
+      }),
+    );
+    const scripts = [
+      ...(await completed.text()).matchAll(
+        /<script nonce="([^"]+)">(.*?)<\/script>/g,
+      ),
+    ];
+    expect(scripts).toHaveLength(1);
+    const [[, nonce, script]] = scripts;
+    expect(completed.headers.get('content-security-policy')).toContain(
+      `script-src 'nonce-${nonce}'`,
+    );
+    const stored = new Map<string, string>();
+    runInNewContext(script, {
+      localStorage: {
+        setItem: (key: string, value: string) => stored.set(key, value),
+      },
+    });
+    const { theme, resolved } = await getTheme(sessionUserId, {
+      resolve: true,
+    });
+    expect(JSON.parse(stored.get(THEME_STORAGE_KEY)!)).toEqual({
+      accent: theme.accent,
+      theme: resolved,
+    });
+    expect(resolved!.name).toBe('</script><script>x');
   });
 
   it('caps ticket lifetime at the original session expiry and rechecks that expiry', async () => {

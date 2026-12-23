@@ -588,6 +588,20 @@ fn a_web_app_stays_on_its_page() {
     });
 }
 
+/// What the view draws where its page has not drawn.
+fn ground(app: &WebApp) -> COREWEBVIEW2_COLOR {
+    let mut color = COREWEBVIEW2_COLOR::default();
+    let controller = app.view().unwrap().controller.clone();
+    // SAFETY: a WebView2 call on the live controller.
+    unsafe {
+        controller
+            .cast::<ICoreWebView2Controller2>()
+            .and_then(|view| view.DefaultBackgroundColor(&mut color))
+            .unwrap();
+    }
+    color
+}
+
 /// A page of the instance moves by its own routing, which loads nothing:
 /// what the platform UI has a screen for opens there, and the sign-in page
 /// ends the session.
@@ -610,6 +624,8 @@ fn a_page_of_the_instance_moves_between_pages() {
         let (app, outcome) = open(instance.page("/settings"));
         assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
         assert!(script(&app, "navigator.userAgent").ends_with(" HatchPage/1\""));
+        // Nothing white shows before the page's first frame.
+        assert_eq!(ground(&app).A, 0);
         script(&app, "history.pushState(0,'','/settings/users');0");
         // Another page takes this one's place, a new window's too.
         script(&app, "open('/executions');0");
@@ -641,6 +657,7 @@ fn a_page_of_the_instance_moves_between_pages() {
 
         let (app, _) = open(instance.start(""));
         assert!(!script(&app, "navigator.userAgent").contains("HatchPage"));
+        assert_eq!(ground(&app).A, 255);
     });
 }
 
