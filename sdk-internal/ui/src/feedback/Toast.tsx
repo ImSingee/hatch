@@ -219,7 +219,7 @@ function ToastCard(props: { entry: () => ToastEntry }): JSX.Element {
           onPress={() => runAction(props.entry().id)}
           disabled={value().action?.disabled}
           accessibilityLabel={value().action?.label ?? ''}
-          class={`h-10 -mr-2 items-center justify-center rounded-full px-3 active:opacity-70 disabled:opacity-40 ${FOCUS_RING}`}
+          class={`min-h-10 -mr-2 items-center justify-center rounded-full px-3 active:opacity-70 disabled:opacity-40 ${FOCUS_RING}`}
         >
           <Text class="text-m3-label-lg font-bold text-background">
             {value().action?.label ?? ''}

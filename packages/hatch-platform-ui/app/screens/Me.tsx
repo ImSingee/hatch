@@ -347,7 +347,7 @@ function Overview(props: {
             size="xl"
             decorative
           />
-          <Stack gap="xs">
+          <Stack gap="xs" grow>
             <Text size="lg" weight="strong">
               {account().name || t('me.unnamed')}
             </Text>

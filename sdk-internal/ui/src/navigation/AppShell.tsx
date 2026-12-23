@@ -7,13 +7,14 @@ import {
   SIDEBAR_MIN,
   byLook,
   currentPane,
-  topInset,
+  BottomCoveredContext,
+  pageInsets,
   look,
   touch,
 } from '../core/env';
 import { ShellScopeContext, firstSegment } from '../core/shell';
 import type { RoutePath, ShellScope } from '../core/shell';
-import { FOCUS_RING, FOCUS_RING_INSET } from '../core/styles';
+import { BAR_TEXT, FOCUS_RING, FOCUS_RING_INSET } from '../core/styles';
 import type { IconData } from '../core/types';
 import { Glyph } from '../icons/Icon';
 import type { GlyphColor, IconSize } from '../icons/Icon';
@@ -74,7 +75,7 @@ const WEB_SHELL: DeskShell = {
   title: 'text-control font-heading text-foreground truncate',
   list: 'px-2.5 py-1',
   rows: 'flex-col gap-0.5',
-  row: `group h-9 flex-row items-center gap-2.5 rounded-(--radius-md) px-2.5 disabled:opacity-50 pointer-coarse:h-11 ${FOCUS_RING}`,
+  row: `group min-h-9 flex-row items-center gap-2.5 rounded-(--radius-md) px-2.5 disabled:opacity-50 pointer-coarse:min-h-11 ${FOCUS_RING}`,
   rowSelected: 'bg-primary-tint',
   rowRest: 'hover:bg-surface-hover',
   rowGlyph: 'lg' as IconSize,
@@ -90,7 +91,7 @@ const WEB_SHELL: DeskShell = {
     'flex-row items-center gap-2 border-b border-hairline bg-surface-window px-3 py-2',
   topTabs: 'flex-row gap-1',
   topIndicator: 'inset-y-0 rounded-(--radius-md) bg-card shadow-card',
-  topTab: `group h-9 flex-row items-center gap-2 rounded-(--radius-md) px-3 disabled:opacity-50 ${FOCUS_RING}`,
+  topTab: `group min-h-9 flex-row items-center gap-2 rounded-(--radius-md) px-3 disabled:opacity-50 ${FOCUS_RING}`,
   topTabRest: 'hover:bg-surface-hover',
   topGlyph: 'md' as IconSize,
   topText:
@@ -110,7 +111,7 @@ const SHELL = byLook<DeskShell>({
     title: 'text-mac-body font-bold text-foreground truncate',
     list: 'px-2.5 pb-2',
     rows: 'flex-col gap-px',
-    row: `group h-7.5 flex-row items-center gap-2.5 rounded-(--radius-xs) px-2.5 disabled:opacity-50 ${FOCUS_RING}`,
+    row: `group min-h-7.5 flex-row items-center gap-2.5 rounded-(--radius-xs) px-2.5 disabled:opacity-50 ${FOCUS_RING}`,
     rowSelected: 'bg-surface-pressed',
     rowRest: 'hover:bg-surface-hover',
     rowGlyph: 'md' as IconSize,
@@ -125,7 +126,7 @@ const SHELL = byLook<DeskShell>({
       'flex-row items-center justify-center gap-2 border-b border-hairline bg-background px-3 py-2.5',
     topTabs: 'flex-row gap-0.5 rounded-(--radius-xs) bg-surface-sunken p-0.5',
     topIndicator: 'inset-y-0.5 rounded-(--radius-xs) bg-card shadow-card',
-    topTab: `group h-6 flex-row items-center gap-1.5 rounded-(--radius-xs) px-2.5 disabled:opacity-50 ${FOCUS_RING}`,
+    topTab: `group min-h-6 flex-row items-center gap-1.5 rounded-(--radius-xs) px-2.5 disabled:opacity-50 ${FOCUS_RING}`,
     topTabRest: 'active:bg-surface-pressed',
     topGlyph: 'sm' as IconSize,
     topText: 'text-mac-body font-medium text-foreground',
@@ -138,7 +139,7 @@ const SHELL = byLook<DeskShell>({
     title: 'text-win-body font-semibold text-foreground truncate',
     list: 'px-2 pb-2',
     rows: 'flex-col gap-0.5',
-    row: `group h-9 flex-row items-center gap-3 rounded-(--radius-xs) px-3 disabled:opacity-50 ${FOCUS_RING}`,
+    row: `group min-h-9 flex-row items-center gap-3 rounded-(--radius-xs) px-3 disabled:opacity-50 ${FOCUS_RING}`,
     rowSelected: 'bg-surface-hover',
     rowRest: 'hover:bg-surface-hover',
     rowGlyph: 'md' as IconSize,
@@ -153,7 +154,7 @@ const SHELL = byLook<DeskShell>({
     topBar: 'flex-row items-center gap-2 bg-background px-2 py-1',
     topTabs: 'flex-row gap-1',
     topIndicator: 'bottom-0.5 h-0.75 rounded-full bg-primary',
-    topTab: `group h-10 flex-row items-center gap-2 rounded-(--radius-xs) px-3 disabled:opacity-50 ${FOCUS_RING}`,
+    topTab: `group min-h-10 flex-row items-center gap-2 rounded-(--radius-xs) px-3 disabled:opacity-50 ${FOCUS_RING}`,
     topTabRest: 'hover:bg-surface-hover',
     topGlyph: 'md' as IconSize,
     topText:
@@ -193,6 +194,7 @@ type DeskShell = {
 
 function Sidebar(props: AppShellProps & { selected: Selected }): JSX.Element {
   const pane = currentPane();
+  const insets = pageInsets(pane);
   /** The title beside an iPad window's controls and level with them, in a
    * row as high as an iOS bar. */
   const beside = () => {
@@ -209,12 +211,16 @@ function Sidebar(props: AppShellProps & { selected: Selected }): JSX.Element {
   };
   return (
     <View
-      class={`${SHELL.sidebar} ${SHELL === WEB_SHELL ? topInset(pane) : ''}`}
+      class={`${SHELL.sidebar} ${SHELL === WEB_SHELL ? insets.topClass() : ''}`}
     >
       <View class={SHELL.header} style={beside()}>
         <Text class={SHELL.title}>{props.title}</Text>
       </View>
-      <Scroll class="flex-1" contentClass={SHELL.list}>
+      <Scroll
+        class="flex-1"
+        contentClass={SHELL.list}
+        keyboardShouldPersistTaps="handled"
+      >
         <BaseTabs
           accessibilityLabel={label('sections')}
           class={SHELL.rows}
@@ -269,6 +275,7 @@ function TopTabs(props: AppShellProps & { selected: Selected }): JSX.Element {
       <Scroll
         horizontal
         scrollbar={false}
+        keyboardShouldPersistTaps="handled"
         class={look === 'macos' ? 'shrink grow-0' : 'flex-1'}
       >
         <BaseTabs
@@ -338,7 +345,10 @@ function BottomBar(props: AppShellProps & { selected: Selected }): JSX.Element {
                     : 'muted-foreground'
                 }
               />
-              <Text class="text-eyebrow font-label text-muted-foreground group-selected:text-primary-strong truncate">
+              <Text
+                maxFontSizeMultiplier={BAR_TEXT}
+                class="max-w-full truncate text-eyebrow font-label text-muted-foreground group-selected:text-primary-strong"
+              >
                 {item().label}
               </Text>
             </Tab>
@@ -369,7 +379,7 @@ function IosTabBar(props: AppShellProps & { selected: Selected }): JSX.Element {
                 disabled={item().disabled}
                 onPress={() => props.selected.set(item().id)}
                 accessibilityLabel={badgeLabel(item())}
-                class={`group h-13 flex-1 items-center justify-center gap-0.5 rounded-full px-1 active:opacity-60 disabled:opacity-40 selected:bg-surface-hover ${FOCUS_RING_INSET}`}
+                class={`group h-13 flex-1 items-center justify-center gap-0.5 rounded-full active:opacity-60 disabled:opacity-40 selected:bg-surface-hover ${FOCUS_RING_INSET}`}
               >
                 <TabIcon
                   icon={item().icon as IconData}
@@ -382,7 +392,10 @@ function IosTabBar(props: AppShellProps & { selected: Selected }): JSX.Element {
                       : 'muted-foreground'
                   }
                 />
-                <Text class="text-ios-caption-2 font-semibold text-muted-foreground group-selected:text-primary-strong truncate">
+                <Text
+                  maxFontSizeMultiplier={BAR_TEXT}
+                  class="max-w-full truncate text-ios-tab font-semibold text-muted-foreground group-selected:text-primary-strong"
+                >
                   {item().label}
                 </Text>
               </Tab>
@@ -430,7 +443,10 @@ function AndroidNavigationBar(
                   }
                 />
               </View>
-              <Text class="text-m3-label-md font-medium text-muted-foreground group-selected:font-bold group-selected:text-foreground truncate">
+              <Text
+                maxFontSizeMultiplier={BAR_TEXT}
+                class="max-w-full truncate text-m3-label-md font-medium text-muted-foreground group-selected:font-bold group-selected:text-foreground"
+              >
                 {item().label}
               </Text>
             </Tab>
@@ -469,7 +485,10 @@ function TabIcon(props: {
             class="absolute -right-2.5 -top-1.5 h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1"
             importantForAccessibility="no-hide-descendants"
           >
-            <Text class={`${TAB_BADGE_TEXT} text-destructive-foreground`}>
+            <Text
+              maxFontSizeMultiplier={BAR_TEXT}
+              class={`${TAB_BADGE_TEXT} text-destructive-foreground`}
+            >
               {badge()}
             </Text>
           </View>
@@ -623,29 +642,31 @@ export function AppShell(props: AppShellProps): JSX.Element {
   // The panels are made inside the provider: their pages read the context
   // when they are created.
   const panels = (
-    <BarBelowContext.Provider value={below}>
-      {look === 'macos' ? (
-        <SidebarToggleContext.Provider
-          value={{
-            available: () => layout() === 'sidebar',
-            shown: sidebarShown,
-            toggle: () => sidebarShown.set(!untracked(sidebarShown)),
-          }}
-        >
+    <BottomCoveredContext.Provider value={() => layout() === 'bottom'}>
+      <BarBelowContext.Provider value={below}>
+        {look === 'macos' ? (
+          <SidebarToggleContext.Provider
+            value={{
+              available: () => layout() === 'sidebar',
+              shown: sidebarShown,
+              toggle: () => sidebarShown.set(!untracked(sidebarShown)),
+            }}
+          >
+            <Panels
+              items={props.sections}
+              selected={selected.get}
+              scope={sectionScope}
+            />
+          </SidebarToggleContext.Provider>
+        ) : (
           <Panels
             items={props.sections}
             selected={selected.get}
             scope={sectionScope}
           />
-        </SidebarToggleContext.Provider>
-      ) : (
-        <Panels
-          items={props.sections}
-          selected={selected.get}
-          scope={sectionScope}
-        />
-      )}
-    </BarBelowContext.Provider>
+        )}
+      </BarBelowContext.Provider>
+    </BottomCoveredContext.Provider>
   );
   return (
     <View

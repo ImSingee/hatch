@@ -65,9 +65,11 @@ final class EarlyPagesTests: XCTestCase {
         return "\(pages) \(texts(in: page).last ?? "empty")"
     }
 
-    /// The texts under `view`, as a screen reader is told them.
+    /// The texts under `view`, as a screen reader is told them. A scroll bar
+    /// has one too while something reads the device's accessibility tree.
     private static func texts(in view: UIView) -> [String] {
-        (view.accessibilityLabel.map { [$0] } ?? []) + view.subviews.flatMap(texts)
+        if String(describing: type(of: view)).contains("ScrollIndicator") { return [] }
+        return (view.accessibilityLabel.map { [$0] } ?? []) + view.subviews.flatMap(texts)
     }
 
     /// The stacks under `view`, in the order the UI has them.

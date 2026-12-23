@@ -2,11 +2,11 @@ import { Scroll, Text, View, effect, keyboardFrame, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { If } from '../core/control';
-import { byLook, currentPane, look, mobileLook, topInset } from '../core/env';
+import { byLook, currentPane, look, mobileLook, pageInsets } from '../core/env';
 import { BarActionsContext } from '../core/overlay';
 import { SurfaceContext } from '../core/surface';
 import { ShellScopeContext, claimTitle } from '../core/shell';
-import { FOCUS_RING, GAP } from '../core/styles';
+import { BAR_TEXT, FOCUS_RING, GAP } from '../core/styles';
 import { HeadingText } from '../display/Text';
 import type { Space } from '../core/types';
 import { Glyph } from '../icons/Icon';
@@ -134,7 +134,7 @@ export function Page(props: PageProps): JSX.Element {
   const scope = ShellScopeContext();
   const own = { ...scope, depth: scope.depth + 1 };
   claimTitle(own, () => props.title);
-  const pane = currentPane();
+  const insets = pageInsets(currentPane());
   if (mobileLook) {
     effect(() => nav?.nameTitle?.(() => props.title));
     return (
@@ -154,7 +154,8 @@ export function Page(props: PageProps): JSX.Element {
     return (
       <ShellScopeContext.Provider value={own}>
         <View
-          class={`flex-1 self-stretch bg-surface-window ${topInset(pane)}`}
+          class={`flex-1 self-stretch bg-surface-window ${insets.topClass()}`}
+          style={insets.topStyle()}
           accessibilityLabel={props.title}
         >
           {/* With its title hidden, the bar shows only for the sidebar's
@@ -177,7 +178,9 @@ export function Page(props: PageProps): JSX.Element {
     <ShellScopeContext.Provider value={own}>
       <Scroll
         class="flex-1 self-stretch bg-surface-window"
-        contentClass={`grow ${topInset(pane)} pb-[env(safe-area-inset-bottom)]`}
+        contentClass={`grow ${insets.topClass()} ${insets.bottomClass()}`}
+        contentStyle={{ ...insets.topStyle(), ...insets.bottomStyle() }}
+        keyboardShouldPersistTaps="handled"
         accessibilityLabel={props.title}
       >
         <View
@@ -257,6 +260,7 @@ function FillBody(props: {
   // `AppShell`) holds the safe area under it, and the keyboard covers it
   // first: the page keeps only the part of the keyboard above the bar.
   const below = BarBelowContext();
+  const insets = pageInsets(currentPane());
   return (
     <View
       class={`w-full flex-1 self-center ${WIDTH[props.page.width ?? 'default']}`}
@@ -268,7 +272,7 @@ function FillBody(props: {
           <If
             when={keyboardFrame().height > 0}
             else={
-              <View class="pb-[env(safe-area-inset-bottom)]">
+              <View class={insets.bottomClass()} style={insets.bottomStyle()}>
                 <View class={bottom()} />
               </View>
             }
@@ -293,10 +297,13 @@ function PlatformBody(props: {
   children?: JSX.Element;
 }): JSX.Element {
   const bottom = BottomChromeContext();
+  const insets = pageInsets(currentPane());
   return (
     <Scroll
       class="flex-1 self-stretch"
-      contentClass="grow pb-[env(safe-area-inset-bottom)]"
+      contentClass={`grow ${insets.bottomClass()}`}
+      contentStyle={insets.bottomStyle()}
+      keyboardShouldPersistTaps="handled"
       accessibilityLabel={props.page.title}
     >
       <View
@@ -362,7 +369,10 @@ function IosBack(props: { nav: PageNav; maxWidth: number }): JSX.Element {
       class={`h-11 flex-row items-center gap-0.5 rounded-(--radius-md) pr-2 active:opacity-50 ${FOCUS_RING}`}
     >
       <Glyph icon={IconChevronLeft} size="2xl" color="primary-strong" />
-      <Text class="shrink truncate text-ios-body font-regular text-primary-strong">
+      <Text
+        maxFontSizeMultiplier={BAR_TEXT}
+        class="shrink truncate text-ios-body font-regular text-primary-strong"
+      >
         {text()}
       </Text>
     </BaseButton>
@@ -379,6 +389,7 @@ function IosPage(props: PlatformPageProps): JSX.Element {
   // An iPad window's controls over the page's corner: the bar, level with
   // them, starts after them; without a bar the content starts below them.
   const pane = currentPane();
+  const insets = pageInsets(pane);
   const inset = () => pane.corner()?.right ?? IOS_BAR_INSET;
   // The bar's width and its title's, which the back button keeps clear of.
   const barWidth = signal(0);
@@ -390,7 +401,7 @@ function IosPage(props: PlatformPageProps): JSX.Element {
   return (
     <View class="flex-1 self-stretch bg-background">
       {bar() ? (
-        <View class={topInset(pane)}>
+        <View class={insets.topClass()} style={insets.topStyle()}>
           <View
             class="h-11 flex-row items-center px-2"
             style={{ paddingLeft: inset() }}
@@ -413,6 +424,7 @@ function IosPage(props: PlatformPageProps): JSX.Element {
                 >
                   <HeadingText
                     level={1}
+                    maxScale={BAR_TEXT}
                     class="truncate text-ios-body font-semibold tracking-normal text-foreground"
                   >
                     {props.title}
@@ -430,8 +442,12 @@ function IosPage(props: PlatformPageProps): JSX.Element {
         </View>
       ) : (
         <View
-          class={pane.corner() ? '' : topInset(pane)}
-          style={{ height: pane.corner()?.bottom }}
+          class={pane.corner() ? '' : insets.topClass()}
+          style={
+            pane.corner()
+              ? { height: pane.corner()?.bottom }
+              : insets.topStyle()
+          }
         />
       )}
       {fill ? (
@@ -473,13 +489,13 @@ function IosPage(props: PlatformPageProps): JSX.Element {
 }
 
 function AndroidPage(props: PlatformPageProps): JSX.Element {
-  const pane = currentPane();
+  const insets = pageInsets(currentPane());
   const pushed = () => props.nav?.canGoBack() === true;
   return (
     <View class="flex-1 self-stretch bg-background">
-      <View class={topInset(pane)}>
+      <View class={insets.topClass()} style={insets.topStyle()}>
         <View
-          class={`h-16 flex-row items-center gap-1 pr-3 ${pushed() ? 'pl-1' : 'pl-5'}`}
+          class={`min-h-16 flex-row items-center gap-1 pr-3 ${pushed() ? 'pl-1' : 'pl-5'}`}
         >
           {pushed() && props.nav ? (
             <IconButton

@@ -285,7 +285,7 @@ export function Option(props: OptionProps): JSX.Element {
       </NshText>
       {props.badge ? (
         <View
-          class={`h-5 flex-row items-center rounded-full px-2 ${TONE_TINT.neutral}`}
+          class={`min-h-5 flex-row items-center rounded-full px-2 ${TONE_TINT.neutral}`}
         >
           <NshText class={`${TYPE.pill} ${TONE_ON_TINT.neutral}`}>
             {props.badge}

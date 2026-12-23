@@ -2,7 +2,7 @@ import { List as BaseList, Text, View, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { byLook, look, mobileLook } from '../core/env';
+import { byLook, largeText, look, mobileLook } from '../core/env';
 import { label } from '../core/labels';
 import { SurfaceContext } from '../core/surface';
 import { FOCUS_RING_INSET, TONE_FILL } from '../core/styles';
@@ -274,7 +274,8 @@ export type ListItemProps = {
     colorKey?: string;
   };
   /** A value at the end: "6 plants", "Tomorrow". Keep it short: a long one
-   * takes two lines at most, and shares the row with a long title. */
+   * takes two lines at most, and shares the row with a long title. With the
+   * user's largest text sizes it goes under the title. */
   value?: string;
   /** A status chip at the end. */
   badge?: BadgeProps;
@@ -402,23 +403,28 @@ function DeskListItem(props: ListItemProps): JSX.Element {
           size="md"
         />
       ) : null}
-      <View class={TITLE_AND_VALUE}>
+      <View class={titleAndValue()}>
         <View class={style.text}>
           <TitleLine status={props.status}>
             <Text
-              class={`${style.title} shrink truncate ${tinted() ? 'text-primary-tint-foreground' : 'text-foreground'}`}
+              class={`${style.title} shrink ${lineLimit()} ${tinted() ? 'text-primary-tint-foreground' : 'text-foreground'}`}
             >
               {props.title}
             </Text>
           </TitleLine>
           {props.description ? (
-            <Text class={`${style.description} text-muted-foreground truncate`}>
+            <Text
+              class={`${style.description} text-muted-foreground ${lineLimit()}`}
+            >
               {props.description}
             </Text>
           ) : null}
         </View>
         {props.value ? (
-          <Text class={`${style.value} ${VALUE} text-muted-foreground`}>
+          <Text
+            class={`${style.value} ${valueText()} text-muted-foreground`}
+            style={valueMargins()}
+          >
             {props.value}
           </Text>
         ) : null}
@@ -480,14 +486,26 @@ function DeskListItem(props: ListItemProps): JSX.Element {
 
 /** A row's title and its value, side by side: each as wide as its text while
  * both fit, else a short one whole and the other in what is left, else half
- * each. The title's column takes the room neither needs. */
-const TITLE_AND_VALUE =
-  'flex-1 grid grid-cols-[minmax(0,auto)_minmax(0,max-content)] items-center';
+ * each. The title's column takes the room neither needs. With large text half
+ * a row holds a few letters, so the value goes under the title, as in iOS's
+ * own lists. */
+const titleAndValue = () =>
+  largeText()
+    ? 'flex-1'
+    : 'flex-1 grid grid-cols-[minmax(0,auto)_minmax(0,max-content)] items-center';
+
+/** A title and a description are cut to a line, with large text to three. */
+const lineLimit = () => (largeText() ? 'line-clamp-3' : 'truncate');
 
 /** A value too long for its column goes on to a second line, inside a word
  * too (a version, an address), and ends in an ellipsis there. Its margins
  * are the row's gap and the title's own space above and below. */
-const VALUE = 'text-right line-clamp-2';
+const valueText = () =>
+  largeText() ? 'line-clamp-3' : 'text-right line-clamp-2';
+
+/** Under the title a value starts where the title does, right below it. */
+const valueMargins = () =>
+  largeText() ? { marginLeft: 0, marginTop: 0 } : undefined;
 
 type DeskRow = {
   tile: string;
@@ -627,7 +645,7 @@ function PlatformListItem(
         />
       ) : null}
       <View class={style.body}>
-        <View class={TITLE_AND_VALUE}>
+        <View class={titleAndValue()}>
           <View
             class={style.text}
             // A row without a press has no element of its own: its text is
@@ -643,19 +661,24 @@ function PlatformListItem(
           >
             <TitleLine status={props.status}>
               <Text
-                class={`${style.title} shrink truncate ${props.selected ? 'text-primary-tint-foreground' : 'text-foreground'}`}
+                class={`${style.title} shrink ${lineLimit()} ${props.selected ? 'text-primary-tint-foreground' : 'text-foreground'}`}
               >
                 {props.title}
               </Text>
             </TitleLine>
             {props.description ? (
-              <Text class={`${style.description} truncate`}>
+              <Text class={`${style.description} ${lineLimit()}`}>
                 {props.description}
               </Text>
             ) : null}
           </View>
           {props.value ? (
-            <Text class={`${style.value} ${VALUE}`}>{props.value}</Text>
+            <Text
+              class={`${style.value} ${valueText()}`}
+              style={valueMargins()}
+            >
+              {props.value}
+            </Text>
           ) : null}
         </View>
         {props.badge ? <Badge {...props.badge} /> : null}

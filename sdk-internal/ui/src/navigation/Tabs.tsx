@@ -132,35 +132,35 @@ const SEGMENTED = byLook({
   web: {
     list: 'flex-row gap-0.5 rounded-(--radius-md) bg-surface-sunken p-0.5',
     indicator: 'inset-y-0.5 rounded-(--radius-sm) bg-card shadow-card',
-    tab: 'group h-8 flex-row items-center justify-center gap-1.5 rounded-(--radius-sm) px-3 disabled:opacity-50 pointer-coarse:h-10',
+    tab: 'group min-h-8 flex-row items-center justify-center gap-1.5 rounded-(--radius-sm) px-3 disabled:opacity-50 pointer-coarse:min-h-10',
     text: 'text-body font-label text-muted-foreground group-selected:text-foreground',
     selectedGlyph: 'foreground' as GlyphColor,
   },
   ios: {
     list: 'flex-row gap-0.5 rounded-(--radius-sm) bg-surface-pressed p-0.5',
     indicator: 'inset-y-0.5 rounded-(--radius-xs) bg-card shadow-card',
-    tab: 'group h-7 flex-row items-center justify-center gap-1.5 rounded-(--radius-xs) px-3 disabled:opacity-40',
+    tab: 'group min-h-7 flex-row items-center justify-center gap-1.5 rounded-(--radius-xs) px-3 disabled:opacity-40',
     text: 'text-ios-footnote font-medium text-foreground group-selected:font-semibold',
     selectedGlyph: 'foreground' as GlyphColor,
   },
   android: {
     list: 'flex-row overflow-hidden rounded-full border border-control-border',
     indicator: 'inset-y-0 bg-primary-tint',
-    tab: 'group h-10 flex-row items-center justify-center gap-2 border-l border-control-border px-4 first:border-l-0 active:bg-surface-pressed disabled:opacity-40',
+    tab: 'group min-h-10 flex-row items-center justify-center gap-2 border-l border-control-border px-4 first:border-l-0 active:bg-surface-pressed disabled:opacity-40',
     text: 'text-m3-label-lg font-medium text-foreground group-selected:text-primary-tint-foreground',
     selectedGlyph: 'primary-tint-foreground' as GlyphColor,
   },
   macos: {
     list: 'flex-row gap-0.5 rounded-(--radius-xs) bg-surface-sunken p-0.5',
     indicator: 'inset-y-0.5 rounded-(--radius-xs) bg-card shadow-card',
-    tab: 'group h-6 flex-row items-center justify-center gap-1.5 rounded-(--radius-xs) px-2.5 disabled:opacity-50',
+    tab: 'group min-h-6 flex-row items-center justify-center gap-1.5 rounded-(--radius-xs) px-2.5 disabled:opacity-50',
     text: 'text-mac-body font-medium text-foreground',
     selectedGlyph: 'foreground' as GlyphColor,
   },
   windows: {
     list: 'flex-row gap-1',
     indicator: 'bottom-0 h-0.75 rounded-full bg-primary',
-    tab: 'group h-9 flex-row items-center justify-center gap-2 rounded-(--radius-xs) px-3 hover:bg-surface-hover disabled:opacity-50',
+    tab: 'group min-h-9 flex-row items-center justify-center gap-2 rounded-(--radius-xs) px-3 hover:bg-surface-hover disabled:opacity-50',
     text: 'text-win-body font-regular text-muted-foreground group-selected:font-semibold group-selected:text-foreground',
     selectedGlyph: 'foreground' as GlyphColor,
   },
@@ -213,7 +213,9 @@ export function Tabs(props: TabsProps): JSX.Element {
                 }
               />
             ) : null}
-            <Text class={SEGMENTED.text}>{item().label}</Text>
+            <Text class={`min-w-0 shrink truncate ${SEGMENTED.text}`}>
+              {item().label}
+            </Text>
             {item().badge ? (
               <Text class="rounded-full bg-surface-hover px-1.5 text-caption font-label text-neutral-strong">
                 {item().badge ?? ''}
@@ -230,7 +232,12 @@ export function Tabs(props: TabsProps): JSX.Element {
       {props.fullWidth ? (
         list
       ) : (
-        <Scroll horizontal scrollbar={false} class="self-stretch grow-0">
+        <Scroll
+          horizontal
+          scrollbar={false}
+          keyboardShouldPersistTaps="handled"
+          class="self-stretch grow-0"
+        >
           {list}
         </Scroll>
       )}

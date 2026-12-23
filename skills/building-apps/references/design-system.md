@@ -123,6 +123,17 @@ a pattern page or a `NavStack`.
 - `Tooltip` adds a hint on desktops only. Touch screens never see it, so
   never put information only in a tooltip.
 
+## The user's text size
+
+- Text follows the size the user set in the system, up to about three times
+  the usual on iOS. The components grow with it: a button takes up to three
+  lines, a `ListItem`'s value goes under its title, a `Composer`'s tools go
+  under its field. The labels of a bottom tab bar and a pushed page's title
+  keep their size.
+- Give a `Text` beside something else `lines`, so that it gives way instead
+  of pushing the rest off the screen, and a `Stack` of texts in a `Row`
+  `grow`, so that they wrap.
+
 ## Conversations
 
 - A conversation screen is a `Page` with `scroll={false}`: a `ChatThread`
@@ -773,7 +784,7 @@ One row of a `List` (DESIGN.md "List row").
 | `description`      | `string`                                                                        | One meta line under the title.                                                                                                                                                                                                                                                                                                     |
 | `icon`             | `IconData`                                                                      | A 34-point tile with this icon at the start.                                                                                                                                                                                                                                                                                       |
 | `avatar`           | `{ name: string; src?: string; shape?: 'circle' \| 'tile'; colorKey?: string }` | An avatar at the start: a person's (a circle), or a thing's such as an App's icon (`shape: 'tile'`). `colorKey` keeps the monogram's colour when the name changes.                                                                                                                                                                 |
-| `value`            | `string`                                                                        | A value at the end: "6 plants", "Tomorrow". Keep it short: a long one takes two lines at most, and shares the row with a long title.                                                                                                                                                                                               |
+| `value`            | `string`                                                                        | A value at the end: "6 plants", "Tomorrow". Keep it short: a long one takes two lines at most, and shares the row with a long title. With the user's largest text sizes it goes under the title.                                                                                                                                   |
 | `badge`            | `BadgeProps`                                                                    | A status chip at the end.                                                                                                                                                                                                                                                                                                          |
 | `control`          | `JSX.Element`                                                                   | A control at the end, such as a `Switch` without its own label row.                                                                                                                                                                                                                                                                |
 | `onPress`          | `() => void`                                                                    | Makes the row open something; it gets a chevron.                                                                                                                                                                                                                                                                                   |

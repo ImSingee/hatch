@@ -3,7 +3,7 @@ import type { JSX } from 'nsh';
 import { Avatar as BaseAvatar, Progress as BaseProgress } from 'nsh/base';
 import { Each } from '../core/control';
 import { byLook } from '../core/env';
-import { TONE_FILL, TONE_TEXT, TONE_TINT } from '../core/styles';
+import { BAR_TEXT, TONE_FILL, TONE_TEXT, TONE_TINT } from '../core/styles';
 import type { Action, IconData, Tone } from '../core/types';
 import { Glyph } from '../icons/Icon';
 import type { GlyphColor } from '../icons/Icon';
@@ -46,7 +46,7 @@ export function Badge(props: BadgeProps): JSX.Element {
   return (
     <View class="flex-row">
       <View
-        class={`h-5.5 flex-row items-center gap-1.5 rounded-full px-2.5 ${TONE_TINT[tone()]}`}
+        class={`min-h-5.5 flex-row items-center gap-1.5 rounded-full px-2.5 ${TONE_TINT[tone()]}`}
       >
         {props.dot ? (
           <View class={`size-1.75 rounded-full ${TONE_FILL[tone()]}`} />
@@ -60,22 +60,22 @@ export function Badge(props: BadgeProps): JSX.Element {
 const BADGE = byLook({
   web: null,
   ios: {
-    chip: 'h-5.5 flex-row items-center gap-1.5 rounded-full px-2.5',
+    chip: 'min-h-5.5 flex-row items-center gap-1.5 rounded-full px-2.5',
     text: 'text-ios-caption font-semibold',
     outlined: false,
   },
   android: {
-    chip: 'h-8 flex-row items-center gap-2 rounded-(--radius-sm) border border-control-border px-3',
+    chip: 'min-h-8 flex-row items-center gap-2 rounded-(--radius-sm) border border-control-border px-3',
     text: 'text-m3-label-lg font-medium',
     outlined: true,
   },
   macos: {
-    chip: 'h-5 flex-row items-center gap-1.5 rounded-full px-2',
+    chip: 'min-h-5 flex-row items-center gap-1.5 rounded-full px-2',
     text: 'text-mac-callout font-semibold',
     outlined: false,
   },
   windows: {
-    chip: 'h-5 flex-row items-center gap-1.5 rounded-(--radius-xs) px-2',
+    chip: 'min-h-5 flex-row items-center gap-1.5 rounded-(--radius-xs) px-2',
     text: 'text-win-caption font-semibold',
     outlined: false,
   },
@@ -175,6 +175,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
       fallbackClass={`size-full items-center justify-center ${radius()} ${TILE_FILL[tileIndex(props.colorKey ?? props.name)]}`}
       fallback={
         <NshText
+          maxFontSizeMultiplier={BAR_TEXT}
           class={`${AVATAR_TEXT[size()]} font-heading text-tile-foreground`}
         >
           {monogram()}

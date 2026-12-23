@@ -9,10 +9,11 @@
  * follow the platform (`look`): iOS, Android, macOS and Windows controls on
  * those, the Desk's own elsewhere.
  */
-import { context, host, platform, windowSize } from 'nsh';
+import { context, fontScale, host, platform, windowSize } from 'nsh';
 import { windowCorner } from './corner';
 import type { WindowCorner } from './corner';
 import type { PaneFold } from './fold';
+import { InOverlayContext } from './overlay';
 import { keyboardPlatform, lookOf, resolvePlatform } from './platform';
 import type { DesktopLook, HostPlatform, Look, MobileLook } from './platform';
 
@@ -94,13 +95,56 @@ export function currentPane(): Pane {
 }
 
 /**
- * The class that keeps the top of `pane` clear of the window's top inset
- * (reactive): none where something above the pane covers the inset. The
- * inset cannot be taken back by moving the pane up instead: in a native
- * navigation stack (iOS) the variable is only what still overlaps the page.
+ * How far the window's insets reach into the pages of a native navigation
+ * stack (reactive), from the stack's own place in the window. `null` outside
+ * one.
+ *
+ * NSH (0.10.1) gives such a page insets of its own, and they are wrong when
+ * the page is first drawn: the top is 0 until the system has placed the
+ * page, on iOS the bottom drops to 0 for a moment too. A page that followed
+ * them would be drawn under the status bar and then move.
  */
-export function topInset(pane: Pane): string {
-  return pane.belowTop() ? '' : 'pt-[env(safe-area-inset-top)]';
+export type StackInsets = { top: () => number; bottom: () => number };
+export const StackInsetsContext = context<StackInsets | null>(null);
+
+/**
+ * True where a bar under the content, such as `AppShell`'s bottom bar on
+ * Android, covers the window's bottom inset: the content keeps none of it.
+ */
+export const BottomCoveredContext = context<() => boolean>(() => false);
+
+/**
+ * What keeps a part of the page clear of the window's insets, each a class
+ * and a style to set together on one view (reactive).
+ */
+export type PageInsets = {
+  topClass: () => string;
+  topStyle: () => { paddingTop?: number };
+  bottomClass: () => string;
+  bottomStyle: () => { paddingBottom?: number };
+};
+
+/**
+ * How the calling component keeps clear of the window's insets in `pane`:
+ * at the top not at all where something above the pane covers the inset.
+ * Call it while the component is made. An overlay is a surface of its own,
+ * whatever stack it was opened from.
+ */
+export function pageInsets(pane: Pane): PageInsets {
+  const overlay = InOverlayContext();
+  const stack = overlay ? null : StackInsetsContext();
+  const covered = BottomCoveredContext();
+  const bottom = () => overlay || !covered();
+  return {
+    topClass: () =>
+      stack || pane.belowTop() ? '' : 'pt-[env(safe-area-inset-top)]',
+    topStyle: () =>
+      stack && !pane.belowTop() ? { paddingTop: stack.top() } : {},
+    bottomClass: () =>
+      stack || !bottom() ? '' : 'pb-[env(safe-area-inset-bottom)]',
+    bottomStyle: () =>
+      stack && bottom() ? { paddingBottom: stack.bottom() } : {},
+  };
 }
 
 /** The pane's width in points (reactive). */
@@ -114,3 +158,12 @@ export function sizeOf(width: number): PaneSize {
   if (width < WIDE_MIN) return 'medium';
   return 'wide';
 }
+
+/**
+ * Whether the user's text is so large that a line on a phone holds only a
+ * word or two: labels then take more lines before their ellipsis, and what
+ * stood side by side goes one above the other. Above iOS's largest size
+ * without its accessibility sizes (1.353; the first of those is 1.647), and
+ * from Android's 1.5 on.
+ */
+export const largeText = (): boolean => fontScale() > 1.4;

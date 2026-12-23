@@ -9,7 +9,8 @@
  * pages keep the shell's route and
  * title, notification cards draw what the platform compiles on every look
  * and take answers, an App shows in the device's language, Android's back
- * closes a list page's detail, a long button label ends in its button,
+ * closes a list page's detail, a long button label ends in its button, labels
+ * and buttons hold the largest text, a stack's pages keep clear of the insets,
  * composers send only outside a composition, list rows share their width
  * between title and value, swipe, open menus and page, a page that does not
  * scroll fills its pane, and the gallery builds for release with every class
@@ -145,6 +146,18 @@ describe.skipIf(!nsh)('with NSH', () => {
   it('ends a long button label inside its button', () => {
     expect(run(['test', 'app/buttons.test.tsx'], fixture('buttons'))).toMatch(
       /^ok\n[\s\S]*1 passed/,
+    );
+  }, 240_000);
+
+  it('keeps labels in their tabs and buttons at the largest text size', () => {
+    expect(
+      run(['test', 'app/large-text.test.tsx'], fixture('large-text')),
+    ).toMatch(/^ok\n[\s\S]*18 passed/);
+  }, 240_000);
+
+  it("keeps a stack's pages clear of the insets where the stack is", () => {
+    expect(run(['test', 'app/insets.test.tsx'], fixture('insets'))).toMatch(
+      /^ok\n[\s\S]*2 passed/,
     );
   }, 240_000);
 
