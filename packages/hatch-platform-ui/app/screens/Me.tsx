@@ -226,11 +226,19 @@ function Overview(props: {
     );
   };
   const readTheme = () => props.theme.read();
-  void settle(instance.account(controller.signal), account.set);
-  void settle(instance.userAvatar(ctx.user.id, controller.signal), avatar.set);
+  /** What Settings on the web changes too. */
+  const readAll = () => {
+    void settle(instance.account(controller.signal), account.set);
+    void settle(
+      instance.userAvatar(ctx.user.id, controller.signal),
+      avatar.set,
+    );
+    readMode();
+    readTheme();
+  };
+  readAll();
+  cleanup(ctx.onPageLeft(readAll));
   void settle(instance.serverBuild(controller.signal), build.set);
-  readMode();
-  readTheme();
 
   const origin = instance.origin;
   const address = origin.replace(/^https?:\/\//, '');

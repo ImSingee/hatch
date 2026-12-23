@@ -130,6 +130,8 @@ export function AppDetails(props: {
     );
   };
   read();
+  // Managed on the web: its name, icon and deployment may have changed.
+  cleanup(ctx.onPageLeft(read));
 
   const when = (iso: string) =>
     iso

@@ -34,6 +34,8 @@ export function createPages(host: HostApi, instance: Instance) {
    * before the answer names it. */
   let out = 0;
   const early = new Map<string, AppsClosedReason>();
+  /** Told once a page that showed is gone and the user is still signed in. */
+  const listeners = new Set<() => void>();
 
   const close = (sessionId: string) =>
     void apps?.close(sessionId).catch(() => undefined);
@@ -47,6 +49,13 @@ export function createPages(host: HostApi, instance: Instance) {
         !(error instanceof UiError && error.code === 'unauthenticated'),
     );
 
+  /** The page may have changed what the UI shows: the theme, the account. */
+  const afterPage = async () => {
+    const signedIn = await checkSignedIn();
+    if (signedIn) for (const listener of listeners) listener();
+    return signedIn;
+  };
+
   const ended = (reason: AppsClosedReason) => {
     const at = ++attempt;
     // The host has signed out: the sign-in takes the screen.
@@ -56,7 +65,7 @@ export function createPages(host: HostApi, instance: Instance) {
     }
     // Its sign-in ended, or the page crashed: which one, the instance knows.
     page.set({ kind: 'opening' });
-    void checkSignedIn().then((signedIn) => {
+    void afterPage().then((signedIn) => {
       if (attempt === at)
         page.set({ kind: 'closed', reason: signedIn ? reason : 'signed_out' });
     });
@@ -135,6 +144,13 @@ export function createPages(host: HostApi, instance: Instance) {
       return Promise.resolve();
     },
 
+    /** Calls `listener` each time a page that showed is gone, unless it left
+     * the user signed out; answers how to stop. */
+    onLeft(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+
     /** Opens the page again after it failed or closed. */
     retry: () => void show(path),
 
@@ -150,7 +166,7 @@ export function createPages(host: HostApi, instance: Instance) {
       attempt++;
       const shown = leaveSession();
       page.set(null);
-      if (shown) void checkSignedIn();
+      if (shown) void afterPage();
     },
 
     /** `apps.attach` found the session gone. */
@@ -167,6 +183,7 @@ export function createPages(host: HostApi, instance: Instance) {
 
     dispose() {
       unlisten();
+      listeners.clear();
       attempt++;
       leaveSession();
     },

@@ -558,6 +558,9 @@ closing in its own words and theme; a host draws nothing. It opens Me →
 Account settings, an App's Manage on the web, and the links of chats,
 notifications and `hatch:` that lead to such a page. A link, a push or an
 App that takes the screen closes the page.
+Leaving a page reads again what it may have changed: the theme (with
+`theme.changed`, so the host draws it), the language, the account in Me and
+the App's details.
 
 **When the session ends.** The handoff signs the view in with the app's own
 session, so signing out ends both, and the instance's refusal reaches the

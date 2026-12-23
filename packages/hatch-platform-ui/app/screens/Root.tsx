@@ -134,6 +134,7 @@ function Signed(props: {
     instance,
     user: session.user,
     openUrl: pages.openUrl,
+    onPageLeft: pages.onLeft,
     token: props.token,
     models: createModels(
       instance,
@@ -149,6 +150,13 @@ function Signed(props: {
   const language = createLanguage(ctx, props.showIn);
   void language.load();
   cleanup(language.dispose);
+  // Settings on the web changes both.
+  cleanup(
+    pages.onLeft(() => {
+      host.themeChanged?.();
+      void language.load();
+    }),
+  );
   void notifications.reload();
   void notifications.refreshRead();
   cleanup(notifications.follow());

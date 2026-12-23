@@ -859,6 +859,22 @@ test('shows account settings inside the app, and Back leaves them', async () => 
   expect(calls(app, 'url.open')).toEqual([]);
 });
 
+test('follows what the user changed on a page: the language, the theme', async () => {
+  const { network, state } = instance();
+  const app = await openMe({
+    ...ANDROID,
+    network,
+    host: pagesHost({}, ['theme']),
+  });
+  await app.press('text:Account settings');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  state.language = 'zh-CN';
+  await app.press('label:Back');
+  await app.waitFor('text:账户设置');
+  // The host reads the theme again and draws it.
+  expect(posts(app, 'theme.changed')).toHaveLength(1);
+});
+
 test("manages an App inside the app, back on the App's details after", async () => {
   const { network } = instance();
   const app = await open('./main.tsx', {
