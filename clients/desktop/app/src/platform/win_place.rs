@@ -59,14 +59,17 @@ pub(super) fn keep(window: HWND, file: &Path) {
     }
 }
 
-/// `place`, or the corner of the nearest display when the middle of its title
-/// bar is on none (a display that is gone): the system moves only a window no
-/// display shows any of, and one without its title bar cannot be moved.
+/// `place`, or the corner of the nearest display when none shows any of the
+/// middle half of its title bar (a display that is gone): the system moves
+/// only a window no display shows any of, and one whose title bar shows no
+/// more than its end cannot be moved.
 fn in_reach(place: RECT) -> RECT {
+    let quarter = (place.right - place.left) / 4;
     let middle = RECT {
+        left: place.left + quarter,
         top: place.top + 12,
+        right: place.right - quarter,
         bottom: place.top + 13,
-        ..place
     };
     let mut display = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
@@ -126,7 +129,8 @@ mod tests {
     use super::*;
     use crate::platform::win_bench::{on_ui, pump};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CW_USEDEFAULT, CreateWindowExW, DestroyWindow, GetWindowRect, IsZoomed, SW_MINIMIZE,
+        CW_USEDEFAULT, CreateWindowExW, DestroyWindow, GetSystemMetrics, GetWindowRect, IsZoomed,
+        SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_MINIMIZE,
         SWP_NOZORDER, SetWindowPos, ShowWindow, WS_OVERLAPPEDWINDOW,
     };
     use windows::core::w;
@@ -200,8 +204,22 @@ mod tests {
             assert_eq!(rect(third), there);
             close(third);
 
-            // Partly and wholly on a display that is gone.
-            for (left, top) in [(100, -400), (90_000, -90_000)] {
+            // Half beside the display it is on, it stays. Partly, all but the
+            // end of its title bar and wholly on one that is gone, it moves.
+            // SAFETY: plain queries.
+            let [wide, x, y, all] = [
+                SM_CXSCREEN,
+                SM_XVIRTUALSCREEN,
+                SM_YVIRTUALSCREEN,
+                SM_CXVIRTUALSCREEN,
+            ]
+            .map(|of| unsafe { GetSystemMetrics(of) });
+            for (left, top, stays) in [
+                (wide - 300, 40, true),
+                (x + 100, y - 400, false),
+                (x + all - 20, y + 40, false),
+                (90_000, -90_000, false),
+            ] {
                 let place = Place {
                     left,
                     top,
@@ -214,15 +232,16 @@ mod tests {
                 assert!(show(fourth, &file));
                 pump(50);
                 let (x, y, right, bottom) = rect(fourth);
+                assert_eq!((x, y) == (left, top), stays, "{left},{top}: {x},{y}");
                 let on = RECT {
-                    left: x,
+                    left: x + 150,
                     top: y,
-                    right,
-                    bottom: y + 20,
+                    right: right - 150,
+                    bottom: y + 1,
                 };
                 // SAFETY: a plain query.
                 let display = unsafe { MonitorFromRect(&on, MONITOR_DEFAULTTONULL) };
-                assert!(!display.is_invalid() && y >= 0, "{left},{top}: {x},{y}");
+                assert!(!display.is_invalid(), "{left},{top}: {x},{y}");
                 assert_eq!((right - x, bottom - y), (600, 500));
                 close(fourth);
             }

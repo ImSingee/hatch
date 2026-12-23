@@ -626,6 +626,10 @@ fn a_page_of_the_instance_moves_between_pages() {
 
         // Nothing to go back to, the sign-in neither.
         let (app, _) = open(instance.page("/settings"));
+        // Until the page adds an entry itself, its first one too.
+        script(&app, "history.pushState(0,'','/cli/authorize');0");
+        at(&app, "/settings");
+        assert!(ENDED.take().is_empty());
         script(&app, "history.replaceState(0,'','/cli/authorize');0");
         ends();
 
