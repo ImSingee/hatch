@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import type { ApiKey } from '~queries/api-keys';
 import { ApiKeysPanel } from './api-keys-panel';
@@ -429,4 +429,16 @@ test('lists and revokes credentials beyond the first 100 using the native SDK', 
   expect(callsTo('revoke').map((call) => call.body)).toEqual([
     { keyId: 'key-100' },
   ]);
+});
+
+test('keeps the button close to its description on a phone', async () => {
+  await page.viewport(390, 844);
+  const screen = await renderPanel();
+  const text = screen.getByText(/^Let the Hatch CLI/).element();
+  const button = screen
+    .getByRole('button', { name: 'Create API key' })
+    .element();
+  expect(
+    button.getBoundingClientRect().top - text.getBoundingClientRect().bottom,
+  ).toBeLessThan(40);
 });

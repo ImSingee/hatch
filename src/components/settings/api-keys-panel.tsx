@@ -156,7 +156,7 @@ export function ApiKeysPanel() {
         align="flex-start"
         className={classes.header}
       >
-        <Stack gap={2} style={{ flex: '1 1 220px' }}>
+        <Stack gap={2} className={classes.intro}>
           <Text fw={700}>{t('apiKeys.title')}</Text>
           <Text size="sm" c="dimmed">
             {t('apiKeys.description')}
