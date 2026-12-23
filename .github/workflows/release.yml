@@ -31,7 +31,7 @@ concurrency:
 
 permissions:
   contents: write
-  # Dispatches the Docker and TestFlight builds, which a tag pushed with
+  # Dispatches the Docker, TestFlight and desktop builds, which a tag pushed with
   # GITHUB_TOKEN does not trigger on its own.
   actions: write
 
@@ -116,6 +116,7 @@ jobs:
         run: |
           gh workflow run docker.yml --ref "$TAG"
           gh workflow run mobile-testflight.yml --ref "$TAG" -f ref="$TAG"
+          gh workflow run desktop-host.yml --ref "$TAG"
 
       - name: Summary
         env:

@@ -7,11 +7,11 @@ keeps shipping until this host reaches parity.
 
 ## Layout
 
-| Path          | What it is                                                                                                                                                       |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crates/core` | `hatch-desktop-core`, platform-neutral: instance origins, the instance list, device sign-in, the session check, and which engine runs with which calls (`host`). |
-| `app`         | `hatch-desktop`, the binary: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                  |
-| `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy; `bundle-macos.sh` and `package-update-macos.sh`, which make the macOS app and its updates.             |
+| Path          | What it is                                                                                                                                                                                                                                                |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/core` | `hatch-desktop-core`, platform-neutral: instance origins, the instance list, device sign-in, the session check, and which engine runs with which calls (`host`).                                                                                          |
+| `app`         | `hatch-desktop`, the binary: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                                                                                                           |
+| `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy; `bundle-macos.sh`, `package-macos.sh` and `package-update-macos.sh`, which make the macOS app, its archives and its updates; `bundle-windows.ps1`, which makes the Windows app and its archive. |
 
 ## Building
 
@@ -71,6 +71,23 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 HATCH_DESKTOP_SMOKE=1 cargo run -p hatch-desktop
 ```
+
+## Installing a build
+
+Each push to master uploads the app as artifacts of the "Desktop Host"
+workflow, kept 30 days, and so does a release, built from its tag:
+`Hatch-<version>-macos-aarch64.tar.gz` (Apple silicon),
+`Hatch-<version>-macos-x86_64.tar.gz` (Intel) and
+`Hatch-<version>-windows-x86_64.zip`. `clients/desktop/scripts/package-macos.sh`
+and `bundle-windows.ps1 -Release` make the same archives. No developer
+certificate signs them, so macOS and Windows warn before the first start.
+
+They are told of the central server ("Announcements", "Updates") by the
+repository variables of the same names: `HATCH_CENTRAL_SERVER_URL`,
+`HATCH_UPDATE_PUBLIC_KEY`, `HATCH_CENTRAL_SERVER_KEYS` and
+`HATCH_RELEASE_CHANNEL`. All four are public values. Until they are set, the
+app has no announcements and no updates, and everyone who installed it
+installs the first one that has them by hand.
 
 ## Running
 
@@ -271,16 +288,19 @@ HATCH_UPDATE_PUBLIC_KEY="$(cat hatch-updates.pub)" \
   --previous Hatch-1.0.0-macos-aarch64.tar.gz --notes notes.txt
 ```
 
-The script lets the packed app check its address and key
-(`HATCH_DESKTOP_CHECK_UPDATES=1`, which opens no window): an app released
-with a mistyped one could never be updated. It checks the announcements' keys
+The script makes an archive for each macOS architecture (on Apple silicon the
+Intel one needs `rustup target add x86_64-apple-darwin` and Rosetta) and lets
+each packed app check its address and key (`HATCH_DESKTOP_CHECK_UPDATES=1`,
+which opens no window): an app released with a mistyped one could never be
+updated. It checks the announcements' keys
 too, and says so when there are none. With `--rotate`, compare the new
 public key yourself, since nothing here has the other half.
 
 One manifest names both systems. Build the Windows app of the same version
 first, with the same variables, and give its archive to the script:
-`--with Hatch-<version>-windows-x86_64.zip` (and its predecessor with a second
-`--previous`). A manifest without it offers Windows nothing.
+`--with Hatch-<version>-windows-x86_64.zip`. Each archive's predecessor takes a
+`--previous` of its own. A manifest without the Windows archive offers Windows
+nothing.
 
 ```powershell
 clients\desktop\scripts\bundle-windows.ps1 -Release
