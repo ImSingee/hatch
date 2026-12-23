@@ -214,10 +214,9 @@ use `/api/auth/device/code` and `/api/auth/device/token` with
 (`src/auth/device-clients.ts` lists the accepted clients). After approving a
 `hatch-desktop` request the page opens `hatch://` to bring the app back to the
 front; the link carries nothing, and the app still receives its session by
-polling. Only the Tauri desktop app (`desktop/`) handles `hatch://` today: the
-NSH desktop host (`clients/desktop`) shares the **Hatch Desktop** label but
-registers no URL scheme yet, so after approving its request the user returns
-to it themselves, where polling has already finished the sign-in.
+polling. A development build of the desktop host (`clients/desktop`) registers
+`hatch-next-dev:` instead, so after approving its request the user returns to it
+themselves, where polling has already finished the sign-in.
 Open only the same-instance verification URL in the system browser, honor polling
 intervals and pending/slow-down/denied/expired results, and keep the returned
 session token in secure storage scoped to the exact instance origin.

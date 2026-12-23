@@ -27,6 +27,7 @@ use crate::apps::{
 };
 use crate::contract::*;
 use crate::downloads::Folders;
+use crate::ground::Ground;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
 use crate::notices::{Followed, Notice, Withdraw};
 use crate::origin::instance_origin;
@@ -110,6 +111,10 @@ pub trait Shell: Send + Sync + 'static {
     /// Sends event `name` to `engine`, if it still runs. It must not call the
     /// host back, which may hold its state.
     fn send(&self, engine: EngineId, name: &str, data: Value);
+    /// Draws the window's own parts (the title bar) on `ground`, the one the
+    /// engine shown is drawn on. Called in the order of the changes while the
+    /// host holds its state: it must not call the host back.
+    fn show_ground(&self, ground: Ground);
     /// Opens `url` in the system's browser (or mail, phone) app.
     fn open_url(&self, url: &str) -> bool;
     /// Shows `question` in a dialog of the app, and answers whether the
@@ -506,6 +511,8 @@ impl<S: Shell> Host<S> {
             {
                 state.theme = None;
             }
+            let ground = state.theme.as_ref().map(|(_, _, theme)| Ground::of(theme));
+            self.shell.show_ground(ground.unwrap_or_default());
             // The instance's package if one on this device passes every
             // check, else the built-in copy: the network is not waited for.
             let package = match (&storage, &self.packages) {
@@ -1389,6 +1396,9 @@ impl<S: Shell> Host<S> {
             Some(_) => changed,
             None => changed && had.is_some(),
         };
+        if engine.is_some() {
+            self.shell.show_ground(Ground::of(&theme));
+        }
         if let Some(engine) = engine.filter(|_| told) {
             // Under the lock, so a later read cannot be sent first.
             self.shell

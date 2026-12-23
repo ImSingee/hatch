@@ -15,6 +15,8 @@
 //! - `on_main(f)`: runs `f` on the UI thread, from any thread.
 //! - `show_engine(start, channel, storage)`: on the UI thread, stops the
 //!   engine the window shows and shows a new one.
+//! - `show_ground(ground)`: on the UI thread, draws the title bar in the
+//!   colour the window's content is drawn on.
 //! - `bundle_id()`: the id of the app the binary runs from, if it is laid out
 //!   as one (macOS: a bundle).
 //! - `installation()`: what an update of the app replaces (`None`: the app
@@ -81,6 +83,8 @@ mod win_menu;
 mod win_notices;
 #[cfg(windows)]
 mod win_open;
+#[cfg(windows)]
+mod win_place;
 #[cfg(windows)]
 mod win_web;
 #[cfg(windows)]

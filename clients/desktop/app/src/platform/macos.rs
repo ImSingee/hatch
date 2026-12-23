@@ -5,6 +5,7 @@
 use crate::builtin;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
+use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::{Agreed, EngineStart, MenuCommand, Question, Role};
 use hatch_desktop_core::links;
 use hatch_desktop_core::store::Credentials;
@@ -16,11 +17,12 @@ use nsh_platform_macos::objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use nsh_platform_macos::objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationActivationPolicy,
+    NSAlert, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization,
+    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationPolicy,
     NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
-    NSApplicationWillTerminateNotification, NSBackingStoreType, NSEvent, NSEventModifierFlags,
-    NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSWindow, NSWindowDelegate,
-    NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
+    NSApplicationWillTerminateNotification, NSBackingStoreType, NSColor, NSEvent,
+    NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSWindow,
+    NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint,
@@ -96,6 +98,31 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
         shown.window.setContentView(Some(&view.view()));
         shown.engine = Some(view);
     });
+}
+
+pub fn show_ground(ground: Ground) {
+    if let Some(window) = window() {
+        draw_on(&window, ground);
+    }
+}
+
+/// The title bar shows the window's own background, and its text and what the
+/// system draws in the window (a web App's page too) follow the ground, not
+/// the system's setting.
+fn draw_on(window: &NSWindow, ground: Ground) {
+    // SAFETY: immutable AppKit constants.
+    let name = unsafe {
+        if ground.is_dark() {
+            NSAppearanceNameDarkAqua
+        } else {
+            NSAppearanceNameAqua
+        }
+    };
+    window.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+    window.setTitlebarAppearsTransparent(true);
+    let [red, green, blue] = ground.color.map(|channel| f64::from(channel) / 255.0);
+    let color = NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, 1.0);
+    window.setBackgroundColor(Some(&color));
 }
 
 pub fn begin() {}
@@ -608,6 +635,7 @@ fn main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     unsafe { window.setReleasedWhenClosed(false) };
     window.setTitle(&NSString::from_str("Hatch"));
     window.setContentMinSize(NSSize::new(720.0, 520.0));
+    draw_on(&window, Ground::default());
     window.center();
     // Where the person left it, from the last run.
     window.setFrameAutosaveName(&NSString::from_str("Hatch"));

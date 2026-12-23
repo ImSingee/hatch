@@ -42,10 +42,9 @@ clients/desktop/scripts/bundle-macos.sh --profile dev
 ```
 
 A development app registers `hatch-next-dev:` links, read as `hatch:` ones
-(the iOS and Android development builds use the same scheme). `hatch:` stays
-with the Tauri app until this host replaces it, so an app made without
-`--profile` registers no scheme, and the browser's approval page does not
-bring a development app back. Copies with different profiles share the
+(the iOS and Android development builds use the same scheme). Only an app made
+without `--profile`, the released one, registers `hatch:`, so the browser's
+approval page does not bring a development app back. Copies with different profiles share the
 scheme: name the one that opens a link.
 
 ```bash
@@ -54,8 +53,10 @@ open -a "clients/desktop/target/bundle/Hatch Next (dev).app" 'hatch-next-dev://a
 
 On Windows `clients\desktop\scripts\bundle-windows.ps1` (`-Profile dev`) lays
 the app out in a directory of its own: the program and `hatch.json`, which
-names its id as the bundle does on macOS. It registers no scheme; a script does
-for the debug build (`-Remove` undoes it).
+names its id as the bundle does on macOS. The released app registers `hatch:`
+for the user at each start (`HKEY_CURRENT_USER\Software\Classes\hatch`), and a
+copy with a profile registers no scheme; a script does for the debug build
+(`-Remove` undoes it).
 
 ```powershell
 clients\desktop\scripts\register-links-windows.ps1
@@ -103,6 +104,13 @@ What it keeps:
   still writes over one it could not read, so the entries it held are lost
   from then on; it is written marked incomplete, so no later start deletes
   storage either.
+- The first start with no `instances.json` lists the instance the Tauri app of
+  the same id showed, signed out: its address is read from that app's
+  `settings.json` (in the same directory on macOS, in
+  `%APPDATA%\app.hatch.desktop` on Windows). Nothing else of that app is read,
+  and none of its files are changed.
+- Where the window was: `window.json` on Windows; macOS keeps it in the app's
+  defaults.
 - `host.lock`: one process holds a copy's data at a time, and a second one
   started on the same data says so and quits.
 - Session tokens in the Keychain (macOS) or the Credential Manager
@@ -198,6 +206,10 @@ same commands are in the window's own menu (its icon, or Alt+Space) with
 `Ctrl+1` to `Ctrl+4` and `Ctrl+,`, and closing the window quits.
 
 Not yet: the capabilities of `hatch.native.*`, and an installer.
+
+The title bar has the colour of the theme's `background` and goes dark or light
+with it, whatever the system is set to; so does a web App's
+`prefers-color-scheme` on macOS. Windows 10 cannot colour it, only darken it.
 
 ## Announcements
 

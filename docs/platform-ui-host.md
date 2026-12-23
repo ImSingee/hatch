@@ -634,8 +634,8 @@ within 60 seconds; what the runner made is stopped. A page that asks to go
 straight to a refused place while it loads stays, and the App opens.
 
 The desktop host lists `links` to a signed-in engine: a web App's
-`hatch:` links, and `hatch-next-dev:` links the system hands a development
-app (`hatch:` itself still belongs to the Tauri app). It follows the iOS
+`hatch:` links, and those the system hands the app (`hatch-next-dev:` for a
+development app). It follows the iOS
 host's rules for another instance, one without a session and the one open
 kept for up to 5 minutes, with three of its own. A link that launched the
 app waits until the launch has read the session. While a dialog about a

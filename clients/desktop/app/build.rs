@@ -34,6 +34,26 @@ fn embed_manifest(dir: &std::path::Path) {
     }
 }
 
+/// Links `app.rc` into the program. Its compiler is Windows's own: a check of
+/// the Windows code on another system goes without.
+fn embed_resources(dir: &std::path::Path) {
+    for file in ["app.rc", "icons/Hatch.ico"] {
+        println!("cargo:rerun-if-changed={}", dir.join(file).display());
+    }
+    #[cfg(windows)]
+    {
+        let part = |name: &str| std::env::var(format!("CARGO_PKG_VERSION{name}")).unwrap();
+        let (major, minor, patch) = (part("_MAJOR"), part("_MINOR"), part("_PATCH"));
+        let version = [
+            format!("VERSION_NUMBERS={major},{minor},{patch},0"),
+            format!("VERSION_TEXT=\"{}\"", part("")),
+        ];
+        embed_resource::compile_for("app.rc", ["hatch-desktop"], &version)
+            .manifest_required()
+            .unwrap();
+    }
+}
+
 /// The announcements' keys and the channel the server is told. Keys without a
 /// server are a mistake; a server without keys has no announcements.
 fn check_announcements() {
@@ -63,6 +83,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=HATCH_PLATFORM_UI_DIR");
     let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"));
     embed_manifest(&manifest);
+    embed_resources(&manifest);
     let dir = std::env::var_os("HATCH_PLATFORM_UI_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| manifest.join("../target/platform-ui"));

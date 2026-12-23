@@ -91,6 +91,10 @@ sha2 = "0.11"
 # The web Apps' views, at the release NSH's own web view uses.
 webview2-com = "0.39"
 
+# On the machine that builds, for `app.rc`.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 [dev-dependencies]
 tempfile.workspace = true
 

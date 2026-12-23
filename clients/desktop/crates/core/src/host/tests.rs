@@ -15,6 +15,8 @@ mod updates;
 struct Recorded {
     starts: Vec<EngineStart>,
     sent: Vec<(EngineId, String, Value)>,
+    /// The window's ground, each time it was named.
+    grounds: Vec<Ground>,
     opened: Vec<String>,
     forgotten: Vec<String>,
     marked: Vec<PathBuf>,
@@ -41,6 +43,9 @@ impl Shell for FakeShell {
             .unwrap()
             .sent
             .push((engine, name.to_owned(), data));
+    }
+    fn show_ground(&self, ground: Ground) {
+        self.0.lock().unwrap().grounds.push(ground);
     }
     fn open_url(&self, url: &str) -> bool {
         self.0.lock().unwrap().opened.push(url.to_owned());
@@ -1423,6 +1428,8 @@ fn a_theme_read_with_a_session_that_ended_is_dropped() {
     assert_eq!(fx.runtime.block_on(read).unwrap(), None);
     assert!(fx.shell.sent(THEME_EVENT).is_empty());
     assert!(fx.host.state().theme.is_none());
+    // Nor does the title bar: only the engine's start named a ground.
+    assert_eq!(fx.shell.0.lock().unwrap().grounds, [Ground::default()]);
 }
 
 #[test]
@@ -1506,6 +1513,24 @@ fn the_theme_is_the_signed_in_instances() {
         "#445566"
     );
     let _ = &fx.runtime;
+}
+
+/// The title bar goes with the window's content: the instance's theme while
+/// it shows, the built-in one in the picker.
+#[test]
+fn the_window_is_drawn_on_the_ground_of_the_theme_shown() {
+    let stub = StubInstance::start();
+    let dark = json!({ "theme": { "cssVars": { "light": { "background": "#101418" } } } });
+    stub.route("GET /api/theme/native", Answer::json(200, dark));
+    let fx = fixture_with(signed_in(&stub.origin(), "t1"));
+    let ground = |f: &Fixture| f.shell.0.lock().unwrap().grounds.last().copied();
+    assert_eq!(ground(&fx), Some(Ground::default()));
+    fx.call(fx.engine(), THEME_GET, Value::Null).unwrap();
+    let shown = ground(&fx).unwrap();
+    assert_eq!(shown.color, [0x10, 0x14, 0x18]);
+    fx.call(fx.engine(), INSTANCES_CHOOSE, Value::Null).unwrap();
+    fx.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+    assert_eq!(ground(&fx), Some(Ground::default()));
 }
 
 /// The user may change the theme elsewhere while Hatch is in the
