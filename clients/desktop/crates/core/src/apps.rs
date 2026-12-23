@@ -84,7 +84,7 @@ impl WidgetUnits {
     }
 }
 
-/// `apps.open`'s `widget` (1.2): the Desk placement a `widget:<id>` surface
+/// `apps.open`'s `widget`: the Desk placement a `widget:<id>` surface
 /// shows, and its units at the open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WidgetOpen {
@@ -105,7 +105,7 @@ pub struct OpenRequest {
     pub name: Option<String>,
     /// The runtime the UI read; the host checks it again from `GetApp`.
     pub runtime: Option<String>,
-    /// `app`, or `widget:<id>` (1.2) with [`Self::widget`].
+    /// `app`, or `widget:<id>` with [`Self::widget`].
     pub surface: String,
     pub route: String,
     /// With a `widget:<id>` surface only.
@@ -129,7 +129,7 @@ impl OpenRequest {
         let slug = optional("slug", 191)?;
         let name = optional("name", 1024)?;
         let runtime = optional("runtime", 64)?;
-        let surface = optional("surface", 256)?.unwrap_or_else(|| "app".into());
+        let surface = optional("surface", 256)??;
         let route = optional("route", MAX_ROUTE)?.unwrap_or_default();
         // A widget surface names a widget and comes with its placement and
         // units.
@@ -215,10 +215,11 @@ impl OpenFailure {
     /// accepted, is incompatible; any other refusal (its signature, a
     /// revoked or unknown key, a damaged file) failed verification.
     pub fn refused(message: &str) -> Self {
-        const INCOMPATIBLE: [&str; 6] = [
+        const INCOMPATIBLE: [&str; 7] = [
             "or newer; the host runs",
             "or newer; this runtime is",
             "a newer runtime does",
+            "this runtime reads",
             "which the host does not link",
             "is older than build",
             "is not newer than the installed build",
@@ -418,10 +419,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(full.route, "/a?b#c");
-        // 1.0: only the id and the route.
-        let old = OpenRequest::read(&json!({ "appId": "app_1", "route": "" })).unwrap();
-        assert_eq!((old.surface.as_str(), old.slug), ("app", None));
-        assert_eq!(old.widget, None);
+        assert_eq!(full.widget, None);
         let widget = |surface: &str, placement: &str, w: Value, h: Value| {
             json!({
                 "appId": "a", "surface": surface, "route": "",
@@ -440,9 +438,10 @@ mod tests {
         );
         for bad in [
             json!({}),
-            json!({ "appId": "../x" }),
-            json!({ "appId": "a", "route": 3 }),
-            json!({ "appId": "a", "route": "r".repeat(MAX_ROUTE + 1) }),
+            json!({ "appId": "../x", "surface": "app" }),
+            json!({ "appId": "a", "route": "" }),
+            json!({ "appId": "a", "surface": "app", "route": 3 }),
+            json!({ "appId": "a", "surface": "app", "route": "r".repeat(MAX_ROUTE + 1) }),
             // A widget comes with its placement, a plain name, and units on
             // the grid.
             json!({ "appId": "a", "surface": "widget:todo" }),
@@ -463,6 +462,11 @@ mod tests {
     fn a_refusal_in_nsh_words_maps_to_its_code() {
         assert_eq!(
             OpenFailure::refused("build 2 is older than build 99, which was accepted before").code,
+            OpenFailure::INCOMPATIBLE_PACKAGE
+        );
+        assert_eq!(
+            OpenFailure::refused("not a valid nsh package: format 3, this runtime reads 1 and 2")
+                .code,
             OpenFailure::INCOMPATIBLE_PACKAGE
         );
         assert_eq!(

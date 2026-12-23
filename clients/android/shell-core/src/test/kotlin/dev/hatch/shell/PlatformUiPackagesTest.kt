@@ -692,7 +692,7 @@ data class FakePackage(
             header += "}"
             val text = header.toByteArray()
             val length = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(text.size).array()
-            return "NSHP".toByteArray() + byteArrayOf(1, 0, 0, 0) + length + text + ByteArray(64)
+            return "NSHP".toByteArray() + byteArrayOf(2, 0, 0, 0) + length + text + ByteArray(64)
         }
 
     val served: Pair<PlatformUiPackageInfo, ByteArray>
@@ -708,7 +708,7 @@ data class FakePackage(
                 build = build,
                 hostApiMajor = hostApi,
                 hostApiMinor = 5,
-                nshVersion = "0.10.1",
+                nshVersion = "0.11.0",
                 sha256 = digest,
                 size = bytes.size,
                 keyId = key,
@@ -726,7 +726,7 @@ class FakeHandle(val key: String) : AutoCloseable {
 }
 
 /**
- * NSH's trust store as far as the host relies on it (as NSH 0.10.1 behaves
+ * NSH's trust store as far as the host relies on it (as NSH 0.11.0 behaves
  * on Android): roots it is given (kept until it closes), a revocation list
  * (newer only) and the builds it accepted, kept in `nsh-trust.json`; opening
  * a package records its build. A refusal is a [PackageRefusedException]; a

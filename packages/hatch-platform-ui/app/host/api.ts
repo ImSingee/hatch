@@ -53,7 +53,7 @@ export interface HostApps {
   /** Runs the App, or finds the session already running it. */
   open(request: AppsOpenRequest): Promise<AppsOpenResponse>;
   /** Shows the instance's page at `path` in a session of its own, signed
-   * in as the user (1.10, capability `pages`); `null` where the host shows
+   * in as the user (capability `pages`); `null` where the host shows
    * none, and pages open in the browser. */
   openPage: ((path: string) => Promise<AppsOpenResponse>) | null;
   /** Shows the session in the `HatchAppSurface` view `viewId`; `null`
@@ -81,7 +81,7 @@ export interface HostWidgets {
   onRefreshed(listener: (event: WidgetRefreshedEvent) => void): () => void;
 }
 
-/** This device's push notifications (`push.*`, 1.3). */
+/** This device's push notifications (`push.*`). */
 export interface HostPush {
   get(): Promise<PushState>;
   /** Turns push on (the system may ask the user first) or off. */
@@ -95,20 +95,20 @@ export interface HostPush {
   onOpened(listener: (event: PushOpenedEvent) => void): () => void;
 }
 
-/** `hatch:` links (1.6, capability `links`). */
+/** `hatch:` links (capability `links`). */
 export interface HostLinks {
   /** The user opened a link to a page of this instance. One the host sent
    * before anything listened reaches the first listener. */
   onOpen(listener: (event: LinkOpenEvent) => void): () => void;
 }
 
-/** The app's menu (1.11, capability `commands`). */
+/** The app's menu (capability `commands`). */
 export interface HostCommands {
   /** The user chose a command about what the UI shows. */
   onCommand(listener: (event: CommandEvent) => void): () => void;
 }
 
-/** The display's folds (1.7, capability `window`). */
+/** The display's folds (capability `window`). */
 export interface HostWindow {
   /** The folds across the surface: the host sends them once after `hello`
    * and again whenever they change; one sent before anything listened
@@ -116,7 +116,7 @@ export interface HostWindow {
   onChanged(listener: (event: WindowChangedEvent) => void): () => void;
 }
 
-/** Announcements of the central server (1.9, capability `announcements`),
+/** Announcements of the central server (capability `announcements`),
  * in every engine, the picker too. */
 export interface HostAnnouncements {
   /** The announcements to show: the host sends them once after `hello` and
@@ -125,7 +125,7 @@ export interface HostAnnouncements {
   onChanged(listener: (event: AnnouncementsChangedEvent) => void): () => void;
 }
 
-/** The instance picker (1.5, capability `instances`): only in an engine
+/** The instance picker (capability `instances`): only in an engine
  * the host started, signed out, from its built-in copy. */
 export interface HostInstances {
   /** The saved instances. */
@@ -157,7 +157,7 @@ export interface HostApi {
   /** Opens a link outside the UI. */
   openUrl(url: string): Promise<void>;
   /** Saves a file of the instance (its address there) to the user's
-   * Downloads folder (1.8). Settles as the download begins: the host itself
+   * Downloads folder. Settles as the download begins: the host itself
    * says when one fails. `null` without `downloads`. */
   readonly download: ((url: string) => Promise<void>) | null;
   /** The sources the attach button offers. */
@@ -172,34 +172,34 @@ export interface HostApi {
   readonly widgets: HostWidgets | null;
   /** Push notifications; `null` where the host takes none (no `push`). */
   readonly push: HostPush | null;
-  /** `hatch:` links (1.6); `null` where the host opens none (no `links`). */
+  /** `hatch:` links; `null` where the host opens none (no `links`). */
   readonly links: HostLinks | null;
-  /** The app's menu (1.11); `null` where it has none (no `commands`). */
+  /** The app's menu; `null` where it has none (no `commands`). */
   readonly commands: HostCommands | null;
-  /** The display's folds (1.7); `null` where the host reports none (no
+  /** The display's folds; `null` where the host reports none (no
    * `window`): the UI then lays out as on a display that does not fold. */
   readonly window: HostWindow | null;
-  /** The central server's announcements (1.9); `null` where the host gets
+  /** The central server's announcements; `null` where the host gets
    * none (no `announcements`). */
   readonly announcements: HostAnnouncements | null;
-  /** Signs out (1.4): the host ends every App session and sends
+  /** Signs out: the host ends every App session and sends
    * `session.changed` with `null`. Whether it signed out, or why it could
    * not; `null` where the host offers no sign-out here (no
    * `session.signOut`). */
   readonly signOut: (() => Promise<SessionSignOutResponse>) | null;
-  /** Tells the host the user's theme changed on the instance (1.4);
+  /** Tells the host the user's theme changed on the instance;
    * `null` where the host applies no theme of the user's (no `theme`). */
   readonly themeChanged: (() => void) | null;
-  /** Hands the host the user's language (1.4); `null` without
+  /** Hands the host the user's language; `null` without
    * `language`. */
   readonly languageChanged: ((language: string | null) => void) | null;
-  /** Shows the host's open source notices (1.4); whether they opened.
+  /** Shows the host's open source notices; whether they opened.
    * `null` without `licenses`. */
   readonly showLicenses: (() => Promise<boolean>) | null;
-  /** The instance picker (1.5); `null` in any engine the host did not
+  /** The instance picker; `null` in any engine the host did not
    * start for it (no `instances`). */
   readonly instances: HostInstances | null;
-  /** Leaves for the instance picker (1.5); whether the host shows it.
+  /** Leaves for the instance picker; whether the host shows it.
    * `null` without `instances.choose`. */
   readonly chooseInstance: (() => Promise<boolean>) | null;
 }

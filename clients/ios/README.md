@@ -47,11 +47,6 @@ Signing stays development or ad hoc: set `HATCH_IOS_TEAM` before
 are signed to run locally; an unsigned app has no Keychain and cannot keep
 a session.
 
-Before installing an older build over this one (an earlier TestFlight
-build), let a sign-out finish on this build: an older build does not read
-the sign-out this one saved as begun, and may come back signed in with
-what the Apps saved moved aside.
-
 Debug builds take plain `http://` for an instance on this Mac's loopback
 (`http://127.0.0.1:3000`), which the Simulator reaches; Release builds take
 `https://` only, and only Debug's `App/Info.plist` (preprocessed per
@@ -106,8 +101,7 @@ A package larger than 64 MiB is refused before it downloads. Only NSH's
 verdict refuses a package: a file the store could not read stays cached and
 is tried again, and a running package that can no longer be checked stops
 (counts as revoked) without being refused. `<key>` is
-the SHA-256 of the instance's origin; directories the first build named by
-a shorter hash are moved on launch. Removing an instance first waits for
+the SHA-256 of the instance's origin. Removing an instance first waits for
 its refresh under way, then deletes all four. Me → This app → Interface version tells the copies apart: the
 built-in copy shows `1.0.0`, the instance's package its signed version
 (`0.1.0+hostapi.<minor>.<commit>`).
@@ -173,7 +167,7 @@ the background minutes off screen, on sign-out and when the engine stops.
   for another instance than the one shown asks first; one for an
   instance this app holds no session for opens nothing.
 - **Folds and two panes.** On a display that folds (iPhone Duo), the
-  app reports where across the platform UI it folds (contract 1.7,
+  app reports where across the platform UI it folds (
   `window.changed`): `FoldProbe`, a view laid out as the engine's, reads
   UIKit's division reserved regions (iOS 27.1), active or not, after
   layout, after the scene's geometry changes and on each hinge update,

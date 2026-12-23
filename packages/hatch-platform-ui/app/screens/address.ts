@@ -1,6 +1,6 @@
 /**
  * Which page of the instance's web shows what is on screen here, for "Open
- * in Browser" in the app's menu (contract 1.11).
+ * in Browser" in the app's menu.
  */
 import { cleanup, untracked } from 'nsh';
 import { onScreen } from '@hatch/ui';

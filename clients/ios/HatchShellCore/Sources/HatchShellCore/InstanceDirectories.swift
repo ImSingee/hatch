@@ -27,11 +27,6 @@ public struct InstanceDirectories: Sendable {
         SHA256.hash(data: Data(origin.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// The 64-bit name the first builds used (`InstanceKey.of`).
-    static func legacyKey(_ origin: String) -> String? {
-        URL(string: origin).map(InstanceKey.of)
-    }
-
     public var instancesRoot: URL { support.appendingPathComponent("Instances", isDirectory: true) }
 
     /// The instance's own directory: its trust store and its Apps' storage.
@@ -65,40 +60,11 @@ public struct InstanceDirectories: Sendable {
         }
     }
 
-    /// Every directory kept for the instance, which go with it: also those
-    /// under the first builds' names that `migrate` left alone.
+    /// Every directory kept for the instance, which go with it.
     public func all(_ origin: String) -> [URL] {
         [
             instance(origin), platformUiPackages(origin), platformUiStorage(.signedIn(origin: origin)),
             platformUiCache(.signedIn(origin: origin)), apps(origin),
-        ] + legacy(origin).map(\.from)
-    }
-
-    /// Moves what the first builds kept under the 64-bit names to the
-    /// SHA-256 names, for each saved instance. A directory already under the
-    /// new name is kept, and the old one left alone.
-    public func migrate(_ origins: [String]) {
-        let files = FileManager.default
-        for origin in origins {
-            for (source, target) in legacy(origin) {
-                guard files.fileExists(atPath: source.path), !files.fileExists(atPath: target.path) else { continue }
-                try? files.moveItem(at: source, to: target)
-            }
-        }
-    }
-
-    /// Each directory under a first build's name, with its SHA-256 name.
-    private func legacy(_ origin: String) -> [(from: URL, to: URL)] {
-        guard let old = Self.legacyKey(origin) else { return [] }
-        let new = Self.key(origin)
-        let pairs: [(URL, String, String)] = [
-            (instancesRoot, old, new),
-            (platformUiPackagesRoot, old, new),
-            (support.appendingPathComponent("PlatformUI", isDirectory: true), "instance-\(old)", "instance-\(new)"),
-            (caches.appendingPathComponent("PlatformUIEngine", isDirectory: true), "instance-\(old)", "instance-\(new)"),
         ]
-        return pairs.map { root, from, to in
-            (root.appendingPathComponent(from, isDirectory: true), root.appendingPathComponent(to, isDirectory: true))
-        }
     }
 }

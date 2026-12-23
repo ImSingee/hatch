@@ -1,6 +1,6 @@
 /**
  * The Desk section of the built-in bundle (`main.tsx`) on a host that plays
- * contract 1.2 (`apps.*` with `widget:<id>` surfaces, `widgets.*`) and an
+ * the contract (`apps.*` with `widget:<id>` surfaces, `widgets.*`) and an
  * instance stubbed here: native widgets run as host sessions at the grid
  * units of the width on show, refresh through the host and stop a moment
  * after the Desk leaves the screen; web widgets sign in with a handoff that

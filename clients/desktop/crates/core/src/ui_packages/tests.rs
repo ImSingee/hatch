@@ -16,7 +16,7 @@ pub fn info_of(bytes: &[u8], build: u64) -> PackageInfo {
         version: version(build),
         build,
         host_api: (1, 1),
-        nsh_version: "0.10.1".into(),
+        nsh_version: "0.11.0".into(),
         sha256: sha2::Sha256::digest(bytes)
             .iter()
             .map(|b| format!("{b:02x}"))

@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-/// The QuickJS bytecode format of the NSH 0.10.1 runtime (that release's
+/// The QuickJS bytecode format of the NSH 0.11.0 runtime (that release's
 /// `nsh_js::BYTECODE_VERSION`). Packages carry bytecode only for this
 /// version; the version of `nsh-package` pins it.
 const BYTECODE_VERSION: &str = "quickjs-ng-0.18.0+d7215b0/bc29/le";
@@ -432,7 +432,7 @@ struct Input {
     bytecode_version: Option<String>,
     /// The Rust nshm the build calls into, by crate name: hosts that link
     /// none or an incompatible version do not run the package. Absent when
-    /// none, as in inputs extracted before NSH 0.10.
+    /// none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     requires: BTreeMap<String, NshmRequirement>,
     /// The optional runtime parts the build does not load without (`plot`).

@@ -104,14 +104,12 @@ async function liveInput(appId: string) {
       if (error.code !== 'ENOENT') throw error;
       return null;
     });
-  // Deployed before packages were signed: its artifact has no input, and
-  // the platform does not build App code to make one.
+  // The platform does not build App code to make a missing input.
   if (!input || app.activationSeq < 1) {
     throw packageError(
       'nativePackages.unavailable',
-      `Version ${deployment.version} of App "${appId}" was deployed before ` +
-        'the platform signed native packages. Deploy the App again (or roll ' +
-        'back to a version deployed since) to make its package.',
+      `Version ${deployment.version} of App "${appId}" has no package input. ` +
+        'Deploy the App again to make its package.',
     );
   }
   return {

@@ -4,10 +4,9 @@ import Foundation
 @MainActor
 public protocol EngineEvents: AnyObject {
     func send(_ event: String, _ data: Any?)
-    /// The UI called `hello` with its contract major and minor (nil if
-    /// unreadable): it runs, and it refuses this host unless the host serves
-    /// that major. The minor says which events it reads.
-    func helloReceived(contractMajor: Int?, contractMinor: Int?)
+    /// The UI called `hello` with its contract major (nil if unreadable): it
+    /// runs, and it refuses this host unless the host serves that major.
+    func helloReceived(contractMajor: Int?)
 }
 
 /// What the app does for the platform UI outside the engine.
@@ -63,6 +62,10 @@ public final class PlatformEngineHost {
     private weak var services: ShellServices?
     private let hostVersion: String
     private let announcements: Bool
+    /// The contract minor the UI said in `hello`, nil before it and for one
+    /// that said none: what a UI older than this host does not know is held
+    /// back by it ("Contract version"). Nothing is yet.
+    public private(set) var uiMinor: Int?
     /// False once the engine stopped: its late calls change nothing.
     public private(set) var running = true
     /// The theme sent last, which read it came from, and the newest read.
@@ -142,9 +145,8 @@ public final class PlatformEngineHost {
         switch call {
         case .hello:
             let contract = input["contract"] as? [String: Any]
-            events?.helloReceived(
-                contractMajor: (contract?["major"] as? NSNumber)?.intValue,
-                contractMinor: (contract?["minor"] as? NSNumber)?.intValue)
+            uiMinor = (contract?["minor"] as? NSNumber)?.intValue
+            events?.helloReceived(contractMajor: (contract?["major"] as? NSNumber)?.intValue)
             return HostContract.hello(
                 role: role, implemented: announcements ? Self.implemented.union([.announcements]) : Self.implemented,
                 hostName: "Hatch", hostVersion: hostVersion)

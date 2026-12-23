@@ -12,8 +12,8 @@ address or session.
 | Part                                                           | State                                              |
 | -------------------------------------------------------------- | -------------------------------------------------- |
 | This protocol                                                  | version 1                                          |
-| iOS and Android apps                                           | built (`docs/platform-ui-host.md`, contract 1.9)   |
-| Announcements in the macOS and Windows apps                    | built (`clients/desktop/README.md`, contract 1.9)  |
+| iOS and Android apps                                           | built (`docs/platform-ui-host.md`)                 |
+| Announcements in the macOS and Windows apps                    | built (`clients/desktop/README.md`)                |
 | The server                                                     | not built; its domain is not chosen                |
 | An instance's own polling and `/api/announcements` for the Web | not built; specified in "Instances and the Web UI" |
 
@@ -335,7 +335,7 @@ The requests have no parameters and say nothing about the version, the system
 or the user (`User-Agent: Hatch`, no cookie, no credential). One manifest serves
 every platform. Neither address may redirect.
 
-**The manifest** has the format of `nsh-updater` 0.10.1, and
+**The manifest** has the format of `nsh-updater` 0.11.0, and
 `nsh update-manifest` writes it: `id`, `version` (semantic), `notes`, and
 `platforms` by `<os>-<arch>` (`macos-aarch64`), each with a `url` (relative to
 the manifest, or absolute with `https://`), `sha256`, `size` and perhaps

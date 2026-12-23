@@ -45,7 +45,7 @@ pub const UPDATE_EVENT: &str = "hatch.update";
 pub const WIDGET_UNITS_EVENT: &str = "hatch.widget.units";
 pub const WIDGET_REFRESH_EVENT: &str = "hatch.widget.refresh";
 
-/// What a Desk widget's engine says, for the `widgets.*` events (1.2).
+/// What a Desk widget's engine says, for the `widgets.*` events.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WidgetReport {
     /// Its entry module ran.
@@ -233,7 +233,7 @@ impl AppScope {
                     "hatch.nav.setRoute needs { route }: a fragment without \"#\".",
                 )),
             },
-            // The platform UI opens the App (`apps.navigate`, 1.2).
+            // The platform UI opens the App (`apps.navigate`).
             "hatch.nav.open" => {
                 let route = match input.get("route") {
                     None | Some(Value::Null) => Some(""),

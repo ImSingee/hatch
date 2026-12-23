@@ -29,9 +29,9 @@ export function nativePackageBuildMeta(build: number | null): string {
 }
 
 /**
- * Which theme the surface draws (the viewing user's). A player that knows these reads
- * that theme from the platform (`/api/theme/native`) and refetches when the
- * key changes; an older player follows `accent` alone.
+ * Which theme the surface draws (the viewing user's). The player reads that
+ * theme from the platform (`/api/theme/native`) and refetches when the key
+ * changes.
  */
 export type ThemeIdentity = {
   /** Changes whenever the surface's resolved theme changes. */

@@ -81,7 +81,7 @@ fi
 # The release the crates pin, as scripts/build-platform-ui.ts finds it.
 nsh="${HATCH_DESKTOP_NSH_BIN-}"
 if [ -z "$nsh" ]; then
-  nsh="$HOME/.nsh-0.10.1/bin/nsh"
+  nsh="$HOME/.nsh-0.11.0/bin/nsh"
   [ -x "$nsh" ] || nsh=nsh
 fi
 

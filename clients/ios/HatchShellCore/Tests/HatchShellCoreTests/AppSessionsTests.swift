@@ -173,7 +173,7 @@ final class AppSessionsTests: XCTestCase {
             widget: WidgetOpen(widgetId: "counter", instanceId: placement, units: WidgetUnits(w: w, h: h)!))
     }
 
-    /// Desk widgets (1.2): one session per placement, counted apart from
+    /// Desk widgets: one session per placement, counted apart from
     /// the App sessions, so they never evict an App or end in the
     /// background; at `widgetLimit` a further widget answers `too_many`.
     func testWidgetsRunPerPlacementApartFromTheAppLimit() async {
@@ -407,7 +407,7 @@ final class AppSessionsTests: XCTestCase {
 
     func testReadsWhatTheUiSendsAndRefusesWhatItCouldNot() {
         XCTAssertEqual(
-            AppOpenRequest.read(["appId": "a1", "route": "/x"]), AppOpenRequest(appId: "a1", route: "/x"))
+            AppOpenRequest.read(["appId": "a1", "surface": "app", "route": "/x"]), AppOpenRequest(appId: "a1", route: "/x"))
         XCTAssertEqual(
             AppOpenRequest.read([
                 "appId": "a1", "slug": "notes", "name": "Notes", "runtime": "web", "surface": "app", "route": "",
@@ -428,7 +428,9 @@ final class AppSessionsTests: XCTestCase {
             ])?.widget,
             WidgetOpen(widgetId: long, instanceId: long, units: WidgetUnits(w: 4, h: 3)!))
         for input: [String: Any] in [
-            [:], ["appId": "../a"], ["appId": "a1", "route": 3], ["appId": "a1", "slug": String(repeating: "s", count: 192)],
+            [:], ["appId": "../a", "surface": "app"], ["appId": "a1", "route": "/x"], ["appId": "a1", "surface": 1],
+            ["appId": "a1", "surface": "app", "route": 3],
+            ["appId": "a1", "surface": "app", "slug": String(repeating: "s", count: 192)],
             ["appId": "a1", "surface": "widget:counter"],
             ["appId": "a1", "surface": "widget:../x", "widget": ["instanceId": "p", "units": ["w": 4, "h": 3]]],
             ["appId": "a1", "surface": "widget:c", "widget": ["instanceId": "../p", "units": ["w": 4, "h": 3]]],
@@ -470,10 +472,11 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertEqual(
             AppOpenFailure.describing(PlatformError(code: "unauthenticated", message: "no")).code,
             "package_unavailable")
-        // NSH's words (0.10.1).
+        // NSH's words (0.11.0).
         for message in [
-            "package `dev.hatch.app.x` build 2 is older than build 3", "needs NSH 0.11.0 or newer; the host runs 0.10.1",
+            "package `dev.hatch.app.x` build 2 is older than build 3", "needs NSH 0.12.0 or newer; the host runs 0.11.0",
             "bytecode version 9, which this runtime does not support (a newer runtime does)",
+            "not a valid nsh package: format 3, this runtime reads 1 and 2",
         ] {
             XCTAssertEqual(AppOpenFailure.refused(message).code, "incompatible_package", message)
         }

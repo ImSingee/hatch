@@ -3,7 +3,7 @@
  * build makes it on the package it signs and as the native cores make it
  * (`PlatformUiCheck` in Swift and Kotlin) on a served package: read the
  * package header strictly, then compare the capabilities it declares with
- * a grant the way NSH 0.10.1 reads both. The doc's "How check 5 reads
+ * a grant the way NSH 0.11.0 reads both. The doc's "How check 5 reads
  * capabilities" lists every leaf; `grant-vectors.json` holds the vectors
  * all three run, and `packages/hatch-nshpkg/tests/platform_ui_grant.rs`
  * checks those against NSH's own parse and permission checks.
@@ -188,13 +188,13 @@ export type PackageCapabilities =
  * verified, whose signature covers it.
  */
 export function packageCapabilities(bytes: Uint8Array): PackageCapabilities {
-  // `NSHP`, format 1 (u16 LE), 2 reserved bytes, the header's length (u32
+  // `NSHP`, format 2 (u16 LE), 2 reserved bytes, the header's length (u32
   // LE), the header (UTF-8 JSON), the files, a 64-byte signature.
   const unreadable = { ok: false, refusal: 'unreadableHeader' } as const;
   if (
     bytes.length < 12 ||
     String.fromCharCode(...bytes.subarray(0, 4)) !== 'NSHP' ||
-    bytes[4] !== 1 ||
+    bytes[4] !== 2 ||
     bytes[5] !== 0
   )
     return unreadable;
@@ -232,7 +232,7 @@ export function headerCapabilities(text: string): PackageCapabilities {
 // -------------------------------------------------------------- the model
 
 /**
- * The keys NSH 0.10.1 reads in each object of `capabilities` (`access.rs`,
+ * The keys NSH 0.11.0 reads in each object of `capabilities` (`access.rs`,
  * `Capabilities::parse`), in its order. `grant-vectors.json` names them
  * too, and NSH's tests there compare them with what NSH reads.
  */
@@ -248,6 +248,7 @@ export const CAPABILITY_KEYS = {
     'speech',
     'notifications',
     'audio',
+    'mediaSession',
     'mediaLibrary',
     'application',
     'homeDir',
@@ -283,6 +284,7 @@ const FLAGS = [
   'speech',
   'notifications',
   'audio',
+  'mediaSession',
   'mediaLibrary',
   'application',
   'homeDir',
@@ -292,7 +294,7 @@ const FLAGS = [
 const ALL = 'all';
 type Some = readonly string[] | typeof ALL;
 
-/** What a declaration or grant allows, as NSH 0.10.1 reads it. */
+/** What a declaration or grant allows, as NSH 0.11.0 reads it. */
 interface Grant {
   windows: null | {
     kinds: Some;
@@ -387,7 +389,7 @@ function someOrAll(
 
 // ------------------------------------------------------------ the values
 //
-// What NSH 0.10.1's strict parse accepts in each leaf (`access.rs`), read
+// What NSH 0.11.0's strict parse accepts in each leaf (`access.rs`), read
 // as on a Unix-like host. The values are compared as written, so a value
 // NSH would rewrite (` Example.com `, `get`) is covered only by the same
 // spelling.
@@ -763,7 +765,7 @@ function excess(d: Grant, g: Grant): string | null {
 /**
  * The first thing `declared` allows that `grant` does not, as a path
  * (`openUrl.schemes`, `windows.max`), or `null` when `grant` covers all of
- * it. A declaration NSH 0.10.1 would not read whole (an unknown capability
+ * it. A declaration NSH 0.11.0 would not read whole (an unknown capability
  * or key, a value of another type or one NSH refuses, no object) is
  * refused at that path, though NSH would drop some of what it cannot read:
  * the check does not depend on the runtime's version. A grant that is not

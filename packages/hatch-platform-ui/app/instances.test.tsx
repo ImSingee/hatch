@@ -1,6 +1,6 @@
 /**
  * The instance picker of the built-in bundle (`main.tsx`) on a host that
- * plays contract 1.5's picker engine (`instances`): adding an instance
+ * plays the contract's picker engine (`instances`): adding an instance
  * the host checks first, signing in through the host's device login with
  * the approval page opened in the browser, every way a sign-in ends,
  * switching to an instance, removing one, the rows waiting meanwhile, a

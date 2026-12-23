@@ -1,10 +1,10 @@
 //! What the app's menu asks of the host. Its sections go the way of a
-//! `hatch:` link the user opened (contract 1.6), so they wait for an engine
+//! `hatch:` link the user opened, so they wait for an engine
 //! that starts and never open on an instance the user is leaving. What is
-//! about the page on screen is the UI's to do (contract 1.11).
+//! about the page on screen is the UI's to do.
 
 use super::{Host, Question, Role, Shell};
-use crate::contract::{COMMAND, COMMANDS_MINOR};
+use crate::contract::COMMAND;
 use crate::links::Link;
 use serde_json::json;
 use std::sync::Arc;
@@ -51,7 +51,7 @@ impl MenuCommand {
         })
     }
 
-    /// Its name in the contract, for one the UI does (1.11).
+    /// Its name in the contract, for one the UI does.
     fn asked_of_ui(self) -> Option<&'static str> {
         Some(match self {
             Self::Back => "back",
@@ -60,23 +60,14 @@ impl MenuCommand {
             _ => return None,
         })
     }
-
-    /// The minor contract version whose UI opens [`Self::page`].
-    fn since(self) -> u32 {
-        if self == Self::Settings { 8 } else { 6 }
-    }
 }
 
 impl<S: Shell> Host<S> {
-    /// Whether `command` does anything: an instance is shown, whose UI does
-    /// what is its to do.
+    /// Whether `command` does anything: an instance is shown, whose UI
+    /// listens for what is its to do.
     pub fn takes(&self, command: MenuCommand) -> bool {
         let state = self.state();
-        // `None`: the built-in copy, which is as new as the host.
-        let ui = state.running.as_ref().map(|running| running.host_api.1);
-        state.shown().is_some()
-            && (command.asked_of_ui().is_none()
-                || (state.listening.is_some() && ui.is_none_or(|minor| minor >= COMMANDS_MINOR)))
+        state.shown().is_some() && (command.asked_of_ui().is_none() || state.listening.is_some())
     }
 
     /// Does what a menu item asks, on the instance shown. Any thread.
@@ -87,28 +78,16 @@ impl<S: Shell> Host<S> {
             }
             return;
         }
-        let (engine, origin, ui) = {
+        let (engine, origin) = {
             let state = self.state();
             let (Some((engine, Role::SignedIn { .. })), Some(origin)) =
                 (state.engine.clone(), state.shown())
             else {
                 return;
             };
-            // `None`: the built-in copy, which is as new as the host.
-            let ui = state.running.as_ref().map(|running| running.host_api.1);
-            (engine, origin, ui)
+            (engine, origin)
         };
         if let Some(page) = command.page() {
-            if ui.is_some_and(|minor| minor < command.since()) {
-                // The Web has its settings elsewhere.
-                let page = if command == MenuCommand::Settings {
-                    "/settings"
-                } else {
-                    page
-                };
-                self.shell.open_url(&format!("{origin}{page}"));
-                return;
-            }
             self.open(Link {
                 instance: None,
                 path: page.into(),

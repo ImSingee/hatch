@@ -2716,7 +2716,7 @@ mod apps {
     }
 }
 
-// ---- links (contract 1.6) ----
+// ---- links ----
 
 const A: &str = "https://a.example.com";
 const B: &str = "https://b.example.com";
@@ -2730,7 +2730,7 @@ fn two_instances(store: &mut InstanceStore) {
 
 impl Fixture {
     fn hello(&self) {
-        let contract = json!({ "contract": { "major": 1, "minor": 6 } });
+        let contract = json!({ "contract": { "major": 1, "minor": 12 } });
         self.call(self.engine(), HELLO, contract).unwrap();
     }
 
@@ -2911,20 +2911,6 @@ fn a_link_that_launches_the_app_opens_once_it_started() {
 
 // ---- the menu ----
 
-/// A platform UI package built for contract 1.`minor`.
-fn ui_of_contract(minor: u32) -> PackageInfo {
-    PackageInfo {
-        nsh_app_id: "dev.hatch.platform".into(),
-        version: format!("0.0.1+hostapi.1.{minor}.dev"),
-        build: 1,
-        host_api: (1, minor),
-        nsh_version: "0.10.1".into(),
-        sha256: "0".repeat(64),
-        size: 1,
-        key_id: "k1".into(),
-    }
-}
-
 #[test]
 fn the_menu_shows_the_sections_of_the_instance_shown() {
     let picker = fixture();
@@ -2956,20 +2942,11 @@ fn the_menu_shows_the_sections_of_the_instance_shown() {
     );
     signed.host.menu(MenuCommand::OpenOnWeb);
     assert_eq!(signed.shell.0.lock().unwrap().opened, vec![format!("{A}/")]);
-    // An older instance's UI has no page for Settings: the browser has.
-    signed.host.state().running = Some(ui_of_contract(7));
-    signed.host.menu(MenuCommand::Settings);
-    assert_eq!(signed.links().len(), 5);
-    assert_eq!(
-        signed.shell.0.lock().unwrap().opened.last(),
-        Some(&format!("{A}/settings"))
-    );
     signed.host.menu(MenuCommand::ChooseInstance);
     assert_eq!(signed.shell.last_start().role, Role::Picker);
 }
 
-/// What is about the page on screen is the UI's to do, once it listens and
-/// if it is new enough.
+/// What is about the page on screen is the UI's to do, once it listens.
 #[test]
 fn the_menu_asks_the_ui_about_the_page_on_screen() {
     let f = fixture_with(signed_in(A, "t1"));
@@ -2991,12 +2968,11 @@ fn the_menu_asks_the_ui_about_the_page_on_screen() {
         ours.map(|command| f.host.takes(command))
     };
     assert_eq!(choose(), [false; 3], "the UI said no hello yet");
-    f.hello();
-    f.host.state().running = Some(ui_of_contract(10));
-    assert_eq!(choose(), [false; 3]);
     assert!(f.host.takes(MenuCommand::NewChat));
     assert_eq!(f.shell.sent(COMMAND), vec![]);
-    f.host.state().running = Some(ui_of_contract(11));
+    assert_eq!(f.host.ui_minor(), None);
+    f.hello();
+    assert_eq!(f.host.ui_minor(), Some(12));
     assert_eq!(choose(), [true; 3]);
     let asked = ["back", "openInBrowser", "toggleSidebar"];
     assert_eq!(

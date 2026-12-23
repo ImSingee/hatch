@@ -164,7 +164,7 @@ export async function serveAppAppFile(
  * build its signed package carries (as `hatch app get` names it). The page
  * is written once per deployment with the value empty and is served
  * `no-cache`, so a rollback, a new activation of the same page, names its
- * own build. Pages written before the value existed are left as they are.
+ * own build.
  */
 function withPackageBuild(page: Buffer, activationSeq: number): Buffer {
   if (activationSeq < 1) return page;

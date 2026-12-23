@@ -12,7 +12,7 @@ export type Ctx = {
   instance: Instance;
   user: HostUser;
   /** Opens a web address: a page of the instance the UI has no screen for
-   * inside the app, where the host shows pages (1.10), and anything else
+   * inside the app, where the host shows pages, and anything else
    * outside. Rejects when nothing opened. */
   openUrl: (url: string) => Promise<void>;
   /** Calls `listener` when the user leaves a page of the instance that

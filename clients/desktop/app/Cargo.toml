@@ -22,22 +22,22 @@ env_logger = { version = "0.11", default-features = false, features = [
   "auto-color",
   "humantime",
 ] }
-# NSH, at exactly one release: every nsh crate is named so that `^0.10.1`
+# NSH, at exactly one release: every nsh crate is named so that `^0.11.0`
 # requirements inside NSH cannot resolve to a newer patch release. The
 # built-in platform UI is compiled by the same release's CLI (build.rs).
 nsh-engine.workspace = true
-nsh-core = "=0.10.1"
-nsh-base = { version = "=0.10.1", default-features = false }
-nsh-js = "=0.10.1"
-nsh-i18n = "=0.10.1"
-nsh-macros = "=0.10.1"
+nsh-core = "=0.11.0"
+nsh-base = { version = "=0.11.0", default-features = false }
+nsh-js = "=0.11.0"
+nsh-i18n = "=0.11.0"
+nsh-macros = "=0.11.0"
 nsh-package.workspace = true
 nsh-updater.workspace = true
-nsh-gpu = "=0.10.1"
+nsh-gpu = "=0.11.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = "=0.10.1"
-nsh-platform-apple = "=0.10.1"
+nsh-platform-macos = "=0.11.0"
+nsh-platform-apple = "=0.11.0"
 dispatch2 = "0.3"
 security-framework = "3"
 block2 = "0.6"
@@ -55,7 +55,7 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 ] }
 
 [target.'cfg(windows)'.dependencies]
-nsh-platform-windows = "=0.10.1"
+nsh-platform-windows = "=0.11.0"
 # The release NSH uses, with the Win32 parts the host calls itself.
 windows = { version = "0.62", features = [
   "Data_Xml_Dom",

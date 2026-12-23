@@ -10,12 +10,11 @@ user adds an instance, signs in to it and switches between instances
 (see "The instance picker").
 
 The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
-0.10.1; its README). It serves the picker, device sign-in and sign-out, the
+0.11.0; its README). It serves the picker, device sign-in and sign-out, the
 session check, `url.open`, `theme.changed`, `language.changed` and
 `instances.choose`, answers `@hatch/ui`'s own `hatch.theme.get` and
 `hatch.nav.*` on every engine (as iOS does), and runs the instance's
-package, Apps (1.1), the Desk's widgets (1.2), `links` (1.6) and
-`downloads` (1.8). It lists what it serves in `hello`'s capabilities.
+package, Apps, the Desk's widgets, `links` and `downloads`. It lists what it serves in `hello`'s capabilities.
 
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
@@ -73,7 +72,7 @@ to run it on a simulator. The UI takes plain `http://` only on loopback, so
 on the Android emulator forward the port (`adb reverse tcp:3000 tcp:3000`)
 and keep `localhost` as the origin.
 
-The harness plays a 1.9 host (`app/dev/harness.ts`). It keeps the instances
+The harness plays a host (`app/dev/harness.ts`). It keeps the instances
 and their session tokens in the harness's own NSH storage, as a host keeps
 them in the Keychain; the first time it takes the instance
 `pnpm platform-ui:sign-in` wrote. It starts signed in to the instance it
@@ -101,19 +100,19 @@ Tests:
   App into the host's view and closing it, the host ending a session, the
   host's open errors, a host without Apps, the tab bar on phones, and the
   instance origin and chat links as NSH's own `URL` writes them.
-- `nsh test app/desk.test.tsx` plays a 1.2 host and a stubbed instance:
+- `nsh test app/desk.test.tsx` plays a host and a stubbed instance:
   native widgets opened at the units of the width on show, started,
   refreshed and stopped as the Desk leaves; a widget the host ended; a host
   without `widgets`; web widgets signing in once; automatic refresh;
   pinned Apps and `apps.navigate`.
-- `nsh test app/instances.test.tsx` plays a 1.5 host whose engine is the
+- `nsh test app/instances.test.tsx` plays a host whose engine is the
   instance picker: adding an instance the host checks first, signing in
   (the approval page opened in the browser, every way a sign-in ends, a
   cancelled one and a page left, a sign-in page that is not the
   instance's), switching, removing, the rows waiting while the host
   answers, a session that ended, and the way to the picker from a
   signed-out engine. `app/me.test.tsx` covers Switch instance in Me, the
-  pages of the instance (1.10) and the app's menu (1.11), and
+  pages of the instance and the app's menu, and
   `app/dev.test.tsx` the mock host's refusal of an approval page that is
   not the instance's. A step waits until the app is quiet, so none runs
   while a host or an instance holds an answer: `test/instances-state.test.ts`
@@ -122,7 +121,7 @@ Tests:
   the instance's (a session approved during a cancel, a cancel during the
   contract check or while the sign-in starts, the seed after the last
   removal), as `test/apps-state.test.ts` does for Apps.
-- `nsh test app/announcements.test.tsx` plays a 1.9 host: the strip above
+- `nsh test app/announcements.test.tsx` plays a host with `announcements`: the strip above
   the picker and above a signed-in engine's sections, the sheet with every
   announcement in the user's language, scrolled to its last link, every kind
   of body the protocol allows, its links, a withdrawal, and a host without
@@ -159,94 +158,41 @@ host come from `app/dev.tsx` against a local instance.
 ## Contract version
 
 The UI sends its contract version first; the host answers the range of
-majors it serves and the optional calls it implements.
+majors it serves and the optional calls it implements. The contract is
+**major 1, minor 11** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+library calls below are not versioned.
 
-- **Major 1**, minor 11. **Minor 1** finalized the App session calls
-  (`apps.*`). It added fields to `apps.open`'s request, its error answer
-  and `presentation`, all readable by a host written for 1.0. It also
-  redefined `apps.attach`: 1.0 named the target by a view `id`, and 1.1
-  names it by the `viewId` prop of the `HatchAppSurface` component and
-  adds the `attached` answer. No 1.0 host implemented `apps.attach`, so no
-  host reads the old target. A host that serves no range including 1 gets no
-  screens: the UI shows "Update the app" and makes no other `hatch.host.*`
-  call. The library calls below are not versioned and may still come.
-- **Minor 2** added the Desk's widgets: a
-  `widget:<id>` surface for `apps.open` with its `widget` field, the
-  `widgets` capability with the `widgets.units` and `widgets.refresh`
-  posts, and the `widgets.*` and `apps.navigate` events (all below,
-  marked 1.2). A 1.1 host lists no `widgets` and gets none of them: the
-  Desk then shows each native widget as not shown on this device, and
-  web widgets work as on any host.
-- **Minor 3** added push on the device: the `push` capability with the
-  `push.get`, `push.set` and `push.openSettings` calls and the
-  `push.changed` and `push.opened` events (all below, marked 1.3). A 1.2
-  host lists no `push` and gets none of them: the Notifications settings
-  then say push is not available on this device.
-- **Minor 4** added the Me section's host calls: `session.signOut`, the
-  `theme.changed` and `language.changed` posts and `licenses.show`, each
-  under a capability of its own (all below, marked 1.4). The UI's grant
-  names the four calls, and a 1.3 host's built-in grant does not, so a
-  1.3 host refuses a 1.4 instance package at check 5 ("Verifying it"): it
-  keeps running its cached package if that still passes, else its built-in
-  copy, and the user sees no Me section until the host is updated. A host
-  built with the 1.4 grant may still leave a capability out: Me then says
-  to sign out from the app's menu (no `session.signOut`), shows the theme
-  without offering another (no `theme`), keeps the language to the UI
-  itself (no `language`) or shows no licenses (no `licenses`).
-- **Minor 5** added the instance picker: the `instances` capability, which
-  a host lists only to the engine it started as the picker, with the
-  `instances.list`, `instances.add`, `instances.remove`,
-  `instances.select`, `signIn.begin` and `signIn.cancel` calls and the
-  `signIn.ended` event; and `instances.choose` (capability
-  `instances.choose`), with which a signed-in engine leaves for the picker
-  (all below, marked 1.5). The UI's grant names these calls, and a 1.4
-  host's built-in grant does not, so a 1.4 host refuses a 1.5 instance
-  package at check 5: it keeps running its cached package if that still
-  passes, else its built-in copy, until it is updated. A host built with
-  the 1.5 grant that lists neither capability: signed out, the UI says to
-  sign in in the app, and Me offers no switch.
-- **Minor 6** added links: the `links` capability and the `link.open`
-  event, with which the host hands a signed-in engine a `hatch:` link the
-  user opened (below, marked 1.6). It adds no call, so the grant is the
-  1.5 grant and a 1.5 host runs a 1.6 instance package; it lists no
-  `links`, sends no `link.open`, and the UI never listens for one.
-- **Minor 7** added folds: the `window` capability and the
-  `window.changed` event, with which the host tells the engine where the
-  display folds across it (below, marked 1.7). It adds no call either, so
-  a 1.6 host runs a 1.7 instance package; it lists no `window`, and the UI
-  lays out as on a display that does not fold.
-- **Minor 8** added downloads: the `downloads` capability and `url.open`'s
-  mode `download`, with which the host saves a file of the instance (below,
-  marked 1.8). It adds a field's value and no call, so a 1.7 host runs a
-  1.8 instance package; it lists no `downloads`, and the UI offers none.
-- **Minor 9** added announcements: the `announcements` capability and the
-  `announcements.changed` event, with which the host shows what the central
-  server announces (below, marked 1.9). It adds no call, so a 1.8 host runs
-  a 1.9 instance package; it lists no `announcements`, and the UI shows
-  none.
-- **Minor 10** added the instance's web pages inside the app: the `pages`
-  capability and `apps.open`'s request `{ surface: 'page', path }`, with
-  which the host shows one signed in (below, marked 1.10). It adds a form of
-  a request and no call, so a 1.9 host runs a 1.10 instance package; it
-  lists no `pages`, and the UI opens those pages in the browser.
-- **Minor 11** added the app's menu: the `commands` capability and the
-  `command` event, with which the host sends what the user chose there about
-  the page on screen (below, marked 1.11). It adds no call, so a 1.10 host
-  runs a 1.11 instance package; it lists no `commands`, and the UI never
-  listens for one. A 1.11 host greys those items out over an older UI.
-- A minor version adds calls or fields. The UI calls an optional method only
-  when the host lists its capability, so a host that lacks one keeps
-  working. A minor that adds a call name also adds it to the grant, so a
-  host built before it runs its cached or built-in copy instead of a newer
-  instance package (check 5), until it is updated.
-- Within 1.1, both copies now ignore a session for another origin than the
-  first one the engine received: a `session.changed` event or `session.get`
-  answer for another instance leaves the UI signed out and sends that
-  instance nothing ("One instance per engine"). A host that switched
-  instances by sending such a session to a running engine sees a sign-out
-  instead; it stops that engine and starts one for the other instance.
-- A change that breaks a call or a payload takes a new major. A host may
-  serve two majors while UIs move over.
+A change that breaks a call or a payload takes a new major. A host that
+serves no range including the UI's major gets no screens: the UI shows
+"Update the app" and makes no other `hatch.host.*` call. A host may serve
+two majors while UIs move over.
+
+A minor adds calls, events, fields or values of a field, each under a
+capability. The app and an instance's own package are updated apart, so
+either side may be the older one:
+
+- **An older host** is told apart by its capabilities, never by a number.
+  The UI makes an optional call, and listens for an optional event, only
+  when `hello` lists the capability; without it the screen leaves the
+  feature out, as each section below says. A minor that adds a call name
+  also adds it to the grant, so a host built before it refuses the newer
+  package at check 5 ("Verifying it") and keeps its cached package if that
+  still passes, else its built-in copy, until it is updated. A minor that
+  adds only an event, a field or a value changes no grant: the older host
+  runs the newer package.
+- **An older UI** is told apart by its minor. Each host reads it from
+  `contract.minor` in `hello` and keeps it while that engine runs
+  (`uiMinor` in the iOS and Android hosts, `ui_minor` in the desktop's), and
+  a package names it before it runs (`hostapi.<major>.<minor>` in its
+  version). No released UI is older than minor 11, so no host holds
+  anything back today, and a UI that names an older minor is served as one
+  of minor 11.
+
+The first minor after a release adds its own gate in the same change: the
+host sends the new event only to a UI whose minor knows it (an older UI
+never listens, so the event would only wait in its engine), and leaves out,
+or greys, what only that UI could do. Test it in every host with a `hello`
+of the minor before and of the new one.
 
 ## Calls
 
@@ -268,7 +214,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 5 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 11 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -320,7 +266,7 @@ spelled differently from the one the host sent: a host matches the post by
 `token`, the session's own secret, and compares origins only after
 normalizing its own the same way (for example Rust's `url` crate,
 `Url::origin().ascii_serialization()`). The host signs in again (or signs
-out) and sends `hatch.host.session.changed`. A 1.5 host with a picker
+out) and sends `hatch.host.session.changed`. A host
 marks the instance's session as ended, ends the engine's App sessions
 (`apps.closed`, `signed_out`), stops the engine and starts the picker,
 which asks the user to sign in again (`expired` in `instances.list`).
@@ -330,7 +276,7 @@ refused, so a session revoked elsewhere (signed out on the Web, removed by
 an administrator) can go unnoticed on a screen that sends nothing. A host
 therefore checks the session when the app comes back to the foreground:
 it asks `AuthService.GetStatus` with the token, as at sign-in, and treats
-an HTTP 401 as this post (the session ended; the picker on a 1.5 host).
+an HTTP 401 as this post (the session ended; the picker).
 No answer is not a refusal: it keeps the session. The desktop, iOS and
 Android shells (10.3 to 10.5) must do this; it needs no UI change. The
 mock host does not: it has no foreground of its own to come back to.
@@ -340,7 +286,7 @@ mock host does not: it has no foreground of its own to come back to.
 #### `hatch.host.url.open` (capability `url.open`)
 
 Request: `{ url: string; mode: 'browser' | 'inApp' | 'download' }`
-(`download` is 1.8, see "Downloads"). Answer: `{ opened: boolean }`. Without the capability, the UI opens links with NSH
+(`download`: see "Downloads"). Answer: `{ opened: boolean }`. Without the capability, the UI opens links with NSH
 `openUrl` (schemes `https`, `http`, `mailto`).
 
 The UI asks only for links a chat may open (`app/core/links.ts`, as the
@@ -403,14 +349,13 @@ again after a session ended. Request:
   slug: string; // as the instance listed it: the web player's address
   name: string; // for the host's own messages and window titles
   runtime: 'native' | 'web'; // the live deployment's, from `GetApp`
-  surface: 'app' | `widget:${string}`; // 1.2: `widget:<id>`, the Desk (below)
+  surface: 'app' | `widget:${string}`; // `widget:<id>`: the Desk (below)
   route: string; // the App's own route; '' for its home
-  widget?: { instanceId: string; units: { w: number; h: number } }; // 1.2
+  widget?: { instanceId: string; units: { w: number; h: number } }; // with a widget
 }
 ```
 
-A 1.0 request had `appId` and `route` only; a host reads one without the
-other fields as an `app` surface of an App it looks up itself. The host
+The host
 checks `runtime` again from what it loads, and always runs the live
 deployment: the package's first message (`AppPackage`) names its
 deployment and build, so no deployment or build is sent.
@@ -428,7 +373,7 @@ host's side; the UI waits up to two minutes:
   an id the host has never answered before, so never the id of a session
   that ended. The UI matches `apps.closed` and late answers by id, and
   would end the wrong session if an id came back.
-- `presentation: 'embedded'` (the default, and 1.0's only answer): the UI
+- `presentation: 'embedded'` (the default): the UI
   shows the session in its own view with `apps.attach`. `'external'`: the
   host shows it itself, in a window of its own or the browser, and the UI
   says so with **Show again** (another `apps.open`) and **Close**.
@@ -469,8 +414,7 @@ component: the section stays mounted and hidden, the session's view stays
 in it, hidden with it, and returning to the section shows it again with no
 new `apps.attach`. `attached: false`
 means the session has ended: the UI shows the App as closed and opens it
-again when the user asks. An answer without `attached` (a 1.0 host's,
-`null` included) reads as attached. A failed call (a timeout, a refusal)
+again when the user asks. A failed call (a timeout, a refusal)
 says nothing of the session: the UI keeps it, says it cannot show the App
 here, and offers to try again (a new view and `apps.attach`) or to close
 it. Without `apps.attach` every session is
@@ -492,7 +436,7 @@ before.
 
 The UI listens for `hatch.host.apps.closed` before its first `apps.open`.
 
-#### Pages of the instance: `apps.open` with `surface: 'page'` (1.10)
+#### Pages of the instance: `apps.open` with `surface: 'page'`
 
 Capability `pages`. Some pages only the web has: Settings, an App's
 management, executions. A host that lists `pages` (with `apps.attach`) shows
@@ -661,7 +605,7 @@ foreground; on that return an overdue session ends before anything
 else, so none is told it is visible on its way out), `crashed` when a
 web view's page process dies, and `signed_out`. A runner that ends
 before its start finished never becomes a session: the open answers
-`package_unavailable`. It signs out in the order of "Signing out" (1.4),
+`package_unavailable`. It signs out in the order of "Signing out",
 for every account's App data on the instance (as the iOS host and the
 Mobile app keep it), so a screen rebuilt meanwhile shows the picker
 rather than Apps the sign-out would miss. Like the iOS host, it saves
@@ -746,7 +690,7 @@ App's view on to a page its policy refuses, and when a start has not finished
 within 60 seconds; what the runner made is stopped. A page that asks to go
 straight to a refused place while it loads stays, and the App opens.
 
-The desktop host shows pages of the instance (1.10) as it runs a `web` App,
+The desktop host shows pages of the instance as it runs a `web` App,
 in a view and a store of their own (macOS: a `WKWebView` that keeps nothing;
 Windows: a WebView2 with an InPrivate profile), and lists no `pages` on
 Windows without the WebView2 runtime. The page's web is one document that
@@ -758,7 +702,7 @@ only the navigation's own decision answers for those, so a screen opens once.
 A file the page downloads is saved as a web App's is. A page gets no camera or
 microphone.
 
-It lists `commands` (1.11): New Chat opens the Agent section, where a chat
+It lists `commands`: New Chat opens the Agent section, where a chat
 starts, and creates none; Back, Open in Browser and, on macOS, Toggle Sidebar
 are the UI's.
 
@@ -862,7 +806,7 @@ signed out, and its launch moves aside and deletes what Apps saved for every
 instance signed out (one whose session expired keeps it for the next sign-in).
 Removing an instance deletes its Apps' data, packages and caches.
 
-##### Desk widgets (1.2, capability `widgets`)
+##### Desk widgets (capability `widgets`)
 
 The Desk runs each `native` widget of the dashboard on show as an App
 session of its own: `apps.open` with `surface: 'widget:<id>'` (the
@@ -915,7 +859,7 @@ The UI's rules, which the host can rely on:
 
 An App session (an App or a widget) may ask to open an App with
 `hatch.nav.open`; the host passes it on as the event `apps.navigate`
-`{ sessionId, slug, route }` (1.2). The UI opens the App in its Apps
+`{ sessionId, slug, route }`. The UI opens the App in its Apps
 section at that route; an App that runs already is only shown, where it is
 (the contract has no call to move a running session to a route), and one
 that runs in a window of its own is opened again so the host brings that
@@ -971,7 +915,7 @@ logs each widget session it starts and stops, so `nsh run app/dev.tsx`
 exercises these rules. Web widgets load the real pages of the signed-in
 instance.
 
-#### Push: `hatch.host.push.get`, `push.set`, `push.openSettings`, `push.opened` (1.3)
+#### Push: `hatch.host.push.get`, `push.set`, `push.openSettings`, `push.opened`
 
 Capability `push`. Push belongs to the device: the host holds the system
 permission, the push token and this device's registration with the
@@ -1074,7 +1018,7 @@ connects again; a sign-out, a refused session or a removal takes away all of
 the instance's before anything else.
 
 Pressing one brings the window up and opens the notification, as a link the
-user opened (1.6, `/notifications/log/<id>`), switching to its instance
+user opened (`/notifications/log/<id>`), switching to its instance
 without asking. With `autoOpenUrl` it opens the notification's link: a page
 the UI has a screen for in the app, any other `http`, `https`, `mailto` or
 `tel` address through the system. A link of another scheme opens the
@@ -1083,7 +1027,7 @@ notification instead, and one that names another instance asks first.
 Windows asks no permission: the settings turn the app's toasts off. Its toasts
 stay in the notification center after the app quit, and pressing one starts it.
 
-#### Links: `hatch.host.link.open` (1.6)
+#### Links: `hatch.host.link.open`
 
 Capability `links`. The host owns the `hatch:` URL scheme and the links
 the system gives it; the UI owns what a page of the instance shows. When
@@ -1127,8 +1071,8 @@ The UI shows these pages, by the same table as the Mobile app
 | `/notifications/log/<id>`, `/more/notification-history/<id>` | that notification's detail, as an opened push shows it                                                                                                                                       |
 
 Any other page of the instance (settings, an App's task runs) opens as a
-chat's link to it does: inside the app where the host shows pages (1.10,
-"Pages of the instance"), else with `url.open` in the browser.
+chat's link to it does: inside the app where the host shows pages
+("Pages of the instance"), else with `url.open` in the browser.
 Nothing opens for a reserved root (`/api`, `/cli`, `/login`, in any
 letter case, as the instance routes them), an id or slug the pages do not
 take, or another Mobile app page under `/more` or `/mobile`: the UI logs
@@ -1149,7 +1093,7 @@ while `nsh run` reloads it); the harness sends `link.open` for it if it
 starts within the next minute. `pnpm platform-ui:link-open --clear`
 forgets it.
 
-#### Downloads: `url.open` with `download` (1.8)
+#### Downloads: `url.open` with `download`
 
 Capability `downloads`. The UI asks the host to save a file of the
 instance: `url.open` with `{ url, mode: 'download' }`. The host fetches it
@@ -1176,8 +1120,7 @@ file is on its way to the folder.
 
 The UI offers a chat's files (a button per file on the message) and, in an
 App's details, its source and its Git repository. Without the capability a
-message only names its files and the details offer no download, as before
-1.8. The iOS and Android hosts do not list it.
+message only names its files and the details offer no download. The iOS and Android hosts do not list it.
 
 What a web App's page downloads (`<a download>`, or an answer that is an
 attachment or that the page cannot show) ends in the same folder by the same
@@ -1187,7 +1130,7 @@ to the App's backend (`/api/app/…`) saves a file, says when the instance
 refused it, and otherwise leaves the page as it is. Such a download goes on
 after the App closes. An App whose page has not shown yet downloads nothing.
 
-#### Folds: `hatch.host.window.changed` (1.7)
+#### Folds: `hatch.host.window.changed`
 
 Capability `window`. The host tells the UI where the display folds across
 the engine's view, so a foldable's two halves each hold one column instead
@@ -1215,8 +1158,7 @@ The host sends it once after a `hello` whose `contract.minor` is 7 or
 later (the UI may listen only later: NSH keeps the event until it does),
 with the folds as they are then, and then on every change, with `folds:
 []` where the display does not fold: a phone, a tablet, a foldable's outer
-display. An older UI never listens for it, so it gets none, rather than an
-event that would wait in its engine unread. A change is a change of the
+display. A change is a change of the
 payload: the host rounds bounds to the half point and sends nothing while
 a region only moves within that (an animation's frames, a rounding
 difference between reads). A host lists `window` to every engine, the
@@ -1280,7 +1222,7 @@ bottom at 435 points (`[width]`, default 20; `--state halfOpened`;
 harness sends it each time it starts, so run it before `nsh run` (or
 while it reloads).
 
-#### The app's menu: `hatch.host.command` (1.11)
+#### The app's menu: `hatch.host.command`
 
 Capability `commands`, for a host whose app has a menu. Most of the menu is
 the host's: a section opens with `link.open`, signing out is the host's own.
@@ -1298,11 +1240,11 @@ The UI ignores a command it does not know: a later minor may add one. The
 event has no answer, so the menu cannot tell whether there was a page to go
 back from.
 
-Where the user went inside a page of the instance (1.10) only the host
+Where the user went inside a page of the instance only the host
 knows: with one on screen it opens the address its view is at itself, in
 place of `openInBrowser`, and the page stays open.
 
-#### Announcements: `hatch.host.announcements.changed` (1.9)
+#### Announcements: `hatch.host.announcements.changed`
 
 Capability `announcements`. The central server
 (`docs/central-server-protocol.md`) tells every user of the app something
@@ -1368,8 +1310,6 @@ an unknown `severity` as `important`.
   app. Its record is the app's: signing out, switching or removing an
   instance keeps it. The instance learns nothing of it from the host, but an
   instance's own package draws the strip, as it draws everything else.
-  A package older than contract 1.9 therefore draws none: until that
-  instance is updated, its announcements show in the picker only.
 
 The iOS, Android and desktop hosts have a URL, a list of keys and a release
 channel as build settings (their READMEs), all empty but the channel. The mock host
@@ -1377,7 +1317,7 @@ lists the capability and sends what `pnpm platform-ui:announcements` wrote:
 an example, or a JSON file's payload (`<file>`, `-` for standard input);
 `--clear` sends an empty list. Run it before `nsh run` (or while it reloads).
 
-#### Signing out, the theme, the language and licenses (1.4)
+#### Signing out, the theme, the language and licenses
 
 These serve the Me section (see "Navigation"). Each has a capability of
 its own; without it the UI makes no such call.
@@ -1428,7 +1368,7 @@ says it could not sign out and offers Sign out again. An open or a Show again
 still in flight when its App ends with `signed_out` reports no failure: a late
 session in its answer is closed, not kept.
 
-A 1.5 host with a picker then stops the engine and starts the picker once
+The host then stops the engine and starts the picker once
 it answered; the instance stays saved, signed out.
 
 `hatch.host.theme.changed` (post, capability `theme`). Payload `null`. The
@@ -1477,7 +1417,7 @@ and then starts the picker. It draws the user's
 theme from `/api/theme/native` at start and after `theme.changed`, and
 logs the language and the licenses it would show.
 
-#### The instance picker (1.5)
+#### The instance picker
 
 A host keeps the instances the user signs in to and a session for each,
 where it keeps secrets (the Keychain, Android's Keystore, the system's
@@ -1685,21 +1625,21 @@ per-instance storage to clear on a removal.
 
 ### Events
 
-| Event                                    | Payload                                                                                                                                                                                                        |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hatch.host.session.changed`             | The `session.get` answer: a new token for the same user keeps the screens; another user of the same instance rebuilds them; `null` signs out. Never another instance (see "One instance per engine").          |
-| `hatch.host.apps.closed`                 | `{ sessionId: string; reason: string }`: a session ended. `reason` is `closed`, `crashed`, `evicted` (the host stopped it to run another) or `signed_out`; the UI reads a reason it does not know as `closed`. |
-| `hatch.host.apps.navigate` (1.2)         | `{ sessionId: string; slug: string; route: string }`: an App session asked to open the App `slug` at `route` (`hatch.nav.open`).                                                                               |
-| `hatch.host.widgets.started` (1.2)       | `{ sessionId: string }`: the widget's entry module ran.                                                                                                                                                        |
-| `hatch.host.widgets.refreshable` (1.2)   | `{ sessionId: string; supported: boolean }`: the widget said whether it refreshes.                                                                                                                             |
-| `hatch.host.widgets.refreshed` (1.2)     | `{ sessionId: string; requestId: string; ok: boolean }`: the widget finished the refresh `requestId`.                                                                                                          |
-| `hatch.host.push.changed` (1.3)          | The `push.get` answer: push turned on or off (also when a `push.set` ends), or the system's permission changed outside the UI.                                                                                 |
-| `hatch.host.push.opened` (1.3)           | `{ notificationId: string }`: the user opened this notification's push; the UI shows its detail.                                                                                                               |
-| `hatch.host.link.open` (1.6)             | `{ path: string }`: the user opened a `hatch:` link to this page of the instance (see "Links").                                                                                                                |
-| `hatch.host.window.changed` (1.7)        | `{ folds: HostFold[] }`: where the display folds across the engine, sent after `hello` and on every change (see "Folds").                                                                                      |
-| `hatch.host.announcements.changed` (1.9) | `{ announcements: HostAnnouncement[] }`: every announcement to show now, sent after `hello` and on every change (see "Announcements").                                                                         |
-| `hatch.host.command` (1.11)              | `{ command: string }`: the user chose this in the app's menu, about the page on screen (see "The app's menu").                                                                                                 |
-| `hatch.host.signIn.ended` (1.5)          | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
+| Event                              | Payload                                                                                                                                                                                                        |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hatch.host.session.changed`       | The `session.get` answer: a new token for the same user keeps the screens; another user of the same instance rebuilds them; `null` signs out. Never another instance (see "One instance per engine").          |
+| `hatch.host.apps.closed`           | `{ sessionId: string; reason: string }`: a session ended. `reason` is `closed`, `crashed`, `evicted` (the host stopped it to run another) or `signed_out`; the UI reads a reason it does not know as `closed`. |
+| `hatch.host.apps.navigate`         | `{ sessionId: string; slug: string; route: string }`: an App session asked to open the App `slug` at `route` (`hatch.nav.open`).                                                                               |
+| `hatch.host.widgets.started`       | `{ sessionId: string }`: the widget's entry module ran.                                                                                                                                                        |
+| `hatch.host.widgets.refreshable`   | `{ sessionId: string; supported: boolean }`: the widget said whether it refreshes.                                                                                                                             |
+| `hatch.host.widgets.refreshed`     | `{ sessionId: string; requestId: string; ok: boolean }`: the widget finished the refresh `requestId`.                                                                                                          |
+| `hatch.host.push.changed`          | The `push.get` answer: push turned on or off (also when a `push.set` ends), or the system's permission changed outside the UI.                                                                                 |
+| `hatch.host.push.opened`           | `{ notificationId: string }`: the user opened this notification's push; the UI shows its detail.                                                                                                               |
+| `hatch.host.link.open`             | `{ path: string }`: the user opened a `hatch:` link to this page of the instance (see "Links").                                                                                                                |
+| `hatch.host.window.changed`        | `{ folds: HostFold[] }`: where the display folds across the engine, sent after `hello` and on every change (see "Folds").                                                                                      |
+| `hatch.host.announcements.changed` | `{ announcements: HostAnnouncement[] }`: every announcement to show now, sent after `hello` and on every change (see "Announcements").                                                                         |
+| `hatch.host.command`               | `{ command: string }`: the user chose this in the app's menu, about the page on screen (see "The app's menu").                                                                                                 |
+| `hatch.host.signIn.ended`          | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
 
@@ -2053,7 +1993,7 @@ signs them on request, as it does an App's live package
   the same build. After a revocation the old key's package stops verifying,
   and the next request is signed with the active key.
 - **Version** `<release>+hostapi.<major>.<minor>.<commit>`, for example
-  `0.1.0+hostapi.1.1.30741956de20` (`dev` for a build without a commit,
+  `0.1.0+hostapi.1.11.30741956de20` (`dev` for a build without a commit,
   such as a plain `docker build`). `<release>` is the product version
   without its build metadata (a release `1.2.3+build.7` gives `1.2.3`), so
   the version has one `+`. `hostapi` is the contract in
@@ -2137,7 +2077,7 @@ this order:
    `capabilities` before it makes them.
 5. **Capabilities.** The package's signed header is plain JSON with no key
    twice, and the capabilities it declares are within the host's built-in
-   grant as NSH 0.10.1 reads both ("The grant it runs under", "How check 5
+   grant as NSH 0.11.0 reads both ("The grant it runs under", "How check 5
    reads capabilities"). A package whose header is anything else, or that
    declares no capabilities, or more, is refused.
 
@@ -2196,7 +2136,7 @@ difference: a trust store whose state file is damaged checks nothing until
 the instance's material is applied again, which starts the store again
 empty. The builds it had accepted are forgotten, so a rollback is refused
 again only from the next build accepted. The phone hosts do not start a
-damaged store again. NSH 0.10.1's views report an engine that failed to
+damaged store again. NSH 0.11.0's views report an engine that failed to
 start only in their development build, so the desktop host knows the
 instance's package did not start only by its missing `hello`: one that
 does not call `hello` with a contract major the host serves within 20
@@ -2369,7 +2309,7 @@ scalar), a byte order mark, invalid UTF-8, a lone surrogate, more than 127
 nested containers (`serde_json`'s limit, as NSH reads the header) or
 anything beyond plain JSON is refused, whatever NSH would make of it.
 
-It then compares the declaration with the grant leaf by leaf, as NSH 0.10.1
+It then compares the declaration with the grant leaf by leaf, as NSH 0.11.0
 reads each (`nsh-core` `access.rs`, `Capabilities::parse` and the
 `allows` checks). NSH runs an app with what both its declaration and its
 grant allow, and an empty or absent leaf means nothing in some places and
@@ -2390,7 +2330,7 @@ everything in others:
 | `windows.max`                                                                                                                                                                                          | any number                                                                                            | the grant has none, or the declaration has one no larger                                                                                                  |
 
 Absent sections `network`, `process` and `fs` grant nothing. A declaration
-NSH 0.10.1 would not read whole is refused at that path: an unknown
+NSH 0.11.0 would not read whole is refused at that path: an unknown
 capability or key (`bluetooth`, `fs.exec`), a value of another type
 (`clipboard: "yes"`, `null`, `windows.max: 1.5`), no object at all, or a
 value NSH's parse refuses. Those are a window kind or level, web view
@@ -2412,7 +2352,7 @@ reads one string as a list of one.
 `packages/hatch-platform-ui/grant-vectors.json` holds the keys NSH reads
 and the vectors all four readers run (TypeScript, Swift, Kotlin and Rust).
 `packages/hatch-nshpkg`'s `tests/platform_ui_grant.rs` checks every
-capability vector against NSH 0.10.1 itself: a vector check 5 covers must
+capability vector against NSH 0.11.0 itself: a vector check 5 covers must
 allow nothing beyond its grant through NSH's own permission checks, one it
 refuses as wider must allow something, and the keys NSH names for an
 unknown one must equal the file's. It also reads every header vector with
@@ -2428,7 +2368,7 @@ Both copies get the `hatch.host.*` calls, which carry the user's session
 token. The host answers them only for an engine it started as the platform
 UI, from the built-in copy or from a package that passed the checks above.
 It decides this from how it started the engine, never from the
-capabilities a package declares. The instance picker's calls (1.5) go
+capabilities a package declares. The instance picker's calls go
 further: only the engine the host started as the picker, from its built-in
 copy and with no session, gets them; a signed-in engine of either copy may
 only ask for the picker (`instances.choose`). See "The instance picker". An App package is never the platform UI:
@@ -2460,10 +2400,10 @@ Not in this slice:
 - editing dashboards and their layout (on the Web, or `hatch dashboard`);
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
-- contracts 1.2 to 1.11 in every host: the dev harness's mock host plays
-  them but pages (1.10) and commands (1.11), the iOS host (`clients/ios`) serves them all but camera capture
-  and downloads (1.8), the Android host (`clients/android`) all but those
-  and push (1.3) so far (neither has a menu for 1.11), and the desktop host (`clients/desktop`) the
+- the whole contract in every host: the dev harness's mock host plays
+  it but pages and commands, the iOS host (`clients/ios`) serves it all but camera capture
+  and downloads, the Android host (`clients/android`) all but those
+  and push so far (neither has a menu for `commands`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance and
   the menu (the Expo and Tauri apps
@@ -2483,7 +2423,7 @@ Not in this slice:
   the Expo app in place);
 - choosing or downloading files in a web App on Android: its web view
   opens no file chooser and starts no download (a page of the instance
-  takes files, 1.10);
+  takes files);
 - saving a file from a page of the instance on iOS and Android;
 - navigations inside a frame of a web App on Android: WebView reports
   none to the host, so only the page's own CSP rules them;

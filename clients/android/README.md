@@ -137,7 +137,7 @@ platform UI where the display folds (`hatch.host.window.changed`, from
 Jetpack WindowManager's `FoldingFeature`s mapped into the engine view's
 dp): over a vertical fold the UI keeps its tab bar, puts a section's list
 and its open item on either side, and opens an App beside the sections at
-the fold. A UI from before contract 1.7 gets no fold.
+the fold.
 
 The web view keeps a web App on its own pages: other pages of the instance
 are blocked and other sites open in the browser. (A page of the instance,

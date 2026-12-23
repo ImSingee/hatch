@@ -204,11 +204,9 @@ class AnnouncementFeedTest {
         assertEquals(mapOf("Accept" to "application/json", "Accept-Language" to "*", "User-Agent" to "Hatch"), request.headers)
         assertEquals(262_144, request.maxBodyBytes)
         assertEquals(15_000, request.timeoutMillis)
-        // An engine whose UI predates announcements hears nothing.
+        // Nothing before an engine's UI said `hello`.
         assertEquals(0, heard.size)
-        assertNull(feed.hello(8))
-        feed.engineStopped()
-        assertEquals<Any?>(listOf("a"), ids(feed.hello(9)))
+        assertEquals<Any?>(listOf("a"), ids(feed.hello()))
         feed.setActive(false)
     }
 
@@ -220,7 +218,7 @@ class AnnouncementFeedTest {
         val failures = mutableListOf<String>()
         feed.onChange = { heard.add(ids(it)) }
         feed.onFailure = { failures.add(it) }
-        assertEquals<Any?>(emptyList<Any?>(), ids(feed.hello(9)))
+        assertEquals<Any?>(emptyList<Any?>(), ids(feed.hello()))
         feed.setActive(true)
         pass(0)
         assertEquals<Any?>(listOf(listOf("a")), heard)
@@ -259,7 +257,7 @@ class AnnouncementFeedTest {
         val feed = feed(http)
         val heard = mutableListOf<List<Any?>?>()
         feed.onChange = { heard.add(ids(it)) }
-        feed.hello(9)
+        feed.hello()
         feed.setActive(true)
         pass(299_999)
         assertEquals<Any?>(listOf(listOf("a")), heard)
@@ -316,7 +314,7 @@ class AnnouncementFeedTest {
         val again = feed(offline)
         again.setActive(true)
         pass(1000)
-        assertEquals<Any?>(listOf("a"), ids(again.hello(9)))
+        assertEquals<Any?>(listOf("a"), ids(again.hello()))
         assertEquals(0, offline.requests.size)
         again.setActive(false)
 
@@ -324,10 +322,10 @@ class AnnouncementFeedTest {
         val old = answer(entry("old"), issued = start - 86_400_000)
         val kept = store.data
         val elsewhere = feed(FakeHttp { old }, server = "https://other.example")
-        assertEquals<Any?>(emptyList<Any?>(), ids(elsewhere.hello(9)))
+        assertEquals<Any?>(emptyList<Any?>(), ids(elsewhere.hello()))
         elsewhere.setActive(true)
         pass(0)
-        assertEquals<Any?>(listOf("old"), ids(elsewhere.hello(9)))
+        assertEquals<Any?>(listOf("old"), ids(elsewhere.hello()))
         elsewhere.setActive(false)
         store.data = kept
 
@@ -335,11 +333,11 @@ class AnnouncementFeedTest {
         // nothing older than what it accepted before.
         val http = FakeHttp { old }
         val updated = feed(http, version = "0.2.0")
-        assertEquals<Any?>(emptyList<Any?>(), ids(updated.hello(9)))
+        assertEquals<Any?>(emptyList<Any?>(), ids(updated.hello()))
         updated.setActive(true)
         pass(0)
         assertNull(http.requests.single().headers["If-None-Match"])
-        assertEquals<Any?>(emptyList<Any?>(), ids(updated.hello(9)))
+        assertEquals<Any?>(emptyList<Any?>(), ids(updated.hello()))
         // It has nothing a 304 could stand for.
         http.answer = { HttpResponse(304, emptyMap(), ByteArray(0)) }
         pass(60_000)
@@ -347,7 +345,7 @@ class AnnouncementFeedTest {
         val next = answer(entry("b"), issued = now())
         http.answer = { next }
         pass(120_000)
-        assertEquals<Any?>(listOf("b"), ids(updated.hello(9)))
+        assertEquals<Any?>(listOf("b"), ids(updated.hello()))
         updated.setActive(false)
     }
 
@@ -362,7 +360,7 @@ class AnnouncementFeedTest {
         set = 60_000
         val http = FakeHttp { null }
         val expired = feed(http)
-        assertEquals<Any?>(emptyList<Any?>(), ids(expired.hello(9)))
+        assertEquals<Any?>(emptyList<Any?>(), ids(expired.hello()))
         expired.setActive(true)
         pass(0)
         assertNull(http.requests.single().headers["If-None-Match"])

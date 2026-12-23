@@ -137,10 +137,9 @@ class AnnouncementFeed(
 
     // The engine
 
-    /** A new engine's UI said `hello`: the payload to send it, null for a UI that predates announcements. */
-    fun hello(contractMinor: Int?): Map<String, Any?>? {
-        listening = (contractMinor ?: 0) >= CONTRACT_MINOR
-        if (!listening) return null
+    /** A new engine's UI said `hello`: the payload to send it. */
+    fun hello(): Map<String, Any?> {
+        listening = true
         shown = payload?.shown(clock.now()).orEmpty()
         return event()
     }
@@ -260,8 +259,6 @@ class AnnouncementFeed(
     private fun isEtag(value: String): Boolean = value.length in 1..256 && value.all { it.code in 0x20..0x7e }
 
     companion object {
-        /** The first contract minor whose UI reads the event. */
-        const val CONTRACT_MINOR = 9
         private const val FIRST_RETRY = 60_000L
         private const val LONGEST_RETRY = 6 * 3_600_000L
 

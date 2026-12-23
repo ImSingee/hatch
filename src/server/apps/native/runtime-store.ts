@@ -10,7 +10,6 @@
  * `sets/<digest>/`, where the digest covers the name and bytes of every
  * file of the set: a package can never replace or add a file another
  * App's player loads, and identical engines still share one set.
- * Deployments built before sets keep loading the flat directory.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -34,10 +33,10 @@ export function nshRuntimeDir(version: string): string {
 const VERSION = /^\d+\.\d+\.\d+$/;
 const RUNTIME_SET = /^sets\/([0-9a-f]{64})\/(.+)$/;
 
-/** Whether `relative` names a servable runtime file, flat or in a set. */
+/** Whether `relative` names a runtime file in a set. */
 function isServableRuntimePath(relative: string): boolean {
   const set = RUNTIME_SET.exec(relative);
-  return isRuntimeFileName(set ? set[2] : relative);
+  return set !== null && isRuntimeFileName(set[2]);
 }
 
 async function sha256(file: string): Promise<string> {

@@ -143,7 +143,7 @@ object WebProfiles {
 }
 
 /**
- * A web App's session, or that of a page of the instance (1.10): one WebView
+ * A web App's session, or that of a page of the instance: one WebView
  * of its own, signed in with a handoff of its own
  * (`AuthService.CreateHandoff`) and kept on the App's page, or on the
  * instance's pages (`WebSurface`). Its cookies and storage live in a WebView profile no

@@ -728,7 +728,7 @@ const THEME_URL = '/api/theme/native';
 
 /**
  * Read the viewing user's theme. Null when the platform does not answer
- * with a theme (an older platform, offline): the theme baked into the page
+ * with a theme (offline): the theme baked into the page
  * stays.
  */
 /** Waits before asking again after a failed theme refresh. */

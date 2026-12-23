@@ -157,7 +157,7 @@ pub struct UiPackages {
     pub start_timeout: Duration,
 }
 
-/// What the host runs Apps with (contract 1.1), where the platform runs
+/// What the host runs Apps with, where the platform runs
 /// them; without it `hello` lists no App capability and every App call is
 /// refused.
 pub struct HostApps {
@@ -174,7 +174,7 @@ pub struct HostInfo {
     pub name: String,
     pub version: String,
     pub platform: String,
-    /// Whether the system hands this app `hatch:` links (contract 1.6).
+    /// Whether the system hands this app `hatch:` links.
     pub links: bool,
     /// Whether [`Shell::notify`] shows anything: the host then follows the
     /// signed-in instance's notifications.
@@ -257,6 +257,8 @@ struct State {
     watch: Option<EngineId>,
     /// The engine that said `hello`, while it runs: events reach its UI.
     listening: Option<EngineId>,
+    /// The contract minor that UI said in `hello`.
+    ui_minor: Option<u64>,
     opens: links::Opens,
     files: downloads::Running,
     update: updates::Update,
@@ -370,6 +372,7 @@ impl<S: Shell> Host<S> {
                 running: None,
                 watch: None,
                 listening: None,
+                ui_minor: None,
                 opens: links::Opens::default(),
                 files: downloads::Running::default(),
                 update: updates::Update::default(),
@@ -533,6 +536,7 @@ impl<S: Shell> Host<S> {
             state.running = package.as_ref().map(|chosen| chosen.info.clone());
             state.watch = package.is_some().then_some(id);
             state.listening = None;
+            state.ui_minor = None;
             state.announced.engine = None;
             if role == Role::Picker {
                 state.opens.left_instance();
@@ -686,6 +690,13 @@ impl<S: Shell> Host<S> {
         }
     }
 
+    /// The contract minor the running UI said in `hello`, `None` before it and
+    /// for one that said none: what a UI older than this host does not know is
+    /// held back by it ("Contract version"). Nothing is yet.
+    pub fn ui_minor(&self) -> Option<u64> {
+        self.state().ui_minor
+    }
+
     /// The UI called `hello`: it hears of the announcements and takes the
     /// link waiting for it. The
     /// instance's package started, unless it asked for a contract this host
@@ -704,7 +715,8 @@ impl<S: Shell> Host<S> {
             if served || state.watch != Some(engine) {
                 state.watch = None;
                 state.listening = Some(engine);
-                self.greet_announcements(&mut state, engine, minor.unwrap_or(0));
+                state.ui_minor = minor;
+                self.greet_announcements(&mut state, engine);
                 drop(state);
                 self.deliver_link();
                 return;

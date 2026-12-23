@@ -90,17 +90,17 @@ enum class Capability(val wire: String) {
     Licenses("licenses"),
     Instances("instances"),
     InstancesChoose("instances.choose"),
-    /** 1.6: the host sends `hatch.host.link.open` for a `hatch:` link. */
+    /** The host sends `hatch.host.link.open` for a `hatch:` link. */
     Links("links"),
-    /** 1.7: the host sends `hatch.host.window.changed` with the display's folds. */
+    /** The host sends `hatch.host.window.changed` with the display's folds. */
     Window("window"),
     /** 1.8: `url.open` takes the mode `download`. */
     Downloads("downloads"),
-    /** 1.9: the host sends `hatch.host.announcements.changed` with the central server's announcements. */
+    /** The host sends `hatch.host.announcements.changed` with the central server's announcements. */
     Announcements("announcements"),
     /** 1.10: `apps.open` takes a page of the instance ([InstancePages]). */
     Pages("pages"),
-    /** 1.11: the host sends `hatch.host.command` for what the user chose in the app's menu. A phone has none. */
+    /** The host sends `hatch.host.command` for what the user chose in the app's menu. A phone has none. */
     Commands("commands"),
 }
 
@@ -156,9 +156,9 @@ enum class HostEvent(val wire: String) {
     PushOpened("hatch.host.push.opened"),
     LinkOpen("hatch.host.link.open"),
     SignInEnded("hatch.host.signIn.ended"),
-    /** 1.7: where the display folds across the engine ([WindowFolds]). */
+    /** Where the display folds across the engine ([WindowFolds]). */
     WindowChanged("hatch.host.window.changed"),
-    /** 1.9: the announcements to show now ([AnnouncementFeed]). */
+    /** The announcements to show now ([AnnouncementFeed]). */
     AnnouncementsChanged("hatch.host.announcements.changed"),
     /** `@hatch/ui`'s theme event, as every App gets it. */
     Theme("hatch.theme"),

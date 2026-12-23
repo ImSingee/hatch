@@ -47,7 +47,7 @@ class WidgetUnits private constructor(val w: Int, val h: Int) {
 }
 
 /**
- * `apps.open`'s `widget` (1.2): the Desk placement a `widget:<id>` surface
+ * `apps.open`'s `widget`: the Desk placement a `widget:<id>` surface
  * shows, and its units at the open.
  */
 data class WidgetOpen(
@@ -60,8 +60,7 @@ data class WidgetOpen(
 
 /**
  * What the platform UI asks `apps.open` for (`docs/platform-ui-host.md`,
- * "App sessions"). A 1.0 request names only `appId` and `route`: an `app`
- * surface of an App the host looks up itself.
+ * "App sessions").
  */
 data class AppOpenRequest(
     val appId: String,
@@ -98,17 +97,17 @@ data class AppOpenRequest(
                 )
             if (values.any { it === unread }) return null
             val (slug, name, runtime, surface, route) = values.map { it as String? }
-            val shown = surface ?: "app"
+            if (surface == null) return null
             var widget: WidgetOpen? = null
-            if (shown.startsWith(WIDGET)) {
+            if (surface.startsWith(WIDGET)) {
                 // A widget surface names a valid widget and comes with its placement and units.
-                val widgetId = shown.removePrefix(WIDGET)
+                val widgetId = surface.removePrefix(WIDGET)
                 val open = input["widget"] as? Map<*, *> ?: return null
                 val instanceId = open["instanceId"] as? String ?: return null
                 if (!WidgetSurface.isName(widgetId) || !WidgetSurface.isName(instanceId)) return null
                 widget = WidgetOpen(widgetId, instanceId, WidgetUnits.read(open["units"]) ?: return null)
             }
-            return AppOpenRequest(appId, slug, name, runtime, shown, route ?: "", widget)
+            return AppOpenRequest(appId, slug, name, runtime, surface, route ?: "", widget)
         }
 
         private const val WIDGET = "widget:"
@@ -156,12 +155,13 @@ class AppOpenFailure(val code: String, message: String) : Exception(message) {
             }
         }
 
-        /** NSH's words for a package it does not run because of its runtime or its build (0.10.1). */
+        /** NSH's words for a package it does not run because of its runtime or its build (0.11.0). */
         private val INCOMPATIBLE =
             listOf(
                 "or newer; the host runs",
                 "or newer; this runtime is",
                 "a newer runtime does",
+                "this runtime reads",
                 "which the host does not link",
                 "is older than build",
                 "is not newer than the installed build",
@@ -207,7 +207,7 @@ interface AppSessionRunner {
     fun widgetRefresh(requestId: String) {}
 }
 
-/** What a widget engine said, for the `widgets.*` events (1.2). */
+/** What a widget engine said, for the `widgets.*` events. */
 sealed class WidgetReport {
     /** Its entry module ran. */
     data object Started : WidgetReport()
@@ -254,7 +254,7 @@ interface AppSurfaceSlot {
  * sessions' ends (`apps.closed`). The Desk's rules decide how many run
  * ([RunLedger]): at the limit the session shown least recently ends
  * (`evicted`), and one off screen ends (`closed`) once it waited the user's
- * background minutes. Desk widgets (1.2) run as sessions of their own, one
+ * background minutes. Desk widgets run as sessions of their own, one
  * per placement, counted apart: the UI runs them only while the Desk shows,
  * so they never evict an App, never wait out the background minutes and end
  * only when the UI closes them, past [WIDGET_LIMIT] or at sign-out. A
@@ -361,7 +361,7 @@ class AppSessions(
     }
 
     /**
-     * `apps.open` for a page of the instance (1.10): a session of its own
+     * `apps.open` for a page of the instance: a session of its own
      * each time, so a page never shows another's address. It counts as an App
      * does; the App the user came from was on screen last, so it is the last
      * one a page ends.

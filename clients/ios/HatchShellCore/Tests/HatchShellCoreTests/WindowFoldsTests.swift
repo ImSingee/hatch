@@ -47,7 +47,7 @@ final class WindowFoldsTests: XCTestCase {
 
     func testSendsAgainOnlyWhenTheFoldsChange() {
         var reporter = WindowFolds.Reporter()
-        XCTAssertNotNil(reporter.hello(contractMinor: 7))
+        _ = reporter.hello()
         let flat = WindowFolds.Region(x: 415, y: 0, width: 20, height: 900, active: false)
         XCTAssertFalse(reporter.read([]).changed)
         XCTAssertNotNil(reporter.read([flat]).send)
@@ -80,30 +80,21 @@ final class WindowFoldsTests: XCTestCase {
         XCTAssertEqual(reporter.read([flat]).changed, true)
         XCTAssertNil(reporter.read([flat]).send)
         XCTAssertNil(reporter.read([bent]).send)
-        let hello = reporter.hello(contractMinor: 7)
-        XCTAssertEqual(folds(hello ?? [:]).first?["state"] as? String, "halfOpened")
+        let hello = reporter.hello()
+        XCTAssertEqual(folds(hello).first?["state"] as? String, "halfOpened")
         // A hello before any read reports no folds yet; the first read sends.
         var fresh = WindowFolds.Reporter()
-        XCTAssertTrue(folds(fresh.hello(contractMinor: 8) ?? ["folds": [1]]).isEmpty)
+        XCTAssertEqual((fresh.hello()["folds"] as? [Any])?.count, 0)
         XCTAssertNil(fresh.read([]).send)
         XCTAssertNotNil(fresh.read([flat]).send)
-    }
-
-    func testAUiBeforeFoldsHearsNothing() {
-        var reporter = WindowFolds.Reporter()
-        let flat = WindowFolds.Region(x: 415, y: 0, width: 20, height: 900, active: false)
-        XCTAssertNil(reporter.hello(contractMinor: 6))
-        XCTAssertNil(reporter.hello(contractMinor: nil))
-        XCTAssertTrue(reporter.read([flat]).changed)
-        XCTAssertNil(reporter.read([]).send)
     }
 
     func testANewEngineWaitsForItsOwnHello() {
         var reporter = WindowFolds.Reporter()
         let flat = WindowFolds.Region(x: 415, y: 0, width: 20, height: 900, active: false)
-        XCTAssertNotNil(reporter.hello(contractMinor: 7))
+        _ = reporter.hello()
         reporter.engineStopped()
         XCTAssertNil(reporter.read([flat]).send)
-        XCTAssertEqual(folds(reporter.hello(contractMinor: 7) ?? [:]).count, 1)
+        XCTAssertEqual(folds(reporter.hello()).count, 1)
     }
 }

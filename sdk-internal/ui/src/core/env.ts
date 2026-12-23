@@ -99,7 +99,7 @@ export function currentPane(): Pane {
  * stack (reactive), from the stack's own place in the window. `null` outside
  * one.
  *
- * NSH (0.10.1) gives such a page insets of its own, and they are wrong when
+ * NSH (0.11.0) gives such a page insets of its own, and they are wrong when
  * the page is first drawn: the top is 0 until the system has placed the
  * page, on iOS the bottom drops to 0 for a moment too. A page that followed
  * them would be drawn under the status bar and then move.

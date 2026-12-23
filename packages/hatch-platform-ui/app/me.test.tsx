@@ -1,12 +1,12 @@
 /**
  * The Me section of the built-in bundle (`main.tsx`) on a host that plays
- * contract 1.4 and an instance stubbed here: who is signed in and where,
+ * the contract and an instance stubbed here: who is signed in and where,
  * the user's language (which the whole UI and the host follow), how
  * messages reach a working Agent, the theme (picked only where the host
  * draws it), the host's licenses, and signing out through the host. Also
  * an App's details, from a Desk pin and from the Apps list, giving up
  * on an App that is still opening, and the web's pages that show inside the
- * app where the host shows pages (1.10).
+ * app where the host shows pages.
  */
 import { expect, open, test } from 'nsh/test';
 import type { App, OpenOptions, StubRequest, StubResponse } from 'nsh/test';
@@ -494,7 +494,7 @@ test('signs out through the host once the user confirms', async () => {
   );
 });
 
-test('leaves for the instance picker where the host has one (1.5)', async () => {
+test('leaves for the instance picker where the host has one', async () => {
   const { network } = instance();
   const older = await openMe({ network, host: host() });
   expect(older.shows('text:Switch instance')).toBe(false);
@@ -826,7 +826,7 @@ test("shows the library's own words, such as a sheet's Cancel, in the user's lan
   await app.waitUntil(() => !app.shows('text:取消'));
 });
 
-/** A host that shows the instance's pages (1.10), each in a session `s1`,
+/** A host that shows the instance's pages, each in a session `s1`,
  * `s2` and on. */
 function pagesHost(
   handlers: Record<string, unknown> = {},
@@ -1106,7 +1106,7 @@ test('a link to a screen takes the place of the page, and one to a page shows it
   ]);
 });
 
-test("does what the app's menu asks about the page on screen (1.11)", async () => {
+test("does what the app's menu asks about the page on screen", async () => {
   const { network } = instance();
   const app = await open('./main.tsx', {
     platform: 'macos',
@@ -1167,7 +1167,7 @@ test("does what the app's menu asks about the page on screen (1.11)", async () =
   await app.waitFor('label:Hide sidebar');
 });
 
-test('goes back from the page that covers a screen, not from the screen (1.11)', async () => {
+test('goes back from the page that covers a screen, not from the screen', async () => {
   const { network } = instance();
   const app = await open('./main.tsx', {
     platform: 'macos',

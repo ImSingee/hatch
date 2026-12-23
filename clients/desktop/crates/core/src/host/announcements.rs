@@ -1,12 +1,12 @@
 //! Tells the platform UI what the central server announces
-//! ([`crate::announcements`], contract 1.9): every engine, the picker's too,
+//! ([`crate::announcements`]): every engine, the picker's too,
 //! once after its `hello` and again whenever what shows changes. The host
 //! asks the server while the window is in view, and never tells the user
 //! that it could not.
 
 use super::{EngineId, Host, Shell, State, now_ms};
 use crate::announcements::{Announcements, Answer, Feed, Source};
-use crate::contract::{ANNOUNCEMENTS_CHANGED, ANNOUNCEMENTS_MINOR};
+use crate::contract::ANNOUNCEMENTS_CHANGED;
 use crate::store::write_private;
 use std::future::{Future, pending};
 use std::pin::Pin;
@@ -35,16 +35,13 @@ impl<S: Shell> Host<S> {
         let _ = self.announcements.set(Arc::new(announcements.source));
     }
 
-    /// `engine` said `hello` with the contract's `minor`: it hears what
-    /// shows now. Under the caller's lock, so no change overtakes it.
-    pub(super) fn greet_announcements(&self, state: &mut State, engine: EngineId, minor: u64) {
+    /// `engine` said `hello`: it hears what shows now. Under the caller's
+    /// lock, so no change overtakes it.
+    pub(super) fn greet_announcements(&self, state: &mut State, engine: EngineId) {
         let announced = &mut state.announced;
         let Some(feed) = &mut announced.feed else {
             return;
         };
-        if minor < ANNOUNCEMENTS_MINOR {
-            return;
-        }
         announced.engine = Some(engine);
         feed.refresh(now_ms());
         self.shell.send(engine, ANNOUNCEMENTS_CHANGED, feed.event());

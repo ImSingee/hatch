@@ -39,9 +39,9 @@ concurrency:
 env:
   # The release the desktop crates pin (clients/desktop/app/Cargo.toml) and
   # the SHA-256 of its CLI archives (the release's .sha256 files).
-  NSH_VERSION: '0.10.1'
-  NSH_MACOS_ARM64_SHA256: cc5d47a2b914517ccf87d1077562daf8c4f1849ae2bd5a885290642f1aa50678
-  NSH_WINDOWS_X86_64_SHA256: 85f8fd4be215834b92863a0fe882bab6fd4a35873017730331e6d3f253d0b896
+  NSH_VERSION: '0.11.0'
+  NSH_MACOS_ARM64_SHA256: 0a226c02f5fed9f2259394f8aabd0ffb5bbdbdf226711ea4be429639ca91761c
+  NSH_WINDOWS_X86_64_SHA256: 3872f4cb9644823488c3324f5f98fb683cda577813d0f3163d3d110a228822f6
   CARGO_TERM_COLOR: always
 
 jobs:

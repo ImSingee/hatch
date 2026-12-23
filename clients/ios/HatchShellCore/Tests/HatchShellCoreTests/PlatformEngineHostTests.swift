@@ -13,7 +13,7 @@ final class PlatformEngineHostTests: XCTestCase {
         var sent: [(String, Any?)] = []
         var hellos: [Int?] = []
         func send(_ event: String, _ data: Any?) { sent.append((event, data)) }
-        func helloReceived(contractMajor: Int?, contractMinor: Int?) { hellos.append(contractMajor) }
+        func helloReceived(contractMajor: Int?) { hellos.append(contractMajor) }
         func names() -> [String] { sent.map(\.0) }
     }
 
@@ -117,7 +117,8 @@ final class PlatformEngineHostTests: XCTestCase {
                 let engine = PlatformEngineHost(
                     role: role, instances: instances, client: InstanceClient(transport: transport), events: events,
                     services: services, hostVersion: "1.0", announcements: served)
-                let hello = try await object(engine, .hello, ["contract": ["major": 1, "minor": 9]])
+                let hello = try await object(engine, .hello, ["contract": ["major": 1, "minor": 12]])
+                XCTAssertEqual(engine.uiMinor, 12)
                 let listed = try XCTUnwrap(hello["capabilities"] as? [String])
                 XCTAssertEqual(listed.contains("announcements"), served)
             }
@@ -212,7 +213,7 @@ final class PlatformEngineHostTests: XCTestCase {
         var closed: [String] = []
         let apps = AppSessions(launcher: launcher, limit: 3) { _, reason in closed.append(reason) }
         engine.apps = apps
-        _ = try await object(engine, .appsOpen, ["appId": "a1"])
+        _ = try await object(engine, .appsOpen, ["appId": "a1", "surface": "app"])
         engine.stop()
         XCTAssertEqual(closed, ["signed_out"])
         XCTAssertTrue(launcher.runners[0].stopped)
@@ -230,7 +231,7 @@ final class PlatformEngineHostTests: XCTestCase {
             events.send(HostContract.Event.appsClosed.rawValue, ["sessionId": id, "reason": reason])
         }
         engine.apps = apps
-        let opened = try await object(engine, .appsOpen, ["appId": "a1", "route": ""])
+        let opened = try await object(engine, .appsOpen, ["appId": "a1", "surface": "app", "route": ""])
         let sessionId = try XCTUnwrap(opened["sessionId"] as? String)
         let session = try await object(engine, .sessionGet, nil)
         XCTAssertEqual(session["token"] as? String, "token-1")
@@ -263,7 +264,7 @@ final class PlatformEngineHostTests: XCTestCase {
         let launcher = AppSessionsTests.Launcher()
         let apps = AppSessions(launcher: launcher, limit: 3) { _, _ in }
         engine.apps = apps
-        _ = try await object(engine, .appsOpen, ["appId": "a1", "route": ""])
+        _ = try await object(engine, .appsOpen, ["appId": "a1", "surface": "app", "route": ""])
         // Held at its push step, after the clean-up.
         let gate = Gate()
         delegate.signingOut = gate
@@ -296,14 +297,14 @@ final class PlatformEngineHostTests: XCTestCase {
         let engine = engine(.signedIn(origin: origin))
         let launcher = AppSessionsTests.Launcher()
         engine.apps = AppSessions(launcher: launcher, limit: 3) { _, _ in }
-        for input in [[:], ["appId": ""], ["appId": 7]] as [[String: Any]] {
+        for input in [[:], ["appId": "", "surface": "app"], ["appId": 7, "surface": "app"], ["appId": "a1"]] as [[String: Any]] {
             let answer = try await object(engine, .appsOpen, input)
             XCTAssertEqual((answer["error"] as? [String: Any])?["code"] as? String, "not_found", "\(input)")
         }
         XCTAssertTrue(launcher.launched.isEmpty)
     }
 
-    /// 1.10: a page of the instance opens by its path, checked again here;
+    /// A page of the instance opens by its path, checked again here;
     /// each open is a session of its own.
     func testOpensOnlyThePagesTheAppShows() async throws {
         let engine = engine(.signedIn(origin: origin))

@@ -65,7 +65,7 @@ sealed class PlatformUiRefusal {
 
     /**
      * It declares a capability the host's grant does not allow, at [path] (`fs.read`, `openUrl.schemes`), or one
-     * NSH 0.10.1 would not read whole.
+     * NSH 0.11.0 would not read whole.
      */
     data class ExceedsGrant(val path: String) : PlatformUiRefusal()
 }
@@ -122,11 +122,11 @@ object PlatformUiCheck {
      * is read without checking its signature: pass only bytes the trust store verified, whose signature covers it.
      */
     fun declaredCapabilities(pkg: ByteArray): DeclaredCapabilities {
-        // `NSHP`, format 1 (u16 LE), 2 reserved bytes, the header's length (u32 LE), the header (UTF-8 JSON), the
+        // `NSHP`, format 2 (u16 LE), 2 reserved bytes, the header's length (u32 LE), the header (UTF-8 JSON), the
         // files, a 64-byte signature.
         val unreadable = DeclaredCapabilities.Refused(PlatformUiRefusal.UnreadableHeader)
         if (pkg.size < 12 || pkg.copyOfRange(0, 4).toString(Charsets.US_ASCII) != "NSHP") return unreadable
-        if (pkg[4].toInt() != 1 || pkg[5].toInt() != 0) return unreadable
+        if (pkg[4].toInt() != 2 || pkg[5].toInt() != 0) return unreadable
         val length =
             (pkg[8].toLong() and 0xff) or ((pkg[9].toLong() and 0xff) shl 8) or
                 ((pkg[10].toLong() and 0xff) shl 16) or ((pkg[11].toLong() and 0xff) shl 24)

@@ -69,7 +69,7 @@ public enum PlatformUiRefusal: Error, Equatable, Sendable {
     /// Its signed header declares no capabilities, which NSH reads as everything.
     case undeclaredCapabilities
     /// It declares a capability the host's grant does not allow, at `path`
-    /// (`fs.read`, `openUrl.schemes`), or one NSH 0.10.1 would not read whole.
+    /// (`fs.read`, `openUrl.schemes`), or one NSH 0.11.0 would not read whole.
     case exceedsGrant(path: String)
 }
 
@@ -122,11 +122,11 @@ public enum PlatformUiCheck {
     /// (`StrictJSON`). The header is read without checking its signature:
     /// pass only bytes the trust store verified, whose signature covers it.
     public static func declaredCapabilities(ofPackage package: Data) -> Result<StrictJSON, PlatformUiRefusal> {
-        // `NSHP`, format 1 (u16 LE), 2 reserved bytes, the header's length
+        // `NSHP`, format 2 (u16 LE), 2 reserved bytes, the header's length
         // (u32 LE), the header (UTF-8 JSON), the files, a 64-byte signature.
         let prefix = [UInt8](package.prefix(12))
         guard prefix.count == 12, prefix[0..<4].elementsEqual([0x4E, 0x53, 0x48, 0x50]),
-            prefix[4] == 1, prefix[5] == 0
+            prefix[4] == 2, prefix[5] == 0
         else { return .failure(.unreadableHeader) }
         let length = Int(prefix[8]) | Int(prefix[9]) << 8 | Int(prefix[10]) << 16 | Int(prefix[11]) << 24
         guard length <= 16 << 20, 12 + length <= package.count - 64 else { return .failure(.unreadableHeader) }

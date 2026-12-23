@@ -461,7 +461,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
       session = null;
       harness.forget(now.origin);
       for (const listener of listeners) listener(null);
-      // A 1.5 host then shows the picker, in an engine of its own.
+      // A host then shows the picker, in an engine of its own.
       harness.start({ kind: 'picker' });
       return { signedOut: true };
     },

@@ -54,7 +54,7 @@ final class NativeAppRunner: ShownRunner {
         // The platform UI draws the App's frame and keeps no route for it.
         func setTitle(_ title: String?) async {}
         func setRoute(_ route: String) async {}
-        /// The platform UI opens the App (`apps.navigate`, 1.2).
+        /// The platform UI opens the App (`apps.navigate`).
         func openApp(slug: String, route: String) async -> Bool {
             await MainActor.run {
                 guard runner?.token.value != nil else { return false }
