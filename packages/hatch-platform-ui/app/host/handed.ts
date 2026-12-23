@@ -53,10 +53,12 @@ function typeOf(name: string): string {
  * One the platform cannot scale stays as it is. */
 async function scaled(photo: Blob): Promise<Blob> {
   try {
-    // A canvas loads no `blob:` URL, and leaves an image it cannot load
-    // blank without an error: the size is asked of the URL it draws.
+    // What NSH's canvas cannot draw it leaves out without an error, and the
+    // photo would be blank: it takes no `blob:` URL, and no long string put
+    // together with `+` or a template (QuickJS keeps one as a rope, which
+    // `drawImage` does not see as a string). `join` makes a plain one.
     const bytes = Buffer.from(await photo.arrayBuffer()).toString('base64');
-    const url = `data:${photo.type};base64,${bytes}`;
+    const url = ['data:', photo.type, ';base64,', bytes].join('');
     const { width, height } = await Image.getSize(url);
     const scale = PHOTO_MAX_DIMENSION / Math.max(width, height);
     if (!(scale < 1)) return photo;
