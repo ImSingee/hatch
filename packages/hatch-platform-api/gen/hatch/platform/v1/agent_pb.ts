@@ -561,8 +561,7 @@ export type AgentSession = Message<'hatch.platform.v1.AgentSession'> & {
   /**
    * The thinking level the chat stores, which a message that names no level
    * keeps on the same model. Its model may no longer offer it. Left out when
-   * the chat stores none (its model's default applies): before the first
-   * message, and in a chat from before levels.
+   * the chat stores none (its model's default applies).
    *
    * @generated from field: optional string thinking_level = 14;
    */

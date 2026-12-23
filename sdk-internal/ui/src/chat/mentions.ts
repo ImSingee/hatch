@@ -70,34 +70,57 @@ export function caretAfterEdit(before: string, after: string): number {
 /**
  * The mentions after the user changed the text: those before the change
  * stay, those after it move with it, and one the change went into is plain
- * text again. The two texts may not tell which of two mentions of one name
- * the user deleted. When they name different things, neither is kept: the
- * message must not name the wrong one.
+ * text again.
+ *
+ * Where a text repeats itself, the two texts do not tell where the change
+ * was: of two names alike, either may be the one deleted. A mention is kept
+ * only where every such place leaves it, so a message never names an App
+ * whose mention may be the one that went.
  */
 export function moveMentions<T extends ComposerMention>(
   before: string,
   after: string,
   mentions: readonly T[],
 ): T[] {
-  const start = commonStart(before, after);
-  const end = before.length - commonEnd(before, after);
+  if (!mentions.length) return [];
+  const shorter = Math.min(before.length, after.length);
+  const last = commonStart(before, after);
+  const same = commonEnd(before, after);
+  const first = Math.min(last, shorter - same);
+  const cut = before.length - first - Math.min(same, shorter - first);
   const moved = after.length - before.length;
-  const stay = mentions.filter((mention) => endOf(mention) <= start);
-  // Among repeated names one may count as both; it then stays, but where it
-  // could have moved to still tells that the texts are not clear.
-  const later = mentions.filter((mention) => mention.start >= end);
-  const move = later.map((mention) => ({
-    ...mention,
-    start: mention.start + moved,
-  }));
-  const clash = (one: T, others: readonly T[]) =>
-    others.some((other) => other.start === one.start && other.id !== one.id);
-  return mentionsIn(after, [
-    ...stay.filter((mention) => !clash(mention, move)),
-    ...move.filter(
-      (mention, index) => !stay.includes(later[index]) && !clash(mention, stay),
+
+  /** The mentions after a change at `at`, and whether it leaves each one
+   * whole or takes it out whole. */
+  const changedAt = (at: number) => {
+    const kept: T[] = [];
+    let clean = true;
+    for (const mention of mentions)
+      if (endOf(mention) <= at) kept.push(mention);
+      else if (mention.start >= at + cut)
+        kept.push({ ...mention, start: mention.start + moved });
+      else if (mention.start < at || endOf(mention) > at + cut) clean = false;
+    return { kept, clean };
+  };
+
+  const places = Array.from({ length: last - first + 1 }, (_, index) =>
+    changedAt(first + index),
+  );
+  // A change through the middle of a name counts only if it must be one.
+  const clean = places.filter((place) => place.clean);
+  const [one, ...others] = (clean.length ? clean : places).map(
+    (place) => place.kept,
+  );
+  return mentionsIn(
+    after,
+    one.filter((mention) =>
+      others.every((kept) =>
+        kept.some(
+          ({ id, start }) => id === mention.id && start === mention.start,
+        ),
+      ),
     ),
-  ]);
+  );
 }
 
 /** What is being looked up: the text from an `@` to the caret. */
