@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect,
+    GetMonitorInfoW, IntersectRect, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL,
+    MONITOR_FROM_FLAGS, MONITORINFO, MonitorFromRect,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowPlacement, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SetWindowPlacement,
@@ -74,26 +75,33 @@ fn title_middle(place: RECT, display: &MONITORINFO) -> RECT {
     }
 }
 
-/// `place`, or the corner of the nearest display when none shows any of the
-/// middle half of its title bar (a display that is gone): the system moves
-/// only a window no display shows any of, and one whose title bar shows no
-/// more than its end cannot be moved.
-fn in_reach(place: RECT) -> RECT {
+/// The display that shows most of `area`.
+fn display_of(area: &RECT, or: MONITOR_FROM_FLAGS) -> Option<MONITORINFO> {
     let mut display = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
-    // SAFETY: queries with rectangles that live through them, and a structure
-    // of the size it names.
-    let away = unsafe {
-        GetMonitorInfoW(
-            MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST),
-            &mut display,
-        )
+    // SAFETY: queries with a rectangle that lives through them, and a
+    // structure of the size it names; no display is an answer too.
+    unsafe { GetMonitorInfoW(MonitorFromRect(area, or), &mut display) }
         .as_bool()
-            && MonitorFromRect(&title_middle(place, &display), MONITOR_DEFAULTTONULL).is_invalid()
+        .then_some(display)
+}
+
+/// `place`, or the corner of the nearest display when none shows any of the
+/// middle half of its title bar (a display that is gone, or a taskbar over
+/// it): the system moves only a window no display shows any of, and one whose
+/// title bar shows no more than its end cannot be moved.
+fn in_reach(place: RECT) -> RECT {
+    let Some(display) = display_of(&place, MONITOR_DEFAULTTONEAREST) else {
+        return place;
     };
-    if !away {
+    let title = title_middle(place, &display);
+    let shows = display_of(&title, MONITOR_DEFAULTTONULL).is_some_and(|on| {
+        // SAFETY: rectangles that live through the call.
+        unsafe { IntersectRect(&mut RECT::default(), &title, &on.rcWork) }.as_bool()
+    });
+    if shows {
         return place;
     }
     // The display's corner, counted as `place` is: the work area's own.
@@ -247,7 +255,9 @@ mod tests {
             close(third);
 
             // Half beside the display it is on, it stays. Partly, all but the
-            // end of its title bar and wholly on one that is gone, it moves.
+            // end of its title bar and wholly on one that is gone, it moves,
+            // as it does with its title bar just under the work area (behind
+            // a taskbar there).
             // SAFETY: plain queries.
             let [wide, x, y, all] = [
                 SM_CXSCREEN,
@@ -256,8 +266,11 @@ mod tests {
                 SM_CXVIRTUALSCREEN,
             ]
             .map(|of| unsafe { GetSystemMetrics(of) });
+            let main = display_of(&RECT::default(), MONITOR_DEFAULTTONEAREST).unwrap();
+            let under = main.rcWork.bottom - main.rcWork.top + main.rcMonitor.top;
             for (left, top, stays) in [
                 (wide - 300, 40, true),
+                (100, under - 10, false),
                 (x + 100, y - 400, false),
                 (x + all - 20, y + 40, false),
                 (90_000, -90_000, false),
