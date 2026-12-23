@@ -83,14 +83,20 @@ export function moveMentions<T extends ComposerMention>(
   const end = before.length - commonEnd(before, after);
   const moved = after.length - before.length;
   const stay = mentions.filter((mention) => endOf(mention) <= start);
-  const move = mentions
-    .filter((mention) => mention.start >= end)
-    .map((mention) => ({ ...mention, start: mention.start + moved }));
+  // Among repeated names one may count as both; it then stays, but where it
+  // could have moved to still tells that the texts are not clear.
+  const later = mentions.filter((mention) => mention.start >= end);
+  const move = later.map((mention) => ({
+    ...mention,
+    start: mention.start + moved,
+  }));
   const clash = (one: T, others: readonly T[]) =>
     others.some((other) => other.start === one.start && other.id !== one.id);
   return mentionsIn(after, [
     ...stay.filter((mention) => !clash(mention, move)),
-    ...move.filter((mention) => !clash(mention, stay)),
+    ...move.filter(
+      (mention, index) => !stay.includes(later[index]) && !clash(mention, stay),
+    ),
   ]);
 }
 
