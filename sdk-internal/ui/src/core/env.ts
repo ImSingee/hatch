@@ -167,3 +167,10 @@ export function sizeOf(width: number): PaneSize {
  * from Android's 1.5 on.
  */
 export const largeText = (): boolean => fontScale() > 1.4;
+
+/**
+ * The role of a list that has no name. iOS's accessibility tree, as tools
+ * outside the App read it, ends at a list without one, so there it is a
+ * plain group; a screen reader moves by either.
+ */
+export const UNNAMED_LIST: 'list' | 'group' = look === 'ios' ? 'group' : 'list';

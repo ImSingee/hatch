@@ -180,7 +180,7 @@ test('scrolls the last row clear of the iOS tab bar after the pane narrows', asy
   await app.waitFor('text:Garden notes');
   await app.setViewport(390, 600);
   await app.waitFor('role:tab >> text:Notes');
-  await app.scroll('label:Garden notes', 4000);
+  await app.scroll('text:Bed 1', 4000);
   const last = app.layout('text:Bed 14');
   const tab = app.layout('label:Notes');
   // The row ends above the bar, whose tabs sit 6 points into it.

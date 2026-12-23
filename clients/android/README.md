@@ -276,9 +276,10 @@ shell gives the picker and a signed-in engine holds whatever a package
 declares, the engine runs a package that needs every optional runtime part
 NSH records (`plot`, `editor`, …), an instance's trust store on NSH
 itself records builds, probes and revocations as the host relies on, a web
-App's open ends at once when the instance's answers lead elsewhere, and a
+App's open ends at once when the instance's answers lead elsewhere, a
 page of the platform UI has its place from its first layout
-(`packages/hatch-platform-ui/app/dev/first-frame.tsx`).
+(`packages/hatch-platform-ui/app/dev/first-frame.tsx`), and a screen reader
+finds what is in a page's named containers (`app/dev/a11y-tree.tsx`).
 
 CI builds the Debug and Release APKs and runs the unit tests on Linux
 (`.github/workflows/android-client.yml`), for changes to the client, the
