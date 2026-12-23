@@ -98,6 +98,8 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
     });
 }
 
+pub fn begin() {}
+
 /// A link that launches the app comes to its delegate, as every other.
 pub fn launch_link() -> Option<String> {
     None
@@ -126,7 +128,12 @@ pub fn installation() -> Option<App> {
     if root.extension().is_none_or(|extension| extension != "app") {
         return None;
     }
-    Some(App { root, executable })
+    Some(App {
+        root,
+        executable,
+        // An app bundle holds nothing else.
+        replaceable: |_| Ok(()),
+    })
 }
 
 /// As `nsh_core::restart::spawn_after_exit` does it, which starts only the

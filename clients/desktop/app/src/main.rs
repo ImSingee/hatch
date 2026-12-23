@@ -64,6 +64,7 @@ fn main() -> ExitCode {
     if std::env::var(CHECK_UPDATES).is_ok_and(|v| v == "1") {
         return check_updates();
     }
+    platform::begin();
     let smoke = std::env::var("HATCH_DESKTOP_SMOKE").is_ok_and(|v| v == "1");
     match run(smoke) {
         Ok(code) => code,
@@ -114,9 +115,9 @@ fn announcements(file: std::path::PathBuf) -> Result<Option<Announcements>, Stri
     Ok(server.map(|server| Announcements::new(server, &client, file)))
 }
 
-/// For `scripts/package-update-macos.sh`: an app released with a mistyped
-/// address or key would never find an update again, not even the one that
-/// corrects it.
+/// For `scripts/package-update-macos.sh` and `scripts/bundle-windows.ps1`: an
+/// app released with a mistyped address or key would never find an update
+/// again, not even the one that corrects it.
 fn check_updates() -> ExitCode {
     match announcing_server() {
         Ok(Some(_)) => {}

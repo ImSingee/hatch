@@ -1,20 +1,31 @@
 use super::*;
+use crate::paths::Paths;
 use crate::platform::on_main;
-use crate::platform::win_apps::{ENDED, LEFT, LOST, show_web, stop_session};
+use crate::platform::win_apps::{ENDED, LEFT, LOST, show_web, stop_session, take_host};
 use crate::platform::win_bench::{Desk, key, mouse, on_ui, pump, send, until};
 use crate::platform::win_open::tests::Scheme;
+use crate::shell::{DesktopHost, DesktopShell};
 use hatch_desktop_core::apps::web::WebHandoff;
+use hatch_desktop_core::downloads::Folders;
+use hatch_desktop_core::host::{Host, HostInfo};
+use hatch_desktop_core::instance::{Instances, User};
+use hatch_desktop_core::store::{InstanceStore, MemoryCredentials};
 use serde_json::json;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use webview2_com::ExecuteScriptCompletedHandler;
+use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+use windows::Win32::UI::Controls::TDM_CLICK_BUTTON;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetFocus, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetDlgItem, IDCANCEL, IDOK, IsWindowVisible, MESSAGEBOX_RESULT, SW_MINIMIZE,
-    SW_RESTORE, SetWindowTextW, ShowWindow, WM_COMMAND,
+    FindWindowW, GetDlgItem, IDCANCEL, IDOK, IsWindow, IsWindowVisible, MESSAGEBOX_RESULT,
+    PostMessageW, SW_MINIMIZE, SW_RESTORE, SetWindowTextW, ShowWindow, WM_COMMAND,
 };
 
 const TICKET: &str = "ticket-0123456789abcdef";
@@ -56,6 +67,14 @@ impl Instance {
             target: "/app/plants/embed/".into(),
             page: format!("{origin}/app/plants/embed/{page}"),
         }
+    }
+
+    fn asked(&self, path: &str) -> usize {
+        let heard = self.heard.lock().unwrap();
+        heard
+            .iter()
+            .filter(|(line, ..)| line.contains(path))
+            .count()
     }
 }
 
@@ -108,6 +127,39 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
             "",
             "<body style='margin:0;background:#00ff00'><input id=i style='position:fixed;left:20px;top:20px;width:200px'><script>if(location.search=='?opens')open('https://example.com/a0')</script>",
         ),
+        "/api/app/plants/report" => (
+            "200 OK",
+            "Content-Disposition: attachment; filename=\"report.txt\"\r\n",
+            "rows",
+        ),
+        "/api/app/plants/refused" => {
+            let (status, kind) = to.split_once(',').unwrap();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnone"
+            );
+            return;
+        }
+        "/api/app/plants/endless" => {
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/csv\r\nContent-Length: 8\r\n\r\nhalf";
+            let _ = stream.write_all(head.as_bytes());
+            // Until the browser hangs up.
+            let _ = stream.read(&mut part);
+            return;
+        }
+        "/api/app/plants/slow" => {
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/csv\r\nContent-Length: 8\r\n\r\nhalf";
+            let _ = stream.write_all(head.as_bytes());
+            while !RELEASED.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let _ = stream.write_all(b"half");
+            return;
+        }
+        "/api/app/plants/page" => {
+            std::thread::sleep(Duration::from_millis(500));
+            ("200 OK", "", "a status")
+        }
         "/app/plants/embed/missing" => ("404 Not Found", "", "none"),
         "/app/plants/embed/away" => ("302 Found", "Location: /apps\r\n", ""),
         "/app/plants/embed/leaves" => ("302 Found", &leaves, ""),
@@ -169,6 +221,137 @@ fn script(app: &WebApp, text: &str) -> String {
 fn dialog() -> Option<HWND> {
     // SAFETY: a plain query; the dialog class and the App's name.
     unsafe { FindWindowW(w!("#32770"), w!("Plants")) }.ok()
+}
+
+/// Lets the instance's slow file go on.
+static RELEASED: AtomicBool = AtomicBool::new(false);
+
+/// A host signed in to `origin`, which saves downloads in `folder`.
+fn host_in(folder: &Path, origin: &str, io: &tokio::runtime::Runtime) -> Arc<DesktopHost> {
+    let mut store = InstanceStore::open(None, Arc::new(MemoryCredentials::default()));
+    let user = User {
+        id: "u1".into(),
+        name: "Ada".into(),
+        email: None,
+    };
+    store.add(origin).unwrap();
+    store.set_session(origin, "sample-token", user).unwrap();
+    let info = HostInfo {
+        name: "test".into(),
+        version: "1".into(),
+        platform: "windows".into(),
+        links: true,
+        notifications: false,
+    };
+    let shell = DesktopShell::new(Paths::at(folder.join("data")), None);
+    let runtime = io.handle().clone();
+    let host = Host::new(shell, Instances::new("test"), runtime, store, info, None);
+    DesktopShell::bind(&host);
+    host.serve_downloads(Folders {
+        downloads: folder.join("Downloads"),
+        staging: folder.join("staging"),
+    });
+    host
+}
+
+/// Answers the host's own dialogs from now on; how many there were.
+fn answers_dialogs() -> Arc<AtomicUsize> {
+    let told = Arc::new(AtomicUsize::new(0));
+    let counts = Arc::downgrade(&told);
+    std::thread::spawn(move || {
+        while let Some(told) = counts.upgrade() {
+            // SAFETY: plain calls on a window found here.
+            unsafe {
+                if let Ok(dialog) = FindWindowW(w!("#32770"), w!("Hatch")) {
+                    let ok = WPARAM(IDOK.0 as usize);
+                    let click = TDM_CLICK_BUTTON.0 as u32;
+                    while IsWindow(Some(dialog)).as_bool() {
+                        let _ = PostMessageW(Some(dialog), click, ok, LPARAM(0));
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    told.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    told
+}
+
+/// What the page downloads comes to the Downloads folder, marked as from
+/// the network, and goes on when its App stops; the page stays where it is.
+#[test]
+fn a_page_downloads_files() {
+    on_ui(|| {
+        let _desk = Desk::new();
+        let instance = Instance::new();
+        let folder = tempfile::tempdir().unwrap();
+        let io = tokio::runtime::Runtime::new().unwrap();
+        let host = host_in(folder.path(), &instance.origin, &io);
+        take_host(Arc::downgrade(&host));
+        let (app, _) = open(instance.start(""));
+        let file = |name: &str| folder.path().join("Downloads").join(name);
+        let told = answers_dialogs();
+        let holds = |name: &str, text: &str| {
+            until("the file is saved", || {
+                std::fs::read_to_string(file(name)).is_ok_and(|found| found == text)
+            });
+        };
+        script(&app, "location.href='/api/app/plants/report';0");
+        holds("report.txt", "rows");
+        let zone = std::fs::read_to_string(file("report.txt:Zone.Identifier")).unwrap();
+        assert!(zone.contains("ZoneId=3"), "{zone}");
+        script(
+            &app,
+            "const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['made']));a.download='report.txt';a.click();0",
+        );
+        holds("report (2).txt", "made");
+        // The same address again: at once, and later.
+        let saved = || {
+            let files = std::fs::read_dir(folder.path().join("Downloads")).unwrap();
+            files.count()
+        };
+        script(
+            &app,
+            "location.href='/api/app/plants/report';location.href='/api/app/plants/report';0",
+        );
+        until("the file is saved again", || saved() > 2);
+        pump(1000);
+        let before = saved();
+        script(&app, "location.href='/api/app/plants/report';0");
+        until("the file is saved once more", || saved() == before + 1);
+        // A page, which would take the App's place, clicked twice before it
+        // answers.
+        script(&app, "location.href='/api/app/plants/page';0");
+        until("it is asked for", || instance.asked("/plants/page") == 1);
+        script(&app, "location.href='/api/app/plants/page';0");
+        until("it is asked for again", || {
+            instance.asked("/plants/page") == 2
+        });
+        pump(1500);
+        assert_eq!((saved(), told.load(Ordering::SeqCst)), (before + 1, 0));
+        // The user hears why there is no file.
+        let refused = ["401,text/html", "404,text/plain", "500,application/json"];
+        for (at, answer) in refused.iter().enumerate() {
+            let link = format!("location.href='/api/app/plants/refused?{answer}';0");
+            script(&app, &link);
+            until("the user is told", || told.load(Ordering::SeqCst) > at);
+        }
+        pump(500);
+        let told = told.load(Ordering::SeqCst);
+        assert_eq!((saved(), told), (before + 1, refused.len()));
+        let page = format!("\"{}/app/plants/embed/\"", instance.origin);
+        assert_eq!(script(&app, "location.href"), page);
+
+        script(&app, "location.href='/api/app/plants/slow';0");
+        until("it is asked for", || instance.asked("/plants/slow") > 0);
+        pump(1000);
+        stop_session("web");
+        pump(500);
+        RELEASED.store(true, Ordering::SeqCst);
+        holds("slow.csv", "halfhalf");
+        assert_eq!(saved(), before + 2);
+    });
 }
 
 type Step = Box<dyn FnOnce(HWND) + Send>;
@@ -268,13 +451,7 @@ fn a_web_app_stays_on_its_page() {
         let (app, _) = open(instance.start("?opens"));
         super::super::win_apps::attach("web", "v1");
         ENDED.take();
-        let asked = |path: &str| {
-            let heard = instance.heard.lock().unwrap();
-            heard
-                .iter()
-                .filter(|(line, ..)| line.contains(path))
-                .count()
-        };
+        let asked = |path: &str| instance.asked(path);
         let stays = |app: &WebApp| {
             pump(500);
             let page = format!("\"{}/app/plants/embed/?opens\"", instance.origin);
@@ -324,12 +501,13 @@ fn a_web_app_stays_on_its_page() {
         });
         assert_eq!(LEFT.take(), [format!("{}:plants", taken.0)]);
         stays(&app);
-        // Another page of the instance, and one that may be a file.
+        // Another page of the instance, and one that may be a file: that one is
+        // asked for as a file, once, which no host saves here.
         script(&app, "location.href='/apps';0");
         stays(&app);
         script(&app, "location.href='/api/app/plants/report';0");
         stays(&app);
-        assert_eq!(asked("/apps") + asked("/api/app/"), 0);
+        assert_eq!((asked("/apps"), asked("/api/app/")), (0, 1));
         // What a script run from here does counts as the user's, as after a
         // click: a window it opens is, a frame's own address is not.
         assert!(LEFT.take().is_empty());
@@ -438,6 +616,42 @@ fn a_web_app_that_fails_says_so() {
         assert_eq!(ENDED.take(), [("web".to_owned(), Ended::Crashed)]);
         // Stopping what crashed, and starting over.
         stop_session("web");
+        let (_app, outcome) = open(instance.start(""));
+        assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+    });
+}
+
+/// The browser fetches a download on after its App closed: gone, it takes
+/// the download with it, and the next App starts another.
+#[test]
+fn a_download_ends_with_the_browser_after_its_app_closed() {
+    on_ui(|| {
+        let _desk = Desk::new();
+        let instance = Instance::new();
+        let folder = tempfile::tempdir().unwrap();
+        let io = tokio::runtime::Runtime::new().unwrap();
+        let host = host_in(folder.path(), &instance.origin, &io);
+        take_host(Arc::downgrade(&host));
+        let (app, _) = open(instance.start(""));
+        let told = answers_dialogs();
+        let view = app.view().unwrap();
+        script(&app, "location.href='/api/app/plants/endless';0");
+        until("the download begins", || view.saves.get() == 1);
+        stop_session("web");
+        drop(app);
+        pump(500);
+        assert_eq!(view.saves.get(), 1);
+        // SAFETY: WebView2 and process calls on the live view's browser; the
+        // handle is closed here.
+        unsafe {
+            let mut browser = 0;
+            view.web.BrowserProcessId(&mut browser).unwrap();
+            let browser = OpenProcess(PROCESS_TERMINATE, false, browser).unwrap();
+            TerminateProcess(browser, 1).unwrap();
+            let _ = CloseHandle(browser);
+        }
+        until("the download ends", || view.saves.get() == 0);
+        until("the user is told", || told.load(Ordering::SeqCst) == 1);
         let (_app, outcome) = open(instance.start(""));
         assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
     });

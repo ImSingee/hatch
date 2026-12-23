@@ -219,7 +219,7 @@ pub(super) fn host() -> Option<Arc<DesktopHost>> {
         .and_then(|host| host.upgrade())
 }
 
-fn take_host(host: Weak<DesktopHost>) {
+pub(super) fn take_host(host: Weak<DesktopHost>) {
     APPS.with_borrow_mut(|apps| apps.host = Some(host));
     watch_visibility();
 }
