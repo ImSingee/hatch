@@ -108,6 +108,8 @@
     "download": "下载 %{name}",
     "image": "图片",
     "size": "%{size} MB",
+    "sizeKilobytes": "%{size} KB",
+    "sizeBytes": "%{size} B",
     "uploadFailed": "上传失败",
     "tooLarge": "超过 25 MB",
     "attachLimit": "每条合计最多 6 张照片和文件",

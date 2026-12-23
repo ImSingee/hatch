@@ -108,6 +108,8 @@
     "download": "Download %{name}",
     "image": "Image",
     "size": "%{size} MB",
+    "sizeKilobytes": "%{size} KB",
+    "sizeBytes": "%{size} B",
     "uploadFailed": "Upload failed",
     "tooLarge": "Larger than 25 MB",
     "attachLimit": "Up to 6 photos and files in all",

@@ -138,10 +138,12 @@ function stepsText(steps: readonly Step[]): string {
     .join('\n');
 }
 
-function megabytes(size: number): string {
-  return t('chat.size', {
-    size: (Math.max(size, 1) / (1024 * 1024)).toFixed(1),
-  });
+/** As the Web UI writes it: `812 B`, `3.4 KB`, `1.2 MB`. */
+function fileSize(size: number): string {
+  if (size < 1024) return t('chat.sizeBytes', { size });
+  if (size < 1024 * 1024)
+    return t('chat.sizeKilobytes', { size: (size / 1024).toFixed(1) });
+  return t('chat.size', { size: (size / (1024 * 1024)).toFixed(1) });
 }
 
 const UPLOAD_FAILURE: Record<NonNullable<Upload['failed']>, () => string> = {
@@ -160,7 +162,7 @@ function attachmentOf(upload: Upload): Attachment {
     name: upload.name,
     kind: upload.image ? 'image' : 'file',
     // The size of a folder, or of a file that cannot be read, is unknown.
-    ...(upload.size > 0 ? { detail: megabytes(upload.size) } : {}),
+    ...(upload.size > 0 ? { detail: fileSize(upload.size) } : {}),
     ...(upload.failed
       ? { error: UPLOAD_FAILURE[upload.failed]() }
       : ready(upload)

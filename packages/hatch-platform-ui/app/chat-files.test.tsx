@@ -89,6 +89,10 @@ for (const platform of ['macos', 'windows'] as const) {
     await app.dropFiles(EMPTY, [HERE, FOLDER]);
     await app.waitFor(`text:${FILE}`);
     await app.waitFor("text:Folders can't be attached");
+    // A small file has a size to read, not `0.0 MB`.
+    expect(app.texts().some((text) => /^[1-9]\d*\.\d KB$/.test(text))).toBe(
+      true,
+    );
     await app.waitUntil(() =>
       app.requests().some((request) => request.method === 'PUT'),
     );
