@@ -16,7 +16,8 @@ const native = vi.hoisted(() => ({
   turned: [] as number[][],
   canvas: [] as number[],
   sent: '',
-  damaged: false,
+  /** What a photo whose data is damaged leaves on the canvas. */
+  damaged: null as null | 'blank' | 'black',
   /** Photos and files being read or scaled now, and the most at once. */
   busy: 0,
   most: 0,
@@ -52,6 +53,10 @@ vi.mock('nsh', () => ({
     drawn = 'blank';
     getContext() {
       return {
+        fillStyle: '',
+        fillRect: () => {
+          this.drawn = 'black';
+        },
         transform: (...by: number[]) => void native.turned.push(by),
         // As NSH's canvas, which draws nothing for a `blob:` URL.
         drawImage: (url: string, ...at: number[]) => {
@@ -59,7 +64,7 @@ vi.mock('nsh', () => ({
           native.drawn.push(at);
           native.sent = url;
           native.canvas = [this.width, this.height];
-          if (!native.damaged) this.drawn = 'small';
+          this.drawn = native.damaged ?? 'small';
         },
       };
     }
@@ -100,7 +105,7 @@ beforeEach(() => {
   native.size = { width: 10, height: 10 };
   native.drawn = [];
   native.turned = [];
-  native.damaged = false;
+  native.damaged = null;
   native.most = 0;
 });
 afterEach(() => fs.rmSync(folder, { recursive: true, force: true }));
@@ -221,13 +226,15 @@ describe('handedFiles', () => {
 
   it('refuses a photo nothing is drawn of, and one gone since', async () => {
     native.size = { width: 4000, height: 2000 };
-    native.damaged = true;
     const [damaged, gone] = await handedFiles({
       files: [],
       uris: [put('damaged.png', 'x'), put('gone.png', 'x')],
     });
     fs.rmSync(path.join(folder, 'gone.png'));
-    expect(await prepared(damaged)).toBe('photo');
+    for (const left of ['blank', 'black'] as const) {
+      native.damaged = left;
+      expect(await prepared(damaged)).toBe('photo');
+    }
     expect(await prepared(gone)).toBe('unreadable');
   });
 

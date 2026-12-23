@@ -27,6 +27,8 @@ declare module 'nsh' {
     readonly width: number;
     readonly height: number;
     getContext(kind: '2d'): {
+      fillStyle: string;
+      fillRect(x: number, y: number, width: number, height: number): void;
       transform(...by: [number, number, number, number, number, number]): void;
       drawImage(
         url: string,

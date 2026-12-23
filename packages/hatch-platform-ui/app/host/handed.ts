@@ -94,9 +94,25 @@ async function same(a: Blob, b: Blob): Promise<boolean> {
   return left.every((byte, index) => byte === right[index]);
 }
 
+/** Nothing can be seen in `drawn`. The canvas reports no error for a photo
+ * whose data is damaged: it leaves the picture empty, or, on macOS, black
+ * all over. */
+async function nothingIn(drawn: Blob, size: [number, number]) {
+  for (const fill of [null, '#000000']) {
+    const canvas = new OffscreenCanvas(...size);
+    const context = canvas.getContext('2d');
+    if (fill) {
+      context.fillStyle = fill;
+      context.fillRect(0, 0, ...size);
+    }
+    if (await same(drawn, await encoded(canvas))) return true;
+  }
+  return false;
+}
+
 /** The photo as the picker gives one: no longer than 1280 pixels a side.
  * One the platform cannot scale stays as it is; `photo` for a damaged one,
- * whose size can be read but of which nothing is drawn. */
+ * whose size can be read but in which nothing can be seen. */
 async function scaled(photo: Blob): Promise<Blob | 'photo'> {
   try {
     const { url, orientation } = await drawable(photo);
@@ -111,9 +127,7 @@ async function scaled(photo: Blob): Promise<Blob | 'photo'> {
     context.transform(...turnUpright(orientation, w, h));
     context.drawImage(url, 0, 0, w, h);
     const drawn = await encoded(canvas);
-    const blank = new OffscreenCanvas(...size);
-    blank.getContext('2d');
-    return (await same(drawn, await encoded(blank))) ? 'photo' : drawn;
+    return (await nothingIn(drawn, size)) ? 'photo' : drawn;
   } catch {
     return photo;
   }
