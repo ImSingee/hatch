@@ -107,6 +107,8 @@ type ThemeStore = {
   saving: () => boolean;
   /** Reads the theme, unless a read is under way. */
   read: () => void;
+  /** Reads it once more after a read under way: it may have changed since. */
+  readAgain: () => void;
   /** Saves a change and has the host draw it; throws when the instance
    * refused it. */
   save: (change: { theme: string } | { accent: string }) => Promise<void>;
@@ -120,29 +122,32 @@ function createThemeStore(ctx: Ctx): ThemeStore {
   const saving = signal(false);
   let saves = 0;
   let reading = false;
+  const load = oneAtATime(() => {
+    reading = true;
+    const since = saves;
+    failed.set(null);
+    return ctx.instance
+      .themeSettings(controller.signal)
+      .then(
+        (settings) => {
+          if (since === saves) value.set(settings);
+        },
+        (error) => {
+          if (since === saves && !isCancelled(error)) failed.set(error);
+        },
+      )
+      .finally(() => {
+        reading = false;
+      });
+  });
   return {
     value,
     failed,
     saving,
     read() {
-      if (reading) return;
-      reading = true;
-      const since = saves;
-      failed.set(null);
-      ctx.instance
-        .themeSettings(controller.signal)
-        .then(
-          (settings) => {
-            if (since === saves) value.set(settings);
-          },
-          (error) => {
-            if (since === saves && !isCancelled(error)) failed.set(error);
-          },
-        )
-        .finally(() => {
-          reading = false;
-        });
+      if (!reading) void load();
     },
+    readAgain: () => void load(),
     async save(change) {
       if (untracked(saving)) return;
       saving.set(true);
@@ -248,7 +253,7 @@ function Overview(props: {
     void readAccount();
     void readAvatar();
     void readMode();
-    readTheme();
+    props.theme.readAgain();
   };
   readAll();
   cleanup(ctx.onPageLeft(readAll));

@@ -105,6 +105,18 @@ final class AppSessionsTests: XCTestCase {
     }
     func code(_ answer: [String: Any]) -> String? { (answer["error"] as? [String: Any])?["code"] as? String }
 
+    /// Going back to an App inside the UI tells the host nothing.
+    func testAPageEndsNotTheAppTheUserCameFrom() async {
+        sessions = makeSessions(limit: 2)
+        let seen = id(await sessions.open(AppOpenRequest(appId: "a1")))
+        let other = id(await sessions.open(AppOpenRequest(appId: "a2")))
+        launcher.runners[0].isOnScreen = true
+        let page = id(await sessions.openPage("/settings"))
+        XCTAssertNotNil(page)
+        XCTAssertEqual(closed.map(\.0), [other])
+        XCTAssertTrue(sessions.sessionIds.contains(seen ?? ""))
+    }
+
     func testOpeningARunningAppAnswersItsSessionAndANewSessionGetsANewId() async {
         let first = await sessions.open(AppOpenRequest(appId: "a1"))
         let again = await sessions.open(AppOpenRequest(appId: "a1", route: "/other"))

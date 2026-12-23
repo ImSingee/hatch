@@ -880,6 +880,23 @@ test('follows what the user changed on a page: the language, the theme', async (
   expect(posts(app, 'theme.changed')).toHaveLength(1);
 });
 
+test('shows the theme a page changed, though a read was still out', async () => {
+  const { network, state } = instance({ themeDelay: 3_000 });
+  const app = await openMe({
+    ...ANDROID,
+    network,
+    host: pagesHost(),
+    clock: {},
+  });
+  await app.press('text:Account settings');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  state.theme = 'night-garden';
+  state.themeDelay = 0;
+  await app.press('label:Back');
+  await app.clock?.runFor(3_000);
+  await app.waitFor('text:Night garden');
+});
+
 test('knows the Apps as a page left them: one renamed opens, one deleted goes', async () => {
   const { network, state } = instance();
   // No poll reads the list first: the clock stands still.

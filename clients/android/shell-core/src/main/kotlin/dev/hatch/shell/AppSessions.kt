@@ -394,6 +394,9 @@ class AppSessions(
         widget: Boolean,
         launch: suspend (AppSessionEvents) -> AppSessionRunner,
     ): Map<String, Any?> {
+        // What the user sees as they ask, which the UI may have changed
+        // without a word: it is the last this session may end.
+        refreshVisibility()
         // A runner may end before its start returns (its page crashed as it
         // loaded): it never becomes a session, as if it had not started.
         var endedEarly = false
