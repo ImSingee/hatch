@@ -151,11 +151,13 @@ impl EventLines {
 
 /// Whether `event` may change the theme `user` sees: they picked another,
 /// here or anywhere else, or someone edited a theme of the shared library.
+/// So may one with no `type`, the `resync` each connection begins with: what
+/// changed before it is not told again.
 pub fn changes_theme(event: &Value, user: &str) -> bool {
     match event["type"].as_str() {
         Some("theme.updated") => event["userId"].as_str() == Some(user),
-        Some("themes.updated") => true,
-        _ => false,
+        Some("themes.updated") | None => true,
+        Some(_) => false,
     }
 }
 
