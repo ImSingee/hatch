@@ -20,8 +20,9 @@ pub const PROFILE_ID: &str = "app.hatch.desktop.next";
 #[derive(Debug, Clone)]
 pub struct Paths {
     root: PathBuf,
-    /// Where the Tauri app of the same id kept its settings.
-    before: PathBuf,
+    /// Where the Tauri app of the same id kept its settings, if the system
+    /// says: the app starts without.
+    before: Option<PathBuf>,
     profile: Option<String>,
 }
 
@@ -94,7 +95,7 @@ impl Paths {
         let id = id(profile.as_deref());
         Ok(Self {
             root: data_home()?.join(&id),
-            before: settings_home()?.join(&id),
+            before: settings_home().map(|home| home.join(&id)),
             profile,
         })
     }
@@ -103,7 +104,7 @@ impl Paths {
     /// for tests.
     pub fn at(root: PathBuf) -> Self {
         Self {
-            before: root.clone(),
+            before: Some(root.clone()),
             root,
             profile: None,
         }
@@ -171,8 +172,8 @@ impl Paths {
 
     /// The Tauri app's settings, which name the instance it showed. Only
     /// ever read ([`hatch_desktop_core::store::InstanceStore::adopt`]).
-    pub fn tauri_settings_file(&self) -> PathBuf {
-        self.before.join("settings.json")
+    pub fn tauri_settings_file(&self) -> Option<PathBuf> {
+        Some(self.before.as_ref()?.join("settings.json"))
     }
 
     /// Where the window was; macOS keeps that itself.
@@ -297,15 +298,13 @@ fn data_home() -> Result<PathBuf, String> {
 /// The Tauri app's settings are beside its data on macOS, and in the
 /// roaming directory on Windows.
 #[cfg(not(windows))]
-fn settings_home() -> Result<PathBuf, String> {
-    data_home()
+fn settings_home() -> Option<PathBuf> {
+    data_home().ok()
 }
 
 #[cfg(windows)]
-fn settings_home() -> Result<PathBuf, String> {
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .ok_or_else(|| "APPDATA is not set".to_owned())
+fn settings_home() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(PathBuf::from)
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]

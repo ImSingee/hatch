@@ -4,6 +4,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowPlacement, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SetWindowPlacement,
     WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
@@ -56,8 +59,42 @@ pub(super) fn keep(window: HWND, file: &Path) {
     }
 }
 
-/// Shows `window` where `file` says; `false` when it says nothing. The
-/// system moves a place that is on no display now onto one.
+/// `place`, or the corner of the nearest display when the middle of its title
+/// bar is on none (a display that is gone): the system moves only a window no
+/// display shows any of, and one without its title bar cannot be moved.
+fn in_reach(place: RECT) -> RECT {
+    let middle = RECT {
+        top: place.top + 12,
+        bottom: place.top + 13,
+        ..place
+    };
+    let mut display = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: queries with rectangles that live through them, and a structure
+    // of the size it names.
+    let known = unsafe {
+        MonitorFromRect(&middle, MONITOR_DEFAULTTONULL).is_invalid()
+            && GetMonitorInfoW(
+                MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST),
+                &mut display,
+            )
+            .as_bool()
+    };
+    if !known {
+        return place;
+    }
+    let RECT { left, top, .. } = display.rcMonitor;
+    RECT {
+        left,
+        top,
+        right: left + place.right - place.left,
+        bottom: top + place.bottom - place.top,
+    }
+}
+
+/// Shows `window` where `file` says; `false` when it says nothing.
 pub(super) fn show(window: HWND, file: &Path) -> bool {
     let Some(place) = std::fs::read(file)
         .ok()
@@ -67,12 +104,12 @@ pub(super) fn show(window: HWND, file: &Path) -> bool {
         return false;
     };
     let mut then = placement();
-    then.rcNormalPosition = RECT {
+    then.rcNormalPosition = in_reach(RECT {
         left: place.left,
         top: place.top,
         right: place.right,
         bottom: place.bottom,
-    };
+    });
     then.showCmd = if place.maximized {
         SW_SHOWMAXIMIZED.0 as u32
     } else {
@@ -162,6 +199,33 @@ mod tests {
             pump(50);
             assert_eq!(rect(third), there);
             close(third);
+
+            // Partly and wholly on a display that is gone.
+            for (left, top) in [(100, -400), (90_000, -90_000)] {
+                let place = Place {
+                    left,
+                    top,
+                    right: left + 600,
+                    bottom: top + 500,
+                    maximized: false,
+                };
+                std::fs::write(&file, serde_json::to_vec(&place).unwrap()).unwrap();
+                let fourth = window();
+                assert!(show(fourth, &file));
+                pump(50);
+                let (x, y, right, bottom) = rect(fourth);
+                let on = RECT {
+                    left: x,
+                    top: y,
+                    right,
+                    bottom: y + 20,
+                };
+                // SAFETY: a plain query.
+                let display = unsafe { MonitorFromRect(&on, MONITOR_DEFAULTTONULL) };
+                assert!(!display.is_invalid() && y >= 0, "{left},{top}: {x},{y}");
+                assert_eq!((right - x, bottom - y), (600, 500));
+                close(fourth);
+            }
         });
     }
 }

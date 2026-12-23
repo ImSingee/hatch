@@ -55,8 +55,10 @@ On Windows `clients\desktop\scripts\bundle-windows.ps1` (`-Profile dev`) lays
 the app out in a directory of its own: the program and `hatch.json`, which
 names its id as the bundle does on macOS. The released app registers `hatch:`
 for the user at each start (`HKEY_CURRENT_USER\Software\Classes\hatch`), and a
-copy with a profile registers no scheme; a script does for the debug build
-(`-Remove` undoes it).
+copy with a profile registers no scheme. Deleting the app leaves that key: take
+it away with `Remove-Item HKCU:\Software\Classes\hatch -Recurse`, or start the
+copy that shall have the links. For the debug build a script
+registers `hatch-next-dev:` (`-Remove` undoes it).
 
 ```powershell
 clients\desktop\scripts\register-links-windows.ps1
