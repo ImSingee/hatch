@@ -1278,6 +1278,8 @@ test('deletes a notification from its detail after asking, and unmarks it', asyn
   await app.host.send('hatch.host.command', { command: 'back' });
   expect(app.shows('text:Delete “Pick the beans?”?')).toBe(true);
   expect(app.shows('text:Deliveries (2)')).toBe(true);
+  await app.host.send('hatch.host.command', { command: 'toggleSidebar' });
+  expect(app.shows('label:Show sidebar')).toBe(false);
   await app.press('text:Delete');
   await app.waitUntil(() => server.rpc('DeleteNotification').length === 1);
   expect(server.rpc('DeleteNotification')[0]).toEqual({ id: 'n3' });

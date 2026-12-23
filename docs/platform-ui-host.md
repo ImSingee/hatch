@@ -1288,7 +1288,7 @@ hello:
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `back`          | does what the back button on screen does: leaves the App or the page of the instance that shows, else the pushed screen; nothing where there is none, or under a dialog                                                    |
 | `openInBrowser` | opens the web's page for what shows with `url.open`, mode `browser`: the dashboard, the chat, the App, its management for its details, the notification, else the section's own page. The browser asks for its own sign-in |
-| `toggleSidebar` | hides or shows the sidebar, where the look has one that hides (macOS)                                                                                                                                                      |
+| `toggleSidebar` | hides or shows the sidebar, where the look has one that hides (macOS); nothing under a dialog, or a page over the sections                                                                                                 |
 
 The UI ignores a command it does not know: a later minor may add one. The
 event has no answer, so the menu cannot tell whether there was a page to go

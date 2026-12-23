@@ -92,7 +92,7 @@ export function Agent(props: {
    * refreshes, but nobody sees the open chat. */
   const shown = onScreen();
   ctx.showsAt(() => {
-    const id = selected();
+    const id = openId();
     return id === null ? null : `/agent/${encodeURIComponent(id)}`;
   });
   let readLoaded = false;

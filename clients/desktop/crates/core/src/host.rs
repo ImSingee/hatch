@@ -859,8 +859,12 @@ impl<S: Shell> Host<S> {
             && let Some(apps) = self.apps.get()
         {
             capabilities.extend(APPS_CAPABILITIES);
-            capabilities.push(PAGES_CAPABILITY);
-            if apps.runner.runtimes().contains(&Runtime::Native) {
+            let runtimes = apps.runner.runtimes();
+            // A page needs a web view, as a web App does.
+            if runtimes.contains(&Runtime::Web) {
+                capabilities.push(PAGES_CAPABILITY);
+            }
+            if runtimes.contains(&Runtime::Native) {
                 capabilities.push(WIDGETS_CAPABILITY);
             }
         }

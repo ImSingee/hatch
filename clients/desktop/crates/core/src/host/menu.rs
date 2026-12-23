@@ -153,7 +153,7 @@ impl<S: Shell> Host<S> {
         // The UI knows where a page of the instance opened, not where the
         // user went in it.
         if command == MenuCommand::OpenInBrowser
-            && let Some(page) = apps.and_then(|(_, sessions)| sessions.page_shown())
+            && let Some(page) = apps.and_then(|(_, sessions)| sessions.page_open())
         {
             self.shell.open_url(&page);
         } else if let Some(engine) = engine {

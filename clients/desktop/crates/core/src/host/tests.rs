@@ -1847,6 +1847,8 @@ mod apps {
     struct FakeRunner {
         started: Mutex<Vec<String>>,
         stopped: Mutex<Vec<String>>,
+        /// Windows without the WebView2 runtime.
+        no_web: std::sync::atomic::AtomicBool,
         /// Holds `settle` (stops still finishing) when set.
         hold: std::sync::atomic::AtomicBool,
         held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -1858,7 +1860,8 @@ mod apps {
 
     impl Runner for FakeRunner {
         fn runtimes(&self) -> &[Runtime] {
-            &[Runtime::Native, Runtime::Web]
+            let web = !self.no_web.load(std::sync::atomic::Ordering::SeqCst);
+            &[Runtime::Native, Runtime::Web][..if web { 2 } else { 1 }]
         }
         fn start_native(&self, start: NativeStart, started: Started) {
             let mut bridges = self.bridges.lock().unwrap();
@@ -2040,6 +2043,14 @@ mod apps {
         for cap in ["apps.open", "apps.attach", "apps.close", "pages"] {
             assert!(caps.contains(&json!(cap)), "{cap}");
         }
+        // Without web views the UI opens pages in the browser at once.
+        let no_web = &w.runner.no_web;
+        no_web.store(true, std::sync::atomic::Ordering::SeqCst);
+        let hello = f.host.hello(&Role::SignedIn { origin: A.into() });
+        let caps = hello["capabilities"].as_array().unwrap();
+        assert!(caps.contains(&json!("apps.open")) && caps.contains(&json!("widgets")));
+        assert!(!caps.contains(&json!("pages")));
+        no_web.store(false, std::sync::atomic::Ordering::SeqCst);
         let opened = open(f, engine);
         let session = opened["sessionId"].as_str().expect("a session").to_owned();
         assert_eq!(opened["presentation"], "embedded");
@@ -2087,8 +2098,14 @@ mod apps {
         let page = |path: Value| open(json!({ "surface": "page", "path": path }));
         let first = page(json!("/settings"));
         assert_eq!(first["presentation"], "embedded");
-        assert_ne!(first["sessionId"], page(json!("/settings"))["sessionId"]);
-        let asked = w.stub.requests().len();
+        let second = page(json!("/settings"));
+        assert_ne!(first["sessionId"], second["sessionId"]);
+        // What the host reads on its own may still come in.
+        let handoffs = || {
+            let asked = w.stub.requests();
+            asked.iter().filter(|key| key.contains("Handoff")).count()
+        };
+        assert_eq!(handoffs(), 2);
         for refused in [
             json!("/app/notes/embed/"),
             json!("/api/rpc/x"),
@@ -2098,14 +2115,11 @@ mod apps {
             let answer = page(refused.clone());
             assert_eq!(answer["error"]["code"], "not_found", "{refused}");
         }
-        assert_eq!(w.stub.requests().len(), asked);
+        assert_eq!(handoffs(), 2);
         // The browser opens the page the user went to in it.
         f.hello();
         let at = format!("{}/settings/users", w.stub.origin());
-        let first = first["sessionId"].as_str().unwrap();
-        f.host.page_at(first, &at);
-        f.host
-            .apps_visible(&std::collections::HashSet::from([first.to_owned()]));
+        f.host.page_at(second["sessionId"].as_str().unwrap(), &at);
         f.host.menu(MenuCommand::OpenInBrowser);
         assert_eq!(f.shell.0.lock().unwrap().opened, [at]);
         assert_eq!(f.shell.sent(COMMAND), vec![]);

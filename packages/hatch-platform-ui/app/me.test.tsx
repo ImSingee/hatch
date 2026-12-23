@@ -1137,9 +1137,12 @@ test('goes back from the page that covers a screen, not from the screen (1.11)',
   await app.waitFor('text:Accent');
   await app.host.send('hatch.host.link.open', { path: '/executions' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  // Nor does it hide the sidebar the page covers.
+  await app.host.send('hatch.host.command', { command: 'toggleSidebar' });
   await back();
   await closed(2);
   await app.waitFor('text:Accent');
+  expect(app.shows('label:Hide sidebar')).toBe(true);
   // An App on screen, over the list.
   await app.press('label:Apps');
   await app.press('text:Seed swap');

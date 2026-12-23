@@ -902,6 +902,45 @@ test('reads the open chat again when another device changes it', async () => {
   await app.waitFor('text:Three so far.');
 });
 
+test('opens the list in the browser once the open chat was deleted elsewhere', async () => {
+  const chats = manyChats(2);
+  const { network } = instance(chats);
+  const { handlers, params } = host();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network,
+    host: {
+      params,
+      handlers: {
+        ...handlers,
+        'hatch.host.hello': {
+          ...handlers['hatch.host.hello'],
+          capabilities: ['url.open', 'commands'],
+        },
+        'hatch.host.url.open': { opened: true },
+      },
+    },
+    clock: {},
+  });
+  const browser = async () => {
+    await app.host.send('hatch.host.command', { command: 'openInBrowser' });
+    return app.host
+      .calls()
+      .filter((call) => call.name === 'hatch.host.url.open')
+      .map((call) => (call.data as { url: string }).url.slice(ORIGIN.length));
+  };
+  await app.waitFor('text:Chat 2');
+  await app.press('text:Chat 2');
+  await app.waitFor('text:Ask the Agent');
+  expect(await browser()).toEqual(['/agent/c2']);
+  chats.shift();
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => !app.shows('text:Chat 2'));
+  expect(await browser()).toEqual(['/agent/c2', '/agent']);
+});
+
 test('keeps a reply unread while the Apps section shows', async () => {
   const chat = quietChat();
   const server = instance([chat]);

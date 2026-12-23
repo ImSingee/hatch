@@ -176,8 +176,12 @@ enum Runs {
         widget_id: String,
         placement: String,
     },
-    /// By its place in the ledger, which no App has: `page:<n>`.
-    Page(String),
+    /// By its number, a later page's being higher, and the place in the
+    /// ledger, which no App has: `page:<n>`.
+    Page {
+        number: u64,
+        place: String,
+    },
 }
 
 impl Runs {
@@ -197,7 +201,7 @@ impl Runs {
     /// widget takes none.
     fn place(&self) -> Option<&str> {
         match self {
-            Self::App(place) | Self::Page(place) => Some(place),
+            Self::App(place) | Self::Page { place, .. } => Some(place),
             Self::Widget { .. } => None,
         }
     }
@@ -576,7 +580,10 @@ impl AppSessions {
             let mut state = self.state();
             state.next += 1;
             // A colon is in no App's id.
-            Runs::Page(format!("page:{}", state.next))
+            Runs::Page {
+                number: state.next,
+                place: format!("page:{}", state.next),
+            }
         };
         let page = format!("{}{path}", self.account.origin);
         self.start_web(&runs, "Hatch".into(), Scope::Pages, page)
@@ -842,18 +849,23 @@ impl AppSessions {
             return;
         }
         if let Some(running) = self.state().running.get_mut(session)
-            && matches!(running.runs, Runs::Page(_))
+            && matches!(running.runs, Runs::Page { .. })
         {
             running.at = Some(url.to_owned());
         }
     }
 
-    /// The address of the page of the instance on screen: the UI shows one
-    /// at a time.
-    pub fn page_shown(&self) -> Option<String> {
+    /// The address of the page of the instance the UI shows, also while the
+    /// window is closed or minimized: the one opened last, as it shows one
+    /// at a time and closes each it leaves.
+    pub fn page_open(&self) -> Option<String> {
         let state = self.state();
-        let mut shown = state.visible.iter().filter_map(|id| state.running.get(id));
-        shown.find_map(|running| running.at.clone())
+        let pages = state.running.values().filter(|running| running.started);
+        let last = pages.filter_map(|running| match &running.runs {
+            Runs::Page { number, .. } => Some((*number, running.at.clone())),
+            _ => None,
+        });
+        last.max_by_key(|(number, _)| *number)?.1
     }
 
     /// `session` is off the list: it stops, and the UI hears why.
@@ -1405,20 +1417,21 @@ mod tests {
             pages.push(session);
         }
         assert_ne!(pages[0], pages[1]);
-        assert_eq!(fx.sessions.page_shown(), None);
+        assert_eq!(fx.sessions.page_open(), None);
         let at = format!("{}/settings/users", fx.stub.origin());
-        fx.sessions.page_at(&pages[0], &at);
+        fx.sessions.page_at(&pages[1], &at);
         fx.sessions
             .page_at(&apps[0], "https://a.example.com/app/app0");
         let file = format!("{}/api/app/app0/download", fx.stub.origin());
-        fx.sessions.page_at(&pages[0], &file);
+        fx.sessions.page_at(&pages[1], &file);
+        // The one opened before it, on its way out.
         fx.sessions
-            .page_at(&pages[1], &format!("{}/settings", fx.stub.origin()));
-        assert_eq!(fx.sessions.page_shown(), None);
-        fx.sessions.set_visible(&HashSet::from([pages[0].clone()]));
-        assert_eq!(fx.sessions.page_shown(), Some(at));
+            .page_at(&pages[0], &format!("{}/executions", fx.stub.origin()));
+        // With the window closed too: none of them is on screen.
+        assert_eq!(fx.sessions.page_open(), Some(at));
         fx.sessions.end(&pages[0], Ended::Closed);
-        assert_eq!(fx.sessions.page_shown(), None);
+        fx.sessions.end(&pages[1], Ended::Closed);
+        assert_eq!(fx.sessions.page_open(), None);
         let webs = fx.runner.webs.lock().unwrap();
         let page = (Scope::Pages, format!("{}/settings?x=1#y", fx.stub.origin()));
         assert_eq!(webs[LIMIT..], [page.clone(), page]);
@@ -1428,7 +1441,8 @@ mod tests {
             [
                 (apps[1].clone(), Ended::Evicted),
                 (apps[2].clone(), Ended::Evicted),
-                (pages[0].clone(), Ended::Closed)
+                (pages[0].clone(), Ended::Closed),
+                (pages[1].clone(), Ended::Closed)
             ]
         );
         assert!(fx.sessions.sessions().contains(&apps[0]));
