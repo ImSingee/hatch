@@ -330,6 +330,25 @@ type Syntax = {
   [key: string]: unknown;
 };
 
+/** When a prop is `undefined`: the conditions that lead there, in order. */
+function unsetWhen(prop: Syntax | undefined, source: string): string[] {
+  const text = (node: Syntax) => source.slice(node.start, node.end);
+  const visit = (node: Syntax, when: string): string[] => {
+    if (node.type === 'ConditionalExpression') {
+      const test = `${when}${text(node.test as Syntax)}`;
+      return [
+        ...visit(node.consequent as Syntax, `${test} ? `),
+        ...visit(node.alternate as Syntax, `${test} : `),
+      ];
+    }
+    return ['undefined', 'null'].includes(text(node)) ? [when] : [];
+  };
+  const value = prop?.value as Syntax | null | undefined;
+  return value?.type === 'JSXExpressionContainer'
+    ? visit(value.expression as Syntax, '')
+    : [];
+}
+
 /** The `<View>`s with a name and content that do not say which they are. */
 function undecidedNames(name: string, source: string): string[] {
   const { errors, program } = parseSync(name, source);
@@ -349,14 +368,23 @@ function undecidedNames(name: string, source: string): string[] {
       const props = new Map(
         (node.attributes as Syntax[])
           .filter((prop) => prop.type === 'JSXAttribute')
-          .map((prop) => [prop.name.name, source.slice(prop.start, prop.end)]),
+          .map((prop) => [prop.name.name, prop]),
       );
+      const role = props.get('role');
       const roles = [
-        ...(props.get('role') ?? '').matchAll(/["']([a-z]+)["']/g),
+        ...(role ? source.slice(role.start, role.end) : '').matchAll(
+          /["']([a-z]+)["']/g,
+        ),
       ].map((match) => match[1] ?? '');
+      // It may go without a role only where it goes without a name.
+      const unnamed = unsetWhen(props.get('accessibilityLabel'), source);
+      const always = unsetWhen(role, source).every((when) =>
+        unnamed.some((other) => when.startsWith(other)),
+      );
       const decided =
         props.has('accessible') ||
         (roles.length > 0 &&
+          always &&
           roles.every(
             (role) => CONTAINER_ROLES.has(role) || ELEMENT_ROLES.has(role),
           ));
@@ -394,5 +422,13 @@ describe('named containers', () => {
     expect(view('role="table" accessibilityLabel="A"')).toEqual(['a.tsx:1']);
     expect(view('role="group" accessibilityLabel="A"')).toEqual([]);
     expect(view('accessible accessibilityLabel="A"')).toEqual([]);
+    const role = "role={on ? 'group' : undefined}";
+    expect(view(`${role} accessibilityLabel="A"`)).toEqual(['a.tsx:1']);
+    expect(view(`${role} accessibilityLabel={on ? undefined : 'A'}`)).toEqual([
+      'a.tsx:1',
+    ]);
+    expect(view(`${role} accessibilityLabel={on ? 'A' : undefined}`)).toEqual(
+      [],
+    );
   });
 });
