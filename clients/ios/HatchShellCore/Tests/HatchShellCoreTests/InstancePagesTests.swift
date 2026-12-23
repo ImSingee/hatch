@@ -36,6 +36,12 @@ final class InstancePagesTests: XCTestCase {
             let path = vector["path"] as! String
             XCTAssertEqual(InstancePages.opens(path, origin: origin), vector["opens"] as? Bool, "\(path.prefix(80))")
         }
+        // An App's code never runs in a frame of a page; the page's own requests go on.
+        for vector in json["frames"] as! [[String: Any]] {
+            let address = vector["address"] as! String
+            let app = vector["app"] as! Bool
+            XCTAssertEqual(surface().decideLoad(address, isTopFrame: false, type: .other) == .block, app, address)
+        }
     }
 
     private func surface(ready: Bool = true) -> WebSurface {
@@ -85,18 +91,6 @@ final class InstancePagesTests: XCTestCase {
         XCTAssertEqual(page.decideLoad(app, isTopFrame: true, type: .click), .link("hatch:app/notes#/orders/7"))
         XCTAssertEqual(page.decideLanded(app), .link("hatch:app/notes#/orders/7"))
         XCTAssertEqual(page.decideNewWindow(app), .link("hatch:app/notes#/orders/7"))
-        for path in [
-            "/app/notes/embed/", "/app/notes/embed/index.html", "/APP/notes/%45mbed/x",
-            // However the escapes would lead elsewhere, the instance answers the App's page.
-            "/app/notes/embed/%252e%252e%252f%252e%252e%252fsettings",
-            "/app/notes/%45mbed/..%2f..%2fsettings", "/app%2Fnotes%2Fembed%2Fx",
-        ] {
-            XCTAssertEqual(page.decideLoad(origin + path, isTopFrame: false, type: .other), .block, path)
-        }
-        // A page's own frames go on, an escaped slash in one too.
-        for path in ["/settings", "/api/images/a%2Fb.png"] {
-            XCTAssertEqual(page.decideLoad(origin + path, isTopFrame: false, type: .other), .load, path)
-        }
         // Not while the page loads: it cannot send the user away.
         XCTAssertEqual(surface(ready: false).decideLoad(app, isTopFrame: true, type: .other), .block)
     }
