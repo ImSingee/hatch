@@ -109,9 +109,9 @@ fi
 xcodebuild build-for-testing "$@" ENABLE_TESTABILITY=YES -quiet
 # Each test as it starts and ends, how long it ran and what failed where, at
 # once: a run that is cut off has said how far it came. The rest, the app's
-# own log too, goes to a file. A test ends after ten minutes. A failure
-# collects no diagnostics of the Simulator: that takes up to ten minutes, and
-# nothing reads them.
+# own log too, goes to a file. A test ends after ten minutes, while the app
+# runs at all. A failure collects no diagnostics of the Simulator: that takes
+# up to ten minutes, and nothing reads them.
 log="$ios/build/test.log"
 echo "Testing; the whole output is in $log"
 set -o pipefail

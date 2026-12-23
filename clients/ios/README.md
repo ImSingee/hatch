@@ -201,7 +201,8 @@ refuse every App that uses it.
 
 The script prints each test as it starts and ends, with how long it ran and
 each failed assertion's file and line; `build/test.log` keeps the whole output.
-A test that hangs is ended after ten minutes.
+A test that hangs is ended after ten minutes, unless the whole app stands
+still: the limit is kept inside it. CI ends the step after 30.
 
 Another runs the platform UI's `NavStack` on the real
 `UINavigationController`, with pages that change in the first milliseconds:
