@@ -120,6 +120,9 @@ public enum HostContract {
         case announcements
         /// 1.10: `apps.open` takes a page of the instance (`InstancePages`).
         case pages
+        /// 1.11: the host sends `hatch.host.command` for what the user chose in
+        /// the app's menu. A phone has none.
+        case commands
     }
 
     /// What started an engine. Only the host's own record of it decides
@@ -144,7 +147,8 @@ public enum HostContract {
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
                 (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.theme, .picker),
-                (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker):
+                (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
+                (.commands, .picker):
                 return false
             default: return true
             }
