@@ -208,6 +208,12 @@ describe.skipIf(!nsh)('with NSH', () => {
     );
   }, 240_000);
 
+  it('offers mentions after an @, by keys and by touch, and sends their places', () => {
+    expect(run(['test', 'app/mentions.test.tsx'], fixture('chat'))).toMatch(
+      /^ok\n[\s\S]*6 passed/,
+    );
+  }, 240_000);
+
   it('builds the gallery for release with every class resolved', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-ui-gallery-'));
     fs.cpSync(path.join(UI, 'gallery/app'), path.join(root, 'app'), {

@@ -624,6 +624,9 @@ const SHARED_TYPES = [
   'SelectOption',
   'RadioOption',
   'MenuEntry',
+  'ComposerMentions',
+  'MentionOption',
+  'ComposerMention',
   'DataTableColumn',
   'ToastOptions',
   'IconTileIcon',
@@ -636,13 +639,28 @@ function sharedType(name: string): { doc: string; props: Prop[] } {
     if (found && is.isTypeAliasDeclaration(found.node)) {
       const type = found.node.type;
       if (is.isUnionTypeNode(type)) {
-        const literal = type.types.find(is.isTypeLiteralNode);
+        // The fields of every shape of the type, each once; one that a
+        // shape does without is not required.
+        const shapes = type.types
+          .filter(is.isTypeLiteralNode)
+          .map((literal) => membersOf(literal, found.module));
+        const props = new Map<string, Prop>();
+        for (const prop of shapes.flat())
+          if (!props.has(prop.name))
+            props.set(prop.name, {
+              ...prop,
+              optional: !shapes.every((shape) =>
+                shape.some(
+                  (other) => other.name === prop.name && !other.optional,
+                ),
+              ),
+            });
         return {
           doc: `${docOf(found.node)} Or ${type.types
             .filter((part) => !is.isTypeLiteralNode(part))
             .map((part) => `\`${part.getText(found.module.source)}\``)
             .join(', ')}.`.trim(),
-          props: literal ? membersOf(literal, found.module) : [],
+          props: [...props.values()],
         };
       }
       return { doc: docOf(found.node), props: membersOf(type, found.module) };

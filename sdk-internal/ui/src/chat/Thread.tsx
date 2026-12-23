@@ -6,6 +6,8 @@ import { byLook, mobileLook } from '../core/env';
 import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
 import { heldLoad } from '../display/List';
 import { Spinner } from '../display/Spinner';
+import { mentionText, splitMentions } from './mentions';
+import type { ComposerMention } from './mentions';
 
 export type ChatThreadProps<T> = {
   /** What screen readers call the conversation: "Conversation". */
@@ -152,6 +154,9 @@ export type ChatMessageProps = {
   role: 'user' | 'agent';
   /** The message: the user's as plain text, the Agent's as Markdown. */
   text: string;
+  /** The mentions in the user's text, as `Composer` sent them: they stand
+   * out from the words around them. */
+  mentions?: readonly ComposerMention[];
   /** The reply is still arriving: Markdown its end leaves open shows as
    * if closed, and a caret marks where the text grows. */
   streaming?: boolean;
@@ -249,7 +254,25 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
     >
       <View class="self-stretch items-end gap-2">
         <View class={`max-w-[80%] ${BUBBLE.shape}`} selectable>
-          <Text class={BUBBLE.text}>{props.text}</Text>
+          <Text class={BUBBLE.text}>
+            <If when={(props.mentions?.length ?? 0) > 0} else={props.text}>
+              <Each
+                of={splitMentions(props.text, props.mentions ?? [])}
+                key="index"
+              >
+                {(piece) => {
+                  const part = piece();
+                  return typeof part === 'string' ? (
+                    part
+                  ) : (
+                    <Text class="font-heading underline">
+                      {mentionText(part)}
+                    </Text>
+                  );
+                }}
+              </Each>
+            </If>
+          </Text>
         </View>
         {props.children}
         <Meta text={props.meta} />

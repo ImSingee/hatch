@@ -25,6 +25,8 @@ export function errorText(error: unknown): string {
       return t('error.noModel');
     case 'model_unavailable':
       return t('error.modelUnavailable');
+    case 'level_unavailable':
+      return t('error.levelUnavailable');
     case 'link_not_opened':
       return t('error.linkNotOpened');
     case 'redirect_blocked':

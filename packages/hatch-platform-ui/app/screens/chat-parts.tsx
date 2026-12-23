@@ -30,13 +30,21 @@ import {
   TextField,
 } from '@hatch/ui';
 import type { MenuEntry } from '@hatch/ui';
+import { moveMentions, trimMentions } from '@hatch/ui/surfaces';
 import { UiError } from '../core/errors';
+import { readParts } from '../core/mentions';
+import type { AppMention } from '../core/mentions';
 import type { ChatItem } from '../core/transcript';
-import type { ModelChoice, PendingMessage, RetryState } from '../core/types';
+import type {
+  ModelChoice,
+  PendingMessage,
+  RetryState,
+  ThinkingLevel,
+} from '../core/types';
 import type { ChatState } from './chat-state';
 import { errorText } from './context';
 import type { Ctx } from './context';
-import { sameModel } from './models-state';
+import { levelOf, sameModel } from './models-state';
 
 type EnvItem = Extract<ChatItem, { kind: 'env' }>;
 
@@ -300,7 +308,7 @@ function PendingRow(props: {
   // The menu is built from these values alone, so reading the chat again
   // while it is open (the same message, a new object) leaves its items in
   // place instead of drawing them anew under the pointer.
-  const editable = computed(() => message().plainText);
+  const editable = computed(() => readParts(message().content).complete);
   const mode = computed(() => message().mode);
   const actions = computed((): MenuEntry[] => {
     const busy = chat.trayBusy();
@@ -381,7 +389,7 @@ function PendingRow(props: {
 
 /**
  * Messages sent while the Agent works, in send order, above the composer:
- * each can be edited (text only, as on Mobile), sent now (stopping the
+ * each can be edited (its text, whose mentions stay), sent now (stopping the
  * reply), switched between queue and steer, or cancelled until the run
  * takes it in. A paused tray waits for Resume.
  */
@@ -389,6 +397,12 @@ export function PendingTray(props: { chat: ChatState }) {
   const { chat } = props;
   const editing = signal<PendingMessage | null>(null);
   const text = signal('');
+  /** The Apps the text mentions; one the user edits is plain text again. */
+  const mentions = signal<AppMention[]>([]);
+  const type = (next: string) => {
+    mentions.set(moveMentions(untracked(text), next, untracked(mentions)));
+    text.set(next);
+  };
   /** Why the last save failed, said in the dialog the user is in. */
   const failed = signal<unknown>(null);
   /** Says a failure where the user will see it: in the dialog while it is
@@ -398,7 +412,9 @@ export function PendingTray(props: { chat: ChatState }) {
     else chat.report(() => t('chat.pending.failed'), error);
   };
   const startEdit = (message: PendingMessage) => {
-    text.set(message.text);
+    const written = readParts(message.content);
+    text.set(written.text);
+    mentions.set(written.mentions);
     failed.set(null);
     editing.set(message);
   };
@@ -408,7 +424,8 @@ export function PendingTray(props: { chat: ChatState }) {
     if (!message || (!next && message.images + message.files.length === 0))
       return;
     failed.set(null);
-    chat.editPending(message, next).then(
+    const kept = trimMentions(untracked(text), untracked(mentions));
+    chat.editPending(message, { text: next, mentions: kept }).then(
       (saved) => {
         // Another change to the tray was on its way: the dialog stays open
         // with the text, to save again.
@@ -497,7 +514,7 @@ export function PendingTray(props: { chat: ChatState }) {
           <TextArea
             label={t('chat.pending.editField')}
             value={text()}
-            onChange={(value) => text.set(value)}
+            onChange={type}
             maxLength={MAX_MESSAGE}
           />
           <If when={failed() !== null}>
@@ -511,24 +528,66 @@ export function PendingTray(props: { chat: ChatState }) {
   );
 }
 
+const LEVEL_LABEL: Record<ThinkingLevel, () => string> = {
+  off: () => t('chat.level.off'),
+  minimal: () => t('chat.level.minimal'),
+  low: () => t('chat.level.low'),
+  medium: () => t('chat.level.medium'),
+  high: () => t('chat.level.high'),
+  xhigh: () => t('chat.level.xhigh'),
+  max: () => t('chat.level.max'),
+};
+
 /**
- * The model the next message uses, in the composer: the chat's own until
- * the user picks another, which new chats on this device start with too.
+ * The model the next message uses and how long it thinks, in the composer:
+ * the chat's own until the user picks others, which new chats on this device
+ * start with too.
  */
 export function ModelMenu(props: { ctx: Ctx; chat: ChatState }) {
   const { ctx, chat } = props;
   void ctx.models.load().catch(() => undefined);
-  const current = () => {
+  const current = computed(() => {
     const chosen = chat.model();
     const catalog = ctx.models.catalog();
     const shown = chosen ?? catalog?.defaultModel ?? null;
     const known = catalog?.models.find((model) => sameModel(model, shown));
-    return { shown, label: known?.name ?? shown?.modelId ?? t('chat.model') };
+    return { shown, known, level: levelOf(known, shown?.thinkingLevel) };
+  });
+  const label = () => {
+    const { shown, known, level } = current();
+    const model = known?.name ?? shown?.modelId ?? t('chat.model');
+    return level
+      ? t('chat.modelWithLevel', { model, level: LEVEL_LABEL[level]() })
+      : model;
   };
-  const items = (): MenuEntry[] => {
+  // Built from the catalog and the choice alone: a reply streaming in leaves
+  // an open menu in place.
+  const items = computed((): MenuEntry[] => {
     const models: readonly ModelChoice[] = ctx.models.catalog()?.models ?? [];
-    const shown = current().shown;
+    const { shown, known, level } = current();
     const entries: MenuEntry[] = [];
+    if (known && level)
+      entries.push(
+        {
+          label: t('chat.thinkingLevel'),
+          note: LEVEL_LABEL[level](),
+          items: known.thinkingLevels.map((choice) => ({
+            label: LEVEL_LABEL[choice](),
+            note:
+              choice === known.defaultThinkingLevel
+                ? t('chat.levelDefault')
+                : undefined,
+            checked: choice === level,
+            onSelect: () =>
+              chat.pick({
+                providerId: known.providerId,
+                modelId: known.modelId,
+                thinkingLevel: choice,
+              }),
+          })),
+        },
+        'separator',
+      );
     models.forEach((model, index) => {
       if (index > 0 && models[index - 1].providerId !== model.providerId)
         entries.push('separator');
@@ -539,14 +598,22 @@ export function ModelMenu(props: { ctx: Ctx; chat: ChatState }) {
         }),
         checked: sameModel(model, shown),
         onSelect: () =>
-          chat.pick({ providerId: model.providerId, modelId: model.modelId }),
+          // The model in use keeps its level; another starts with its own
+          // default, as on the Web.
+          chat.pick({
+            providerId: model.providerId,
+            modelId: model.modelId,
+            thinkingLevel:
+              (sameModel(model, shown) ? level : model.defaultThinkingLevel) ??
+              undefined,
+          }),
       });
     });
     return entries;
-  };
+  });
   return (
     <If when={(ctx.models.catalog()?.models.length ?? 0) > 0}>
-      <Menu trigger="button" label={current().label} items={items()} />
+      <Menu trigger="button" label={label()} items={items()} />
     </If>
   );
 }

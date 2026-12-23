@@ -1,11 +1,11 @@
 /**
  * A chat: the thread of messages, the Agent's live reply, its question
  * and its request for environment values, the replay of a failed turn,
- * the messages waiting while it works, and the composer with attachments
- * and the model. It fills its pane (`ListDetailPage`'s
+ * the messages waiting while it works, and the composer with attachments,
+ * mentions of Apps, the model and how long it thinks. It fills its pane (`ListDetailPage`'s
  * `detailScroll={false}`).
  */
-import { View } from 'nsh';
+import { View, computed } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AskCard,
@@ -28,7 +28,8 @@ import {
   Row,
   Text,
 } from '@hatch/ui';
-import type { Attachment } from '@hatch/ui';
+import type { Attachment, MentionOption } from '@hatch/ui';
+import { MAX_MENTIONS } from '../core/mentions';
 import type { ChatItem, NoticeKind, Step } from '../core/transcript';
 import type { PickSource } from '../host/api';
 import { ready } from './chat-state';
@@ -200,6 +201,16 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
     );
   };
 
+  const { mentionApps } = props.ctx;
+  const mentionable = computed((): MentionOption[] =>
+    (mentionApps.apps() ?? []).map((app) => ({
+      id: app.id,
+      name: app.name,
+      detail: `/${app.slug}`,
+      src: (app.iconPath && mentionApps.icons()[app.iconPath]) || undefined,
+    })),
+  );
+
   const renderItem = (item: () => ChatItem) => {
     // A row keeps its kind; the props read `item()` as a reply streams.
     const kind = item().kind;
@@ -225,7 +236,7 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
       ];
       return (
         // oxlint-disable-next-line jsx-a11y/aria-role -- `ChatMessage` takes who wrote the message, not an ARIA role.
-        <ChatMessage role="user" text={user.text}>
+        <ChatMessage role="user" text={user.text} mentions={user.mentions}>
           {files.length ? <AttachmentStrip attachments={files} /> : undefined}
           {saved.length ? (
             <Row gap="xs" wrap>
@@ -355,6 +366,21 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
         }
         value={chat.text()}
         onChange={(value) => chat.text.set(value)}
+        mentions={{
+          options: mentionable(),
+          state: mentionApps.state(),
+          value: chat.mentions(),
+          onChange: (mentions) => chat.mentions.set(mentions),
+          onOpen: () => void mentionApps.load(),
+          max: MAX_MENTIONS,
+          labels: {
+            list: t('chat.mention.label'),
+            loading: t('chat.mention.loading'),
+            failed: t('chat.mention.failed'),
+            empty: t('chat.mention.empty'),
+            noMatches: t('chat.mention.noMatches'),
+          },
+        }}
         running={chat.running()}
         sendWhileRunning
         onStop={() => {
@@ -377,8 +403,8 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
             <ModelMenu ctx={props.ctx} chat={chat} />
           </>
         }
-        onSend={(text) =>
-          chat.send(text).catch((error) => {
+        onSend={(text, mentions) =>
+          chat.send(text, mentions).catch((error) => {
             chat.report(null, error);
             return false;
           })

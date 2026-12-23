@@ -7,7 +7,9 @@
  * (`PaneLayout`, `currentPane`), puts something above a list page's list
  * (`ListTopContext`), shows the language its user picked
  * (`showLanguage`), draws Markdown outside a card (`MarkdownDocument`),
- * shows a page in place of all its sections (`OverPage`)
+ * shows a page in place of all its sections (`OverPage`),
+ * keeps a text's mentions while another field edits it (`moveMentions`,
+ * `trimMentions`)
  * and lets a button's label take several lines (`WrapLabelsContext`). Not for App source.
  */
 export { applyHostTheme, registerWidgets, startSurfaces } from './core/mount';
@@ -20,6 +22,7 @@ export { ListTopContext } from './core/list-top';
 export type { ListTop } from './core/list-top';
 export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
+export { moveMentions, trimMentions } from './chat/mentions';
 export { MarkdownDocument } from './card/card';
 export { OverPage } from './navigation/OverPage';
 export { splitAtFold } from './core/fold';

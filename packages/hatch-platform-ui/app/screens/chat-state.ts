@@ -6,7 +6,7 @@
  */
 import { batch, cleanup, computed, effect, signal, untracked } from 'nsh';
 import { UiError, UnauthenticatedError } from '../core/errors';
-import type { AskDraft } from '@hatch/ui';
+import type { AskDraft, ComposerMention } from '@hatch/ui';
 import type {
   EnvEntry,
   MessageImage,
@@ -15,6 +15,7 @@ import type {
   RunCreated,
 } from '../core/instance';
 import type { MessageMode } from '../core/account';
+import type { MessageText } from '../core/mentions';
 import type {
   ModelSelection,
   PendingMessage,
@@ -167,6 +168,8 @@ export function createChat(
    * question: kept with the chat, not its view, which the layout rebuilds
    * when the pane crosses the wide/narrow width. */
   const text = signal('');
+  /** The Apps `text` mentions, as the composer keeps them. */
+  const mentions = signal<ComposerMention[]>([]);
   const askDrafts = signal<Record<string, AskDraft>>({});
   /** The model the user picked for this chat's next messages; `null`
    * replies with the chat's own (`detail`), else the instance's default. */
@@ -710,7 +713,11 @@ export function createChat(
     const current = detail();
     const own =
       current?.providerId && current.modelId
-        ? { providerId: current.providerId, modelId: current.modelId }
+        ? {
+            providerId: current.providerId,
+            modelId: current.modelId,
+            thinkingLevel: current.thinkingLevel ?? undefined,
+          }
         : null;
     // A chat's own model the instance refused gives way to the default,
     // as the next message does (`nextModel`).
@@ -754,6 +761,16 @@ export function createChat(
   function modelRefused(refused: ModelSelection) {
     if (sameModel(untracked(picked), refused)) picked.set(null);
     refusedModel.set(modelKey(refused));
+    void ctx.models.load().catch(() => undefined);
+  }
+
+  /** The model of `refused` no longer offers its level: one picked here is
+   * dropped, so the next message takes the model's default (or the chat's
+   * own level). The catalog is read again. */
+  function levelRefused(refused: ModelSelection) {
+    const chosen = untracked(picked);
+    if (chosen && sameModel(chosen, refused))
+      picked.set({ providerId: chosen.providerId, modelId: chosen.modelId });
     void ctx.models.load().catch(() => undefined);
   }
 
@@ -926,12 +943,20 @@ export function createChat(
    * While a run works it waits in the chat's tray and is delivered in the
    * user's queue or steer mode, as on the Web and Mobile.
    */
-  async function send(text: string): Promise<boolean> {
+  async function send(
+    text: string,
+    mentioned: readonly ComposerMention[] = [],
+  ): Promise<boolean> {
     if (sending()) return false;
     sending.set(true);
     try {
       const included = untracked(uploads).filter(ready);
-      const key = JSON.stringify([text, included.map((upload) => upload.id)]);
+      const mentions = ctx.mentionApps.withSlugs(mentioned);
+      const key = JSON.stringify([
+        text,
+        mentions,
+        included.map((upload) => upload.id),
+      ]);
       // A new draft replies with the model picked here, else the chat's
       // own, as the Web and Mobile do: naming another would move the chat
       // to it. A chat without one, or whose model the instance refused,
@@ -945,6 +970,7 @@ export function createChat(
       const message: NewMessage = {
         ...model,
         text,
+        mentions,
         attachmentIds: await attachmentIdsFor(files, clientMessageId),
         images: included.flatMap((upload) =>
           upload.inline ? [upload.inline] : [],
@@ -955,11 +981,11 @@ export function createChat(
       // the tray (as on the Web); an idle chat takes it at once. Every
       // send of the draft goes the same way.
       const queue = untracked(busy);
-      // A model the instance no longer offers: the next send takes
+      // A model or level the instance no longer offers: the next send takes
       // another. It keeps the id and the files, since an earlier copy of
       // this send may still be on its way in; the instance leaves the
-      // model out of what makes two sends the same message, so it takes
-      // the message once either way.
+      // model and its level out of what makes two sends the same message, so
+      // it takes the message once either way.
       const start = (): Promise<RunCreated | PendingResult | null> =>
         (queue
           ? ctx.instance.enqueueMessage(sessionId, message)
@@ -967,10 +993,12 @@ export function createChat(
         ).catch((error: unknown) => {
           if (
             error instanceof UiError &&
-            error.code === 'model_unavailable' &&
+            (error.code === 'model_unavailable' ||
+              error.code === 'level_unavailable') &&
             draft?.clientMessageId === clientMessageId
           ) {
-            modelRefused(model);
+            if (error.code === 'model_unavailable') modelRefused(model);
+            else levelRefused(model);
             draft.model = null;
           }
           throw error;
@@ -1047,9 +1075,9 @@ export function createChat(
     }
   }
 
-  const editPending = (message: PendingMessage, text: string) =>
+  const editPending = (message: PendingMessage, change: MessageText) =>
     changeTray(() =>
-      ctx.instance.updatePendingMessage(sessionId, message.id, { text }),
+      ctx.instance.updatePendingMessage(sessionId, message.id, change),
     );
   const setPendingMode = (message: PendingMessage, mode: MessageMode) =>
     changeTray(() =>
@@ -1171,6 +1199,8 @@ export function createChat(
       } catch (error) {
         if (error instanceof UiError && error.code === 'model_unavailable')
           modelRefused(chosen);
+        if (error instanceof UiError && error.code === 'level_unavailable')
+          levelRefused(chosen);
         // The chat changed (another device retried, or a run started), or
         // the answer was lost: read it before anything else.
         if (
@@ -1217,6 +1247,7 @@ export function createChat(
     uploads,
     sending,
     text,
+    mentions,
     askDrafts,
     reload: open,
     answer,
