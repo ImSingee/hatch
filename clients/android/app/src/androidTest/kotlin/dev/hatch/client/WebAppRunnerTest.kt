@@ -2,8 +2,11 @@ package dev.hatch.client
 
 import android.app.Activity
 import android.content.Intent
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -114,6 +117,18 @@ class WebAppRunnerTest {
     /** The code of the last open that failed. */
     private var code: String? = null
 
+    /** The links the last view opened led to. */
+    private val links = CopyOnWriteArrayList<String>()
+
+    private fun tap(view: View) {
+        val at = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(at, SystemClock.uptimeMillis(), action, view.width / 2f, view.height / 2f, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+    }
+
     /**
      * Opens the App's page, or the instance's own page at [path]: null once
      * it shows (after [shown] with the surface it is in), else why not
@@ -121,6 +136,8 @@ class WebAppRunnerTest {
      */
     private fun open(path: String = PAGE, shown: suspend (View) -> Unit = {}): String? = runBlocking {
         val ended = CompletableDeferred<String>()
+        code = null
+        links.clear()
         withContext(Dispatchers.Main) {
             val handoff =
                 WebHandoff.of(
@@ -139,7 +156,10 @@ class WebAppRunnerTest {
                     instance.origin + path,
                     { ended.complete(it) },
                     { ended.complete("left to $it") },
-                    { ended.complete("linked to $it") },
+                    {
+                        links += it
+                        ended.complete("linked to $it")
+                    },
                 ) { _, _ -> false }
             val surface = FrameLayout(activity)
             try {
@@ -255,6 +275,30 @@ class WebAppRunnerTest {
             }
         assertNull(failure)
         assertEquals(emptyList(), instance.asked.filter { it in refused })
+    }
+
+    /** The web's router changes the address without a load, as Open App on an App's Manage page does. */
+    @Test
+    fun anAppThePagesRouterGoesToOpensAsALink() {
+        instance.answers["/app/notes/manage"] =
+            Instance.Answer(200, body = "<body style='height:100vh' onclick=\"history.pushState(null, '', '/app/notes')\">Manage")
+        var address: String? = null
+        val failure =
+            open("/app/notes/manage") { surface ->
+                val web = (surface as ViewGroup).getChildAt(0) as WebView
+                // Tapped, as a user does: Back skips a page that added to the history by itself.
+                withTimeoutOrNull(5_000) {
+                    while (links.isEmpty()) {
+                        tap(web)
+                        delay(250)
+                    }
+                }
+                withTimeoutOrNull(5_000) { while (web.url?.endsWith("/manage") != true) delay(50) }
+                address = web.url
+            }
+        assertNull(failure)
+        assertEquals(listOf("hatch:app/notes"), links.toList())
+        assertEquals(instance.origin + "/app/notes/manage", address)
     }
 
     @Test

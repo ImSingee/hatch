@@ -932,6 +932,26 @@ test('reads an App a link named by its slug again after a page renamed it', asyn
   await app.waitFor('text:garden-beds · a1');
 });
 
+test('reads an App again after its page, though a refresh was still out', async () => {
+  const { network, state } = instance();
+  const app = await openMe({
+    ...ANDROID,
+    network,
+    host: pagesHost({}, ['links']),
+  });
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/garden-desk/manage',
+  });
+  await app.waitFor('text:garden-desk · a1');
+  state.appDelay = 3_000;
+  await app.press('label:Refresh');
+  state.appDelay = 0;
+  await app.press('text:Manage on the web');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.press('label:Back');
+  await app.waitUntil(() => rpcs(app, 'GetApp').length === 3);
+});
+
 test("manages an App inside the app, back on the App's details after", async () => {
   const { network } = instance();
   const app = await open('./main.tsx', {

@@ -442,7 +442,7 @@ test('keeps the button close to its description on a phone', async () => {
       .element();
     expect(
       button.getBoundingClientRect().top - text.getBoundingClientRect().bottom,
-    ).toBeLessThan(40);
+    ).toBeCloseTo(16, 0);
   } finally {
     await page.viewport(previous.width, previous.height);
   }

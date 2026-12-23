@@ -1,12 +1,13 @@
 import HatchShellCore
 import Network
+import WebKit
 import XCTest
 
 @testable import Hatch
 
-/// What the UI is told when the first page of a web App's view, or of an
-/// instance page's, does not come: in the real web view, against an
-/// instance on loopback.
+/// The view of a web App or of an instance page, in the real web view
+/// against an instance on loopback: what the UI is told when its first page
+/// does not come, and where an App the page goes to opens.
 @MainActor
 final class WebAppRunnerTests: XCTestCase {
     private static let page = "/api/app/a1/web/"
@@ -22,26 +23,33 @@ final class WebAppRunnerTests: XCTestCase {
         XCTAssertEqual(down, AppOpenFailure.packageUnavailable)
     }
 
+    /// The web's router changes the address without a load, as Open App on an
+    /// App's Manage page does.
+    func testAnAppThePagesRouterGoesToOpensAsALink() async throws {
+        let path = "/app/notes/manage"
+        let script = "<script>setTimeout(() => history.pushState(null, '', '/app/notes'), 500)</script>"
+        let instance = try await LoopbackInstance(answering: path, with: 200, body: "<p>Manage\(script)")
+        defer { instance.close() }
+        var links: [String] = []
+        let runner = try runner(on: instance, opening: path, scope: .pages) { links.append($0.absoluteString) }
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        for _ in 0..<50 where links.isEmpty || web.url?.path != path {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertEqual(links, ["hatch:app/notes"])
+        XCTAssertEqual(web.url?.path, path)
+    }
+
     /// The code the open fails with when the instance answers `path` with
     /// `status`, once the view is signed in.
     private func code(
         opening path: String, scope: (String) -> WebSurface.Scope, status: Int
     ) async throws -> String? {
-        let instance = try await LoopbackInstance(answering: path, with: status)
+        let instance = try await LoopbackInstance(answering: path, with: status, body: "<p>\(status)")
         defer { instance.close() }
-        let origin = instance.origin
-        let handoff = try XCTUnwrap(
-            WebHandoff(
-                origin: origin, url: origin + WebHandoff.consumePath, ticket: String(repeating: "a", count: 43),
-                expiresAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(60)),
-                completionUrl: origin + WebHandoff.completionPath))
-        let runner = WebAppRunner(
-            origin: origin, handoff: handoff, scope: scope(path), page: origin + path, end: { _ in },
-            openOutside: { _ in }, openLink: { _ in })
-        let window = try XCTUnwrap(
-            UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
-        runner.view.frame = window.bounds
-        window.addSubview(runner.view)
+        let runner = try runner(on: instance, opening: path, scope: scope(path))
         defer { runner.stop() }
         do {
             try await runner.start()
@@ -51,21 +59,42 @@ final class WebAppRunnerTests: XCTestCase {
             return failure.code
         }
     }
+
+    /// A view for the page at `path`, in the app's window.
+    private func runner(
+        on instance: LoopbackInstance, opening path: String, scope: WebSurface.Scope,
+        openLink: @escaping (URL) -> Void = { _ in }
+    ) throws -> WebAppRunner {
+        let origin = instance.origin
+        let handoff = try XCTUnwrap(
+            WebHandoff(
+                origin: origin, url: origin + WebHandoff.consumePath, ticket: String(repeating: "a", count: 43),
+                expiresAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(60)),
+                completionUrl: origin + WebHandoff.completionPath))
+        let runner = WebAppRunner(
+            origin: origin, handoff: handoff, scope: scope, page: origin + path, end: { _ in },
+            openOutside: { _ in }, openLink: openLink)
+        let window = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
+        runner.view.frame = window.bounds
+        window.addSubview(runner.view)
+        return runner
+    }
 }
 
 /// An instance on loopback that takes the sign-in and has one more page.
 private final class LoopbackInstance: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "loopback-instance")
-    private let page: (path: String, status: Int)
+    private let page: (path: String, status: Int, body: String)
     private var paths: [String] = []
 
     var origin: String { "http://127.0.0.1:\(listener.port!.rawValue)" }
     /// The paths it was asked for.
     var asked: [String] { queue.sync { paths } }
 
-    init(answering path: String, with status: Int) async throws {
-        page = (path, status)
+    init(answering path: String, with status: Int, body: String) async throws {
+        page = (path, status, body)
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -113,14 +142,13 @@ private final class LoopbackInstance: @unchecked Sendable {
     }
 
     private func answer(_ path: String) -> String {
-        let (status, location): (Int, String) =
+        let (status, location, body): (Int, String, String) =
             switch path {
-            case WebHandoff.consumePath: (303, "Location: \(WebHandoff.completionPath)\r\n")
-            case WebHandoff.completionPath: (200, "")
-            case page.path: (page.status, "")
-            default: (404, "")
+            case WebHandoff.consumePath: (303, "Location: \(WebHandoff.completionPath)\r\n", "")
+            case WebHandoff.completionPath: (200, "", "<p>Signed in")
+            case page.path: (page.status, "", page.body)
+            default: (404, "", "")
             }
-        let body = "<p>\(status)"
         return "HTTP/1.1 \(status) X\r\nContent-Type: text/html\r\n\(location)Content-Length: \(body.utf8.count)\r\n"
             + "Connection: close\r\n\r\n\(body)"
     }
