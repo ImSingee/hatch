@@ -1108,3 +1108,43 @@ test("does what the app's menu asks about the page on screen (1.11)", async () =
   await choose('toggleSidebar');
   await app.waitFor('label:Hide sidebar');
 });
+
+test('goes back from the page that covers a screen, not from the screen (1.11)', async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: pagesHost({}, ['links', 'commands']),
+  });
+  const back = () => app.host.send('hatch.host.command', { command: 'back' });
+  const closed = (count: number) =>
+    app.waitUntil(() => calls(app, 'apps.close').length === count);
+  await app.waitFor('label:Garden beds');
+  await app.rightClick('label:Garden beds');
+  await app.press('label:App details');
+  await app.press('text:Manage on the web');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await back();
+  await closed(1);
+  await app.waitFor('text:garden-desk · a1');
+  await back();
+  await app.waitUntil(() => !app.shows('text:garden-desk · a1'));
+
+  await app.press('label:Me');
+  await app.press('text:Appearance');
+  await app.waitFor('text:Accent');
+  await app.host.send('hatch.host.link.open', { path: '/executions' });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  await back();
+  await closed(2);
+  await app.waitFor('text:Accent');
+  // An App on screen, over the list.
+  await app.press('label:Apps');
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 3);
+  await back();
+  await app.waitFor('text:Garden desk');
+  expect(app.shows('text:Seed swap')).toBe(true);
+});

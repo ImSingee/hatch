@@ -848,12 +848,12 @@ impl AppSessions {
         }
     }
 
-    /// The address of the page of the instance that shows: the UI shows one
-    /// at a time, over everything else.
+    /// The address of the page of the instance on screen: the UI shows one
+    /// at a time.
     pub fn page_shown(&self) -> Option<String> {
         let state = self.state();
-        let mut pages = state.running.values().filter(|r| r.started);
-        pages.find_map(|running| running.at.clone())
+        let mut shown = state.visible.iter().filter_map(|id| state.running.get(id));
+        shown.find_map(|running| running.at.clone())
     }
 
     /// `session` is off the list: it stops, and the UI hears why.
@@ -1412,6 +1412,10 @@ mod tests {
             .page_at(&apps[0], "https://a.example.com/app/app0");
         let file = format!("{}/api/app/app0/download", fx.stub.origin());
         fx.sessions.page_at(&pages[0], &file);
+        fx.sessions
+            .page_at(&pages[1], &format!("{}/settings", fx.stub.origin()));
+        assert_eq!(fx.sessions.page_shown(), None);
+        fx.sessions.set_visible(&HashSet::from([pages[0].clone()]));
         assert_eq!(fx.sessions.page_shown(), Some(at));
         fx.sessions.end(&pages[0], Ended::Closed);
         assert_eq!(fx.sessions.page_shown(), None);

@@ -2102,7 +2102,10 @@ mod apps {
         // The browser opens the page the user went to in it.
         f.hello();
         let at = format!("{}/settings/users", w.stub.origin());
-        f.host.page_at(first["sessionId"].as_str().unwrap(), &at);
+        let first = first["sessionId"].as_str().unwrap();
+        f.host.page_at(first, &at);
+        f.host
+            .apps_visible(&std::collections::HashSet::from([first.to_owned()]));
         f.host.menu(MenuCommand::OpenInBrowser);
         assert_eq!(f.shell.0.lock().unwrap().opened, [at]);
         assert_eq!(f.shell.sent(COMMAND), vec![]);
