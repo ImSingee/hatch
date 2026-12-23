@@ -368,7 +368,8 @@ export function stepOutput(
       name === 'ask' ? askCanceled(result.text ?? '') : undefined;
     if (canceled) return { kind: 'canceled', ...canceled };
   } else {
-    const diff = name === 'edit_file' ? editDiff(result.details) : undefined;
+    const diff =
+      done && name === 'edit_file' ? editDiff(result.details) : undefined;
     if (diff) return { kind: 'diff', diff };
     if (
       done &&

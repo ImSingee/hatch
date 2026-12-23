@@ -299,6 +299,8 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
           onChange: (mentions) => chat.mentions.set(mentions),
           onOpen: () => void mentionApps.load(),
           max: MAX_MENTIONS,
+          // The instance refuses a message of mentions alone.
+          needsText: true,
           labels: {
             list: t('chat.mention.label'),
             loading: t('chat.mention.loading'),

@@ -325,7 +325,8 @@ function typeText(node: Node, module: Module): string {
     .replace(/(^|\s)\/\/[^\n]*/g, '$1')
     .replace(/\s+/g, ' ')
     .replace(/;\s*}/g, ' }')
-    .trim();
+    .trim()
+    .replace(/^\| /, '');
 }
 
 /** Where `name` is declared, following imports within the library. */

@@ -210,11 +210,12 @@ function resultsByCall(messages: JsonValue[]): Map<string, ToolResult> {
 }
 
 /** What a live call has given back so far. A command that ended without a
- * word printed nothing, which is worth saying. */
+ * word printed nothing, which is worth saying. A running call may have only
+ * its details, which name the file it works on. */
 function liveResult(tool: ToolState): ToolResult | null {
   const text =
     tool.output ?? (tool.done && tool.name === 'run_command' ? '' : null);
-  if (text === null && !tool.done) return null;
+  if (text === null && !tool.done && tool.details === undefined) return null;
   return { isError: tool.isError === true, text, details: tool.details };
 }
 

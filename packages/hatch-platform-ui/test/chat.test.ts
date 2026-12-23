@@ -12,6 +12,7 @@ import {
   streamRunEvents,
 } from '../app/core/stream';
 import type { AgentStreamEvent, StreamState } from '../app/core/stream';
+import { stepOutput, stepTarget } from '../app/core/steps';
 import { liveItems, replySaved, storedItems } from '../app/core/transcript';
 import { readSessionDetail, readSessionPage } from '../app/core/types';
 import type { JsonValue } from '../app/core/types';
@@ -63,6 +64,44 @@ const ask: AgentStreamEvent = {
 };
 
 describe('live reply', () => {
+  it('names the file a running call works on, before there is any output', () => {
+    const details = {
+      path: 'plan.ts',
+      relativePath: 'app/plan.ts',
+      absolutePath: '/work/app/plan.ts',
+    };
+    const args = { path: 'plan.ts' };
+    const running = fold([
+      { type: 'assistant_start' },
+      { type: 'tool_start', id: 't1', name: 'read_file', args, details },
+    ]);
+    const ended = fold(
+      [
+        {
+          type: 'tool_end',
+          id: 't1',
+          name: 'read_file',
+          isError: false,
+          output: 'beds',
+        },
+      ],
+      running,
+    );
+    const step = (state: typeof running) => {
+      const row = liveItems('r1', state, new Set()).at(-1);
+      const first = row?.kind === 'steps' ? row.steps[0] : undefined;
+      if (first?.kind !== 'tool') throw new Error('No step');
+      return first;
+    };
+    const target = (state: typeof running) =>
+      stepTarget('read_file', args, step(state).result)?.value;
+    expect(target(running)).toBe('app/plan.ts');
+    expect(target(ended)).toBe('app/plan.ts');
+    expect(
+      stepOutput('read_file', args, step(running).result, false),
+    ).toBeUndefined();
+  });
+
   it('streams text, steps and a question into rows that keep their keys and kinds', () => {
     const early = fold([
       { type: 'assistant_start' },

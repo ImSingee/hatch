@@ -1,4 +1,13 @@
-import { List as BaseList, Text, View, context, effect, untracked } from 'nsh';
+import {
+  List as BaseList,
+  Text,
+  View,
+  batch,
+  context,
+  effect,
+  signal,
+  untracked,
+} from 'nsh';
 import type { JSX, ListRef } from 'nsh';
 import { TextView } from 'nsh/base';
 import { Each, If } from '../core/control';
@@ -59,37 +68,86 @@ export function ChatThread<T>(props: ChatThreadProps<T>): JSX.Element {
   );
 }
 
+/** The space above and under the messages and between them, in points:
+ * `gap-4 py-4`. */
+const THREAD_SPACE = 16;
+
 /** The list's scrolling, once it is mounted. */
 function listHandle() {
   let list: ListRef | null = null;
+  let height = 0;
+  /**
+   * Room above the messages, in points, part of what scrolls. Messages
+   * shorter than the thread rest at its bottom, where a row that grows
+   * pushes the rows above it up and no scroll can bring them back. So the
+   * blank space above them becomes room as a row changes, and the row grows
+   * down. `null` until a row changes.
+   */
+  const room = signal<number | null>(null);
+  const place = () =>
+    (list?.measureScrollPosition() ?? Promise.resolve(null)).catch(() => null);
+  /** Makes a change with the messages staying where they are: the scroll
+   * goes out with the change, so no frame shows the end. */
+  const keepPlace = (change: () => void) => {
+    void place().then((at) => {
+      batch(() => {
+        // Blank space on screen is above the first message.
+        // The list's own space there is its padding and the gap after its
+        // header, which takes one when it is empty too.
+        const above =
+          at?.index === 0 ? Math.max(0, -at.offset - 2 * THREAD_SPACE) : 0;
+        if (at && (above > 0 || untracked(room))) room.set(above);
+        change();
+      });
+      if (at)
+        list?.scrollToIndex({
+          index: at.index,
+          viewOffset: -at.offset,
+          animated: false,
+        });
+    });
+  };
   return {
+    /** Left out until there is room: given one from the start, Android's
+     * list lays out every message above the end it opens at. One given
+     * later replaces all that `contentClass` says, so it says that too. */
+    contentStyle() {
+      const above = room();
+      return above === null
+        ? undefined
+        : {
+            paddingTop: THREAD_SPACE + above,
+            paddingBottom: THREAD_SPACE,
+            gap: THREAD_SPACE,
+          };
+    },
+    keepPlace,
     bind(ref: ListRef) {
       list = ref;
     },
+    resized(next: number) {
+      height = next;
+    },
+    /** The content's height changed. One that fits the thread rests at its
+     * bottom without the room. */
+    measured(content: number) {
+      if (untracked(room) && content <= height) room.set(0);
+    },
+    /** A scroll came to rest at `offset`: the room out of view is let go
+     * (`keepPlace` keeps only what shows). */
+    rested(offset: number) {
+      if (offset > 0 && untracked(room)) keepPlace(() => undefined);
+    },
     scrollTo(index: number) {
       list?.scrollToIndex({ index, animated: true });
-    },
-    /** The scroll goes out with the change, so no frame shows the end. */
-    keepPlace(change: () => void) {
-      const at = list?.measureScrollPosition() ?? Promise.resolve(null);
-      void at
-        .catch(() => null)
-        .then((place) => {
-          change();
-          if (place)
-            list?.scrollToIndex({
-              index: place.index,
-              viewOffset: -place.offset,
-              animated: false,
-            });
-        });
     },
   };
 }
 
 /** Makes a change that a press in a row asked for, such as opening it. A
  * thread at its end would stay there as the row grows, and take the pressed
- * line out of view: with this it keeps its place, and the row grows down. */
+ * line up, out of view: with this it keeps its place, and the row grows
+ * down, in a thread shorter than its space too. */
 export const KeepPlaceContext = context<(change: () => void) => void>(
   (change) => change(),
 );
@@ -126,6 +184,10 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
       accessibilityLabel={mobileLook ? undefined : props.label}
       class="flex-1 self-stretch"
       contentClass="gap-4 py-4"
+      onLayout={(event) => list.resized(event.bounds.size.height)}
+      onContentSizeChange={(event) => list.measured(event.size.height)}
+      onScrollEnd={(event) => list.rested(event.offset.y)}
+      contentStyle={list.contentStyle()}
       each={props.items}
       keyExtractor={(item) => props.getKey(item)}
       alignment="bottom"

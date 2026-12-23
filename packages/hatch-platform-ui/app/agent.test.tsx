@@ -3307,7 +3307,7 @@ for (const platform of ['macos', 'windows', 'web', 'ios', 'android'] as const) {
   });
 }
 
-test('a step opened while it runs stays open in the saved reply', async () => {
+test('a call opened while it runs stays open in the saved reply', async () => {
   const user = {
     role: 'user',
     content: [{ type: 'text', text: 'Water the beds.' }],
@@ -3391,49 +3391,196 @@ test('a step opened while it runs stays open in the saved reply', async () => {
   expect(app.shows('label:Water the beds, water')).toBe(true);
 });
 
-test('a step opened at the end of a long thread opens downward', async () => {
-  const chat: Chat = {
-    id: 'c1',
-    title: 'Beds',
-    updatedAt: at(5),
-    messages: [
-      ...Array.from({ length: 30 }, (_, index) => ({
-        role: 'user',
-        content: [{ type: 'text', text: `Note ${index}` }],
-      })),
-      {
-        role: 'assistant',
-        content: [
-          {
-            type: 'toolCall',
-            id: 't1',
-            name: 'run_command',
-            arguments: { purpose: 'Water the beds', command: 'water' },
-          },
-        ],
-      },
-      {
-        role: 'toolResult',
-        toolCallId: 't1',
-        isError: false,
-        content: [{ type: 'text', text: 'bed\n'.repeat(200) }],
-      },
-    ],
-  };
+/** A chat of some notes, and a reply whose one step prints a lot. */
+const watered = (notes: number): Chat => ({
+  id: 'c1',
+  title: 'Beds',
+  updatedAt: at(5),
+  messages: [
+    ...Array.from({ length: notes }, (_, index) => ({
+      role: 'user',
+      content: [{ type: 'text', text: `Note ${index}` }],
+    })),
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'toolCall',
+          id: 't1',
+          name: 'run_command',
+          arguments: { purpose: 'Water the beds', command: 'water' },
+        },
+      ],
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 't1',
+      isError: false,
+      content: [{ type: 'text', text: 'bed\n'.repeat(200) }],
+    },
+  ],
+});
+
+for (const platform of ['ios', 'macos'] as const)
+  for (const notes of [1, 30])
+    test(`${platform}: a step opened under ${notes} notes opens downward`, async () => {
+      const app = await open('./main.tsx', {
+        platform,
+        ...(platform === 'macos' ? { width: 1100, height: 760 } : {}),
+        network: instance([watered(notes)]).network,
+        host: host(),
+      });
+      await app.waitFor('text:Beds');
+      await app.press('text:Beds');
+      const step = 'label:Water the beds, water';
+      await app.waitFor(step);
+      const before = app.layout(step)!.y;
+      // Again, for what the first time leaves behind.
+      for (let round = 0; round < 2; round += 1) {
+        await app.press(step);
+        await app.waitFor('text:Output');
+        expect(app.layout(step)!.y).toBe(before);
+        await app.press(step);
+        await app.waitUntil(() => !app.shows('text:Output'));
+        expect(app.layout(step)!.y).toBe(before);
+      }
+    });
+
+test('a short thread lets go of the blank space scrolled out of view', async () => {
   const app = await open('./main.tsx', {
     platform: 'ios',
-    network: instance([chat]).network,
+    network: instance([watered(1)]).network,
     host: host(),
   });
   await app.waitFor('text:Beds');
   await app.press('text:Beds');
   const step = 'label:Water the beds, water';
   await app.waitFor(step);
-  const before = app.layout(step)!.y;
   await app.press(step);
   await app.waitFor('text:Output');
-  expect(app.layout(step)!.y).toBe(before);
-  await app.press(step);
-  await app.waitUntil(() => !app.shows('text:Output'));
-  expect(app.layout(step)!.y).toBe(before);
+  const top = app.layout('label:Conversation')!.y;
+  expect(app.layout('text:Note 0')!.y).toBeGreaterThan(top + 200);
+  await app.scroll('label:Conversation', 2000);
+  await app.wait(300);
+  // What is left fits, and starts at the top.
+  expect(app.shows('text:Request')).toBe(true);
+  expect(app.layout('text:Note 0')!.y).toBeLessThan(top + 60);
+});
+
+test('a message that only mentions an App is not sent, nor saved in the tray', async () => {
+  const chat = {
+    ...quietChat(),
+    providerId: 'p1',
+    modelId: 'm1',
+    pending: {
+      messages: [
+        {
+          ...waiting('p1', '@Seed Shelf'),
+          content: [
+            { type: 'app', id: 'app1', name: 'Seed Shelf', slug: 'seeds' },
+          ],
+        },
+      ],
+    },
+  };
+  const server = chatServer(
+    chat,
+    { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+    {
+      [LIST_APPS]: () => ({ body: APPS }),
+      'POST /api/agent/runs': () => ({
+        body: { runId: 'r2', startedAt: at(6), userTurn: 1 },
+      }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.type('label:Message', '@water');
+  await app.waitFor('text:Watering plan');
+  await app.submit('label:Message');
+  expect(app.value('label:Message')).toBe('@Watering plan ');
+  expect(app.enabled('label:Send')).toBe(false);
+  await app.submit('label:Message');
+  await app.type('label:Message', 'today');
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length > 0);
+  expect(runStarts(app).map((start) => start.content)).toEqual([
+    [
+      { type: 'app', id: 'app2', name: 'Watering plan', slug: 'watering' },
+      { type: 'text', text: ' today' },
+    ],
+  ]);
+  await app.press('label:Message actions');
+  await app.press('text:Edit message');
+  expect(app.value('label:Message text')).toBe('@Seed Shelf');
+  expect(app.enabled('label:Save')).toBe(false);
+  await app.type('label:Message text', ' now');
+  expect(app.enabled('label:Save')).toBe(true);
+});
+
+test('after a refused level the picker shows the level the chat will run with', async () => {
+  const chat = {
+    ...quietChat(),
+    providerId: 'p1',
+    modelId: 'm1',
+    thinkingLevel: 'high',
+  };
+  const server = chatServer(
+    chat,
+    {},
+    {
+      'POST /api/agent/runs': () => ({
+        status: 400,
+        headers: { 'hatch-error-code': 'agent.thinkingLevelUnsupported' },
+        body: 'No such level.',
+      }),
+    },
+    {
+      providers: [
+        {
+          id: 'p1',
+          name: 'Open Lab',
+          models: [
+            {
+              modelId: 'm1',
+              name: 'Sprout',
+              thinkingLevels: ['low', 'high', 'max'],
+              defaultThinkingLevel: 'low',
+            },
+          ],
+        },
+      ],
+      defaultModel: { providerId: 'p1', modelId: 'm1' },
+    },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('label:Sprout · High');
+  await app.press('label:Sprout · High');
+  await app.press('label:Thinking, High');
+  await app.press('label:Max');
+  await app.waitFor('label:Sprout · Max');
+  await app.type('label:Message', 'One');
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await app.waitUntil(() => !app.shows('label:Sprout · Max'));
+  // The next message names no level, so the chat's own applies.
+  expect(app.shows('label:Sprout · High')).toBe(true);
+  await app.waitUntil(() => app.enabled('label:Send'));
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length === 2);
+  expect('thinkingLevel' in runStarts(app)[1]).toBe(false);
 });

@@ -45,6 +45,20 @@ test('ios: nothing sends while a composition is under way', async () => {
   expect(app.enabled(send)).toBe(true);
 });
 
+test('ios: a composer without tools keeps its one row', async () => {
+  const app = await open('./composers.tsx', { platform: 'ios' });
+  const field = app.layout('label:Without tools')!;
+  const send = app.layout('label:Send without tools')!;
+  expect(send.y).toBeLessThan(field.y + field.height);
+});
+
+test("a handler of the App's own gets the text alone without mentions", async () => {
+  const app = await open('./composers.tsx', { platform: 'macos' });
+  await app.type('label:Own handler', 'Plan');
+  await app.submit('label:Own handler');
+  expect(log(app)).toBe('log:Plan|false');
+});
+
 test('an empty message does not send', async () => {
   const app = await open('./main.tsx', { platform: 'macos' });
   await app.type('label:Message', '   ');

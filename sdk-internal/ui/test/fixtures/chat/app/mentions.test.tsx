@@ -75,3 +75,52 @@ for (const platform of ['ios', 'android'] as const)
     await app.type(FIELD, 'now');
     expect(line(app, 'held:')).toBe('held:a3@6');
   });
+
+test('the chosen option stays chosen while the options are read again', async () => {
+  const app = await open('./composers.tsx', { platform: 'macos' });
+  const field = 'label:Refreshed message';
+  await app.type(field, '@');
+  await app.waitFor('text:Seed Shelf');
+  await app.keyboard.press('down');
+  await app.waitFor('text:reads:1');
+  await app.submit(field);
+  expect(app.value(field)).toBe('@Watering ');
+});
+
+test('an option that is gone gives the choice to the first', async () => {
+  const app = await open('./composers.tsx', { platform: 'macos' });
+  const field = 'label:Thinned message';
+  await app.type(field, '@');
+  await app.waitFor('text:Seed Shelf');
+  await app.keyboard.press('down');
+  await app.waitFor('text:reads:1');
+  await app.submit(field);
+  expect(app.value(field)).toBe('@Seed Shelf ');
+});
+
+test('a message that needs text waits while it only mentions', async () => {
+  const app = await open('./composers.tsx', { platform: 'macos' });
+  const field = 'label:Refreshed message';
+  const send = 'label:Send refreshed';
+  await app.type(field, '@bed');
+  await app.waitFor('text:Bed Planner');
+  await app.submit(field);
+  expect(app.value(field)).toBe('@Bed Planner ');
+  expect(app.enabled(send)).toBe(false);
+  await app.submit(field);
+  expect(line(app, 'log:')).toBe('log:');
+  await app.type(field, 'now');
+  expect(app.enabled(send)).toBe(true);
+  await app.submit(field);
+  expect(line(app, 'log:')).toBe('log:@Bed Planner now');
+});
+
+for (const platform of ['macos', 'ios'] as const)
+  test(`${platform}: a press on an option takes the letters being composed with it`, async () => {
+    const app = await open('./mentions.tsx', { platform });
+    await app.type(FIELD, 'Fill @');
+    await app.compose(FIELD, 'wa');
+    await app.press('text:Watering');
+    await app.waitUntil(() => line(app, 'held:') === 'held:a2@5');
+    expect(app.value(FIELD)).toBe('Fill @Watering ');
+  });
