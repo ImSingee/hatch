@@ -55,7 +55,7 @@ final class WebAppRunnerTests: XCTestCase {
             try await runner.start()
             return nil
         } catch let failure as AppOpenFailure {
-            XCTAssertTrue(instance.asked.contains(path), "\(instance.asked)")
+            XCTAssertTrue(instance.asked.contains(path), "\(failure.message) Asked for \(instance.asked).")
             return failure.code
         }
     }

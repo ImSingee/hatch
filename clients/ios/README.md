@@ -199,6 +199,10 @@ iPhone): an App package that needs every optional runtime part NSH
 records (`plot`, `editor`, …) runs. An engine built without one would
 refuse every App that uses it.
 
+When a test fails, the script says why (`scripts/test-failures.mjs`): each
+failed assertion with its file and line, and how long the test ran. The whole
+result stays in `build/TestResults.xcresult`.
+
 Another runs the platform UI's `NavStack` on the real
 `UINavigationController`, with pages that change in the first milliseconds:
 NSH's headless tests have no UIKit, where a slide that starts before the
