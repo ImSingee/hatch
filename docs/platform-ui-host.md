@@ -571,7 +571,8 @@ notifications and `hatch:` that lead to such a page. A link, a push or an
 App that takes the screen closes the page.
 Leaving a page reads again what it may have changed: the theme (with
 `theme.changed`, so the host draws it), the language, the account in Me, the
-Apps and the App's details. An App a link names that is not in the list is
+Apps and the App's details. A host that follows the platform events (the
+desktop's) draws a theme picked on the page at once, around it too. An App a link names that is not in the list is
 looked for once more in a new one before the UI says it is not found.
 
 **When the session ends.** The handoff signs the view in with the app's own
@@ -1435,8 +1436,9 @@ it answered; the instance stays saved, signed out.
 user picked another theme or accent in Me (`ThemeService.SetTheme`). The host
 reads `/api/theme/native` again with the token and sends `hatch.theme` to this
 engine and to every App session it runs, as when the theme changes elsewhere
-(the desktop host reads it again each time the app comes back to the
-foreground, and sends one that changed). The answer's `appearance` (`light` or
+(the desktop host reads it again when the instance's platform events say so,
+`theme.updated` for this user or `themes.updated`, and each time the app comes
+back to the foreground, and sends one that changed). The answer's `appearance` (`light` or
 `dark`) says how the system draws over the UI: iOS and Android give the status
 bar (Android the navigation bar too) light text on a dark theme, on every
 screen, an App's and a page's too, whatever the device's own appearance.

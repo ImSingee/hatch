@@ -1,12 +1,15 @@
 //! The signed-in instance's notifications as the system's
 //! (`docs/platform-ui-host.md`, "Notifications on the desktop"): follows the
 //! platform events while its engine runs, and opens what the user presses.
+//! The same events say when the user's theme changed.
 
 use super::{Checks, EngineId, FIRST_RETRY, Host, LONGEST_RETRY, Role, Shell, State};
 use crate::contract::{MAX_URL, OPENABLE_SCHEMES};
 use crate::instance::StatusError;
 use crate::links::{self, Link};
-use crate::notices::{Changes, EventLines, Followed, LISTED, Reader, Tag, Withdraw, read_position};
+use crate::notices::{
+    Changes, EventLines, Followed, LISTED, Reader, Tag, Withdraw, changes_theme, read_position,
+};
 use crate::store::Session;
 use std::sync::Arc;
 use std::time::Duration;
@@ -121,6 +124,9 @@ impl<S: Shell> Host<S> {
                     heard = Instant::now();
                     for event in &new {
                         changes.take(event, &session.user.id);
+                    }
+                    if new.iter().any(|event| changes_theme(event, &session.user.id)) {
+                        self.refresh_theme();
                     }
                     if due.is_none() && !changes.is_empty() {
                         due = Some(heard + settle);

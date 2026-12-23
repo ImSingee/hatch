@@ -19,7 +19,8 @@ export {
   useSurfaceTheme,
   useThemeState,
 } from './theme-store';
-export type { SurfaceTheme, WebThemeState } from './theme-store';
+export type { WebThemeState } from './theme-cache';
+export type { SurfaceTheme } from './theme-store';
 export { NATIVE_HOST_BOOT_SCRIPT, useNativeHostDocument } from './native-host';
 
 /** The built-in `desk` theme; the root applies the instance's own. */
