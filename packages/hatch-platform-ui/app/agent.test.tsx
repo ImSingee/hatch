@@ -3154,3 +3154,65 @@ for (const platform of ['macos', 'ios'] as const)
     await app.waitFor('label:Moss');
     expect(await send('')).toEqual({ providerId: 'p1', modelId: 'm3' });
   });
+
+for (const [when, thinkingLevel] of [
+  ['the instance does not say the level the chat stores', undefined],
+  ['the model no longer offers the level the chat stores', 'max'],
+] as const)
+  test(`a message without a pick names no level when ${when}`, async () => {
+    const chat = {
+      ...quietChat(),
+      providerId: 'p1',
+      modelId: 'm1',
+      thinkingLevel,
+    };
+    const server = chatServer(
+      chat,
+      { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+      {
+        'POST /api/agent/runs': () => ({
+          body: { runId: 'r2', startedAt: at(6), userTurn: 1 },
+        }),
+      },
+      {
+        providers: [
+          {
+            id: 'p1',
+            name: 'Open Lab',
+            models: [
+              {
+                modelId: 'm1',
+                name: 'Sprout',
+                thinkingLevels: ['low', 'high'],
+                defaultThinkingLevel: 'low',
+              },
+            ],
+          },
+        ],
+        defaultModel: {
+          providerId: 'p1',
+          modelId: 'm1',
+          thinkingLevel: 'low',
+        },
+      },
+    );
+    const app = await open('./main.tsx', {
+      platform: 'macos',
+      width: 1100,
+      height: 760,
+      network: server.network,
+      host: host(),
+    });
+    await app.press('text:Seed swap');
+    // The model's default, as the Web's picker shows it.
+    await app.waitFor('label:Sprout · Low');
+    await app.type('label:Message', 'One');
+    await app.waitUntil(() => app.enabled('label:Send'));
+    await app.press('label:Send');
+    await app.waitUntil(() => runStarts(app).length === 1);
+    expect(runStarts(app)[0]).toMatchObject({
+      providerId: 'p1',
+      modelId: 'm1',
+    });
+    expect('thinkingLevel' in runStarts(app)[0]).toBe(false);
+  });
