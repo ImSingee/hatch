@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.hatch.shell.AppOpenFailure
 import dev.hatch.shell.WebHandoff
+import dev.hatch.shell.WebSurface
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.time.Instant
@@ -110,8 +111,12 @@ class WebAppRunnerTest {
         instance.close()
     }
 
-    /** Opens the App's page: null once it shows (after [shown] with the surface it is in), else why not ("nothing" when neither came in time). */
-    private fun open(shown: suspend (View) -> Unit = {}): String? = runBlocking {
+    /**
+     * Opens the App's page, or the instance's own page at [path]: null once
+     * it shows (after [shown] with the surface it is in), else why not
+     * ("nothing" when neither came in time).
+     */
+    private fun open(path: String = PAGE, shown: suspend (View) -> Unit = {}): String? = runBlocking {
         val ended = CompletableDeferred<String>()
         withContext(Dispatchers.Main) {
             val handoff =
@@ -123,7 +128,16 @@ class WebAppRunnerTest {
                     instance.origin + WebHandoff.COMPLETION_PATH,
                 )!!
             val runner =
-                WebAppRunner(activity, instance.origin, handoff, PAGE, instance.origin + PAGE, { ended.complete(it) }, { ended.complete("left to $it") }) {}
+                WebAppRunner(
+                    activity,
+                    instance.origin,
+                    handoff,
+                    if (path == PAGE) WebSurface.Scope.App(PAGE) else WebSurface.Scope.Pages,
+                    instance.origin + path,
+                    { ended.complete(it) },
+                    { ended.complete("left to $it") },
+                    { ended.complete("linked to $it") },
+                ) { _, _ -> false }
             val surface = FrameLayout(activity)
             try {
                 surface.addView(runner.view)
@@ -212,6 +226,28 @@ class WebAppRunnerTest {
             assertEquals(listOf("/answer-false"), instance.asked.filter { it.startsWith("/answer-") })
         }
         assertNull(failure)
+    }
+
+    /** The instance's own page: it moves between the pages the app shows, never to the API, an App or another site. */
+    @Test
+    fun aPageOfTheInstanceMovesBetweenItsPagesOnly() {
+        val refused = listOf("/api/me", "/%61pi/me", PAGE)
+        val script = refused.withIndex().joinToString("") { (index, to) -> "setTimeout(() => { location.href = '$to' }, ${300 * (index + 1)});" }
+        instance.answers["/settings"] =
+            Instance.Answer(200, body = "<script>${script}setTimeout(() => { location.href = '/settings/next' }, 1500)</script>")
+        instance.answers["/settings/next"] = Instance.Answer(200, body = "<p>Next")
+        val failure =
+            open("/settings") {
+                withTimeoutOrNull(8_000) { while ("/settings/next" !in instance.asked) delay(50) }
+                assertTrue("/settings/next" in instance.asked, "${instance.asked}")
+            }
+        assertNull(failure)
+        assertEquals(emptyList(), instance.asked.filter { it in refused })
+    }
+
+    @Test
+    fun aPageTheInstanceDoesNotHaveSaysSo() {
+        assertEquals("The instance answered 404.", open("/settings/gone"))
     }
 
     private companion object {
