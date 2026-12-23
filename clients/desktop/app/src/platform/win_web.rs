@@ -1126,24 +1126,28 @@ impl WebApp {
                 why,
             )
         };
-        let asked = {
+        let (asked, again) = {
             let mut asked = self.asked.borrow_mut();
-            let at = asked.iter().position(|a| document(a) == document(&url));
-            at.map(|at| asked.swap_remove(at)).is_some()
+            let same = |asked: &String| document(asked) == document(&url);
+            let at = asked.iter().position(same);
+            let one = at.map(|at| asked.swap_remove(at)).is_some();
+            (one, asked.iter().any(same))
         };
+        // WebView2 tells no status, only why it does not save the answer: the
+        // user hears that. It has one reason for a 404 and for a 204, which
+        // would need no word.
+        let refused = why != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
         let decision = {
             let surface = self.surface.borrow();
             // A page, not a file: it would have taken the App's place.
             let saves = || {
-                // WebView2 tells no status, only why it does not save the
-                // answer: the user hears that. It has one reason for a 404
-                // and for a 204, which would need no word.
-                let refused = why != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
                 let status = if refused { 404 } else { 200 };
                 let (attachment, shows) = (is_attachment(&header), shows(&kind));
                 surface.answer(&url, true, status, attachment, shows) == Loaded::Save
             };
-            if asked && !saves() {
+            // Of two loads at once the first is never asked for, and what
+            // [`Self::requests`] has for it goes to one of the files.
+            if asked && (!saves() || refused && again) {
                 Decision::Block
             } else {
                 surface.decide_download(&url)
