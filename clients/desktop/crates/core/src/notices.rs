@@ -149,6 +149,16 @@ impl EventLines {
     }
 }
 
+/// Whether `event` may change the theme `user` sees: they picked another,
+/// here or anywhere else, or someone edited a theme of the shared library.
+pub fn changes_theme(event: &Value, user: &str) -> bool {
+    match event["type"].as_str() {
+        Some("theme.updated") => event["userId"].as_str() == Some(user),
+        Some("themes.updated") => true,
+        _ => false,
+    }
+}
+
 /// What the events said since the last time it was dealt with.
 #[derive(Debug, Default)]
 pub struct Changes {

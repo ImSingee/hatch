@@ -1362,8 +1362,9 @@ impl<S: Shell> Host<S> {
         });
     }
 
-    /// The app came back to the foreground: the user may have changed their
-    /// theme elsewhere meanwhile (the web, another device).
+    /// The user may have changed their theme elsewhere (a page of the
+    /// instance in this app, the web, another device): the instance said so,
+    /// or the app came back to the foreground.
     fn refresh_theme(self: &Arc<Self>) {
         let (engine, origin) = {
             let state = self.state();

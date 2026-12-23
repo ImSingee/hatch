@@ -10,7 +10,9 @@ import {
   isTrustedSessionOrigin,
   sessionOriginError,
 } from '~server/session-http-auth';
+import { rememberThemeScript } from '~/ui/theme/theme-cache';
 import { readBoundedText } from './platform-api/body';
+import { getTheme } from './theme-settings';
 
 const TICKET_LIFETIME_MS = 60_000;
 const PREFIX = 'handoff:';
@@ -170,6 +172,22 @@ async function consumeHandoff(request: Request) {
   });
 }
 
+/**
+ * Keeps the user's theme in the WebView's store, which is new for each page
+ * an app opens: the page would first be drawn in the built-in theme, and a
+ * dark one would flash light. A theme that cannot be read does not hold up
+ * the sign-in.
+ */
+async function themeScript(userId: string): Promise<string> {
+  try {
+    const { theme, resolved } = await getTheme(userId, { resolve: true });
+    return rememberThemeScript({ accent: theme.accent, theme: resolved! });
+  } catch (error) {
+    console.warn('handoff: the theme was not read', error);
+    return '';
+  }
+}
+
 async function completeHandoff(request: Request) {
   requestOrigin(request);
   // Completion proves the browser stored a cookie, not just a native Bearer.
@@ -177,12 +195,14 @@ async function completeHandoff(request: Request) {
     headers: new Headers({ cookie: request.headers.get('cookie') ?? '' }),
   });
   if (!session) throw new AppError('Session has ended', 401);
+  const nonce = randomBytes(16).toString('base64');
+  const script = await themeScript(session.user.id);
   return new Response(
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Signed in</title></head><body><main><h1>Signed in</h1><p>You can continue in the app.</p></main></body></html>',
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Signed in</title>${script && `<script nonce="${nonce}">${script}</script>`}</head><body><main><h1>Signed in</h1><p>You can continue in the app.</p></main></body></html>`,
     {
       headers: {
         'content-type': 'text/html; charset=utf-8',
-        'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+        'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; frame-ancestors 'none'`,
       },
     },
   );

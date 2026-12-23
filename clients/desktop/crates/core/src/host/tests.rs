@@ -3578,6 +3578,39 @@ mod notifications {
         assert_eq!(recorded.withdrawn.last(), Some(&through));
     }
 
+    /// A theme picked on a page of the instance shows around the page at
+    /// once, not when the user leaves it.
+    #[test]
+    fn a_theme_changed_on_the_instance_is_drawn_when_it_says_so() {
+        const THEME: &str = "GET /api/theme/native";
+        let timeline = Timeline::with(&[]);
+        let on = |background: &str| {
+            let theme = json!({ "cssVars": { "light": { "background": background } } });
+            timeline
+                .stub
+                .route(THEME, Answer::json(200, json!({ "theme": theme })));
+        };
+        let says = |event: Value| timeline.feed.push(&format!("data: {event}\n\n"));
+        let drawn = |color: [u8; 3]| {
+            timeline.fixture.wait_until("the theme", |f| {
+                let ground = f.shell.0.lock().unwrap().grounds.last().copied();
+                ground == Some(Ground { color })
+            });
+        };
+        on("#17191F");
+        says(json!({ "type": "theme.updated", "userId": "u2", "accent": "teal" }));
+        says(json!({ "type": "pins.updated", "userId": "u1" }));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!timeline.stub.requests().iter().any(|r| r.contains("theme")));
+        says(json!({ "type": "theme.updated", "userId": "u1", "accent": "teal" }));
+        drawn([0x17, 0x19, 0x1F]);
+        // Someone edits the theme they use.
+        on("#203040");
+        says(json!({ "type": "themes.updated" }));
+        drawn([0x20, 0x30, 0x40]);
+        assert_eq!(timeline.fixture.shell.sent(THEME_EVENT).len(), 2);
+    }
+
     #[test]
     fn a_sign_out_takes_all_away_and_nothing_shows_after_it() {
         let timeline = Timeline::with(&[]);
