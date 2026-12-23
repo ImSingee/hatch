@@ -114,6 +114,12 @@ pub const APPS_CAPABILITIES: [&str; 3] = ["apps.open", "apps.attach", "apps.clos
 /// it runs their Desk widgets too (1.2).
 pub const WIDGETS_CAPABILITY: &str = "widgets";
 
+/// The capability a signed-in engine gets with [`APPS_CAPABILITIES`]:
+/// `apps.open` takes a page of the instance (1.10, [`crate::pages`]) as the
+/// surface [`PAGE_SURFACE`].
+pub const PAGES_CAPABILITY: &str = "pages";
+pub const PAGE_SURFACE: &str = "page";
+
 /// The capability a signed-in engine gets where the system hands the app
 /// `hatch:` links.
 pub const LINKS_CAPABILITY: &str = "links";

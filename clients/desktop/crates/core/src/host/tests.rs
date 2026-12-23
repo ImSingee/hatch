@@ -2037,7 +2037,7 @@ mod apps {
         let engine = f.engine();
         let hello = f.call(engine, HELLO, json!({})).unwrap();
         let caps = hello["capabilities"].as_array().unwrap().clone();
-        for cap in ["apps.open", "apps.attach", "apps.close"] {
+        for cap in ["apps.open", "apps.attach", "apps.close", "pages"] {
             assert!(caps.contains(&json!(cap)), "{cap}");
         }
         let opened = open(f, engine);
@@ -2074,6 +2074,31 @@ mod apps {
             )
             .unwrap_err();
         assert!(attached.contains("not handled"), "{attached}");
+    }
+
+    /// `apps.open` for a page of the instance: one that shows in the app
+    /// opens, any other address is refused before anything is asked.
+    #[test]
+    fn a_page_of_the_instance_opens_where_the_rule_allows_it() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        let open = |data: Value| f.call(engine, APPS_OPEN, data).unwrap();
+        let page = |path: Value| open(json!({ "surface": "page", "path": path }));
+        let first = page(json!("/settings"));
+        assert_eq!(first["presentation"], "embedded");
+        assert_ne!(first["sessionId"], page(json!("/settings"))["sessionId"]);
+        let asked = w.stub.requests().len();
+        for refused in [
+            json!("/app/notes/embed/"),
+            json!("/api/rpc/x"),
+            json!("//evil.example/settings"),
+            Value::Null,
+        ] {
+            let answer = page(refused.clone());
+            assert_eq!(answer["error"]["code"], "not_found", "{refused}");
+        }
+        assert_eq!(w.stub.requests().len(), asked);
     }
 
     /// The order of "Signing out": blocked at once, the Apps ended, what

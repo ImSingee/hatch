@@ -1,8 +1,11 @@
-//! A web App's view: signed in with a handoff of its own and kept on the
-//! App's page. A port of the iOS host's `WebSurface` (itself the Mobile
-//! app's `surface-navigation.ts`).
+//! The view of a web App, or of a page of the instance: signed in with a
+//! handoff of its own, and kept on the App's page or on the instance's
+//! pages. A port of the iOS host's `WebSurface` (itself, for an App, the
+//! Mobile app's `surface-navigation.ts`).
 
+use super::OpenFailure;
 use crate::links;
+use crate::pages::{self, Place};
 use std::cell::{Cell, RefCell};
 use url::Url;
 
@@ -126,23 +129,34 @@ impl LoadError {
     }
 }
 
+/// What a view is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Scope {
+    /// A web App: the path it shows; a trailing slash covers everything
+    /// below.
+    App { target: String },
+    /// The instance's own pages ([`crate::pages`]): it moves between them,
+    /// and what the platform UI has a screen for opens there.
+    Pages,
+}
+
 #[derive(Debug, Clone)]
 pub struct WebSurface {
     pub origin: String,
-    pub target: String,
+    pub scope: Scope,
     pub ticket: String,
     pub completion_url: String,
     /// The exact completion page loaded: the session cookie is stored.
     pub signed_in: bool,
-    /// The App's page finished loading.
+    /// The view's page finished loading.
     pub ready: bool,
 }
 
 impl WebSurface {
-    pub fn new(origin: &str, target: &str, handoff: &WebHandoff) -> Self {
+    pub fn new(origin: &str, scope: Scope, handoff: &WebHandoff) -> Self {
         Self {
             origin: origin.to_owned(),
-            target: target.to_owned(),
+            scope,
             ticket: handoff.ticket.clone(),
             completion_url: handoff.completion_url.clone(),
             signed_in: false,
@@ -172,7 +186,9 @@ impl WebSurface {
         let own = self.own_path(value);
         if !top_frame {
             if own.is_some() {
-                return Decision::Load;
+                // A page's view holds the user's session: no App runs in it.
+                let app = self.scope == Scope::Pages && pages::is_app_content(value, &self.origin);
+                return if app { Decision::Block } else { Decision::Load };
             }
             // A link followed inside an embedded frame leaves the app;
             // frames that load on their own stay blocked.
@@ -196,8 +212,14 @@ impl WebSurface {
         // while it loads.
         let followed =
             kind == NavigationType::Click || (kind == NavigationType::Other && self.ready);
+        let Scope::App { target } = &self.scope else {
+            return match self.decide_page(value) {
+                Decision::External(_) | Decision::Link(_) if !followed => Decision::Block,
+                decision => decision,
+            };
+        };
         match own {
-            Some(own) if self.in_target(&own) => Decision::Load,
+            Some(own) if in_target(target, &own) => Decision::Load,
             // It may be a file: its answer says so (`answer`), and never
             // takes the page's place.
             Some(own) if self.ready && serves_files(&own) => Decision::Load,
@@ -205,6 +227,20 @@ impl WebSurface {
             Some(_) => Decision::Block,
             None if followed => self.leave(value),
             None => Decision::Block,
+        }
+    }
+
+    /// Where an address leads in the window of a page of the instance, once
+    /// signed in.
+    fn decide_page(&self, value: &str) -> Decision {
+        match pages::place(value, &self.origin) {
+            Place::Page => Decision::Load,
+            Place::Screen(link) => Decision::Link(link),
+            Place::SignIn => Decision::Expired,
+            // Its answer says whether it is a file (`answer`).
+            Place::Download if self.ready => Decision::Load,
+            Place::Download | Place::Refused => Decision::Block,
+            Place::Elsewhere => self.leave(value),
         }
     }
 
@@ -220,6 +256,12 @@ impl WebSurface {
         match self.own_path(url) {
             // A hidden escape names no page.
             Some(own) if own.is_empty() || is_handoff(&own) => Decision::Block,
+            Some(_) if self.scope == Scope::Pages && url == value => {
+                match pages::place(value, &self.origin) {
+                    Place::Page | Place::Download => Decision::Download,
+                    _ => Decision::Block,
+                }
+            }
             Some(_) => Decision::Download,
             // A sandboxed frame's own files have no origin.
             None if value.starts_with("data:") || value.starts_with("blob:null/") => {
@@ -231,7 +273,7 @@ impl WebSurface {
 
     /// What becomes of the answer `value` gave to a load the view allowed:
     /// one the instance calls a file (`attachment`), or that the view cannot
-    /// show (`shows`), is saved. The App's page gives way to nothing else.
+    /// show (`shows`), is saved. The view's page gives way to nothing else.
     pub fn answer(
         &self,
         value: &str,
@@ -244,10 +286,7 @@ impl WebSurface {
             return Loaded::Show;
         }
         let file = attachment || !shows;
-        let stays = top_frame
-            && self
-                .own_path(value)
-                .is_some_and(|own| !self.in_target(&own));
+        let stays = top_frame && self.own_path(value).is_some() && !self.is_own_page(value);
         match (stays, status) {
             (true, 204 | 205) => Loaded::Drop,
             (true, 400..) => Loaded::Save,
@@ -258,44 +297,69 @@ impl WebSurface {
         }
     }
 
-    /// Why an answer to a load ends the opening of the App: the instance
-    /// refused the sign-in or the App's page (its error page is not the
+    /// Why an answer to a load ends the opening of the view: the instance
+    /// refused the sign-in or the view's page (its error page is not the
     /// App). `status` is 0 when the answer has none.
-    pub fn refused(&self, top_frame: bool, status: i64) -> Option<String> {
+    pub fn refused(&self, top_frame: bool, status: i64) -> Option<OpenFailure> {
         (top_frame && status >= 400).then(|| {
-            if self.signed_in {
-                format!("The instance answered {status}.")
-            } else {
-                "The view could not sign in.".into()
+            // Only once signed in is it the page's own answer.
+            if !self.signed_in {
+                return OpenFailure::new(
+                    OpenFailure::PACKAGE_UNAVAILABLE,
+                    "The view could not sign in.",
+                );
             }
+            let code = match status {
+                404 => OpenFailure::NOT_FOUND,
+                _ => OpenFailure::PACKAGE_UNAVAILABLE,
+            };
+            OpenFailure::new(code, format!("The instance answered {status}."))
         })
     }
 
-    /// A new window (`target="_blank"`, `window.open` on a click) always
-    /// opens outside the app, even the App's own pages.
+    /// A new window (`target="_blank"`, `window.open` on a click): an App's
+    /// always opens outside the app, even its own pages. The view of the
+    /// instance's pages has no other window, and the system's browser no
+    /// session: another page takes the place of this one ([`Decision::Load`]).
     pub fn decide_new_window(&self, value: &str) -> Decision {
-        self.leave(value)
+        match self.scope {
+            Scope::App { .. } => self.leave(value),
+            Scope::Pages if self.signed_in => self.decide_page(value),
+            Scope::Pages => Decision::Block,
+        }
     }
 
     /// The view landed on `value` without a load request (the page's own
-    /// routing): whether it is still the App's page, and the sign-in page
-    /// when its session ended.
+    /// routing): whether it is still one of the view's pages, a `hatch:`
+    /// link when the platform UI has the screen for it, and the sign-in
+    /// page when its session ended.
     pub fn decide_landed(&self, value: &str) -> Decision {
         let Some(own) = self.own_path(value) else {
             return Decision::Load;
         };
-        if !self.signed_in || value == self.completion_url || self.in_target(&own) {
+        if !self.signed_in || value == self.completion_url {
             return Decision::Load;
         }
-        if own == "/login" {
-            Decision::Expired
-        } else {
-            Decision::Block
+        match &self.scope {
+            Scope::App { target } if in_target(target, &own) => Decision::Load,
+            Scope::App { .. } if own == "/login" => Decision::Expired,
+            Scope::App { .. } => Decision::Block,
+            // WebKit names a file the view asks for as its address until the
+            // answer came; the page stays.
+            Scope::Pages if pages::place(value, &self.origin) == Place::Download => Decision::Load,
+            Scope::Pages => self.decide_page(value),
         }
     }
 
-    fn in_target(&self, path: &str) -> bool {
-        path == self.target || (self.target.ends_with('/') && path.starts_with(&self.target))
+    /// Whether `value` is a page the view is for: the App's, or one of the
+    /// instance's.
+    fn is_own_page(&self, value: &str) -> bool {
+        match &self.scope {
+            Scope::App { target } => self
+                .own_path(value)
+                .is_some_and(|own| in_target(target, &own)),
+            Scope::Pages => pages::place(value, &self.origin) == Place::Page,
+        }
     }
 
     /// The path of `value` when it is on this instance and carries no
@@ -379,6 +443,10 @@ impl WebSurface {
     }
 }
 
+fn in_target(target: &str, path: &str) -> bool {
+    path == target || (target.ends_with('/') && path.starts_with(target))
+}
+
 /// Whether an App serves files under a decoded path: its backend's routes,
 /// and its archive.
 fn serves_files(path: &str) -> bool {
@@ -434,7 +502,7 @@ fn ascii_escape_at(bytes: &[u8], at: usize) -> Option<u8> {
     (high < 8).then_some(high * 16 + low)
 }
 
-fn decode_once(text: &str) -> String {
+pub(crate) fn decode_once(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
@@ -461,7 +529,7 @@ fn has_ascii_escape(text: &str) -> bool {
 /// A decoded path as a web address resolves it: backslashes as slashes,
 /// dot segments resolved, and empty segments dropped (the instance's
 /// routes match them).
-fn normalize_path(path: &str) -> String {
+pub(crate) fn normalize_path(path: &str) -> String {
     let replaced = path.replace('\\', "/");
     let mut segments: Vec<&str> = Vec::new();
     for segment in replaced.split('/').filter(|s| !s.is_empty()) {
@@ -474,6 +542,13 @@ fn normalize_path(path: &str) -> String {
         }
     }
     format!("/{}", segments.join("/"))
+}
+
+/// The script that puts `address` in the place of a view's document: the one
+/// before it leaves the view's history.
+pub fn replace_with(address: &str) -> String {
+    let address = serde_json::Value::from(address);
+    format!("location.replace({address})")
 }
 
 /// Whether a `content-disposition` header has the answer saved.
@@ -566,6 +641,11 @@ mod tests {
     const TICKET: &str = "abcdefghijklmnopqrstuvwxyz012345";
 
     fn surface(signed_in: bool) -> WebSurface {
+        let target = "/app/notes/embed/".to_owned();
+        surface_for(Scope::App { target }, signed_in)
+    }
+
+    fn surface_for(scope: Scope, signed_in: bool) -> WebSurface {
         let handoff = WebHandoff::read(
             ORIGIN,
             &json!({
@@ -575,7 +655,7 @@ mod tests {
             }),
         )
         .unwrap();
-        let mut surface = WebSurface::new(ORIGIN, "/app/notes/embed/", &handoff);
+        let mut surface = WebSurface::new(ORIGIN, scope, &handoff);
         surface.signed_in = signed_in;
         surface.ready = signed_in;
         surface
@@ -751,13 +831,106 @@ mod tests {
             (true, "The instance answered 500."),
         ] {
             let view = surface(signed_in);
-            assert_eq!(view.refused(true, 500).as_deref(), Some(why));
+            let failure = OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, why);
+            assert_eq!(view.refused(true, 500), Some(failure));
             assert_eq!(view.refused(false, 500), None, "a frame inside the page");
             assert_eq!(view.refused(true, 200), None);
+            // Only once signed in is a 404 the page's own.
+            let code = match signed_in {
+                true => OpenFailure::NOT_FOUND,
+                false => OpenFailure::PACKAGE_UNAVAILABLE,
+            };
+            assert_eq!(view.refused(true, 404).unwrap().code, code);
         }
         assert_eq!(LoadError::of("NSURLErrorDomain", -999), LoadError::Replaced);
         assert_eq!(LoadError::of("WebKitErrorDomain", 102), LoadError::Refused);
         assert_eq!(LoadError::of("NSURLErrorDomain", -1004), LoadError::Failed);
+    }
+
+    /// The view of the instance's pages moves between them; what the
+    /// platform UI has a screen for opens there, and no App runs in it.
+    #[test]
+    fn a_page_leads_to_other_pages_and_leaves_for_the_uis_screens() {
+        let page = surface_for(Scope::Pages, true);
+        let own = |path: &str| format!("{ORIGIN}{path}");
+        let load = |view: &WebSurface, url: &str, kind| view.decide_load(url, true, kind);
+        let link = |to: &str| Decision::Link(to.into());
+        let away = Decision::External("https://docs.example/a".into());
+        for (url, decision) in [
+            (own("/settings/users"), Decision::Load),
+            (own("/app/notes/manage#data"), Decision::Load),
+            (own("/dashboard/d1"), link("hatch:dashboard/d1")),
+            (own("/app/notes#/a"), link("hatch:app/notes#/a")),
+            (own("/login?redirect=x"), Decision::Expired),
+            (own("/api/rpc/x"), Decision::Block),
+            (own(COMPLETION_PATH), Decision::Block),
+            ("https://docs.example/a".into(), away.clone()),
+        ] {
+            // A new window's page takes the place of this one, as there is
+            // no other window with the session.
+            assert_eq!(load(&page, &url, NavigationType::Click), decision, "{url}");
+            assert_eq!(page.decide_new_window(&url), decision, "{url}");
+        }
+        let mut opening = surface_for(Scope::Pages, true);
+        opening.ready = false;
+        for url in [own("/dashboard"), "https://docs.example/a".into()] {
+            // Neither a script of a page that still loads nor a form sends
+            // the user away.
+            assert_eq!(load(&opening, &url, NavigationType::Other), Decision::Block);
+            assert_eq!(
+                load(&page, &url, NavigationType::FormSubmit),
+                Decision::Block
+            );
+        }
+        let frame = |path: &str| page.decide_load(&own(path), false, NavigationType::Other);
+        assert_eq!(frame("/settings"), Decision::Load);
+        assert_eq!(frame("/app/notes/embed/"), Decision::Block);
+        assert_eq!(frame("/api/app/a1/app/"), Decision::Block);
+        let signing_in = surface_for(Scope::Pages, false);
+        assert_eq!(
+            load(&signing_in, &own(CONSUME_PATH), NavigationType::Other),
+            Decision::Load
+        );
+        for early in [own("/settings"), "https://docs.example/a".into()] {
+            assert_eq!(signing_in.decide_new_window(&early), Decision::Block);
+        }
+
+        // The web's own routing moves without a load.
+        for (url, decision) in [
+            (own("/settings/users"), Decision::Load),
+            (own("/apps"), link("hatch:apps")),
+            (own("/login"), Decision::Expired),
+            (own("/cli/authorize"), Decision::Block),
+            // Its answer is on the way (WebKit names it already).
+            (own("/api/app/a1/download?mode=source"), Decision::Load),
+            (own(COMPLETION_PATH), Decision::Load),
+        ] {
+            assert_eq!(page.decide_landed(&url), decision, "{url}");
+        }
+    }
+
+    /// A page's files are saved, as an App's; its own endpoints are not.
+    #[test]
+    fn a_page_of_the_instance_saves_files_and_stays() {
+        let mut page = surface_for(Scope::Pages, true);
+        let source = format!("{ORIGIN}/api/app/a1/download?mode=source");
+        assert_eq!(page.decide_download(&source), Decision::Download);
+        for blocked in ["/api/rpc/x", "/dashboard", "/api/app/a1%2Fdownload"] {
+            let url = format!("{ORIGIN}{blocked}");
+            assert_eq!(page.decide_download(&url), Decision::Block, "{blocked}");
+        }
+        let blob = format!("blob:{ORIGIN}/1f0e");
+        assert_eq!(page.decide_download(&blob), Decision::Download);
+        let click = |page: &WebSurface| page.decide_load(&source, true, NavigationType::Click);
+        assert_eq!(click(&page), Decision::Load);
+        assert_eq!(page.answer(&source, true, 200, true, false), Loaded::Save);
+        assert_eq!(page.answer(&source, true, 200, false, true), Loaded::Drop);
+        assert_eq!(page.answer(&source, true, 404, false, true), Loaded::Save);
+        // A page the instance has not: the web says so.
+        let missing = format!("{ORIGIN}/not-a-page");
+        assert_eq!(page.answer(&missing, true, 404, false, true), Loaded::Show);
+        page.ready = false;
+        assert_eq!(click(&page), Decision::Block);
     }
 
     #[test]

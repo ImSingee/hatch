@@ -31,6 +31,7 @@ use crate::ground::Ground;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
 use crate::notices::{Followed, Notice, Withdraw};
 use crate::origin::instance_origin;
+use crate::pages;
 use crate::store::{InstanceStore, Session};
 use crate::ui_package::PackageInfo;
 use crate::ui_packages::{ChosenPackage, InstanceSource, PlatformUiPackages, Refreshed};
@@ -858,6 +859,7 @@ impl<S: Shell> Host<S> {
             && let Some(apps) = self.apps.get()
         {
             capabilities.extend(APPS_CAPABILITIES);
+            capabilities.push(PAGES_CAPABILITY);
             if apps.runner.runtimes().contains(&Runtime::Native) {
                 capabilities.push(WIDGETS_CAPABILITY);
             }
@@ -1145,17 +1147,28 @@ impl<S: Shell> Host<S> {
 
     // ---- App sessions ----
 
-    /// `apps.open`: the engine's sessions open the App, and are made on
-    /// its first open.
+    /// `apps.open`: the engine's sessions open the App or the page, and are
+    /// made on its first open.
     fn apps_open(self: &Arc<Self>, engine: EngineId, origin: &str, data: &Value, reply: Reply) {
+        enum Asked {
+            App(OpenRequest),
+            Page(String),
+        }
         let Some(apps) = self.apps.get() else {
             reply(Err(format!("{APPS_OPEN} is not handled here")));
             return;
         };
-        let Some(request) = OpenRequest::read(data) else {
+        let request = if data.get("surface").and_then(Value::as_str) == Some(PAGE_SURFACE) {
+            let path = data.get("path").and_then(Value::as_str);
+            path.filter(|path| pages::opens(path, origin))
+                .map(|path| Asked::Page(path.to_owned()))
+        } else {
+            OpenRequest::read(data).map(Asked::App)
+        };
+        let Some(request) = request else {
             reply(Ok(OpenFailure::new(
                 OpenFailure::NOT_FOUND,
-                "Not an App this host opens.",
+                "Neither an App nor a page this host opens.",
             )
             .answer()));
             return;
@@ -1169,7 +1182,10 @@ impl<S: Shell> Host<S> {
             return;
         };
         self.runtime.spawn(async move {
-            reply(Ok(sessions.open(request).await));
+            reply(Ok(match request {
+                Asked::App(request) => sessions.open(request).await,
+                Asked::Page(path) => sessions.open_page(&path).await,
+            }));
         });
     }
 

@@ -1,6 +1,6 @@
 //! App sessions on macOS (`apps.open`, `apps.attach`): a `native` App runs
-//! in an NSH view of its own, a `web` App in a `WKWebView` with a store
-//! nothing keeps. Each session's view lives here, on the main thread, and
+//! in an NSH view of its own, a `web` App and a page of the instance in a
+//! `WKWebView` with a store nothing keeps. Each session's view lives here, on the main thread, and
 //! is shown in the `HatchAppSurface` component of the view id the platform
 //! UI attaches it to; a component that goes away only takes the view out
 //! of the window, and the session keeps running.
@@ -11,9 +11,11 @@ use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
-    Decision, LoadError, Loaded, NavigationType, Question, WebSurface, dialog_text, is_attachment,
+    Decision, LoadError, Loaded, NavigationType, Question, Scope, WebSurface, dialog_text,
+    is_attachment, replace_with,
 };
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
+use hatch_desktop_core::pages;
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::{Allocated, Retained};
 use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol};
@@ -85,8 +87,13 @@ impl Shown {
                 // WebKit takes no view away with an answer owed.
                 delegate.ivars().question.stop();
                 // SAFETY: WebKit's documented API; the delegate goes with
-                // the session.
+                // the session, and observes the view since `web` made it.
                 unsafe {
+                    let _: () = msg_send![
+                        &**web,
+                        removeObserver: &**delegate,
+                        forKeyPath: &*NSString::from_str(ADDRESS)
+                    ];
                     let _: () = msg_send![&**web, stopLoading];
                     let _: () =
                         msg_send![&**web, setNavigationDelegate: std::ptr::null::<AnyObject>()];
@@ -494,11 +501,14 @@ fn ended(session: &str, reason: Ended) {
     }
 }
 
-// ---- web Apps ----
+// ---- web Apps and the instance's pages ----
+
+/// WKWebView's address, which also changes as the page's own routing does.
+const ADDRESS: &str = "URL";
 
 struct WebIvars {
     session: String,
-    /// The App's name: its dialogs say whose they are.
+    /// Whose the page's dialogs are: the App's name.
     name: String,
     /// The dialog or file panel the page waits on.
     question: Question,
@@ -508,8 +518,8 @@ struct WebIvars {
 }
 
 define_class!(
-    /// A web App's navigation and UI delegate: what its view loads, and
-    /// when its session started or ended.
+    /// The navigation and UI delegate of a web App or a page: what its view
+    /// loads, and when its session started or ended.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[ivars = WebIvars]
@@ -567,20 +577,51 @@ define_class!(
             decide.call((self.act(decision) as isize,));
         }
 
-        /// A new window (`target="_blank"`, `window.open`) opens outside
-        /// the app, or nowhere.
+        /// A new window (`target="_blank"`, `window.open`): an App's opens
+        /// outside the app, another page of the instance in this one's
+        /// place, and none of its own.
         #[unsafe(method(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
         fn new_window(
             &self,
-            _web: &AnyObject,
+            web: &AnyObject,
             _configuration: &AnyObject,
             action: &AnyObject,
             _features: &AnyObject,
         ) -> *mut AnyObject {
             let url = asked_for(action);
             let decision = self.ivars().surface.borrow().decide_new_window(&url);
-            self.act(decision);
+            if self.act(decision) {
+                load(web, &url, None);
+            }
             std::ptr::null_mut()
+        }
+
+        /// A page's script gets no camera or microphone.
+        #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
+        fn capture(
+            &self,
+            _web: &AnyObject,
+            _origin: &AnyObject,
+            _frame: &AnyObject,
+            _kind: isize,
+            decide: &Block<dyn Fn(isize)>,
+        ) {
+            // WKPermissionDecisionDeny = 2.
+            decide.call((2,));
+        }
+
+        /// The view's address changed.
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn address_changed(
+            &self,
+            _path: Option<&NSString>,
+            web: Option<&AnyObject>,
+            _change: Option<&AnyObject>,
+            _context: *mut std::ffi::c_void,
+        ) {
+            if let Some(web) = web {
+                self.landed(web);
+            }
         }
 
         #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
@@ -616,7 +657,7 @@ define_class!(
                 )
             };
             // Before the App's page showed, an error page ends the open.
-            let failed = refused.is_some_and(|why| self.failed(&why));
+            let failed = refused.is_some_and(|why| self.failed(why));
             // WKNavigationResponsePolicyCancel = 0, Allow = 1, Download = 2.
             decide.call((match answer {
                 _ if failed => 0,
@@ -657,7 +698,8 @@ define_class!(
                 }
             };
             if signing_in {
-                load(web, &ivars.page, None);
+                // In its place: going back never leads to the sign-in.
+                run_script(web, &replace_with(&ivars.page));
                 return;
             }
             let decision = ivars.surface.borrow().decide_landed(&url);
@@ -783,7 +825,7 @@ define_class!(
 
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn process_terminated(&self, _web: &AnyObject) {
-            if !self.failed("the page crashed as it loaded") {
+            if !self.failed(unavailable("the page crashed as it loaded")) {
                 ended(&self.ivars().session, Ended::Crashed);
             }
         }
@@ -912,12 +954,17 @@ impl WebDelegate {
                 false
             }
             Decision::Expired => {
-                // The page went to sign-in: the view's browser session
-                // ended, and so does the App's.
-                ended(&self.ivars().session, Ended::Closed);
+                self.close();
                 false
             }
         }
+    }
+
+    /// The view's browser session ended, and so does the App's or the
+    /// page's: from now on the page leads nowhere.
+    fn close(&self) {
+        self.ivars().surface.borrow_mut().signed_in = false;
+        ended(&self.ivars().session, Ended::Closed);
     }
 
     fn load_failed(&self, error: &NSError) {
@@ -925,23 +972,56 @@ impl WebDelegate {
         match LoadError::of(&domain, error.code() as i64) {
             LoadError::Replaced => {}
             LoadError::Refused => {
-                self.failed("The instance answered with another page than the App's.");
+                self.failed(unavailable("The view was led to a page it may not show."));
             }
             LoadError::Failed => {
-                self.failed(&error.localizedDescription().to_string());
+                self.failed(unavailable(&error.localizedDescription().to_string()));
             }
         }
     }
 
-    /// A load failed: before the App's page showed, the open fails;
+    /// A load failed: before the view's page showed, the open fails;
     /// whether it was still opening.
-    fn failed(&self, why: &str) -> bool {
+    fn failed(&self, why: OpenFailure) -> bool {
         let Some(started) = self.ivars().started.borrow_mut().take() else {
             return false;
         };
-        started(Err(OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, why)));
+        started(Err(why));
         true
     }
+
+    /// The instance's pages move by their own routing, without a load to
+    /// decide: one the platform UI has a screen for opens there, the
+    /// sign-in page means the session ended, and any other the view may not
+    /// show is left again.
+    fn landed(&self, web: &AnyObject) {
+        let ivars = self.ivars();
+        // SAFETY: WKWebView's documented URL.
+        let url = absolute(unsafe { msg_send![web, URL] });
+        let decision = {
+            let surface = ivars.surface.borrow();
+            if surface.scope != Scope::Pages {
+                return;
+            }
+            surface.decide_landed(&url)
+        };
+        let leaves = matches!(decision, Decision::Link(_) | Decision::Block);
+        self.act(decision);
+        if leaves {
+            // SAFETY: WKWebView's documented history.
+            unsafe {
+                if msg_send![web, canGoBack] {
+                    let _: Option<Retained<AnyObject>> = msg_send![web, goBack];
+                } else {
+                    self.close();
+                }
+            }
+        }
+    }
+}
+
+fn unavailable(why: &str) -> OpenFailure {
+    OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, why)
 }
 
 /// How wide a prompt's text field and a long text are.
@@ -1054,11 +1134,24 @@ fn load(web: &AnyObject, address: &str, form: Option<&str>) {
     }
 }
 
-/// Starts a web App: a view with a store nothing keeps (in memory, gone
-/// with the view), signed in with the session's handoff, then on the
-/// App's page. `started` hears when the page showed or failed.
+fn run_script(web: &AnyObject, script: &str) {
+    // SAFETY: WKWebView's documented API, which takes no handler too.
+    unsafe {
+        let _: () = msg_send![
+            web,
+            evaluateJavaScript: &*NSString::from_str(script),
+            completionHandler: std::ptr::null::<AnyObject>()
+        ];
+    }
+}
+
+/// Starts a web App or a page of the instance: a view with a store nothing
+/// keeps (in memory, gone with the view), signed in with the session's
+/// handoff, then on its page. `started` hears when the page showed or
+/// failed.
 fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
-    let surface = WebSurface::new(&start.origin, &start.target, &start.handoff);
+    let is_page = start.scope == Scope::Pages;
+    let surface = WebSurface::new(&start.origin, start.scope, &start.handoff);
     let delegate = WebDelegate::new(mtm, start.session, start.name, surface, start.page, started);
     // SAFETY: WebKit's documented API, sent dynamically (WebKit is linked
     // above, so its classes are there); a WKWebView is an NSView.
@@ -1068,6 +1161,10 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
         let store: Retained<AnyObject> =
             msg_send![class(c"WKWebsiteDataStore"), nonPersistentDataStore];
         let _: () = msg_send![&config, setWebsiteDataStore: &*store];
+        if is_page {
+            let token = NSString::from_str(pages::USER_AGENT_TOKEN);
+            let _: () = msg_send![&config, setApplicationNameForUserAgent: &*token];
+        }
         // Only a click opens a window (macOS lets scripts by default).
         let preferences: Retained<AnyObject> = msg_send![&config, preferences];
         let _: () = msg_send![
@@ -1079,6 +1176,13 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
             msg_send![alloc, initWithFrame: NSRect::ZERO, configuration: &*config];
         let _: () = msg_send![&web, setNavigationDelegate: &*delegate];
         let _: () = msg_send![&web, setUIDelegate: &*delegate];
+        let _: () = msg_send![
+            &web,
+            addObserver: &*delegate,
+            forKeyPath: &*NSString::from_str(ADDRESS),
+            options: 0usize,
+            context: std::ptr::null_mut::<std::ffi::c_void>()
+        ];
         web
     };
     load(
