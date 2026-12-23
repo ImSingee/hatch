@@ -2120,9 +2120,15 @@ mod apps {
         f.hello();
         let at = format!("{}/settings/users", w.stub.origin());
         f.host.page_at(second["sessionId"].as_str().unwrap(), &at);
+        // Until the UI shows it, what is on screen is the UI's to say.
+        f.host.menu(MenuCommand::OpenInBrowser);
+        assert_eq!(f.shell.sent(COMMAND).len(), 1);
+        assert!(f.shell.0.lock().unwrap().opened.is_empty());
+        let shown = json!({ "sessionId": second["sessionId"], "viewId": "v1" });
+        f.call(engine, APPS_ATTACH, shown).unwrap();
         f.host.menu(MenuCommand::OpenInBrowser);
         assert_eq!(f.shell.0.lock().unwrap().opened, [at]);
-        assert_eq!(f.shell.sent(COMMAND), vec![]);
+        assert_eq!(f.shell.sent(COMMAND).len(), 1);
     }
 
     /// The order of "Signing out": blocked at once, the Apps ended, what

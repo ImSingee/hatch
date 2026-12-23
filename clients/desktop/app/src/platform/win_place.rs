@@ -59,35 +59,44 @@ pub(super) fn keep(window: HWND, file: &Path) {
     }
 }
 
+/// The middle half of the title bar of a window at `place`, on the screen.
+/// `place` counts from where `display`'s work area starts, which a taskbar at
+/// the top or the left moves.
+fn title_middle(place: RECT, display: &MONITORINFO) -> RECT {
+    let (work, whole) = (display.rcWork, display.rcMonitor);
+    let (right, down) = (work.left - whole.left, work.top - whole.top);
+    let quarter = (place.right - place.left) / 4;
+    RECT {
+        left: place.left + right + quarter,
+        top: place.top + down + 12,
+        right: place.right + right - quarter,
+        bottom: place.top + down + 13,
+    }
+}
+
 /// `place`, or the corner of the nearest display when none shows any of the
 /// middle half of its title bar (a display that is gone): the system moves
 /// only a window no display shows any of, and one whose title bar shows no
 /// more than its end cannot be moved.
 fn in_reach(place: RECT) -> RECT {
-    let quarter = (place.right - place.left) / 4;
-    let middle = RECT {
-        left: place.left + quarter,
-        top: place.top + 12,
-        right: place.right - quarter,
-        bottom: place.top + 13,
-    };
     let mut display = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
     // SAFETY: queries with rectangles that live through them, and a structure
     // of the size it names.
-    let known = unsafe {
-        MonitorFromRect(&middle, MONITOR_DEFAULTTONULL).is_invalid()
-            && GetMonitorInfoW(
-                MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST),
-                &mut display,
-            )
-            .as_bool()
+    let away = unsafe {
+        GetMonitorInfoW(
+            MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST),
+            &mut display,
+        )
+        .as_bool()
+            && MonitorFromRect(&title_middle(place, &display), MONITOR_DEFAULTTONULL).is_invalid()
     };
-    if !known {
+    if !away {
         return place;
     }
+    // The display's corner, counted as `place` is: the work area's own.
     let RECT { left, top, .. } = display.rcMonitor;
     RECT {
         left,
@@ -162,6 +171,25 @@ mod tests {
             )
         }
         .unwrap()
+    }
+
+    /// A taskbar at the top or the left moves what the system counts from.
+    #[test]
+    fn the_title_bar_is_looked_for_where_it_is_on_the_screen() {
+        let rect = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let display = MONITORINFO {
+            rcMonitor: rect(1000, 0, 2000, 800),
+            rcWork: rect(1060, 40, 2000, 800),
+            ..Default::default()
+        };
+        // Its title bar would be above the display without the taskbar.
+        let middle = title_middle(rect(1100, -30, 1500, 300), &display);
+        assert_eq!(middle, rect(1260, 22, 1460, 23));
     }
 
     #[test]

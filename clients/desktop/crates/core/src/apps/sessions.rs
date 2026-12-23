@@ -220,6 +220,8 @@ struct Running {
     build: Option<u64>,
     /// False until its start ended well.
     started: bool,
+    /// The UI showed it: it drops a page the user left while it opened.
+    attached: bool,
     /// Where the user is in a page of the instance, once it shows.
     at: Option<String>,
 }
@@ -658,6 +660,7 @@ impl AppSessions {
                 _assets: assets,
                 build,
                 started: false,
+                attached: false,
                 at: None,
             },
         );
@@ -794,7 +797,13 @@ impl AppSessions {
 
     /// `apps.attach`.
     pub fn attach(&self, session: &str, view_id: &str, reply: Box<dyn FnOnce(bool) + Send>) {
-        let runs = self.state().running.get(session).is_some_and(|r| r.started);
+        let runs = match self.state().running.get_mut(session) {
+            Some(running) if running.started => {
+                running.attached = true;
+                true
+            }
+            _ => false,
+        };
         if !runs {
             reply(false);
             return;
@@ -860,7 +869,7 @@ impl AppSessions {
     /// at a time and closes each it leaves.
     pub fn page_open(&self) -> Option<String> {
         let state = self.state();
-        let pages = state.running.values().filter(|running| running.started);
+        let pages = state.running.values().filter(|running| running.attached);
         let last = pages.filter_map(|running| match &running.runs {
             Runs::Page { number, .. } => Some((*number, running.at.clone())),
             _ => None,
@@ -1420,6 +1429,11 @@ mod tests {
         assert_eq!(fx.sessions.page_open(), None);
         let at = format!("{}/settings/users", fx.stub.origin());
         fx.sessions.page_at(&pages[1], &at);
+        assert_eq!(fx.sessions.page_open(), None, "the UI shows none yet");
+        for page in &pages {
+            fx.sessions
+                .attach(page, "v1", Box::new(|shown| assert!(shown)));
+        }
         fx.sessions
             .page_at(&apps[0], "https://a.example.com/app/app0");
         let file = format!("{}/api/app/app0/download", fx.stub.origin());
