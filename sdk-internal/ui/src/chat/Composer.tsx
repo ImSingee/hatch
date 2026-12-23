@@ -141,7 +141,7 @@ export type ComposerProps = {
   /** Adds an attach button: open the App's file or photo picker. */
   onAttach?: () => void;
   /** Controls of the App's beside the text: a model picker, a mode. Small
-   * buttons and selects; on iOS and Android they sit in the capsule. */
+   * buttons and selects. They sit in a row under the text. */
   tools?: JSX.Element;
   /** Typing `@` offers these to mention. */
   mentions?: ComposerMentions;
@@ -164,7 +164,8 @@ const FIELD_TEXT = byLook({
 
 /** The frame around the field: on the web and the desktops a bordered box
  * with the field above a row of tools; on iOS a capsule, on Android
- * Material's filled bar. */
+ * Material's filled bar, with the buttons beside the field, or below it when
+ * there are tools. */
 const FRAME = byLook({
   web: 'self-stretch gap-1.5 rounded-(--radius-xl) border border-control-border bg-card p-2 focus-within:border-ring',
   ios: 'min-h-9 flex-1 flex-row items-end gap-1 rounded-(--radius-xl) border border-hairline bg-card py-0.5 pl-3.5 pr-1',
@@ -513,9 +514,13 @@ export function Composer(props: ComposerProps): JSX.Element {
     </If>
   );
 
+  // Beside tools or large buttons a phone's field would hold a few letters:
+  // it takes a line of its own, with them below it.
+  const stacked = () => largeText() || 'tools' in props;
+
   const input = (
     <View
-      class={`${!mobileLook ? 'self-stretch' : largeText() ? 'w-full' : 'flex-1'} ${FIELD_PAD}`}
+      class={`${!mobileLook ? 'self-stretch' : stacked() ? 'w-full' : 'flex-1'} ${FIELD_PAD}`}
     >
       <Input
         class={`self-stretch ${FIELD_TEXT}`}
@@ -607,18 +612,22 @@ export function Composer(props: ComposerProps): JSX.Element {
           {attach}
           <SurfaceContext.Provider value="card">
             <View
-              // Beside large tools the field would hold a few letters: it
-              // takes a line of its own, with the tools below it.
-              class={`${FRAME} ${largeText() ? 'flex-wrap' : ''}`}
+              class={`${FRAME} ${stacked() ? 'flex-wrap' : ''}`}
               ref={(ref) => frame.set(ref)}
               onLayout={(event) => frameWidth.set(event.bounds.size.width)}
             >
               {list}
               {input}
               <View
-                class={`flex-row items-end gap-1 ${largeText() ? 'w-full justify-end' : 'min-w-0 shrink'}`}
+                class={`flex-row gap-1 ${stacked() ? 'w-full items-center' : 'min-w-0 shrink items-end'}`}
               >
-                {props.tools}
+                <View
+                  // An icon button's space around its icon goes past the
+                  // text's edge, so that the icon lines up with the text.
+                  class={`min-w-0 shrink flex-row items-center gap-1 ${stacked() ? '-ml-2 flex-1' : ''}`}
+                >
+                  {props.tools}
+                </View>
                 {buttons}
               </View>
             </View>

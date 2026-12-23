@@ -23,17 +23,15 @@ function inside(app: App, inner: string, outer: string) {
 }
 
 for (const platform of ['ios', 'android'] as const) {
-  test(`${platform}: a message's field keeps the line beside its tools`, async () => {
-    const app = await open('./main.tsx', {
-      platform,
-      ...PHONE,
-      fontScale: LARGEST,
-    });
-    await app.press('label:Agent');
-    await app.waitFor('label:Message');
-    expect(box(app, 'label:Message').width > PHONE.width / 2).toBe(true);
-    const send = box(app, 'label:Send');
-    expect(send.x + send.width <= PHONE.width).toBe(true);
+  test(`${platform}: a message's field has a line of its own above its tools`, async () => {
+    for (const fontScale of [1, LARGEST]) {
+      const app = await open('./main.tsx', { platform, ...PHONE, fontScale });
+      await app.press('label:Agent');
+      await app.waitFor('label:Message');
+      expect(box(app, 'label:Message').width > PHONE.width * 0.7).toBe(true);
+      const send = box(app, 'label:Send');
+      expect(send.x + send.width <= PHONE.width).toBe(true);
+    }
   });
 }
 
