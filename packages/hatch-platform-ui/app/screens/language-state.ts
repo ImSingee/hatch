@@ -9,6 +9,7 @@
 import { signal, untracked } from 'nsh';
 import type { Language } from '../core/account';
 import { isCancelled } from '../core/errors';
+import { readOrder } from '../core/read-order';
 import type { Ctx } from './ctx';
 
 export type LanguageState = {
@@ -35,9 +36,7 @@ export function createLanguage(
   const language = signal<Language | null | undefined>(undefined);
   const failed = signal<unknown>(null);
   const controller = new AbortController();
-  /** Counts the languages shown: a read is older than any shown after it
-   * began (the user's own pick). */
-  let shown = 0;
+  const reads = readOrder();
   /** Tells the host, unless it was told this already. */
   let told: Language | null | undefined;
   const tell = (next: Language | null) => {
@@ -46,7 +45,6 @@ export function createLanguage(
     ctx.host.languageChanged?.(next);
   };
   const show = (next: Language | null) => {
-    shown++;
     language.set(next);
     failed.set(null);
     apply(next);
@@ -56,24 +54,26 @@ export function createLanguage(
     language,
     failed,
     async load() {
-      const before = shown;
+      const read = reads.begin();
       failed.set(null);
       try {
         const next = await ctx.instance.language(controller.signal);
-        if (shown === before && !controller.signal.aborted) show(next);
+        if (!controller.signal.aborted && read.take()) show(next);
       } catch (error) {
-        if (shown === before && !isCancelled(error)) {
+        if (read.isLast() && !isCancelled(error)) {
           failed.set(error);
           // Nothing shown for this user yet: the host may still show the
           // last user's language.
-          if (shown === 0) tell(null);
+          if (untracked(language) === undefined) tell(null);
         }
       }
     },
     async set(next) {
       if (untracked(language) === next) return;
       const saved = await ctx.instance.setLanguage(next, controller.signal);
-      if (!controller.signal.aborted) show(saved ?? next);
+      if (controller.signal.aborted) return;
+      reads.changed();
+      show(saved ?? next);
     },
     dispose() {
       controller.abort();

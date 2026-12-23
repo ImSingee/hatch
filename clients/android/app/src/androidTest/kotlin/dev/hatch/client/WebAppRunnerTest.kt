@@ -264,6 +264,10 @@ class WebAppRunnerTest {
         instance.answers["/settings"] = Instance.Answer(503)
         open("/settings")
         assertEquals(AppOpenFailure.PACKAGE_UNAVAILABLE, code)
+        // An App whose own page is missing is still an App of the instance.
+        instance.answers[PAGE] = Instance.Answer(404)
+        open()
+        assertEquals(AppOpenFailure.PACKAGE_UNAVAILABLE, code)
     }
 
     private companion object {

@@ -45,6 +45,7 @@ import {
 } from '@hatch/ui';
 import type { JSX } from 'nsh';
 import { LANGUAGES } from '../core/account';
+import { readOrder } from '../core/read-order';
 import type {
   AccountUser,
   Language,
@@ -219,20 +220,35 @@ function Overview(props: {
       if (!isCancelled(error)) failed?.(error);
     });
 
+  const accountReads = readOrder();
+  const avatarReads = readOrder();
+  const modeReads = readOrder();
   const readMode = () => {
+    const read = modeReads.begin();
     modeFailed.set(null);
-    void settle(instance.messageMode(controller.signal), mode.set, (error) =>
-      modeFailed.set(error),
+    void settle(
+      instance.messageMode(controller.signal),
+      (next) => {
+        if (!read.take()) return;
+        mode.set(next);
+        modeFailed.set(null);
+      },
+      (error) => {
+        if (read.isLast()) modeFailed.set(error);
+      },
     );
   };
   const readTheme = () => props.theme.read();
   /** What Settings on the web changes too. */
   const readAll = () => {
-    void settle(instance.account(controller.signal), account.set);
-    void settle(
-      instance.userAvatar(ctx.user.id, controller.signal),
-      avatar.set,
-    );
+    const accountRead = accountReads.begin();
+    void settle(instance.account(controller.signal), (next) => {
+      if (accountRead.take()) account.set(next);
+    });
+    const avatarRead = avatarReads.begin();
+    void settle(instance.userAvatar(ctx.user.id, controller.signal), (next) => {
+      if (avatarRead.take()) avatar.set(next);
+    });
     readMode();
     readTheme();
   };
@@ -270,7 +286,10 @@ function Overview(props: {
     }
     saving.set(true);
     try {
-      mode.set(await instance.setMessageMode(next, controller.signal));
+      const saved = await instance.setMessageMode(next, controller.signal);
+      modeReads.changed();
+      mode.set(saved);
+      modeFailed.set(null);
       picking.set(null);
     } catch (error) {
       if (!isCancelled(error))

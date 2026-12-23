@@ -218,4 +218,33 @@ describe("the user's language", () => {
     await retry;
     expect(posted).toEqual([null, 'zh-CN']);
   });
+
+  it('shows what the later of two reads brings, whichever answers first', async () => {
+    for (const order of [
+      [0, 1],
+      [1, 0],
+    ]) {
+      const answers: ((value: Response) => void)[] = [];
+      const { client } = instance(
+        () => new Promise<Response>((resolve) => void answers.push(resolve)),
+      );
+      const language = createLanguage(
+        { instance: client, host: {} } as unknown as Pick<
+          Ctx,
+          'instance' | 'host'
+        >,
+        () => undefined,
+      );
+      // The language changed on a web page between the two.
+      const reads = [language.load(), language.load()];
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      for (const read of order) {
+        answers[read](
+          json({ preferences: { language: read === 0 ? 'en' : 'zh-CN' } }),
+        );
+        await reads[read];
+      }
+      expect(language.language()).toBe('zh-CN');
+    }
+  });
 });

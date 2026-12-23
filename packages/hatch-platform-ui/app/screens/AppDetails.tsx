@@ -7,7 +7,7 @@
  * works for an App with nothing deployed too: Apps then says why it does
  * not run.
  */
-import { cleanup, locale } from 'nsh';
+import { cleanup, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Avatar,
@@ -90,7 +90,8 @@ export function AppDetails(props: {
     refreshing.set(true);
     failed.set(null);
     ctx.instance
-      .app(props.appId, controller.signal)
+      // By its id once known: a slug may be renamed on the web.
+      .app(untracked(app)?.id ?? props.appId, controller.signal)
       .then(
         (found) => {
           app.set(found);

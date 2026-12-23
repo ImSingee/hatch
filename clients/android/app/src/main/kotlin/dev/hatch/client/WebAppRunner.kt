@@ -400,7 +400,8 @@ class WebAppRunner(
             if (!policy.signedIn) return failStart("The view could not sign in.")
             failStart(
                 "The instance answered ${response.statusCode}.",
-                if (response.statusCode == 404) AppOpenFailure.NOT_FOUND else AppOpenFailure.PACKAGE_UNAVAILABLE,
+                // An App without its page is still there.
+                if (pages && response.statusCode == 404) AppOpenFailure.NOT_FOUND else AppOpenFailure.PACKAGE_UNAVAILABLE,
             )
         }
 

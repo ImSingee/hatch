@@ -181,7 +181,9 @@ function instance(settings: Partial<Instance> = {}) {
       case 'ListApps':
         return { resources: state.apps };
       case 'GetApp': {
-        const app = state.apps.find((entry) => entry.id === body.id);
+        const app =
+          state.apps.find((entry) => entry.id === body.id) ??
+          state.apps.find((entry) => entry.slug === body.id);
         if (state.appFails)
           return { status: 503, body: { code: 'unavailable' } };
         return app
@@ -909,6 +911,25 @@ test('knows the Apps as a page left them: one renamed opens, one deleted goes', 
   // An App the instance does not have still says so.
   await link('/app/no-such-app');
   await app.waitFor('text:/not found|no longer/i');
+});
+
+test('reads an App a link named by its slug again after a page renamed it', async () => {
+  const { network, state } = instance();
+  const app = await openMe({
+    ...ANDROID,
+    network,
+    host: pagesHost({}, ['links']),
+  });
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/garden-desk/manage',
+  });
+  await app.press('text:Manage on the web');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  state.apps = state.apps.map((one) =>
+    one.id === 'a1' ? { ...one, slug: 'garden-beds' } : one,
+  );
+  await app.press('label:Back');
+  await app.waitFor('text:garden-beds · a1');
 });
 
 test("manages an App inside the app, back on the App's details after", async () => {

@@ -196,10 +196,10 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         if response.isForMainFrame, !running, let http = response.response as? HTTPURLResponse,
             http.statusCode >= 400
         {
-            // Only once signed in is it the page's own answer.
+            // Only once signed in is it the page's own answer; an App without its page is still there.
             failStart(
                 policy.signedIn ? "The instance answered \(http.statusCode)." : "The view could not sign in.",
-                code: policy.signedIn && http.statusCode == 404
+                code: policy.signedIn && policy.scope == .pages && http.statusCode == 404
                     ? AppOpenFailure.notFound : AppOpenFailure.packageUnavailable
             )
             return decisionHandler(.cancel)
