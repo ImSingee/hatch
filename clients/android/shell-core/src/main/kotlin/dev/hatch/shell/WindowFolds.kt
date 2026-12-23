@@ -5,8 +5,8 @@ import kotlin.math.roundToLong
 
 /**
  * Where the display folds across the platform UI's engine, as the host
- * reports it in `hatch.host.window.changed` (contract 1.7,
- * `docs/platform-ui-host.md`, "Folds"). The app reads Jetpack
+ * reports it in `hatch.host.window.changed`
+ * (`docs/platform-ui-host.md`, "Folds"). The app reads Jetpack
  * WindowManager's `FoldingFeature`s into [Region]s; this maps them to the
  * payload, as the iOS host's `WindowFolds` does.
  */

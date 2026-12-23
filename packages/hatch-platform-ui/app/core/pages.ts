@@ -1,6 +1,6 @@
 /**
- * The instance's own web pages that show inside the app (contract 1.10,
- * capability `pages`): what an address of the instance is to such a page.
+ * The instance's own web pages that show inside the app
+ * (capability `pages`): what an address of the instance is to such a page.
  * The hosts decide the same way about every address the page goes to
  * (`InstancePages` in each host's core); `page-vectors.json` holds the
  * cases all of them agree on.

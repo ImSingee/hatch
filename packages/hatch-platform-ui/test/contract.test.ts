@@ -293,7 +293,7 @@ describe('host contract', () => {
     ).toEqual(['apps.open', 'apps.attach', 'apps.close']);
   });
 
-  it('reads the widget events of contract 1.2, and drops those it cannot use', () => {
+  it('reads the widget events, and drops those it cannot use', () => {
     expect(
       readHello(hello({ min: 1, max: 1 }, ['apps.open', 'widgets']))
         .capabilities,

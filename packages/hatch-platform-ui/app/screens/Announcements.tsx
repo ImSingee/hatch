@@ -1,6 +1,6 @@
 /**
- * The central server's announcements (contract 1.9,
- * `docs/central-server-protocol.md`): a strip above every screen, signed in
+ * The central server's announcements
+ * (`docs/central-server-protocol.md`): a strip above every screen, signed in
  * or in the instance picker, that opens their text. The user cannot dismiss
  * it: the host takes an announcement away when it ends or is withdrawn.
  */

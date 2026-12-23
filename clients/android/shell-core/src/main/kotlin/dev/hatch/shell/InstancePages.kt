@@ -1,8 +1,8 @@
 package dev.hatch.shell
 
 /**
- * The instance's own web pages that show inside the app (contract 1.10,
- * `docs/platform-ui-host.md`, "Pages of the instance"): what an address is
+ * The instance's own web pages that show inside the app
+ * (`docs/platform-ui-host.md`, "Pages of the instance"): what an address is
  * to such a page. The platform UI decides the same way
  * (`packages/hatch-platform-ui/app/core/pages.ts`), and
  * `packages/hatch-platform-ui/page-vectors.json` holds the cases both must

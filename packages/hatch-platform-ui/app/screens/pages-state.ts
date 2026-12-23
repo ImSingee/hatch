@@ -1,6 +1,6 @@
 /**
- * The instance's web page that shows inside the app (contract 1.10,
- * capability `pages`): one at a time, over the sections. Each open is a
+ * The instance's web page that shows inside the app
+ * (capability `pages`): one at a time, over the sections. Each open is a
  * session of its own, which ends as the page is left. Every web address a
  * screen opens goes through `openUrl`, which knows the pages from the rest.
  */

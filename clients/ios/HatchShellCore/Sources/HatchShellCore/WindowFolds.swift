@@ -1,8 +1,8 @@
 import Foundation
 
 /// Where the display folds across the platform UI's engine, as the host
-/// reports it in `hatch.host.window.changed` (contract 1.7,
-/// `docs/platform-ui-host.md`, "Folds"). The app target reads UIKit's
+/// reports it in `hatch.host.window.changed`
+/// (`docs/platform-ui-host.md`, "Folds"). The app target reads UIKit's
 /// division reserved regions into `Region`s; this maps them to the payload.
 public enum WindowFolds {
     /// A division reserved region of the engine's view: where the display

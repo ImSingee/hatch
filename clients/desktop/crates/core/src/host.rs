@@ -1136,7 +1136,7 @@ impl<S: Shell> Host<S> {
                 },
                 _ => None,
             };
-            // 4. This device's push registration (none yet: contract 1.3),
+            // 4. This device's push registration (none yet),
             // then the session on the instance; offline, it is forgotten
             // anyway.
             let revoked = match revoked_first {

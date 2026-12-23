@@ -2,8 +2,8 @@ import HatchShellCore
 import QuartzCore
 import UIKit
 
-/// Reads where the display folds across the platform UI (contract 1.7,
-/// `window.changed`): a view laid out over the same frame as the engine's,
+/// Reads where the display folds across the platform UI
+/// (`window.changed`): a view laid out over the same frame as the engine's,
 /// behind it, whose division reserved regions are the engine's.
 ///
 /// UIKit sends no notice when reserved regions change, and they are in this
