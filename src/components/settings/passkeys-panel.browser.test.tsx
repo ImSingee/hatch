@@ -166,11 +166,18 @@ test('explains browser support while keeping existing passkeys manageable', asyn
 });
 
 test('keeps the button close to its description on a phone', async () => {
+  const previous = { width: window.innerWidth, height: window.innerHeight };
   await page.viewport(390, 844);
-  const screen = await renderPanel();
-  const text = screen.getByText(/^Sign in with your device/).element();
-  const button = screen.getByRole('button', { name: 'Add passkey' }).element();
-  expect(
-    button.getBoundingClientRect().top - text.getBoundingClientRect().bottom,
-  ).toBeLessThan(40);
+  try {
+    const screen = await renderPanel();
+    const text = screen.getByText(/^Sign in with your device/).element();
+    const button = screen
+      .getByRole('button', { name: 'Add passkey' })
+      .element();
+    expect(
+      button.getBoundingClientRect().top - text.getBoundingClientRect().bottom,
+    ).toBeLessThan(40);
+  } finally {
+    await page.viewport(previous.width, previous.height);
+  }
 });

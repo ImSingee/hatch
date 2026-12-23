@@ -432,13 +432,18 @@ test('lists and revokes credentials beyond the first 100 using the native SDK', 
 });
 
 test('keeps the button close to its description on a phone', async () => {
+  const previous = { width: window.innerWidth, height: window.innerHeight };
   await page.viewport(390, 844);
-  const screen = await renderPanel();
-  const text = screen.getByText(/^Let the Hatch CLI/).element();
-  const button = screen
-    .getByRole('button', { name: 'Create API key' })
-    .element();
-  expect(
-    button.getBoundingClientRect().top - text.getBoundingClientRect().bottom,
-  ).toBeLessThan(40);
+  try {
+    const screen = await renderPanel();
+    const text = screen.getByText(/^Let the Hatch CLI/).element();
+    const button = screen
+      .getByRole('button', { name: 'Create API key' })
+      .element();
+    expect(
+      button.getBoundingClientRect().top - text.getBoundingClientRect().bottom,
+    ).toBeLessThan(40);
+  } finally {
+    await page.viewport(previous.width, previous.height);
+  }
 });
