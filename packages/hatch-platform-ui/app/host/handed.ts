@@ -14,6 +14,11 @@ import {
   PHOTO_TYPES,
   PICK_LIMIT,
 } from '../core/attachment-limits';
+import {
+  takeOrientation,
+  turnsSideways,
+  turnUpright,
+} from '../core/photo-turn';
 import type { LocalFile } from './api';
 
 /** What a paste or a drop holds. */
@@ -57,16 +62,27 @@ async function scaled(photo: Blob): Promise<Blob> {
     // photo would be blank: it takes no `blob:` URL, and no long string put
     // together with `+` or a template (QuickJS keeps one as a rope, which
     // `drawImage` does not see as a string). `join` makes a plain one.
-    const bytes = Buffer.from(await photo.arrayBuffer()).toString('base64');
-    const url = ['data:', photo.type, ';base64,', bytes].join('');
+    const bytes = Buffer.from(await photo.arrayBuffer());
+    // macOS turns a camera's photo upright as it reads it, Windows does
+    // not: it is read as stored everywhere, and turned here.
+    const orientation = takeOrientation(bytes);
+    const url = [
+      'data:',
+      photo.type,
+      ';base64,',
+      bytes.toString('base64'),
+    ].join('');
     const { width, height } = await Image.getSize(url);
     const scale = PHOTO_MAX_DIMENSION / Math.max(width, height);
     if (!(scale < 1)) return photo;
-    const canvas = new OffscreenCanvas(
-      Math.max(1, Math.round(width * scale)),
-      Math.max(1, Math.round(height * scale)),
-    );
-    canvas.getContext('2d').drawImage(url, 0, 0, canvas.width, canvas.height);
+    const w = Math.max(1, Math.round(width * scale));
+    const h = Math.max(1, Math.round(height * scale));
+    const canvas = turnsSideways(orientation)
+      ? new OffscreenCanvas(h, w)
+      : new OffscreenCanvas(w, h);
+    const context = canvas.getContext('2d');
+    context.transform(...turnUpright(orientation, w, h));
+    context.drawImage(url, 0, 0, w, h);
     return await canvas.convertToBlob({ type: 'image/png', scale: 1 });
   } catch {
     return photo;

@@ -27,6 +27,7 @@ declare module 'nsh' {
     readonly width: number;
     readonly height: number;
     getContext(kind: '2d'): {
+      transform(...by: [number, number, number, number, number, number]): void;
       drawImage(
         url: string,
         x: number,

@@ -12,6 +12,9 @@ import { handedFiles } from '../app/host/handed';
 const native = vi.hoisted(() => ({
   size: { width: 10, height: 10 },
   drawn: [] as number[][],
+  turned: [] as number[][],
+  canvas: [] as number[],
+  sent: '',
 }));
 
 /** Where NSH refuses to read: a share of the network, under the host's
@@ -35,12 +38,17 @@ vi.mock('nsh', () => ({
     constructor(
       readonly width: number,
       readonly height: number,
-    ) {}
+    ) {
+      native.canvas = [width, height];
+    }
     getContext() {
       return {
+        transform: (...by: number[]) => void native.turned.push(by),
         // As NSH's canvas, which draws nothing for a `blob:` URL.
         drawImage: (url: string, ...at: number[]) => {
-          if (url.startsWith('data:image/')) native.drawn.push(at);
+          if (!url.startsWith('data:image/')) return;
+          native.drawn.push(at);
+          native.sent = url;
         },
       };
     }
@@ -62,6 +70,7 @@ beforeEach(() => {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-handed-'));
   native.size = { width: 10, height: 10 };
   native.drawn = [];
+  native.turned = [];
 });
 afterEach(() => fs.rmSync(folder, { recursive: true, force: true }));
 
@@ -152,5 +161,51 @@ describe('handedFiles', () => {
     });
     expect(files.length).toBe(10);
     expect(files[0]).toMatchObject({ type: 'image/gif', size: 4 });
+  });
+
+  it('turns a camera photo upright itself, once', async () => {
+    // A JPEG's start with an EXIF orientation, in either byte order.
+    const jpeg = (orientation: number, little: boolean) => {
+      const tiff = Buffer.alloc(26);
+      const short = (value: number, at: number) =>
+        little ? tiff.writeUInt16LE(value, at) : tiff.writeUInt16BE(value, at);
+      tiff.write(little ? 'II' : 'MM');
+      short(42, 2);
+      if (little) tiff.writeUInt32LE(8, 4);
+      else tiff.writeUInt32BE(8, 4);
+      short(1, 8);
+      short(0x0112, 10);
+      short(3, 12);
+      short(orientation, 18);
+      return Buffer.concat([
+        Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xe1, 0, 34]),
+        Buffer.from('Exif\0\0'),
+        tiff,
+        Buffer.from([0xff, 0xda]),
+      ]);
+    };
+    native.size = { width: 4000, height: 2000 };
+    for (const little of [true, false]) {
+      const photo = new File([jpeg(6, little)], 'a.jpg', {
+        type: 'image/jpeg',
+      });
+      await handedFiles({ files: [photo], uris: [] });
+      expect(native.canvas).toEqual([640, 1280]);
+      expect(native.turned.at(-1)).toEqual([0, 1, -1, 0, 640, 0]);
+      expect(native.drawn.at(-1)).toEqual([0, 0, 1280, 640]);
+      // The platform is not to turn it as well.
+      expect(Buffer.from(native.sent.split(',')[1], 'base64')).toEqual(
+        jpeg(1, little),
+      );
+    }
+    // Without one, and cut short.
+    for (const bytes of [jpeg(1, true), jpeg(6, true).subarray(0, 24)]) {
+      const photo = new File([new Uint8Array(bytes)], 'a.jpg', {
+        type: 'image/jpeg',
+      });
+      await handedFiles({ files: [photo], uris: [] });
+      expect(native.canvas).toEqual([1280, 640]);
+      expect(native.turned.at(-1)).toEqual([1, 0, 0, 1, 0, 0]);
+    }
   });
 });
